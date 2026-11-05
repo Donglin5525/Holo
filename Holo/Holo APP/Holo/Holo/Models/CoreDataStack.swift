@@ -298,6 +298,9 @@ nonisolated class CoreDataStack: @unchecked Sendable {
                         do {
                             let backup = try CoreDataStoreUpgrade.makeBackup(of: storeURL)
                             logger.notice("增量升级（\(String(describing: verdict), privacy: .public)）：一致性备份已完成 \(backup.lastPathComponent, privacy: .public)")
+                            // 1.1.4.1：清洗 1.1.2 及更早库的 FinanceProject 文本型 id
+                            // （hex 文本读入时 UUID 桥接必崩，财务统计页闪退实证）
+                            CoreDataStoreUpgrade.sanitizeFinanceProjectLegacyIDs(at: storeURL, logger: logger)
                         } catch {
                             logger.fault("升级前备份失败，保留原库并停止装载：\(error.localizedDescription, privacy: .public)")
                             onFinish(error)

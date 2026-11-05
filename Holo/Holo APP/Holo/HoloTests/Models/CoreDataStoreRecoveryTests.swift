@@ -9,6 +9,7 @@
 //
 
 import XCTest
+import SQLite3
 import CoreData
 import os.log
 @testable import Holo
@@ -231,6 +232,58 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
         let containerC = makeSyncContainer(model: modelB, storeURL: storeURL)
         XCTAssertNil(loadAndWait(containerC), "挪走旧库后同模型重建空库应装载成功")
         XCTAssertFalse(containerC.persistentStoreCoordinator.persistentStores.isEmpty, "重建后应有已装载 store")
+    }
+
+    // MARK: - FinanceProject 文本型 id 清洗（1.1.4.1）
+
+    /// 1.1.2 及更早库的 hex 文本 id：可解析的无损转 BLOB 并同步交易挂靠引用；
+    /// 解析不了的软删保数据；合法 BLOB 行与正常库不受影响。
+    func test_sanitizeFinanceProjectLegacyIDs_repairsTextIDsAndRefs() throws {
+        var db: OpaquePointer?
+        let storeURL = workDir.appendingPathComponent("legacy-fp-id.sqlite")
+        try? FileManager.default.removeItem(at: storeURL)
+        XCTAssertEqual(sqlite3_open_v2(storeURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let hex32 = "f4650e6c8470ba5b332d18379eb7ae3f"
+        let exec: (String) -> Void = { sql in
+            XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK, sql)
+        }
+        exec("CREATE TABLE ZFINANCEPROJECT (Z_PK INTEGER PRIMARY KEY, ZID, ZDELETEDAT)")
+        exec("CREATE TABLE ZTRANSACTION (Z_PK INTEGER PRIMARY KEY, ZFINANCEPROJECTID)")
+        exec("INSERT INTO ZFINANCEPROJECT (Z_PK, ZID, ZDELETEDAT) VALUES (1, '\(hex32)', NULL)")
+        exec("INSERT INTO ZFINANCEPROJECT (Z_PK, ZID, ZDELETEDAT) VALUES (2, 'not-a-uuid', NULL)")
+        exec("INSERT INTO ZFINANCEPROJECT (Z_PK, ZID, ZDELETEDAT) VALUES (3, x'0102030405060708090A0B0C0D0E0F10', NULL)")
+        exec("INSERT INTO ZTRANSACTION (Z_PK, ZFINANCEPROJECTID) VALUES (10, '\(hex32)')")
+        exec("INSERT INTO ZTRANSACTION (Z_PK, ZFINANCEPROJECTID) VALUES (11, x'0102030405060708090A0B0C0D0E0F10')")
+
+        let repaired = CoreDataStoreUpgrade.sanitizeFinanceProjectLegacyIDs(at: storeURL)
+        XCTAssertEqual(repaired, 2, "两行文本 id 都应被处理")
+
+        func scalar(_ sql: String) -> String {
+            var stmt: OpaquePointer?
+            sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+            defer { sqlite3_finalize(stmt) }
+            guard sqlite3_step(stmt) == SQLITE_ROW else { return "" }
+            if sqlite3_column_type(stmt, 0) == SQLITE_BLOB, let blob = sqlite3_column_blob(stmt, 0) {
+                return Data(bytes: blob, count: Int(sqlite3_column_bytes(stmt, 0))).map { String(format: "%02X", $0) }.joined()
+            }
+            if let text = sqlite3_column_text(stmt, 0) { return String(cString: text) }
+            return ""
+        }
+        // 行1：hex32 → 标准 BLOB（与 uuidBlob(fromText:) 逐字节一致）
+        XCTAssertEqual(scalar("SELECT ZID FROM ZFINANCEPROJECT WHERE Z_PK = 1"),
+                       CoreDataStoreUpgrade.uuidBlob(fromText: hex32)!.map { String(format: "%02X", $0) }.joined())
+        // 行2：解析不了 → 软删（ZDELETEDAT 置时间），数据仍在
+        XCTAssertNotEqual(scalar("SELECT ZDELETEDAT FROM ZFINANCEPROJECT WHERE Z_PK = 2"), "", "解析不了的行应被软删")
+        // 行3：合法 BLOB 对照行原样未动
+        XCTAssertEqual(scalar("SELECT ZID FROM ZFINANCEPROJECT WHERE Z_PK = 3"), "0102030405060708090A0B0C0D0E0F10")
+        // 交易10 挂靠同步为同一 BLOB；交易11 对照未动
+        XCTAssertEqual(scalar("SELECT ZFINANCEPROJECTID FROM ZTRANSACTION WHERE Z_PK = 10"),
+                       CoreDataStoreUpgrade.uuidBlob(fromText: hex32)!.map { String(format: "%02X", $0) }.joined())
+        XCTAssertEqual(scalar("SELECT ZFINANCEPROJECTID FROM ZTRANSACTION WHERE Z_PK = 11"), "0102030405060708090A0B0C0D0E0F10")
+
+        // 幂等：再跑一遍应无新修复（0 行）
+        XCTAssertEqual(CoreDataStoreUpgrade.sanitizeFinanceProjectLegacyIDs(at: storeURL), 0)
     }
 
     // MARK: - 辅助

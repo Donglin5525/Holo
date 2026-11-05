@@ -1,4 +1,5 @@
 import Foundation
+import os.log
 import SQLite3
 
 /// 只认可「库形态 = 当前模型的某个已发版前身」的向前升级；不放开旧版覆盖新版、删表或未登记的实体变更。
@@ -157,6 +158,103 @@ nonisolated enum CoreDataStoreUpgrade {
             try FileManager.default.copyItem(at: support, to: directory.appendingPathComponent(supportName))
         }
         return destination
+    }
+
+    // MARK: - 1.1.2 及更早库的 FinanceProject 文本型 id 清洗（1.1.4.1 hotfix）
+    //
+    // 实证（2026-11-05 模拟器 10-14 旧库复现）：1.1.2 时代的某个创建路径把
+    // FinanceProject.id 写成了 32 位 hex 文本，而建模是 UUID（SQLite 里应为
+    // 16 字节 BLOB）。1.1.4 的财务统计页读取该属性时 UUID 强制桥接必崩
+    // （EXC_BREAKPOINT，FinanceAnalysisState.loadData）。跳版老用户被门禁放行后
+    // 一进财务就会闪退，故随升级清洗：可解析的 hex 原值无损转回标准 BLOB，
+    // 并同步交易表的挂靠引用；解析不了的行软删保数据（引用置空）。
+    // 仅处理这两个已知列，不做全库泛化扫描。
+
+    /// 把 hex/带连字符文本解析为 16 字节大端 UUID 原始值（CoreData 的 UUID 存储格式）
+    static func uuidBlob(fromText text: String) -> Data? {
+        let normalized = text.count == 32
+            ? "\(text.prefix(8))-\(text.dropFirst(8).prefix(4))-\(text.dropFirst(12).prefix(4))-\(text.dropFirst(16).prefix(4))-\(text.dropFirst(20))"
+            : text
+        guard let uuid = UUID(uuidString: normalized) else { return nil }
+        return withUnsafeBytes(of: uuid.uuid) { Data($0) }
+    }
+
+    /// 升级放行路径（备份已完成）调用；返回修复的行数，0 = 无脏数据
+    @discardableResult
+    static func sanitizeFinanceProjectLegacyIDs(at storeURL: URL, logger: Logger? = nil) -> Int {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(storeURL.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
+            sqlite3_close(db)
+            return 0
+        }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 3_000)
+
+        // 1. 取出所有文本形态的项目 id（正常应为 BLOB）
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(db, "SELECT Z_PK, ZID FROM ZFINANCEPROJECT WHERE typeof(ZID) = 'text'", -1, &statement, nil) == SQLITE_OK else {
+            return 0
+        }
+        var textIDs: [(pk: Int64, text: String)] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let cString = sqlite3_column_text(statement, 1) else { continue }
+            textIDs.append((sqlite3_column_int64(statement, 0), String(cString: cString)))
+        }
+        guard !textIDs.isEmpty else { return 0 }
+
+        var repaired = 0
+        let now = Int64(Date().timeIntervalSince1970) + 978307200  // Apple 参考纪元（2001-01-01）
+        for entry in textIDs {
+            if let blob = uuidBlob(fromText: entry.text) {
+                // 2a. 项目本体转标准 BLOB；同步挂靠该项目的交易引用，挂靠关系不断
+                execUpdate(db, "UPDATE ZFINANCEPROJECT SET ZID = ? WHERE Z_PK = ?", blob: blob, rowID: entry.pk)
+                execUpdate(db, "UPDATE ZTRANSACTION SET ZFINANCEPROJECTID = ? WHERE typeof(ZFINANCEPROJECTID) = 'text' AND ZFINANCEPROJECTID = ?",
+                           blob: blob, textValue: entry.text)
+                repaired += 1
+            } else {
+                // 2b. 解析不了：换新合法 id 并软删、引用置空——数据保留不再参与展示，
+                // 且 id 不再是文本形态，重跑不再命中（幂等）
+                let fresh = withUnsafeBytes(of: UUID().uuid) { Data($0) }
+                execUpdate(db, "UPDATE ZFINANCEPROJECT SET ZID = ?, ZDELETEDAT = ? WHERE Z_PK = ?", blob: fresh, int64: now, rowID: entry.pk)
+                execUpdate(db, "UPDATE ZTRANSACTION SET ZFINANCEPROJECTID = NULL WHERE typeof(ZFINANCEPROJECTID) = 'text' AND ZFINANCEPROJECTID = ?",
+                           textValue: entry.text)
+                repaired += 1
+            }
+        }
+        logger?.notice("FinanceProject 文本型 id 清洗完成：\(repaired, privacy: .public) 行")
+        return repaired
+    }
+
+    /// SQLITE_TRANSIENT 是 C 宏，Swift 侧需手工等价定义（与 ThoughtSemanticStore 同款）
+    private static let SQLITE_TRANSIENT_DESTRUCTOR = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    private static func execUpdate(
+        _ db: OpaquePointer?, _ sql: String, blob: Data? = nil, textValue: String? = nil,
+        int64: Int64? = nil, rowID: Int64? = nil
+    ) {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(statement) }
+        var index: Int32 = 1
+        if let blob {
+            blob.withUnsafeBytes { raw in
+                _ = sqlite3_bind_blob(statement, index, raw.baseAddress, Int32(raw.count), SQLITE_TRANSIENT_DESTRUCTOR)
+            }
+            index += 1
+        }
+        if let textValue {
+            sqlite3_bind_text(statement, index, textValue, -1, SQLITE_TRANSIENT_DESTRUCTOR)
+            index += 1
+        }
+        if let int64 {
+            sqlite3_bind_int64(statement, index, int64)
+            index += 1
+        }
+        if let rowID {
+            sqlite3_bind_int64(statement, index, rowID)
+        }
+        _ = sqlite3_step(statement)
     }
 
     private static func backupError(_ database: OpaquePointer?) -> NSError {
