@@ -31,6 +31,21 @@ nonisolated enum CoreDataStoreUpgrade {
     /// 18 个落在登记形态（覆盖 1.0.7 起每一版：09-16/17、09-17/18、10-01、10-05、10-08/10、10-14/18 各批）；
     /// 唯一拒开的是 09-09 更早形态（47 实体）。同版内按提交先后细分，只为多认出开发期样本库，不影响安全性。
     static let propertyHistory: [PropertyBatch] = [
+        /// 1.0.3（主题双通道）引入的已有实体新增项——倒推出 1.0.2 形态。
+        /// 2026-11-05 全分支形态扫描实证：补登前 1.0.2（46 实体）是唯一被拒的已发版形态。
+        PropertyBatch(release: "1.0.3（主题双通道）", additions: [
+            "Transaction": ["financeProjectId"],
+            "ChatMessage": ["contextPlanJSON", "contextPlanRunJSON"],
+            "Thought": ["indexRequestedHash", "indexCompletedHash", "indexOperationID",
+                        "indexAttemptCount", "indexNextAttemptAt", "indexEngineVersion",
+                        "topicLinks"],
+            "ThoughtTag": ["semanticName", "semanticDefinition", "aliasesJSON", "indexKind",
+                           "nameLockedByUser", "mergedIntoTagID", "autoSuggestionBlocked", "autoCollectionHidden"],
+            "ThoughtTagAssignment": ["indexVersion", "evidenceQuote", "basisTextHash", "indexState"],
+            "Topic": ["titleSource", "originClusterFingerprint", "summaryVersion",
+                      "summaryBasisRevision", "summaryUpdatedAt", "topicRevision",
+                      "topicLinks"]
+        ]),
         PropertyBatch(release: "1.0.7（目标共创）", additions: [
             "Goal": ["sourceSessionID"]
         ]),
