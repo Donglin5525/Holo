@@ -528,4 +528,212 @@ final class AestheticSevenProbeUITests: XCTestCase {
         sleep(3)
         snap("p_personal")
     }
+
+    // MARK: 11 习惯：页头小灯被滚出屏幕后，打卡照样有光点往上飞（2026-11-25 东林拍板）
+    // 剧本 story_upward.json：12 个同色（蓝）打卡型好习惯 + 4 个坏习惯（只用来把列表撑长）
+    // 小灯排上限 12，所以好习惯不能更多
+
+    /// 「今天点亮了 N / M」那行的屏幕位置（单位：点）
+    private func tallyFrame() -> CGRect {
+        let query = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH '今天点亮了'"))
+        return query.firstMatch.exists ? query.firstMatch.frame : .null
+    }
+
+    private func describe(_ frame: CGRect) -> String {
+        String(format: "(%.0f, %.0f, %.0f×%.0f)", frame.minX, frame.minY, frame.width, frame.height)
+    }
+
+    /// 挑一颗没点的灯：整颗都在屏幕里（上下各留 120），位置最接近屏幕某个高度比例的那颗
+    private func pickUnrecordedLamp(nearHeightFraction fraction: CGFloat) -> (id: String, frame: CGRect)? {
+        let screen = app.frame
+        var best: (id: String, frame: CGRect, distance: CGFloat)?
+        let lamps = buttonsMatching(
+            "identifier BEGINSWITH 'habit.row.' AND identifier CONTAINS '.record' AND label == '打卡'"
+        ).allElementsBoundByIndex
+        for lamp in lamps where lamp.isHittable {
+            let frame = lamp.frame
+            guard frame.minY > screen.minY + 120, frame.maxY < screen.maxY - 120 else { continue }
+            let distance = abs(frame.midY - (screen.minY + screen.height * fraction))
+            if best.map({ distance < $0.distance }) ?? true {
+                best = (lamp.identifier, frame, distance)
+            }
+        }
+        return best.map { (id: $0.id, frame: $0.frame) }
+    }
+
+    /// 慢速拖动让内容上移 dy 点，到位后停一下再松手：不带惯性，位置可控
+    private func nudgeUp(_ dy: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4 - dy / app.frame.height))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+        usleep(500_000)
+    }
+
+    func test11_upwardFlight() throws {
+        app.launchEnvironment["HOLO_STORY_FILE"] = "story_upward.json"
+        app.launchArguments += ["-HoloDaylightPeriod=noon"]
+        // 第一次启动只负责把剧本写进库（首启现写要好几秒，页面等不到）；写完重启一次再走查
+        coldLaunch()
+        sleep(8)
+        coldLaunch()
+        note("==== test11 begin ====")
+        XCTAssertTrue(enterHomeButton("习惯"), "首页没有习惯入口")
+        XCTAssertTrue(waitFor("habit.tab.review", 15), "未进入习惯模块")
+        sleep(3)
+        let scrollView = app.scrollViews.firstMatch
+        let scrollTop = scrollView.frame.minY
+        note("screen \(describe(app.frame)) scroll \(describe(scrollView.frame))")
+        note("0 at top: \(habitLampCountText()) tally \(describe(tallyFrame()))")
+        snap("u1_top")
+
+        // A2. 先滑到底：离顶边最近的没点的灯 → 短距离往上飞、就地淡尽
+        app.swipeUp()
+        sleep(2)
+        note("A2 bottom: tally \(describe(tallyFrame()))")
+        snap("u11_bottom")
+        for lamp in buttonsMatching("identifier BEGINSWITH 'habit.row.' AND identifier CONTAINS '.record'").allElementsBoundByIndex {
+            note("A2 row \(lamp.label) \(describe(lamp.frame)) hittable=\(lamp.isHittable)")
+        }
+        guard let edgeLamp = pickUnrecordedLamp(nearHeightFraction: 0.5) else {
+            note("A2 没有可点的灯")
+            XCTFail("滑到底后没有可点的灯")
+            return
+        }
+        note("A2 lamp \(edgeLamp.id) \(describe(edgeLamp.frame))")
+        tapAndBurst(app.buttons[edgeLamp.id].firstMatch, prefix: "u12_upward_short", count: 18)
+        sleep(2)
+        snap("u13_upward_short_after")
+        note("A2 after: label \(app.buttons[edgeLamp.id].firstMatch.label)")
+
+        // A1. 回顶部后只往上挪 3×60 点：页头小灯排滚出屏幕，好习惯还在屏幕下半部分 → 长距离往上飞
+        app.swipeDown()
+        sleep(1)
+        app.swipeDown()
+        sleep(2)
+        note("A1 back top: \(habitLampCountText())")
+        for _ in 0..<3 { nudgeUp(60) }
+        sleep(2)
+        note("A1 part-scrolled: tally \(describe(tallyFrame()))")
+        snap("u2_scrolled")
+        guard let first = pickUnrecordedLamp(nearHeightFraction: 0.6) else {
+            note("A1 没有可点的灯")
+            XCTFail("往上挪之后没有可点的灯")
+            return
+        }
+        note("A1 lamp \(first.id) \(describe(first.frame))")
+        tapAndBurst(app.buttons[first.id].firstMatch, prefix: "u3_upward", count: 18)
+        sleep(2)
+        snap("u4_upward_after")
+        note("A1 after: label \(app.buttons[first.id].firstMatch.label)")
+
+        // B. 滑回顶部：两次都没看到落地，但计数已经是 2
+        app.swipeDown()
+        sleep(1)
+        app.swipeDown()
+        sleep(2)
+        snap("u5_back_top")
+        note("B back top: \(habitLampCountText()) tally \(describe(tallyFrame()))")
+
+        // C. 小灯完整可见：照常飞向小灯、落地
+        guard let second = pickUnrecordedLamp(nearHeightFraction: 0.5) else {
+            note("C 没有可点的灯")
+            XCTFail("回到顶部后没有可点的灯")
+            return
+        }
+        note("C lamp \(second.id) \(describe(second.frame))")
+        tapAndBurst(app.buttons[second.id].firstMatch, prefix: "u6_landing", count: 16)
+        sleep(2)
+        snap("u7_landing_after")
+        note("C after: \(habitLampCountText())")
+
+        // D. 小灯排只剩一条边（底边露出约 8 点）：按「滚出屏幕」处理，往上飞走而不是飞向小灯
+        //    一次拖到位（小步拖动滚动区不认，还会触发长按菜单），不够再补一次
+        for _ in 0..<3 {
+            let frame = tallyFrame()
+            let visible = frame.isNull ? 0 : frame.maxY - scrollTop
+            if visible <= 10 || visible > 60 { break }
+            nudgeUp(visible - 8)
+        }
+        sleep(2)
+        snap("u8_sliver_before")
+        note("D sliver: tally \(describe(tallyFrame())) scroll \(describe(scrollView.frame))")
+        for lamp in buttonsMatching("identifier BEGINSWITH 'habit.row.' AND identifier CONTAINS '.record'").allElementsBoundByIndex {
+            note("D row \(lamp.label) \(describe(lamp.frame)) hittable=\(lamp.isHittable)")
+        }
+        guard let third = pickUnrecordedLamp(nearHeightFraction: 0.5) else {
+            note("D 没有可点的灯")
+            XCTFail("小灯排只剩一条边时没有可点的灯")
+            return
+        }
+        note("D lamp \(third.id) \(describe(third.frame))")
+        tapAndBurst(app.buttons[third.id].firstMatch, prefix: "u9_sliver", count: 18)
+        sleep(2)
+        snap("u10_sliver_after")
+        note("D after: label \(app.buttons[third.id].firstMatch.label)")
+    }
+
+    // MARK: 12 只补拍「小灯排只剩一条边」（慢速拖动会触发长按菜单，这里改用快拖 + 按住不放）
+
+    func test12_sliverOnly() throws {
+        app.launchEnvironment["HOLO_STORY_FILE"] = "story_upward.json"
+        app.launchArguments += ["-HoloDaylightPeriod=noon"]
+        // 全新安装：第一次启动只负责写剧本，写完重启一次
+        coldLaunch()
+        sleep(8)
+        coldLaunch()
+        note("==== test12 begin ====")
+        XCTAssertTrue(enterHomeButton("习惯"), "首页没有习惯入口")
+        XCTAssertTrue(waitFor("habit.tab.review", 15), "未进入习惯模块")
+        sleep(3)
+        let scrollView = app.scrollViews.firstMatch
+        let scrollTop = scrollView.frame.minY
+        note("screen \(describe(app.frame)) scroll \(describe(scrollView.frame))")
+        note("0 at top: \(habitLampCountText()) tally \(describe(tallyFrame()))")
+
+        var reached = false
+        for distance in [58, 61, 56, 63, 59, 57] where !reached {
+            // 手指落在「没打卡」的那一行上（落在已打卡的行上会弹长按菜单），慢速拖动、到位后停一下再松手
+            var y: CGFloat = 0.4
+            for lamp in buttonsMatching(
+                "identifier BEGINSWITH 'habit.row.' AND identifier CONTAINS '.record' AND label == '打卡'"
+            ).allElementsBoundByIndex {
+                let f = lamp.frame
+                if f.minY > scrollTop + 80, f.maxY < app.frame.maxY - 140 {
+                    y = (f.midY - 10) / app.frame.height
+                    break
+                }
+            }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: y))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: y - CGFloat(distance) / app.frame.height))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
+            sleep(2)
+            let frame = tallyFrame()
+            let visible = frame.isNull ? -1 : frame.maxY - scrollTop
+            note("D try \(distance): tally \(describe(frame)) visible=\(visible)")
+            if visible >= 6 && visible <= 14 { reached = true }   // 行高 20、小灯 9 且居中：露出 6~14 点 = 小灯被切
+        }
+        if !reached { app.swipeDown(); sleep(2) }
+        sleep(1)
+        // 万一仍弹着长按菜单：点一下页头空白处收掉
+        if pickUnrecordedLamp(nearHeightFraction: 0.5) == nil {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+            sleep(2)
+            note("D dismissed overlay: tally \(describe(tallyFrame()))")
+        }
+        snap("u8_sliver_before")
+        note("D sliver: tally \(describe(tallyFrame())) scroll \(describe(scrollView.frame))")
+        for lamp in buttonsMatching("identifier BEGINSWITH 'habit.row.' AND identifier CONTAINS '.record'").allElementsBoundByIndex {
+            note("D row \(lamp.label) \(describe(lamp.frame)) hittable=\(lamp.isHittable)")
+        }
+        guard let third = pickUnrecordedLamp(nearHeightFraction: 0.5) else {
+            note("D 没有可点的灯")
+            XCTFail("小灯排只剩一条边时没有可点的灯")
+            return
+        }
+        note("D lamp \(third.id) \(describe(third.frame))")
+        tapAndBurst(app.buttons[third.id].firstMatch, prefix: "u9_sliver", count: 18)
+        sleep(2)
+        snap("u10_sliver_after")
+        note("D after: label \(app.buttons[third.id].firstMatch.label)")
+    }
 }

@@ -1,0 +1,128 @@
+{
+ "meta": {
+  "storyId": "upward-flight-verify-v1",
+  "persona": "小满"
+ },
+ "habits": [
+  {
+   "name": "喝水",
+   "type": "checkIn",
+   "icon": "drop.fill",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "读书",
+   "type": "checkIn",
+   "icon": "book.fill",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "冥想",
+   "type": "checkIn",
+   "icon": "brain.head.profile",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "写日记",
+   "type": "checkIn",
+   "icon": "square.and.pencil",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "早睡",
+   "type": "checkIn",
+   "icon": "moon.stars.fill",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "走路",
+   "type": "checkIn",
+   "icon": "figure.walk",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "练琴",
+   "type": "checkIn",
+   "icon": "music.note",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "晒太阳",
+   "type": "checkIn",
+   "icon": "sun.max.fill",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "复盘",
+   "type": "checkIn",
+   "icon": "list.bullet",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "整理",
+   "type": "checkIn",
+   "icon": "folder.fill",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "护肤",
+   "type": "checkIn",
+   "icon": "heart.fill",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "拉伸",
+   "type": "checkIn",
+   "icon": "star.fill",
+   "color": "#3B82F6",
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "熬夜刷手机",
+   "type": "checkIn",
+   "icon": "iphone",
+   "color": "#B45309",
+   "isBadHabit": true,
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "喝奶茶",
+   "type": "checkIn",
+   "icon": "cup.and.saucer",
+   "color": "#B45309",
+   "isBadHabit": true,
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "暴饮暴食",
+   "type": "checkIn",
+   "icon": "fork.knife",
+   "color": "#B45309",
+   "isBadHabit": true,
+   "createdAt": "2025-10-21T08:00"
+  },
+  {
+   "name": "赖床",
+   "type": "checkIn",
+   "icon": "zzz",
+   "color": "#B45309",
+   "isBadHabit": true,
+   "createdAt": "2025-10-21T08:00"
+  }
+ ],
+ "habitRecords": [],
+ "tasks": [],
+ "transactions": [],
+ "thoughts": []
+}
