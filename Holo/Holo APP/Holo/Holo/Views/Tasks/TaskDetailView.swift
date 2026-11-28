@@ -119,6 +119,12 @@ struct TaskDetailView: View {
     @State private var attachmentsRevision = 0
     @State private var pendingCameraImageData: Data?
 
+    // ===== 冲突轻提示（方案 §4，只在新建或改时间后提醒，不拦保存）=====
+    @State private var conflictCandidateId = UUID()
+    @State private var initialTimingSignature: String = ""
+    @State private var pendingConflictMove: PendingTaskConflictMove?
+    @State private var editedTimeWindow: TaskTimeWindow? = nil
+
     private static let logger = Logger(subsystem: "com.holo.app", category: "TaskDetailView")
 
     // MARK: - Init
@@ -286,7 +292,13 @@ struct TaskDetailView: View {
                                 plannedStart: $plannedStart,
                                 plannedEnd: $plannedEnd,
                                 classificationImportance: $classificationImportance,
-                                classificationUrgencyMode: $classificationUrgencyMode
+                                classificationUrgencyMode: $classificationUrgencyMode,
+                                conflictCandidateId: existingTask?.id ?? conflictCandidateId,
+                                conflictTitle: title.isEmpty ? (existingTask?.title ?? "") : title,
+                                conflictTimeWindow: editedTimeWindow ?? .unspecified,
+                                conflictCheckEnabled: existingTask == nil || currentTimingSignature != initialTimingSignature,
+                                pendingConflictMove: $pendingConflictMove,
+                                onMoveSelfConflict: applySelfConflictSuggestion
                             )
 
                             autosaveHint
@@ -363,6 +375,9 @@ struct TaskDetailView: View {
         }
         .onAppear {
             appearedAt = Date()
+            if initialTimingSignature.isEmpty {
+                initialTimingSignature = currentTimingSignature
+            }
         }
         // confirm 落库成功回执：命中当前详情任务且带计划时间段、未记录过时长 → 弹「实际用了多久」
         .onReceive(completionCoordinator.$lastConfirmed) { confirmed in
@@ -397,7 +412,12 @@ struct TaskDetailView: View {
                 hasPlannedRange: $hasPlannedRange,
                 plannedStart: $plannedStart,
                 plannedEnd: $plannedEnd,
-                defaultDay: hasDueDate ? dueDate : nil
+                defaultDay: hasDueDate ? dueDate : nil,
+                taskId: existingTask?.id,
+                taskTitle: title.isEmpty ? (existingTask?.title ?? "") : title,
+                onPendingConflictMove: { move in
+                    if let move { pendingConflictMove = move }
+                }
             )
         }
         .sheet(isPresented: $showMoveToQuadrantSheet) {
@@ -430,6 +450,7 @@ struct TaskDetailView: View {
                         isAllDay: !hasTime,
                         completed: task.completed
                     ),
+                    taskId: task.id,
                     onPostpone: applyDetailPostpone
                 )
             }
@@ -1214,9 +1235,11 @@ struct TaskDetailView: View {
                         // 收件箱是显式保存意图：nil 会被「不修改」语义吞掉，任务永远留在原清单
                         list: selectedList.map { TodoRepository.TaskListUpdate.set($0) } ?? .clear,
                         reminders: remindersToSave,
-                        plannedTime: hasPlannedRange ? .set(start: plannedStart, end: plannedEnd) : .clear
+                        plannedTime: hasPlannedRange ? .set(start: plannedStart, end: plannedEnd) : .clear,
+                        timeWindow: editedTimeWindow
                     )
 
+                    pendingConflictMove?.apply(using: repository)
                     try applyRepeatRule(to: task, shouldCreate: shouldCreateRepeat)
                 } else {
                     let newTask = try repository.createTask(
@@ -1229,8 +1252,10 @@ struct TaskDetailView: View {
                         isAllDay: !hasTime,
                         reminders: remindersToSave,
                         plannedStart: hasPlannedRange ? plannedStart : nil,
-                        plannedEnd: hasPlannedRange ? plannedEnd : nil
+                        plannedEnd: hasPlannedRange ? plannedEnd : nil,
+                        timeWindow: editedTimeWindow ?? .unspecified
                     )
+                    pendingConflictMove?.apply(using: repository)
 
                     // 记忆本次选择的清单，下次创建任务时默认使用
                     lastSelectedListId = selectedListId?.uuidString
@@ -1314,6 +1339,32 @@ struct TaskDetailView: View {
             repeatEndDate: $repeatEndDate,
             repeatEndCount: $repeatEndCount
         )
+    }
+
+    // MARK: - 冲突检查辅助
+
+    private var currentTimingSignature: String {
+        let dueStamp = hasDueDate ? Int(dueDate.timeIntervalSince1970) : 0
+        let plannedStamp = hasPlannedRange
+            ? "\(Int(plannedStart.timeIntervalSince1970))-\(Int(plannedEnd.timeIntervalSince1970))"
+            : "0"
+        return "\(hasDueDate)|\(hasTime)|\(dueStamp)|\(plannedStamp)"
+    }
+
+    private func applySelfConflictSuggestion(_ suggestion: TaskRescheduleSuggestion) {
+        if hasPlannedRange {
+            let duration = max(plannedEnd.timeIntervalSince(plannedStart), 15 * 60)
+            plannedStart = suggestion.newDueDate
+            plannedEnd = min(
+                suggestion.newDueDate.addingTimeInterval(duration),
+                PlannedRangeContract.dayEnd(from: suggestion.newDueDate, calendar: .current)
+            )
+        } else {
+            hasDueDate = true
+            hasTime = true
+            dueDate = suggestion.newDueDate
+            editedTimeWindow = suggestion.window
+        }
     }
 }
 

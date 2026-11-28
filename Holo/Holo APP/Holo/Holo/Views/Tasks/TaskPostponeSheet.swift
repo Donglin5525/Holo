@@ -17,10 +17,15 @@ struct TaskPostponeSheet: View {
     let dueDate: Date?
     let isAllDay: Bool
     let isOverdue: Bool
+    var taskId: UUID? = nil
     let onPostpone: (TaskPostponeOption) -> Void
 
     /// 自定义档：内嵌日期选择展开态
     @State private var customDate = Date()
+    @State private var fallbackCandidateId = UUID()
+    @State private var conflictReport: TaskConflictReport?
+    @State private var pendingConflictMove: PendingTaskConflictMove?
+    @State private var dismissedPairKey: String?
 
     private var options: [TaskPostponeOption] {
         TaskPostponePolicy.options(
@@ -104,6 +109,9 @@ struct TaskPostponeSheet: View {
             let calendar = Calendar.current
             let base = dueDate ?? Date()
             customDate = calendar.date(byAdding: .day, value: 1, to: base) ?? base
+        }
+        .task(id: conflictCheckKey) {
+            await refreshConflictReport()
         }
     }
 
@@ -190,8 +198,23 @@ struct TaskPostponeSheet: View {
             .environment(\.locale, Locale(identifier: "zh_CN"))
             .tint(.holoPrimary)
 
+            if !isAllDay {
+                if let pendingMove = pendingConflictMove {
+                    TaskConflictPendingMoveView(label: pendingMove.label) {
+                        pendingConflictMove = nil
+                    }
+                } else if let conflictReport {
+                    TaskConflictHintView(
+                        report: conflictReport,
+                        onSelect: handleConflictSuggestion,
+                        onKeepBoth: handleKeepBothConflict
+                    )
+                }
+            }
+
             Button {
                 HapticManager.selection()
+                pendingConflictMove?.apply(using: TodoRepository.shared)
                 let customOption = TaskPostponeOption(
                     id: "custom-applied",
                     label: String(localized: "自定义"),
@@ -300,5 +323,63 @@ struct TaskPostponeSheet: View {
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: date)
+    }
+
+    // MARK: - 冲突检查
+
+    private var activeCandidateId: UUID { taskId ?? fallbackCandidateId }
+
+    private var conflictCheckKey: String {
+        "\(isAllDay)|\(Int(customDate.timeIntervalSince1970))"
+    }
+
+    private func refreshConflictReport() async {
+        guard !isAllDay else {
+            conflictReport = nil
+            return
+        }
+        let input = TaskTimeInput(
+            id: activeCandidateId,
+            title: title,
+            dueDate: customDate,
+            isAllDay: false,
+            plannedStart: nil,
+            plannedEnd: nil,
+            timeWindow: .unspecified
+        )
+        let fetched = await TaskConflictService.shared.report(for: input)
+        if let fetched,
+           TaskConflictDismissalStore.pairKey(fetched.candidate, fetched.conflict.other) == dismissedPairKey {
+            conflictReport = nil
+        } else {
+            conflictReport = fetched
+        }
+    }
+
+    private func handleConflictSuggestion(_ suggestion: TaskRescheduleSuggestion, label: String) {
+        switch suggestion.target {
+        case .task(let id) where id == activeCandidateId:
+            customDate = suggestion.newDueDate
+            pendingConflictMove = nil
+            dismissedPairKey = nil
+        case .task(let id):
+            pendingConflictMove = PendingTaskConflictMove(
+                taskId: id, dueDate: suggestion.newDueDate,
+                window: suggestion.window, label: label
+            )
+            conflictReport = nil
+        case .calendar:
+            break
+        }
+    }
+
+    private func handleKeepBothConflict() {
+        if let report = conflictReport {
+            if taskId != nil {
+                TaskConflictService.shared.dismiss(candidate: report.candidate, other: report.conflict.other)
+            }
+            dismissedPairKey = TaskConflictDismissalStore.pairKey(report.candidate, report.conflict.other)
+        }
+        conflictReport = nil
     }
 }

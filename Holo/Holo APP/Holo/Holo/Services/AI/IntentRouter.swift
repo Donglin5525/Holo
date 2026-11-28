@@ -650,8 +650,10 @@ final class IntentRouter {
             dueDate: dueDate,
             isAllDay: !hasTime,
             reminders: reminders,
-            checkItemTitles: checkItemTitles.isEmpty ? nil : checkItemTitles
+            checkItemTitles: checkItemTitles.isEmpty ? nil : checkItemTitles,
+            timeWindow: TaskPendingDefaults.effectiveTimeWindow(data: data)
         )
+        let conflictMoveNote = applyPendingConflictMove(data: data, repository: todoRepo)
 
         // 重复任务：参数已通过 RepeatRuleContract 整单验证，这里只负责落库
         if case .ready(let ruleType, let interval, let weekdays, let monthDay) = repeatSetup {
@@ -668,10 +670,23 @@ final class IntentRouter {
         logger.info("任务已创建：\(title)")
 
         return RouteResult(
-            text: AIResponseTextBuilder.taskCreated(title: title, dueDate: dueDate, hasTime: hasTime, subtaskCount: checkItemTitles.count) + (listNote ?? ""),
+            text: AIResponseTextBuilder.taskCreated(title: title, dueDate: dueDate, hasTime: hasTime, subtaskCount: checkItemTitles.count) + (listNote ?? "") + (conflictMoveNote ?? ""),
             taskId: task.id,
             linkedEntity: LinkedEntity(type: .task, id: task.id)
         )
+    }
+
+    /// 确认卡上选了「挪另一个任务」：新任务落库后一起改；目标已删/已完成就跳过，不影响新建
+    private func applyPendingConflictMove(data: [String: String], repository: TodoRepository) -> String? {
+        guard let move = TaskPendingDefaults.pendingConflictMove(data: data),
+              let other = repository.findTask(by: move.taskId), !other.completed else { return nil }
+        do {
+            try repository.updateTask(other, dueDate: .set(move.dueDate), isAllDay: false, timeWindow: move.window)
+            return "，「\(other.title)」也已按建议改期"
+        } catch {
+            logger.error("冲突改期失败：\(error.localizedDescription)")
+            return "，但「\(other.title)」没能改期，请到任务里手动调整"
+        }
     }
 
     // MARK: - 重复参数解析与整单验证（R05）

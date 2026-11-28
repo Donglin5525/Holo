@@ -148,7 +148,7 @@ nonisolated enum ChatCardData: Equatable {
                     .sorted { $0.offsetMinutes > $1.offsetMinutes }
                 effectiveReminderTitles = (absolute + relative).map(\.displayTitle)
             }
-            return .task(TaskCardData(
+            var card = TaskCardData(
                 title: title,
                 dueDate: userDueDate ?? data["dueDate"],
                 priority: data["priority"],
@@ -177,7 +177,12 @@ nonisolated enum ChatCardData: Equatable {
                 isFailed: data["confirmationStatus"] == "failed",
                 isCancelled: data["confirmationStatus"] == "cancelled",
                 confirmationError: data["errorText"] ?? data["confirmationError"]
-            ))
+            )
+            card.effectiveDueDate = effectiveHasTime ? effectiveDue : nil
+            card.timeWindowRaw = TaskPendingDefaults.effectiveTimeWindow(data: data).rawValue
+            card.conflictDismissed = data[TaskPendingDefaults.conflictDismissedKey] == "1"
+            card.pendingConflictMoveLabel = TaskPendingDefaults.pendingConflictMove(data: data)?.label
+            return .task(card)
 
         case .modifyTaskItems:
             // 目标任务标题由 Coordinator 从「最近关联任务」补全到 targetTaskTitle
@@ -702,6 +707,11 @@ nonisolated struct TaskCardData: Equatable {
     var isCancelled: Bool = false
     /// 失败原因文案
     var confirmationError: String? = nil
+    /// 冲突提示（待确认创建卡）：生效截止时刻、模糊时段、是否已选「都保留」、待一起生效的改期说明
+    var effectiveDueDate: Date? = nil
+    var timeWindowRaw: Int16 = 0
+    var conflictDismissed: Bool = false
+    var pendingConflictMoveLabel: String? = nil
 
     init(
         title: String,

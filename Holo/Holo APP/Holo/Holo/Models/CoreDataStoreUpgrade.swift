@@ -75,6 +75,9 @@ nonisolated enum CoreDataStoreUpgrade {
         ]),
         PropertyBatch(release: "固定支出订阅提醒与自定义外观", additions: [
             "SpendingProject": ["reminderEnabled", "reminderLeadDays", "icon"]
+        ]),
+        PropertyBatch(release: "任务日程冲突提示（模糊时段）", additions: [
+            "TodoTask": ["timeWindowRaw"]
         ])
     ]
 

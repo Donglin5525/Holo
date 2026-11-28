@@ -40,6 +40,13 @@ struct TaskCreationSheet: View {
     /// 首次保存已建成的任务：后续步骤（重复规则）失败重试时跳过重建，杜绝重复任务（R11）
     @State private var createdTask: TodoTask? = nil
 
+    // MARK: 冲突轻提示（方案 §4，本地规则，不拦保存）
+    @State private var conflictCandidateId = UUID()
+    @State private var conflictReport: TaskConflictReport?
+    @State private var pendingConflictMove: PendingTaskConflictMove?
+    @State private var dismissedConflictPairKey: String?
+    @State private var selectedTimeWindow: TaskTimeWindow = .unspecified
+
     init(
         repository: TodoRepository,
         context: TaskCreationContext = TaskCreationContext()
@@ -142,6 +149,22 @@ struct TaskCreationSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel(dueChipText)
 
+            if let pendingMove = pendingConflictMove {
+                TaskConflictPendingMoveView(label: pendingMove.label) {
+                    pendingConflictMove = nil
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+            } else if let conflictReport {
+                TaskConflictHintView(
+                    report: conflictReport,
+                    onSelect: handleConflictSuggestion,
+                    onKeepBoth: handleKeepBothConflict
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+            }
+
             Button {
                 save()
             } label: {
@@ -163,9 +186,12 @@ struct TaskCreationSheet: View {
         }
         .padding(.bottom, 16)
         .background(Color.holoCardBackground)
-        .presentationDetents([.height(372)])
+        .presentationDetents([.height(hasConflictBanner ? 446 : 372)])
         // 弹层背后全屏压暗（原型 scrim rgba(22,20,15,.25)）
         .presentationBackground(TaskQuadrantPalette.scrim(0.25))
+        .task(id: conflictCheckKey) {
+            await refreshConflictReport()
+        }
         .sheet(isPresented: $showTimeSheet) {
             TaskDatePickerSheet(
                 dueDate: $draft.dueDate,
@@ -266,6 +292,82 @@ struct TaskCreationSheet: View {
         }
     }
 
+    // MARK: - 冲突检查
+
+    private var hasConflictBanner: Bool {
+        pendingConflictMove != nil || conflictReport != nil
+    }
+
+    private var conflictCheckKey: String {
+        let dueStamp = draft.hasDueDate ? Int(draft.dueDate.timeIntervalSince1970) : 0
+        let plannedStamp = draft.hasPlannedRange
+            ? "\(Int(draft.plannedStart.timeIntervalSince1970))-\(Int(draft.plannedEnd.timeIntervalSince1970))"
+            : "0"
+        return "\(draft.hasDueDate)|\(draft.dueIsAllDay)|\(dueStamp)|\(plannedStamp)|\(selectedTimeWindow.rawValue)|\(hasRepeat)"
+    }
+
+    private func refreshConflictReport() async {
+        guard (draft.hasDueDate && !draft.dueIsAllDay) || draft.hasPlannedRange else {
+            conflictReport = nil
+            return
+        }
+        let input = TaskTimeInput(
+            id: conflictCandidateId,
+            title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? String(localized: "新任务") : draft.title,
+            dueDate: draft.hasDueDate ? draft.dueDate : nil,
+            isAllDay: draft.hasDueDate && draft.dueIsAllDay,
+            plannedStart: draft.hasPlannedRange ? draft.plannedStart : nil,
+            plannedEnd: draft.hasPlannedRange ? draft.plannedEnd : nil,
+            timeWindow: selectedTimeWindow,
+            hasRepeatRule: hasRepeat
+        )
+        let fetched = await TaskConflictService.shared.report(for: input)
+        if let fetched,
+           TaskConflictDismissalStore.pairKey(fetched.candidate, fetched.conflict.other) == dismissedConflictPairKey {
+            conflictReport = nil
+        } else {
+            conflictReport = fetched
+        }
+    }
+
+    private func handleConflictSuggestion(_ suggestion: TaskRescheduleSuggestion, label: String) {
+        switch suggestion.target {
+        case .task(let id) where id == conflictCandidateId:
+            if draft.hasPlannedRange {
+                let duration = max(draft.plannedEnd.timeIntervalSince(draft.plannedStart), 15 * 60)
+                draft.plannedStart = suggestion.newDueDate
+                draft.plannedEnd = min(
+                    suggestion.newDueDate.addingTimeInterval(duration),
+                    PlannedRangeContract.dayEnd(from: suggestion.newDueDate, calendar: .current)
+                )
+            } else {
+                draft.hasDueDate = true
+                draft.dueIsAllDay = false
+                draft.dueDate = suggestion.newDueDate
+                selectedTimeWindow = suggestion.window
+            }
+            draft.markEdited()
+            pendingConflictMove = nil
+            dismissedConflictPairKey = nil
+        case .task(let id):
+            pendingConflictMove = PendingTaskConflictMove(
+                taskId: id, dueDate: suggestion.newDueDate,
+                window: suggestion.window, label: label
+            )
+            conflictReport = nil
+        case .calendar:
+            break
+        }
+    }
+
+    private func handleKeepBothConflict() {
+        if let report = conflictReport {
+            dismissedConflictPairKey = TaskConflictDismissalStore.pairKey(report.candidate, report.conflict.other)
+        }
+        conflictReport = nil
+    }
+
     private func save() {
         guard let title = draft.submitTitle, draft.isPlannedRangeValid, !isSaving else { return }
         isSaving = true
@@ -288,9 +390,11 @@ struct TaskCreationSheet: View {
                         reminders: selectedReminders.isEmpty ? nil : selectedReminders,
                         checkItemTitles: nil,
                         plannedStart: draft.hasPlannedRange ? draft.plannedStart : nil,
-                        plannedEnd: draft.hasPlannedRange ? draft.plannedEnd : nil
+                        plannedEnd: draft.hasPlannedRange ? draft.plannedEnd : nil,
+                        timeWindow: selectedTimeWindow
                     )
                     createdTask = task
+                    pendingConflictMove?.apply(using: repository)
                 }
 
                 // 重复规则（有截止日才有意义，与详情同一套规则创建）

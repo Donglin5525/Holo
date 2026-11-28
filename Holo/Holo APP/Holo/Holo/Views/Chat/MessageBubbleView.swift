@@ -49,6 +49,7 @@ struct MessageBubbleView: View {
     var onTaskEditReminders: ((ChatMessageViewData, TaskCardData) -> Void)? = nil
     var onTaskEditList: ((ChatMessageViewData, TaskCardData) -> Void)? = nil
     var onTaskEditContent: ((ChatMessageViewData, TaskCardData) -> Void)? = nil
+    var onTaskConflictPatch: ((ChatMessageViewData, TaskCardData, [String: String]) -> Void)? = nil
     var onTransactionConfirm: ((ChatMessageViewData, TransactionCardData) -> Void)? = nil
     var onTransactionCancel: ((ChatMessageViewData, TransactionCardData) -> Void)? = nil
     var onTransactionModifyCategory: ((ChatMessageViewData, TransactionCardData) -> Void)? = nil
@@ -633,6 +634,8 @@ struct MessageBubbleView: View {
                 onTaskEditList?(message, taskData)
             } onEditContent: {
                 onTaskEditContent?(message, taskData)
+            } onConflictPatch: { patch in
+                onTaskConflictPatch?(message, taskData, patch)
             }
         case .budget(let budgetData):
             BudgetChatCard(data: budgetData) {

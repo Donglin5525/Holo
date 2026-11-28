@@ -20,8 +20,16 @@ struct PlannedTimeRangeSheet: View {
 
     /// 首次开启时落在哪一天（通常传截止日，无截止日则今天）
     var defaultDay: Date?
+    /// 冲突检查上下文（不传时用临时 ID，不影响旧调用方）
+    var taskId: UUID? = nil
+    var taskTitle: String = ""
+    var onPendingConflictMove: ((PendingTaskConflictMove?) -> Void)? = nil
 
     private let calendar = Calendar.current
+    @State private var fallbackCandidateId = UUID()
+    @State private var conflictReport: TaskConflictReport?
+    @State private var pendingConflictMove: PendingTaskConflictMove?
+    @State private var dismissedPairKey: String?
 
     /// 当天 23:59，结束时刻与自动修正的上界（保证不跨天）。
     /// R06（2026-10-04 体检）：日界按日历推进——夏令时切换日一天可能是 23/25 小时，
@@ -41,6 +49,20 @@ struct PlannedTimeRangeSheet: View {
 
                         if hasPlannedRange {
                             rangeEditorSection
+
+                            if let pendingMove = pendingConflictMove {
+                                TaskConflictPendingMoveView(label: pendingMove.label) {
+                                    pendingConflictMove = nil
+                                }
+                                .padding(.horizontal, 4)
+                            } else if let conflictReport {
+                                TaskConflictHintView(
+                                    report: conflictReport,
+                                    onSelect: handleConflictSuggestion,
+                                    onKeepBoth: handleKeepBothConflict
+                                )
+                                .padding(.horizontal, 4)
+                            }
                         }
                     }
                     .padding(.horizontal, HoloSpacing.lg)
@@ -66,6 +88,7 @@ struct PlannedTimeRangeSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("确定") {
                         clampEndAfterStartChange()
+                        onPendingConflictMove?(pendingConflictMove)
                         dismiss()
                     }
                     .foregroundColor(.holoPrimary)
@@ -73,9 +96,12 @@ struct PlannedTimeRangeSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(360), .large])
+        .presentationDetents([.height(hasConflictBanner ? 440 : 360), .large])
         .presentationDragIndicator(.visible)
         .onAppear { applyDefaultsIfNeeded() }
+        .task(id: conflictCheckKey) {
+            await refreshConflictReport()
+        }
     }
 
     // MARK: - Sections
@@ -209,5 +235,73 @@ struct PlannedTimeRangeSheet: View {
         dayComps.hour = time.hour
         dayComps.minute = time.minute
         return calendar.date(from: dayComps) ?? date
+    }
+
+    // MARK: - 冲突检查
+
+    private var activeCandidateId: UUID { taskId ?? fallbackCandidateId }
+
+    private var hasConflictBanner: Bool {
+        pendingConflictMove != nil || conflictReport != nil
+    }
+
+    private var conflictCheckKey: String {
+        "\(hasPlannedRange)|\(Int(plannedStart.timeIntervalSince1970))|\(Int(plannedEnd.timeIntervalSince1970))"
+    }
+
+    private func refreshConflictReport() async {
+        guard hasPlannedRange, plannedEnd > plannedStart else {
+            conflictReport = nil
+            return
+        }
+        let input = TaskTimeInput(
+            id: activeCandidateId,
+            title: taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? String(localized: "当前任务") : taskTitle,
+            dueDate: nil,
+            isAllDay: false,
+            plannedStart: plannedStart,
+            plannedEnd: plannedEnd,
+            timeWindow: .unspecified
+        )
+        let fetched = await TaskConflictService.shared.report(for: input)
+        if let fetched,
+           TaskConflictDismissalStore.pairKey(fetched.candidate, fetched.conflict.other) == dismissedPairKey {
+            conflictReport = nil
+        } else {
+            conflictReport = fetched
+        }
+    }
+
+    private func handleConflictSuggestion(_ suggestion: TaskRescheduleSuggestion, label: String) {
+        switch suggestion.target {
+        case .task(let id) where id == activeCandidateId:
+            let duration = max(plannedEnd.timeIntervalSince(plannedStart), 15 * 60)
+            plannedStart = suggestion.newDueDate
+            plannedEnd = min(
+                suggestion.newDueDate.addingTimeInterval(duration),
+                PlannedRangeContract.dayEnd(from: suggestion.newDueDate, calendar: calendar)
+            )
+            pendingConflictMove = nil
+            dismissedPairKey = nil
+        case .task(let id):
+            pendingConflictMove = PendingTaskConflictMove(
+                taskId: id, dueDate: suggestion.newDueDate,
+                window: suggestion.window, label: label
+            )
+            conflictReport = nil
+        case .calendar:
+            break
+        }
+    }
+
+    private func handleKeepBothConflict() {
+        if let report = conflictReport {
+            if taskId != nil {
+                TaskConflictService.shared.dismiss(candidate: report.candidate, other: report.conflict.other)
+            }
+            dismissedPairKey = TaskConflictDismissalStore.pairKey(report.candidate, report.conflict.other)
+        }
+        conflictReport = nil
     }
 }

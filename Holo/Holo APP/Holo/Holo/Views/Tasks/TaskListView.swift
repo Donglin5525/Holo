@@ -372,6 +372,7 @@ struct TaskListView: View {
                     dueDate: task.dueDate,
                     isAllDay: task.isAllDay,
                     isOverdue: task.isOverdue,
+                    taskId: task.id,
                     onPostpone: { option in applyPostpone(task, option: option) }
                 )
             }

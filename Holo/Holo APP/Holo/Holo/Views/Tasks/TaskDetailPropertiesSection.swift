@@ -31,6 +31,12 @@ struct TaskDetailPropertiesSection: View {
     @Binding var plannedEnd: Date
     @Binding var classificationImportance: TaskImportance
     @Binding var classificationUrgencyMode: TaskUrgencyMode
+    var conflictCandidateId: UUID = UUID()
+    var conflictTitle: String = ""
+    var conflictTimeWindow: TaskTimeWindow = .unspecified
+    var conflictCheckEnabled: Bool = false
+    var pendingConflictMove: Binding<PendingTaskConflictMove?> = .constant(nil)
+    var onMoveSelfConflict: ((TaskRescheduleSuggestion) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -124,6 +130,25 @@ struct TaskDetailPropertiesSection: View {
                 .padding(.vertical, 8)
             }
             .buttonStyle(.plain)
+
+            if conflictCheckEnabled || pendingConflictMove.wrappedValue != nil {
+                TaskFormConflictBanner(
+                    candidateId: conflictCandidateId,
+                    title: conflictTitle,
+                    dueDate: hasDueDate ? dueDate : nil,
+                    isAllDay: hasDueDate && !hasTime,
+                    plannedStart: hasPlannedRange ? plannedStart : nil,
+                    plannedEnd: hasPlannedRange ? plannedEnd : nil,
+                    timeWindow: conflictTimeWindow,
+                    hasRepeatRule: hasRepeat,
+                    isEnabled: conflictCheckEnabled,
+                    persistDismissal: existingTask != nil,
+                    pendingMove: pendingConflictMove,
+                    onMoveSelf: { suggestion in onMoveSelfConflict?(suggestion) }
+                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            }
 
             Divider().padding(.horizontal, 12)
 

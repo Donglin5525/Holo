@@ -22,6 +22,8 @@ struct TaskChatCard: View {
     var onEditReminders: (() -> Void)?
     var onEditList: (() -> Void)?
     var onEditContent: (() -> Void)?
+    /// 冲突提示的选项写回（改期建议 / 都保留 / 撤销）
+    var onConflictPatch: (([String: String]) -> Void)?
 
     var body: some View {
         ChatCardView(isDeleted: isDeleted, onTap: data.requiresConfirmation ? nil : onTap) {
@@ -82,6 +84,7 @@ struct TaskChatCard: View {
 
             if showsSettingsSection {
                 settingsSection
+                TaskChatConflictSection(data: data) { patch in onConflictPatch?(patch) }
             }
 
             if data.requiresConfirmation {

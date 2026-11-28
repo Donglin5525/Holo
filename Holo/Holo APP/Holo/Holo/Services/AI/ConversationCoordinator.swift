@@ -634,6 +634,13 @@ final class ConversationCoordinator {
                 // 透传原话：确认执行（confirmPendingTask → route）无法拿到对话上下文，
                 // 存进 renderData 让 IntentRouter 的原文兜底解析（漏填时间/日期时）仍然生效
                 renderData["originalInput"] = text
+                // 冲突提示的模糊时段：只建一个任务时，原话里的「下午」才能确定属于它（方案 §2.2）
+                if taskGroupPlan == nil, parseBatch.items.filter({ $0.intent == .createTask }).count == 1 {
+                    let window = TaskTimeWindow.detect(in: text)
+                    if window != .unspecified {
+                        renderData[TaskPendingDefaults.timeWindowKey] = String(window.rawValue)
+                    }
+                }
                 executionItems.append(
                     AIExecutionItem(
                         id: UUID().uuidString,

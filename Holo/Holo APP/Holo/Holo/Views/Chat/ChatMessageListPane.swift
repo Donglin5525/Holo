@@ -240,6 +240,9 @@ struct ChatMessageListPane: View {
             onTaskEditContent: { msg, taskData in
                 actions.onTaskEdit(PendingTaskEdit(messageID: msg.id, itemID: taskData.itemID, kind: .content))
             },
+            onTaskConflictPatch: { msg, taskData, patch in
+                viewModel.updatePendingTaskRenderData(from: msg, itemID: taskData.itemID, patch: patch)
+            },
             onTransactionConfirm: { msg, txData in
                 viewModel.confirmPendingTransaction(from: msg, itemID: txData.itemID)
             },

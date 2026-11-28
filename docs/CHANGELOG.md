@@ -13,6 +13,11 @@
 ## [Unreleased]
 
 ### Features
+- **iOS**: 任务日程冲突提示与本地改期建议（P0+P1+P2 全链路落地，纯客户端本地规则、不调 AI、免后端发版）
+  - 宽松判定与模糊时段：`TodoTask` 新增增量字段 `timeWindowRaw`（0 精确/1 上午/2 中午/3 下午/4 晚上，已在 `CoreDataStoreUpgrade` 登记升级簿；发版前需同步部署到 CloudKit 生产 Schema）；对话单任务自动从原话识别模糊时段，手改时间自动清回精确钟点；`ScheduleItem` 新增 `holoTaskId`（解析 `holo-task://`）剔除任务镜像日程避免自撞
+  - 纯本地改期引擎（`Services/Tasks/Conflict/`）：按「优先挪模糊时段、绝不挪系统日历、绝不顺手挪已有重复任务」选目标，按「当天冲突后 → 次日同时段 → 当天冲突前」在 08:00–22:00 且 ≥ 当前+1 小时内找空档；`TaskConflictDismissalStore` 本地记忆「都保留」任务对与时间签名，任一方改时间后自动重新判断
+  - 全入口轻提示接入（共用 `Views/Components/TaskConflictHintView.swift`，不弹窗、不变红、不拦保存）：对话确认卡（`TaskChatConflictSection` + 确认时一并落库「挪另一个任务」）、手动新建（`TaskCreationSheet`）、任务详情改时间与计划时间段（`TaskDetailView` / `TaskDetailPropertiesSection` / `PlannedTimeRangeSheet`，已有任务仅在动过时间后提醒）、延期弹层（`TaskPostponeSheet`）
+  - 验证：`TaskConflictTests` 25/25 + `TaskConflictCopyTests` 7/7 + `CoreDataSchemaHistoryTests` 10/10 全绿；六道静态守门 0 新增违例；无头模拟器端到端实测通过（顺手修复 `TaskChatConflictSection` 空 `Group` 吞 `.task` 缺陷）
 - **iOS**: 财务统计分析报表高审美改版与趋势图对齐/截止日期 Bug 修复（2026-11-26，纯客户端免后端发版）
   - 顶栏与纸本无卡重构：省去顶栏「统计分析」整行大字，日期切换胶囊居中合并进导航栏释放 44pt 空间；总览、明细、类别页全面去白卡外壳与残留圆体字（`design: .rounded`），改用 0.5pt 暖灰细线与纸底留白分层
   - 总览页主角化与三态解耦：`OverviewTabView` 周期汇总改为 34pt 衬线主角大数字 + 单行轻量三列次级指标；`TrendChartView` 拆分为「收支 | 余额 | 现金流」三态独立切换（一图一件事，未选中时不复读全月收支大字）；`HoloWaterfallChart` 头部精简为 2 行结论、行距放宽、右侧金额回归暖墨色并修复「期末水位」压条；`TopCategoryCard` 去掉双圆圈排名改用无卡 + 3pt 发丝占比条
