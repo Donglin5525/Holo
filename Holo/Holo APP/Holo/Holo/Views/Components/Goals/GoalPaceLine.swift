@@ -40,12 +40,41 @@ struct GoalPaceLine: View {
     var hidesSentenceWhenSnoozed = false
 
     @State private var showAdjust = false
+    @State private var showClosure = false
     @State private var refreshToken = 0
 
     var body: some View {
         let _ = refreshToken
         let snoozed = GoalQuickAdjustService.isSnoozed(goalID: goal.id)
-        if let model = GoalPaceLineModel.make(goal: goal, observation: observation),
+        if goal.goalStatus == .active,
+           let input = GoalPaceInputBuilder.input(goal: goal, observation: observation),
+           GoalPaceJudge.judge(input) == .achieved {
+            let days = max(1, (Calendar.current.dateComponents([.day], from: goal.baselineDate ?? goal.createdAt, to: Date()).day ?? 0) + 1)
+            HStack(spacing: 6) {
+                Text(String(localized: "达成了，用了 \(days) 天。"))
+                    .holoText(.supporting)
+                    .foregroundStyle(Color.holoToolText)
+                Button {
+                    showClosure = true
+                } label: {
+                    HStack(spacing: 2) {
+                        Text(String(localized: "收个尾"))
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    }
+                    .holoText(.supporting)
+                    .foregroundStyle(Color.holoToolAction)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("goal-pace-closure")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sheet(isPresented: $showClosure, onDismiss: { refreshToken += 1 }) {
+                GoalClosureSheet(goal: goal, isEarlyStop: false)
+                    .presentationDetents([.large])
+            }
+        } else if let model = GoalPaceLineModel.make(goal: goal, observation: observation),
            !(snoozed && hidesSentenceWhenSnoozed && model.sentence.offersAdjustment) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(model.sentence.text)

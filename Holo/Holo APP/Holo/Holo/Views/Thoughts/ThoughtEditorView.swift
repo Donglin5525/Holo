@@ -1204,6 +1204,15 @@ struct ThoughtEditorView: View {
             }
             .overlay { ThoughtStationeryBackground(style: selectedStyle) }
 
+            if let thoughtID = currentThoughtId {
+                ThoughtGoalBridgeBar(
+                    thoughtID: thoughtID,
+                    content: content,
+                    createdAt: currentThoughtObject?.createdAt ?? Date()
+                )
+                .padding(.horizontal, ThoughtLayout.contentInset)
+            }
+
             if let voiceInsertionStatus {
                 ThoughtVoiceInsertionNotice(
                     status: voiceInsertionStatus,

@@ -495,7 +495,8 @@ final class UserContextBuilder {
 
     private func buildGoalContext(limit: Int) -> String? {
         let goals = GoalRepository.shared.activeGoalsForAI(limit: limit)
-        guard !goals.isEmpty else { return nil }
+        let candidateHabitLines = buildUnlinkedNumericHabitTrends(limit: 3)
+        guard !goals.isEmpty || !candidateHabitLines.isEmpty else { return nil }
 
         let lines = goals.map { goal -> String in
             let deadlineSuffix: String = {
@@ -533,13 +534,47 @@ final class UserContextBuilder {
             return line
         }
 
-        return """
-        ## 当前目标
+        var sections: [String] = []
+        if !lines.isEmpty {
+            sections.append("""
+            ## 当前目标
 
-        （主动建议规则：对话自然相关时可围绕目标顺势给一句建议；每条回复最多涉及一个目标，语气平实，用户不感兴趣就不再提。标注「主动提醒已关闭」的目标绝不主动提起。）
+            （主动建议规则：对话自然相关时可围绕目标顺势给一句建议；每条回复最多涉及一个目标，语气平实，用户不感兴趣就不再提。标注「主动提醒已关闭」的目标绝不主动提起。）
 
-        \(lines.joined(separator: "\n"))
-        """
+            \(lines.joined(separator: "\n"))
+            """)
+        }
+        if !candidateHabitLines.isEmpty {
+            sections.append("""
+            ## 可直接拿来做目标参考的已有习惯数据
+
+            （当用户聊到想建相关目标时，优先引用下面真实基线和近期速度给现实建议，而不是凭空估算。）
+
+            \(candidateHabitLines.joined(separator: "\n"))
+            """)
+        }
+        return sections.joined(separator: "\n\n")
+    }
+
+    private func buildUnlinkedNumericHabitTrends(limit: Int) -> [String] {
+        let repo = HabitRepository.shared
+        repo.setup()
+        let now = Date()
+        var lines: [String] = []
+        for habit in repo.activeHabits where habit.isNumericType && !habit.isBadHabit && !habit.isArchived {
+            guard GoalHabitSourceLink.goals(usingHabit: habit.id).isEmpty,
+                  let suggestion = GoalSuggestionEngine.habitSuggestion(for: habit, now: now) else { continue }
+            let unit = suggestion.unit.flatMap { $0.isEmpty ? nil : " " + $0 } ?? ""
+            switch suggestion.kind {
+            case .measure(let first, let latest, let weeks, let slope):
+                let slopeText = slope.map { String(format: "，近4周日均 %+.2f%@", $0, unit) } ?? ""
+                lines.append("- 习惯「\(habit.name)」：近 \(weeks) 周从 \(GoalMetricEvaluator.formatValue(first)) 到 \(GoalMetricEvaluator.formatValue(latest))\(unit)\(slopeText)")
+            case .cumulative(let days, let total):
+                lines.append("- 习惯「\(habit.name)」：近 30 天记录 \(days) 天，累计 \(GoalMetricEvaluator.formatValue(total))\(unit)")
+            }
+            if lines.count >= limit { break }
+        }
+        return lines
     }
 
     /// 量化目标的预测结论行（供 AI 回答「照这个速度能不能达成」类问题）

@@ -107,6 +107,8 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
     case cumulative
     /// 达标型：当前水平到达/降到目标值，如减到 70kg
     case target
+    /// 保持型（第三批 ⑥）：达成后继续维持在目标值以下/以上，如保持在 65kg 以下
+    case maintain
 
     var id: String { rawValue }
 
@@ -115,6 +117,7 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
         case .process: return String(localized: "过程型")
         case .cumulative: return String(localized: "累积型")
         case .target: return String(localized: "达标型")
+        case .maintain: return String(localized: "保持型")
         }
     }
 
@@ -124,6 +127,7 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
         case .process: return String(localized: "拆成任务和习惯，靠行动推进")
         case .cumulative: return String(localized: "从 0 累计到一个总量，如跑 300km")
         case .target: return String(localized: "让当前水平到达一个值，如减到 70kg")
+        case .maintain: return String(localized: "持续保持在目标水平，如保持在 65kg 以下")
         }
     }
 }
@@ -157,7 +161,7 @@ enum GoalMetricSource: String, Codable, CaseIterable, Identifiable {
         switch kind {
         case .process: return [.manual]
         case .cumulative: return [.manual, .habit, .ledger, .healthKit]
-        case .target: return [.manual, .habit, .ledger, .healthKit]
+        case .target, .maintain: return [.manual, .habit, .ledger, .healthKit]
         }
     }
 }

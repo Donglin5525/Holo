@@ -830,9 +830,9 @@ struct GoalEditForm: View {
         case .cumulative:
             guard let target = draft.metricTargetValue, target.isFinite else { return String(localized: "数字还没填完") }
             guard target > 0 else { return String(localized: "目标量要大于 0") }
-        case .target:
+        case .target, .maintain:
             guard let target = draft.metricTargetValue, target.isFinite else { return String(localized: "数字还没填完") }
-            if draft.metricSource == .manual {
+            if draft.metricSource == .manual && draft.goalKind == .target {
                 guard let baseline = draft.metricBaselineValue, baseline.isFinite else { return String(localized: "数字还没填完") }
                 if draft.metricComparison == nil, baseline == target { return String(localized: "现在和目标不能一样") }
             }

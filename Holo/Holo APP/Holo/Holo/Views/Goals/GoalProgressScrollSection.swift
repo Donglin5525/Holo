@@ -278,6 +278,31 @@ struct GoalProgressScrollSection: View {
                 processHeroBlock
             }
 
+            if let origin = ThoughtGoalDetector.sourceThought(for: goal) {
+                Button {
+                    onOpenLinkedEntity(.thoughtDetail(thoughtId: origin.id))
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "quote.opening")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                        Text(origin.excerpt.isEmpty ? String(localized: "起因：查看关联想法") : String(localized: "起因：\(origin.excerpt)"))
+                            .goalJourneyText(.metadata)
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    }
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("goal-source-thought")
+            }
+
             heroPrimaryAction(snapshot: snapshot)
         }
         .padding(HoloSpacing.lg)

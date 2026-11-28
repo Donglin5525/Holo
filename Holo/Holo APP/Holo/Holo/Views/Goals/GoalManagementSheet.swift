@@ -23,6 +23,7 @@ struct GoalManagementSheet: View {
     let onDeleteConfirmed: (UUID, Bool) -> Void
 
     @State private var showDeleteConfirm = false
+    @State private var showEarlyClosure = false
     @State private var operationError: String?
     @State private var hintLevel: GoalProgressHintLevel = .keyMoments
 
@@ -166,6 +167,22 @@ struct GoalManagementSheet: View {
                         if goal.goalStatus != .completed {
                             rowDivider
                             Button {
+                                showEarlyClosure = true
+                            } label: {
+                                HoloSettingsRow(
+                                    icon: "flag.checkered",
+                                    iconColor: GoalJourneyStyle.action,
+                                    title: String(localized: "结束这个目标"),
+                                    subtitle: String(localized: "生成回顾卡，存进记忆长廊")
+                                ) {
+                                    HoloSettingsChevron()
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("goal-manage-early-closure")
+
+                            rowDivider
+                            Button {
                                 perform { try repository.updateStatus(goal, status: .completed) }
                                 dismiss()
                             } label: {
@@ -227,6 +244,12 @@ struct GoalManagementSheet: View {
             Button("知道了", role: .cancel) {}
         } message: {
             Text(operationError ?? "")
+        }
+        .sheet(isPresented: $showEarlyClosure) {
+            GoalClosureSheet(goal: goal, isEarlyStop: true) { _ in
+                dismiss()
+            }
+            .presentationDetents([.large])
         }
         }
     }

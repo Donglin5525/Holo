@@ -228,6 +228,27 @@ struct GoalPlanIntentV2: Codable, Equatable, Sendable {
     var originalWish: String?
     var successCriteria: String?
     var deadline: Date?
+    /// 第三批 ⑤：从某条想法定成的目标（零 Schema 改动，随 PlanRevision 跨设备同步）
+    var sourceThoughtID: UUID? = nil
+    var sourceThoughtExcerpt: String? = nil
+}
+
+/// 第三批 ⑥：目标达成或主动结束后的回顾卡快照（随 PlanRevision 跨设备同步，供记忆长廊展示）
+struct GoalClosureRecordV1: Codable, Equatable, Sendable, Identifiable {
+    var goalID: UUID
+    var title: String
+    var isEarlyStop: Bool
+    var closedAt: Date
+    var daysElapsed: Int
+    var recordCount: Int
+    var startValueText: String?
+    var endValueText: String?
+    var deltaText: String?
+    var sparklinePoints: [Double]
+    var narrative: String
+    var savedToGallery: Bool
+
+    var id: UUID { goalID }
 }
 
 enum GoalPlanOrigin: String, Codable, Equatable, Sendable {
@@ -261,6 +282,7 @@ struct GoalPlanPayloadV2: Codable, Equatable, Sendable {
     var constraints: [GoalConstraintRuleV2] = []
     var review: GoalPlanReviewV2?
     var basis: GoalPlanDecisionBasisV2
+    var closureRecord: GoalClosureRecordV1? = nil
 
     /// 当前仍生效的绑定（未结束、按日期生效）
     func activeBindings(at date: Date) -> [GoalPlanBindingV2] {

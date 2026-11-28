@@ -829,9 +829,9 @@ private extension StoryWriter {
         case .cumulative:
             // 累计起点：不给就从目标创建那天算，手动记录只累计起点之后的
             metric.startDate = try clock.optionalDate(row.startDate) ?? createdAt
-        case .target:
+        case .target, .maintain:
             guard row.startDate == nil else {
-                throw StoryError.invalid("\(field)：达标型取最新一条记录的水平，不使用 startDate")
+                throw StoryError.invalid("\(field)：达标型/保持型取最新一条记录的水平，不使用 startDate")
             }
         case .process:
             break

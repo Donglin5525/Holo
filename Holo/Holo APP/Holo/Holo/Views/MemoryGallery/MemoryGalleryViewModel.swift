@@ -354,6 +354,7 @@ class MemoryGalleryViewModel: ObservableObject {
         items.append(contentsOf: try fetchHabitRecords(context: context))
         items.append(contentsOf: try fetchTasks(context: context))
         items.append(contentsOf: try fetchThoughts(context: context))
+        items.append(contentsOf: GoalClosureService.galleryClosureRecords(in: context).map { MemoryItem.from(closure: $0) })
 
         return items.sorted { $0.date > $1.date }
     }
