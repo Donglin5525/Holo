@@ -428,6 +428,7 @@ private final class FakeSpeechRecognitionProvider: StreamingSpeechRecognitionPro
 }
 
 private final class FakeSpeechRecognitionStreamingSession: SpeechRecognitionStreamingSession {
+    var onPartialTranscript: ((String) -> Void)?
     var appendedAudio: [Data] = []
     var resultProvider: (() throws -> SpeechRecognitionResult)?
     var didFinish = false

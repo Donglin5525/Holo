@@ -86,6 +86,7 @@ final class VoiceInputViewModel: ObservableObject {
     @Published private(set) var recordingDuration: TimeInterval = 0
     @Published private(set) var didAutoFinishBecauseOfLimit = false
     @Published private(set) var didReceiveRecoverableInterruption = false
+    @Published private(set) var liveTranscript: String = ""
     @Published var editableTranscript: String = ""
 
     // 智能总结相关属性（可选，nil 时不启用）
@@ -170,9 +171,11 @@ final class VoiceInputViewModel: ObservableObject {
     }
 
     func startRecording() async {
-        // asr 次数预检：额度用完时直接失败，避免用户录满整段语音后转写才被拒。
-        // 余量缺失（nil）时放行，由后端拦截 + quotaExhausted 错误兜底。
-        if let remaining = HoloEntitlementState.shared.quotas["asr"]?.remaining,
+        // asr 次数预检：纯云端 Provider 额度用完时直接失败，避免录满整段才被拒；
+        // 端侧优先的混合 Provider 允许先开始端侧实时识别（仅真正回退云端时再走额度拦截）。
+        let prefersOnDevice = (speechProvider as? StreamingSpeechRecognitionProvider)?.streamingFallbackMaxDuration != nil
+        if !prefersOnDevice,
+           let remaining = HoloEntitlementState.shared.quotas["asr"]?.remaining,
            remaining <= 0 {
             state = .failed(.quotaExhausted(
                 HoloQuotaError.asrExhaustedMessage(isPlusActive: HoloEntitlementState.shared.isPlusActive)
@@ -188,6 +191,7 @@ final class VoiceInputViewModel: ObservableObject {
         pendingAudioBuffers = []
         isSessionReady = false
         state = .requestingPermission
+        liveTranscript = ""
         editableTranscript = ""
         recordingDuration = 0
         didAutoFinishBecauseOfLimit = false
@@ -226,6 +230,12 @@ final class VoiceInputViewModel: ObservableObject {
                     return
                 }
 
+                session.onPartialTranscript = { [weak self] partial in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.state == .recording || self.state == .paused else { return }
+                        self.liveTranscript = partial
+                    }
+                }
                 self.streamingSession = session
 
                 for buffer in self.pendingAudioBuffers {
@@ -286,9 +296,14 @@ final class VoiceInputViewModel: ObservableObject {
             return
         }
 
-        if streamingSession != nil {
+        let streamingMaxDuration = (speechProvider as? StreamingSpeechRecognitionProvider)?.streamingFallbackMaxDuration
+        let exceededShortSpeechLimit = streamingMaxDuration.map { result.duration > $0 } ?? false
+
+        if streamingSession != nil && !exceededShortSpeechLimit {
             finishStreamingTranscription()
         } else if let currentAudioFileURL {
+            streamingSession?.cancel()
+            streamingSession = nil
             transcribeAudio(at: currentAudioFileURL)
         } else {
             state = .failed(.networkFailure)
@@ -307,6 +322,7 @@ final class VoiceInputViewModel: ObservableObject {
         isSessionReady = false
         recordingService.cancelRecording()
         currentAudioFileURL = nil
+        liveTranscript = ""
         editableTranscript = ""
         recordingDuration = 0
         didAutoFinishBecauseOfLimit = false
@@ -327,6 +343,7 @@ final class VoiceInputViewModel: ObservableObject {
         isSessionReady = false
         recordingService.cancelRecording()
         currentAudioFileURL = nil
+        liveTranscript = ""
         editableTranscript = ""
         recordingDuration = 0
         didAutoFinishBecauseOfLimit = false
@@ -415,6 +432,11 @@ final class VoiceInputViewModel: ObservableObject {
 
                 let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else {
+                    if self.shouldFallbackToCloudAfterStreamingFailure(),
+                       let audioURL = self.currentAudioFileURL {
+                        self.transcribeAudio(at: audioURL)
+                        return
+                    }
                     self.state = .failed(.emptyTranscript)
                     return
                 }
@@ -424,9 +446,18 @@ final class VoiceInputViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.streamingSession = nil
                 self.audioAppendTask = nil
+                if self.shouldFallbackToCloudAfterStreamingFailure(),
+                   let audioURL = self.currentAudioFileURL {
+                    self.transcribeAudio(at: audioURL)
+                    return
+                }
                 self.state = .failed(Self.mapSpeechError(error))
             }
         }
+    }
+
+    private func shouldFallbackToCloudAfterStreamingFailure() -> Bool {
+        (speechProvider as? StreamingSpeechRecognitionProvider)?.streamingFallbackMaxDuration != nil
     }
 
     private func handleInterruptionEnded() {

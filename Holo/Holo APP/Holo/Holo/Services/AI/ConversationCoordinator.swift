@@ -153,11 +153,21 @@ final class ConversationCoordinator {
         planningProgress: ((HoloContextPlanStage, HoloContextPlanRouteSource?, String?) -> Void)? = nil,
         contextPlanCloudAsync: Bool = false
     ) async throws -> ConversationProcessResult {
-        var parseBatch = try await provider.parseUserInputBatch(text, context: userContext)
+        var parseBatch: AIParseBatch
+        let intentLog: LLMCallLog?
+        // 本地确定性快通道（P1/P2）：无活跃规划会话时优先尝试高置信本地解析（<50ms，不调 LLM）；
+        // 任何歧义或未命中均返回 nil，零感知回退原有云端 LLM。
+        if activePlanningRunID == nil,
+           let fastBatch = await LocalIntentFastPath.matchLive(text: text) {
+            parseBatch = fastBatch
+            intentLog = nil
+        } else {
+            parseBatch = try await provider.parseUserInputBatch(text, context: userContext)
+            intentLog = provider.lastCallLog
+        }
         // 时段词未来下限：今晚类模糊时刻（如 21:59 说「今晚」得 20:00 的过期提醒）
         // 在结果进系统这一刻冻结顺延值，卡片/编辑弹层/落库读到同一个字符串
         parseBatch = TaskPendingDefaults.applyingFutureFloor(to: parseBatch, originalInput: text)
-        let intentLog = provider.lastCallLog
 
         // 需要追问
         if parseBatch.needsClarification {

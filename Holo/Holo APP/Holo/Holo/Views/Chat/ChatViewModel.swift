@@ -1185,11 +1185,18 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             var keepsAgentMessageActive = false
 
             do {
-                // 构建上下文，并注入「最近对话关联的任务」（modify_task_items 意图识别 + taskId 补全）
-                // 与小组件「追问 Holo」挂载的完整发现上下文
-                var userContext = await UserContextBuilder.shared.buildContext()
-                userContext.recentLinkedTask = self.resolveRecentLinkedTask()
-                userContext.insightFollowUp = activeInsightFollowUp
+                // 仅构建意图识别最小上下文（<10ms），避免全库串行无用功；
+                // 真正进入自由对话 / 分析 / 周计划时再按需补全全量 UserContext。
+                let needsIntentContext = explicitScenario == nil
+                var userContext: UserContext
+                if needsIntentContext {
+                    userContext = await UserContextBuilder.shared.buildIntentContext()
+                    userContext.recentLinkedTask = self.resolveRecentLinkedTask()
+                    userContext.insightFollowUp = activeInsightFollowUp
+                } else {
+                    userContext = .empty
+                    userContext.insightFollowUp = activeInsightFollowUp
+                }
 
                 // 活跃规划会话检测：过滤流式占位，只看已定稿的历史消息
                 let activePlanningRunID = self.latestUnresolvedContextPlanRunID()
@@ -1521,11 +1528,12 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                         if cloudFinished {
                             if let rendered = await self.chatRepo?.loadRenderedResultByMessageID(aiMessageId),
                                rendered.failure == nil {
+                                let fullUserContext = await UserContextBuilder.shared.buildContext()
                                 await self.finalizeWeeklyPlanning(
                                     aiMessageId: aiMessageId,
                                     rendered: rendered,
                                     intent: processResult.firstIntent?.rawValue,
-                                    userContext: userContext
+                                    userContext: fullUserContext
                                 )
                             } else if await self.chatRepo?.loadRenderedResultByMessageID(aiMessageId) == nil {
                                 // 云端已终局但结果读不回（竞态/损坏）：诚实失败，不留转圈
@@ -1717,11 +1725,12 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             .compactMap { $0 }
                             .joined(separator: "\n\n")
 
-                        // 传递实际 userContext（含 profileSnapshot）而非 empty
+                        // 传递实际全量 userContext（含 profileSnapshot）而非轻量/empty
                         // Provider 内部会从 userContext.profileSnapshot 读取 profile 注入
+                        let fullUserContext = await UserContextBuilder.shared.buildContext()
                         let stream = self.provider.chatStreaming(
                             messages: [],
-                            userContext: userContext,
+                            userContext: fullUserContext,
                             systemContextOverride: analysisSystemContext,
                             promptType: .analysisPrompt
                         )
@@ -1762,17 +1771,18 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             rawLogJSON: nil
                         )
                     } else {
-                        // 标准查询路径 → 流式对话
+                        // 标准查询路径 → 流式对话：此时按需构建全量上下文
                         guard let chatRepo = self.chatRepo else { return }
                         let historyDTOs = await chatRepo.loadRecentDTOsAsync(limit: 20)
+                        var contextualUserContext = await UserContextBuilder.shared.buildContext()
                         let memorySummary = await HoloMemorySummaryProvider.selectRelevantSummary(
                             purpose: nil,
                             queryText: text,
                             requireQueryMatch: true,
                             consumer: .chat
                         )
-                        var contextualUserContext = userContext
                         contextualUserContext.memorySummary = memorySummary
+                        contextualUserContext.insightFollowUp = activeInsightFollowUp
                         let stream = self.provider.chatStreaming(
                             messages: historyDTOs,
                             userContext: contextualUserContext

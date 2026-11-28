@@ -157,6 +157,16 @@ struct VoiceInputSheet: View {
                     isLoading: viewModel.state == .transcribing
                 )
                 .padding(.horizontal, 8)
+
+                if (viewModel.state == .recording || viewModel.state == .paused),
+                   !viewModel.liveTranscript.isEmpty {
+                    Text(viewModel.liveTranscript)
+                        .font(.system(size: 14))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .padding(.horizontal, 12)
+                }
             }
 
             content

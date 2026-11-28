@@ -16,14 +16,46 @@ final class UserContextBuilder {
 
     private let logger = Logger(subsystem: "com.holo.app", category: "UserContextBuilder")
 
+    private static let todayDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月d日 EEEE"
+        return formatter
+    }()
+
     private init() {}
 
-    /// 构建当前用户上下文
+    /// 构建意图识别专用的轻量上下文（<10ms）：
+    /// 仅查询 `AIUserContextMessageBuilder.buildIntentRecognitionContext` 与
+    /// `AIContextSectionRegistry.intentBlock` 实际消费的最小字段，跳过全量习惯/任务/想法/
+    /// 趋势/目标/记忆摘要/Matter 快照与档案查询。
+    func buildIntentContext() async -> UserContext {
+        let todayDate = Self.todayDateFormatter.string(from: Date())
+        let transactions = await buildTransactionSummary()
+        let accounts = buildAccountSummary()
+        let anniversaryLines = buildAnniversaryLines()
+
+        return UserContext(
+            todayDate: todayDate,
+            transactions: transactions,
+            habits: UserContext.empty.habits,
+            tasks: UserContext.empty.tasks,
+            thoughts: UserContext.empty.thoughts,
+            accounts: accounts,
+            profileContext: nil,
+            profileSnapshot: nil,
+            recentTrend: nil,
+            goalContext: nil,
+            dataCoverage: nil,
+            memorySummary: nil,
+            anniversaryLines: anniversaryLines,
+            matterSnapshot: nil
+        )
+    }
+
+    /// 构建当前用户全量上下文（供自由对话 / 问答 / 分析 / 周计划等场景按需调用）
     func buildContext() async -> UserContext {
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = Locale(identifier: "zh_CN")
-        dateFormatter.dateFormat = "yyyy年M月d日 EEEE"
-        let todayDate = dateFormatter.string(from: Date())
+        let todayDate = Self.todayDateFormatter.string(from: Date())
 
         let profileContext = HoloProfileService.shared.loadProfile()
 
