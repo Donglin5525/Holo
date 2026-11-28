@@ -24,6 +24,7 @@ struct GoalManagementSheet: View {
 
     @State private var showDeleteConfirm = false
     @State private var operationError: String?
+    @State private var hintLevel: GoalProgressHintLevel = .keyMoments
 
     var body: some View {
         if goal.managedObjectContext == nil || goal.isDeleted || goal.deletedAt != nil {
@@ -89,6 +90,11 @@ struct GoalManagementSheet: View {
                             .labelsHidden()
                             .tint(GoalJourneyStyle.action)
                             .disabled(!goal.allowAIContext)
+                        }
+
+                        if goal.isQuantitative {
+                            rowDivider
+                            progressHintRow
                         }
                     }
 
@@ -223,6 +229,41 @@ struct GoalManagementSheet: View {
             Text(operationError ?? "")
         }
         }
+    }
+
+    /// 记录时的进展提示强度（本机设置，按目标存）
+    private var progressHintRow: some View {
+        HoloSettingsRow(
+            icon: "text.bubble.fill",
+            iconColor: GoalJourneyStyle.action,
+            title: String(localized: "记录时的进展提示"),
+            subtitle: hintLevel.detail
+        ) {
+            Menu {
+                Picker(selection: Binding(
+                    get: { hintLevel },
+                    set: { level in
+                        hintLevel = level
+                        GoalProgressHintLevel.set(level, for: goal.id)
+                        HapticManager.light()
+                    }
+                ), label: EmptyView()) {
+                    ForEach(GoalProgressHintLevel.allCases) { level in
+                        Text(level.title).tag(level)
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(hintLevel.title)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+                }
+                .holoText(.supporting)
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("goal-progress-hint-level")
+        }
+        .onAppear { hintLevel = GoalProgressHintLevel.level(for: goal.id) }
     }
 
     private var rowDivider: some View {

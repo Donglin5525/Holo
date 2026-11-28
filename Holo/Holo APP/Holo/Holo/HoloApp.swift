@@ -105,6 +105,7 @@ struct HoloApp: App {
         TaskExecutionMigration.runIfNeeded()
         TodoListEphemeralMigration.runIfNeeded()
         HoloWidgetSnapshotService.shared.startObserving()
+        GoalMilestoneAnnouncer.shared.startObserving()
         HoloReplayDigestObserver.startObserving()
         HoloReportUnderstandingCoordinator.startObserving()
     }

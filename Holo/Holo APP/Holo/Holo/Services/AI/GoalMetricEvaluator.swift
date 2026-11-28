@@ -109,11 +109,11 @@ struct GoalMetricProgress: Equatable {
     /// 0~1。累积型=累计÷目标；达标型=|基线−当前|÷|基线−目标|（基线视角，不从 0 起）
     let progress: Double
     let isAchieved: Bool
-    /// 进度 <10% 或速率不足时为 nil（低速段预测波动大，不输出避免误判打击用户）
+    /// 由 GoalPaceJudge 按类型取窗口推算；数据不够稳、方向不对、已达成时为 nil（拿不准就不说）
     let forecast: GoalMetricForecast?
 }
 
-/// 预测结论：日均速率外推出的预计达成日 + 与截止日的比较
+/// 预测结论：GoalPaceJudge 推算的预计达成日 + 与截止日的比较
 struct GoalMetricForecast: Equatable {
     let predictedDate: Date
     /// 有截止日期时才有结论：true=预计如期达成
@@ -144,20 +144,14 @@ enum GoalMetricEvaluator {
     static func progress(for observation: GoalResultObservation, goal: Goal) -> GoalMetricProgress? {
         guard observation.status == .observed,
               let current = observation.value ?? observation.moneyValue.map({ NSDecimalNumber(decimal: $0).doubleValue }),
-              let target = observation.targetValue, let achieved = observation.isAchieved,
+              observation.targetValue != nil, let achieved = observation.isAchieved,
               let fraction = observation.progressFraction ?? (achieved ? 1 : nil) else { return nil }
-        let total: Double
-        if let baseline = observation.baselineValue, observation.comparison == .trendDown || observation.comparison == .trendUp {
-            total = abs(target - baseline)
-        } else {
-            total = target
-        }
+        let verdict = GoalPaceInputBuilder.verdict(goal: goal, observation: observation)
         return GoalMetricProgress(
             currentValue: current,
             progress: fraction,
             isAchieved: achieved,
-            forecast: makeForecast(goal: goal, moved: fraction * total, total: total,
-                                   elapsedAnchor: goal.baselineDate ?? goal.createdAt, achieved: achieved, progress: fraction)
+            forecast: achieved ? nil : GoalPaceJudge.forecast(from: verdict, deadline: goal.deadline)
         )
     }
 
@@ -170,28 +164,6 @@ enum GoalMetricEvaluator {
 
     static func isHabitSourceUnavailable(goal: Goal) -> Bool {
         goal.isQuantitative && goal.metricSourceEnum == .habit && sourceHabit(for: goal) == nil
-    }
-
-    /// 预测：日均速率外推预计达成日，与 deadline 比较出结论。
-    /// 已达成、进度 <10%、速率为 0 时不输出。
-    private static func makeForecast(
-        goal: Goal,
-        moved: Double,
-        total: Double,
-        elapsedAnchor: Date,
-        achieved: Bool,
-        progress: Double
-    ) -> GoalMetricForecast? {
-        guard !achieved, progress >= 0.1 else { return nil }
-        let elapsedDays = max(1.0, Date().timeIntervalSince(elapsedAnchor) / 86400)
-        let dailyRate = moved / elapsedDays
-        guard dailyRate > 0 else { return nil }
-        let remainingDays = (total - moved) / dailyRate
-        let predictedDate = Date().addingTimeInterval(remainingDays * 86400)
-        return GoalMetricForecast(
-            predictedDate: predictedDate,
-            meetsDeadline: goal.deadline.map { predictedDate <= $0 }
-        )
     }
 
     // MARK: - 展示格式化

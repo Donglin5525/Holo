@@ -126,6 +126,7 @@ struct HabitSingleReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 headerHead(snapshot.info)
+                HabitGoalSuggestionCard(habitId: habitId)
                 rangeRow
                 statsLine(snapshot, comparison: comparison)
                     .padding(.top, 10)

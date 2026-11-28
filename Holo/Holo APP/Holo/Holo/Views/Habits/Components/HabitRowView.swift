@@ -20,6 +20,8 @@ struct HabitRowView: View {
     let inlineErrorMessage: String?
     /// 今天页导演分发的灯点亮令牌（当天首次完成才有；nil = 静止）
     var ignitionToken: UUID? = nil
+    /// 该习惯是目标进度数据时的一句「离 65 kg 还差 7.4 kg」（由今天页批量预计算传入，避免滚动时逐行查库）
+    var goalSubline: String? = nil
     var onOpenTodayRecords: () -> Void
     var onToggleCheckIn: () -> Void
     var onIncrement: () -> Void
@@ -74,9 +76,19 @@ struct HabitRowView: View {
             if let streak = snapshot.streak, streak.value > 0 {
                 parts.append(streak.displayText)
             }
-        case .count, .measure:
+        case .measure:
+            // 右侧已有大号最新值：有目标时副标题换成「离目标还差多少」，没有时保留「最新 x」
+            if let goalSubline {
+                parts.append(goalSubline)
+            } else if let period = snapshot.today.periodValueText {
+                parts.append(period)
+            }
+        case .count:
             if let period = snapshot.today.periodValueText {
                 parts.append(period)
+            }
+            if let goalSubline {
+                parts.append(goalSubline)
             }
         }
         // 数值行的进展文本已表达「今天有记录」，重复念状态只会挤占一行（验收反馈 3）

@@ -39,24 +39,30 @@ private struct TodayFocusedGoalCard: View {
                NotificationCenter.default.publisher(for: .todoDataDidChange))
     var body: some View {
         if goal.managedObjectContext != nil, !goal.isDeleted, goal.deletedAt == nil {
-            NavigationLink {
-                GoalDetailView(goal: goal, onOpenLinkedEntity: { DeepLinkState.shared.navigate(to: $0) }, onDeleteRequested: onDelete)
-            } label: {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("关注中的目标").goalJourneyText(.metadata).foregroundStyle(Color.holoToolTextSecondary)
-                    Text(goal.title).goalJourneyText(.heading).foregroundStyle(Color.holoToolText)
-                    if model.error == nil, let snapshot = model.state?.snapshot {
-                        metrics(snapshot)
-                    } else {
-                        Text(model.error ?? "正在读取进展").goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
-                    }
+            // 一句节奏判断里有「调整一下」按钮，放进 NavigationLink 会被跳转吞掉 → 卡片拆成上下两段链接夹一行判断
+            VStack(alignment: .leading, spacing: 10) {
+                NavigationLink { detailView } label: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("关注中的目标").goalJourneyText(.metadata).foregroundStyle(Color.holoToolTextSecondary)
+                        Text(goal.title).goalJourneyText(.heading).foregroundStyle(Color.holoToolText)
+                        if model.error == nil, let snapshot = model.state?.snapshot {
+                            metrics(snapshot)
+                        } else {
+                            Text(model.error ?? "正在读取进展").goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("today-focus-goal")
+                if model.error == nil, let snapshot = model.state?.snapshot {
+                    GoalPaceLine(goal: goal, observation: snapshot.result, hidesSentenceWhenSnoozed: true)
+                }
+                NavigationLink { detailView } label: {
                     HStack {
                         Text("查看详情"); Spacer(); Image(systemName: "arrow.up.right")
                     }.goalJourneyText(.metadata).foregroundStyle(GoalJourneyStyle.action).padding(.top, 2)
-                }.padding(19).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(GoalJourneyStyle.inset, in: RoundedRectangle(cornerRadius: 18))
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("today-focus-goal")
+                        .frame(minHeight: 32).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }.padding(19).frame(maxWidth: .infinity, alignment: .leading)
+                .background(GoalJourneyStyle.inset, in: RoundedRectangle(cornerRadius: 18))
             .task {
                 model.load(goal)
                 await GoalHealthKitCache.shared.refreshIfNeeded(for: goal)
@@ -69,6 +75,10 @@ private struct TodayFocusedGoalCard: View {
             #endif
         }
     }
+    private var detailView: some View {
+        GoalDetailView(goal: goal, onOpenLinkedEntity: { DeepLinkState.shared.navigate(to: $0) }, onDeleteRequested: onDelete)
+    }
+
     @ViewBuilder private func metrics(_ snapshot: GoalEvaluationSnapshot) -> some View {
         let hasResult = snapshot.result.sourceKind != nil
         let requirements = Array((snapshot.requirements ?? []).prefix(hasResult ? 2 : 3))

@@ -227,7 +227,8 @@ struct TaskStatsDrilldownSheet: View {
                         onUndo: {
                             completionCoordinator.undo(in: repository)
                             HapticManager.light()
-                        }
+                        },
+                        completedTaskID: completionCoordinator.pending?.taskID
                     )
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.bottom, 6)

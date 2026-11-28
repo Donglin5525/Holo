@@ -36,6 +36,8 @@ struct HabitTodayView: View {
     @State private var wasWaitingForSurface = false
     /// 上一帧「已记录习惯」集合（撤销打卡时清理导演状态）
     @State private var recordedHabitIds: Set<UUID> = []
+    /// 数值/计数习惯对应的目标副标题缓存（页级批量预计算，避免滚动时每行主线程查 CoreData）
+    @State private var goalSublines: [UUID: String] = [:]
 
     private var lampMotionAllowed: Bool {
         completionMotionEnabled && !reduceMotion
@@ -138,6 +140,7 @@ struct HabitTodayView: View {
             .onAppear {
                 consumeFocus(proxy)
                 recordedHabitIds = currentRecordedHabitIds()
+                reloadGoalSublines()
                 dispatchHabitLightEvents()
             }
             .onChange(of: focusHabitId) { _, _ in consumeFocus(proxy) }
@@ -149,6 +152,10 @@ struct HabitTodayView: View {
             }
             .onChange(of: model.todayRows) { _, rows in
                 cancelLightsForUnrecorded(rows)
+                reloadGoalSublines()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in
+                reloadGoalSublines()
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { lightDirector.clearTransient() }
@@ -272,12 +279,27 @@ struct HabitTodayView: View {
         }
     }
 
+    private func reloadGoalSublines() {
+        var next: [UUID: String] = [:]
+        for row in model.todayRows where row.kind != .checkIn && !row.isBadHabit {
+            if let habit = HabitRepository.shared.findHabit(by: row.id),
+               !habit.isInvalidated,
+               let subline = GoalHabitSourceLink.tileSubline(for: habit) {
+                next[row.id] = subline
+            }
+        }
+        if next != goalSublines {
+            goalSublines = next
+        }
+    }
+
     private func habitRow(_ row: HabitRowSnapshot) -> some View {
         HabitRowView(
             snapshot: row,
             isSaving: model.coordinator.savingHabitIds.contains(row.id),
             inlineErrorMessage: model.inlineError?.habitId == row.id ? model.inlineError?.message : nil,
             ignitionToken: lightDirector.ignitions[row.id],
+            goalSubline: goalSublines[row.id],
             onOpenTodayRecords: {
                 onOpenTodayRecords(row.id)
             },

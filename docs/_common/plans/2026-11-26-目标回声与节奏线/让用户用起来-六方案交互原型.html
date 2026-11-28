@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holo · 让用户用起目标 · 六方案交互原型</title>
+<style>
+:root{
+  --bg:#FDFCF8; --surface:#FFFFFF; --inset:#F7F1EA; --text:#333333; --text2:#6E6E6E;
+  --border:#E9E4DA; --action:#EA580C; --primary:#F46D38; --primary-light:#FED7AA;
+  --success:#4E8C64; --success-bg:#E4EEE7; --info:#40546B; --ai:#5B6488; --flash:#FDEBD9;
+  --canvas:#EDEBE6; --rail:#FFFFFF; --rail-text:#333; --rail-sub:#888; --paper:#FAF6EE;
+}
+body.dark{
+  --bg:#0E0E10; --surface:#2C2C2E; --inset:#3A3A3C; --text:#F5F5F5; --text2:#A8A8A8;
+  --border:#48484A; --action:#FF8A5C; --primary:#FF8A5C; --primary-light:#4A2C1E;
+  --success:#7DBF92; --success-bg:#23332A; --info:#A5B9CF; --ai:#9CA4C4; --flash:#4A2C1E;
+  --canvas:#141416; --rail:#1E1E21; --rail-text:#E8E8EA; --rail-sub:#9A9AA0; --paper:#1A1A1C;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;background:var(--canvas);color:var(--text);
+  display:grid;grid-template-columns:250px 420px 1fr;gap:26px;min-height:100vh;padding:26px}
+.num{font-variant-numeric:tabular-nums}
+.rail{background:var(--rail);border-radius:16px;padding:16px 12px;height:fit-content;position:sticky;top:26px}
+.rail h1{font-size:15px;color:var(--rail-text);margin:0 6px 4px}
+.rail .sub{font-size:12px;color:var(--rail-sub);margin:0 6px 8px;line-height:1.5}
+.rail .grp{font-size:11px;color:var(--rail-sub);margin:12px 8px 4px}
+.rail button.scene{display:block;width:100%;text-align:left;border:0;background:none;color:var(--rail-text);font-size:13.5px;padding:8px 10px;border-radius:9px;cursor:pointer;line-height:1.35}
+.rail button.scene:hover{background:var(--inset)}
+.rail button.scene.on{background:var(--primary-light);color:var(--text);font-weight:600}
+.rail button.scene .tagr{font-size:11px;color:var(--rail-sub);font-weight:400;margin-left:4px}
+.rail .tog{margin-top:14px;display:flex;gap:8px}
+.rail .tog button{flex:1;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px;font-size:12px;cursor:pointer}
+.phone{width:390px;height:844px;background:var(--bg);border-radius:46px;border:10px solid #1b1b1d;position:sticky;top:26px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.18)}
+.status{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font-size:14px;font-weight:600}
+.screen{position:absolute;top:44px;left:0;right:0;bottom:0;overflow-y:auto;scrollbar-width:none}
+.screen::-webkit-scrollbar{display:none}
+.nav{display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 20px;font-size:17px;font-weight:600}
+.nav .l,.nav .r{color:var(--action);font-size:15px;font-weight:400;min-width:56px;cursor:pointer}
+.nav .r{text-align:right}
+.page{padding:4px 20px 110px}
+.h-large{font-size:28px;font-weight:700;margin:2px 0 14px}
+.card{background:var(--surface);border-radius:16px;padding:16px;margin-bottom:12px;border:1px solid var(--border)}
+.meta{font-size:12px;color:var(--text2)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.btn{display:block;width:100%;border:0;border-radius:14px;background:var(--action);color:#fff;font-size:16px;font-weight:600;height:50px;cursor:pointer}
+body.dark .btn{color:#1C1C1E}
+.btn.ghost{background:transparent;color:var(--text2);font-weight:500;height:40px;font-size:14px}
+.btn.sm{height:38px;font-size:14px;border-radius:11px;width:auto;padding:0 16px;display:inline-block}
+.btn.sm.sec{background:var(--inset);color:var(--text)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px}
+.chips span{padding:7px 12px;border-radius:999px;background:var(--inset);font-size:13px;cursor:pointer;border:1.5px solid transparent}
+.chips span.on{border-color:var(--action);background:var(--surface);font-weight:600}
+.chips span small{color:var(--text2);font-weight:400;margin-left:3px}
+.field{border-bottom:1px solid var(--border);padding:12px 0}
+.field:last-child{border-bottom:0}
+.field .lbl{font-size:12px;color:var(--text2);margin-bottom:5px}
+.field .val{font-size:16px}
+.need{outline:2px solid var(--primary);outline-offset:4px;border-radius:6px}
+.new{outline:2px dashed var(--primary);outline-offset:3px;border-radius:8px}
+.hint{font-size:12px;color:var(--text2);text-align:center;margin-top:10px;line-height:1.55}
+.suggest{background:var(--inset);border-radius:16px;padding:15px 16px;margin-bottom:12px}
+.suggest .t{font-size:15px;line-height:1.5}
+.suggest .acts{display:flex;gap:8px;margin-top:12px;align-items:center}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px;min-height:92px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer}
+.tile .n{font-size:15px;font-weight:600}.tile .v{font-size:12.5px;color:var(--text2);margin-top:2px}
+.tile .s{font-size:11.5px;color:var(--info);margin-top:8px}
+.list-row{display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--border);font-size:14px}
+.list-row:last-child{border-bottom:0}
+/* 弹层与提示 */
+.mask{position:absolute;inset:0;background:rgba(0,0,0,.28);display:none;z-index:30}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:90%;overflow-y:auto;background:var(--bg);border-radius:22px 22px 0 0;padding:10px 20px 30px;transform:translateY(100%);transition:transform .3s;z-index:31;scrollbar-width:none}
+.sheet.show{transform:none}
+.sheet .grab{width:36px;height:5px;border-radius:3px;background:var(--border);margin:0 auto 12px}
+.sheet h3{font-size:17px;margin-bottom:4px}
+.toast{position:absolute;left:50%;top:54px;transform:translate(-50%,-8px);background:var(--text);color:var(--bg);font-size:13.5px;padding:9px 16px;border-radius:999px;opacity:0;transition:all .3s;z-index:40;white-space:nowrap;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+/* 回顾（杂志风） */
+.mag{background:var(--paper);min-height:100%;padding:14px 22px 110px}
+.mag .kicker{font-size:10.5px;letter-spacing:2px;color:var(--text2);font-weight:600}
+.mag .big{font-family:"Songti SC","STSong",serif;font-size:30px;font-weight:700;margin:4px 0 2px}
+.mag hr{border:0;border-top:1px solid var(--text);opacity:.8;margin:14px 0}
+.mag .goalrow{padding:11px 0;border-bottom:1px solid var(--border)}
+.mag .goalrow:last-child{border-bottom:0}
+.mag .goalrow .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.mag .goalrow b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mag .goalrow .v{font-size:14px;white-space:nowrap}
+.mag .goalrow .ok{font-size:12px;color:var(--success);margin-left:6px}
+.mag .goalrow .j{font-size:13px;color:var(--text2);margin-top:4px;line-height:1.5}
+.adj{color:var(--action);font-weight:600;font-size:13.5px;cursor:pointer;display:inline-block;margin-top:6px}
+/* 回顾卡 */
+.memcard{border-radius:20px;padding:22px;background:linear-gradient(160deg,#F7E3CF,#FDF6EC);color:#3a2a1c;position:relative}
+body.dark .memcard{background:linear-gradient(160deg,#4A3222,#2A221C);color:#F3E6D8}
+.memcard .k{font-size:11px;letter-spacing:2px;opacity:.7}
+.memcard .t{font-family:"Songti SC","STSong",serif;font-size:26px;font-weight:700;margin:6px 0 14px;line-height:1.3}
+.memcard .stats{display:flex;gap:16px;margin-bottom:14px}
+.memcard .stats div{font-size:11.5px;opacity:.75}.memcard .stats b{display:block;font-size:20px;opacity:1}
+.memcard .q{font-size:13.5px;line-height:1.6;border-top:1px solid rgba(0,0,0,.12);padding-top:12px}
+.spark{display:block;margin:4px 0 12px}
+/* 想法/对话 */
+.thought{font-size:16px;line-height:1.75;padding:6px 0 18px}
+.softline{font-size:13px;color:var(--ai);display:flex;align-items:center;gap:6px;padding:10px 0;border-top:1px solid var(--border);cursor:pointer}
+.bubble{max-width:78%;padding:10px 13px;border-radius:16px;font-size:14.5px;line-height:1.55;margin-bottom:10px}
+.bubble.me{background:var(--action);color:#fff;margin-left:auto;border-bottom-right-radius:4px}
+.bubble.ai{background:var(--surface);border:1px solid var(--border);border-bottom-left-radius:4px}
+/* 总览 */
+.map{font-size:12.5px}
+.map .mod{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.map .mod b{font-size:13.5px}
+.map .pill{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--primary-light);margin:4px 4px 0 0}
+/* 右栏 */
+.notes{max-width:640px}
+.notes h2{font-size:20px;margin-bottom:6px}
+.notes .lead{font-size:14px;color:var(--text2);line-height:1.7;margin-bottom:16px}
+.notes section{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:15px 18px;margin-bottom:12px}
+.notes h3{font-size:14.5px;margin-bottom:8px}
+.notes p,.notes li{font-size:13.5px;line-height:1.75}
+.notes ul,.notes ol{padding-left:20px}
+.notes ol li.cur{font-weight:700;color:var(--action)}
+.notes .q{border-left:3px solid var(--action);padding-left:10px}
+table.rule{width:100%;border-collapse:collapse;font-size:13px}
+table.rule td,table.rule th{border-bottom:1px solid var(--border);padding:7px 6px;text-align:left;vertical-align:top;line-height:1.55}
+table.rule th{color:var(--text2);font-weight:500}
+.ask{background:var(--primary-light)!important;border-color:transparent!important}
+</style>
+</head>
+<body>
+<nav class="rail">
+  <h1>让用户用起目标</h1>
+  <div class="sub">六方案交互原型 · 2026-11-26<br>今天按 11月26日 算，数据均为模拟</div>
+  <button class="scene" data-s="map">◎ 动线总览</button>
+  <div class="grp">建起来</div>
+  <button class="scene" data-s="grow">① 从已有数据里长出目标<span class="tagr">推荐</span></button>
+  <button class="scene" data-s="tpl">② 常见目标一键起步</button>
+  <div class="grp">用下去</div>
+  <button class="scene" data-s="echo">③ 回声分三档<span class="tagr">推荐</span></button>
+  <button class="scene" data-s="weekly">④ 目标进入每周回顾<span class="tagr">推荐</span></button>
+  <div class="grp">接得住 · 有回报</div>
+  <button class="scene" data-s="thought">⑤ 从想法和对话里接住目标</button>
+  <button class="scene" data-s="finish">⑥ 达成后的收尾</button>
+  <div class="tog"><button id="darkBtn">深色模式</button><button id="resetBtn">从头走</button></div>
+</nav>
+
+<div class="phone">
+  <div class="status"><span>9:41</span><span style="letter-spacing:2px">▂▄▆ ▭</span></div>
+  <div class="screen" id="screen"></div>
+  <div class="mask" id="mask"></div>
+  <div class="sheet" id="sheet"></div>
+  <div class="toast" id="toast"></div>
+</div>
+<main class="notes" id="notes"></main>
+
+<script>
+/* ================= 公共 ================= */
+const $=id=>document.getElementById(id);
+const screen=$('screen'),notes=$('notes'),sheet=$('sheet'),mask=$('mask'),toastEl=$('toast');
+const P={scene:'map',step:0}; // 全局状态（避免与 DOM 属性同名）
+function openSheet(h){sheet.innerHTML='<div class="grab"></div>'+h;mask.style.display='block';sheet.scrollTop=0;requestAnimationFrame(()=>sheet.classList.add('show'));}
+function closeSheet(){sheet.classList.remove('show');mask.style.display='none';}
+mask.onclick=closeSheet;
+let tt;function toast(t,ms){toastEl.textContent=t;toastEl.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove('show'),ms||2200);}
+const fd=dt=>`${dt.getMonth()+1}月${dt.getDate()}日`;
+const TODAY=new Date(2026,10,26),DAY=86400000;
+const RATE=0.092; // 体重最近 4 周每天约 -0.092 kg（与 v2 原型同一组数据）
+const etaFor=t=>new Date(TODAY.getTime()+Math.round((72.8-t)/RATE)*DAY);
+const S={};
+function steps(list){return `<section><h3>动线</h3><ol>${list.map((s,i)=>`<li class="${i===P.step?'cur':''}">${s}</li>`).join('')}</ol></section>`;}
+function go(scene,step){P.scene=scene;P.step=step||0;closeSheet();S[scene].init&&S[scene].init();render();}
+function to(step){P.step=step;closeSheet();render();}
+window.go=go;window.to=to;window.S=S;window.P=P;
+function render(){
+  document.querySelectorAll('.scene').forEach(b=>b.classList.toggle('on',b.dataset.s===P.scene));
+  screen.innerHTML=S[P.scene].render();screen.scrollTop=0;notes.innerHTML=S[P.scene].notes();
+}
+
+/* ================= ◎ 总览 ================= */
+S.map={
+  render(){return `<div class="page" style="padding-top:12px"><div class="h-large" style="font-size:22px">六个方案出现在哪里</div>
+  <div class="map">
+    <div class="mod"><b>习惯详情</b><br><span class="pill">① 要不要定个目标</span><span class="pill">③ 记录后的提示</span></div>
+    <div class="mod"><b>习惯磁贴（Today / 习惯页）</b><br><span class="pill">③a 离目标还差多少（v2）</span></div>
+    <div class="mod"><b>目标页 ＋ 新建</b><br><span class="pill">② 常见目标</span></div>
+    <div class="mod"><b>目标详情 · 设置</b><br><span class="pill">③c 进展提示强度</span><span class="pill">⑥ 结束这个目标</span></div>
+    <div class="mod"><b>Today 关注中的目标卡</b><br><span class="pill">v2 一句判断</span><span class="pill">⑥ 达成了 · 收个尾</span></div>
+    <div class="mod"><b>每周回顾</b><br><span class="pill">④ 目标这周</span><span class="pill">① 储蓄类建议</span></div>
+    <div class="mod"><b>想法详情 / HoloAI 对话</b><br><span class="pill">⑤ 定成目标</span></div>
+    <div class="mod"><b>记忆长廊</b><br><span class="pill">⑥ 目标回顾卡</span></div>
+    <div class="mod" style="opacity:.7"><b>记账</b><br>不出现任何目标提示（只有储蓄过整万这类好消息，见 ③b）</div>
+  </div></div>`;},
+  notes(){return `<h2>◎ 动线总览</h2>
+  <p class="lead">六个方案全部长在现有页面上，<b>不新增 Tab、不新增首页区块、不新增推送</b>（④复用每周回顾现有的推送）。左侧逐个点进去，每个都能从入口走到结束。</p>
+  <section><h3>它们分别补哪一环</h3><table class="rule">
+  <tr><th>普通用户掉队的地方</th><th>方案</th></tr>
+  <tr><td>想不起来 / 建不出来</td><td>① 从数据长出、② 常见目标、⑤ 从想法和对话接住</td></tr>
+  <tr><td>建了没连数据</td><td>①② 建的时候就把数据连好</td></tr>
+  <tr><td>平时感觉不到</td><td>③ 回声分档、④ 每周回顾</td></tr>
+  <tr><td>落后就放弃</td><td>④ 里的「调整一下」（v2 已画）</td></tr>
+  <tr><td>达成了没感觉</td><td>⑥ 收尾</td></tr></table></section>
+  <section><h3>共同的克制规则</h3><ul>
+  <li>建议类（①⑤）：同一个对象只建议一次，「不用了」就永不再问；全 App 每周最多出现 2 条建议。</li>
+  <li>提示类（③）：只报好消息，从不在花钱时说话。</li>
+  <li>所有入口都是用户<b>自己走到</b>那个页面才看到，Holo 不主动推送。</li></ul></section>`;}
+};
+
+/* ================= ① 从数据长出目标 ================= */
+S.grow={
+  init(){P.t=65;P.dl='3m';P.dismiss=false;},
+  render(){
+    const st=P.step;
+    if(st===0||st===1) return `<div class="nav"><span class="l">‹ 习惯</span><span>体重</span><span class="r"></span></div><div class="page">
+      <div class="suggest new"><div class="meta" style="margin-bottom:4px">Holo 注意到</div>
+        <div class="t">3 周里从 75.0 降到 72.8 kg。要不要定个目标？</div>
+        <div class="acts"><button class="btn sm" onclick="P.step=1;S.grow.form();render()">定个目标</button><button class="btn sm sec" onclick="S.grow.no()">不用了</button></div></div>
+      <div class="card"><div class="meta">最近记录</div>${[['72.8','11月25日'],['73.0','11月22日'],['73.3','11月19日'],['73.6','11月16日']].map(r=>`<div class="list-row"><span class="num">${r[0]} kg</span><span class="meta">${r[1]}</span></div>`).join('')}</div>
+      <button class="btn" style="margin-top:4px">记录本次数值</button>
+      <div class="hint">这是体重习惯的详情页。建议卡只出现在这里，用户自己打开才看得到</div></div>`;
+    if(st===2) return `<div class="nav"><span class="l">‹ 习惯</span><span>体重</span><span class="r"></span></div><div class="page">
+      <div class="card new row" style="cursor:pointer" onclick="go('finish',0)"><div><div class="meta">关联目标</div><div style="font-size:15px;font-weight:600;margin-top:3px">减重到 ${P.t} kg</div></div><span class="meta">›</span></div>
+      <div class="card"><div class="meta">最近记录</div>${[['72.8','11月25日'],['73.0','11月22日']].map(r=>`<div class="list-row"><span class="num">${r[0]} kg</span><span class="meta">${r[1]}</span></div>`).join('')}</div>
+      <div class="hint">建议卡变成了目标入口。之后打卡时磁贴显示「离 ${P.t} kg 还差 …」（v2）</div></div>`;
+    if(st===3) return `<div class="nav"><span class="l">‹ 习惯</span><span>体重</span><span class="r"></span></div><div class="page">
+      <div class="card"><div class="meta">最近记录</div>${[['72.8','11月25日'],['73.0','11月22日'],['73.3','11月19日']].map(r=>`<div class="list-row"><span class="num">${r[0]} kg</span><span class="meta">${r[1]}</span></div>`).join('')}</div>
+      <div class="hint">点了「不用了」：建议卡消失，这个习惯永远不再问。页面回到原样</div></div>`;
+    return '';
+  },
+  no(){P.step=3;render();toast('好的，不再提这个');},
+  form(){
+    const tg=[70,68,65].map(t=>`<span class="${P.t===t?'on':''}" onclick="P.t=${t};S.grow.form()">${t} kg<small>约 ${fd(etaFor(t))}</small></span>`).join('');
+    const dl=[['3m','3 个月后'],['6m','半年后'],['none','不设期限']].map(o=>`<span class="${P.dl===o[0]?'on':''}" onclick="P.dl='${o[0]}';S.grow.form()">${o[1]}</span>`).join('');
+    const dlDate=P.dl==='3m'?new Date(2027,1,26):P.dl==='6m'?new Date(2027,4,26):null;
+    const ok=!dlDate||etaFor(P.t)<=dlDate;
+    openSheet(`<h3>定个体重目标</h3><div style="height:8px"></div>
+      <div class="card" style="padding:4px 16px">
+        <div class="field"><div class="lbl">起点</div><div class="val num">72.8 kg · 取自「体重」习惯</div></div>
+        <div class="field"><div class="lbl">降到</div><div class="chips">${tg}<span onclick="toast('弹出数字键盘自己填')">自己填</span></div></div>
+        <div class="field"><div class="lbl">什么时候</div><div class="chips">${dl}</div></div>
+      </div>
+      ${ok?'<div style="height:12px"></div>':`<div class="meta" style="margin:2px 4px 14px;line-height:1.6;color:var(--action)">照最近的速度要到 ${fd(etaFor(P.t))}，比期限晚一些。可以先这样定，之后再调。</div>`}
+      <button class="btn" onclick="S.grow.save()">创建目标</button>
+      <button class="btn ghost" onclick="closeSheet();P.step=0;render()">取消</button>`);
+  },
+  save(){closeSheet();P.step=2;render();toast(`已创建「减重到 ${P.t} kg」`);},
+  notes(){return `<h2>① 从已有数据里长出目标</h2>
+  <p class="lead">普通用户很少会主动想到「建一个目标」，但他已经在记体重、在攒钱、在读书。Holo 看到这些，<b>在用户自己打开那个习惯时</b>问一句。点「定个目标」后，起点和数据来源都已填好，只需要选一个数字。</p>
+  ${steps(['用户打开「体重」习惯详情，顶部出现一张建议卡','点「定个目标」→ 弹层：选降到多少、什么时候；每个选项旁边写着照现在的速度大约哪天能到','创建 → 建议卡变成「关联目标」入口，之后磁贴显示离目标还差多少','（另一条路）点「不用了」→ 卡片消失，这个习惯不再问'])}
+  <section><h3>什么时候出现建议</h3><table class="rule">
+  <tr><th>已有数据</th><th>条件</th><th>出现在哪</th></tr>
+  <tr><td>测量类习惯（体重、体脂）</td><td>至少 8 条记录、跨度 21 天以上，且还不是任何目标的进度数据</td><td>该习惯详情页顶部</td></tr>
+  <tr><td>累计类习惯（阅读、跑步距离）</td><td>最近 30 天打卡至少 15 天</td><td>该习惯详情页顶部</td></tr>
+  <tr><td>储蓄</td><td>连续 2 个完整月的结余为正，且没有储蓄目标</td><td>每周回顾末尾（见 ④）</td></tr></table></section>
+  <section><h3>建议里的数字怎么来</h3><p>目标值给 3 个档位：近一点、中间、远一点（本例 70 / 68 / 65），旁边写上照最近速度大约哪天能到，帮用户定一个现实的目标。选的期限比推算晚，不拦，只用一句话提醒。</p></section>
+  <section class="ask"><h3>待你决定</h3><ul><li>建议卡要不要也在 Today 出现？我倾向<b>不要</b>，只在用户自己打开的页面出现。</li><li>「不用了」之后是永不再问，还是 3 个月后可以再问一次？</li></ul></section>`;}
+};
+
+/* ================= ② 常见目标 ================= */
+const TPL={
+  lose:{n:'减重',icon:'💪',title:'减重到 __ kg',src:'习惯 · 体重（最新 72.8 kg）',need:['降到多少 kg','什么时候（可不设）']},
+  save:{n:'存钱',icon:'💰',title:'给 __ 攒 ¥__',src:'财务 · 全部账户余额增加（从今天起算）',need:['给它起个名字','攒多少','什么时候（可不设）']},
+  read:{n:'读书',icon:'📚',title:'每月读书 __ 分钟',src:'习惯 · 阅读（按分钟累计）',need:['每月多少分钟']},
+  move:{n:'运动',icon:'🏃',title:'每周运动 __ 分钟',src:'苹果健康 · 运动时长',need:['每周多少分钟']},
+  sleep:{n:'睡够',icon:'😴',title:'最近 7 晚平均睡 __ 小时',src:'苹果健康 · 睡眠',need:['平均多少小时']},
+};
+S.tpl={
+  init(){P.k='lose';},
+  render(){
+    if(P.step===0) return `<div class="nav"><span class="l">‹ 个人</span><span>目标</span><span class="r" onclick="to(1)">＋</span></div><div class="page">
+      <div class="seg" style="display:flex;background:var(--inset);border-radius:9px;padding:2px;margin-bottom:14px"><span style="flex:1;text-align:center;font-size:13px;padding:6px;border-radius:7px;background:var(--surface);font-weight:600">进行中</span><span style="flex:1;text-align:center;font-size:13px;padding:6px">已完成</span></div>
+      <div class="card"><div style="font-weight:600">交付作品集</div><div class="meta" style="margin-top:6px">第 2/5 步</div></div>
+      <div class="hint">点右上角「＋」</div></div>`;
+    if(P.step===1) return `<div class="nav"><span class="l" onclick="to(0)">取消</span><span>新建目标</span><span class="r"></span></div><div class="page">
+      <div class="new" style="padding:2px"><div class="meta" style="margin:0 2px 8px">常见目标</div>
+      <div class="tiles" style="grid-template-columns:1fr 1fr 1fr">${Object.entries(TPL).map(([k,t])=>`<div class="tile" style="min-height:76px;align-items:center;justify-content:center;text-align:center" onclick="P.k='${k}';to(2)"><div style="font-size:24px">${t.icon}</div><div class="n" style="font-size:14px;margin-top:4px">${t.n}</div></div>`).join('')}
+      <div class="tile" style="min-height:76px;align-items:center;justify-content:center;text-align:center" onclick="toast('进入现有的空白表单')"><div style="font-size:24px">✏️</div><div class="n" style="font-size:14px;margin-top:4px">自己写</div></div></div></div>
+      <div class="card" style="margin-top:14px;opacity:.6"><div class="meta">目标名称</div><div style="font-size:16px;margin-top:6px;color:var(--text2)">比如：年底前读完 12 本书</div></div>
+      <div class="card" style="opacity:.6"><div class="meta">和 HoloAI 一起想 ›</div></div>
+      <div class="hint">常见目标放在现有新建表单的最上面，下面的手动表单和 AI 入口都不变</div></div>`;
+    const t=TPL[P.k];
+    return `<div class="nav"><span class="l" onclick="to(1)">‹</span><span>新建目标</span><span class="r"></span></div><div class="page">
+      <div style="font-size:28px">${t.icon}</div><div style="font-size:22px;font-weight:700;margin:4px 0 14px">${t.title}</div>
+      <div class="card" style="padding:4px 16px">
+        <div class="field"><div class="lbl">进度数据（已自动连上）</div><div class="val">${t.src}</div></div>
+        ${t.need.map(n=>`<div class="field"><div class="lbl">${n}</div><div class="val need" style="color:var(--text2)">点这里填</div></div>`).join('')}
+      </div>
+      <div class="meta" style="margin:0 4px 14px;line-height:1.6">${P.k==='lose'?'没有体重习惯时，这里会写「将同时建一个『体重』习惯」。':P.k==='move'||P.k==='sleep'?'第一次用会请求苹果健康授权；不授权就改用手动记录。':P.k==='read'?'没有阅读习惯时，会同时建一个按分钟记录的阅读习惯。':'金额按全部账户余额的增加计算，以后可以改成某个账户。'}</div>
+      <button class="btn" onclick="toast('已创建，进入目标详情')">创建目标</button></div>`;
+  },
+  notes(){return `<h2>② 常见目标一键起步</h2>
+  <p class="lead">对不知道怎么把目标说成数字的人，给五个最常见的起点。选一个以后，<b>数据来源已经连好</b>，只剩 1–3 个空要填。</p>
+  ${steps(['目标页点「＋」（入口不变）','新建表单最上面多一排「常见目标」，下面的手动表单和 AI 入口照旧','选「减重」→ 标题、数据来源都已填好，只用填橙框里的空','创建 → 进入目标详情（沿用现有）'])}
+  <section><h3>五个模板连什么数据</h3><table class="rule">
+  <tr><th>模板</th><th>数据</th><th>没有现成数据时</th></tr>
+  <tr><td>减重</td><td>体重习惯，或苹果健康体重</td><td>同时建一个「体重」习惯</td></tr>
+  <tr><td>存钱</td><td>全部账户余额增加</td><td>—</td></tr>
+  <tr><td>读书</td><td>阅读习惯（分钟）</td><td>同时建一个阅读习惯</td></tr>
+  <tr><td>运动</td><td>苹果健康运动时长</td><td>不授权就改为手动记录</td></tr>
+  <tr><td>睡够</td><td>苹果健康睡眠</td><td>同上</td></tr></table>
+  <p style="margin-top:8px">全部复用 11-17 已经做好的「进度数据」选择与取数，模板只是预填。</p></section>
+  <section class="ask"><h3>待你决定</h3><ul><li>五个模板选得对不对？要不要加「少喝奶茶 / 戒烟」这类限制型？（限制型需要「每周不超过」的判定，现有目标类型不支持，要另做）</li></ul></section>`;}
+};
+
+/* ================= ③ 回声分三档 ================= */
+S.echo={
+  init(){P.mode='key';P.w=72.3;},
+  render(){
+    if(P.step===0){
+      return `<div class="nav"><span class="l">‹ 习惯</span><span>体重</span><span class="r"></span></div><div class="page">
+      <div class="card row" style="cursor:pointer"><div><div class="meta">关联目标</div><div style="font-size:15px;font-weight:600;margin-top:3px">减重到 65 kg</div></div><span class="meta">进展提示：${{quiet:'安静',key:'关键时刻',every:'每次'}[P.mode]}</span></div>
+      <div class="card" style="text-align:center"><div class="meta">记录本次数值</div>
+        <div style="font-size:44px;font-weight:700;margin:10px 0" class="num">${P.w.toFixed(1)}<small style="font-size:18px;color:var(--text2)"> kg</small></div>
+        <div class="chips" style="justify-content:center">${[72.3,71.9,64.8].map(v=>`<span class="${P.w===v?'on':''}" onclick="P.w=${v};render()">${v}</span>`).join('')}</div>
+        <button class="btn" style="margin-top:12px" onclick="S.echo.rec()">记录</button></div>
+      <div class="hint">上次是 72.8 kg，历史最低 72.8。<br>选 72.3（普通一次）、71.9（第一次低于 72）、64.8（达成），<br>再切换下面的三档强度，看顶部提示怎么变</div>
+      <div class="card"><div class="meta" style="margin-bottom:8px">进展提示强度（目标设置里，这里方便切换）</div>
+        <div class="chips">${[['quiet','安静'],['key','关键时刻'],['every','每次']].map(m=>`<span class="${P.mode===m[0]?'on':''}" onclick="P.mode='${m[0]}';render()">${m[1]}</span>`).join('')}</div></div></div>`;
+    }
+    return S.echo.settings();
+  },
+  rec(){
+    const v=P.w,m=P.mode;let t='已记录';
+    const milestone = v<=65?'达成了：65 kg':v<72?'第一次低于 72 kg':null;
+    if(m==='key'&&milestone) t=`已记录 · ${milestone}`;
+    if(m==='every') t=milestone?`已记录 · ${milestone}`:`已记录 · 离 65 kg 还差 ${(v-65).toFixed(1)} kg`;
+    toast(t,2600);
+    if(v<=65&&m!=='quiet') setTimeout(()=>toast('Today 的目标卡上会出现「收个尾」（见 ⑥）',2600),2700);
+  },
+  settings(){return `<div class="nav"><span class="l" onclick="to(0)">‹</span><span>目标设置</span><span class="r"></span></div><div class="page">
+    <div class="card" style="padding:4px 16px">
+      <div class="field"><div class="lbl">说明</div><div class="val" style="color:var(--text2)">（现有）</div></div>
+      <div class="field"><div class="lbl">图标</div><div class="val">💪</div></div>
+      <div class="field new" style="padding:12px 6px"><div class="lbl">记录时的进展提示</div>
+        ${[['quiet','安静','只在磁贴和卡片上更新数字，不提示'],['key','关键时刻（默认）','第一次突破、过半、达成这类时刻提一句'],['every','每次','每次记录都告诉你离目标还差多少']].map(m=>`<div class="row" style="padding:9px 0;cursor:pointer" onclick="P.mode='${m[0]}';render()"><div><div style="font-size:15px">${m[1]}</div><div class="meta" style="margin-top:2px">${m[2]}</div></div><span style="color:var(--action);font-size:18px">${P.mode===m[0]?'✓':''}</span></div>`).join('')}</div>
+      <div class="field"><div class="lbl">AI 上下文</div><div class="val">允许 HoloAI 参考此目标</div></div>
+    </div><div class="hint">放在现有的「目标设置」面板里，和 AI 上下文开关并列</div></div>`;},
+  notes(){return `<h2>③ 回声分三档</h2>
+  <p class="lead">回声保留，但用户可以调强度。现在打卡成功后没有任何提示（只有震动），所以这里是<b>有话说时才在顶部出现一条轻提示</b>：两秒自动消失，不挡操作，不需要点。「安静」档和现在完全一样。</p>
+  ${steps(['在习惯里记录体重，按强度决定顶部是否出现一条轻提示','（设置）目标设置里选「安静 / 关键时刻 / 每次」'])}
+  <p class="hint" style="text-align:left;margin:-4px 0 12px"><a style="color:var(--action);cursor:pointer" onclick="to(1)">→ 看目标设置里的样子</a></p>
+  <section><h3>三档分别说什么</h3><table class="rule">
+  <tr><th>档位</th><th>普通一次（72.3）</th><th>第一次低于 72（71.9）</th><th>达成（64.8）</th></tr>
+  <tr><td>安静</td><td>已记录</td><td>已记录</td><td>已记录</td></tr>
+  <tr><td>关键时刻（默认）</td><td>已记录</td><td>已记录 · 第一次低于 72 kg</td><td>已记录 · 达成了</td></tr>
+  <tr><td>每次</td><td>已记录 · 离 65 kg 还差 7.3 kg</td><td>同「关键时刻」</td><td>同「关键时刻」</td></tr></table>
+  <p style="margin-top:8px">无论哪一档，习惯磁贴上的「离目标还差多少」（v2 的 a 档）都在。</p></section>
+  <section><h3>哪些算关键时刻</h3><ul>
+  <li>第一次突破一个整数关口（72、70 kg；储蓄 ¥10,000、¥20,000）</li><li>过半、达成</li><li>连续记录 7 / 30 / 100 天</li></ul>
+  <p>只报好消息；同一个目标一天最多一次。花钱、体重反弹时什么都不说。记账唯一会出现的提示是储蓄过整万，而且只在记的是收入时出现。</p></section>
+  <section class="ask"><h3>待你决定</h3><ul><li>默认档用「关键时刻」还是「安静」？</li><li>任务、行动型目标要不要也分档？（目前只有 v2 里「下一步还没排」那一条）</li></ul></section>`;}
+};
+
+/* ================= ④ 每周回顾 ================= */
+S.weekly={
+  init(){},
+  render(){
+    if(P.step===2) return `<div class="nav"><span class="l" onclick="to(1)">‹ 回顾</span><span></span><span class="r"></span></div><div class="page"><div class="card new"><b>储蓄目标已创建</b><div class="meta" style="margin-top:6px;line-height:1.6">「北海道旅行」· 攒 ¥30,000 · 截止 2027年6月30日<br>从今天起按全部账户余额的增加计算</div></div></div>`;
+    return `<div class="mag">
+      <div class="row"><span class="kicker">HOLO WEEKLY</span><span class="meta">11月17日 – 23日</span></div>
+      <div class="big">64 条足迹</div><div class="meta">记账 31 · 想法 6 · 完成任务 12 · 习惯打卡 15 天（现有内容不变）</div>
+      <hr>
+      <div class="new" style="padding:4px 6px">
+      <div class="kicker">GOALS · 目标这周</div>
+      <div class="goalrow"><div class="top"><b>💪 减重到 65 kg</b><span class="v num">−0.6 kg<span class="ok">按计划</span></span></div></div>
+      <div class="goalrow"><div class="top"><b>💰 北海道旅行基金</b><span class="v num">本月 +¥1,200</span></div><div class="j num">按时攒够需每月 ¥3,300，近两月平均 ¥2,500 · <span class="adj" style="margin:0" onclick="S.weekly.adj()">调整一下</span></div></div>
+      <div class="goalrow"><div class="top"><b>📚 11月读书 600 分钟</b><span class="v num">+70 分钟</span></div><div class="j num">还剩 5 天，每天 26 分钟可读满</div></div>
+      <div class="goalrow"><div class="top"><b>🚀 交付作品集</b><span class="v">完成 1 步<span class="ok">下一步已排</span></span></div></div>
+      </div>
+      <hr>
+      <div class="kicker">EDITOR'S NOTES · 确认过的理解</div><div class="meta" style="margin-top:6px">（现有内容不变）</div>
+      <hr>
+      <div class="suggest" style="background:var(--surface)"><div class="meta" style="margin-bottom:4px">Holo 注意到</div>
+        <div class="t" style="font-size:14px">最近两个月每月都攒下 ¥2,000 以上。要不要给它定个目标？</div>
+        <div class="acts"><button class="btn sm" onclick="S.weekly.saving()">定个储蓄目标</button><button class="btn sm sec" onclick="toast('好的，不再提')">不用了</button></div></div>
+      <div class="hint">底部这张是 ① 的储蓄建议（演示用；已有储蓄目标的人不会看到）</div>
+    </div>`;
+  },
+  adj(){openSheet(`<h3>调整「北海道旅行基金」</h3><div class="meta" style="margin-bottom:12px;line-height:1.5">照最近两个月平均每月 ¥2,500 的样子，6月30日时大约攒到 ¥24,600。</div>
+    ${[['截止日改到 2027年10月1日','目标 ¥30,000 不变'],['目标改成 ¥24,000','截止日 6月30日不变'],['先不改','下周回顾再看']].map((o,i)=>`<div class="card" style="padding:12px 14px;${i===0?'border-color:var(--action)':''}"><b style="font-size:15px">${o[0]}</b><div class="meta" style="margin-top:3px">${o[1]}</div></div>`).join('')}
+    <button class="btn" onclick="closeSheet();toast('已调整')">确定</button>`);},
+  saving(){openSheet(`<h3>定个储蓄目标</h3><div class="meta" style="margin-bottom:10px">按全部账户余额的增加计算，从今天起算</div>
+    <div class="card" style="padding:4px 16px">
+      <div class="field"><div class="lbl">给这笔钱起个名字</div><div class="chips"><span class="on">旅行</span><span>应急金</span><span>换电脑</span><span>自己写</span></div></div>
+      <div class="field"><div class="lbl">攒多少</div><div class="chips"><span>¥10,000<small>约 4 个月</small></span><span class="on">¥30,000<small>约 1 年</small></span><span>自己填</span></div></div>
+      <div class="field"><div class="lbl">什么时候</div><div class="chips"><span>半年后</span><span class="on">2027年6月30日</span><span>不设期限</span></div></div></div>
+    <button class="btn" onclick="closeSheet();to(2);toast('已创建')">创建目标</button>`);},
+  notes(){return `<h2>④ 目标进入每周回顾</h2>
+  <p class="lead">每周回顾已经有固定的推送和打开习惯。在里面加一个「目标这周」栏目：<b>每个目标一行</b>，左边目标名，右边这周的变化；跟得上的只加一个「按计划」小标记，<b>需要关注的才多一行短句</b>和「调整一下」。完整的「照最近 X 的样子……」长句留在目标详情里。</p>
+  ${steps(['周日晚上，每周回顾的现有推送 → 打开回顾','在足迹下面看到「目标这周」','不够的目标点「调整一下」→ 三选一（与 v2 同一个弹层）','回顾末尾可能出现一条 ① 的储蓄建议 → 定个储蓄目标'])}
+  <section><h3>每行写什么</h3><table class="rule">
+  <tr><th>目标类型</th><th>右侧数字</th><th>什么时候多一行</th></tr>
+  <tr><td>体重这类测量值</td><td>这周变化（−0.6 kg）</td><td>照趋势按时完不成时</td></tr>
+  <tr><td>存钱</td><td><b>本月</b>已攒（工资按月到账，按周看没有意义）</td><td>按最近月均攒不够时</td></tr>
+  <tr><td>本月累计</td><td>这周新增</td><td>按目前日均读不满时，直接说每天要多少</td></tr>
+  <tr><td>行动型</td><td>这周完成几步</td><td>下一步还没排时：「下一步还没排 · 安排」</td></tr></table>
+  <p style="margin-top:8px">这周没有任何记录的目标，右侧写「这周没有记录」，不加评价。拿不准（数据不够）的只写数字，不加标记。</p></section>
+  <section class="ask"><h3>待你决定</h3><ul><li>「目标这周」放在足迹上面还是下面？原型放在下面，不打乱现有杂志版式。</li><li>目标超过 4 个时，只列需要关注的，还是全列？</li></ul></section>`;}
+};
+
+/* ================= ⑤ 想法与对话 ================= */
+S.thought={
+  init(){},
+  render(){
+    if(P.step===0) return `<div class="nav"><span class="l">‹ 想法</span><span></span><span class="r">···</span></div><div class="page">
+      <div class="meta">11月26日 21:40</div>
+      <div class="thought">今天又被同事用日语问住了。明年一定要把日语考到 N2，每天至少背 20 个单词，周末做一套真题。</div>
+      <div class="softline new" onclick="to(1)">◇ <b style="font-weight:600">定成目标</b><span style="margin-left:auto;color:var(--text2)" onclick="event.stopPropagation();toast('这条想法不再提示')">×</span></div>
+      <div class="hint">保存想法后，详情页底部出现这一行小字。不弹窗，不发通知</div></div>`;
+    if(P.step===1) return `<div class="nav"><span class="l" onclick="to(0)">‹</span><span>和 HoloAI 一起想</span><span class="r"></span></div><div class="page" style="padding-top:10px">
+      <div class="bubble me">（带上这条想法）今天又被同事用日语问住了。明年一定要把日语考到 N2……</div>
+      <div class="bubble ai">听起来你想在明年考过 N2。先确认两件事：<br>1. 考试是 7 月还是 12 月那一场？<br>2. 每天背 20 个单词、周末做一套真题，这个节奏你想直接变成习惯吗？</div>
+      <div class="card" style="margin-top:6px"><div class="meta">草案</div><div style="font-weight:600;margin:6px 0">2027年7月考过日语 N2</div><div class="meta" style="line-height:1.7">· 习惯：背单词 20 个 / 天<br>· 任务：每周六做一套真题<br>· 进度：已完成真题套数</div><div class="row" style="margin-top:10px;justify-content:flex-start;gap:8px"><button class="btn sm" onclick="to(2)">确认创建</button><button class="btn sm sec">再改改</button></div></div>
+      <div class="hint">这里是现有的 AI 共创流程，只是开头带上了想法原文</div></div>`;
+    if(P.step===2) return `<div class="nav"><span class="l" onclick="to(0)">‹ 想法</span><span></span><span class="r">···</span></div><div class="page">
+      <div class="meta">11月26日 21:40</div>
+      <div class="thought">今天又被同事用日语问住了。明年一定要把日语考到 N2，每天至少背 20 个单词，周末做一套真题。</div>
+      <div class="softline new" style="color:var(--text)">🎯 已定成目标：2027年7月考过日语 N2 ›</div>
+      <div class="hint">想法和目标互相关联：目标详情里也能看到「起因：这条想法」，复盘时可以引用</div>
+      <div style="margin-top:24px;border-top:1px solid var(--border);padding-top:14px"><div class="meta" style="margin-bottom:8px">对话里同理（现有能力，接上即可）</div>
+      <div class="bubble me">我想年底前瘦 10 斤</div>
+      <div class="bubble ai">可以。你最近 4 周在记体重，现在 72.8 kg，瘦 10 斤就是到 67.8 kg，照最近的速度大约 1月下旬能到。<div class="card" style="margin:8px 0 0;padding:10px 12px"><b style="font-size:14px">减重到 67.8 kg · 12月31日</b><div class="row" style="margin-top:8px;justify-content:flex-start;gap:8px"><button class="btn sm">定成目标</button><button class="btn sm sec">先不用</button></div></div></div></div></div>`;
+  },
+  notes(){return `<h2>⑤ 从想法和对话里接住目标</h2>
+  <p class="lead">很多目标是先以一句话出现的：写进想法里，或者和 HoloAI 聊起来。Holo 接住这句话，<b>轻轻问一句</b>，然后交给现有的 AI 共创。</p>
+  ${steps(['用户写完一条带有「想要 / 一定要 + 时间或数字」的想法，详情页底部出现一行小字「◇ 定成目标」','点开 → 进入现有 AI 共创，开头带上想法原文','确认后，想法和目标互相关联；想法上显示已定成的目标'])}
+  <section><h3>识别与克制</h3><ul>
+  <li>只看<b>用户刚保存的那条想法</b>，不回头翻历史。</li>
+  <li>识别靠模型判断「有没有明确的意图 + 时间或数字」，宁可漏判，不要误判。</li>
+  <li>点 × 这条不再提示；连续 3 次点 × 就自动关掉这个功能（设置里可以重新打开）。</li></ul></section>
+  <section><h3>对话那条路</h3><p>对话里建目标的卡片已经有了（目标选择卡、保存卡）。这里要补的是：回复时<b>先用用户已经记下的数据</b>（「你现在 72.8 kg」）再给建议，和 ① 用同一套推算。</p></section>
+  <section class="ask"><h3>待你决定</h3><ul><li>识别要走后端模型，会占用额度。免费用户也开吗？</li><li>想法关联目标要新增一个关系，会改数据模型（CloudKit 增量迁移）。是否接受放进首批？</li></ul></section>`;}
+};
+
+/* ================= ⑥ 收尾 ================= */
+S.finish={
+  init(){P.end='done';},
+  render(){
+    if(P.step===0) return `<div class="page" style="padding-top:8px"><div class="meta">2月19日 星期五</div><div class="h-large">今天</div>
+      <div class="card" style="background:var(--inset);border:0;border-radius:18px;padding:19px">
+        <div class="meta">关注中的目标</div><div style="font-size:19px;font-weight:700;margin:4px 0 10px">减重到 65 kg</div>
+        <div class="row meta"><span>体重</span><span class="num" style="color:var(--text)">64.8 kg → 65 kg</span></div>
+        <div style="height:6px;background:var(--surface);border-radius:3px;margin:6px 0"><div style="width:100%;height:100%;background:var(--success);border-radius:3px"></div></div>
+        <div class="new" style="margin-top:12px;padding:10px;font-size:14.5px">达成了，用了 110 天。<span class="adj" style="margin:0 0 0 8px" onclick="to(1)">收个尾 ›</span></div></div>
+      <div class="hint">数据达到目标后，Today 卡上出现「收个尾」。不自动替用户标记完成（沿用现有规则）</div>
+      <div class="card" style="margin-top:20px"><div class="meta">另一种结束：在目标详情「···」里选「结束这个目标」</div><button class="btn sm sec" style="margin-top:10px" onclick="P.end='stop';to(1)">看主动结束的样子</button></div></div>`;
+    if(P.step===1){
+      const stop=P.end==='stop';
+      return `<div class="nav"><span class="l" onclick="to(0)">‹</span><span>${stop?'结束这个目标':'收个尾'}</span><span class="r"></span></div><div class="page">
+      <div class="memcard"><div class="k">HOLO · 目标回顾</div>
+        <div class="t">${stop?'减重这一程<br>75 → 70.2 kg':'减重到 65 kg<br>110 天'}</div>
+        <svg class="spark" width="300" height="60"><polyline points="${stop?'0,6 40,12 80,20 120,26 160,30 200,33 240,34 300,35':'0,4 40,12 80,22 120,30 160,32 200,36 240,46 300,56'}" fill="none" stroke="currentColor" stroke-width="2" opacity=".7"/></svg>
+        <div class="stats"><div><b>${stop?'4.8':'10.2'}</b>kg</div><div><b>${stop?'31':'46'}</b>次记录</div><div><b>${stop?'64':'110'}</b>天</div></div>
+        <div class="q">${stop?'走到 70.2 kg，比开始时轻了 4.8 kg。这一段路是真实的，记录都会留着。':'最难的是 1 月中旬，体重两周没动；你没有停下记录，2 月又开始往下走。'}</div></div>
+      <div style="margin-top:16px">
+        ${(stop?[['存进记忆长廊并结束','目标移到「已完成」，标注「主动结束」'],['先暂停','保留目标，暂停后不出现在 Today']]:[['存进记忆长廊并完成','目标移到「已完成」'],['转成保持目标','改成「保持在 65 kg 以下」，继续用体重数据'],['再定一个','完成这个，接着用同样的数据定下一个']]).map((o,i)=>`<div class="card" style="padding:12px 14px;cursor:pointer;${i===0?'border-color:var(--action)':''}" onclick="to(2)"><b style="font-size:15px">${o[0]}</b><div class="meta" style="margin-top:3px">${o[1]}</div></div>`).join('')}
+        <button class="btn ghost" onclick="toast('生成分享图（复用深度报告的一屏分享图能力）')">分享这张卡</button></div></div>`;
+    }
+    return `<div class="nav"><span class="l">‹</span><span>记忆长廊</span><span class="r"></span></div><div class="page">
+      <div class="meta" style="margin-bottom:8px">2027年2月</div>
+      <div class="memcard new" style="padding:16px"><div class="k">目标回顾</div><div class="t" style="font-size:20px;margin:4px 0 6px">${P.end==='stop'?'减重这一程':'减重到 65 kg'}</div><div style="font-size:12.5px;opacity:.75">${P.end==='stop'?'64 天 · 75 → 70.2 kg':'110 天 · 75 → 64.8 kg'}</div></div>
+      <div class="card"><div class="meta">2月14日</div><div style="margin-top:4px">（记忆长廊里原有的内容）</div></div>
+      <div class="hint">回顾卡和其他记忆按时间排在一起。一年后翻到这里，就是这段时间的一部分</div></div>`;
+  },
+  notes(){return `<h2>⑥ 达成后的收尾</h2>
+  <p class="lead">目标完成或主动结束时，给一个有分量的结束：一张回顾卡，存进记忆长廊。<b>主动结束也有卡</b>，不叫「放弃」，只说走了多远。</p>
+  ${steps(['数据达到目标 → Today 目标卡显示「达成了 · 收个尾」（或在目标详情里主动「结束这个目标」）','收尾页：回顾卡 + 三个去向（完成 / 转成保持 / 再定一个）','存进记忆长廊，和其他记忆按时间排在一起'])}
+  <section><h3>回顾卡写什么</h3><ul>
+  <li>三个数字：变化量、记录次数、天数。</li>
+  <li>一条走势线。</li>
+  <li>一句话：从数据里找<b>最难的一段</b>，以及用户怎么走过来的。由 AI 生成，只引用真实记录。</li></ul></section>
+  <section><h3>为什么要「转成保持」</h3><p>减重、存钱达成之后，用户真正关心的是不要反弹。转成保持目标后继续用同一份数据，目标自然延续下去，而不是结束了就没了。</p></section>
+  <section class="ask"><h3>待你决定</h3><ul><li>「保持在 65 kg 以下」是新的目标类型，现有三种类型不支持，要不要放进首批？</li><li>回顾卡那句话走 AI，免费用户也给吗？</li></ul></section>`;}
+};
+
+/* ================= 启动 ================= */
+document.querySelectorAll('.scene').forEach(b=>b.onclick=()=>go(b.dataset.s,0));
+$('darkBtn').onclick=()=>document.body.classList.toggle('dark');
+$('resetBtn').onclick=()=>go(P.scene,0);
+const [hs,hstep]=decodeURIComponent(location.hash.slice(1)).split(',');
+go(S[hs]?hs:'map',+hstep||0);
+if(hs==='grow'&&+hstep===1) S.grow.form();
+if(hs==='weekly'&&hstep==='adj') S.weekly.adj();
+if(hs==='weekly'&&hstep==='save') S.weekly.saving();
+if(hs==='echo'&&hstep==='rec'){P.w=71.9;S.echo.rec();}
+</script>
+</body>
+</html>

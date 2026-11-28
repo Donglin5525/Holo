@@ -134,6 +134,10 @@ struct WeeklyReviewView: View {
             // 纸本目录式四项足迹（零白卡、零 SF Symbol 堆砌）
             footprintsEditorialList(snapshot)
 
+            // 目标这周（2026-11-26 目标「用起来」首批 S6）：放在足迹之后，不打乱既有版式
+            WeeklyGoalsSection(weekStart: snapshot.weekStart, referenceDate: snapshot.referenceDate)
+                .padding(.top, 26)
+
             // 确认过的理解（编者按）
             confirmedInsightsSection
                 .padding(.top, 26)

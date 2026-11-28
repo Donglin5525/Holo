@@ -676,8 +676,11 @@ struct GoalManualCreateSheet: View {
     /// 是否存在活跃账本账户（红队 U1）：无账户时账本源不可保存（恒 0% 目标）；
     /// 与 GoalEditForm.loadAccounts 同源，onAppear 取一次不在 body 里反复 fetch
     @State private var hasActiveLedgerAccounts = true
+    @State private var selectedStarterTemplate: GoalStarterTemplateKind?
+    @State private var hideStarterGrid = false
 
     private let initialDraft: GoalDraft
+    private let allowsStarterTemplates: Bool
     let onSaved: (GoalDraftSaveResult) -> Void
     let onCancel: () -> Void
     let onPlan: (String) -> Void
@@ -691,6 +694,7 @@ struct GoalManualCreateSheet: View {
     ) {
         let draft = initialDraft ?? GoalEditForm.emptyDraft()
         self.initialDraft = draft
+        self.allowsStarterTemplates = (initialDraft == nil)
         self._draft = State(initialValue: draft)
         self.onSaved = onSaved
         self.onCancel = onCancel
@@ -719,6 +723,47 @@ struct GoalManualCreateSheet: View {
     }
 
     var body: some View {
+        Group {
+            if let template = selectedStarterTemplate {
+                GoalStarterTemplateForm(
+                    kind: template,
+                    hasActiveLedgerAccounts: hasActiveLedgerAccounts,
+                    onBack: { selectedStarterTemplate = nil },
+                    onSaved: { result in
+                        onSaved(result)
+                        dismiss()
+                    }
+                )
+            } else {
+                manualCreateBody
+            }
+        }
+        .onAppear {
+            hasActiveLedgerAccounts = !FinanceRepository.shared.getAccounts().isEmpty
+        }
+        .presentationDetents([.large])
+        .interactiveDismissDisabled(isSaving || hasDraftChanges)
+        .sheetDismissGuard {
+            if selectedStarterTemplate != nil {
+                selectedStarterTemplate = nil
+            } else if !isSaving && hasDraftChanges {
+                showDiscardDraft = true
+            }
+        }
+        .unsavedChangesAlert(isPresented: $showDiscardDraft, message: String(localized: "目标还没创建，退出会丢掉这次填写的内容。")) {
+            discardDraft()
+        }
+        .alert("保存失败", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
+        }
+    }
+
+    private var manualCreateBody: some View {
         HoloSheetScaffold(
             title: String(localized: "新建目标"),
             onClose: closeDraft,
@@ -729,6 +774,17 @@ struct GoalManualCreateSheet: View {
         ) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: HoloSpacing.md) {
+                    if allowsStarterTemplates && !hideStarterGrid {
+                        GoalStarterTemplateGrid(
+                            onSelectTemplate: { selectedStarterTemplate = $0 },
+                            onWriteOwn: {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    hideStarterGrid = true
+                                }
+                            }
+                        )
+                        .padding(.top, HoloSpacing.md)
+                    }
                     GoalEditForm(draft: $draft)
                     Button {
                         onPlan(draft.title.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -743,23 +799,6 @@ struct GoalManualCreateSheet: View {
                 .padding(.bottom, HoloSpacing.page)
             }
             .scrollDismissesKeyboard(.interactively)
-        }
-        .onAppear {
-            hasActiveLedgerAccounts = !FinanceRepository.shared.getAccounts().isEmpty
-        }
-        .presentationDetents([.large])
-        .interactiveDismissDisabled(isSaving || hasDraftChanges)
-        .sheetDismissGuard { if !isSaving && hasDraftChanges { showDiscardDraft = true } }
-        .unsavedChangesAlert(isPresented: $showDiscardDraft, message: String(localized: "目标还没创建，退出会丢掉这次填写的内容。")) {
-            discardDraft()
-        }
-        .alert("保存失败", isPresented: Binding(
-            get: { saveError != nil },
-            set: { if !$0 { saveError = nil } }
-        )) {
-            Button("知道了", role: .cancel) {}
-        } message: {
-            Text(saveError ?? "")
         }
     }
 

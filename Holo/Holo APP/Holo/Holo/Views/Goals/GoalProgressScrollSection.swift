@@ -271,6 +271,9 @@ struct GoalProgressScrollSection: View {
 
             if goal.isQuantitative {
                 quantitativeHeroBlock(snapshot: snapshot, metric: metric)
+                if let snapshot {
+                    GoalPaceLine(goal: goal, observation: snapshot.result)
+                }
             } else {
                 processHeroBlock
             }
@@ -1041,10 +1044,7 @@ struct GoalProgressScrollSection: View {
             let amount = GoalMetricEvaluator.formatValue(target) + unit
             return down ? String(localized: "目标降到 \(amount)") : String(localized: "目标达到 \(amount)")
         }
-        if let forecast = metric?.forecast {
-            let date = GoalMetricEvaluator.displayDateFormatter.string(from: forecast.predictedDate)
-            return String(localized: "按当前节奏预计 \(date) 达成")
-        }
+        // 预计达成日改由下方 GoalPaceLine 统一说（同一页不说两遍）
         return nil
     }
 

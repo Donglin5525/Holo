@@ -325,6 +325,7 @@ final class PhysicalDeleteAuditTests: XCTestCase {
         ],
         "GoalRepository.swift": [
             "<none>": "目标保存失败回滚（save 前回滚，对象从未上屏）",
+            "addMetricLog": "手动记录保存失败回滚（save 失败即删，对象从未上屏）",
             "deleteGoal": "存量债·中风险：硬删级联 MetricLog；待按软删路线迁移",
             "deleteMetricLog": "手动记录行级删除",
         ],

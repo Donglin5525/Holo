@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holo · 目标回声与节奏线 · 交互原型（P0）</title>
+<style>
+:root{
+  --bg:#FDFCF8; --surface:#FFFFFF; --inset:#F7F1EA; --text:#333333; --text2:#6E6E6E;
+  --border:#E9E4DA; --action:#EA580C; --primary:#F46D38; --primary-light:#FED7AA;
+  --success:#4E8C64; --success-text:#3A6E4D; --success-bg:#E4EEE7;
+  --warning:#93450A; --warning-bg:#F8EBDD; --ai:#5B6488; --info:#40546B;
+  --canvas:#EDEBE6; --rail:#FFFFFF; --rail-text:#333; --rail-sub:#888;
+  --plan:#B9B2A6;
+}
+body.dark{
+  --bg:#0E0E10; --surface:#2C2C2E; --inset:#3A3A3C; --text:#F5F5F5; --text2:#A8A8A8;
+  --border:#48484A; --action:#FF8A5C; --primary:#FF8A5C; --primary-light:#4A2C1E;
+  --success:#7DBF92; --success-text:#86C399; --success-bg:#23332A;
+  --warning:#FFBE6A; --warning-bg:#3A2D1C; --ai:#9CA4C4; --info:#A5B9CF;
+  --canvas:#141416; --rail:#1E1E21; --rail-text:#E8E8EA; --rail-sub:#9A9AA0;
+  --plan:#6B675F;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;background:var(--canvas);color:var(--text);
+  display:grid;grid-template-columns:240px 420px 1fr;gap:28px;min-height:100vh;padding:28px;transition:background .2s}
+.num{font-variant-numeric:tabular-nums}
+/* 左栏 */
+.rail{background:var(--rail);border-radius:16px;padding:18px 14px;height:fit-content;position:sticky;top:28px}
+.rail h1{font-size:15px;color:var(--rail-text);margin-bottom:4px}
+.rail .sub{font-size:12px;color:var(--rail-sub);margin-bottom:14px;line-height:1.5}
+.rail .grp{font-size:11px;color:var(--rail-sub);margin:14px 6px 6px;letter-spacing:.5px}
+.rail button.scene{display:block;width:100%;text-align:left;border:0;background:none;color:var(--rail-text);
+  font-size:13.5px;padding:9px 10px;border-radius:9px;cursor:pointer;line-height:1.35}
+.rail button.scene:hover{background:var(--inset)}
+.rail button.scene.on{background:var(--primary-light);color:var(--text);font-weight:600}
+.rail .tog{margin-top:16px;display:flex;gap:8px}
+.rail .tog button{flex:1;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:7px;font-size:12px;cursor:pointer}
+/* 手机 */
+.phone{width:390px;height:844px;background:var(--bg);border-radius:46px;border:10px solid #1b1b1d;position:relative;overflow:hidden;
+  box-shadow:0 20px 50px rgba(0,0,0,.18);position:sticky;top:28px}
+.status{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font-size:14px;font-weight:600}
+.screen{position:absolute;top:44px;left:0;right:0;bottom:0;overflow-y:auto;scrollbar-width:none}
+.screen::-webkit-scrollbar{display:none}
+.nav{display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 20px;font-size:17px;font-weight:600}
+.nav .back{color:var(--action);font-size:15px;font-weight:400;min-width:44px}
+.page{padding:4px 20px 120px}
+.h-large{font-size:28px;font-weight:700;margin:6px 0 14px}
+.card{background:var(--surface);border-radius:16px;padding:16px;margin-bottom:12px;border:1px solid var(--border)}
+.meta{font-size:12px;color:var(--text2)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.btn{display:block;width:100%;border:0;border-radius:14px;background:var(--action);color:#fff;font-size:16px;font-weight:600;height:50px;cursor:pointer}
+body.dark .btn{color:#1C1C1E}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.chip.ahead{background:var(--success-bg);color:var(--success-text)}
+.chip.ontrack{background:var(--inset);color:var(--text2)}
+.chip.behind{background:var(--warning-bg);color:var(--warning)}
+.chip.catching{background:var(--inset);color:var(--info)}
+.chip.done{background:var(--success);color:#fff}
+.chip.wait{background:var(--inset);color:var(--text2);font-weight:500}
+.icon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;background:var(--inset)}
+/* 节奏条 */
+.pace{position:relative;height:6px;border-radius:3px;background:var(--inset);margin:12px 0 6px}
+.pace .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--primary)}
+.pace .tick{position:absolute;top:-4px;width:2px;height:14px;background:var(--text);border-radius:1px;opacity:.55}
+.pace-legend{display:flex;justify-content:space-between;font-size:11.5px;color:var(--text2)}
+/* 回声 */
+.echo{position:absolute;left:14px;right:14px;bottom:30px;background:var(--surface);border:1px solid var(--border);border-radius:18px;
+  padding:14px 14px 14px 14px;box-shadow:0 10px 30px rgba(0,0,0,.16);transform:translateY(160%);transition:transform .38s cubic-bezier(.2,.9,.3,1.1);z-index:20;cursor:pointer}
+.echo.show{transform:translateY(0)}
+.echo .k{font-size:11.5px;color:var(--text2);margin-bottom:2px}
+.echo .t{font-size:15px;font-weight:600;line-height:1.4}
+.echo .s{font-size:12.5px;color:var(--text2);margin-top:4px;line-height:1.45}
+.echo .go{font-size:12.5px;color:var(--action);margin-top:8px}
+.inline-echo{border-left:3px solid var(--primary);background:var(--inset);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px;line-height:1.5;display:none}
+.inline-echo.show{display:block;animation:fade .3s}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1}}
+/* 输入类 */
+.big-input{font-size:44px;font-weight:700;text-align:center;padding:18px 0 4px}
+.big-input small{font-size:20px;color:var(--text2);font-weight:500;margin-left:4px}
+.list-item{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--border)}
+.list-item:last-child{border-bottom:0}
+.check{width:24px;height:24px;border-radius:50%;border:2px solid var(--border);flex-shrink:0;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:13px;color:#fff}
+.check.on{background:var(--success);border-color:var(--success)}
+.tag{font-size:11px;color:var(--text2);background:var(--inset);padding:2px 7px;border-radius:6px}
+.seg{display:flex;background:var(--inset);border-radius:9px;padding:2px;margin-bottom:14px}
+.seg span{flex:1;text-align:center;font-size:13px;padding:6px;border-radius:7px}
+.seg span.on{background:var(--surface);font-weight:600}
+.kpi{display:flex;gap:10px;margin:12px 0}
+.kpi div{flex:1;background:var(--inset);border-radius:12px;padding:10px}
+.kpi b{display:block;font-size:17px;margin-top:2px}
+svg text{font-family:inherit}
+/* 右栏 */
+.notes{max-width:620px}
+.notes h2{font-size:20px;margin-bottom:6px}
+.notes .lead{font-size:14px;color:var(--text2);line-height:1.7;margin-bottom:18px}
+.notes section{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.notes h3{font-size:14.5px;margin-bottom:8px}
+.notes p,.notes li{font-size:13.5px;line-height:1.75}
+.notes ul{padding-left:18px}
+.notes code{background:var(--inset);padding:1px 5px;border-radius:4px;font-size:12.5px}
+.notes .q{border-left:3px solid var(--action);padding-left:10px;color:var(--text)}
+table.rule{width:100%;border-collapse:collapse;font-size:13px}
+table.rule td,table.rule th{border-bottom:1px solid var(--border);padding:7px 6px;text-align:left;vertical-align:top;line-height:1.55}
+table.rule th{color:var(--text2);font-weight:500}
+.hint{font-size:12px;color:var(--text2);text-align:center;margin-top:10px}
+</style>
+</head>
+<body>
+
+<nav class="rail">
+  <h1>目标回声与节奏线</h1>
+  <div class="sub">P0 交互原型 · 2026-11-26<br>今天按 11月26日 计算，数据均为模拟</div>
+  <div class="grp">一 · 回声：在做事的地方看见目标</div>
+  <button class="scene" data-s="habit">① 习惯打卡体重</button>
+  <button class="scene" data-s="finance">② 记一笔餐饮</button>
+  <button class="scene" data-s="task">③ 完成一条关联任务</button>
+  <button class="scene" data-s="quiet">④ 不该出现回声的时候</button>
+  <div class="grp">二 · 节奏线：跟没跟上</div>
+  <button class="scene" data-s="today">⑤ Today 顶部的目标节奏</button>
+  <button class="scene" data-s="list">⑥ 目标列表</button>
+  <button class="scene" data-s="detail">⑦ 目标详情 · 节奏图</button>
+  <button class="scene" data-s="edge">⑧ 边界状态一览</button>
+  <div class="tog"><button id="darkBtn">深色模式</button><button id="replayBtn">重播</button></div>
+</nav>
+
+<div class="phone">
+  <div class="status"><span>9:41</span><span style="letter-spacing:2px">▂▄▆ ▭</span></div>
+  <div class="screen" id="screen"></div>
+  <div class="echo" id="echo"></div>
+</div>
+
+<main class="notes" id="notes"></main>
+
+<script>
+/* ================= 模拟数据与统一计算（原型里所有数字都从这里算，保证各页一致） ================= */
+const TODAY = new Date(2026,10,26);
+const DAY = 86400000;
+const d = (y,m,dd)=>new Date(y,m-1,dd);
+const days = (a,b)=>Math.round((b-a)/DAY);
+const fmtDate = (dt)=>`${dt.getMonth()+1}月${dt.getDate()}日`;
+const fmtMoney = (v)=>'¥'+Math.round(v).toLocaleString('en-US');
+
+const goals = {
+  weight:{ id:'weight', icon:'💪', title:'减重到 65 kg', unit:'kg', dir:-1, start:d(2026,11,1), deadline:d(2027,3,1),
+    baseline:75, target:65, source:'习惯 · 体重',
+    // [距开始天数, 值]
+    obs:[[0,75],[3,74.8],[6,74.5],[9,74.2],[12,74.0],[15,73.6],[18,73.3],[21,73.0],[24,72.8]] },
+  trip:{ id:'trip', icon:'💰', title:'北海道旅行基金 ¥30,000', unit:'¥', dir:1, start:d(2026,9,1), deadline:d(2027,6,30),
+    baseline:0, target:30000, source:'财务 · 账户余额增加',
+    obs:[[0,0],[14,900],[30,2100],[44,2900],[60,4300],[74,5600],[86,7200]] },
+  read:{ id:'read', icon:'📚', title:'11月读书 600 分钟', unit:'分钟', dir:1, start:d(2026,11,1), deadline:d(2026,11,30),
+    baseline:0, target:600, source:'习惯 · 阅读（累计）',
+    obs:[[0,0],[5,110],[10,230],[15,330],[20,400],[25,470]] },
+  folio:{ id:'folio', icon:'🚀', title:'交付作品集', kind:'process', steps:['整理 3 个项目素材','写项目一复盘','写项目二复盘','排版与配图','发给 3 位朋友看'], done:2 },
+};
+
+/* 节奏：期望值按起点→截止线性；预计达成日按最近 14 天速度 */
+function pace(g, extraValue){
+  const obs = g.obs.slice();
+  // 新记录替换当天已有记录（同一天以最新一条为准）
+  if(extraValue!==undefined){ const t=days(g.start,TODAY); if(obs[obs.length-1][0]===t) obs.pop(); obs.push([t,extraValue]); }
+  const total = days(g.start,g.deadline);
+  const nowDay = days(g.start,TODAY);
+  const actual = obs[obs.length-1][1];
+  const dist = g.target-g.baseline;
+  const expected = g.baseline + dist*Math.min(1,nowDay/total);
+  const progress = Math.max(0,Math.min(1,(actual-g.baseline)/dist));
+  const expProgress = Math.min(1,nowDay/total);
+  // 最近 14 天速度（每天）
+  const recent = obs.filter(o=>o[0]>=nowDay-14);
+  const first = recent[0], last = recent[recent.length-1];
+  const rate = last[0]>first[0] ? (last[1]-first[1])/(last[0]-first[0]) : 0;
+  const remain = g.target-actual;
+  let eta=null;
+  if(rate!==0 && Math.sign(rate)===Math.sign(dist)) eta = new Date(TODAY.getTime()+Math.ceil(remain/rate)*DAY);
+  const tol = Math.abs(dist)*0.03;
+  const gap = (actual-expected)*Math.sign(dist); // 正=领先
+  const slackDays = eta? days(eta,g.deadline):null; // 正=提前
+  // 落后于计划线、但按最近速度能在截止前达成 = 在追赶
+  const status = gap>tol?'ahead':gap<-tol?((slackDays!==null&&slackDays>=0)?'catching':'behind'):'ontrack';
+  const daysLeft = days(TODAY,g.deadline);
+  const needRate = daysLeft>0? remain/daysLeft : null;
+  return {actual,expected,progress,expProgress,rate,eta,status,slackDays,remain,needRate,daysLeft,obs,total,nowDay};
+}
+const STATUS_TXT = {ahead:'领先',ontrack:'跟上了',catching:'在追赶',behind:'落后'};
+// kg 保留一位小数，其余计量单位取整
+const rnd=(g,v)=>g.unit==='kg'?(Math.round(v*10)/10).toFixed(1):Math.round(v);
+function fmtVal(g,v){ return g.unit==='¥'?fmtMoney(v):rnd(g,v)+' '+g.unit; }
+function fmtAbs(g,v){ return g.unit==='¥'?fmtMoney(Math.abs(v)):rnd(g,Math.abs(v))+' '+g.unit; }
+function paceLine(g,p){
+  if(p.status==='catching') return `落后 ${fmtAbs(g,p.expected-p.actual)}，照最近的速度 ${fmtDate(p.eta)} 能达成`;
+  if(p.status==='behind'){
+    // 落后时一定告诉用户之后要多快才赶得上
+    if(g.unit==='¥') return `落后 ${fmtAbs(g,p.expected-p.actual)}，之后每月要攒 ${fmtMoney(p.needRate*30)}`;
+    if(g.unit==='kg') return `落后 ${fmtAbs(g,p.expected-p.actual)}，之后每周要减 ${fmtAbs(g,p.needRate*7)}`;
+    return `落后 ${fmtAbs(g,p.expected-p.actual)}，之后每天要 ${fmtAbs(g,p.needRate)}`;
+  }
+  if(p.slackDays===null) return '';
+  return p.slackDays>=0?`照现在的速度 ${fmtDate(p.eta)} 达成，早 ${p.slackDays} 天`:`照现在的速度 ${fmtDate(p.eta)} 达成，晚 ${-p.slackDays} 天`;
+}
+function chip(st){ return `<span class="chip ${st}">${STATUS_TXT[st]||st}</span>`; }
+function paceBar(p){
+  return `<div class="pace"><div class="fill" style="width:${p.progress*100}%"></div><div class="tick" style="left:calc(${p.expProgress*100}% - 1px)"></div></div>`;
+}
+
+/* ================= 回声组件 ================= */
+const echoEl = document.getElementById('echo');
+let echoTimer=null;
+function showEcho(html,onTap){
+  echoEl.innerHTML = html;
+  echoEl.classList.remove('show'); void echoEl.offsetWidth;
+  echoEl.classList.add('show');
+  echoEl.onclick = ()=>{ hideEcho(); onTap&&onTap(); };
+  clearTimeout(echoTimer); echoTimer=setTimeout(hideEcho,6000);
+}
+function hideEcho(){ echoEl.classList.remove('show'); }
+
+/* ================= 场景 ================= */
+const screen = document.getElementById('screen');
+const notes = document.getElementById('notes');
+let current='habit';
+
+const S = {};
+
+S.habit = {
+  render(){
+    const g=goals.weight;
+    return `<div class="nav"><span class="back">‹ 习惯</span><span>体重</span><span style="min-width:44px"></span></div>
+    <div class="page">
+      <div class="card">
+        <div class="meta">记录本次数值</div>
+        <div class="big-input num" id="wVal">72.0<small>kg</small></div>
+        <div class="row" style="justify-content:center;gap:14px;margin:8px 0 16px">
+          <span class="tag" style="cursor:pointer" onclick="adjW(-0.1)">− 0.1</span>
+          <span class="tag" style="cursor:pointer" onclick="adjW(0.1)">+ 0.1</span>
+        </div>
+        <button class="btn" onclick="S.habit.save()">记录</button>
+        <div class="hint">可以改数值再记录，回声里的数字会跟着变（试试 76.0）</div>
+      </div>
+      <div class="card"><div class="meta" style="margin-bottom:6px">最近记录</div>
+        ${g.obs.slice(-4).reverse().map(o=>`<div class="row list-item"><span class="num">${o[1].toFixed(1)} kg</span><span class="meta">${fmtDate(new Date(g.start.getTime()+o[0]*DAY))}</span></div>`).join('')}
+      </div>
+      <div class="meta" style="padding:0 4px">关联目标：减重到 65 kg（结果数据）</div>
+    </div>`;
+  },
+  save(){
+    const g=goals.weight; const v=window._w;
+    const p=pace(g,v);
+    let t,s,k='减重到 65 kg · 结果数据更新';
+    if(v<=g.target){ t='达成了：65 kg'; s='从 75 kg 走到这里用了 ${days(g.start,TODAY)} 天。要把它标记为完成吗？'; }
+    else if(p.status==='behind'){ t=`还差 ${fmtAbs(g,p.remain)} · ${chip('behind')}`; s=`比上次重了 ${(v-g.obs[g.obs.length-1][1]).toFixed(1)} kg。一次波动不算什么，看的是最近两周的方向。`; }
+    else { t=`还差 ${fmtAbs(g,p.remain)} · ${chip(p.status)}`; s=paceLine(g,p); }
+    showEcho(`<div class="k">${k}</div><div class="t num">${t}</div><div class="s num">${s}</div><div class="go">看节奏 ›</div>`,()=>go('detail'));
+  },
+  init(){ window._w=72.0; },
+  notes:`<h2>① 习惯打卡体重</h2>
+  <p class="lead">体重习惯本身就是这个目标的结果数据，所以<b>每次记录都回声</b>。用户在记录的那一刻就能知道「这一下意味着什么」，不用再专门去目标页看。</p>
+  <section><h3>回声说什么</h3><ul>
+  <li>第一行：<b>还差多少 + 节奏状态</b>（领先 / 跟上了 / 在追赶 / 落后）。</li>
+  <li>第二行：照最近两周的速度，<b>哪天能达成、比截止早几天还是晚几天</b>。</li>
+  <li>点回声进目标详情的节奏图；不点的话 6 秒后自动收起，不打断记录。</li></ul></section>
+  <section><h3>反弹时的语气</h3><p>把数值调到 76.0 再记录。回声不写「失败」「警告」，只说事实，再加一句看趋势的话。落后状态用暖棕色，不用红色，避免让人有被指责的感觉。</p></section>
+  <section><h3>和现在的区别</h3><p>现在打卡后只有习惯自己的反馈，目标的变化要回到「个人 → 目标 → 详情」才看得到。</p></section>`
+};
+window.adjW = (dv)=>{ window._w=Math.round((window._w+dv)*10)/10; document.getElementById('wVal').innerHTML=window._w.toFixed(1)+'<small>kg</small>'; };
+
+S.finance = {
+  render(){
+    return `<div class="nav"><span class="back">取消</span><span>记一笔</span><span style="min-width:44px"></span></div>
+    <div class="page">
+      <div class="seg"><span class="on">支出</span><span>收入</span><span>转账</span></div>
+      <div class="big-input num">¥380<small>.00</small></div>
+      <div class="card">
+        <div class="row list-item"><span>分类</span><span>🍜 餐饮</span></div>
+        <div class="row list-item"><span>账户</span><span>日常卡</span></div>
+        <div class="row list-item"><span>备注</span><span class="meta">朋友聚餐</span></div>
+      </div>
+      <button class="btn" onclick="S.finance.save()">保存</button>
+      <div class="hint">北海道旅行基金按「全部账户余额增加」计进度，所以这笔支出会影响它</div>
+    </div>`;
+  },
+  save(){
+    const g=goals.trip; const p0=pace(g); const p=pace(g,p0.actual-380);
+    // 推迟天数 = 这笔金额 ÷ 最近每天攒的钱（用支出前的速度，避免单笔把速度本身拉歪）
+    const later = Math.round(380/p0.rate);
+    showEcho(`<div class="k">北海道旅行基金</div>
+      <div class="t num">这笔让达成日往后推了约 ${Math.max(1,later)} 天</div>
+      <div class="s num">${chip(p0.status)} 计划此时应攒 ${fmtMoney(p.expected)}，现在 ${fmtMoney(p.actual)}。剩下 ${p.daysLeft} 天，平均每月要攒 ${fmtMoney(p.needRate*30)}，最近每月攒了 ${fmtMoney(p0.rate*30)}。</div>
+      <div class="go">看节奏 ›</div>`,()=>{current='detail';window._detail='trip';render();});
+  },
+  notes:`<h2>② 记一笔餐饮</h2>
+  <p class="lead">支出会拖慢储蓄目标，但如果每一笔都回声就成了噪音。所以财务回声<b>只在有信息量的时候出现</b>。</p>
+  <section><h3>出现条件（满足任一）</h3><ul>
+  <li>单笔金额 ≥ 这个目标<b>平均每天需要攒的钱的 3 倍</b>（本例每天约 ¥107，¥380 达标）。</li>
+  <li>这笔让节奏状态<b>翻转</b>（跟上了 → 落后）。</li>
+  <li>每个目标每天最多回声 1 次；买咖啡这类小额支出不提示。</li></ul></section>
+  <section><h3>为什么说「推迟几天」而不是百分比</h3><p class="q">「完成 23%」不会让人有感觉，「这顿饭让北海道晚了 3 天」会。把钱换成「天」，是这条回声最核心的设计。</p>
+  <p style="margin-top:8px">同时给出<b>每月需要攒多少</b>和<b>最近每月攒了多少</b>，告诉用户差距有多大、具体要怎么补，而不是只报一个落后。</p></section>`
+};
+
+S.task = {
+  render(){
+    const g=goals.folio;
+    return `<div class="nav"><span class="back">‹ 任务</span><span>今天</span><span style="min-width:44px"></span></div>
+    <div class="page">
+      <div class="card" style="padding:4px 16px">
+        <div class="list-item"><div class="check" id="tk" onclick="S.task.done()"></div><div style="flex:1"><div>写项目二复盘</div><div class="meta" style="margin-top:3px">🚀 交付作品集</div></div></div>
+        <div class="list-item"><div class="check"></div><div style="flex:1">交水电费</div></div>
+        <div class="list-item"><div class="check on">✓</div><div style="flex:1;color:var(--text2);text-decoration:line-through">晨跑 3 km</div></div>
+      </div>
+      <div class="inline-echo" id="tkEcho"></div>
+      <div class="hint">点第一条的圆圈完成它</div>
+    </div>`;
+  },
+  done(){
+    const g=goals.folio;
+    document.getElementById('tk').classList.add('on'); document.getElementById('tk').textContent='✓';
+    const n=g.done+1;
+    showEcho(`<div class="k">交付作品集 · 第 ${n}/${g.steps.length} 步</div>
+      <div class="t"><span style="color:var(--primary)">${'●'.repeat(n)}</span><span style="opacity:.25">${'●'.repeat(g.steps.length-n)}</span> 过半了</div>
+      <div class="s">下一步：${g.steps[n]}。还没排进日程，要放到明天吗？</div>
+      <div class="go">放到明天 ›</div>`,()=>{});
+  },
+  notes:`<h2>③ 完成一条关联任务</h2>
+  <p class="lead">行动型目标没有数字，回声讲<b>走到第几步</b>，以及<b>下一步是否已经排上</b>。</p>
+  <section><h3>规则</h3><ul>
+  <li>完成关联任务时总是回声（这类事件本来就不频繁）。</li>
+  <li>如果下一步还没有日期，回声给出「放到明天」，点一下就排进日程。这是把目标往前推最省力的方式。</li>
+  <li>走到一半、最后一步时文案不同，给一点里程碑感，但不用撒花动画。</li></ul></section>
+  <section><h3>不做的事</h3><p>不按任务数给行动型目标算「完成 60%」。步骤大小不一样，百分比会误导人。</p></section>`
+};
+
+S.quiet = {
+  render(){
+    return `<div class="nav"><span class="back">‹</span><span>什么时候不回声</span><span style="min-width:44px"></span></div>
+    <div class="page">
+      ${[
+        ['☕','记一笔咖啡 ¥28','金额不到每天该攒金额的 3 倍，状态也没有翻转'],
+        ['🏃','完成「晨跑」打卡','这个习惯没有关联任何目标'],
+        ['💪','当天第二次记体重','同一个目标当天已经回声过一次，只更新数字'],
+        ['📚','补录 3 天前的阅读','补录不回声，下次打开目标时节奏已经重新算过'],
+        ['⏸','目标已暂停','暂停的目标不回声，也不在 Today 显示'],
+      ].map(r=>`<div class="card row" style="justify-content:flex-start;gap:12px"><div class="icon">${r[0]}</div><div><div style="font-weight:600">${r[1]}</div><div class="meta" style="margin-top:3px;line-height:1.5">${r[2]}</div></div></div>`).join('')}
+    </div>`;
+  },
+  notes:`<h2>④ 不该出现回声的时候</h2>
+  <p class="lead">回声有价值，前提是它少而准。如果每个操作都弹，三天后用户就会无视它，甚至嫌烦。</p>
+  <section><h3>总原则</h3><p class="q">回声只在「这一下让目标发生了用户自己算不出来的变化」时出现。</p></section>
+  <section><h3>频率上限</h3><ul><li>每个目标每天最多回声 1 次（体重这类结果数据除外，但同一天只回声第一次）。</li><li>全 App 每天最多 3 次回声。</li><li>设置里提供总开关，默认开启；目标设置里也可以单独关闭。</li></ul></section>`
+};
+
+S.today = {
+  render(){
+    const ORDER={behind:0,catching:1,ontrack:2,ahead:3};
+    const items=['weight','trip','read'].map(k=>[goals[k],pace(goals[k])]).sort((a,b)=>ORDER[a[1].status]-ORDER[b[1].status]);
+    return `<div class="page" style="padding-top:8px">
+      <div class="meta">11月26日 星期四</div>
+      <div class="h-large" style="margin-top:2px">今天</div>
+      <div class="card" style="padding:14px 16px">
+        <div class="row" style="margin-bottom:6px"><b style="font-size:15px">目标节奏</b><span class="meta">3 个进行中 ›</span></div>
+        ${items.map(([g,p])=>`<div class="row list-item" style="cursor:pointer" onclick="window._detail='${g.id}';go('detail')">
+          <span>${g.icon}</span><div style="flex:1;min-width:0"><div style="font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${g.title}</div>
+          <div class="meta num" style="margin-top:2px">${p.status==='behind'&&g.id==='read'?`剩 ${p.daysLeft} 天，每天要读 ${Math.ceil(p.needRate)} 分钟（最近每天 ${Math.round(p.rate)} 分钟）`:paceLine(g,p)}</div></div>${chip(p.status)}</div>`).join('')}
+      </div>
+      <div class="card"><b style="font-size:15px">今日任务</b><div class="meta" style="margin-top:8px">写项目二复盘 · 交水电费 · …</div></div>
+      <div class="card"><b style="font-size:15px">习惯</b><div class="meta" style="margin-top:8px">体重 · 阅读 · 晨跑 …</div></div>
+    </div>`;
+  },
+  notes:`<h2>⑤ Today 顶部的目标节奏</h2>
+  <p class="lead">每天打开 App 第一眼就能看到：哪些目标跟上了，哪个落后、要补多少。目标从「个人页的第三层」提到了每天都会经过的地方。</p>
+  <section><h3>排序与显示</h3><ul>
+  <li>按落后、在追赶、跟上了、领先的顺序排；同一状态下快到期的在前。</li>
+  <li>最多显示 3 个；没有进行中的目标时整块不显示，不放空状态引导。</li>
+  <li>落后的目标<b>直接说今天要做多少</b>（「每天要读 33 分钟」），这比任何百分比都更好执行。</li></ul></section>
+  <section><h3>待你决定</h3><p>Today 10-21 做过一轮减法。这块是新增内容，放在顶部还是任务下面，需要你定。原型默认放顶部。</p></section>`
+};
+
+S.list = {
+  render(){
+    const qs=['weight','trip','read'];
+    const f=goals.folio;
+    return `<div class="nav"><span class="back">‹ 个人</span><span>目标</span><span class="back" style="text-align:right">＋</span></div>
+    <div class="page">
+      <div class="seg"><span class="on">进行中</span><span>已完成</span></div>
+      ${qs.map(k=>{const g=goals[k],p=pace(g);return `<div class="card" style="cursor:pointer" onclick="window._detail='${k}';go('detail')">
+        <div class="row"><div class="row" style="gap:10px;min-width:0"><div class="icon">${g.icon}</div><b style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${g.title}</b></div>${chip(p.status)}</div>
+        ${paceBar(p)}
+        <div class="pace-legend num"><span>${g.unit==='¥'?'已攒 ':'现在 '}${fmtVal(g,p.actual)}</span><span>┃ 计划此时 ${fmtVal(g,p.expected)}</span></div>
+        <div class="meta num" style="margin-top:6px;color:var(--text)">${paceLine(g,p)||''}</div>
+      </div>`}).join('')}
+      <div class="card"><div class="row"><div class="row" style="gap:10px"><div class="icon">${f.icon}</div><b style="font-size:15px">${f.title}</b></div><span class="chip wait">第 ${f.done}/${f.steps.length} 步</span></div>
+        <div class="meta" style="margin-top:10px">下一步：${f.steps[f.done]} · 已排在今天</div></div>
+    </div>`;
+  },
+  notes:`<h2>⑥ 目标列表</h2>
+  <p class="lead">进度条上加了<b>一根竖线（┃）：按计划此时应该到的位置</b>。橙色条超过竖线就是领先，没到就是落后，不用读数字也能看懂。</p>
+  <section><h3>和现在的列表比</h3><table class="rule">
+  <tr><th>现在</th><th>改后</th></tr>
+  <tr><td>进度条 + 「已减 3 kg」</td><td>进度条 + 计划竖线 + 节奏状态</td></tr>
+  <tr><td>「待回顾 / 已到期」胶囊</td><td>保留，并新增「领先 / 跟上了 / 在追赶 / 落后」</td></tr>
+  <tr><td>只看过去走了多少</td><td>多了一句「照现在的速度哪天达成」</td></tr></table></section>
+  <section><h3>没有截止日期的目标</h3><p>没有计划线，就不显示竖线和状态，只说速度：「最近两周平均每周 −0.5 kg，照这个速度 2月4日 到 65 kg」。见 ⑧。</p></section>`
+};
+
+S.detail = {
+  render(){
+    const g=goals[window._detail||'weight']; const p=pace(g);
+    return `<div class="nav"><span class="back" onclick="go('list')" style="cursor:pointer">‹ 目标</span><span></span><span class="back" style="text-align:right">编辑</span></div>
+    <div class="page">
+      <div class="row" style="gap:10px;margin-bottom:4px;justify-content:flex-start"><div class="icon">${g.icon}</div><b style="font-size:20px">${g.title}</b></div>
+      <div class="meta" style="margin-bottom:12px">进度数据：${g.source} · 截止 ${fmtDate(g.deadline)}</div>
+      <div class="card">
+        <div class="row"><b style="font-size:15px">节奏</b>${chip(p.status)}</div>
+        ${chart(g,p)}
+        <div style="font-size:15px;font-weight:600;margin-top:4px" class="num">${paceLine(g,p)}</div>
+        <div class="kpi num">
+          <div><span class="meta">${g.unit==='¥'?'已攒':'现在'}</span><b>${fmtVal(g,p.actual)}</b></div>
+          <div><span class="meta">计划此时</span><b>${fmtVal(g,p.expected)}</b></div>
+          <div><span class="meta">还差</span><b>${fmtAbs(g,p.remain)}</b></div>
+        </div>
+        <div class="meta num" style="line-height:1.6">${g.id==='trip'?`剩 ${p.daysLeft} 天，平均每月要攒 ${fmtMoney(p.needRate*30)}；最近每月 ${fmtMoney(p.rate*30)}。`:g.id==='read'?`剩 ${p.daysLeft} 天，每天要读 ${Math.ceil(p.needRate)} 分钟；最近每天 ${Math.round(p.rate)} 分钟。`:`最近两周平均每周 ${(p.rate*7).toFixed(2)} kg；按时达成只需每周 ${(p.needRate*7).toFixed(2)} kg。`}</div>
+      </div>
+      <div class="card"><b style="font-size:15px">关联行动</b><div class="meta" style="margin-top:8px">（沿用现有：任务与习惯列表）</div></div>
+    </div>`;
+  },
+  notes:`<h2>⑦ 目标详情 · 节奏图</h2>
+  <p class="lead">一张图回答三个问题：<b>走到哪了、本该走到哪、照这样会在哪天到</b>。可以在左侧 ⑤ 或 ⑥ 点不同目标切换（体重「跟上了」；存钱「在追赶」：落后于计划线，但最近攒得快，照这个速度能提前达成；读书「落后」：会直接告诉你之后每天要读多少）。</p>
+  <section><h3>图里有什么</h3><ul>
+  <li>灰色细线：从起点到截止的计划线。</li>
+  <li>橙色实线和圆点：真实记录（读自习惯、账户或健康，不需要手动填）。</li>
+  <li>橙色虚线：按最近 14 天的速度往后推，与目标线的交点就是预计达成日。</li></ul></section>
+  <section><h3>计算口径（全 App 统一）</h3><table class="rule">
+  <tr><td>计划此时应到</td><td>起点 + (目标 − 起点) × 已过天数 ÷ 总天数</td></tr>
+  <tr><td>状态</td><td>实际与计划的差在总距离的 ±3% 以内算「跟上了」，超出算领先或落后；落后但照最近速度能在截止前达成，算「在追赶」</td></tr>
+  <tr><td>预计达成日</td><td>最近 14 天的速度，至少需要 7 天跨度内的 3 条记录；方向反了或速度为零就不给日期</td></tr>
+  <tr><td>需要的速度</td><td>还差 ÷ 剩余天数，落后时一定显示</td></tr></table>
+  <p style="margin-top:8px">列表、详情、Today、回声、小组件、周复盘都读这一份结果，延续 11-17 统一取数的思路。</p></section>`
+};
+
+function chart(g,p){
+  const W=318,H=170,pl=34,pr=10,pt=10,pb=22;
+  const xMax=p.total, vals=[g.baseline,g.target,...p.obs.map(o=>o[1])];
+  const vMin=Math.min(...vals), vMax=Math.max(...vals), pad=(vMax-vMin)*0.08;
+  const lo=vMin-pad, hi=vMax+pad;
+  const X=t=>pl+(W-pl-pr)*t/xMax, Y=v=>pt+(H-pt-pb)*(1-(v-lo)/(hi-lo));
+  const pts=p.obs.map(o=>`${X(o[0]).toFixed(1)},${Y(o[1]).toFixed(1)}`).join(' ');
+  let proj='';
+  if(p.eta){ const etaDay=days(g.start,p.eta); const ed=Math.min(etaDay,xMax*1.0); const ev=p.actual+p.rate*(ed-p.nowDay);
+    proj=`<line x1="${X(p.nowDay)}" y1="${Y(p.actual)}" x2="${X(ed)}" y2="${Y(ev)}" stroke="var(--primary)" stroke-width="2" stroke-dasharray="4 4"/>`;
+    if(etaDay<=xMax) proj+=`<circle cx="${X(etaDay)}" cy="${Y(g.target)}" r="4" fill="var(--surface)" stroke="var(--primary)" stroke-width="2"/><text x="${X(etaDay)}" y="${Y(g.target)+(g.dir<0?16:-8)}" font-size="10" text-anchor="middle" fill="var(--text2)">预计 ${fmtDate(p.eta)}</text>`;
+    else proj+=`<text x="${W-pr}" y="${Y(ev)-6}" font-size="10" text-anchor="end" fill="var(--warning)">截止时到 ${fmtVal(g,p.actual+p.rate*(xMax-p.nowDay))}</text>`;
+  }
+  const lab=v=>g.unit==='¥'?(v>=10000?(v/10000)+'万':v):v;
+  return `<svg width="${W}" height="${H}" style="display:block;margin:10px 0 6px">
+    <line x1="${pl}" y1="${Y(g.target)}" x2="${W-pr}" y2="${Y(g.target)}" stroke="var(--border)" stroke-dasharray="2 3"/>
+    <text x="${pl-4}" y="${Y(g.target)+3}" font-size="10" text-anchor="end" fill="var(--text2)">${lab(g.target)}</text>
+    <text x="${pl-4}" y="${Y(g.baseline)+3}" font-size="10" text-anchor="end" fill="var(--text2)">${lab(g.baseline)}</text>
+    <line x1="${X(0)}" y1="${Y(g.baseline)}" x2="${X(xMax)}" y2="${Y(g.target)}" stroke="var(--plan)" stroke-width="1.5"/>
+    <line x1="${X(p.nowDay)}" y1="${pt}" x2="${X(p.nowDay)}" y2="${H-pb}" stroke="var(--border)"/>
+    <text x="${X(p.nowDay)}" y="${H-6}" font-size="10" text-anchor="middle" fill="var(--text2)">今天</text>
+    <text x="${pl}" y="${H-6}" font-size="10" fill="var(--text2)">${fmtDate(g.start)}</text>
+    <text x="${W-pr}" y="${H-6}" font-size="10" text-anchor="end" fill="var(--text2)">${fmtDate(g.deadline)}</text>
+    ${proj}
+    <polyline points="${pts}" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round"/>
+    ${p.obs.map(o=>`<circle cx="${X(o[0])}" cy="${Y(o[1])}" r="2.5" fill="var(--primary)"/>`).join('')}
+  </svg>`;
+}
+
+S.edge = {
+  render(){
+    const c=(icon,title,chipHtml,body)=>`<div class="card"><div class="row"><div class="row" style="gap:10px;min-width:0"><div class="icon">${icon}</div><b style="font-size:15px">${title}</b></div>${chipHtml}</div><div class="meta" style="margin-top:10px;line-height:1.6;color:var(--text)">${body}</div></div>`;
+    return `<div class="nav"><span class="back">‹</span><span>边界状态</span><span style="min-width:44px"></span></div>
+    <div class="page">
+      ${c('💪','减重到 65 kg（没设截止）','',`没有计划线，所以不显示状态和竖线。<br><span class="num">最近两周平均每周 −0.5 kg，照这个速度 2月4日 到 65 kg。</span>`)}
+      ${c('🏋️','卧推 60 kg','<span class="chip wait">还在攒数据</span>','只有 2 条记录。再记 1 次，跨度满 7 天后就能算节奏了。')}
+      ${c('💪','减重到 65 kg（反弹）','<span class="chip behind">落后</span>','<span class="num">最近两周体重在往上走，暂时给不出达成日。</span><br>按时达成需要每周 −0.6 kg。')}
+      ${c('😴','最近 7 晚平均睡 7 小时','<span class="chip wait">已记录 5/7 晚</span>','睡眠这类「维持型」指标不画计划线，只看最近 7 晚够不够；7 晚都记录后才判断是否达成。')}
+      ${c('📚','11月读书 600 分钟','<span class="chip done">已达成</span>','提前 2 天达成。回声会问要不要标记完成，不会自动替你完成。')}
+      ${c('💰','北海道旅行基金','<span class="chip wait">来源不可用</span>','原来绑定的账户已归档。节奏暂停计算，可以去更换来源。')}
+    </div>`;
+  },
+  notes:`<h2>⑧ 边界状态一览</h2>
+  <p class="lead">节奏线只在「能算准」的时候出现。数据不够、方向反了、没有截止日期时，都老实说明现状，不硬凑一个百分比或日期。</p>
+  <section><h3>原则</h3><ul>
+  <li><b>宁可不给日期，也不给假日期。</b>速度方向反了、记录太少，都不给预计达成日。</li>
+  <li>没有截止日期的目标不评「领先 / 落后」，只讲速度。</li>
+  <li>达成后只提示，不自动标记完成（沿用现有规则）。</li></ul></section>
+  <section><h3>这一期不做（留给 P1）</h3><ul>
+  <li>「驱动指标 / 约束」角色，比如「运动少了所以体重没动」，需要改数据模型。</li>
+  <li>合并每周生活计划和目标。</li>
+  <li>想法挂到目标上。</li></ul></section>
+  <section><h3>P0 改动面预估</h3><p>纯客户端，不改数据模型，不需要后端发版：① 节奏计算放进现有统一取数结果；② 回声组件 + 习惯 / 财务 / 任务三个保存点接入；③ 列表、详情、Today 显示节奏。</p></section>`
+};
+
+/* ================= 路由 ================= */
+function go(s){ current=s; render(); }
+window.go=go;
+function render(){
+  hideEcho();
+  document.querySelectorAll('.scene').forEach(b=>b.classList.toggle('on',b.dataset.s===current));
+  S[current].init&&S[current].init();
+  screen.innerHTML=S[current].render();
+  screen.scrollTop=0;
+  notes.innerHTML=S[current].notes;
+}
+document.querySelectorAll('.scene').forEach(b=>b.onclick=()=>{ if(b.dataset.s==='detail'&&!window._detail) window._detail='weight'; go(b.dataset.s); });
+document.getElementById('darkBtn').onclick=()=>document.body.classList.toggle('dark');
+document.getElementById('replayBtn').onclick=()=>render();
+// 支持 #场景名[,目标id][,echo] 直达，方便截图与分享
+const [hs,hg,he]=decodeURIComponent(location.hash.slice(1)).split(',');
+if(S[hs]){ current=hs; if(hg) window._detail=hg; }
+render();
+if(he==='echo'){ ({habit:()=>S.habit.save(),finance:()=>S.finance.save(),task:()=>S.task.done()})[current]?.(); }
+</script>
+</body>
+</html>

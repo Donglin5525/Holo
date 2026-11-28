@@ -723,7 +723,8 @@ struct TaskListView: View {
             if HoloTaskMotionRolloutPolicy.isEnabled {
                 HoloUndoToast(
                     message: String(localized: "已完成 · \(Int(HoloTaskCompletionCoordinator.confirmDelay)) 秒内可撤回"),
-                    onUndo: { undoCompletion() }
+                    onUndo: { undoCompletion() },
+                    completedTaskID: completionCoordinator.pending?.taskID
                 )
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.bottom, 8)

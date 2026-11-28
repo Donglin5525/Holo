@@ -59,6 +59,16 @@ final class GoalRepository: ObservableObject {
             NSSortDescriptor(key: "updatedAt", ascending: false)
         ]
         goals = DuplicateRowFilter.deduplicatingCopies((try? context.fetch(request)) ?? [])
+        hasLoadedOnce = true
+    }
+
+    /// 首次使用才读取（init 保持零 I/O）。习惯页、每周回顾、进展提示等不经过目标页 / Today 的入口
+    /// 读取 goals 前必须先调用，否则冷启动直达时会把「还没加载」当成「没有目标」。
+    private var hasLoadedOnce = false
+
+    func loadIfNeeded() {
+        guard !hasLoadedOnce else { return }
+        loadGoals()
     }
 
     func activeGoalsForAI(limit: Int) -> [Goal] {
