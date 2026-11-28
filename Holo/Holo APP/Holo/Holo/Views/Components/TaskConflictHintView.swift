@@ -16,31 +16,65 @@ struct TaskConflictHintView: View {
     let onKeepBoth: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "exclamationmark.circle")
-                    .holoIconSize(.sm)
+                Image(systemName: "clock.badge.exclamationmark")
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.holoToolTextSecondary)
                 Text(TaskConflictCopy.conflictLine(report.conflict))
-                    .holoText(.supporting)
+                    .font(.system(size: 12.5, weight: .regular))
                     .foregroundColor(.holoToolTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: HoloSpacing.sm) {
-                    ForEach(Array(report.suggestions.enumerated()), id: \.offset) { _, suggestion in
-                        let label = TaskConflictCopy.suggestionLabel(suggestion, now: now, calendar: .current)
-                        Button(label) { onSelect(suggestion, label) }
-                            .buttonStyle(.holoSecondary)
+            FlowLayout(spacing: 6) {
+                ForEach(Array(report.suggestions.enumerated()), id: \.offset) { _, suggestion in
+                    let chipLabel = TaskConflictCopy.compactSuggestionLabel(
+                        suggestion,
+                        conflictOther: report.conflict.other.source,
+                        now: now,
+                        calendar: .current
+                    )
+                    let fullLabel = TaskConflictCopy.suggestionLabel(suggestion, now: now, calendar: .current)
+                    Button {
+                        HapticManager.selection()
+                        onSelect(suggestion, fullLabel)
+                    } label: {
+                        Text(chipLabel)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundColor(.holoToolText)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Color.holoToolSurface))
+                            .overlay(
+                                Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
+                            )
+                            .contentShape(Capsule())
                     }
-                    Button(String(localized: "都保留"), action: onKeepBoth)
-                        .buttonStyle(.holoGhostInk)
-                        .padding(.horizontal, HoloSpacing.xs)
+                    .buttonStyle(.plain)
                 }
+
+                Button {
+                    HapticManager.light()
+                    onKeepBoth()
+                } label: {
+                    Text(String(localized: "都保留"))
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.holoToolInset.opacity(0.65))
+        )
         .accessibilityElement(children: .contain)
     }
 }
@@ -54,12 +88,29 @@ struct TaskConflictPendingMoveView: View {
     var body: some View {
         HStack(spacing: HoloSpacing.sm) {
             Text(TaskConflictCopy.pendingMoveLine(label: label))
-                .holoText(.supporting)
+                .font(.system(size: 12.5, weight: .regular))
                 .foregroundColor(.holoToolTextSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(String(localized: "撤销"), action: onUndo)
-                .buttonStyle(.holoGhostInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                HapticManager.light()
+                onUndo()
+            } label: {
+                Text(String(localized: "撤销"))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(.holoToolText)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.holoToolInset.opacity(0.65))
+        )
     }
 }
 

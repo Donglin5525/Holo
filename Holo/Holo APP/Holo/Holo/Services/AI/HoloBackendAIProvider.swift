@@ -161,7 +161,8 @@ final class HoloBackendAIProvider: AIProvider {
                         try Task.checkCancellation()
                         continuation.yield(chunk)
                     }
-                    await HoloSubscriptionService.shared.refreshStatus()
+                    // 后台刷新额度，不阻塞流结束
+                    Task { await HoloSubscriptionService.shared.refreshStatus() }
                     try Task.checkCancellation()
                     continuation.finish()
                 } catch {
@@ -294,7 +295,7 @@ final class HoloBackendAIProvider: AIProvider {
         let response = completion.value
         let requestId = completion.httpResponse.value(forHTTPHeaderField: "X-Holo-Request-Id")
         if completion.httpResponse.value(forHTTPHeaderField: "X-Holo-Quota-Type") != nil {
-            await HoloSubscriptionService.shared.refreshStatus()
+            Task { await HoloSubscriptionService.shared.refreshStatus() }
         }
 
         if completion.httpResponse.value(forHTTPHeaderField: "X-Holo-Step-Idempotency") == "hit",
@@ -491,7 +492,7 @@ final class HoloBackendAIProvider: AIProvider {
                     }) {
                         continuation.yield(chunk)
                     }
-                    await HoloSubscriptionService.shared.refreshStatus()
+                    Task { await HoloSubscriptionService.shared.refreshStatus() }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)
@@ -544,7 +545,8 @@ final class HoloBackendAIProvider: AIProvider {
     private func sendCompletion(_ request: APIRequest) async throws -> (ChatCompletionResponse, String?) {
         let result: APIClient.Response<ChatCompletionResponse> = try await apiClient.sendWithResponse(request)
         if result.httpResponse.value(forHTTPHeaderField: "X-Holo-Quota-Type") != nil {
-            await HoloSubscriptionService.shared.refreshStatus()
+            // 后台异步刷额度，不阻塞意图识别/建任务出卡
+            Task { await HoloSubscriptionService.shared.refreshStatus() }
         }
         return (
             result.value,

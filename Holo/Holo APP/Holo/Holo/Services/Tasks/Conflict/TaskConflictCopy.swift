@@ -20,15 +20,34 @@ nonisolated enum TaskConflictCopy {
         return String(localized: "和「\(other.title)」（\(when)）\(verdict)")
     }
 
-    /// 选项文案：同一天只说时段/钟点，换天才带日子
+    /// 完整改期文案（用于待生效说明等独立语境）：同一天只说时段/钟点，换天才带日子
     static func suggestionLabel(_ suggestion: TaskRescheduleSuggestion, now: Date, calendar: Calendar) -> String {
+        let timeText = formattedTargetTime(suggestion, now: now, calendar: calendar)
+        return String(localized: "\(suggestion.targetTitle)改到\(timeText)")
+    }
+
+    /// 紧凑按钮文案：提示行已点名冲突对象时不重复任务名，避免按钮过长裁字
+    static func compactSuggestionLabel(
+        _ suggestion: TaskRescheduleSuggestion,
+        conflictOther: FootprintSource,
+        now: Date,
+        calendar: Calendar
+    ) -> String {
+        let timeText = formattedTargetTime(suggestion, now: now, calendar: calendar)
+        if suggestion.target == conflictOther {
+            return String(localized: "挪到\(timeText)")
+        }
+        return String(localized: "改到\(timeText)")
+    }
+
+    private static func formattedTargetTime(_ suggestion: TaskRescheduleSuggestion, now: Date, calendar: Calendar) -> String {
         let sameDay = calendar.isDate(suggestion.newDueDate, inSameDayAs: suggestion.originalDay)
         let day = sameDay ? "" : dayText(suggestion.newDueDate, now: now, calendar: calendar)
         let time = suggestion.window != .unspecified
             ? suggestion.window.label
             : clock(suggestion.newDueDate, calendar)
         let separator = (!day.isEmpty && suggestion.window == .unspecified) ? " " : ""
-        return String(localized: "\(suggestion.targetTitle)改到\(day)\(separator)\(time)")
+        return "\(day)\(separator)\(time)"
     }
 
     /// 选「挪另一个任务」后的待生效说明

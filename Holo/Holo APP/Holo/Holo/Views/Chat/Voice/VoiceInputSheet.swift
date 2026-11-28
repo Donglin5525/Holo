@@ -140,15 +140,16 @@ struct VoiceInputSheet: View {
     }
 
     private var standardSheet: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: isTranscriptReady ? 14 : 18) {
             Capsule()
                 .fill(Color.holoTextSecondary.opacity(0.24))
                 .frame(width: 36, height: 4)
                 .padding(.top, 8)
 
-            header
-
-            if !isTranscriptReady {
+            if isTranscriptReady {
+                transcriptReadyHeader
+            } else {
+                header
                 RecordingWaveformView(
                     recordingService: viewModel.recordingService,
                     isRecording: viewModel.state == .recording,
@@ -163,24 +164,76 @@ struct VoiceInputSheet: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
-        .padding(.bottom, 18)
+        .padding(.bottom, 16)
+    }
+
+    /// 识别完成态紧凑顶栏：去大图标居中仪式感，左标题 + 右轻量重录/原文切换
+    private var transcriptReadyHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.holoToolText)
+                if let notice = viewModel.summaryNotice, !notice.isEmpty {
+                    Text(notice)
+                        .font(.system(size: 12))
+                        .foregroundColor(.holoToolTextSecondary)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            if resultConfig?.showsOriginalToggle == true && viewModel.originalTranscript != nil {
+                if viewModel.transcriptDisplayMode == .summary {
+                    Button("查看原文") {
+                        HapticManager.selection()
+                        viewModel.showOriginalTranscript()
+                    }
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .buttonStyle(.plain)
+                } else if viewModel.summaryTranscript != nil {
+                    Button("还原总结") {
+                        HapticManager.selection()
+                        viewModel.restoreSummaryTranscript()
+                    }
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Button("重录") {
+                if viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    HapticManager.selection()
+                    viewModel.reRecord()
+                } else {
+                    showReRecordConfirm = true
+                }
+            }
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundColor(.holoToolTextSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+        }
     }
 
     private var header: some View {
-        VStack(spacing: 8) {
-            Image(systemName: headerIconName)
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundColor(headerColor)
-
+        VStack(spacing: 4) {
             Text(titleText)
-                .font(thoughtReview ? ThoughtLayout.title : .system(size: 20, weight: .semibold))
-                .foregroundColor(thoughtReview ? .holoToolText : .holoTextPrimary)
+                .font(thoughtReview ? ThoughtLayout.title : .system(size: 17, weight: .semibold))
+                .foregroundColor(thoughtReview ? .holoToolText : .holoToolText)
 
-            Text(subtitleText)
-                .font(thoughtReview ? ThoughtLayout.metadata : .system(size: 14))
-                .foregroundColor(thoughtReview ? .holoToolTextSecondary : .holoTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(minHeight: 20)
+            if !subtitleText.isEmpty {
+                Text(subtitleText)
+                    .font(thoughtReview ? ThoughtLayout.metadata : .system(size: 13))
+                    .monospacedDigit()
+                    .foregroundColor(.holoToolTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: 18)
+            }
         }
     }
 
@@ -236,52 +289,24 @@ struct VoiceInputSheet: View {
     }
 
     private var transcriptEditor: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             TextField("识别结果", text: $viewModel.editableTranscript, axis: .vertical)
-                .lineLimit(8...16)
-                .font(.holoBody)
-                .padding(14)
-                .frame(minHeight: 240, alignment: .topLeading)
-                .background(Color.holoCardBackground)
+                .lineLimit(2...8)
+                .font(.system(size: 15.5))
+                .foregroundColor(.holoToolText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(minHeight: 76, alignment: .topLeading)
+                .background(Color.holoToolInset.opacity(0.65))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.holoBorder, lineWidth: 1)
+                        .strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
                 )
 
-            HStack(spacing: 14) {
-                Button("重录") {
-                    if viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        HapticManager.selection()
-                        viewModel.reRecord()
-                    } else {
-                        showReRecordConfirm = true
-                    }
-                }
-                .buttonStyle(VoiceSecondaryButtonStyle())
-
-                if resultConfig?.showsOriginalToggle == true && viewModel.originalTranscript != nil {
-                    if viewModel.transcriptDisplayMode == .summary {
-                        Button("查看原文") {
-                            HapticManager.selection()
-                            viewModel.showOriginalTranscript()
-                        }
-                        .buttonStyle(VoiceSecondaryButtonStyle())
-                    } else {
-                        if viewModel.summaryTranscript != nil {
-                            Button("还原总结") {
-                                HapticManager.selection()
-                                viewModel.restoreSummaryTranscript()
-                            }
-                            .buttonStyle(VoiceSecondaryButtonStyle())
-                        }
-                    }
-                }
-
-                Button(submitButtonTitle, action: submit)
+            Button(submitButtonTitle, action: submit)
                 .buttonStyle(VoicePrimaryButtonStyle())
                 .disabled(viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
 
             plusUpgradeHint
         }
@@ -441,13 +466,13 @@ struct VoiceInputSheet: View {
     private var preferredSheetHeight: CGFloat {
         switch viewModel.state {
         case .transcriptReady:
-            return 560
+            return thoughtReview ? 560 : 270
         case .summarizing:
-            return 390
+            return 340
         case .failed:
-            return 430
+            return 360
         default:
-            return 390
+            return 310
         }
     }
 
@@ -554,14 +579,18 @@ private struct VoicePrimaryButtonStyle: ButtonStyle {
 private struct VoiceSecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundColor(.holoTextPrimary)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundColor(.holoToolText)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 44)
             .padding(.horizontal, 8)
-            .background(Color.holoCardBackground.opacity(configuration.isPressed ? 0.72 : 1))
+            .background(Color.holoToolInset.opacity(configuration.isPressed ? 0.9 : 0.7))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
+            )
     }
 }

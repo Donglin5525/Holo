@@ -64,6 +64,27 @@ final class TaskConflictCopyTests: XCTestCase {
                        "复查改到后天 15:00")
     }
 
+    func testCompactSuggestionLabelsOmitRedundantTaskTitle() {
+        let friday = date(12, 4, 15)
+        let ballId = FootprintSource.task(UUID())
+        let selfId = FootprintSource.task(UUID())
+        let moveOther = suggestion("打球", due: date(12, 4, 20), window: .evening, originalDay: friday, target: ballId)
+        XCTAssertEqual(
+            TaskConflictCopy.compactSuggestionLabel(moveOther, conflictOther: ballId, now: date(12, 1, 10), calendar: calendar),
+            "挪到晚上"
+        )
+        let moveOtherNextDay = suggestion("打球", due: date(12, 5, 15), window: .afternoon, originalDay: friday, target: ballId)
+        XCTAssertEqual(
+            TaskConflictCopy.compactSuggestionLabel(moveOtherNextDay, conflictOther: ballId, now: date(12, 1, 10), calendar: calendar),
+            "挪到周六下午"
+        )
+        let moveSelf = suggestion("复查", due: date(12, 4, 16), window: .unspecified, originalDay: friday, target: selfId)
+        XCTAssertEqual(
+            TaskConflictCopy.compactSuggestionLabel(moveSelf, conflictOther: ballId, now: date(12, 1, 10), calendar: calendar),
+            "改到16:00"
+        )
+    }
+
     // MARK: - 生效时段
 
     func testEffectiveTimeWindowPriority() {

@@ -95,7 +95,8 @@ final class HoloBackendSpeechRecognitionProvider: SpeechRecognitionProvider {
                 guard !text.isEmpty else {
                     throw SpeechRecognitionError.emptyTranscript
                 }
-                await HoloSubscriptionService.shared.refreshStatus()
+                // 额度状态后台异步刷新，不阻塞语音识别文字返回主链路
+                Task { await HoloSubscriptionService.shared.refreshStatus() }
                 return SpeechRecognitionResult(text: text, duration: payload.duration, confidence: payload.confidence)
             case 429:
                 if let quotaError = HoloQuotaError.decode(from: data) {
