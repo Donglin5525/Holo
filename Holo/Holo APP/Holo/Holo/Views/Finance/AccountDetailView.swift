@@ -466,9 +466,13 @@ struct AccountDetailView: View {
 
             Text(formatSignedAmount(balance))
                 .font(.holoHeroNumber(size: 36))
+                .monospacedDigit()
                 .foregroundColor(balance >= 0 ? .holoTextPrimary : .holoError)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
                 .animation(HoloAnimation.smooth, value: balance)
+                .padding(.horizontal, HoloSpacing.lg)
                 .padding(.top, HoloSpacing.sm)
                 .padding(.bottom, HoloSpacing.md)
 
@@ -507,16 +511,22 @@ struct AccountDetailView: View {
             HoloProgress(value: status.progress, color: budgetProgressColor(status.progress), lineWidth: 12)
 
             // 金额和进度百分比（分母为严格模式有效额度）
-            HStack {
+            HStack(spacing: 8) {
                 Text("\(formatAmount(status.spentAmount)) / \(formatAmount(status.effectiveAmount))")
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
                     .foregroundColor(.holoTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 Text("\(Int(status.progress * 100))%")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .monospacedDigit()
                     .foregroundColor(budgetProgressColor(status.progress))
+                    .lineLimit(1)
+                    .fixedSize()
             }
 
             // 严格预算模式：让用户看懂「设了 10000 为什么显示 7000」
@@ -524,7 +534,10 @@ struct AccountDetailView: View {
                 HStack {
                     Text("上月超支结转 −\(formatAmount(status.carryoverDeduction)) · 原额度 \(formatAmount(status.budgetAmount))")
                         .font(.system(size: 11))
+                        .monospacedDigit()
                         .foregroundColor(.holoTextPlaceholder)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Spacer()
                 }
             }
@@ -534,11 +547,17 @@ struct AccountDetailView: View {
                 if status.isOverBudget {
                     Text("已超支 \(formatAmount(abs(status.remainingAmount)))")
                         .font(.holoCaption)
+                        .monospacedDigit()
                         .foregroundColor(.holoToolError)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 } else {
                     Text("剩余 \(formatAmount(status.remainingAmount))")
                         .font(.holoCaption)
+                        .monospacedDigit()
                         .foregroundColor(.holoTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
 
                 Text("·")
@@ -546,7 +565,10 @@ struct AccountDetailView: View {
 
                 Text("\(status.remainingDays)天")
                     .font(.holoCaption)
+                    .monospacedDigit()
                     .foregroundColor(.holoTextSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
         .padding(HoloSpacing.md)
@@ -682,17 +704,25 @@ struct AccountDetailView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(status.progress * 100))%")
                         .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(budgetProgressColor(status.progress))
+                        .lineLimit(1)
                     if status.isOverBudget {
-                        Text("超支 \(formatAmount(status.remainingAmount))")
+                        Text("超支 \(NumberFormatter.compactCurrency(abs(status.remainingAmount)))")
                             .font(.system(size: 10))
+                            .monospacedDigit()
                             .foregroundColor(.holoToolError)
+                            .lineLimit(1)
                     } else {
-                        Text("剩余 \(formatAmount(status.remainingAmount))")
+                        Text("剩余 \(NumberFormatter.compactCurrency(status.remainingAmount))")
                             .font(.system(size: 10))
+                            .monospacedDigit()
                             .foregroundColor(.holoTextSecondary)
+                            .lineLimit(1)
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
             }
             .padding(.vertical, HoloSpacing.sm)
             .contentShape(Rectangle())
@@ -773,11 +803,14 @@ struct AccountDetailView: View {
                     .foregroundColor(.holoToolError)
                 Text(formatAmount(creditStatement.expense))
                     .font(.holoHeroNumber(size: 28))
+                    .monospacedDigit()
                     .foregroundColor(.holoTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Spacer()
             }
 
-            HStack(spacing: HoloSpacing.xl) {
+            HStack(spacing: HoloSpacing.md) {
                 // 还款日倒计时
                 if let days = creditDaysToDue {
                     VStack(alignment: .leading, spacing: 2) {
@@ -786,7 +819,10 @@ struct AccountDetailView: View {
                             .foregroundColor(.holoTextSecondary)
                         Text(days > 0 ? "\(days) 天" : days == 0 ? "今天" : "已逾期 \(-days) 天")
                             .font(.system(size: 14, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundColor(days < 0 ? .holoError : (days <= 3 ? .holoError : .holoTextPrimary))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
 
@@ -798,11 +834,14 @@ struct AccountDetailView: View {
                             .foregroundColor(.holoTextSecondary)
                         Text(formatAmount(max(limit - creditStatement.expense, 0)))
                             .font(.system(size: 14, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundColor(.holoTextPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 dueReminderQuickControl
             }
@@ -922,8 +961,12 @@ struct AccountDetailView: View {
                         .foregroundColor(.holoTextSecondary)
                     Text(formatAmount(monthlySummary.income))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(.holoSuccess)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
                 }
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
 
                 Divider()
@@ -935,8 +978,12 @@ struct AccountDetailView: View {
                         .foregroundColor(.holoTextSecondary)
                     Text(formatAmount(monthlySummary.expense))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(.holoToolError)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
                 }
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
 
                 Divider()
@@ -948,10 +995,14 @@ struct AccountDetailView: View {
                         .foregroundColor(.holoTextSecondary)
                     Text(formatSignedAmount(monthlySummary.net))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(monthlySummary.net > 0 ? .holoSuccess
                                          : monthlySummary.net < 0 ? .holoToolError
                                          : .holoTextPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
                 }
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
             }
         }

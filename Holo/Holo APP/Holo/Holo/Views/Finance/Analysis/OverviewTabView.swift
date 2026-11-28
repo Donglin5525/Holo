@@ -122,14 +122,14 @@ struct OverviewTabView: View {
                 .monospacedDigit()
                 .foregroundColor(.holoToolText)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.6)
                 .padding(.top, 6)
 
             // 次级指标单行三列：总收入 · 净结余 · 日均/月均支出
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
                 heroSubMetric(
                     label: String(localized: "总收入"),
-                    value: state.periodSummary.formattedIncome,
+                    value: NumberFormatter.compactCurrency(state.periodSummary.totalIncome),
                     color: .holoChartInflow,
                     badge: yoyBadge(
                         current: state.periodSummary.totalIncome,
@@ -140,7 +140,7 @@ struct OverviewTabView: View {
 
                 heroSubMetric(
                     label: String(localized: "净结余"),
-                    value: state.periodSummary.formattedNetIncome,
+                    value: (state.periodSummary.netIncome >= 0 ? "+" : "") + NumberFormatter.compactCurrency(state.periodSummary.netIncome),
                     color: state.periodSummary.netIncome >= 0 ? .holoChartInflow : .holoError,
                     badge: netIncomeBadge
                 )
@@ -171,20 +171,21 @@ struct OverviewTabView: View {
             Text(label)
                 .font(.system(size: 11))
                 .foregroundColor(.holoToolTextSecondary)
+                .lineLimit(1)
 
             Text(value)
                 .font(.system(size: 14, weight: .semibold))
                 .monospacedDigit()
                 .foregroundColor(color)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.65)
 
             if let badge {
                 Text(badge.text)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundColor(badge.color)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.75)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,7 +195,7 @@ struct OverviewTabView: View {
         let value = state.isYearView
             ? state.periodSummary.averageMonthlyExpense
             : state.periodSummary.averageDailyExpense
-        return NumberFormatter.currency.string(from: value as NSDecimalNumber) ?? "¥0.00"
+        return NumberFormatter.compactCurrency(value)
     }
 
     /// 同比 badge（年档专属）：▲/▼ 百分比；上期为 0 无基准时不显示

@@ -143,7 +143,10 @@ struct FinanceTransactionDetailPane: View {
 
                     Text((tx.transactionType == .income ? "+" : "-") + tx.formattedAmount)
                         .font(.holoHeroNumber(size: 34))
+                        .monospacedDigit()
                         .foregroundColor(tx.transactionType == .income ? .holoSuccess : .holoError)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
 
                     if let label = tx.installmentLabel {
                         CardBadge(text: label, color: .holoPrimary)

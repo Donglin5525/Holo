@@ -182,14 +182,17 @@ struct SpendingProjectsView: View {
                     .font(.holoHeroNumber(size: 34))
                     .foregroundStyle(Color.holoToolText)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Text("/ 月")
                     .font(.holoCaption)
                     .foregroundStyle(Color.holoToolTextSecondary)
+                    .fixedSize()
             }
             .padding(.top, 4)
 
             HStack(spacing: 12) {
-                metaStat(label: String(localized: "年化"), value: NumberFormatter.currencyTrimmed.string(from: yearlyTotal as NSDecimalNumber) ?? "¥0")
+                metaStat(label: String(localized: "年化"), value: NumberFormatter.compactCurrency(yearlyTotal))
                 metaSeparator
                 metaStat(label: String(localized: "订阅"), value: String(localized: "\(subCount) 项"))
                 if instCount > 0 {
@@ -204,11 +207,13 @@ struct SpendingProjectsView: View {
                     Circle()
                         .fill(Color.holoToolAction)
                         .frame(width: 6, height: 6)
-                    Text(String(localized: "7 天内有 \(dueSoonProjects.count) 笔即将到期 · 合计 \(NumberFormatter.currencyTrimmed.string(from: dueSoonSum as NSDecimalNumber) ?? "¥0")"))
+                    Text(String(localized: "7 天内有 \(dueSoonProjects.count) 笔即将到期 · 合计 \(NumberFormatter.compactCurrency(dueSoonSum))"))
                         .font(.holoLabel)
                         .foregroundStyle(Color.holoToolAction)
                         .monospacedDigit()
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
@@ -284,13 +289,17 @@ struct SpendingProjectsView: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(Color.holoToolText)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
 
                 Text(dueTrailingText(project, days: days))
                     .font(.holoLabel)
                     .fontWeight(isUrgent ? .semibold : .regular)
                     .foregroundStyle(isUrgent ? Color.holoToolAction : Color.holoToolTextSecondary)
                     .monospacedDigit()
+                    .lineLimit(1)
             }
+            .layoutPriority(1)
         }
         .padding(.vertical, 12)
         .contentShape(Rectangle())
@@ -390,14 +399,17 @@ struct SpendingProjectsView: View {
                     .font(.holoHeroNumber(size: 34))
                     .foregroundStyle(Color.holoToolText)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Text("/ 天")
                     .font(.holoCaption)
                     .foregroundStyle(Color.holoToolTextSecondary)
+                    .fixedSize()
             }
             .padding(.top, 4)
 
             HStack(spacing: 12) {
-                metaStat(label: String(localized: "总购置"), value: NumberFormatter.currencyTrimmed.string(from: purchaseTotal as NSDecimalNumber) ?? "¥0")
+                metaStat(label: String(localized: "总购置"), value: NumberFormatter.compactCurrency(purchaseTotal))
                 metaSeparator
                 metaStat(label: String(localized: "在持"), value: String(localized: "\(assetProjects.count) 件"))
             }
@@ -419,6 +431,7 @@ struct SpendingProjectsView: View {
                 Text(String(localized: "已持有 \(project.ownershipElapsedDays) 天"))
                     .font(.holoLabel)
                     .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: HoloSpacing.sm)
@@ -430,15 +443,21 @@ struct SpendingProjectsView: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(Color.holoToolText)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                     Text("/天")
                         .font(.holoTinyLabel)
                         .foregroundStyle(Color.holoToolTextSecondary)
+                        .fixedSize()
                 }
-                Text(String(localized: "购入 \(NumberFormatter.currencyTrimmed.string(from: project.amount) ?? "¥0")"))
+                Text(String(localized: "购入 \(NumberFormatter.compactCurrency(project.amountDecimal))"))
                     .font(.holoLabel)
                     .foregroundStyle(Color.holoToolTextSecondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
+            .layoutPriority(1)
         }
         .padding(.vertical, 12)
         .contentShape(Rectangle())

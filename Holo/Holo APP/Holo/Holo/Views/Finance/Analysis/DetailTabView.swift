@@ -207,8 +207,8 @@ struct DetailTabView: View {
 
     private var trendSection: some View {
         let totals = filteredTotals
-        let expText = NumberFormatter.currency.string(from: totals.expense as NSDecimalNumber) ?? "¥0.00"
-        let incText = NumberFormatter.currency.string(from: totals.income as NSDecimalNumber) ?? "¥0.00"
+        let expText = NumberFormatter.compactCurrency(totals.expense)
+        let incText = NumberFormatter.compactCurrency(totals.income)
         return VStack(spacing: HoloSpacing.sm) {
             if !isPushed, let category = state.selectedDetailCategory {
                 categoryFilterBanner(category)
@@ -390,17 +390,23 @@ struct DetailTabView: View {
                 .holoText(.supporting)
                 .foregroundColor(.holoToolTextSecondary)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if expense > 0 {
-                Text("-\(NumberFormatter.currency.string(from: expense as NSDecimalNumber) ?? "")")
+                Text("-\(NumberFormatter.compactCurrency(expense))")
                     .font(.holoLabel)
+                    .monospacedDigit()
                     .foregroundColor(.holoToolError)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             if income > 0 {
-                Text("+\(NumberFormatter.currency.string(from: income as NSDecimalNumber) ?? "")")
+                Text("+\(NumberFormatter.compactCurrency(income))")
                     .font(.holoLabel)
+                    .monospacedDigit()
                     .foregroundColor(.holoSuccess)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
         }
         // 水平与行内图标左缘同列（6pt，修旧版 xs 的顶格错位）；上下补一档呼吸

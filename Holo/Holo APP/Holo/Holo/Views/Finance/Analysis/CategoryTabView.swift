@@ -261,6 +261,8 @@ struct CategoryTabView: View {
                 Text(NumberFormatter.currency.string(from: (focusedAgg?.amount ?? total) as NSDecimalNumber) ?? "¥0.00")
                     .font(.holoHeroNumber(size: 28)).monospacedDigit()
                     .foregroundStyle(Color.holoToolText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .contentTransition(.numericText())
                 GeometryReader { geo in
                     let gap: CGFloat = 2

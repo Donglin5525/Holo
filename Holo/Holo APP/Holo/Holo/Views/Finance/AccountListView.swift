@@ -256,25 +256,33 @@ struct AccountListView: View {
                 .minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: HoloSpacing.xl) {
+            HStack(spacing: HoloSpacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("总资产 ASSETS")
                         .font(.system(size: 10.5))
                         .foregroundColor(Color(hex: "#F0C9A8"))
+                        .lineLimit(1)
                     Text(formatAmount(netWorthData.assets))
                         .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(Color(hex: "#7EE2A8"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                         .contentTransition(.numericText())
                         .animation(HoloAnimation.smooth, value: netWorthData.assets)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("总负债 LIABILITIES")
                         .font(.system(size: 10.5))
                         .foregroundColor(Color(hex: "#F0C9A8"))
+                        .lineLimit(1)
                     Text(formatAmount(netWorthData.liabilities))
                         .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(AccountCardMaterial.debtColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                         .contentTransition(.numericText())
                         .animation(HoloAnimation.smooth, value: netWorthData.liabilities)
                 }
@@ -433,14 +441,17 @@ struct AccountListView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(displayAmount(for: item))
                         .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(rowAmountColor(for: item))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.65)
                     Text(rowAmountLabel(for: item))
                         .font(.system(size: 9.5))
                         .tracking(0.6)
                         .foregroundColor(.holoTextSecondary)
+                        .lineLimit(1)
                 }
+                .layoutPriority(1)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)

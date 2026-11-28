@@ -225,12 +225,16 @@ struct FinanceProjectDetailView: View {
                     .foregroundColor(.holoToolTextSecondary)
                 Text("¥\(AccountCardFormat.amount(abs(netAmount)))")
                     .font(.holoHeroNumber(size: 30))
+                    .monospacedDigit()
                     .foregroundColor(.holoToolText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text("\(expenseCount) 笔支出 · 日均 ¥\(AccountCardFormat.amount(dailyAverage))")
                     .holoText(.metadata)
+                    .monospacedDigit()
                     .foregroundColor(.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -260,12 +264,15 @@ struct FinanceProjectDetailView: View {
             Text(title)
                 .font(.system(size: 10.5))
                 .foregroundColor(.holoToolTextSecondary)
+                .lineLimit(1)
             Text(value)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(.holoToolText)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.55)
         }
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity)
     }
 
@@ -282,7 +289,10 @@ struct FinanceProjectDetailView: View {
                  ? "已超支 ¥\(AccountCardFormat.amount(-remaining))"
                  : "剩余 ¥\(AccountCardFormat.amount(remaining)) · \(Int((ratio * 100).rounded()))%")
                 .holoText(.metadata)
+                .monospacedDigit()
                 .foregroundColor(ratio >= 1 ? .holoError : .holoToolTextSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
     }
 
@@ -352,15 +362,22 @@ struct FinanceProjectDetailView: View {
                         .foregroundColor(.holoToolText)
                         .lineLimit(1)
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     Text("¥\(AccountCardFormat.amount(aggregation.amount))")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(.holoToolText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .layoutPriority(1)
                     Text(String(format: "%.0f%%", aggregation.percentage))
                         .holoText(.metadata)
+                        .monospacedDigit()
                         .foregroundColor(.holoToolTextSecondary)
-                        .frame(width: 34, alignment: .trailing)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(minWidth: 34, alignment: .trailing)
                 }
 
                 HoloProgress(value: aggregation.percentage / 100, color: Color(hex: aggregation.category.color), lineWidth: 3)

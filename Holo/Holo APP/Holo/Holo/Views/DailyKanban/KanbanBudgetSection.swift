@@ -135,7 +135,7 @@ struct KanbanBudgetSection: View {
                 Text(data.isOverBudget ? "已超支" : "本月剩余")
                     .font(.holoLabel)
                     .foregroundColor(data.isOverBudget ? .holoError : .holoTextSecondary)
-                HStack(spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if data.isOverBudget {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 14))
@@ -143,16 +143,25 @@ struct KanbanBudgetSection: View {
                     }
                     Text(data.isOverBudget ? data.overAmountFormatted : data.remainingFormatted)
                         .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(data.isOverBudget ? .holoError : .holoTextPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     Text("/ \(data.budgetFormatted)")
                         .font(.holoLabel)
+                        .monospacedDigit()
                         .foregroundColor(.holoTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 }
 
                 if let note = data.carryoverNote {
                     Text(note)
                         .font(.system(size: 10))
+                        .monospacedDigit()
                         .foregroundColor(.holoTextPlaceholder)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
             }
             Spacer()
@@ -214,10 +223,15 @@ struct KanbanBudgetSection: View {
             Text(label)
                 .font(.holoTinyLabel)
                 .foregroundColor(.holoTextSecondary)
+                .lineLimit(1)
             Text(value)
                 .font(.system(size: 16, weight: .bold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(Color.holoBackground)
@@ -319,7 +333,7 @@ struct KanbanBudgetSection: View {
 
     private var todayExpenseFormatted: String {
         guard let todayExpense else { return "加载中" }
-        return NumberFormatter.currency.string(from: NSDecimalNumber(decimal: todayExpense)) ?? "¥0"
+        return NumberFormatter.compactCurrency(todayExpense)
     }
 }
 
@@ -387,7 +401,7 @@ private struct BudgetCardData {
     var dailyBudgetFormatted: String {
         guard remainingDays > 0 else { return "¥0" }
         let daily = remainingAmount / Decimal(remainingDays)
-        return Self.currencyFormatter.string(from: NSDecimalNumber(decimal: daily)) ?? "¥0"
+        return NumberFormatter.compactCurrency(daily)
     }
 
     private static let currencyFormatter: NumberFormatter = {

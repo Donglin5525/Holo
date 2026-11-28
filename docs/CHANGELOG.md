@@ -293,6 +293,11 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS**: 财务模块极端数值省略（`12345…`）全盘清扫与排版修复（2026-11-29，纯客户端免后端发版）
+  - 统计分析-项目与账户页（`ProjectTabView` / `AccountTabView` / `ScopeInsightSections`）：项目详情头卡有预算时由单行四列拥挤排布改为 **2×2 双行网格**（上行总支出/总收入，下行净投入或净收益/预算剩余或超支），每格宽度翻倍并将「净收益」提升为列标题；`ScopeHeadCell` 水平内边距收至 10pt、缩放下限放宽至 `0.55`，「本期汇总」三格统一切换为 `NumberFormatter.compactCurrency`；项目与账户列表行右侧金额列声明 `.fixedSize(horizontal: true, vertical: true)` + `.layoutPriority(1)`，长项目名自动让位给金额与预算百分比
+  - 账户与项目管理列表及详情页（`FinanceProjectListView` / `FinanceProjectDetailView` / `AccountListView` / `AccountDetailView`）：项目汇总卡支持收入超支出时自动显示「净收益」并补齐缩放保护；项目行与分类预算行副标预算改用 `compactCurrency` 且右侧金额列加 `.layoutPriority(1)`；项目详情与账户详情三列指标、36pt 账户大余额、信用卡本期账单与可用额度、分类构成百分比（`minWidth: 34` 兼容 `100%`）全量补齐 `.monospacedDigit()` + `.lineLimit(1)` + `.minimumScaleFactor`
+  - 固定支出、预算与统计报表（`SpendingProjectsView` / `SpendingProjectDetailView` / `OverviewTabView` / `CategoryTabView` / `DetailTabView` / `CategoryComparisonListView` / `BudgetDetailView` / `KanbanBudgetSection`）：固定支出「年化」「总购置」「购入」、统计总览三列次级指标（总收入/净结余/日均或月均支出）、明细页顶部收支汇总与按日分组头、科目对比 74pt 定宽列、预算三格统计（今日支出/日均可用）全面切换为 `compactCurrency` 并补齐单行缩放与布局优先级
+  - 验证：`FinanceProjectRepositoryTests` 新增千万/亿级极端金额与超长项目名边界单测（28/28 全绿），六道静态守门 0 新增违例
 - **iOS**: 每周回顾「确认过的理解」重复/错周拉取与推送打开中央竖条根治（2026-11-26，纯客户端免后端发版）
   - 确认理解重复与旧理解混入：`HoloResolvedKnowledge` 新增真实确认时间 `confirmedAt`（取用户 `.confirm` 操作 `issuedAt`，不受后台证据刷新或迁移 `aliasImport` 污染）；新增 `WeeklyReviewMath.selectConfirmedInsights` 纯函数，统一按周一 00:00 + `confirmedAt` 过滤、按确认时间倒序稳定排序并按文案去重，修复同一文案重复出现 3 次及旧理解误入本周问题
   - 推送打开中央竖条根治：根因是加载态纵向 `ScrollView` 未设宽、收缩成约 20pt 宽（仅包裹 `ProgressView`）再涂 `holoPaper` 背景，与导航容器 `holoBackground` 形成中央竖带；给 `ScrollView` 与加载态 `ProgressView` 补满 `.frame(maxWidth: .infinity)`、`background(Color.holoPaper.ignoresSafeArea())`，`WeekReviewNavContainerBackground` 统一为 `Color.holoPaper`，且 `.task` 先同步渲染四项足迹快照再异步补查确认理解，首帧直出内容

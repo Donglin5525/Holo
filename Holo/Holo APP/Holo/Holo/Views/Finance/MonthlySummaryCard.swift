@@ -94,6 +94,7 @@ struct MonthlySummaryCard: View {
                         .monospacedDigit()
                         .foregroundColor(.holoToolTextSecondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .contentTransition(.numericText(value: Double(truncating: today as NSDecimalNumber)))
                 }
             }

@@ -147,17 +147,23 @@ struct SpendingProjectDetailView: View {
                     .font(.holoHeroNumber(size: 32))
                     .foregroundStyle(Color.holoToolText)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 if project.isRecurring {
                     Text("/ \(project.resolvedFrequency.shortUnitTitle)")
                         .font(.holoCaption)
                         .foregroundStyle(Color.holoToolTextSecondary)
+                        .fixedSize()
                 }
             }
 
             if let badge = heroCountdownText {
                 Text(badge)
                     .font(.holoLabel)
+                    .monospacedDigit()
                     .foregroundStyle(isUrgentDue ? Color.holoToolAction : Color.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .background(isUrgentDue ? Color.holoToolAction.opacity(0.10) : Color.holoToolInset)
@@ -363,15 +369,18 @@ struct SpendingProjectDetailView: View {
 
     private func detailPropRow(_ label: String, _ value: String) -> some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(label)
                     .font(.holoBody)
                     .foregroundStyle(Color.holoToolTextSecondary)
-                Spacer()
+                    .fixedSize()
+                Spacer(minLength: 8)
                 Text(value)
                     .font(.holoBody)
                     .foregroundStyle(Color.holoToolText)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .frame(minHeight: 46)
             HoloHairlineDivider()

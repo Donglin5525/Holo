@@ -82,25 +82,38 @@ struct FinanceProjectListView: View {
                     .font(.system(size: 11, weight: .medium))
                     .tracking(1.1)
                     .foregroundColor(.holoToolTextSecondary)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
                 if summary.totalBudget > 0 {
                     Text("预算 \(formatAmount(summary.totalBudget))")
                         .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
                         .foregroundColor(.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
             }
 
             Text(formatAmount(summary.totalExpense))
                 .font(.holoHeroNumber(size: 28))
+                .monospacedDigit()
                 .foregroundColor(.holoToolText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if summary.totalIncome > 0 {
-                Text("收入 \(formatAmount(summary.totalIncome)) · 净投入 \(formatAmount(summary.totalExpense - summary.totalIncome))")
+                let net = summary.totalExpense - summary.totalIncome
+                let netText = net >= 0
+                    ? "净投入 \(formatAmount(net))"
+                    : "净收益 \(formatAmount(-net))"
+                Text("收入 \(formatAmount(summary.totalIncome)) · \(netText)")
                     .holoText(.metadata)
+                    .monospacedDigit()
                     .foregroundColor(.holoToolTextSecondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -263,6 +276,8 @@ struct FinanceProjectListView: View {
                         Text(range)
                             .holoText(.metadata)
                             .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     if let progress = item.budgetProgress {
                         HoloProgress(value: Double(progress), color: progressColor(ratio: progress), lineWidth: 3)
@@ -274,19 +289,25 @@ struct FinanceProjectListView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("¥\(AccountCardFormat.amount(item.totalExpense))")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(item.isOverBudget ? .holoError : .holoToolText)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.65)
                     if let budget = item.project.budgetDecimal, budget > 0 {
-                        Text("预算 \(AccountCardFormat.amount(budget))")
+                        Text("预算 \(NumberFormatter.compactCurrency(budget))")
                             .font(.system(size: 9.5))
+                            .monospacedDigit()
                             .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     } else {
                         Text("已花")
                             .font(.system(size: 9.5))
                             .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
                     }
                 }
+                .layoutPriority(1)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -305,6 +326,8 @@ struct FinanceProjectListView: View {
         Text(text)
             .font(.system(size: 9.5, weight: .semibold))
             .foregroundColor(.holoToolTextSecondary)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 7)
             .padding(.vertical, 1.5)
             .background(Capsule().fill(Color.holoGlassBackground))

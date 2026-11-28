@@ -51,6 +51,8 @@ struct CategoryLegendRow: View {
                             .monospacedDigit()
                             .foregroundColor(isSelected ? color : .holoToolText)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .layoutPriority(1)
                     }
 
                     HStack(spacing: 10) {

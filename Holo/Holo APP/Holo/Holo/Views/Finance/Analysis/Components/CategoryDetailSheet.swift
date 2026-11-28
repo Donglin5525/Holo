@@ -157,17 +157,23 @@ struct CategoryDetailSheet: View {
                 .font(.holoCaption)
                 .foregroundColor(.holoTextSecondary)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if expense > 0 {
-                Text("-\(NumberFormatter.currency.string(from: expense as NSDecimalNumber) ?? "")")
+                Text("-\(NumberFormatter.compactCurrency(expense))")
                     .font(.system(size: 12))
+                    .monospacedDigit()
                     .foregroundColor(.holoToolError)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             if income > 0 {
-                Text("+\(NumberFormatter.currency.string(from: income as NSDecimalNumber) ?? "")")
+                Text("+\(NumberFormatter.compactCurrency(income))")
                     .font(.system(size: 12))
+                    .monospacedDigit()
                     .foregroundColor(.holoSuccess)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
         }
         .padding(.horizontal, HoloSpacing.xs)

@@ -157,6 +157,8 @@ struct CategoryRankRow: View {
                             .monospacedDigit()
                             .foregroundColor(.holoToolText)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .layoutPriority(1)
                     }
 
                     HStack(spacing: 10) {

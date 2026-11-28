@@ -153,6 +153,7 @@ struct ProjectTabView: View {
                         .font(.system(size: 10.5))
                         .foregroundColor(.holoToolTextSecondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
 
                 Spacer(minLength: HoloSpacing.sm)
@@ -163,17 +164,25 @@ struct ProjectTabView: View {
                             .font(.system(size: 14.5, weight: .semibold))
                             .monospacedDigit()
                             .foregroundColor(.holoToolText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         if let income, income > 0 {
                             // 本期进账（退款已在支出侧冲减，不重复出现于此）
                             Text(String(localized: "收入 \(NumberFormatter.compactCurrency(income))"))
                                 .font(.system(size: 10))
+                                .monospacedDigit()
                                 .foregroundColor(.holoSuccess)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
-                        if let budget = project.budgetDecimal {
+                        if let budget = project.budgetDecimal, budget > 0 {
                             let pct = Int(Double(truncating: (spent / budget * 100) as NSDecimalNumber))
                             Text(String(localized: "预算已用 \(pct)%"))
                                 .font(.system(size: 10))
+                                .monospacedDigit()
                                 .foregroundColor(spent > budget ? .holoError : .holoToolTextSecondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                     } else if let income, income > 0 {
                         // 本期只有进账没有支出的项目：露出收入，避免行内空白
@@ -181,20 +190,25 @@ struct ProjectTabView: View {
                             .font(.system(size: 14.5, weight: .semibold))
                             .monospacedDigit()
                             .foregroundColor(.holoSuccess)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text(String(localized: "本期收入"))
                             .font(.system(size: 10))
                             .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
                     } else {
                         Text(String(localized: "本期无支出"))
                             .font(.system(size: 11))
                             .foregroundColor(.holoTextPlaceholder)
+                            .lineLimit(1)
                     }
 
                     if let budget = project.budgetDecimal, budget > 0, let spent {
                         HoloProgress(value: Double(truncating: (spent / budget) as NSDecimalNumber), color: spent > budget ? .holoError : Color(hex: project.color), lineWidth: 5).frame(width: 76)
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: true, vertical: true)
+                .layoutPriority(1)
             }
             .padding(.vertical, 3)
             .contentShape(Rectangle())
@@ -363,35 +377,58 @@ private struct ProjectInsightView: View {
                 Text(project.statusEnum.displayText)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.white)
+                    .lineLimit(1)
+                    .fixedSize()
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(Color.white.opacity(0.25)))
             }
 
-            HStack(spacing: 0) {
-                headerStat(title: String(localized: "项目总支出（全程）"), value: NumberFormatter.compactCurrency(totalSpent))
+            if let budget = project.budgetDecimal, budget > 0 {
+                let net = totalSpent - totalIncome
+                VStack(spacing: HoloSpacing.sm) {
+                    HStack(spacing: 0) {
+                        headerStat(
+                            title: String(localized: "项目总支出（全程）"),
+                            value: NumberFormatter.compactCurrency(totalSpent)
+                        )
+                        Divider().frame(height: 32).overlay(Color.white.opacity(0.3))
+                        headerStat(
+                            title: String(localized: "项目总收入（全程）"),
+                            value: NumberFormatter.compactCurrency(totalIncome)
+                        )
+                    }
 
-                Divider().frame(height: 32).overlay(Color.white.opacity(0.3))
-                headerStat(title: String(localized: "项目总收入（全程）"), value: NumberFormatter.compactCurrency(totalIncome))
+                    Rectangle()
+                        .fill(Color.white.opacity(0.2))
+                        .frame(height: 0.5)
 
-                Divider().frame(height: 32).overlay(Color.white.opacity(0.3))
-                headerStat(
-                    title: String(localized: "净投入（支出−收入）"),
-                    value: {
-                        let net = totalSpent - totalIncome
-                        return net < 0
-                            ? String(localized: "净收益 \(NumberFormatter.compactCurrency(-net))")
-                            : NumberFormatter.compactCurrency(net)
-                    }()
-                )
+                    HStack(spacing: 0) {
+                        headerStat(
+                            title: net < 0 ? String(localized: "净收益（收入−支出）") : String(localized: "净投入（支出−收入）"),
+                            value: NumberFormatter.compactCurrency(abs(net))
+                        )
+                        Divider().frame(height: 32).overlay(Color.white.opacity(0.3))
+                        headerStat(
+                            title: String(localized: "预算 \(NumberFormatter.compactCurrency(budget))"),
+                            value: totalSpent > budget
+                                ? String(localized: "超支 \(NumberFormatter.compactCurrency(totalSpent - budget))")
+                                : String(localized: "剩余 \(NumberFormatter.compactCurrency(budget - totalSpent))")
+                        )
+                    }
+                }
+            } else {
+                let net = totalSpent - totalIncome
+                HStack(spacing: 0) {
+                    headerStat(title: String(localized: "项目总支出（全程）"), value: NumberFormatter.compactCurrency(totalSpent))
 
-                if let budget = project.budgetDecimal {
+                    Divider().frame(height: 32).overlay(Color.white.opacity(0.3))
+                    headerStat(title: String(localized: "项目总收入（全程）"), value: NumberFormatter.compactCurrency(totalIncome))
+
                     Divider().frame(height: 32).overlay(Color.white.opacity(0.3))
                     headerStat(
-                        title: String(localized: "预算 \(NumberFormatter.compactCurrency(budget))"),
-                        value: totalSpent > budget
-                            ? String(localized: "超支 \(NumberFormatter.compactCurrency(totalSpent - budget))")
-                            : String(localized: "剩 \(NumberFormatter.compactCurrency(budget - totalSpent))")
+                        title: net < 0 ? String(localized: "净收益（收入−支出）") : String(localized: "净投入（支出−收入）"),
+                        value: NumberFormatter.compactCurrency(abs(net))
                     )
                 }
             }
@@ -424,15 +461,16 @@ private struct ProjectInsightView: View {
     private func headerStat(title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 9.5))
-                .foregroundColor(.white.opacity(0.8))
+                .font(.system(size: 10))
+                .foregroundColor(.white.opacity(0.82))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
             Text(value)
                 .font(.system(size: 15, weight: .bold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 6)
@@ -488,10 +526,23 @@ private struct ProjectInsightView: View {
                 .fontWeight(.semibold)
                 .foregroundColor(.holoToolText)
 
-            HStack(spacing: 0) {
-                ScopeHeadCell(title: String(localized: "支出"), value: insight.summary.formattedExpense, subtitle: "\(insight.summary.transactionCount) 笔", valueColor: .holoError)
-                ScopeHeadCell(title: String(localized: "收入"), value: insight.summary.formattedIncome, subtitle: "")
-                ScopeHeadCell(title: String(localized: "日均"), value: NumberFormatter.compactCurrency(insight.summary.averageDailyExpense), subtitle: "")
+            HStack(spacing: HoloSpacing.xs) {
+                ScopeHeadCell(
+                    title: String(localized: "支出"),
+                    value: NumberFormatter.compactCurrency(insight.summary.totalExpense),
+                    subtitle: "\(insight.summary.transactionCount) 笔",
+                    valueColor: .holoError
+                )
+                ScopeHeadCell(
+                    title: String(localized: "收入"),
+                    value: NumberFormatter.compactCurrency(insight.summary.totalIncome),
+                    subtitle: ""
+                )
+                ScopeHeadCell(
+                    title: String(localized: "日均"),
+                    value: NumberFormatter.compactCurrency(insight.summary.averageDailyExpense),
+                    subtitle: ""
+                )
             }
         }
         .padding(HoloSpacing.md)
@@ -509,27 +560,31 @@ struct ScopeHeadCell: View {
     var valueColor: Color = .holoToolText
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 10))
+                .font(.system(size: 10.5))
                 .foregroundColor(.holoToolTextSecondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
 
             Text(value)
-                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(valueColor)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.55)
 
             // 副标题行恒占位（空则用空格撑住行高）：三格并列时内容等高，
             // 否则带「29 笔」的格子内容整体居中上浮，三格金额基线错位
             Text((subtitle ?? "").isEmpty ? " " : subtitle ?? " ")
-                .font(.system(size: 9.5))
+                .font(.system(size: 10))
                 .foregroundColor(.holoTextPlaceholder)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(HoloSpacing.md)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
         .background(
             RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .fill(Color.holoToolSurface)
