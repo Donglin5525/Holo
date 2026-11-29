@@ -10,7 +10,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { appStoreUrl, isLandingRoute, legalLinks, navItems, productModules, standalonePages } from './landing/content'
+import { appStoreUrl, contentPages, isLandingRoute, legalLinks, navItems, productModules, standalonePages } from './landing/content'
 import holoIcon from './landing/media/holo-icon.png'
 import homeImage from './landing/media/app-home.webp'
 import holoAIImage from './landing/media/app-holoai.webp'
@@ -39,9 +39,20 @@ function Brand() {
   )
 }
 
+// 官网埋点（后端 /v1/web/hit）：下载点击记 'download'，页面加载记 'view'。
+// sendBeacon 用 text/plain 免预检，失败静默——统计不能影响浏览。
+function sendWebHit(kind) {
+  try {
+    navigator.sendBeacon(
+      'https://api.holoapp.cn/v1/web/hit',
+      new Blob([JSON.stringify({ kind, path: window.location.pathname, referrer: document.referrer.slice(0, 300) })], { type: 'text/plain' }),
+    )
+  } catch { /* 统计失败不影响页面 */ }
+}
+
 function DownloadLink({ compact = false }) {
   return (
-    <a className={compact ? 'store-link store-link--compact' : 'store-link'} href={appStoreUrl}>
+    <a className={compact ? 'store-link store-link--compact' : 'store-link'} href={appStoreUrl} onClick={() => sendWebHit('download')}>
       {compact ? 'App Store' : '在 App Store 下载'}
       <ArrowUpRight size={compact ? 15 : 18} aria-hidden="true" />
     </a>
@@ -235,6 +246,9 @@ function Footer() {
   return (
     <footer className="site-width site-footer">
       <Brand />
+      <nav className="footer-links" aria-label="功能介绍">
+        {contentPages.map(({ title, href }) => <a href={href} key={href}>{title}</a>)}
+      </nav>
       <nav className="footer-links" aria-label="帮助与政策">
         {legalLinks.map(({ title, href }) => <a href={href} key={href}>{title}</a>)}
       </nav>
@@ -264,6 +278,8 @@ export default function App() {
   useEffect(() => {
     // 首次打开带锚点的链接时，等页面渲染后再定位。
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
+    // 官网页面访问统计（beacon 失败静默，不影响浏览）。
+    sendWebHit('view')
   }, [])
 
   const path = window.location.pathname.replace(/\/+$/, '')

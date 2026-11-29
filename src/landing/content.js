@@ -43,6 +43,14 @@ export const standalonePages = {
   '/data-deletion': { src: '/data-deletion.html', title: 'Holo 账号与数据删除' },
 }
 
+// 功能介绍内容页（SEO 落地页）：官网页脚展示，静态文件在 public/ 下同名 .html。
+export const contentPages = [
+  { title: '截图记账', href: '/screenshot-bookkeeping' },
+  { title: '习惯打卡', href: '/habit-tracker' },
+  { title: '一个 App 管五件事', href: '/all-in-one-planner' },
+  { title: '记忆长廊', href: '/memory-gallery' },
+]
+
 // 首页以外的路径是嵌入独立页面的承接页。
 export function isLandingRoute(path) {
   return !standalonePages[path.replace(/\/+$/, '')]

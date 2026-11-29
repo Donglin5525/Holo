@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 
 import {
   appStoreUrl,
+  contentPages,
   legalLinks,
   navItems,
   productModules,
@@ -40,4 +41,16 @@ test('support and legal links point to their standalone pages', () => {
     legalLinks.map((link) => link.href),
     ['/support', '/privacy', '/terms', '/data-deletion'],
   )
+})
+
+test('every content page exists in public/ and in the sitemap', async () => {
+  for (const page of contentPages) {
+    const file = new URL(`../public${page.href}.html`, import.meta.url)
+    const html = await readFile(file, 'utf8')
+    assert.ok(html.includes('data-hit="download"'), `${page.href} should carry the download beacon`)
+    assert.ok(html.includes('粤ICP备'), `${page.href} should keep the ICP footer`)
+
+    const sitemap = await readFile(new URL('../public/sitemap.xml', import.meta.url), 'utf8')
+    assert.ok(sitemap.includes(`<loc>https://holoapp.cn${page.href}</loc>`), `${page.href} missing from sitemap`)
+  }
 })
