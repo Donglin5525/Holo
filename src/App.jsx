@@ -1,5 +1,6 @@
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
@@ -8,19 +9,25 @@ import {
   ListTodo,
   Wallet,
 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { appStoreUrl, legalLinks, navItems, productModules } from './landing/content'
 import holoIcon from './landing/media/holo-icon.png'
 import homeImage from './landing/media/app-home.webp'
 import holoAIImage from './landing/media/app-holoai.webp'
 import memoryImage from './landing/media/app-memory.webp'
+import financeImage from './landing/media/app-finance.webp'
+import tasksImage from './landing/media/app-tasks.webp'
+import habitsImage from './landing/media/app-habits.webp'
+import thoughtsImage from './landing/media/app-thoughts.webp'
+import healthImage from './landing/media/app-health.webp'
 import './App.css'
 
-const moduleIcons = {
-  记账: Wallet,
-  待办: ListTodo,
-  习惯: CircleCheck,
-  想法: BookOpen,
-  健康: HeartPulse,
+const modulePreviews = {
+  记账: { Icon: Wallet, src: financeImage, tone: 'finance', alt: '账本演示，显示本月支出、预算和所选日期的交易' },
+  待办: { Icon: ListTodo, src: tasksImage, tone: 'tasks', alt: '任务四象限演示，按轻重缓急安排待办' },
+  习惯: { Icon: CircleCheck, src: habitsImage, tone: 'habits', alt: '习惯回顾演示，按月查看阅读、健身和跑步的累计记录' },
+  想法: { Icon: BookOpen, src: thoughtsImage, tone: 'thoughts', alt: '想法列表演示，按日期回看随手记下的灵感' },
+  健康: { Icon: HeartPulse, src: healthImage, tone: 'health', alt: '健康首页演示，查看睡眠与活动状态' },
 }
 
 const standalonePages = {
@@ -62,15 +69,15 @@ function Header() {
   )
 }
 
-function PhoneScreen({ src, alt, priority = false }) {
+function PhoneScreen({ src, alt, priority = false, compact = false }) {
   return (
     <div className="phone-shell">
       <img
         className="phone-screen"
         src={src}
         alt={alt}
-        width="804"
-        height="1748"
+        width={compact ? 603 : 804}
+        height={compact ? 1311 : 1748}
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : 'auto'}
         decoding="async"
@@ -107,16 +114,58 @@ function Hero() {
 }
 
 function ModulesSection() {
+  const galleryRef = useRef(null)
+  const [edges, setEdges] = useState({ atStart: true, atEnd: false })
+
+  useEffect(() => {
+    const gallery = galleryRef.current
+
+    function updateEdges() {
+      const atStart = gallery.scrollLeft < 2
+      const atEnd = gallery.scrollLeft + gallery.clientWidth >= gallery.scrollWidth - 2
+      setEdges((previous) => previous.atStart === atStart && previous.atEnd === atEnd ? previous : { atStart, atEnd })
+    }
+
+    const observer = new ResizeObserver(updateEdges)
+    observer.observe(gallery)
+    gallery.addEventListener('scroll', updateEdges, { passive: true })
+    return () => {
+      observer.disconnect()
+      gallery.removeEventListener('scroll', updateEdges)
+    }
+  }, [])
+
+  function moveGallery(direction) {
+    const gallery = galleryRef.current
+    const [first, next] = gallery.children
+    gallery.scrollBy({ left: direction * (next.offsetLeft - first.offsetLeft) })
+  }
+
   return (
     <section className="site-width modules-section" id="modules" aria-labelledby="modules-title">
-      <h2 id="modules-title">生活的五个侧面</h2>
-      <ul className="module-list">
+      <div className="modules-heading">
+        <h2 id="modules-title">生活的五个侧面</h2>
+        <div className="module-controls" role="group" aria-label="浏览功能截图">
+          <button type="button" aria-label="上一张" aria-controls="module-gallery" disabled={edges.atStart} onClick={() => moveGallery(-1)}>
+            <ArrowLeft size={19} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="下一张" aria-controls="module-gallery" disabled={edges.atEnd} onClick={() => moveGallery(1)}>
+            <ArrowRight size={19} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      <ul className="module-list" id="module-gallery" ref={galleryRef}>
         {productModules.map(({ title, description }) => {
-          const Icon = moduleIcons[title]
+          const { Icon, src, tone, alt } = modulePreviews[title]
           return (
             <li key={title}>
-              <Icon size={22} strokeWidth={1.7} aria-hidden="true" />
-              <h3>{title}</h3>
+              <figure className={`device-scene module-art module-art--${tone}`}>
+                <PhoneScreen src={src} alt={alt} compact />
+              </figure>
+              <div className="module-title">
+                <Icon size={20} strokeWidth={1.7} aria-hidden="true" />
+                <h3>{title}</h3>
+              </div>
               <p>{description}</p>
             </li>
           )
