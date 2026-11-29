@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFileSync, writeFileSync } from "node:fs";
 
 import { createApp } from "../src/app.js";
 import { createDatabase } from "../src/db/database.js";
@@ -20,14 +19,16 @@ import { backgroundSubject } from "../src/usage/backgroundCostGuard.js";
 // 想法脉络核对（2026-11-16 想法主题与脉络方案 §5 B1 / §6 C2 / §2 A13）：
 // 能力口 + 核对端点契约、32KiB 实际字节闸（先于 JSON 解析）、试点白名单（可信主体）、
 // 输出契约（六关系枚举/双侧逐字证据/thread 约束/协议错整批失败）、metadata-only 日志、
-// 真实路由响应 fixture 导出（驱动 iOS 契约测试）。
+// 真实路由响应与 iOS 解码共用样本对拍。
 
 const PILOT_SUBJECT = backgroundSubject("debug-device", null);
 
-// fixture 输出目录（真实路由响应体，非手写；供 iOS 契约测试消费）
-const FIXTURES_DIR = fileURLToPath(
-  new URL("../../docs/thoughts/plans/2026-11-16-想法主题与脉络/fixtures/", import.meta.url),
+// 真实路由响应样本，iOS 解码测试读取同一组文件。
+const FIXTURES_DIR = new URL(
+  "../../docs/thoughts/plans/2026-11-16-想法主题与脉络/fixtures/",
+  import.meta.url,
 );
+const updateFixtures = process.env.UPDATE_THOUGHT_FOLLOWUP_FIXTURES === "1";
 
 // ─────────────────────────── 测试基建 ───────────────────────────
 
@@ -126,9 +127,13 @@ async function postFollowup(app, body, headers = {}) {
   });
 }
 
-function saveFixture(name, payload) {
-  mkdirSync(FIXTURES_DIR, { recursive: true });
-  writeFileSync(FIXTURES_DIR + name, `${JSON.stringify(payload, null, 2)}\n`);
+function assertFixture(name, payload) {
+  const fixture = new URL(name, FIXTURES_DIR);
+  if (updateFixtures) {
+    writeFileSync(fixture, `${JSON.stringify(payload, null, 2)}\n`);
+    return;
+  }
+  assert.deepEqual(payload, JSON.parse(readFileSync(fixture, "utf8")), `跨端样本已漂移：${name}`);
 }
 
 // ─────────────────────────── 输入契约 ───────────────────────────
@@ -450,7 +455,7 @@ test("核对端点：功能默认关闭返回 503 THOUGHT_FOLLOWUP_DISABLED", as
   assert.equal(response.status, 503);
   const body = await response.json();
   assert.equal(body.error.code, "THOUGHT_FOLLOWUP_DISABLED");
-  saveFixture("verify-followup-disabled.json", body);
+  assertFixture("verify-followup-disabled.json", body);
 });
 
 test("核对端点：试点白名单外的可信主体拿到与关闭态同一稳定错误码", async () => {
@@ -505,7 +510,7 @@ test("核对端点：成功含 thread → 200 封套回显 schemaVersion/operati
   assert.equal(body.decisions.length, 2);
   assert.equal(body.decisions[0].relation, "revises");
   assert.equal(body.thread.title, "AI 做决定的边界");
-  saveFixture("verify-followup-success-thread.json", body);
+  assertFixture("verify-followup-success-thread.json", body);
 });
 
 test("核对端点：全部无关 + thread null → 200 空结果（终态）", async () => {
@@ -519,7 +524,7 @@ test("核对端点：全部无关 + thread null → 200 空结果（终态）", 
   assert.equal(body.decisions[0].relation, "none");
   assert.equal(body.decisions[0].anchorEvidence, null);
   assert.equal(body.thread, null);
-  saveFixture("verify-followup-success-empty.json", body);
+  assertFixture("verify-followup-success-empty.json", body);
 });
 
 test("核对端点：仅一条成立 → 相关区可用、脉络为空（thread null）", async () => {
@@ -540,7 +545,7 @@ test("核对端点：仅一条成立 → 相关区可用、脉络为空（thread
   assert.equal(body.decisions[0].relation, "revises");
   assert.equal(body.decisions[1].relation, "insufficient");
   assert.equal(body.thread, null);
-  saveFixture("verify-followup-success-single-pair.json", body);
+  assertFixture("verify-followup-success-single-pair.json", body);
 });
 
 test("核对端点：模型输出协议错 → 整批 502 MODEL_OUTPUT_INVALID，不降级空结果、不二次调用", async () => {
@@ -565,17 +570,17 @@ test("核对端点：模型输出协议错 → 整批 502 MODEL_OUTPUT_INVALID�
   assert.equal(body.error.code, "MODEL_OUTPUT_INVALID");
   const log = db.prepare("SELECT error_message FROM ai_call_logs ORDER BY rowid DESC LIMIT 1").get();
   assert.equal(JSON.parse(log.error_message).code, "MODEL_OUTPUT_INVALID/relation_enum");
-  saveFixture("verify-followup-model-output-invalid.json", body);
+  assertFixture("verify-followup-model-output-invalid.json", body);
 });
 
-test("核对端点：超限请求返回 413 错误封套供 fixture 导出（真实响应体）", async () => {
+test("核对端点：超限请求返回 413 错误封套与 iOS 共用样本一致", async () => {
   const { app } = makeApp({ routes: stubRoutes() });
   const oversized = JSON.stringify(followupBody({
     notes: followupBody().notes.map((note) => ({ ...note, windows: [{ ref: "W0", text: "长".repeat(600) }] })),
   })) + " ".repeat(FOLLOWUP_LIMITS.requestBodyMaxBytes);
   const response = await postFollowup(app, oversized);
   assert.equal(response.status, 413);
-  saveFixture("verify-followup-input-too-large.json", await response.json());
+  assertFixture("verify-followup-input-too-large.json", await response.json());
 });
 
 test("核对端点：设备限流命中 → 429 RATE_LIMITED（独立限流桶）", async () => {
@@ -590,7 +595,7 @@ test("核对端点：设备限流命中 → 429 RATE_LIMITED（独立限流桶�
   assert.equal(second.status, 429);
   const body = await second.json();
   assert.equal(body.error.code, "RATE_LIMITED");
-  saveFixture("verify-followup-rate-limited.json", body);
+  assertFixture("verify-followup-rate-limited.json", body);
 });
 
 test("核对端点：主体预算打满 → 429 BUDGET_EXCEEDED；同 operationId 在途 → 409 OPERATION_IN_PROGRESS", async () => {
