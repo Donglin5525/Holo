@@ -712,13 +712,68 @@ function healthSection(S, snapshot, w) {
   }
 }
 
+function priorityCalibrationSection(S, summary, snapshot) {
+  if (!summary || typeof summary !== "object") return null;
+  const windowDays = Number(summary.windowDays) || 90;
+  const activeDays = Number(summary.activeRecordDays) || 0;
+  const goals = Array.isArray(summary.activeGoals) ? summary.activeGoals : [];
+  const cats = Array.isArray(summary.topExpenseCategories) ? summary.topExpenseCategories : [];
+  const projs = Array.isArray(summary.topExpenseProjects) ? summary.topExpenseProjects : [];
+  const tasks = Array.isArray(summary.topCompletedTaskContexts) ? summary.topCompletedTaskContexts : [];
+  const thoughts = Number(summary.thoughtCountInWindow) || 0;
+
+  S.section("重心与言行偏差校准（主观目标 vs 客观投入）");
+  if (activeDays < 14) {
+    S.add(`样本覆盖不足：近 ${windowDays} 天仅 ${activeDays} 天有记录（不足 14 天门槛），暂不足以判断长期重心偏移或言行偏差；只能陈述已记录的客观事实，严禁推导价值权重排序或编造偏差结论。`);
+  } else {
+    S.add(`有效记录覆盖：近 ${windowDays} 天共有 ${activeDays} 天留下记录。`);
+  }
+
+  if (goals.length) {
+    for (const goal of goals.slice(0, 8)) {
+      const pct = typeof goal.progressPercent === "number" ? `，当前进度 ${goal.progressPercent}%` : "";
+      S.add(`进行中目标「${goal.title}」（${goal.domain || "其他"}）：已创建 ${goal.createdDaysAgo} 天，距最近推进已停滞 ${goal.stagnantDays} 天${pct}；近 ${windowDays} 天完成关联任务 ${goal.linkedTasksDoneInWindow} 项、关联习惯记录 ${goal.linkedHabitsDaysInWindow} 天。`);
+    }
+  } else {
+    S.add("当前没有处于进行中的目标。");
+  }
+
+  if (cats.length) {
+    const catText = cats
+      .map((c) => `${c.name} ${fmt2(Number(c.amount) || 0)} 元（${c.count} 笔，占 ${c.sharePercent}%）`)
+      .join("；");
+    S.add(`近 ${windowDays} 天支出占比最高的分类：${catText}。`);
+  }
+  if (projs.length) {
+    const projText = projs
+      .map((p) => `${p.name} ${fmt2(Number(p.amount) || 0)} 元（${p.count} 笔）`)
+      .join("；");
+    S.add(`近 ${windowDays} 天支出最高的财务项目：${projText}。`);
+  }
+  if (tasks.length) {
+    S.add(`近 ${windowDays} 天已完成任务集中在：${tasks.join("、")}。`);
+  }
+  S.add(`近 ${windowDays} 天共写下 ${thoughts} 条想法。`);
+
+  return {
+    windowDays,
+    activeDays,
+    sparse: activeDays < 14,
+    hasGoals: goals.length > 0,
+    scenarioID: snapshot?.answerTask?.scenarioID ?? null,
+  };
+}
+
 function contextSection(S, snapshot, rows) {
   S.section("其他背景与口径");
   const datasets = snapshot?.datasets ?? {};
   if (!Object.keys(datasets).some((k) => k.startsWith("health."))) {
     S.add("睡眠、步数等健康数据：本次快照没有记录，不能判断。");
   }
-  S.add("目标进度：快照里没有目标进度记录，不能判断。");
+  const hasGoalFacts = Boolean(snapshot?.goalReview) || Boolean(snapshot?.priorityCalibrationSummary?.activeGoals?.length);
+  if (!hasGoalFacts) {
+    S.add("目标进度：快照里没有目标进度记录，不能判断。");
+  }
   S.add("预算：快照里没有预算数据，不能说超预算或达成预算。");
   const midnightManual = rows.filter((r) => !isFixed(r) && r.occurredAt.slice(11, 16) === "00:00").length;
   const fixedRows = rows.filter(isFixed);
@@ -774,6 +829,7 @@ export function computeFactSheet(rawSnapshot) {
   counterSection(S, snapshot, w);
   comovementSection(S, snapshot, w);
   healthSection(S, snapshot, w);
+  const priorityCalibration = priorityCalibrationSection(S, snapshot?.priorityCalibrationSummary, snapshot);
   contextSection(S, snapshot, rows);
   const comp = goal ?? computeGenericComponents(snapshot, w);
   if (comp.factLines.length) {
@@ -785,5 +841,6 @@ export function computeFactSheet(rawSnapshot) {
     window: w,
     components: comp.components,
     goal: goal ? { title: goal.goalTitle, skeleton: goal.skeleton } : null,
+    priorityCalibration,
   };
 }

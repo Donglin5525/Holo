@@ -48,6 +48,13 @@ export function layoutBlock(sheet) {
   if (sheet.goal) {
     const sections = sheet.goal.skeleton.map((k) => `## ${k}：一句判断`).join(" / ");
     lines.push(`【目标复盘】这是对目标「${sheet.goal.title}」的复盘：只围绕这个目标和它关联的事项写，不扫其他生活数据。开头一两句先直接回答：这个目标是按计划、快了还是慢了，最关键的原因是什么。按顺序使用这些小节（冒号前的关键词必须原样保留，冒号后写成一句判断）：${sections}。没列出的小节不要写。「结果」讲结果指标本身；「关联事项」逐个讲做得怎么样，把同时发生的变化放在一起讲但不说成因果；「还缺什么」讲缺哪些数据会影响判断；「下一步」写 1 到 3 条具体、容易做到的建议，每条单独一段，先说做什么，再说依据。`);
+  } else if (sheet.priorityCalibration) {
+    const pc = sheet.priorityCalibration;
+    if (pc.sparse) {
+      lines.push(`【重心校准 · 样本不足护栏】近 ${pc.windowDays} 天仅 ${pc.activeDays} 天有记录（不足 14 天门槛）。开头必须直接说明「刚记下 ${pc.activeDays} 天日常，还不足以判断长期重心偏移」，只客观陈述已确认的目标与记录事实，并说明攒够 14 天后再看，绝不编造价值权重排序或偏差结论。`);
+    } else if (pc.scenarioID === "priorityDrift") {
+      lines.push(`【重心校准】开头先给一句直击反差的主判断：账面上立的目标与近 ${pc.windowDays} 天真实花钱、花时间和想法的流向是否一致。按顺序展开「## 嘴上立的目标 vs 实际投入」「## 近 ${pc.windowDays} 天真实投入重心」「## 值得做的减法或校准」三节；所有数字必须严格引用事实清单里的 F 编号数字。若存在停滞 30 天以上的进行中目标，可点出是否考虑在目标页体面放下或调小目标。`);
+    }
   }
   return lines.join("\n");
 }

@@ -330,7 +330,9 @@ test("legacy agent_loop request without step identity keeps original behavior", 
       return makeAgentCompletion(`legacy-${calls}`);
     },
   };
-  const app = createTestApp(provider);
+  const app = createTestApp(provider, {
+    acceptanceStore: { get: () => ({ tier: "plus" }) },
+  });
 
   const first = await sendAgentStep(app, {});
   assert.equal(first.status, 200);
