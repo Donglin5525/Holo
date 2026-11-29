@@ -48,6 +48,9 @@ const DEFAULT_CONFIG = {
     // 用户反馈（设置页「反馈给开发者」）：比举报更严，反馈无需高频。
     feedbackRequestsPerMinute: Number(process.env.HOLO_FEEDBACK_REQUESTS_PER_MINUTE ?? 1),
     feedbackRequestsPerDay: Number(process.env.HOLO_FEEDBACK_REQUESTS_PER_DAY ?? 5),
+    // 官网下载来源归因时间窗（小时）：同 IP 点过「下载」后在此窗口内首次联网的
+    // 设备判为官网来源（模糊匹配，IP+时间窗口径见 webAnalytics.js）。
+    webAttributionWindowHours: Number(process.env.HOLO_WEB_ATTRIBUTION_WINDOW_HOURS ?? 24),
     // 单张反馈图片解码后上限（App 端压缩承诺 ≤1MB，留余量），最多 3 张由路由校验。
     feedbackMaxImageBytes: Number(process.env.HOLO_FEEDBACK_MAX_IMAGE_BYTES ?? 1536 * 1024),
     // 截图识别记账（2026-09-09 方案 §5）：单张图片上限与反馈对齐；识别不占会员池，
@@ -1210,6 +1213,7 @@ export function loadConfig(overrides = {}) {
     feedbackStore: overrides.feedbackStore,
     agentTelemetryStore: overrides.agentTelemetryStore,
     productEventStore: overrides.productEventStore,
+    webAnalytics: overrides.webAnalytics,
     cloudAnalysisTaskStore: overrides.cloudAnalysisTaskStore,
     cloudAnalysisExecutor: overrides.cloudAnalysisExecutor,
     deviceTokenStore: overrides.deviceTokenStore,

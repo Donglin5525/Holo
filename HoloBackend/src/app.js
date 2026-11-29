@@ -51,6 +51,7 @@ import { createCloudAnalysisExecutor } from "./agent/cloudAnalysisExecutor.js";
 import { normalizeGoalScope, MAX_GOAL_REVIEW_BYTES } from "./agent/goalScopeContract.js";
 import { createDeviceTokenStore } from "./push/deviceTokenStore.js";
 import { createApnsSender } from "./push/apnsSender.js";
+import { createWebAnalyticsStore } from "./web/webAnalytics.js";
 import { createContentModerationService } from "./moderation/contentModerationService.js";
 import { createThoughtOrganizeBudgetStore } from "./thoughts/thoughtOrganizeBudgetStore.js";
 import { createDiscoveryControlStore } from "./discovery/discoveryControlStore.js";
@@ -211,6 +212,11 @@ export function createApp(overrides = {}) {
     config.agentTelemetryStore ?? createAgentTelemetryStore(database.db);
   const productEventStore =
     config.productEventStore ?? createProductEventStore(database.db);
+  // 官网流量统计与下载来源归因（2026-11-30）：表由 migration #27 创建。
+  const webAnalytics =
+    config.webAnalytics ?? createWebAnalyticsStore(database.db, {
+      windowHours: config.limits.webAttributionWindowHours,
+    });
   // 云端异步分析（二期 M1）：密钥未配置时优雅禁用（端点统一 503），配置后自动启用——
   // M1 部署不强制先配 ECS 环境变量，零风险上线；生产密钥纪律与 step 缓存一致。
   let cloudAnalysisTaskStore = config.cloudAnalysisTaskStore ?? null;
@@ -721,6 +727,38 @@ export function createApp(overrides = {}) {
     return context.json(getFinanceCategoryCatalog());
   });
 
+  // 官网埋点（2026-11-30）：浏览器 beacon 调用，无鉴权无 cookie。
+  // 只收 kind(view/download)+path+referrer，UA/IP 从请求头取；view 按 IP+路径去重。
+  // 供官网流量统计与「官网下载装机」模糊归因（同 IP 时间窗匹配，见 webAnalytics.js）。
+  const WEB_HIT_ALLOWED_ORIGINS = ["https://holoapp.cn", "https://www.holoapp.cn"];
+  app.post("/v1/web/hit", async (context) => {
+    const origin = context.req.header("origin");
+    if (origin && WEB_HIT_ALLOWED_ORIGINS.includes(origin)) {
+      context.header("Access-Control-Allow-Origin", origin);
+      context.header("Vary", "Origin");
+    }
+    try {
+      if (Number(context.req.header("content-length") ?? 0) > 2048) {
+        throw new GatewayError("PAYLOAD_TOO_LARGE", "Request body too large", 413);
+      }
+      const body = await readJson(context);
+      const kind = body.kind;
+      if (kind !== "view" && kind !== "download") {
+        throw new GatewayError("INVALID_REQUEST", "kind must be view or download", 400);
+      }
+      webAnalytics.recordHit({
+        kind,
+        path: typeof body.path === "string" ? body.path.slice(0, 200) : "/",
+        referrer: typeof body.referrer === "string" ? body.referrer.slice(0, 300) : null,
+        ip: clientIp(context),
+        userAgent: (context.req.header("user-agent") ?? "").slice(0, 300),
+      });
+      return context.json({ ok: true });
+    } catch (error) {
+      return createErrorResponse(context, error);
+    }
+  });
+
   app.post("/v1/app-attest/challenge", async (context) => {
     try {
       await readJson(context);
@@ -782,6 +820,12 @@ export function createApp(overrides = {}) {
         throw new GatewayError("INVALID_DEVICE_BINDING", error.message, 401);
       }
       const session = await deviceSessionService.verifySession(token);
+      // 官网下载来源归因（2026-11-30）：设备首次联网时判定一次，失败不影响登录。
+      try {
+        webAnalytics.attributeDevice(request.deviceId, clientIp(context));
+      } catch (error) {
+        console.error("[web-analytics] attribution failed:", error?.message ?? error);
+      }
       context.header("Cache-Control", "no-store");
       return context.json({
         token,
@@ -2504,6 +2548,14 @@ async function readJson(context) {
   } catch {
     throw new GatewayError("INVALID_JSON", "Request body must be valid JSON", 400);
   }
+}
+
+// 客户端真实 IP：ECS nginx 反代补 X-Forwarded-For，首段为原始客户端；
+// 兜底 X-Real-IP；两者皆无（本地直连测试）返回空串。
+function clientIp(context) {
+  const forwarded = context.req.header("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim().slice(0, 64);
+  return (context.req.header("x-real-ip") ?? "").slice(0, 64);
 }
 
 function validateChatRequest(request, options = {}) {

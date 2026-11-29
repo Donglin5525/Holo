@@ -498,6 +498,36 @@ const MIGRATIONS = [
       ALTER TABLE discovery_runs ADD COLUMN failure_retryable INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    // 官网流量统计与下载来源归因（2026-11-30）：web_hits 记官网页面访问/下载按钮点击
+    // （IP+UA，无 cookie），install_attribution 记每台设备首次联网时的来源判定——
+    // 同 IP 在时间窗内点过「下载」即标记 install_source='web'（模糊匹配，见 webAnalytics.js）。
+    id: 27,
+    description: '官网埋点表 web_hits + 设备首次联网归因表 install_attribution',
+    up: `
+      CREATE TABLE IF NOT EXISTS web_hits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL CHECK (kind IN ('view','download')),
+        path TEXT NOT NULL DEFAULT '/',
+        referrer TEXT,
+        ip TEXT NOT NULL DEFAULT '',
+        user_agent TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_web_hits_ip_time ON web_hits (ip, kind, created_at);
+      CREATE INDEX IF NOT EXISTS idx_web_hits_created ON web_hits (created_at);
+      CREATE TABLE IF NOT EXISTS install_attribution (
+        device_id TEXT PRIMARY KEY,
+        ip TEXT NOT NULL DEFAULT '',
+        install_source TEXT NOT NULL DEFAULT 'unknown',
+        matched_hit_id INTEGER,
+        matched_at TEXT,
+        first_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_install_attribution_source
+        ON install_attribution (install_source, first_seen_at);
+    `,
+  },
 ];
 
 function computeChecksum(sql) {
