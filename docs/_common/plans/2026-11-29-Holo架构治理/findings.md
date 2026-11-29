@@ -57,7 +57,7 @@ flowchart TD
 - 规则 C 的[有向边基线](../../../../Holo/Holo%20APP/Holo/BuildScripts/coupling_baseline.json)含 20 个功能组、112 对方向，首批保持原有 331 个引用。文本图中 18 个组互相可达，只能作为结构筛查。抽查确认了 Chat 与想法的语音界面是实际双向引用，`Phase`、`Kind` 等同名嵌套声明会制造假边。拆分前逐条查真实声明、符号和调用方。
 - 后端用 Acorn 读取 93 个 JS 文件的顶层 ESM 声明。静态文件图无循环。单独确认 `server.js` 的动态 `import("./app.js")`，后续动态调用、注入接口及运行期状态单独核实。
 - 后端主要边包括 `app.js → 各域与横切基础设施`、`admin → prompts / time`、`agent → config / prompts / usage / agentResponseValidator`、`discovery → prompts / usage / errors`、`thoughts → prompts / usage / errors`、`middleware → time`。auth、providers、subscription、usage 复用 `errors.js`。目录组织与调用扫描均无法替代 HTTP 中间件顺序及进程级状态检查。
-- Web 入口直接依赖 `landing/content.js`、React、图标与全局样式。根 `src/components/` 还有历史演示文件，删除前需核实独立原型、外部链接和构建入口。
+- Web 入口直接依赖 `landing/content.js`、React、图标与全局样式。基线的七个 `src/components/` 演示文件没有正式入口，已通过构建对拍确认并删除；官网入口、合规静态页及构建保留。
 - 提交树内未发现 `.github/workflows/`，当前约束主要由 Xcode 构建相位、本地 Git hook、项目测试和发布脚本执行。仓库外的自动化状态待核。
 
 ## 重复实现、技术方案与偏离
