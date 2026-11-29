@@ -10,7 +10,7 @@
 #   R1 *.xcstrings：staged 删除行 > 原文件行数 25%，或词条 key 数减少 > 20
 #   R2 CHANGELOG.md：staged 删除行 > 原文件行数 60%（整文件覆盖特征）
 #   R3 *.pbxproj：staged 删除行 > 150（手术事故特征）
-#   R4 模块耦合只减不增：有 App 源码（.swift）改动时调用 coupling_guard.py（规则/基线见该脚本）
+#   R4 模块耦合只减不增：有 App 源码（.swift）或守门文件改动时调用 coupling_guard.py（规则/基线见该脚本）
 # 放行：确属有意的重写/清理 → git commit --no-verify（或 HOLO_ALLOW_RISKY=1），
 #       且要求在提交说明里写明原因。
 #
@@ -27,8 +27,8 @@ KEY_PATTERN = re.compile(r'^\s*"([^"]+)" : \{')
 
 
 def staged_files():
-    r = subprocess.run(["git", "diff", "--cached", "--name-only"], capture_output=True, text=True)
-    return [f for f in (r.stdout or "").split("\n") if f.strip()]
+    r = subprocess.run(["git", "diff", "--cached", "--name-only", "-z"], capture_output=True, text=True, check=True)
+    return r.stdout.rstrip("\0").split("\0") if r.stdout else []
 
 
 def file_lines(path):
@@ -67,13 +67,21 @@ def xcstrings_keys(head_version, staged_version):
 
 def coupling_guard(staged):
     """模块耦合「只减不增」（2026-11-24 随技术优化增设）。
-    有 App 源码改动才跑（全量正则扫描约 2 秒）；规则与基线见 coupling_guard.py。
-    本钩子是软链、被各工程副本共用，脚本按真实路径找——本树里没有这个脚本就不跑。"""
-    if not any(f.endswith(".swift") and f.startswith("Holo/Holo APP/Holo/Holo/") for f in staged):
+    App 源码或守门文件有变更时跑；规则与基线见 coupling_guard.py。"""
+    project = "Holo/Holo APP/Holo/"
+    guard_files = {
+        f"{project}BuildScripts/{name}"
+        for name in ("coupling_guard.py", "coupling_baseline.json", "pre_commit_guard.py")
+    }
+    if not any(
+        path in guard_files or (path.startswith(f"{project}Holo/") and path.endswith(".swift"))
+        for path in staged
+    ):
         return
     script = os.path.join(os.path.dirname(os.path.realpath(__file__)), "coupling_guard.py")
-    if not os.path.exists(script):
-        return
+    if not os.path.isfile(script):
+        print("Pre-Commit Guard：找不到模块耦合闸门。", file=sys.stderr)
+        sys.exit(1)
     if subprocess.run([sys.executable, script]).returncode != 0:
         print(
             "Pre-Commit Guard：模块耦合闸门未过。规则见 coupling_guard.py 头注释；"

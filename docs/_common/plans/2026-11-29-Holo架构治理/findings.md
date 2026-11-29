@@ -54,6 +54,7 @@ flowchart TD
 ## 依赖扫描
 
 - Swift 源码按目录为 `Views 520`、`Services 586`、`Models 279`、`Data 13`、`Components 61`、`Utils 30`、`Modifiers 4`、`AppIntents 6`、`Preview 1`、根文件 2。既有 `coupling_guard.py` 识别了 A/B/C/D/E 规则的 183/245/331/84/7 处存量。它用路径和类型标记检查五类方向，Swift 单模块内完整符号依赖和强连通分量仍待生成。
+- 规则 C 的[有向边基线](../../../../Holo/Holo%20APP/Holo/BuildScripts/coupling_baseline.json)含 20 个功能组、112 对方向，首批保持原有 331 个引用。文本图中 18 个组互相可达，只能作为结构筛查。抽查确认了 Chat 与想法的语音界面是实际双向引用，`Phase`、`Kind` 等同名嵌套声明会制造假边。拆分前逐条查真实声明、符号和调用方。
 - 后端用 Acorn 读取 93 个 JS 文件的顶层 ESM 声明。静态文件图无循环。单独确认 `server.js` 的动态 `import("./app.js")`，后续动态调用、注入接口及运行期状态单独核实。
 - 后端主要边包括 `app.js → 各域与横切基础设施`、`admin → prompts / time`、`agent → config / prompts / usage / agentResponseValidator`、`discovery → prompts / usage / errors`、`thoughts → prompts / usage / errors`、`middleware → time`。auth、providers、subscription、usage 复用 `errors.js`。目录组织与调用扫描均无法替代 HTTP 中间件顺序及进程级状态检查。
 - Web 入口直接依赖 `landing/content.js`、React、图标与全局样式。根 `src/components/` 还有历史演示文件，删除前需核实独立原型、外部链接和构建入口。

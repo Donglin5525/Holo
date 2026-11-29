@@ -8,7 +8,7 @@
 # 规则（存量基线冻结，只减不增；口径 = 每个文件对每个外部类型计 1 次「类型引用」）：
 #   A 依赖方向：Utils / Components / Modifiers / Views/Components / Models / Data 不得引用 Views/<功能>/ 声明的类型
 #   B 数据层纯净：Models / Data 不得引用 Services/ 声明的类型
-#   C 功能界面横向耦合：Views/<功能A> → Views/<功能B>（A≠B）的类型引用数，按来源功能合计
+#   C 功能界面横向耦合：Views/<功能A> → Views/<功能B>（A≠B）的类型引用数，按来源功能和目标功能分别计
 #   D 视图直连数据库栈：Views/** 中 CoreDataStack.shared 的出现次数，按文件
 #   E 界面层单例：Views/** 中 static let/var shared 的声明数，按文件
 #   读不到文件 / 文件数异常 / 基线损坏 → fail-closed
@@ -75,12 +75,12 @@ def strip_comment(line):
     return line.split("//", 1)[0]
 
 
-def collect():
+def collect(scan_root=SCAN_ROOT, min_expected_files=MIN_EXPECTED_FILES):
     """返回 (counts, evidence, total_files)；任一文件读不到或文件数异常返回 (None, None, n)。
     counts[规则][键] = 数值；evidence[规则][键][(文件, 类型)] = 次数。"""
     files = {}
     total = 0
-    for root, _dirs, names in os.walk(SCAN_ROOT):
+    for root, _dirs, names in os.walk(scan_root):
         for fn in sorted(names):
             if not fn.endswith(".swift"):
                 continue
@@ -88,10 +88,10 @@ def collect():
             total += 1
             try:
                 with open(path, encoding="utf-8") as fp:
-                    files[os.path.relpath(path, SCAN_ROOT)] = fp.read()
+                    files[os.path.relpath(path, scan_root)] = fp.read()
             except OSError:
                 return None, None, total
-    if total < MIN_EXPECTED_FILES:
+    if total < min_expected_files:
         return None, None, total
 
     # 类型名 → 声明所在模块组
@@ -122,7 +122,7 @@ def collect():
                     bump("B", "%s→Services" % group, (rel, token))
                 if (group.startswith("Views/") and group != "Views/Components"
                         and decl_group.startswith("Views/") and decl_group != "Views/Components"):
-                    bump("C", group, (rel, token))
+                    bump("C", "%s→%s" % (group, decl_group), (rel, token))
         if group.startswith("Views/") or group == "Views(壳)":
             cds = len(CORE_DATA_STACK.findall(code))
             if cds:
