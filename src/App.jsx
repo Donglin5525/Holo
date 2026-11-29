@@ -251,6 +251,11 @@ function Footer() {
 }
 
 export default function App() {
+  useEffect(() => {
+    // 首次打开带锚点的链接时，等页面渲染后再定位。
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
+  }, [])
+
   const path = window.location.pathname.replace(/\/+$/, '')
   const standalonePage = standalonePages[path]
   if (standalonePage) {
