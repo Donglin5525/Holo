@@ -10,8 +10,9 @@ flowchart TD
   MAC["Mac · HoloMacApp"] --> Shared["选入 macOS target 的共用 Swift 代码"]
   UI --> Service["领域服务与 Repository"]
   Shared --> Service
-  Widget["WidgetKit / App Intents"] --> AppGroup["App Group 共享状态和写入队列"]
+  Widget["WidgetKit / App Intents"] --> AppGroup["App Group 共享库及快照"]
   Service --> AppGroup
+  AppGroup --> Local
   Service --> Local["Core Data + 本地派生存储"]
   Local <--> CloudKit
   Service <--> System["HealthKit / EventKit / StoreKit / 系统通知"]
@@ -25,27 +26,27 @@ flowchart TD
 | 运行面 | 入口与真实边界 | 基线文件量 |
 | --- | --- | --- |
 | iPhone/iPad | `HoloApp.swift`、`ContentView.swift`，SwiftUI 目标 `Holo`。目录是逻辑边界，核心代码仍共用 Swift 编译模块 | 1,502 个主 App 目录的 Swift 文件 |
-| Mac | `HoloMac/HoloMacApp.swift`，Xcode target 的同步组和排除清单权威 | 25 个 Mac 专用 Swift 文件，另选入主 App 共用项 |
-| 小组件 | `HoloWidgets`，检查实际 target 成员及 App Group | 8 个专用 Swift 文件，另有主 App 选入项 |
+| Mac | `HoloMac/HoloMacApp.swift`，Xcode target 的同步组和排除清单权威 | 25 个 Mac 专用 Swift 文件，主 App 同步组中 1,493 个 Swift 文件通过成员筛选 |
+| 小组件 | `HoloWidgets`，检查实际 target 成员及 App Group | 127 项 Swift 编译源，其中 8 个专用文件 |
 | 后端 | `HoloBackend/src/server.js` 初始化 SQLite 后动态导入 `app.js`，启动 Hono；运行契约、错误、模型、部署以代码和 `deploy/` 为准 | 93 个生产 JS 文件、82 个测试源码文件 |
 | 官网 | `index.html → src/main.jsx → src/App.jsx → src/landing/content.js`，Vite 构建 | 根 `src/` 共 10 个 JS/JSX 文件 |
-| 工程工具 | Xcode 项目、`BuildScripts/`、根 `scripts/`、独立会议技能与本地 vendored packages | 438 个 iOS 单测、38 个 UI 测试 Swift 源文件，另有 200 个 Vendor Swift 文件 |
+| 工程工具 | Xcode 项目、`BuildScripts/`、根 `scripts/`、独立会议技能与本地 vendored packages | 438 个单测目录 Swift 文件，其中编译相位有 403 项 Swift；UI 测试目录和编译相位均为 38 项。另有 200 个 Vendor Swift 文件 |
 
-以上用 Git 跟踪文件统计，文件数量不等同于测试数量或 target 成员数量。基线有 6,644 个被 Git 跟踪的文件，包含设计、评测和历史产物。
+以上用 Git 跟踪文件统计，编译相位和同步组依据 pbxproj 的 Sources 与成员排除清单。Swift 条件编译决定实际参与各平台的符号。基线有 6,644 个被 Git 跟踪的文件，包含设计、评测和历史产物。
 
 ## 核心状态与写入所有权
 
 | 业务状态 | 现有权威与主要入口 | 派生、同步或边界 |
 | --- | --- | --- |
-| 任务与日程 | `TodoRepository` / Core Data，`ScheduleStore` / EventKit | 今日、通知、Widget、个人情境为消费端；系统日历权限与本地任务分属不同写入方 |
-| 习惯及累计记录 | `HabitRepository` / Core Data；小组件意图经 App Group | 今日、热力与目标进度消费同一记录；历史倍率与缓存读写要兼容 |
+| 任务与日程 | `TodoRepository` / Core Data，`ScheduleStore` / EventKit | 今日、通知及个人情境消费任务；小组件走 `TodoCompletionCore` 写共享库。系统日历权限与本地任务分属不同写入方 |
+| 习惯及累计记录 | `HabitRepository` / Core Data；小组件通过 `HoloWidgetDataStore` 在 App Group 库复用 `HabitRepository.toggleCheckIn` | 今日、热力与目标进度消费同一记录；历史倍率与缓存读写要兼容 |
 | 财务 | `FinanceRepository`、`FinanceProjectRepository` / Core Data | 分类、账户、关联项目、导入修复、回收站和统计具有不同职责 |
 | 想法 | `ThoughtRepository`、`TopicRepository` / Core Data | `ThoughtSemanticStore` 管本机派生语义索引；后端只做指定模型处理和预算 |
 | 健康 | `HealthRepository` / HealthKit，健康洞察由生成服务与本地缓存持有 | HealthKit 权限和真实设备数据决定可见范围 |
 | 目标 | `GoalRepository` / Core Data，进度源由目标关系选择 | 手填、习惯、财务、健康等来源保留各自业务含义 |
 | 聊天和个人记忆 | `ChatMessageRepository`、记忆存储和迁移服务；证据来自各领域 Repository | 历史文件、近期情境、记忆确认、观察证据和 UI 投影分属不同生命周期 |
 | 偏好、外观、导航 | `UserPreferenceRepository`、各能力设置、应用根与 `DeepLinkState` | 视觉 token 在 `DesignSystem.swift`、资产颜色及既有编辑底座；页面持有临时交互状态 |
-| 同步、导入、恢复 | `CoreDataStack.makeDataModel()`、`CoreDataStoreUpgrade`、对应域 Repository | CloudKit 开发容器含日用数据；App Group、导入备份和软删状态是实际兼容边界 |
+| 同步、导入、恢复 | `CoreDataStack.makeDataModel()`、`CoreDataStoreUpgrade`、对应域 Repository | CloudKit 开发容器含日用数据；Widget 写入前校验库指纹，由宿主处理迁移。App Group、导入备份与软删是实际兼容边界 |
 | 网关配置和模型 | `config.js` 支配路由、默认值、开关和限额；`server.js` 读取启动环境 | 容器环境与运营配置当前值需发布侧核验；测试覆盖目的路由完整性 |
 | Prompt | `defaultPrompts.json` 是代码默认；SQLite 持有已管理版本；`promptRegistry.js` 负责历史及兼容 JSON | iOS `PromptManager.swift` 为明确的离线/向后兼容；SQLite 与兼容 JSON 的写一致性需审计 |
 | 服务端额度、会话与订阅 | `auth/`、`subscription/`、`usage/`、`db/migrations.js` | SQLite 台账、后台费用、商店交易、设备/用户会话分开建模；身份与权限需端到端验证 |

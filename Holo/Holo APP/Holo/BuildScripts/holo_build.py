@@ -14,7 +14,7 @@
 #
 # 用法（BuildScripts 目录下）：
 #   ./holo_build.py build  [-scheme Holo] [-config Debug] [-dest 'platform=iOS Simulator,name=iPhone 17'] [-dd 路径]
-#   ./holo_build.py test   [-only HoloTests/XXX] [-expect N] [--workers 4]   # N=预期用例数，不填则只要求 N>0
+#   ./holo_build.py test   [--only HoloTests/XXX ...] [--expect N] [--workers 4]   # N=预期用例数，不填则只要求 N>0
 #   ./holo_build.py ls     # 列出各工程副本的产物目录（工程路径 / 大小 / 上次使用）
 #   ./holo_build.py gc [--days 14]   # 回收这么多天没用过的产物目录
 #   ./holo_build.py archive [--config Release] [--archive-path 路径.xcarchive]   # 出归档包（真机可装）
@@ -222,7 +222,8 @@ def main():
                     help="默认：具体模拟器 iPhone 17（generic 目标会把每个文件编两遍，不要用于日常构建）")
     ap.add_argument("--dd", default=None,
                     help="默认：/tmp/holo_dd/<工程路径哈希>（同一工程副本的会话共用，增量生效）")
-    ap.add_argument("--only", help="-only-testing 过滤，如 HoloTests/TopicRepositoryDeleteTests")
+    ap.add_argument("--only", action="append", default=[],
+                    help="测试过滤，如 HoloTests/TopicRepositoryDeleteTests；可重复传入")
     ap.add_argument("--expect", type=int, default=0, help="预期执行用例数（0=只要求>0）")
     ap.add_argument("--workers", type=int, default=4,
                     help="并行测试 worker 数（默认 4；0=串行）")
@@ -264,8 +265,7 @@ def main():
         if args.workers > 0:
             cmd += ["-parallel-testing-enabled", "YES",
                     "-parallel-testing-worker-count", str(args.workers)]
-        if args.only:
-            cmd += ["-only-testing:" + args.only]
+        cmd += ["-only-testing:" + selector for selector in args.only]
         cmd += extra
 
     # 输出边跑边落盘；没给 --log 时用一份临时日志，判定完即删

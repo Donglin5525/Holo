@@ -48,6 +48,8 @@ PR 在 Linux 并行执行架构检查和 JavaScript 检查。前者运行依赖�
 
 Git 钩子对本机提供更快的反馈，PR 的提交树检查覆盖没有安装本机钩子的提交。可选的全量 Xcode 托管任务涉及模拟器、签名和既有用例基线，作为后续独立项。
 
+版本与引用依据见 [GitHub Actions 工作流语法](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)、[checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1) 和 [setup-node v7.1.0](https://github.com/actions/setup-node/releases/tag/v7.1.0)。
+
 ## ADR-007 内存库的 Prompt 版本独立
 
 状态：已执行。
