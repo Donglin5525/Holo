@@ -19,6 +19,7 @@ import {
   navItems,
   productModules,
 } from './landing/content'
+import './App.css'
 
 const moduleIcons = {
   记账: Landmark,
