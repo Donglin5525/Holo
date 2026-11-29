@@ -26,6 +26,8 @@ final class HealthInsightContextBuilderTests: XCTestCase {
         XCTAssertEqual(result.period.days, 14)
 
         let context = try decodeContext(result.contextJSON)
+        XCTAssertEqual(context.period.start, "2026-06-14")
+        XCTAssertEqual(context.period.end, "2026-06-28")
         XCTAssertEqual(context.candidateCorrelations.count, 1)
 
         let corr = try XCTUnwrap(context.candidateCorrelations.first)

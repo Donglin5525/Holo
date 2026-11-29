@@ -12,6 +12,30 @@
 
 import Foundation
 
+/// 健康洞察的两种持久日期表示。按设备本地时区的公历日生成。
+enum HealthInsightDay {
+    private static let compactFormatter = makeFormatter("yyyyMMdd")
+    private static let calendarFormatter = makeFormatter("yyyy-MM-dd")
+
+    /// 证据标识、按日关联与本地兜底标识。
+    static func compactKey(for date: Date) -> String {
+        compactFormatter.string(from: date)
+    }
+
+    /// 上下文期间、习惯备注证据和缓存每日键。
+    static func calendarKey(for date: Date) -> String {
+        calendarFormatter.string(from: date)
+    }
+
+    private static func makeFormatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = format
+        return formatter
+    }
+}
+
 // MARK: - 枚举
 
 /// 洞察种类：核心洞察 / 生活闭环。

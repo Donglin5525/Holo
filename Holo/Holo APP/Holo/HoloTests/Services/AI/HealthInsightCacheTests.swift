@@ -16,8 +16,8 @@ final class HealthInsightCacheTests: XCTestCase {
     /// 运行时兼容问题误判成缓存业务失败。
     private static var retainedCaches: [HealthInsightCache] = []
 
-    private func makeCache() -> HealthInsightCache {
-        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+    private func makeCache(directory: URL? = nil) -> HealthInsightCache {
+        let dir = directory ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let cache = HealthInsightCache(directory: dir, defaults: defaults)
@@ -51,6 +51,27 @@ final class HealthInsightCacheTests: XCTestCase {
 
         let loaded = cache.loadSnapshot(for: now)
         XCTAssertEqual(loaded?.status, .fresh)
+    }
+
+    func testLoadsExistingCacheByItsOriginalCalendarDayFilename() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cache = makeCache(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let cached = HealthInsightCacheEntry(
+            snapshot: outcome().snapshot,
+            contextHash: "legacy-hash",
+            promptVersion: 1,
+            appVersion: "1.2.1",
+            savedAt: now
+        )
+        let file = directory.appendingPathComponent("healthInsight.generated.v1.2026-06-27.json")
+        try JSONEncoder().encode(cached).write(to: file)
+
+        let date = try XCTUnwrap(Calendar(identifier: .gregorian).date(
+            from: DateComponents(year: 2026, month: 6, day: 27, hour: 12)
+        ))
+        XCTAssertEqual(cache.loadSnapshot(for: date), cached.snapshot)
     }
 
     func testNeedsRefreshWhenNoCache() {

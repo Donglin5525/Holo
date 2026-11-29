@@ -94,7 +94,7 @@ final class HealthInsightCache {
     }
 
     private func fileURL(for date: Date) -> URL {
-        directory.appendingPathComponent("\(filePrefix).\(Self.dayKey(from: date)).json")
+        directory.appendingPathComponent("\(filePrefix).\(HealthInsightDay.calendarKey(for: date)).json")
     }
 
     // MARK: - 失败节流（自动生成与手动刷新共享，P8）
@@ -112,9 +112,9 @@ final class HealthInsightCache {
     // MARK: - 手动刷新计数（6.3）
 
     func recordManualRefresh(now: Date = Date()) {
-        if Self.dayKey(from: now) != manualRefreshDayKey() {
+        if HealthInsightDay.calendarKey(for: now) != manualRefreshDayKey() {
             defaults.set(1, forKey: Self.manualCountKey)
-            defaults.set(Self.dayKey(from: now), forKey: Self.manualDateKey)
+            defaults.set(HealthInsightDay.calendarKey(for: now), forKey: Self.manualDateKey)
         } else {
             defaults.set(defaults.integer(forKey: Self.manualCountKey) + 1, forKey: Self.manualCountKey)
         }
@@ -122,7 +122,7 @@ final class HealthInsightCache {
 
     func canManualRefresh(now: Date = Date()) -> Bool {
         if isThrottled(now: now) { return false }   // P8：共享失败节流
-        if Self.dayKey(from: now) != manualRefreshDayKey() { return true }
+        if HealthInsightDay.calendarKey(for: now) != manualRefreshDayKey() { return true }
         return defaults.integer(forKey: Self.manualCountKey) < maxManualRefreshPerDay
     }
 
@@ -150,18 +150,6 @@ final class HealthInsightCache {
 
     private func manualRefreshDayKey() -> String {
         defaults.string(forKey: Self.manualDateKey) ?? ""
-    }
-
-    private static let dayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
-
-    static func dayKey(from date: Date) -> String {
-        dayFormatter.string(from: date)
     }
 
     private static func appVersion() -> String {

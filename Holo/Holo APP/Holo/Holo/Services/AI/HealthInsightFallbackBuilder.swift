@@ -52,7 +52,7 @@ struct HealthInsightFallbackBuilder {
     /// 本地规则 core（LLM core 校验失败时复用）。caveat 不写内部来源字样——那是诊断信息，走日志不上 UI。
     func buildFallbackCore(now: Date) -> GeneratedHealthInsight {
         GeneratedHealthInsight(
-            id: "\(Self.fallbackCoreIDPrefix)\(HealthInsightContextBuilder.dayKey(from: now))",
+            id: "\(Self.fallbackCoreIDPrefix)\(HealthInsightDay.compactKey(for: now))",
             kind: .core,
             domain: .mixed,
             title: String(localized: "今日核心洞察"),

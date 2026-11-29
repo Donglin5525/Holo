@@ -403,8 +403,8 @@ struct HealthInsightContextBuilder {
             schemaVersion: 1,
             locale: "zh_CN",
             period: HealthInsightGenerationContext.Period(
-                start: Self.dateString(from: window.start),
-                end: Self.dateString(from: window.end),
+                start: HealthInsightDay.calendarKey(for: window.start),
+                end: HealthInsightDay.calendarKey(for: window.end),
                 days: window.days
             ),
             healthSummary: healthSummary,
@@ -452,7 +452,7 @@ struct HealthInsightContextBuilder {
     private func byDay<T>(_ items: [T], dateFor: (T) -> Date) -> [String: T] {
         var grouped: [String: T] = [:]
         for item in items {
-            grouped[Self.dayKey(from: dateFor(item))] = item
+            grouped[HealthInsightDay.compactKey(for: dateFor(item))] = item
         }
         return grouped
     }
@@ -461,7 +461,7 @@ struct HealthInsightContextBuilder {
     private func byDayFinance(_ records: [HealthInsightFinanceRecord]) -> [String: HealthInsightFinanceRecord] {
         var grouped: [String: HealthInsightFinanceRecord] = [:]
         for record in records {
-            let key = Self.dayKey(from: record.date)
+            let key = HealthInsightDay.compactKey(for: record.date)
             if let existing = grouped[key] {
                 grouped[key] = HealthInsightFinanceRecord(
                     date: existing.date,
@@ -478,34 +478,34 @@ struct HealthInsightContextBuilder {
     // MARK: - 集合（按日 dayKey）
 
     private func daySet<T>(from data: [T], where predicate: (T) -> Bool) -> Set<String> where T: DayDatable {
-        Set(data.filter(predicate).map { Self.dayKey(from: $0.dayDate) })
+        Set(data.filter(predicate).map { HealthInsightDay.compactKey(for: $0.dayDate) })
     }
 
     private func coffeeDaySet(from records: [HealthInsightFinanceRecord]) -> Set<String> {
         Set(records
             .filter { record in coffeeKeywords.contains { record.searchableText.localizedCaseInsensitiveContains($0) } }
-            .map { Self.dayKey(from: $0.date) })
+            .map { HealthInsightDay.compactKey(for: $0.date) })
     }
 
     /// 低待办完成日：完成数 ≤ 个人日均的 60%（至少阈值 1）。
     private func lowTaskDaySet(from data: [HealthInsightTaskRecord]) -> Set<String> {
         let avg = average(of: data.map { Double($0.completedCount) }.filter { $0 > 0 })
         let threshold = max(1.0, avg * 0.6)
-        return Set(data.filter { Double($0.completedCount) <= threshold }.map { Self.dayKey(from: $0.date) })
+        return Set(data.filter { Double($0.completedCount) <= threshold }.map { HealthInsightDay.compactKey(for: $0.date) })
     }
 
     /// 低习惯完成日：完成率 ≤ 个人日均的 70%（至少阈值 0.2）。
     private func lowHabitDaySet(from data: [HealthInsightHabitRecord]) -> Set<String> {
         let avg = average(of: data.map { $0.completionRate }.filter { $0 > 0 })
         let threshold = max(0.2, avg * 0.7)
-        return Set(data.filter { $0.completionRate <= threshold }.map { Self.dayKey(from: $0.date) })
+        return Set(data.filter { $0.completionRate <= threshold }.map { HealthInsightDay.compactKey(for: $0.date) })
     }
 
     /// 高观点日：条数 ≥ 个人日均的 130%（至少阈值 2）。
     private func highThoughtDaySet(from data: [HealthInsightThoughtRecord]) -> Set<String> {
         let avg = average(of: data.map { Double($0.count) }.filter { $0 > 0 })
         let threshold = max(2.0, avg * 1.3)
-        return Set(data.filter { Double($0.count) >= threshold }.map { Self.dayKey(from: $0.date) })
+        return Set(data.filter { Double($0.count) >= threshold }.map { HealthInsightDay.compactKey(for: $0.date) })
     }
 
     // MARK: - evidence 生成（各域，id 遵循 <domain>-<subKind>-<yyyyMMdd>）
@@ -566,7 +566,7 @@ struct HealthInsightContextBuilder {
     private func habitNoteEvidence(notes: [HealthInsightHabitNote]) -> [HealthInsightEvidence] {
         notes.prefix(10).map { note in
             HealthInsightEvidence(
-                id: "habit-note-\(Self.dateString(from: note.date))-\(note.habitName)",
+                id: "habit-note-\(HealthInsightDay.calendarKey(for: note.date))-\(note.habitName)",
                 domain: .habit,
                 occurredAt: note.date,
                 title: "\(Self.displayDate(from: note.date)) \(note.habitName) 备注",
@@ -769,38 +769,12 @@ struct HealthInsightContextBuilder {
 
     // MARK: - 日期格式化
 
-    /// 证据 id 用：yyyyMMdd（en_US_POSIX，稳定）。
-    private static let dayKeyFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd"
-        return formatter
-    }()
-
-    /// context JSON period 用：yyyy-MM-dd。
-    private static let isoDayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
-
     /// 展示用：本地化月日（随系统语言，如「9月16日」/「Sep 16」）。
     private static let displayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("MMMd")
         return formatter
     }()
-
-    static func dayKey(from date: Date) -> String {
-        dayKeyFormatter.string(from: date)
-    }
-
-    static func dateString(from date: Date) -> String {
-        isoDayFormatter.string(from: date)
-    }
 
     static func displayDate(from date: Date) -> String {
         displayFormatter.string(from: date)
