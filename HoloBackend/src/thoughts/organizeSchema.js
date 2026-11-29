@@ -160,24 +160,6 @@ function validateBlockedNames(blockedNames) {
 }
 
 /**
- * 解析模型输出 JSON：只允许移除外层 markdown 代码围栏一次，然后严格 JSON.parse。
- * 不做「再让模型修 JSON」的二次调用（方案 §6.2）。
- */
-export function parseModelJSON(content) {
-  if (typeof content !== "string" || content.trim().length === 0) return null;
-  let text = content.trim();
-  const fence = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
-  if (fence) {
-    text = fence[1].trim();
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * 阶段 A 输出校验（方案 §5.1）。
  * quote 必须是原文的连续逐字片段；不合规的候选直接丢弃，不整体失败。
  * 返回 { anchors: [{surface, meaning, quote, priority}] }；anchors 为空表示无证据。

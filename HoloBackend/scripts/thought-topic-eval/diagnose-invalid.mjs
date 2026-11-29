@@ -15,7 +15,7 @@ import "./lib/production-model-env.mjs";
 import { createOpenAICompatibleProvider } from "../../src/providers/openAICompatibleProvider.js";
 import { injectServerPrompt } from "../../src/prompts/serverPromptPolicy.js";
 import { loadConfig } from "../../src/config.js";
-import { parseModelJSON } from "../../src/thoughts/organizeSchema.js";
+import { parseModelJSON } from "../../src/thoughts/thoughtModelCall.js";
 import { validateRelateModelOutput, validateRelateRequest } from "../../src/thoughts/semanticRelateSchema.js";
 
 import { parseArgs } from "./lib/args.mjs";

@@ -6,10 +6,15 @@ import {
   validateStageAOutput,
   validateStageBOutput,
   validateRecallOutput,
-  parseModelJSON,
   measureCatalogBudgets,
   explicitNameHits,
 } from "./organizeSchema.js";
+import {
+  costMicroForUsage,
+  normalizeUpstreamUsage,
+  parseModelJSON,
+  startThoughtModelDeadline,
+} from "./thoughtModelCall.js";
 
 /**
  * 想法自动整理 V2 编排服务（方案 §5 / §6）。
@@ -32,35 +37,6 @@ const STAGE_PURPOSES = Object.freeze({
 /** 保守 token 上界估算（中文 1 字 ≈ 1 token 偏贵，0.75 为 DeepSeek 实测折中；宁多预留不超支）。 */
 function estimateTokensFromChars(chars) {
   return Math.ceil(chars * 0.75) + 16;
-}
-
-/** tokens × 每百万单价(CNY) 恰好等于 micro-CNY。 */
-function costMicroForUsage(inputTokens, outputTokens, pricing) {
-  const input = Number.isFinite(inputTokens) ? inputTokens : 0;
-  const output = Number.isFinite(outputTokens) ? outputTokens : 0;
-  return Math.round(input * pricing.inputPerMillionCNY + output * pricing.outputPerMillionCNY);
-}
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
-
-function normalizeUpstreamUsage(usage) {
-  const input = Number(usage?.prompt_tokens);
-  const output = Number(usage?.completion_tokens);
-  return {
-    inputTokens: Number.isFinite(input) && input > 0 ? Math.round(input) : 0,
-    outputTokens: Number.isFinite(output) && output > 0 ? Math.round(output) : 0,
-  };
 }
 
 export function createThoughtOrganizeService({
@@ -126,6 +102,9 @@ export function createThoughtOrganizeService({
       const result = await provider.complete(upstreamRequest);
       const content = result?.choices?.[0]?.message?.content;
       const usage = normalizeUpstreamUsage(result?.usage);
+      // 多阶段整理的累计 token 契约按非负整数计。
+      usage.inputTokens = Math.max(0, Math.round(usage.inputTokens));
+      usage.outputTokens = Math.max(0, Math.round(usage.outputTokens));
       if (captureLogs && logId) {
         adminLogStore.finishAiCall(logId, {
           status: "success",
@@ -154,7 +133,7 @@ export function createThoughtOrganizeService({
     const { route } = routeFor(stage);
     return costMicroForUsage(
       estimateTokensFromChars(inputChars) + estimateTokensFromChars(600), // 600：system prompt + JSON 结构开销
-      route.maxTokens,
+      Number.isFinite(route.maxTokens) ? route.maxTokens : 0,
       moduleConfig.pricing,
     );
   }
@@ -174,12 +153,8 @@ export function createThoughtOrganizeService({
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
     // 总期限：A/R/B 共享一个 60s 截止（不是每阶段各 60s）
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(
-      () => deadlineController.abort(),
-      moduleConfig.deadlineMs,
-    );
-    const stageSignal = combineSignals([clientSignal, deadlineController.signal]);
+    const deadline = startThoughtModelDeadline(clientSignal, moduleConfig.deadlineMs);
+    const stageSignal = deadline.signal;
 
     const reservedStages = [];
     let committedMicro = 0;
@@ -443,12 +418,12 @@ export function createThoughtOrganizeService({
         finalize("failed", moderationFeeMicro());
       }
       // deadline 到期而客户端未断开 → 按上游超时归类，不误报客户端取消
-      if (deadlineController.signal.aborted && !clientSignal?.aborted) {
+      if (deadline.timedOut) {
         throw new GatewayError("UPSTREAM_TIMEOUT", "Organize deadline exceeded", 504);
       }
       throw error;
     } finally {
-      clearTimeout(deadlineTimer);
+      deadline.stop();
     }
   }
 

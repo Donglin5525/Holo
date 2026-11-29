@@ -1,7 +1,12 @@
 import { GatewayError } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
 import { validateBriefRequest, validateBriefModelOutput } from "./categoryBriefSchema.js";
-import { parseModelJSON } from "./organizeSchema.js";
+import {
+  costMicroForUsage,
+  normalizeUpstreamUsage,
+  parseModelJSON,
+  startThoughtModelDeadline,
+} from "./thoughtModelCall.js";
 import { getPrompt } from "../prompts/promptRegistry.js";
 
 /**
@@ -13,34 +18,6 @@ import { getPrompt } from "../prompts/promptRegistry.js";
  * 复用语义关联（thoughtSemanticRelate）的开关/隐私闸门/预算/限流配置——
  * 同一隐私家族同一套闸门，不新增生产 env；purpose 独立登记 metadata_only。
  */
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
-
-function normalizeUpstreamUsage(usage) {
-  const input = Number(usage?.prompt_tokens);
-  const output = Number(usage?.completion_tokens);
-  return {
-    inputTokens: Number.isFinite(input) ? input : 0,
-    outputTokens: Number.isFinite(output) ? output : 0,
-  };
-}
-
-function costMicroForUsage(inputTokens, outputTokens, pricing) {
-  return Math.round(
-    inputTokens * pricing.inputPerMillionCNY + outputTokens * pricing.outputPerMillionCNY,
-  );
-}
 
 export function createThoughtCategoryBriefService({
   config,
@@ -74,9 +51,8 @@ export function createThoughtCategoryBriefService({
     const parsed = validateBriefRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = combineSignals([clientSignal, deadlineController.signal]);
+    const deadline = startThoughtModelDeadline(clientSignal, moduleConfig.deadlineMs);
+    const signal = deadline.signal;
 
     const estimateInputChars =
       parsed.topic.title.length + (parsed.topic.userDefinition?.length ?? 0)
@@ -96,7 +72,7 @@ export function createThoughtCategoryBriefService({
       dailyBudgetMicro,
     });
     if (!beginResult.allowed) {
-      clearTimeout(deadlineTimer);
+      deadline.stop();
       if (beginResult.reason === "in_progress") {
         throw new GatewayError("OPERATION_IN_PROGRESS", "This operation is already running", 409);
       }
@@ -129,7 +105,7 @@ export function createThoughtCategoryBriefService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearTimeout(deadlineTimer);
+          deadline.stop();
           return {
             schemaVersion: parsed.schemaVersion,
             operationId: parsed.operationId,
@@ -140,7 +116,7 @@ export function createThoughtCategoryBriefService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
+        deadline.stop();
         throw error;
       }
     }
@@ -213,11 +189,11 @@ export function createThoughtCategoryBriefService({
       }
       committedMicro += estimateMicro;
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearTimeout(deadlineTimer);
+      deadline.stop();
       throw error;
     }
 
-    clearTimeout(deadlineTimer);
+    deadline.stop();
     usageTotal.inputTokens += usage.inputTokens;
     usageTotal.outputTokens += usage.outputTokens;
     committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);

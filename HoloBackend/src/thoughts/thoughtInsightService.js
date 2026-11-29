@@ -1,6 +1,11 @@
 import { GatewayError } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
-import { parseModelJSON } from "./organizeSchema.js";
+import {
+  costMicroForUsage,
+  normalizeUpstreamUsage,
+  parseModelJSON,
+  startThoughtModelDeadline,
+} from "./thoughtModelCall.js";
 
 /**
  * 想法按需洞察服务（2026-09-24 方案 §5.1「帮我想想」）。
@@ -15,34 +20,6 @@ import { parseModelJSON } from "./organizeSchema.js";
  */
 
 export const THOUGHT_INSIGHT_POLICY_VERSION = "thought_insight_v1";
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
-
-function normalizeUpstreamUsage(usage) {
-  const input = Number(usage?.prompt_tokens);
-  const output = Number(usage?.completion_tokens);
-  return {
-    inputTokens: Number.isFinite(input) ? input : 0,
-    outputTokens: Number.isFinite(output) ? output : 0,
-  };
-}
-
-function costMicroForUsage(inputTokens, outputTokens, pricing) {
-  return Math.round(
-    inputTokens * pricing.inputPerMillionCNY + outputTokens * pricing.outputPerMillionCNY,
-  );
-}
 
 function validateInsightRequest(body) {
   if (!body || typeof body !== "object") {
@@ -129,9 +106,8 @@ export function createThoughtInsightService({
     const parsed = validateInsightRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = combineSignals([clientSignal, deadlineController.signal]);
+    const deadline = startThoughtModelDeadline(clientSignal, moduleConfig.deadlineMs);
+    const signal = deadline.signal;
 
     const { purpose, route, provider } = routeFor();
     const estimateMicro = costMicroForUsage(
@@ -147,7 +123,7 @@ export function createThoughtInsightService({
       dailyBudgetMicro,
     });
     if (!beginResult.allowed) {
-      clearTimeout(deadlineTimer);
+      deadline.stop();
       if (beginResult.reason === "in_progress") {
         throw new GatewayError("OPERATION_IN_PROGRESS", "This operation is already running", 409);
       }
@@ -178,7 +154,7 @@ export function createThoughtInsightService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearTimeout(deadlineTimer);
+          deadline.stop();
           return {
             schemaVersion: 1,
             operationId: parsed.operationId,
@@ -192,7 +168,7 @@ export function createThoughtInsightService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
+        deadline.stop();
         throw error;
       }
     }
@@ -259,11 +235,11 @@ export function createThoughtInsightService({
       }
       committedMicro += estimateMicro;
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearTimeout(deadlineTimer);
+      deadline.stop();
       throw error;
     }
 
-    clearTimeout(deadlineTimer);
+    deadline.stop();
     usageTotal.inputTokens += usage.inputTokens;
     usageTotal.outputTokens += usage.outputTokens;
     committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);

@@ -9,10 +9,10 @@ import {
   validateOrganizeRequest,
   validateStageAOutput,
   validateStageBOutput,
-  parseModelJSON,
   measureCatalogBudgets,
   explicitNameHits,
 } from "../src/thoughts/organizeSchema.js";
+import { parseModelJSON } from "../src/thoughts/thoughtModelCall.js";
 
 // 想法自动整理 V2（docs/thoughts/plans/2026-09-05-想法自动整理V2实施方案-GLM.md）：
 // 覆盖输入契约、两阶段校验、端点编排、隐私哨兵（日志无内容）与金额预算台账。

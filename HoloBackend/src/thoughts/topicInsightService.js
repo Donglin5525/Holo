@@ -6,7 +6,12 @@ import {
   validateTopicSummaryRequest,
   validateTopicSummaryOutput,
 } from "./topicInsightSchema.js";
-import { parseModelJSON } from "./organizeSchema.js";
+import {
+  costMicroForUsage,
+  normalizeUpstreamUsage,
+  parseModelJSON,
+  startThoughtModelDeadline,
+} from "./thoughtModelCall.js";
 
 /**
  * 想法主题洞察 V3 编排服务（主方案 §4.4 新主题命名 / §4.5 主题摘要）。
@@ -20,34 +25,6 @@ import { parseModelJSON } from "./organizeSchema.js";
  * 不入任何持久化。预算挂靠 thoughtOrganizeBudgetStore（operationId 幂等），
  * 上限独立（不占对话与整理额度，方案 §21）。
  */
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
-
-function normalizeUpstreamUsage(usage) {
-  const input = Number(usage?.prompt_tokens);
-  const output = Number(usage?.completion_tokens);
-  return {
-    inputTokens: Number.isFinite(input) ? input : 0,
-    outputTokens: Number.isFinite(output) ? output : 0,
-  };
-}
-
-function costMicroForUsage(inputTokens, outputTokens, pricing) {
-  return Math.round(
-    inputTokens * pricing.inputPerMillionCNY + outputTokens * pricing.outputPerMillionCNY,
-  );
-}
 
 export function createThoughtTopicInsightService({
   config,
@@ -78,9 +55,8 @@ export function createThoughtTopicInsightService({
     const parsed = parseRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = combineSignals([clientSignal, deadlineController.signal]);
+    const deadline = startThoughtModelDeadline(clientSignal, moduleConfig.deadlineMs);
+    const signal = deadline.signal;
 
     const inputChars = kind === "name"
       ? parsed.representatives.reduce((sum, r) => sum + r.text.length, 0)
@@ -98,7 +74,7 @@ export function createThoughtTopicInsightService({
       dailyBudgetMicro,
     });
     if (!beginResult.allowed) {
-      clearTimeout(deadlineTimer);
+      deadline.stop();
       if (beginResult.reason === "in_progress") {
         throw new GatewayError("OPERATION_IN_PROGRESS", "This operation is already running", 409);
       }
@@ -134,7 +110,7 @@ export function createThoughtTopicInsightService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearTimeout(deadlineTimer);
+          deadline.stop();
           return {
             schemaVersion: parsed.schemaVersion,
             operationId: parsed.operationId,
@@ -146,7 +122,7 @@ export function createThoughtTopicInsightService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
+        deadline.stop();
         throw error;
       }
     }
@@ -214,11 +190,11 @@ export function createThoughtTopicInsightService({
       }
       committedMicro += estimateMicro; // usage 丢失按预留上界计
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearTimeout(deadlineTimer);
+      deadline.stop();
       throw error;
     }
 
-    clearTimeout(deadlineTimer);
+    deadline.stop();
     usageTotal.inputTokens += usage.inputTokens;
     usageTotal.outputTokens += usage.outputTokens;
     committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);
