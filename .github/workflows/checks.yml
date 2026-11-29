@@ -1,0 +1,37 @@
+name: Holo checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  architecture:
+    name: Architecture checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s 'Holo/Holo APP/Holo/BuildScripts' -p test_coupling_guard.py
+      - run: python3 'Holo/Holo APP/Holo/BuildScripts/coupling_guard.py'
+
+  javascript:
+    name: Backend and website checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - run: npm ci --prefix HoloBackend
+      - run: npm test --prefix HoloBackend
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
