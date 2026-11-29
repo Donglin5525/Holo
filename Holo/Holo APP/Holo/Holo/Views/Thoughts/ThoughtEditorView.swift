@@ -859,6 +859,10 @@ struct ThoughtEditorView: View {
                 return
             }
         }
+        if currentThoughtId == nil, !pendingImageItems.isEmpty {
+            // 新建想法可能尚未自动保存，先创建记录才能保存暂存照片。
+            guard case .saved = persistContent(shouldDismiss: false, notifyDataChange: false) else { return }
+        }
         if isUploadingPendingImages {
             // 图片转正在途：结束后自动收口，不伪装成功
             finishAfterUploadCompletes = true
@@ -2149,25 +2153,21 @@ struct ThoughtEditorView: View {
             // 已落库：直接转正。失败时 commitImageDirectly 已把图挪进暂存条
             //（带 staged 文件）等待重试，不留失败卡。
             let ok = await commitImageDirectly(data, to: thought, sourceType: "photoLibrary")
-            inFlightImages.removeAll { $0.id == id }
             if ok {
                 refreshEditingAttachments()
             }
         } else {
-            // 未落库：staged 文件先行落盘 + 暂存条展示（与旧管线同口径）
-            let preview = await AttachmentFileManager.previewImageInBackground(image, maxDimension: 1024)
-            inFlightImages.removeAll { $0.id == id }
-            if let preview {
-                let stagedName = UUID().uuidString + ".jpg"
-                await ThoughtEditorRecoveryStore.shared.writeStagedImage(data, fileName: stagedName)
-                pendingImageItems.append(
-                    PendingImageItem(data: data, preview: preview, stagedFileName: stagedName)
-                )
-            } else {
-                // preview 生成失败极罕见：直接用成品图占缩略条，不丢图
-                pendingImageItems.append(PendingImageItem(data: data, preview: image))
+            // 照片进入暂存前仍算在途，完成操作要等到编辑器接手这张图。
+            let preview = (await AttachmentFileManager.previewImageInBackground(image, maxDimension: 1024)) ?? image
+            let stagedName = UUID().uuidString + ".jpg"
+            await ThoughtEditorRecoveryStore.shared.writeStagedImage(data, fileName: stagedName)
+            guard !Task.isCancelled else {
+                await ThoughtEditorRecoveryStore.shared.removeStagedImage(stagedName)
+                return
             }
+            pendingImageItems.append(PendingImageItem(data: data, preview: preview, stagedFileName: stagedName))
         }
+        inFlightImages.removeAll { $0.id == id }
         maybeFinishAfterInFlight()
     }
 

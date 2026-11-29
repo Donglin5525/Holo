@@ -928,6 +928,10 @@ struct MacThoughtEditorView: View {
     private func finishEditing() {
         autoSaveTask?.cancel()
         autoSaveTask = nil
+        if currentThoughtId == nil, !pendingImageItems.isEmpty {
+            // 新建想法可能尚未自动保存，先创建记录才能保存暂存照片。
+            guard case .saved = persistContent(shouldDismiss: false, notifyDataChange: false) else { return }
+        }
         if isUploadingPendingImages {
             finishAfterUploadCompletes = true
             return
