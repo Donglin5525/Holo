@@ -13,7 +13,6 @@ a { color: var(--orange); text-decoration: none; }
 .brand { font-weight: 800; color: var(--orange); font-size: 20px; }
 .nav-links { display: flex; gap: 20px; font-size: 14px; }
 .wrap { max-width: 860px; margin: 0 auto; padding: 64px 24px 88px; }
-.label { color: var(--orange); font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 12px; }
 h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.12; letter-spacing: -.03em; margin-bottom: 18px; }
 .lead { color: var(--muted); font-size: 18px; margin-bottom: 28px; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 28px; margin: 18px 0; box-shadow: 0 14px 42px rgba(28,25,23,.04); }
@@ -27,31 +26,28 @@ ol, ul { padding-left: 20px; display: grid; gap: 8px; }
 </head>
 <body>
 <nav class="nav">
-  <a class="brand" href="index.html">Holo</a>
+  <a class="brand" href="/">Holo</a>
   <div class="nav-links">
-    <a href="privacy.html">隐私政策</a>
-    <a href="support.html">支持</a>
+    <a href="/privacy">隐私政策</a>
+    <a href="/support">支持</a>
   </div>
 </nav>
 <main class="wrap">
-  <div class="label">Data Deletion</div>
   <h1>数据与账号删除</h1>
   <p class="lead">你可以随时删除 Holo 中的记录，也可以请求删除账号和关联的 Holo 数据。</p>
 
   <section class="card">
     <h2>在 App 内删除账号与数据</h2>
     <ol>
-      <li>打开 Holo App。</li>
-      <li>进入“设置”。</li>
-      <li>进入“诊断与数据管理”。</li>
-      <li>选择“删除账号与 Holo 数据”。</li>
-      <li>按照页面提示确认删除请求。</li>
+      <li>打开 Holo 的「设置」。</li>
+      <li>在页面底部找到「删除账号与 Holo 数据」。iPad 的双栏布局可在左侧底部进入「删除账号与数据」。</li>
+      <li>查看 App 内提示，再确认删除。</li>
     </ol>
   </section>
 
   <section class="card">
     <h2>通过邮件请求删除</h2>
-    <p>如果你无法进入 App，可以发送邮件至 <a href="mailto:holoappservice@gmail.com">holoappservice@gmail.com</a>。请使用与你的 Holo 账号相关的邮箱或 Apple ID 转发邮箱联系我们，以便我们验证请求。</p>
+    <p>如果你无法进入 App，可以发送邮件至 <a href="mailto:support@holoapp.cn">support@holoapp.cn</a>。请使用与你的 Holo 账号相关的邮箱或 Apple 登录转发邮箱联系我们，以便我们验证请求。</p>
   </section>
 
   <section class="card">
