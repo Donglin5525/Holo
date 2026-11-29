@@ -33,14 +33,14 @@
 #   build：exit code 0 + 输出含 "** BUILD SUCCEEDED **" + 无 "\.swift:.*: error"
 #   test ：exit code 0 + "** TEST SUCCEEDED **" + 用例计数与预期相符（默认 N>0）
 #   archive：exit code 0 + "** ARCHIVE SUCCEEDED **" + 无编译错误 + 包内存在 Holo.app
-#          计数以逐用例行（Test Case '...' passed/failed/skipped）为准——并行模式下
-#          "Executed N tests" 汇总被 clone 拆散、max() 会低估，逐用例行不重复最可靠
+#   测试计数与状态取本次 .xcresult —— 测试宿主退出时可能没有逐用例结束行。
 # 退出码：0=真绿；1=假绿/失败（stderr 摘要）。
 # 以后所有会话跑构建/测试一律走本包装（写入工作区 AGENTS.md）。
 
 import argparse
 import fcntl
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -171,12 +171,8 @@ def cmd_gc(days):
 
 
 ERROR_RE = re.compile(r"\.swift:\d+:\d+: error: ")
-# 用例结果行有两种控制台格式（Xcode 26.3 起控制台只输出第二种；旧格式继续兼容）：
-#   Test Case '-[HoloTests.Xxx testYyy]' passed (1.2 seconds)
-#   Test case 'Xxx.testYyy()' passed on 'Clone 1 of iPhone 17 - Holo (92944)' (0.034 seconds)
-# 只认旧格式的话，升级后每次测试都会被误判成「实际执行 0 个用例」（2026-11-24 技术优化实锤并修正）
-CASE_RE = re.compile(r"Test [Cc]ase '.*?' (passed|failed|skipped)")
-EXECUTED_RE = re.compile(r"Executed (\d+) tests?, with (\d+) failure")
+RESULT_HEADERS = ("Test session results, code coverage, and logs:", "Result bundle written to path:")
+TEST_COUNT_KEYS = ("totalTestCount", "passedTests", "failedTests", "skippedTests", "expectedFailures")
 
 
 def run(cmd, live_log):
@@ -189,9 +185,10 @@ def run(cmd, live_log):
 
 
 def scan_log(path):
-    """跑完后逐行扫描 xcodebuild 输出，得到判定所需的全部事实。"""
+    """从输出取构建状态和本次结果包路径。"""
     facts = {"build_succeeded": False, "test_succeeded": False, "archive_succeeded": False,
-             "errors": [], "cases": [], "executed": []}
+             "errors": [], "result_path": None}
+    expecting_path = False
     with open(path, encoding="utf-8", errors="replace") as log:
         for line in log:
             if "** BUILD SUCCEEDED **" in line:
@@ -202,14 +199,53 @@ def scan_log(path):
                 facts["archive_succeeded"] = True
             if ERROR_RE.search(line):
                 facts["errors"].append(line.strip())
-            if line.startswith(("Test Case '", "Test case '")):
-                m = CASE_RE.search(line)
-                if m:
-                    facts["cases"].append(m.group(1))
-            m = EXECUTED_RE.search(line)
-            if m:
-                facts["executed"].append((int(m.group(1)), int(m.group(2))))
+            line = line.strip()
+            if not line:
+                continue
+            header = next((header for header in RESULT_HEADERS if line.startswith(header)), None)
+            if header:
+                line = line[len(header):].strip()
+                expecting_path = True
+            if expecting_path and line:
+                if os.path.isabs(line) and line.endswith(".xcresult"):
+                    facts["result_path"] = line
+                expecting_path = False
     return facts
+
+
+def read_test_summary(path):
+    if not path or not os.path.isdir(path):
+        raise ValueError("本次测试没有可读取的 .xcresult")
+    result = subprocess.run(
+        ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", path, "--compact"],
+        capture_output=True, text=True, timeout=30,
+    )
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or "xcresulttool 读取失败")
+    summary = json.loads(result.stdout)
+    if not isinstance(summary, dict) or any(
+        type(summary.get(key)) is not int or summary[key] < 0 for key in TEST_COUNT_KEYS
+    ):
+        raise ValueError(".xcresult 测试摘要缺少有效计数")
+    if summary["totalTestCount"] != sum(summary[key] for key in TEST_COUNT_KEYS[1:]):
+        raise ValueError(".xcresult 测试摘要的总数与分类计数不一致")
+    if not isinstance(summary.get("result"), str):
+        raise ValueError(".xcresult 测试摘要缺少状态")
+    return summary
+
+
+def check_test_summary(summary, expected):
+    failures = []
+    total = summary["totalTestCount"]
+    if summary["result"] != "Passed" or summary["failedTests"]:
+        failures.append("Xcode 结果包状态 %s，失败 %d 项" % (summary["result"], summary["failedTests"]))
+    if total == 0:
+        failures.append("实际执行 0 个用例（检查 -only-testing 筛选）")
+    elif total == summary["skippedTests"]:
+        failures.append("全部用例均被跳过")
+    elif expected > 0 and total != expected:
+        failures.append("结果包用例数 %d ≠ 预期 %d" % (total, expected))
+    return failures
 
 
 def main():
@@ -299,28 +335,16 @@ def main():
             print("  " + e, file=sys.stderr)
 
     if is_test:
-        # 逐用例计数：每条用例恰好一行 ended 行（passed/failed/skipped），并行下也不重复
-        cases = facts["cases"]
-        executed = facts["executed"]
-        if cases:
-            total = len(cases)
-            failures = cases.count("failed")
-            summary_src = "逐用例行"
-        elif executed:
-            # 兜底：老式汇总（串行模式；suite 级/bundle 级多行取最大值）
-            total = max((int(n) for n, _ in executed), default=0)
-            failures = max((int(f) for _, f in executed), default=0)
-            summary_src = "Executed 汇总"
+        try:
+            summary = read_test_summary(facts["result_path"])
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            fail.append("无法确认测试结果：%s" % error)
         else:
-            total, failures, summary_src = 0, 0, ""
-            fail.append("输出中找不到任何用例结果行 —— 用例可能静默没跑（假绿判据）")
-        if failures > 0:
-            fail.append("Executed tests with %d failures" % failures)
-        if total == 0:
-            fail.append("实际执行 0 个用例（-only-testing 前缀错？假绿）")
-        elif args.expect > 0 and total != args.expect:
-            fail.append("实际执行 %d 个用例 ≠ 预期 %d（用例静默消失=假绿）" % (total, args.expect))
-        print("Executed %d tests，失败 %d（%s）" % (total, failures, summary_src), file=sys.stderr)
+            print("Executed %(totalTestCount)d tests，通过 %(passedTests)d，失败 %(failedTests)d，"
+                  "跳过 %(skippedTests)d，预期失败 %(expectedFailures)d（.xcresult）" % summary,
+                  file=sys.stderr)
+            print("结果包: %s" % facts["result_path"], file=sys.stderr)
+            fail.extend(check_test_summary(summary, args.expect))
 
     if fail:
         print("holo_%s: 假绿/失败 —— %s" % (args.mode, "; ".join(fail)), file=sys.stderr)
