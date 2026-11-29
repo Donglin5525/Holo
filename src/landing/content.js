@@ -35,3 +35,15 @@ export const legalLinks = [
   { title: '用户协议', href: '/terms' },
   { title: '账号与数据删除', href: '/data-deletion' },
 ]
+
+export const standalonePages = {
+  '/privacy': { src: '/privacy.html', title: 'Holo 隐私政策' },
+  '/terms': { src: '/terms.html', title: 'Holo 用户协议' },
+  '/support': { src: '/support.html', title: 'Holo 用户支持' },
+  '/data-deletion': { src: '/data-deletion.html', title: 'Holo 账号与数据删除' },
+}
+
+// 首页以外的路径是嵌入独立页面的承接页。
+export function isLandingRoute(path) {
+  return !standalonePages[path.replace(/\/+$/, '')]
+}

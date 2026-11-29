@@ -10,7 +10,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { appStoreUrl, legalLinks, navItems, productModules } from './landing/content'
+import { appStoreUrl, isLandingRoute, legalLinks, navItems, productModules, standalonePages } from './landing/content'
 import holoIcon from './landing/media/holo-icon.png'
 import homeImage from './landing/media/app-home.webp'
 import holoAIImage from './landing/media/app-holoai.webp'
@@ -28,13 +28,6 @@ const modulePreviews = {
   习惯: { Icon: CircleCheck, src: habitsImage, tone: 'habits', alt: '习惯回顾演示，按月查看阅读、健身和跑步的累计记录' },
   想法: { Icon: BookOpen, src: thoughtsImage, tone: 'thoughts', alt: '想法列表演示，按日期回看随手记下的灵感' },
   健康: { Icon: HeartPulse, src: healthImage, tone: 'health', alt: '健康首页演示，查看睡眠与活动状态' },
-}
-
-const standalonePages = {
-  '/privacy': { src: '/privacy.html', title: 'Holo 隐私政策' },
-  '/terms': { src: '/terms.html', title: 'Holo 用户协议' },
-  '/support': { src: '/support.html', title: 'Holo 用户支持' },
-  '/data-deletion': { src: '/data-deletion.html', title: 'Holo 账号与数据删除' },
 }
 
 function Brand() {
@@ -250,24 +243,7 @@ function Footer() {
   )
 }
 
-export default function App() {
-  useEffect(() => {
-    // 首次打开带锚点的链接时，等页面渲染后再定位。
-    document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
-  }, [])
-
-  const path = window.location.pathname.replace(/\/+$/, '')
-  const standalonePage = standalonePages[path]
-  if (standalonePage) {
-    return (
-      <iframe
-        className="standalone-page"
-        src={standalonePage.src + window.location.hash}
-        title={standalonePage.title}
-      />
-    )
-  }
-
+export function LandingPage() {
   return (
     <>
       <a className="skip-link" href="#main">跳到主要内容</a>
@@ -281,5 +257,24 @@ export default function App() {
       </main>
       <Footer />
     </>
+  )
+}
+
+export default function App() {
+  useEffect(() => {
+    // 首次打开带锚点的链接时，等页面渲染后再定位。
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
+  }, [])
+
+  const path = window.location.pathname.replace(/\/+$/, '')
+  if (isLandingRoute(path)) return <LandingPage />
+
+  const standalonePage = standalonePages[path]
+  return (
+    <iframe
+      className="standalone-page"
+      src={standalonePage.src + window.location.hash}
+      title={standalonePage.title}
+    />
   )
 }
