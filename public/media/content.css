@@ -111,7 +111,7 @@ a:focus-visible { outline: 2px solid var(--rust); outline-offset: 5px; }
   letter-spacing: -0.06em;
   text-wrap: balance;
 }
-.hero h1 span { color: var(--rust); }
+.hero h1 span { color: var(--rust); display: inline-block; }
 .hero-lead {
   margin-top: 18px;
   max-width: 34em;
