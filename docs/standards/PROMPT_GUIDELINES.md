@@ -241,7 +241,7 @@ Holo 有**两条路径**，改 prompt 时要看清改的是哪条：
 
 - App 普通用户**不能**手动调整 Prompt。
 - `/admin/prompts` 后台仅供开发者内部调试和发布前校准。
-- managed 版本写入 `HoloBackend/src/prompts/managedPrompts.json`，`/v1/prompts/:type` 优先返回 managed 版本。
+- 后台保存的版本以 SQLite `prompt_versions` 为准，读取最新版本。持久库同步维护旧版本降级镜像，内存库的历史留在自身数据库。
 
 ---
 

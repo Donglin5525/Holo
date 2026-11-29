@@ -11,6 +11,8 @@ lerna-debug.log*
 !.env.example
 
 node_modules
+/HoloBackend/src/prompts/managedPrompts.json
+/HoloBackend/src/prompts/managedPrompts.json.*.tmp
 dist
 dist-ssr
 *.local

@@ -146,7 +146,7 @@ const PROMPT_CONTRACT_APPENDICES = {
 const PROMPT_TYPES = Object.keys(defaultPrompts).filter((type) => !type.startsWith("_"));
 const MANAGED_PROMPTS_PATH = join(dirname(fileURLToPath(import.meta.url)), "managedPrompts.json");
 
-let managedPrompts = loadManagedPrompts();
+let managedPrompts;
 let _db = null;
 
 /** intents.json（单一事实源）渲染出的意图字段段与例段；defaultPrompts 骨架用 marker 引用 */
@@ -214,12 +214,13 @@ export function setDatabase(db) {
 
 /** 首次启动时将 managedPrompts.json 迁移到 SQLite（一次性） */
 function migrateFromJson() {
-  if (!_db) return;
+  if (!_db || _db.memory) return;
 
   const count = _db.prepare('SELECT COUNT(*) as cnt FROM prompt_versions').get()?.cnt ?? 0;
   if (count > 0) return; // 已有数据，跳过迁移
 
-  for (const [type, prompt] of Object.entries(managedPrompts)) {
+  const entries = Object.entries(getManagedPrompts());
+  for (const [type, prompt] of entries) {
     if (!PROMPT_TYPES.includes(type)) continue;
     try {
       _db.prepare(
@@ -230,8 +231,8 @@ function migrateFromJson() {
     }
   }
 
-  if (Object.keys(managedPrompts).length > 0) {
-    console.log(`[PromptRegistry] 已从 managedPrompts.json 迁移 ${Object.keys(managedPrompts).length} 个 Prompt`);
+  if (entries.length > 0) {
+    console.log(`[PromptRegistry] 已从 managedPrompts.json 迁移 ${entries.length} 个 Prompt`);
   }
 }
 
@@ -336,7 +337,7 @@ export function getPrompt(type) {
   }
 
   // 降级到 JSON/默认
-  const managedPrompt = managedPrompts[type];
+  const managedPrompt = getManagedPrompts()?.[type];
   const content = applyPromptContract(type, managedPrompt?.content ?? defaultPrompts[type]);
   if (!content) return null;
 
@@ -370,13 +371,12 @@ export function updatePrompt(type, content, changeNote = null) {
     ).run(type, version, content, diffText, 'managed', changeNote ?? null);
   }
 
-  // 同步更新 JSON（兼容降级）
-  const updatedAt = new Date().toISOString();
-  managedPrompts = {
-    ...managedPrompts,
-    [type]: { type, version, content, updatedAt },
-  };
-  saveManagedPrompts();
+  // 持久库同步更新降级镜像。内存库只在自身 SQLite 内读写。
+  const jsonPrompts = getManagedPrompts();
+  if (jsonPrompts) {
+    jsonPrompts[type] = { type, version, content, updatedAt: new Date().toISOString() };
+    saveManagedPrompts(jsonPrompts);
+  }
 
   return getPrompt(type);
 }
@@ -401,10 +401,11 @@ export function resetPrompt(type) {
     ).run(type, version, defaultContent, diffText, 'reset', null);
   }
 
-  // 同步清理 JSON managed
-  const { [type]: _removed, ...rest } = managedPrompts;
-  managedPrompts = rest;
-  saveManagedPrompts();
+  const jsonPrompts = getManagedPrompts();
+  if (jsonPrompts) {
+    delete jsonPrompts[type];
+    saveManagedPrompts(jsonPrompts);
+  }
 
   return getPrompt(type);
 }
@@ -454,7 +455,7 @@ function getPromptSource(type) {
       if (row) return row.source;
     } catch { /* fall through */ }
   }
-  return managedPrompts[type] ? "managed" : "default";
+  return getManagedPrompts()?.[type] ? "managed" : "default";
 }
 
 function getPromptUpdatedAt(type) {
@@ -466,7 +467,7 @@ function getPromptUpdatedAt(type) {
       if (row) return row.created_at;
     } catch { /* fall through */ }
   }
-  return managedPrompts[type]?.updatedAt ?? null;
+  return getManagedPrompts()?.[type]?.updatedAt ?? null;
 }
 
 function getPromptVersion(type) {
@@ -478,7 +479,7 @@ function getPromptVersion(type) {
       if (row) return row.version;
     } catch { /* fall through */ }
   }
-  return managedPrompts[type]?.version ?? PROMPT_VERSIONS[type] ?? 1;
+  return getManagedPrompts()?.[type]?.version ?? PROMPT_VERSIONS[type] ?? 1;
 }
 
 function buildDiff(prevContent, nextContent) {
@@ -489,6 +490,12 @@ function buildDiff(prevContent, nextContent) {
       return part.value.split('\n').map((line) => `${prefix}${line}`).join('\n');
     })
     .join('\n');
+}
+
+function getManagedPrompts() {
+  if (_db?.memory) return null;
+  managedPrompts ??= loadManagedPrompts();
+  return managedPrompts;
 }
 
 function loadManagedPrompts() {
@@ -503,23 +510,21 @@ function loadManagedPrompts() {
   }
 }
 
-function saveManagedPrompts() {
-  if (Object.keys(managedPrompts).length === 0) {
+function saveManagedPrompts(prompts) {
+  if (Object.keys(prompts).length === 0) {
     try {
       if (existsSync(MANAGED_PROMPTS_PATH)) {
         unlinkSync(MANAGED_PROMPTS_PATH);
       }
     } catch (err) {
-      // 并行测试/多进程下的 ENOENT 竞态不值得炸掉调用方；写侧真正的失败由原子 rename 兜底
+      // 保持旧镜像清理失败时的日志与返回行为。
       console.error('[PromptRegistry] unlink managedPrompts.json 失败:', err.message);
     }
     return;
   }
 
-  // 原子写（带 PID 的临时文件 + rename）：node --test 并行跑多个测试文件时共享此文件，
-  // 非原子写在竞争下会留下半写 JSON，被 loadManagedPrompts 静默吞成 {}（内容丢失）；
-  // 临时文件带 PID 避免两个进程 rename 同一个 tmp 时互相 ENOENT
+  // 写完整快照后原子替换；临时文件按进程命名。
   const tmpPath = `${MANAGED_PROMPTS_PATH}.${process.pid}.tmp`;
-  writeFileSync(tmpPath, `${JSON.stringify(managedPrompts, null, 2)}\n`);
+  writeFileSync(tmpPath, `${JSON.stringify(prompts, null, 2)}\n`);
   renameSync(tmpPath, MANAGED_PROMPTS_PATH);
 }

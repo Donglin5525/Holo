@@ -851,3 +851,23 @@ test("annual review prompt 提供年度回放所需的信息深度", async () =>
   assert.match(prompt.content, /每张 body 120-180 字/);
   assert.match(prompt.content, /跨模块关联只能表达为并发现象/);
 });
+
+test("内存数据库之间不继承管理后台保存的 Prompt", async () => {
+  const { app, cookie } = await createLoggedInApp();
+  const initial = await (await app.request("/v1/prompts/system_prompt")).json();
+  const saved = await app.request("/admin/prompts/system_prompt", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+    body: new URLSearchParams({ content: "本次内存数据库专属的 Prompt" }),
+  });
+  assert.equal(saved.status, 302);
+  assert.match(saved.headers.get("location"), /notice=prompt_saved$/);
+  const first = await (await app.request("/v1/prompts/system_prompt")).json();
+  assert.equal(first.content, "本次内存数据库专属的 Prompt");
+
+  const fresh = createTestApp();
+  const next = await (await fresh.request("/v1/prompts/system_prompt")).json();
+  assert.equal(next.source, initial.source);
+  assert.equal(next.version, initial.version);
+  assert.notEqual(next.content, first.content);
+});

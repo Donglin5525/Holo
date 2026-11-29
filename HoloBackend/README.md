@@ -117,7 +117,7 @@ Prompt 管理入口：
 http://localhost:8787/admin/prompts
 ```
 
-后台保存的 Prompt 会写入 `src/prompts/managedPrompts.json`，后续 `/v1/prompts/:type` 会优先返回管理后台保存的版本。
+后台保存的 Prompt 版本以 SQLite 的 `prompt_versions` 为准。持久数据库同时更新 `src/prompts/managedPrompts.json` 供旧版本降级使用。内存数据库的版本只保存在自身 SQLite 中。
 
 ## 测试
 
