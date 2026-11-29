@@ -199,10 +199,12 @@ final class HabitModuleViewModel: ObservableObject {
         let calendar = Calendar.current
 
         let facts: [HabitRecordFact]
+        let habits: [Habit]
+        let currentFolders: [HabitFolderSummary]
         do {
             facts = try repository.tryAllRecordFacts()
-            folders = try repository.fetchFolderSummaries()
-            reviewLoadFailed = false
+            habits = try repository.tryFetchLiveHabits()
+            currentFolders = try repository.fetchFolderSummaries()
         } catch {
             // 查询失败：保留旧快照并明确标记（§10 失败可表达），不拿空数据冒充无记录
             reviewLoadFailed = true
@@ -210,25 +212,29 @@ final class HabitModuleViewModel: ObservableObject {
             return
         }
 
-        let allIds = (repository.activeHabits + repository.pausedHabits).map(\.id)
-        let windows = repository.pauseWindowsByIds(allIds)
+        var windows: [UUID: [HabitPauseWindow]] = [:]
+        var dayEnds: [UUID: Int] = [:]
+        for habit in habits {
+            if !habit.isArchived { windows[habit.id] = habit.pauseWindows }
+            if habit.hasCustomDayEnd { dayEnds[habit.id] = habit.dayEndMinutes }
+        }
         let data = HabitPresentationProjector.buildData(
             records: facts,
             pauseWindowsByHabit: windows,
-            dayEndMinutesByHabit: repository.dayEndMinutesByHabit(),
+            dayEndMinutesByHabit: dayEnds,
             now: projectionNow,
             calendar: calendar
         )
 
-        todayRows = repository.activeHabits.map { habit in
-            HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .active, data: data)
+        let rows = habits.map { habit in
+            let lifecycle: HabitLifecycle = habit.isArchived ? .archived : (habit.isPaused ? .paused : .active)
+            return HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: lifecycle, data: data)
         }
-        pausedRows = repository.pausedHabits.map { habit in
-            HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .paused, data: data)
-        }
-        archivedRows = repository.fetchArchivedHabits().map { habit in
-            HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .archived, data: data)
-        }
+        todayRows = rows.filter { $0.lifecycle == .active }
+        pausedRows = rows.filter { $0.lifecycle == .paused }
+        archivedRows = rows.filter { $0.lifecycle == .archived }
+        folders = currentFolders
+        reviewLoadFailed = false
 
         recordedTodayCount = todayRows.filter { $0.today.isRecorded }.count
         rebuildTodayLights()

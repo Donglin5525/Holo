@@ -250,14 +250,6 @@ extension HabitRepository {
         notifyDataChange(habitId: habit.id)
     }
 
-    /// 已归档习惯（管理页「已归档」分组；软删排除）
-    func fetchArchivedHabits() -> [Habit] {
-        let request = Habit.fetchRequest()
-        request.predicate = NSPredicate(format: "isArchived == YES AND deletedAt == nil")
-        request.sortDescriptors = [NSSortDescriptor(key: "sortOrder", ascending: true)]
-        return Self.deduplicatingCopies((try? context.fetch(request)) ?? [])
-    }
-
     /// 一次性取全部有效习惯的记录值（投影底座；固定 1 次 fetch，不随习惯数增长）
     func allRecordFacts() -> [HabitRecordFact] {
         (try? tryAllRecordFacts()) ?? []
@@ -312,25 +304,18 @@ extension HabitRepository {
         return result
     }
 
-    /// 全部未删除习惯的每日结算时间（投影底座按它把记录平移到各习惯的日界坐标）。
-    /// 习惯表很小，一次全取比按 id 分批更省事，归档习惯的历史痕迹也同口径。
-    func dayEndMinutesByHabit() -> [UUID: Int] {
-        let request = Habit.fetchRequest()
-        request.predicate = NSPredicate(format: "deletedAt == nil")
-        var result: [UUID: Int] = [:]
-        for habit in (try? context.fetch(request)) ?? [] where habit.hasCustomDayEnd {
-            result[habit.id] = habit.dayEndMinutes
-        }
-        return result
-    }
-
-    /// V2 回顾的默认集合：全部未删除习惯（active + paused + archived），主排序。
-    /// 历史记录不随当前生命周期隐去（§6.2）。
-    func fetchAllHabitsForReview() -> [Habit] {
+    /// 当前未删除习惯，按主排序。同一 ID 的 CloudKit 副本沿用仓库的选主规则。
+    /// 每次投影都从存储重取，避免延迟通知读到已从 Core Data 脱离的缓存对象。
+    func tryFetchLiveHabits() throws -> [Habit] {
         let request = Habit.fetchRequest()
         request.predicate = NSPredicate(format: "deletedAt == nil")
         request.sortDescriptors = [NSSortDescriptor(key: "sortOrder", ascending: true)]
-        return Self.deduplicatingCopies((try? context.fetch(request)) ?? [])
+        return Self.deduplicatingCopies(try context.fetch(request).renderable)
+    }
+
+    /// 历史记录不随习惯暂停或归档而隐去（§6.2）。
+    func fetchAllHabitsForReview() -> [Habit] {
+        (try? tryFetchLiveHabits()) ?? []
     }
 
     /// 今天列表排序落库（拖拽/排序弹层共用，2026-10-07）：
