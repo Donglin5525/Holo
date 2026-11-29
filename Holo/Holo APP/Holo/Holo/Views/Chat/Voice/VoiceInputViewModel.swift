@@ -30,11 +30,6 @@ enum VoiceSummaryPhase: Equatable {
     case idle, processing, ready, failed
 }
 
-struct VoiceTranscriptSubmission: Equatable {
-    let text: String
-    let originalToRestore: String?
-}
-
 enum VoiceInputError: Equatable {
     case microphonePermissionDenied
     case recordingTooShort
@@ -524,16 +519,16 @@ final class VoiceInputViewModel: ObservableObject {
                     }
                     group.addTask {
                         try await Task.sleep(nanoseconds: 15_000_000_000)
-                        throw SummaryError.timeout
+                        throw VoiceTranscriptSummaryError.timeout
                     }
-                    guard let first = try await group.next() else { throw SummaryError.emptyResult }
+                    guard let first = try await group.next() else { throw VoiceTranscriptSummaryError.emptyResult }
                     group.cancelAll()
                     return first
                 }
                 guard !Task.isCancelled else { return }
 
                 let formattedResult = self.formatTranscript(result)
-                guard !formattedResult.isEmpty else { throw SummaryError.emptyResult }
+                guard !formattedResult.isEmpty else { throw VoiceTranscriptSummaryError.emptyResult }
                 self.summaryQualityNotice = Self.qualityNotice(summary: formattedResult, original: self.originalTranscript ?? asrText)
                 self.summaryNotice = self.summaryQualityNotice
                 let shouldApplySummary = self.transcriptDisplayMode == .original

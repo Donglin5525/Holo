@@ -499,7 +499,7 @@ private final class DelayedVoiceTranscriptPostProcessor: VoiceTranscriptPostProc
         didComplete = true
         completionContinuation?.resume()
         completionContinuation = nil
-        if firstAttemptFails && attempts == 1 { throw SummaryError.timeout }
+        if firstAttemptFails && attempts == 1 { throw VoiceTranscriptSummaryError.timeout }
         return result
     }
 

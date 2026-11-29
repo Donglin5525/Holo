@@ -416,7 +416,7 @@ struct ThoughtEditorView: View {
                 VoiceInputSheet(
                     thoughtReview: true,
                     speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .thought),
-                    postProcessor: ThoughtVoiceSummaryProcessor()
+                    postProcessor: VoiceTranscriptSummaryProcessor()
                 ) { draft in
                     pendingVoiceTranscriptToInsert = draft
                     showVoiceInput = false

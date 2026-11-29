@@ -1,20 +1,25 @@
 //
-//  ThoughtVoiceSummaryProcessor.swift
+//  VoiceTranscriptPostProcessing.swift
 //  Holo
 //
-//  口述整理处理器
-//  调用后端 AI 轻度编辑转写原文
+//  语音入口共用的转写结果和口述整理接口
 //
 
 import Foundation
 import os.log
 
+struct VoiceTranscriptSubmission: Equatable {
+    let text: String
+    let originalToRestore: String?
+}
+
 protocol VoiceTranscriptPostProcessing: Sendable {
     func process(_ text: String) async throws -> String
 }
 
+/// 想法和任务共用同一条既有的口述整理请求。
 @MainActor
-final class ThoughtVoiceSummaryProcessor: VoiceTranscriptPostProcessing {
+final class VoiceTranscriptSummaryProcessor: VoiceTranscriptPostProcessing {
 
     private let logger = Logger(subsystem: "com.holo.app", category: "ThoughtVoiceSummaryProcessor")
     private let aiProvider: HoloBackendAIProvider
@@ -49,14 +54,14 @@ final class ThoughtVoiceSummaryProcessor: VoiceTranscriptPostProcessing {
         let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             logger.warning("观点语音总结返回空结果")
-            throw SummaryError.emptyResult
+            throw VoiceTranscriptSummaryError.emptyResult
         }
 
         return trimmed
     }
 }
 
-enum SummaryError: LocalizedError {
+enum VoiceTranscriptSummaryError: LocalizedError {
     case emptyResult
     case timeout
 

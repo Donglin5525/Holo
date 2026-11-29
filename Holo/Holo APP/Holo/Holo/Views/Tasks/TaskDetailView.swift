@@ -494,7 +494,7 @@ struct TaskDetailView: View {
                         subtitle: String(localized: "已整理成更适合任务描述的表达"),
                         showsOriginalToggle: true
                     ),
-                    postProcessor: ThoughtVoiceSummaryProcessor(),
+                    postProcessor: VoiceTranscriptSummaryProcessor(),
                     transcriptFormatter: formatTaskVoiceTranscript
                 ) { transcript in
                     pendingTaskVoiceTranscriptToInsert = transcript

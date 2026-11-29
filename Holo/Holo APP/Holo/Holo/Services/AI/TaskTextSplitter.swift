@@ -21,7 +21,7 @@ struct TaskSplitResult: Equatable {
 
 /// 语音/文本 → {标题, 子任务} 的轻量拆解服务。
 ///
-/// 设计说明：照搬 `ThoughtVoiceSummaryProcessor` 的范式——自包含一个 AIProvider，
+/// 与 `VoiceTranscriptSummaryProcessor` 一样，自包含一个 AIProvider，
 /// 调用方零注入成本。底层复用聊天页已在用的意图识别接口（`parseUserInputBatch`），
 /// 拿到 create_task 意图里的 title / subtasks 字段，再用现成的 `SubtaskParser` 切分。
 /// 不走 `ConversationCoordinator`/`IntentRouter`，因为那是"解析+落库"一体的重链路，
