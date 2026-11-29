@@ -10,9 +10,9 @@ import {
 } from 'lucide-react'
 import { appStoreUrl, legalLinks, navItems, productModules } from './landing/content'
 import holoIcon from './landing/media/holo-icon.png'
-import homeImage from './landing/media/store-home.webp'
-import holoAIImage from './landing/media/store-holoai.webp'
-import memoryImage from './landing/media/store-memory.webp'
+import homeImage from './landing/media/app-home.webp'
+import holoAIImage from './landing/media/app-holoai.webp'
+import memoryImage from './landing/media/app-memory.webp'
 import './App.css'
 
 const moduleIcons = {
@@ -62,6 +62,23 @@ function Header() {
   )
 }
 
+function PhoneScreen({ src, alt, priority = false }) {
+  return (
+    <div className="phone-shell">
+      <img
+        className="phone-screen"
+        src={src}
+        alt={alt}
+        width="804"
+        height="1748"
+        loading={priority ? 'eager' : 'lazy'}
+        fetchPriority={priority ? 'high' : 'auto'}
+        decoding="async"
+      />
+    </div>
+  )
+}
+
 function Hero() {
   return (
     <section className="site-width hero" aria-labelledby="hero-title">
@@ -78,14 +95,11 @@ function Hero() {
         </div>
         <p className="device-note">适用于 iPhone 和 iPad</p>
       </div>
-      <figure className="hero-art">
-        <img
-          className="hero-image"
+      <figure className="device-scene hero-art">
+        <PhoneScreen
           src={homeImage}
-          alt="Holo 官方展示图，同一页呈现记账、待办、习惯、健康和想法"
-          width="900"
-          height="1955"
-          fetchPriority="high"
+          alt="Holo 首页演示，橙色光球周围有任务、财务、习惯、健康和想法入口"
+          priority
         />
       </figure>
     </section>
@@ -125,14 +139,10 @@ function FeatureSections() {
             <li>「一个发现」从已有记录中找出值得留意的变化。</li>
           </ul>
         </div>
-        <figure className="feature-art feature-art--ai">
-          <img
+        <figure className="device-scene feature-art feature-art--ai">
+          <PhoneScreen
             src={holoAIImage}
-            alt="HoloAI 功能演示，从一句话识别午餐支出、明早提醒和晨间阅读打卡"
-            width="900"
-            height="1955"
-            loading="lazy"
-            decoding="async"
+            alt="HoloAI 深度分析演示，从演示账号近 30 天的记录中总结消费、睡眠和跑步的变化"
           />
         </figure>
       </section>
@@ -143,14 +153,10 @@ function FeatureSections() {
           <h2 id="memory-title">哪一天，都能翻回去</h2>
           <p>用时间线和日历找到某一天的笔记、账目和习惯。翻开「人生年鉴」，还能看到一年里哪些日子留下了记录。</p>
         </div>
-        <figure className="feature-art feature-art--memory">
-          <img
+        <figure className="device-scene feature-art feature-art--memory">
+          <PhoneScreen
             src={memoryImage}
-            alt="记忆长廊功能演示，按月历选中一天后查看那天的记录"
-            width="900"
-            height="1955"
-            loading="lazy"
-            decoding="async"
+            alt="记忆长廊时间线演示，按日期回看演示账号里的任务、账目和想法"
           />
         </figure>
       </section>

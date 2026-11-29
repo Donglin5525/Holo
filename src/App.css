@@ -211,57 +211,91 @@ a:focus-visible {
   font-size: 13px;
 }
 
-.hero-art,
-.feature-art {
+.device-scene {
   position: relative;
   isolation: isolate;
   display: grid;
   min-width: 0;
   place-items: center;
   margin: 0;
-  overflow: hidden;
-  border: 1px solid #e3d8c5;
-  border-radius: 20px;
 }
 
 .hero-art {
-  min-height: 540px;
-  padding: 23px 20px;
-  background: radial-gradient(ellipse at 54% 40%, #fffaf0 12%, #eee2cc 86%);
+  --phone-width: clamp(209px, 18.5vw, 272px);
+  --phone-angle: 8deg;
+  min-height: 530px;
+  padding-block: 29px;
+  background: radial-gradient(closest-side at 56% 55%, #f0d0ab 0%, #f4e2cc 51%, transparent 100%);
 }
 
 .hero-art::before,
-.hero-art::after {
+.hero-art::after,
+.feature-art::before {
   position: absolute;
   z-index: -1;
-  width: 120%;
-  height: 52%;
-  border: 1px solid #9c74534a;
-  border-radius: 50%;
   content: "";
-  transform: rotate(-31deg);
+}
+
+.hero-art::before {
+  width: min(86%, 448px);
+  aspect-ratio: 1;
+  border: 1px solid #b7714338;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff1dc 0%, #f6ddbf 52%, #eac09d 100%);
 }
 
 .hero-art::after {
-  width: 132%;
-  height: 42%;
-  transform: rotate(24deg);
+  width: 98%;
+  height: 39%;
+  border: 1px solid #b5794e70;
+  border-radius: 50%;
+  transform: rotate(-26deg);
 }
 
-.hero-image,
-.feature-art img {
+.phone-shell {
+  --corner-radius: clamp(28px, 3vw, 40px);
+  position: relative;
+  width: min(var(--phone-width), 76%);
+  padding: 6px;
+  border: 1px solid #4f443e;
+  border-radius: var(--corner-radius);
+  background: linear-gradient(135deg, #8d7b6d, #231e1e 22%, #1d1819 70%, #6f6258);
+  box-shadow:
+    inset 0 0 0 1px #ffdbc33b,
+    7px 14px 22px #21150f38,
+    18px 35px 54px #21150f30;
+  transform: rotate(var(--phone-angle));
+}
+
+.phone-shell::before,
+.phone-shell::after {
+  position: absolute;
+  width: 3px;
+  border-radius: 2px;
+  background: #554642;
+  content: "";
+}
+
+.phone-shell::before {
+  top: 19%;
+  left: -3px;
+  height: 14px;
+  box-shadow: 0 24px 0 #554642, 0 50px 0 #554642;
+}
+
+.phone-shell::after {
+  top: 28%;
+  right: -3px;
+  height: 36px;
+}
+
+.phone-screen {
   display: block;
   width: 100%;
   height: auto;
-  max-width: none;
-  mix-blend-mode: multiply;
-  object-fit: cover;
-}
-
-.hero-image {
-  width: min(100%, 377px);
-  aspect-ratio: 900 / 1340;
-  object-position: 50% 75%;
+  border: 1px solid #1d1819;
+  border-radius: calc(var(--corner-radius) - 7px);
+  background: #f8f1e5;
 }
 
 .modules-section {
@@ -374,30 +408,42 @@ a:focus-visible {
 }
 
 .feature-art {
-  padding: 19px clamp(10px, 3vw, 38px);
+  --phone-width: clamp(188px, 17vw, 235px);
+  --phone-angle: -7deg;
+  overflow: hidden;
+  padding: clamp(29px, 3.8vw, 54px) 16px;
+  border-radius: 22px;
 }
 
 .feature-art--ai {
-  background: #f1e5dd;
+  background:
+    radial-gradient(ellipse at 75% 19%, #725347 0%, transparent 56%),
+    linear-gradient(145deg, #2a2121, #47312b 80%);
+}
+
+.feature-art--ai::before {
+  width: 106%;
+  height: 44%;
+  border: 1px solid #ffd2ad59;
+  border-radius: 50%;
+  transform: rotate(-28deg);
 }
 
 .feature-art--memory {
-  border-color: #d5dccc;
-  background: #e8ede1;
+  --phone-angle: 6deg;
+  background: radial-gradient(ellipse at 22% 23%, #eeefe3, #d9dfce);
 }
 
-.feature-art img {
-  width: min(100%, 365px);
-}
-
-.feature-art--ai img {
-  aspect-ratio: 900 / 1270;
-  object-position: 50% 91%;
-}
-
-.feature-art--memory img {
-  aspect-ratio: 900 / 1430;
-  object-position: 50% 96%;
+.feature-art--memory::before {
+  width: 74%;
+  height: 71%;
+  border: 1px solid #81887438;
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 25px, #84896f25 25px 26px),
+    #f3f0e4;
+  box-shadow: 8px 8px 0 -2px #e2e5d7, 8px 8px 0 -1px #81887438;
+  transform: rotate(-12deg);
 }
 
 .privacy-note {
@@ -485,7 +531,7 @@ a:focus-visible {
 
   .hero-art {
     min-height: 0;
-    padding: 14px;
+    padding-block: 20px;
   }
 
   .module-list li {
@@ -523,11 +569,15 @@ a:focus-visible {
   }
 
   .hero-art {
-    padding-block: 9px;
+    --phone-width: clamp(190px, 56vw, 241px);
+    --phone-angle: 6deg;
+    padding-block: 24px;
   }
 
-  .hero-image {
-    width: min(100%, 312px);
+  .hero-art::after {
+    width: 88%;
+    height: 31%;
+    transform: rotate(-24deg);
   }
 
   .module-list {
@@ -564,11 +614,8 @@ a:focus-visible {
   }
 
   .feature-art {
-    padding-block: 9px;
-  }
-
-  .feature-art img {
-    width: min(100%, 300px);
+    --phone-width: clamp(183px, 54vw, 230px);
+    padding-block: 26px;
   }
 
   .privacy-note {
