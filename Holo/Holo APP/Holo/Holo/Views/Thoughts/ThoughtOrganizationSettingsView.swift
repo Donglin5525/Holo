@@ -24,6 +24,11 @@ struct ThoughtOrganizationSettingsView: View {
     /// 类别理解进度（2026-10-12 主题双通道 B4）：防「没做/没轮到」误判——
     /// 起草走慢速节拍，没有进度表达时装包数小时看不到定义会被当成没生效。
     @State private var briefStats: (count: Int, lastUpdatedAt: Date?)? = nil
+    /// W3 脉络核对试点诊断（§1 表第 6 行）：三档状态 + 试点范围透明。
+    /// 仅试点开启时展示这一组行，默认不可见（设置页不臃肿）。
+    @State private var pilotStatus: FollowupPilotStatus? = nil
+    @State private var pilotTopicName: String? = nil
+    @State private var pilotRetryBusy = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -34,10 +39,10 @@ struct ThoughtOrganizationSettingsView: View {
                         .accessibilityIdentifier("thoughts.settings.automatic")
                     Toggle("自动形成新主题", isOn: $newTopics).disabled(!automatic)
                         .accessibilityIdentifier("thoughts.settings.newTopics")
-                    Toggle("显示相关笔记", isOn: $related).disabled(!automatic)
+                    Toggle("显示相关想法", isOn: $related).disabled(!automatic)
                         .accessibilityIdentifier("thoughts.settings.related")
                 } header: { Text("智能整理") } footer: {
-                    Text("随手记录时，Holo 根据笔记内容把笔记归入已有主题，积累同一方向后自动形成新主题；这些功能默认开启，关闭后停止新的 AI 处理，已形成的主题和手动标签保留。处理时会将必要的脱敏正文和少量相关笔记交给 AI 服务核对；需要你已授予 HoloAI 数据处理授权。")
+                    Text("随手记录时，Holo 根据想法内容归入已有主题，积累同一方向后自动形成新主题；这些功能默认开启，关闭后停止新的 AI 处理，已形成的主题和手动标签保留。处理时会将必要的脱敏正文和少量相关想法交给 AI 服务核对；需要你已授予 HoloAI 数据处理授权。")
                 }
                 // AI 参与范围：隐私边界控制，独立成区不埋进管理列表（2026-10-21 标签级 AI 排除）
                 Section {
@@ -51,12 +56,13 @@ struct ThoughtOrganizationSettingsView: View {
                             Text(excludedTagCount > 0
                                  ? "\(excludedTagCount) 个标签已排除"
                                  : "未设置")
-                                .font(.holoCaption)
+                                .font(ThoughtLayout.secondary)
                                 .foregroundStyle(Color.holoTextSecondary)
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Color.holoTextSecondary.opacity(0.6))
                         }
+                        .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("thoughts.settings.aiScope.open")
                 } header: { Text("AI 参与范围") } footer: {
@@ -75,16 +81,16 @@ struct ThoughtOrganizationSettingsView: View {
                     else if !granted {
                         NavigationLink("授权后开始整理") { AIDataProcessingConsentView() }
                     } else if let stats {
-                        LabeledContent("已归类", value: "\(classifiedCount) 条笔记 · \(topicCount) 个主题")
-                        LabeledContent("已建立智能索引", value: "\(stats.activeItems) 条笔记")
+                        LabeledContent("已归类", value: "\(classifiedCount) 条想法 · \(topicCount) 个主题")
+                        LabeledContent("已建立智能索引", value: "\(stats.activeItems) 条想法")
                         LabeledContent("整理进度", value: stats.unfinishedThoughts > 0
-                                       ? "\(stats.unfinishedThoughts) 条笔记待整理"
+                                       ? "\(stats.unfinishedThoughts) 条想法待整理"
                                        : stats.failedJobs > 0 ? "\(stats.failedJobs) 项处理失败，可重试" : "全部处理完成")
                         if let last = stats.lastFinishedAt {
                             LabeledContent("最近整理", value: last.formatted(.relative(presentation: .named)))
                         } else if stats.activeItems == 0 {
                             Text("还没有开始整理，保持 App 打开会自动进行")
-                                .font(.holoCaption).foregroundStyle(Color.holoTextSecondary)
+                                .font(ThoughtLayout.secondary).foregroundStyle(Color.holoTextSecondary)
                         }
                         // 类别理解（零打扰管线）：进度可见，等待期不再像「没生效」
                         if let briefStats {
@@ -94,22 +100,33 @@ struct ThoughtOrganizationSettingsView: View {
                                                ? "\(briefStats.count) 个主题已代写 · 最近 \(briefStats.lastUpdatedAt!.formatted(.relative(presentation: .named)))"
                                                : "\(briefStats.count) 个主题已代写")
                             } else {
-                                LabeledContent("类别理解", value: "待起草（分类主题攒够 5 条笔记后自动开始）")
+                                LabeledContent("类别理解", value: "待起草（分类主题攒够 5 条想法后自动开始）")
                             }
                         }
                         // 等待原因只保留一条：与主题发现状态撞同一文案时去重，避免同句提示重复出现
                         if let reason = stats.waitingReason {
                             Text(ThoughtSemanticRetryPolicy.userMessage(for: reason))
-                                .font(.holoCaption).foregroundStyle(Color.holoTextSecondary)
+                                .font(ThoughtLayout.secondary).foregroundStyle(Color.holoTextSecondary)
                         } else if newTopics, let discoveryMessage, discoveryMessage != ThoughtSemanticRetryPolicy.userMessage(for: stats.waitingReason ?? "") {
-                            Text(discoveryMessage).font(.holoCaption).foregroundStyle(Color.holoTextSecondary)
+                            Text(discoveryMessage).font(ThoughtLayout.secondary).foregroundStyle(Color.holoTextSecondary)
                         }
-                        Text("处理完成的笔记不一定需要归类；只有原文支持具体主题时才会归入。")
-                            .font(.holoCaption).foregroundStyle(Color.holoTextSecondary)
+                        Text("处理完成的想法不一定需要归类；只有原文支持具体主题时才会归入。")
+                            .font(ThoughtLayout.secondary).foregroundStyle(Color.holoTextSecondary)
                     } else { Text("正在准备智能整理") }
+                    // W3 脉络核对试点诊断：三档状态 + 手动重试 + 范围透明可关闭。
+                    // 仅试点开启时可见（默认不占版面，遵守「设置页不臃肿」）。
+                    if ThoughtSemanticFeatureFlags.followupPilotEnabled() {
+                        LabeledContent("脉络核对试点", value: pilotStatusText)
+                        LabeledContent("试点主题", value: pilotTopicName ?? "—")
+                        Button("重试脉络核对") { retryFollowupPilot() }
+                            .disabled(pilotRetryBusy)
+                        Button("关闭脉络试点", role: .destructive) {
+                            ThoughtSemanticFeatureFlags.setFollowupPilot(enabled: false, topicID: nil)
+                        }
+                    }
                     // 未授权/已关闭时这个按钮永远不可用，藏掉而不是灰着占一行
                     if automatic && granted {
-                        Button("核对全部笔记并重试失败项") {
+                        Button("核对全部想法并重试失败项") {
                             busy = true
                             Task {
                                 await ThoughtSemanticPipeline.shared.bootstrap()
@@ -122,12 +139,12 @@ struct ThoughtOrganizationSettingsView: View {
                                 Task { await ThoughtSemanticPipeline.shared.kickQueue() }
                             }
                         }.disabled(busy)
-                        if let message { Text(message).font(.holoCaption).foregroundStyle(Color.holoTextSecondary) }
+                        if let message { Text(message).font(ThoughtLayout.secondary).foregroundStyle(Color.holoTextSecondary) }
                     }
                 }
                 Section {
                     Button("清理想法数据") { destination = .clear }
-                } footer: { Text("清理的数据进入回收站，自动整理不会代替你删除笔记。") }
+                } footer: { Text("清理的数据进入最近删除，自动整理不会代替你删除想法。") }
             }
             .tint(.holoPrimary)
             .navigationTitle("想法设置")
@@ -164,7 +181,40 @@ struct ThoughtOrganizationSettingsView: View {
         }
         discoveryMessage = await ThoughtAutomaticTopicDiscovery.shared.statusMessage
         await refreshOutcomeCounts()
+        await refreshFollowupPilotDiagnostics()
         excludedTagCount = ThoughtRepository().countExcludedTags()
+    }
+
+    // MARK: - W3 脉络核对试点诊断（§1 表第 6 行）
+
+    private var pilotStatusText: String {
+        switch pilotStatus {
+        case .verified: return String(localized: "已核对")
+        case .retryLater: return String(localized: "稍后重试")
+        default: return String(localized: "等待整理")
+        }
+    }
+
+    /// 试点状态与范围名（透明展示）；读取失败按「等待整理」口径显示，不额外报错。
+    @MainActor private func refreshFollowupPilotDiagnostics() async {
+        guard let scopeID = ThoughtSemanticFeatureFlags.followupPilotScope() else {
+            pilotStatus = nil
+            pilotTopicName = nil
+            return
+        }
+        pilotStatus = try? await ThoughtFollowupProjection.pilotStatus(scopeID: scopeID)
+        pilotTopicName = (try? TopicRepository().fetchTopicById(scopeID))?.title
+    }
+
+    /// 手动重试（§1 表第 6 行）：交由投影重置可重试任务，仍受每日核对上限约束。
+    @MainActor private func retryFollowupPilot() {
+        guard let scopeID = ThoughtSemanticFeatureFlags.followupPilotScope() else { return }
+        pilotRetryBusy = true
+        Task {
+            try? await ThoughtFollowupProjection.requestRetry(scopeID: scopeID)
+            await refresh()
+            pilotRetryBusy = false
+        }
     }
 
     /// 成果计数（已归类笔记/可见主题）。数据量在数百条级，直接投影统计。

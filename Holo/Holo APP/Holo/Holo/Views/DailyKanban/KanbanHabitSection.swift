@@ -45,7 +45,7 @@ struct KanbanHabitSection: View {
                 emptyView
             } else {
                 VStack(spacing: 0) {
-                    ForEach(activeHabits, id: \.id) { habit in
+                    ForEach(activeHabits.renderable, id: \.id) { habit in
                         habitRow(habit: habit)
                             .holoRecordArrival(habit.id, domain: .habit)
                         if habit.id != activeHabits.last?.id {
@@ -155,7 +155,7 @@ struct KanbanHabitSection: View {
     @ViewBuilder
     private func streakText(habit: Habit) -> some View {
         if habit.isCheckInType {
-            Text("🔥 连续 \(habitRepo.calculateStreakInfo(for: habit).displayText)")
+            Text("连续 \(habitRepo.calculateStreakInfo(for: habit).displayText)")
                 .font(.holoTinyLabel)
                 .foregroundColor(.holoTextSecondary)
         } else if habit.isCountType {

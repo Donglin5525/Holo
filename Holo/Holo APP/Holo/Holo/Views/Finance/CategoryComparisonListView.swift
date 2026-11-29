@@ -223,9 +223,9 @@ struct CategoryComparisonListView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text(currency(item.currentAmount))
+                Text(NumberFormatter.compactCurrency(item.currentAmount))
                     .amountColumnStyle(color: .holoTextPrimary)
-                Text(currency(item.baselineAmount))
+                Text(NumberFormatter.compactCurrency(item.baselineAmount))
                     .amountColumnStyle(color: .holoTextSecondary)
                 diffPill(diff: item.diff, isNew: item.baselineAmount == 0 && item.currentAmount > 0)
             }
@@ -247,9 +247,9 @@ struct CategoryComparisonListView: View {
                 .padding(.leading, 36)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(currency(sub.currentAmount))
+            Text(NumberFormatter.compactCurrency(sub.currentAmount))
                 .amountColumnStyle(color: .holoTextPrimary)
-            Text(currency(sub.baselineAmount))
+            Text(NumberFormatter.compactCurrency(sub.baselineAmount))
                 .amountColumnStyle(color: .holoTextSecondary)
 
             Text(diffText(sub.diff))
@@ -317,9 +317,10 @@ private extension Text {
     func amountColumnStyle(color: Color) -> some View {
         self
             .font(.holoLabel)
+            .monospacedDigit()
             .foregroundColor(color)
             .frame(width: CategoryComparisonListView.Column.amountWidth, alignment: .trailing)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.65)
     }
 }

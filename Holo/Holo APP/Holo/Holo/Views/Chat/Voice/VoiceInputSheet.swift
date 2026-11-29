@@ -24,11 +24,13 @@ struct VoiceInputSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel: VoiceInputViewModel
     @ObservedObject private var entitlementState = HoloEntitlementState.shared
+    @State private var showReRecordConfirm = false
 
     let readySubtitle: String
     let submitButtonTitle: String
     let resultConfig: VoiceResultConfig?
-    let onSendTranscript: (String) -> Void
+    private let thoughtReview: Bool
+    private let onSubmitDraft: (VoiceTranscriptSubmission) -> Void
 
     init(
         speechProvider: SpeechRecognitionProvider = MockSpeechRecognitionProvider(),
@@ -40,6 +42,33 @@ struct VoiceInputSheet: View {
         postProcessor: (any VoiceTranscriptPostProcessing)? = nil,
         transcriptFormatter: @escaping (String) -> String = { $0 },
         onSendTranscript: @escaping (String) -> Void
+    ) {
+        self.init(
+            thoughtReview: false,
+            speechProvider: speechProvider,
+            recordingService: recordingService,
+            maximumDuration: maximumDuration,
+            readySubtitle: readySubtitle,
+            submitButtonTitle: submitButtonTitle,
+            resultConfig: resultConfig,
+            postProcessor: postProcessor,
+            transcriptFormatter: transcriptFormatter
+        ) { draft in
+            onSendTranscript(draft.text)
+        }
+    }
+
+    init(
+        thoughtReview: Bool,
+        speechProvider: SpeechRecognitionProvider,
+        recordingService: VoiceRecordingServiceProviding? = nil,
+        maximumDuration: TimeInterval? = nil,
+        readySubtitle: String = String(localized: "确认后插入到想法内容"),
+        submitButtonTitle: String = String(localized: "插入"),
+        resultConfig: VoiceResultConfig? = nil,
+        postProcessor: (any VoiceTranscriptPostProcessing)? = nil,
+        transcriptFormatter: @escaping (String) -> String = { $0 },
+        onSubmitDraft: @escaping (VoiceTranscriptSubmission) -> Void
     ) {
         _viewModel = StateObject(
             wrappedValue: VoiceInputViewModel(
@@ -53,43 +82,30 @@ struct VoiceInputSheet: View {
         self.readySubtitle = readySubtitle
         self.submitButtonTitle = submitButtonTitle
         self.resultConfig = resultConfig
-        self.onSendTranscript = onSendTranscript
+        self.thoughtReview = thoughtReview
+        self.onSubmitDraft = onSubmitDraft
     }
 
     var body: some View {
-        VStack(spacing: 22) {
-            Capsule()
-                .fill(Color.holoTextSecondary.opacity(0.24))
-                .frame(width: 36, height: 4)
-                .padding(.top, 8)
-
-            header
-
-            if !isTranscriptReady {
-                RecordingWaveformView(
-                    recordingService: viewModel.recordingService,
-                    isRecording: viewModel.state == .recording,
-                    isFrozen: viewModel.state == .paused || viewModel.state == .interrupted,
-                    isLoading: viewModel.state == .transcribing
-                )
-                .padding(.horizontal, 8)
-            }
-
-            content
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 18)
+        sheetContent
         .frame(maxWidth: .infinity)
-        .background(Color.holoBackground.ignoresSafeArea())
-        .presentationDetents([.height(preferredSheetHeight), .medium])
-        .presentationDragIndicator(.hidden)
+        .background((thoughtReview ? Color.holoToolBackground : Color.holoBackground).ignoresSafeArea())
+        .presentationDetents(thoughtReview && isTranscriptReady ? [.height(preferredSheetHeight), .large] : [.height(preferredSheetHeight), .medium])
+        .presentationDragIndicator(thoughtReview && isTranscriptReady ? .visible : .hidden)
+        .interactiveDismissDisabled(
+            viewModel.state == .recording ||
+            (isTranscriptReady && !viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        )
+        .confirmationDialog("重录会覆盖当前已识别的文字，确定重录吗？", isPresented: $showReRecordConfirm, titleVisibility: .visible) {
+            Button("重新录制", role: .destructive) {
+                HapticManager.selection()
+                viewModel.reRecord()
+            }
+            Button("取消", role: .cancel) {}
+        }
         .task {
             #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = true
-            #else
-            // macOS：无 idle timer 概念，无需持锁
             #endif
             await viewModel.startRecording()
         }
@@ -97,8 +113,6 @@ struct VoiceInputSheet: View {
             viewModel.cleanupAfterDismiss()
             #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = false
-            #else
-            // macOS：无 idle timer 概念，无需持锁
             #endif
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -109,21 +123,127 @@ struct VoiceInputSheet: View {
         }
     }
 
+    @ViewBuilder
+    private var sheetContent: some View {
+        if thoughtReview && isTranscriptReady {
+            ScrollView {
+                VStack(spacing: ThoughtLayout.cardGap) {
+                    ThoughtVoiceReview(model: viewModel, onClose: { dismiss() }, onInsert: submit)
+                    plusUpgradeHint
+                }
+                .padding(.horizontal, ThoughtLayout.pageInset)
+                .padding(.vertical, ThoughtLayout.contentInset)
+            }
+        } else {
+            standardSheet
+        }
+    }
+
+    private var standardSheet: some View {
+        VStack(spacing: isTranscriptReady ? 14 : 18) {
+            Capsule()
+                .fill(Color.holoTextSecondary.opacity(0.24))
+                .frame(width: 36, height: 4)
+                .padding(.top, 8)
+
+            if isTranscriptReady {
+                transcriptReadyHeader
+            } else {
+                header
+                RecordingWaveformView(
+                    recordingService: viewModel.recordingService,
+                    isRecording: viewModel.state == .recording,
+                    isFrozen: viewModel.state == .paused || viewModel.state == .interrupted,
+                    isLoading: viewModel.state == .transcribing
+                )
+                .padding(.horizontal, 8)
+
+                if (viewModel.state == .recording || viewModel.state == .paused),
+                   !viewModel.liveTranscript.isEmpty {
+                    Text(viewModel.liveTranscript)
+                        .font(.system(size: 14))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .padding(.horizontal, 12)
+                }
+            }
+
+            content
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+    }
+
+    /// 识别完成态紧凑顶栏：去大图标居中仪式感，左标题 + 右轻量重录/原文切换
+    private var transcriptReadyHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(titleText)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.holoToolText)
+                if let notice = viewModel.summaryNotice, !notice.isEmpty {
+                    Text(notice)
+                        .font(.system(size: 12))
+                        .foregroundColor(.holoToolTextSecondary)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            if resultConfig?.showsOriginalToggle == true && viewModel.originalTranscript != nil {
+                if viewModel.transcriptDisplayMode == .summary {
+                    Button("查看原文") {
+                        HapticManager.selection()
+                        viewModel.showOriginalTranscript()
+                    }
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .buttonStyle(.plain)
+                } else if viewModel.summaryTranscript != nil {
+                    Button("还原总结") {
+                        HapticManager.selection()
+                        viewModel.restoreSummaryTranscript()
+                    }
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Button("重录") {
+                if viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    HapticManager.selection()
+                    viewModel.reRecord()
+                } else {
+                    showReRecordConfirm = true
+                }
+            }
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundColor(.holoToolTextSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+        }
+    }
+
     private var header: some View {
-        VStack(spacing: 8) {
-            Image(systemName: headerIconName)
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundColor(headerColor)
-
+        VStack(spacing: 4) {
             Text(titleText)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(.holoTextPrimary)
+                .font(thoughtReview ? ThoughtLayout.title : .system(size: 17, weight: .semibold))
+                .foregroundColor(thoughtReview ? .holoToolText : .holoToolText)
 
-            Text(subtitleText)
-                .font(.system(size: 14, weight: .regular))
-                .foregroundColor(.holoTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(minHeight: 20)
+            if !subtitleText.isEmpty {
+                Text(subtitleText)
+                    .font(thoughtReview ? ThoughtLayout.metadata : .system(size: 13))
+                    .monospacedDigit()
+                    .foregroundColor(.holoToolTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: 18)
+            }
         }
     }
 
@@ -174,72 +294,53 @@ struct VoiceInputSheet: View {
                 HapticManager.medium()
                 Task { await viewModel.finishRecording() }
             }
-            .buttonStyle(VoicePrimaryButtonStyle())
+            .buttonStyle(VoicePrimaryButtonStyle(usesThoughtPalette: thoughtReview))
         }
     }
 
     private var transcriptEditor: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             TextField("识别结果", text: $viewModel.editableTranscript, axis: .vertical)
-                .lineLimit(8...16)
-                .font(.holoBody)
-                .padding(14)
-                .frame(minHeight: 240, alignment: .topLeading)
-                .background(Color.holoCardBackground)
+                .lineLimit(2...8)
+                .font(.system(size: 15.5))
+                .foregroundColor(.holoToolText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(minHeight: 76, alignment: .topLeading)
+                .background(Color.holoToolInset.opacity(0.65))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.holoBorder, lineWidth: 1)
+                        .strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
                 )
 
-            HStack(spacing: 14) {
-                Button("重录") {
-                    HapticManager.selection()
-                    viewModel.reRecord()
-                }
-                .buttonStyle(VoiceSecondaryButtonStyle())
-
-                if resultConfig?.showsOriginalToggle == true && viewModel.originalTranscript != nil {
-                    if viewModel.transcriptDisplayMode == .summary {
-                        Button("查看原文") {
-                            HapticManager.selection()
-                            viewModel.showOriginalTranscript()
-                        }
-                        .buttonStyle(VoiceSecondaryButtonStyle())
-                    } else {
-                        if viewModel.summaryTranscript != nil {
-                            Button("还原总结") {
-                                HapticManager.selection()
-                                viewModel.restoreSummaryTranscript()
-                            }
-                            .buttonStyle(VoiceSecondaryButtonStyle())
-                        }
-                    }
-                }
-
-                Button(submitButtonTitle) {
-                    HapticManager.success()
-                    onSendTranscript(viewModel.editableTranscript)
-                }
+            Button(submitButtonTitle, action: submit)
                 .buttonStyle(VoicePrimaryButtonStyle())
                 .disabled(viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
 
-            // 免费用户因达到 1 分钟上限自动停止后，底部柔和引导升级 Plus。
-            // 分寸：只在转写结果出来后才出现，不遮挡内容、不打断用户确认。
-            if showsPlusUpgradeHint {
-                Button {
-                    HapticManager.selection()
-                    HoloPlusActionCoordinator.shared.requirePlus(context: .asrDuration)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("升级 Holo Plus，可录制 5 分钟语音")
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.holoTextSecondary)
+            plusUpgradeHint
+        }
+    }
+
+    private func submit() {
+        HapticManager.success()
+        onSubmitDraft(viewModel.submission)
+    }
+
+    @ViewBuilder
+    private var plusUpgradeHint: some View {
+        if showsPlusUpgradeHint {
+            Button {
+                HapticManager.selection()
+                HoloPlusActionCoordinator.shared.requirePlus(context: .asrDuration)
+            } label: {
+                HStack(spacing: 4) {
+                    Text("升级 Holo Plus，可录制 5 分钟语音")
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
                 }
+                .font(thoughtReview ? ThoughtLayout.metadata : .system(size: 12, weight: .medium))
+                .foregroundColor(.holoTextSecondary)
             }
         }
     }
@@ -288,19 +389,7 @@ struct VoiceInputSheet: View {
             }
             .buttonStyle(VoiceSecondaryButtonStyle())
 
-            Button("重录") {
-                HapticManager.selection()
-                viewModel.reRecord()
-            }
-            .buttonStyle(VoiceSecondaryButtonStyle())
-
-            if error.allowsRetryTranscription {
-                Button("重试识别") {
-                    HapticManager.medium()
-                    viewModel.retryTranscription()
-                }
-                .buttonStyle(VoicePrimaryButtonStyle())
-            }
+            failedPrimaryAction(for: error)
         }
     }
 
@@ -313,6 +402,33 @@ struct VoiceInputSheet: View {
             }
             .buttonStyle(VoiceSecondaryButtonStyle())
 
+            failedPrimaryAction(for: error)
+        }
+    }
+
+    @ViewBuilder
+    private func failedPrimaryAction(for error: VoiceInputError) -> some View {
+        switch error {
+        case .microphonePermissionDenied:
+            #if canImport(UIKit)
+            Button("去设置") {
+                HapticManager.selection()
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            .buttonStyle(VoicePrimaryButtonStyle())
+            #endif
+        case .quotaExhausted:
+            if !entitlementState.isPlusActive {
+                Button("了解 Holo Plus") {
+                    HapticManager.selection()
+                    dismiss()
+                    HoloPlusActionCoordinator.shared.requirePlus(context: .asrDuration)
+                }
+                .buttonStyle(VoicePrimaryButtonStyle())
+            }
+        default:
             Button("重录") {
                 HapticManager.selection()
                 viewModel.reRecord()
@@ -348,6 +464,10 @@ struct VoiceInputSheet: View {
                 return String(localized: "识别结果")
             }
             return resultConfig?.title ?? String(localized: "识别结果")
+        case .failed(.microphonePermissionDenied):
+            return String(localized: "需要麦克风权限")
+        case .failed(.quotaExhausted):
+            return String(localized: "语音次数已用完")
         case .failed:
             return String(localized: "识别失败")
         }
@@ -356,13 +476,13 @@ struct VoiceInputSheet: View {
     private var preferredSheetHeight: CGFloat {
         switch viewModel.state {
         case .transcriptReady:
-            return 560
+            return thoughtReview ? 560 : 270
         case .summarizing:
-            return 390
+            return 340
         case .failed:
-            return 430
+            return 360
         default:
-            return 390
+            return 310
         }
     }
 
@@ -405,7 +525,7 @@ struct VoiceInputSheet: View {
         case .failed:
             return "exclamationmark.circle.fill"
         case .transcriptReady:
-            return "sparkles"
+            return "smallcircle.filled.circle"
         case .transcribing:
             return "waveform"
         case .summarizing:
@@ -419,7 +539,7 @@ struct VoiceInputSheet: View {
         if case .failed = viewModel.state {
             return .holoError
         }
-        return .holoPrimary
+        return thoughtReview ? .holoThoughtVoiceAction : .holoPrimary
     }
 
     private func formatDuration(_ duration: TimeInterval) -> String {
@@ -450,16 +570,18 @@ struct VoiceInputSheet: View {
 }
 
 private struct VoicePrimaryButtonStyle: ButtonStyle {
+    var usesThoughtPalette = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundColor(.white)
+            .font(usesThoughtPalette ? ThoughtLayout.body.weight(.semibold) : .body.weight(.semibold))
+            .foregroundColor(usesThoughtPalette ? .holoToolOnAction : .white)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 44)
             .padding(.horizontal, 8)
-            .background(Color.holoPrimary.opacity(configuration.isPressed ? 0.78 : 1))
+            .background((usesThoughtPalette ? Color.holoThoughtVoiceAction : .holoPrimary).opacity(configuration.isPressed ? 0.78 : 1))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
@@ -467,14 +589,18 @@ private struct VoicePrimaryButtonStyle: ButtonStyle {
 private struct VoiceSecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundColor(.holoTextPrimary)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundColor(.holoToolText)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 44)
             .padding(.horizontal, 8)
-            .background(Color.holoCardBackground.opacity(configuration.isPressed ? 0.72 : 1))
+            .background(Color.holoToolInset.opacity(configuration.isPressed ? 0.9 : 0.7))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
+            )
     }
 }

@@ -239,3 +239,77 @@ test("normalizeAgentLoopContent：无 label 的 timeRange/baseline 保留不丢�
   assert.equal(plan.timeRange.end, 1_800_000_000);
   assert.equal(plan.timeRange.label, "");
 });
+
+// —— 深度分析专用模型通道（2026-11-10 东林拍板只切深度分析，其他不跟随）——
+// config.js 在模块加载时读 env（routes-provider-model-pairing 同款范式：动态 import 拿独立实例）
+
+async function routesWithCloudDeepAnalysis(extraEnv = {}) {
+  const saved = { ...process.env };
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("HOLO_CLOUD_DEEP_ANALYSIS_")) delete process.env[key];
+  }
+  Object.assign(process.env, extraEnv);
+  try {
+    const { loadConfig } = await import(`../src/config.js?cda=${Object.values(extraEnv).join("_")}`);
+    return loadConfig().routes;
+  } finally {
+    for (const key of Object.keys(process.env)) {
+      if (!(key in saved)) delete process.env[key];
+    }
+    Object.assign(process.env, saved);
+  }
+}
+
+test("cloudDeepAnalysis 路由：未配置为 null（回退 agent_loop），配置后独立成路且继承预算默认", async () => {
+  const unset = await routesWithCloudDeepAnalysis();
+  assert.ok(unset.cloudDeepAnalysis == null, "未配置 HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER 时必须缺席或为 null");
+  assert.equal("cloudDeepAnalysis" in unset, false, "键整个缺席，不打崩遍历 routes 的消费者");
+
+  const configured = await routesWithCloudDeepAnalysis({
+    HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER: "deepseek",
+    HOLO_CLOUD_DEEP_ANALYSIS_MODEL: "deepseek-flash",
+  });
+  const route = configured.cloudDeepAnalysis;
+  assert.equal(route.provider, "deepseek");
+  assert.equal(route.model, "deepseek-flash");
+  assert.equal(route.maxTokens, configured.agent_loop.maxTokens, "预算默认继承 agent_loop");
+  assert.equal(route.reasoningEffort, configured.agent_loop.reasoningEffort);
+  // 只切深度分析：agent_loop/chat 不得被牵连
+  assert.equal(configured.agent_loop.provider, unset.agent_loop.provider);
+  assert.equal(configured.chat.provider, unset.chat.provider);
+
+  const customized = (await routesWithCloudDeepAnalysis({
+    HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER: "deepseek",
+    HOLO_CLOUD_DEEP_ANALYSIS_MODEL: "custom-model",
+    HOLO_CLOUD_DEEP_ANALYSIS_MAX_TOKENS: "32768",
+  })).cloudDeepAnalysis;
+  assert.equal(customized.model, "custom-model");
+  assert.equal(customized.maxTokens, 32768);
+});
+
+test("深度报告新引擎 writer/checker 跟随深度分析专用通道（deepseek），自身 env 优先", async () => {
+  const routes = await routesWithCloudDeepAnalysis({
+    HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER: "deepseek",
+    HOLO_CLOUD_DEEP_ANALYSIS_MODEL: "deepseek-flash",
+    HOLO_AGENT_LOOP_PROVIDER: "qwen",
+    HOLO_AGENT_LOOP_MODEL: "qwen3.7-flash",
+  });
+  for (const name of ["deep_report_writer", "deep_report_checker"]) {
+    assert.equal(routes[name].provider, "deepseek", `${name} 跟随深度分析通道`);
+    assert.equal(routes[name].model, "deepseek-flash");
+  }
+  assert.equal(routes.agent_loop.model, "qwen3.7-flash", "其他 agent_loop 消费者不跟随");
+});
+
+test("未配深度分析通道时 writer/checker 回退 agent_loop（provider/model 成对）", async () => {
+  const routes = await routesWithCloudDeepAnalysis({ HOLO_AGENT_LOOP_PROVIDER: "qwen", HOLO_AGENT_LOOP_MODEL: "qwen3.7-flash", HOLO_DR_PROBE: "fallback" });
+  assert.equal(routes.deep_report_writer.provider, "qwen");
+  assert.equal(routes.deep_report_writer.model, "qwen3.7-flash");
+});
+
+test("深度报告 writer/checker 输出上限容得下推理模型的思考（回归：deepseek-flash 4096 被思考吃光致空输出）", async () => {
+  const routes = await routesWithCloudDeepAnalysis({ HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER: "deepseek", HOLO_DR_PROBE: "budget" });
+  assert.ok(routes.deep_report_writer.maxTokens >= 8192, "writer 上限需容纳思考 + 正文");
+  assert.ok(routes.deep_report_checker.maxTokens >= 16384, "checker 上限需容纳思考 + JSON（8192 实测仍有 5/27 撞顶）");
+  assert.equal(routes.deep_report_checker.reasoningEffort, "low", "核对只挑错，思考强度 low 控成本");
+});

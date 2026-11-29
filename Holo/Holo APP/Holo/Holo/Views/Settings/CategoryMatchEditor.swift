@@ -20,7 +20,7 @@ struct CategoryMatchEditor: View {
 
     /// 搜索过滤后的分类
     private var filteredCategories: [Category] {
-        let subs = allCategories.filter { $0.isSubCategory }
+        let subs = allCategories.renderable.filter { $0.isSubCategory }
         if searchText.isEmpty { return subs }
         return subs.filter {
             $0.name.localizedCaseInsensitiveContains(searchText)
@@ -46,7 +46,7 @@ struct CategoryMatchEditor: View {
                             HoloInlineState(kind: .empty, message: String(localized: "没有匹配的分类，请换个关键词。"))
                                 .padding(HoloSpacing.md)
                         }
-                        ForEach(filteredCategories, id: \.id) { category in
+                        ForEach(filteredCategories.renderable, id: \.id) { category in
                             categoryRow(category)
                         }
                     }

@@ -82,9 +82,22 @@ const DEFAULT_CONFIG = {
     autoCommitAllowed: process.env.HOLO_VISION_AUTO_COMMIT_ALLOWED === "true",
     policyVersion: process.env.HOLO_VISION_AUTO_COMMIT_POLICY_VERSION ?? "v1",
   },
+  // 截图记账 · 个人转账/红包总闸（2026-11-06 东林拍板一期开放 A 类）：客户端在识图请求里声明
+  // capabilities:["personal_transfer"] 且本总闸开着，personal_transfer 才放行记账；否则按老口径
+  // 降级为 transfer_screenshot（老版本 App 恒走降级，行为与此前一致）。
+  // 应急：env 置 HOLO_VISION_PERSONAL_TRANSFER_ENABLED=false 重建容器即全量按老口径拦截，不用发版。
+  visionPersonalTransfer: {
+    enabled: process.env.HOLO_VISION_PERSONAL_TRANSFER_ENABLED !== "false",
+  },
   // 个人档案通道（2026-11-01 东林拍板「档案=通用指令而非备注」）：用户在 App 亲手写的
   // 个人档案（称呼/身份/健康限制/沟通偏好…）作为「用户本人说明」随请求上云，由
   // serverPromptPolicy 在所有产出给用户看的 purpose 统一注入成指令级 system 消息。
+  // 深度报告 C 方案总闸（2026-11-07 设计）：enabled 且（deviceIds 为空=全部 或 含该设备）时，
+  // start 路由把 deep_analysis 任务改写为 deep_report（新引擎）；回滚=env 改回 agent_loop 重启
+  deepReportEngine: {
+    enabled: process.env.HOLO_DEEP_REPORT_ENGINE === "deep_report",
+    deviceIds: (process.env.HOLO_DEEP_REPORT_DEVICE_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+  },
   // 总闸：env 置 HOLO_PROFILE_CHANNEL_ENABLED=false 重启即全链关闭（不出指令、不收字段），不用发版。
   profileChannel: {
     enabled: process.env.HOLO_PROFILE_CHANNEL_ENABLED !== "false",
@@ -188,17 +201,19 @@ const DEFAULT_CONFIG = {
       provider: process.env.HOLO_THOUGHT_VOICE_SUMMARY_PROVIDER
         ?? process.env.HOLO_CHAT_PROVIDER
         ?? "mock",
-      // §model-v4-flash: v4 系（理解力强于 deepseek-chat，能更好识别自我纠正/废话/情绪信号）。
-      // 仍允许 env 覆盖，但默认不再 fallback 到 HOLO_CHAT_MODEL，避免被旧配置拖回 deepseek-chat。
-      // §model-rename（2026-10-09）：deepseek-v4-flash 旧名已被官方路由到 V4.1 Flash 且仅「暂时」
-      // 维持——正名 deepseek-flash 防路由停止断线（v4-flash-vision-exp 同批下线）。
+      // §provider-model-pairing（2026-11-09 事故）：model 必须与 provider 走同一条回退链。
+      // 此前为防被旧 HOLO_CHAT_MODEL 拖回 deepseek-chat 而写死 "deepseek-flash"；10-15 全量切 qwen 后
+      // provider 随 HOLO_CHAT_PROVIDER 变成 qwen、model 仍是 deepseek-flash → 上游 MODEL_UNAVAILABLE，
+      // 语音智能总结 100% 失败 25 天（生产 env 已补 HOLO_THOUGHT_VOICE_SUMMARY_MODEL 止血）。
+      // 防回归：tests/routes-provider-model-pairing.test.js。
       model: process.env.HOLO_THOUGHT_VOICE_SUMMARY_MODEL
-        ?? "deepseek-flash",
+        ?? process.env.HOLO_CHAT_MODEL
+        ?? "holo-mock",
       temperature: Number(process.env.HOLO_THOUGHT_VOICE_SUMMARY_TEMPERATURE ?? 0.3),
-      maxTokens: Number(process.env.HOLO_THOUGHT_VOICE_SUMMARY_MAX_TOKENS ?? 1024),
+      maxTokens: Number(process.env.HOLO_THOUGHT_VOICE_SUMMARY_MAX_TOKENS ?? 6144),
       // §reasoning-off: 语音总结是轻量文本整理任务，不需要推理模型先思考再输出。
       // 关闭思考（reasoning_effort=none）后：① 耗时从 ~1800ms 降到 ~1000ms；
-      // ② reasoning_tokens 归零，1024 maxTokens 全部留给正式输出，不再有"思考吃满额度导致输出为空"的风险。
+      // ② 输出预算留给原意保留，避免长录音为了适配预算被强行压缩。
       // 与 agent_loop（用 low）同属 buildUpstreamBody 的 reasoning_effort 透传机制。
       reasoningEffort: process.env.HOLO_THOUGHT_VOICE_SUMMARY_REASONING_EFFORT ?? "none",
     },
@@ -296,11 +311,39 @@ const DEFAULT_CONFIG = {
     // 通用个人情境（docs/_common/plans/2026-09-06-HoloAI通用个人情境理解与规划-完整实施方案.md §11）。
     // 萃取/核验是结构化信号处理：none 思考档（与 memory_domain_extraction 同理）；
     // 上限作为配置初值（4/分、60/天），实测后经 .env 调整，不默认无限。
+    // 理解引擎提案（2026-11-13 M2.6）：qwen3.7-flash（东林拍板选型），提示词由客户端
+    // 构造（与个人情境同模式，后端透传+计费）；输出预算=方案 §7 提案 1.5k。
+    understanding_proposal: {
+      provider: process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+      model: process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      temperature: Number(process.env.HOLO_UNDERSTANDING_PROPOSAL_TEMPERATURE ?? 0.3),
+      maxTokens: Number(process.env.HOLO_UNDERSTANDING_PROPOSAL_MAX_TOKENS ?? 1500),
+      reasoningEffort: process.env.HOLO_UNDERSTANDING_PROPOSAL_REASONING_EFFORT ?? "none",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_UNDERSTANDING_PROPOSAL_REQUESTS_PER_MINUTE ?? 4),
+        perDay: Number(process.env.HOLO_UNDERSTANDING_PROPOSAL_REQUESTS_PER_DAY ?? 30),
+      },
+    },
+    // 全局用户画像与跨模块洞察合成（2026-11-20 重构 Phase 2）：仅走 flash 档（qwen3.7-flash/deepseek-flash），
+    // 单次输入七域脱敏特征包+当前画像+黑名单，每 3~7 天触发一次，归后台成本桶。
+    portrait_synthesis: {
+      provider: process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER ?? process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+      model: process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL ?? process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      temperature: Number(process.env.HOLO_PORTRAIT_SYNTHESIS_TEMPERATURE ?? 0.3),
+      maxTokens: Number(process.env.HOLO_PORTRAIT_SYNTHESIS_MAX_TOKENS ?? 2000),
+      reasoningEffort: process.env.HOLO_PORTRAIT_SYNTHESIS_REASONING_EFFORT ?? "none",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_PORTRAIT_SYNTHESIS_REQUESTS_PER_MINUTE ?? 2),
+        perDay: Number(process.env.HOLO_PORTRAIT_SYNTHESIS_REQUESTS_PER_DAY ?? 10),
+      },
+    },
     personal_context_extraction: {
       provider: process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
       model: process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
       temperature: Number(process.env.HOLO_PERSONAL_CONTEXT_EXTRACTION_TEMPERATURE ?? 0.1),
-      maxTokens: Number(process.env.HOLO_PERSONAL_CONTEXT_EXTRACTION_MAX_TOKENS ?? 4000),
+      // 6000（2026-11-27 降本 P2）：iOS 每包段数 12→24，单包候选随之增多；合成评测每条候选约 300
+      // 输出 tokens，36 段单包实测 5.7k，24 段留足余量。截断=整包解析失败重付，宁可放宽上限。
+      maxTokens: Number(process.env.HOLO_PERSONAL_CONTEXT_EXTRACTION_MAX_TOKENS ?? 6000),
       reasoningEffort: process.env.HOLO_PERSONAL_CONTEXT_EXTRACTION_REASONING_EFFORT ?? "none",
       requestLimits: {
         perMinute: Number(process.env.HOLO_PERSONAL_CONTEXT_EXTRACTION_REQUESTS_PER_MINUTE ?? 4),
@@ -463,6 +506,16 @@ const DEFAULT_CONFIG = {
       reasoningEffort: process.env.HOLO_THOUGHT_SEMANTIC_REASONING_EFFORT ?? "none",
       maxTokens: Number(process.env.HOLO_THOUGHT_CATEGORY_BRIEF_MAX_TOKENS ?? 600),
     },
+    // 想法脉络核对（2026-11-16 想法主题与脉络方案 §6 C2）：锚点 × ≤4 候选的独立关系判断。
+    // provider/model 跟随聊天通道（显式 env 优先），配对由 routes-provider-model-pairing 测试锁定。
+    thought_followup_v1: {
+      provider: process.env.HOLO_THOUGHT_FOLLOWUP_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+      model: process.env.HOLO_THOUGHT_FOLLOWUP_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      temperature: Number(process.env.HOLO_THOUGHT_FOLLOWUP_TEMPERATURE ?? 0),
+      reasoningEffort: process.env.HOLO_THOUGHT_FOLLOWUP_REASONING_EFFORT ?? "none",
+      // §5 B1：默认输出上限 1200 tokens，独立可关闭
+      maxTokens: Number(process.env.HOLO_THOUGHT_FOLLOWUP_MAX_TOKENS ?? 1200),
+    },
     // 主题命名/摘要 V3（§4.4/§4.5）：命名是轻量归纳（短输出），摘要是带反复观点的结构化 JSON。
     thought_topic_name_v1: {
       provider: process.env.HOLO_THOUGHT_TOPIC_INSIGHT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
@@ -540,6 +593,33 @@ const DEFAULT_CONFIG = {
         perDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 20),
       },
     },
+    // 深度报告 C 方案（2026-11-07 设计）：writer/checker 与 agent_loop 同档；
+    // writer 单次输出约 1-2 千字、实测 20-60s，默认超时放宽到 120s（provider 支持按调用覆盖）
+    // maxTokens 8192（2026-11-21）：11-20 切 deepseek-flash 后 reasoning 思维链变长，
+    // 4096 被草稿吃满导致 content 为空（EMPTY_MODEL_OUTPUT，ai_call_logs 实测
+    // writer reasoning 2989 / checker reasoning 4096 全额），同 replay_digest 坑
+    deep_report_writer: {
+      ...deepReportTarget("WRITER"),
+      temperature: Number(process.env.HOLO_DEEP_REPORT_WRITER_TEMPERATURE ?? 0.2),
+      maxTokens: Number(process.env.HOLO_DEEP_REPORT_WRITER_MAX_TOKENS ?? 8192),
+      reasoningEffort: process.env.HOLO_DEEP_REPORT_WRITER_REASONING_EFFORT ?? "medium",
+      timeoutMs: Number(process.env.HOLO_DEEP_REPORT_WRITER_TIMEOUT_MS ?? 120_000),
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_AGENT_LOOP_REQUESTS_PER_MINUTE ?? 60),
+        perDay: Number(process.env.HOLO_AGENT_LOOP_REQUESTS_PER_DAY ?? 500),
+      },
+    },
+    deep_report_checker: {
+      ...deepReportTarget("CHECKER"),
+      temperature: Number(process.env.HOLO_DEEP_REPORT_CHECKER_TEMPERATURE ?? 0),
+      maxTokens: Number(process.env.HOLO_DEEP_REPORT_CHECKER_MAX_TOKENS ?? 16384),
+      reasoningEffort: process.env.HOLO_DEEP_REPORT_CHECKER_REASONING_EFFORT ?? "low",
+      timeoutMs: Number(process.env.HOLO_DEEP_REPORT_CHECKER_TIMEOUT_MS ?? 120_000),
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_AGENT_LOOP_REQUESTS_PER_MINUTE ?? 60),
+        perDay: Number(process.env.HOLO_AGENT_LOOP_REQUESTS_PER_DAY ?? 500),
+      },
+    },
     agent_loop: {
       provider: process.env.HOLO_AGENT_LOOP_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
       model: process.env.HOLO_AGENT_LOOP_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
@@ -557,14 +637,37 @@ const DEFAULT_CONFIG = {
         perDay: Number(process.env.HOLO_AGENT_LOOP_REQUESTS_PER_DAY ?? 500),
       },
     },
-    // HoloAI「一个发现」两阶段（2026-10-23 实施包 §4 预算初值）：生成输出 ≤3072、核验 ≤2048；
+    // 深度分析专用模型通道（2026-11-10 东林拍板：只把云端深度分析切 deepseek-flash，
+    // 聊天/本地 Agent 等其他 agent_loop 消费者不跟随）。未配置
+    // HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER 时为 null，执行器回退 agent_loop 路由，
+    // 行为与旧版完全一致；回滚=删 env 两行重建容器，不用发版。
+    // 未配置时整个键不存在（值 null 会打崩遍历 routes 的既有测试与管理端序列化）
+    ...(process.env.HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER
+      ? {
+        cloudDeepAnalysis: {
+          provider: process.env.HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER,
+          model: process.env.HOLO_CLOUD_DEEP_ANALYSIS_MODEL ?? "deepseek-flash",
+          temperature: Number(process.env.HOLO_CLOUD_DEEP_ANALYSIS_TEMPERATURE
+            ?? process.env.HOLO_AGENT_LOOP_TEMPERATURE ?? 0.2),
+          maxTokens: Number(process.env.HOLO_CLOUD_DEEP_ANALYSIS_MAX_TOKENS
+            ?? process.env.HOLO_AGENT_LOOP_MAX_TOKENS ?? 16384),
+          reasoningEffort: process.env.HOLO_CLOUD_DEEP_ANALYSIS_REASONING_EFFORT
+            ?? process.env.HOLO_AGENT_LOOP_REASONING_EFFORT ?? "medium",
+        },
+      }
+      : {}),
+    // HoloAI「一个发现」两阶段（2026-10-23 实施包 §4 预算初值 生成 ≤3072、核验 ≤2048；1.1.5 S7 起生成 ≤8192 含思考草稿）；
     // 输入 16k 总上限由 backgroundCostGuard.maxInputBytes + 端点 96KiB body 闸共同兜底。
     // 专用控制器调用，通用 chat 端点显式拒绝这两个 purpose（防旁路，见 app.js）。
+    // 1.1.5 S8：provider/model 经 discoveryRouteTarget 选取——显式 env 优先，否则跟随聊天通道（同 HoloAI 其他功能）。
     discovery_candidate_v1: {
-      provider: process.env.HOLO_DISCOVERY_CANDIDATE_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_DISCOVERY_CANDIDATE_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ...discoveryRouteTarget(process.env, "CANDIDATE"),
       temperature: Number(process.env.HOLO_DISCOVERY_CANDIDATE_TEMPERATURE ?? 0.3),
-      maxTokens: Number(process.env.HOLO_DISCOVERY_CANDIDATE_MAX_TOKENS ?? 3072),
+      // 1.1.5 S7：3072 → 8192。deepseek-chat 在 reasoning_effort=low 下草稿与正文共用 max_tokens
+      //（qwen3.7-flash 经 DashScope 时 max_tokens 只限正文，生产实测 completion 达 8182 而上限 3072）：
+      // 2026-11-02 真机 20:32 成功 2817（草稿 1913），21:08 顶到 3072 截断（TRUNCATED_MODEL_RESPONSE）；
+      // r17 试评亦有一次恰好 3072。正文本身 p50≈750，8192 给草稿留足余量；异步取件下多出的耗时用户无感。
+      maxTokens: Number(process.env.HOLO_DISCOVERY_CANDIDATE_MAX_TOKENS ?? 8192),
       // 候选生成含跨材料联系判断，low 档保结构化质量（与 cross_domain_fusion 同级）。
       reasoningEffort: process.env.HOLO_DISCOVERY_CANDIDATE_REASONING_EFFORT ?? "low",
       requestLimits: {
@@ -573,8 +676,7 @@ const DEFAULT_CONFIG = {
       },
     },
     discovery_verify_v1: {
-      provider: process.env.HOLO_DISCOVERY_VERIFY_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_DISCOVERY_VERIFY_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ...discoveryRouteTarget(process.env, "VERIFY"),
       temperature: Number(process.env.HOLO_DISCOVERY_VERIFY_TEMPERATURE ?? 0),
       // 4096（2026-10-23 试评修复）：上游 deepseek-chat 已路由为推理模型（deepseek-flash），
       // 2048 时 reasoning 可独吃全部输出预算导致 content 空（试评 4/54 判决 finish=length，
@@ -589,11 +691,57 @@ const DEFAULT_CONFIG = {
         perDay: Number(process.env.HOLO_DISCOVERY_REQUESTS_PER_DAY ?? 40),
       },
     },
+    // v3 选题+文案填空（2026-11-08）：一次调用，输入 ≤30 条形状摘要（无金额无数值），
+    // 输出选中观察 + 带空位模板。跟随聊天通道路由（显式 env 优先）。
+    discovery_topic_v1: {
+      ...discoveryRouteTarget(process.env, "TOPIC"),
+      temperature: Number(process.env.HOLO_DISCOVERY_TOPIC_TEMPERATURE ?? 0.5),
+      // 输出=一个选择+两段短模板，2048 富余（含 qwen dashscope 正文与草稿分离口径）。
+      maxTokens: Number(process.env.HOLO_DISCOVERY_TOPIC_MAX_TOKENS ?? 2048),
+      // 选择+短文案不需要长思考；none 档把预算全留给 JSON（同 verify 教训）。
+      reasoningEffort: process.env.HOLO_DISCOVERY_TOPIC_REASONING_EFFORT ?? "none",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_DISCOVERY_TOPIC_REQUESTS_PER_MINUTE ?? 2),
+        perDay: Number(process.env.HOLO_DISCOVERY_TOPIC_REQUESTS_PER_DAY ?? 5),
+      },
+    },
+    // v4 洞察化（2026-11-20 方案 02-B1）：画像+特征+意图 → 一条及格线洞察。
+    // 模型与 portrait_synthesis 同档（Flash 档）；reasoning=low——none 档会输出坏 JSON
+    // （02-B1 明示）；每设备每天 ≤3 次（每天一条 + 重试余量）。
+    discovery_insight_v2: {
+      provider: process.env.HOLO_DISCOVERY_INSIGHT_PROVIDER
+        ?? process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER
+        ?? process.env.HOLO_UNDERSTANDING_PROVIDER
+        ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+      model: process.env.HOLO_DISCOVERY_INSIGHT_MODEL
+        ?? process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL
+        ?? process.env.HOLO_UNDERSTANDING_MODEL
+        ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      temperature: Number(process.env.HOLO_DISCOVERY_INSIGHT_TEMPERATURE ?? 0.4),
+      // 输出=一个 selected 对象（≤90 字正文+≤3 条证据模板），2048 富余。
+      maxTokens: Number(process.env.HOLO_DISCOVERY_INSIGHT_MAX_TOKENS ?? 2048),
+      reasoningEffort: process.env.HOLO_DISCOVERY_INSIGHT_REASONING_EFFORT ?? "low",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_DISCOVERY_INSIGHT_REQUESTS_PER_MINUTE ?? 1),
+        perDay: Number(process.env.HOLO_DISCOVERY_INSIGHT_REQUESTS_PER_DAY ?? 3),
+      },
+    },
   },
   // HoloAI「一个发现」服务端总开关与预算初值（2026-10-23 实施包 §3/§4）。
   // enabled 默认 false：kill switch——质量或成本问题时改 env 重启即全量停新调用（T49）。
   discovery: {
     enabled: process.env.HOLO_DISCOVERY_ENABLED === "true",
+    // v3 选题端点独立灰度闸（2026-11-08 方案）：与旧批链路开关互不影响；
+    // 旧 enabled 已关闸退役，新端点单独放量。回退=env 改 false 重启。
+    topicEnabled: process.env.HOLO_DISCOVERY_TOPIC_ENABLED === "true",
+    // v4 洞察灰度闸（2026-11-20 方案 02-B5）：默认 false；关闭时 discovery_insight_v2
+    // 返回 noneReason="disabled"，iOS 回落 v3 链路。回退=env 改 false 重启。
+    insightV2Enabled: process.env.HOLO_DISCOVERY_INSIGHT_V2_ENABLED === "true",
+    // 预算墙（2026-11-21 东林拍板）：按「实际送达的卡」计数，7 天滚动窗口；
+    // 撞墙返回 noneReason="quota_exhausted"（不调上游、iOS 不回落 v3、展示升级引导）。
+    insightFreeWeekly: Number(process.env.HOLO_DISCOVERY_INSIGHT_FREE_WEEKLY ?? 1),
+    insightPlusWeekly: Number(process.env.HOLO_DISCOVERY_INSIGHT_PLUS_WEEKLY ?? 5),
+    topicMaxCandidates: Number(process.env.HOLO_DISCOVERY_TOPIC_MAX_CANDIDATES ?? 30),
     policyVersion: process.env.HOLO_DISCOVERY_POLICY_VERSION ?? "v1",
     allowedDomains: ["thought", "task", "habit"],
     runsPerDay: Number(process.env.HOLO_DISCOVERY_RUNS_PER_DAY ?? 1),
@@ -602,6 +750,18 @@ const DEFAULT_CONFIG = {
     leaseSeconds: Number(process.env.HOLO_DISCOVERY_LEASE_SECONDS ?? 600),
     inputBudgetTokens: Number(process.env.HOLO_DISCOVERY_INPUT_BUDGET_TOKENS ?? 16_384),
     responseFormat: process.env.HOLO_DISCOVERY_RESPONSE_FORMAT === "none" ? null : { type: "json_object" },
+    // 1.1.5 S6：服务端原因失败（格式三连败/上游错误/作业中断/核验失败）不烧当天名额，
+    // 同一上海日最多尝试 attemptsPerDay 次（成本上限 ≈ 3×3×¥0.02/人/天，另有全局后台预算兜底）
+    attemptsPerDay: Number(process.env.HOLO_DISCOVERY_ATTEMPTS_PER_DAY ?? 3),
+    // 1.1.5 S3/S4：候选异步作业。启动后 run 租约延长到 asyncLeaseSeconds（客户端在此期间取件+核验），
+    // 结果 AES-256-GCM 落库（密钥默认复用云端分析密钥，经 HKDF 域隔离派生；缺失则异步端点 503、
+    // capabilities.features.asyncCandidates=false，客户端回落同步端点）
+    asyncLeaseSeconds: Number(process.env.HOLO_DISCOVERY_ASYNC_LEASE_SECONDS ?? 24 * 3600),
+    pollAfterSeconds: Number(process.env.HOLO_DISCOVERY_POLL_AFTER_SECONDS ?? 3),
+    pollRequestsPerMinute: Number(process.env.HOLO_DISCOVERY_POLL_REQUESTS_PER_MINUTE ?? 30),
+    pollRequestsPerDay: Number(process.env.HOLO_DISCOVERY_POLL_REQUESTS_PER_DAY ?? 600),
+    jobEncryptionKey: process.env.HOLO_DISCOVERY_JOB_ENCRYPTION_KEY
+      ?? process.env.HOLO_CLOUD_ANALYSIS_ENCRYPTION_KEY ?? "",
   },
   providers: {
     deepseek: {
@@ -732,6 +892,34 @@ const DEFAULT_CONFIG = {
       perDay: Number(process.env.HOLO_THOUGHT_SEMANTIC_REQUESTS_PER_DAY ?? 0),
     },
   },
+  // 想法归类 schema 4（类别规则层，2026-11-16 方案 §4 A2/W1）：独立灰度闸，默认关闭。
+  // 关闭时 schema 4 请求按稳定错误码拒绝，schema 1/2/3 完全不读此开关。
+  thoughtScopeRules: {
+    enabled: process.env.HOLO_THOUGHT_SCOPE_RULES_ENABLED === "true",
+  },
+  // 想法脉络核对（2026-11-16 方案 §6 C2 / §2 A13）：独立灰度闸，默认 false——
+  // 服务端暗开 + 客户端试点双成立才可出网。privacyVerified：供应商留存证据经人工
+  // 核实后 env 显式开启；未核实 + 非 mock provider 时端点返回 PRIVACY_ROUTE_UNVERIFIED。
+  // pilotSubjects：试点白名单 = 服务端解析的可信主体 SHA-256（backgroundSubject 口径），
+  // 客户端自报设备 ID 不算数；空数组 = 无试点主体（能力口 followupVersion 恒 0）。
+  thoughtFollowup: {
+    enabled: process.env.HOLO_THOUGHT_FOLLOWUP_ENABLED === "true",
+    privacyVerified: process.env.HOLO_THOUGHT_FOLLOWUP_PRIVACY_VERIFIED === "true",
+    pilotSubjects: csv(process.env.HOLO_THOUGHT_ORGANIZATION_PILOT_SUBJECTS ?? ""),
+    deadlineMs: Number(process.env.HOLO_THOUGHT_FOLLOWUP_DEADLINE_MS ?? 30_000),
+    budgets: {
+      perSubjectDailyCNY: Number(process.env.HOLO_THOUGHT_FOLLOWUP_DAILY_MAX_CNY ?? 0),
+      moderationPerCallCNY: Number(process.env.HOLO_THOUGHT_FOLLOWUP_MODERATION_CNY ?? 0.0005),
+    },
+    pricing: {
+      inputPerMillionCNY: Number(process.env.HOLO_THOUGHT_FOLLOWUP_INPUT_PRICE ?? 3),
+      outputPerMillionCNY: Number(process.env.HOLO_THOUGHT_FOLLOWUP_OUTPUT_PRICE ?? 9),
+    },
+    requestLimits: {
+      perMinute: Number(process.env.HOLO_THOUGHT_FOLLOWUP_REQUESTS_PER_MINUTE ?? 4),
+      perDay: Number(process.env.HOLO_THOUGHT_FOLLOWUP_REQUESTS_PER_DAY ?? 12),
+    },
+  },
   // 主题命名/摘要 V3：两端点共享预算池（Phase 5 低频事件），限流各自独立桶
   thoughtTopicInsight: {
     enabled: process.env.HOLO_THOUGHT_TOPIC_INSIGHT_ENABLED !== "false",
@@ -785,6 +973,47 @@ export function insightMaxTokensFor(periodType, baseMaxTokens) {
   return Math.max(baseMaxTokens ?? 0, 8192);
 }
 
+/**
+ * 「一个发现」阶段路由的 provider/model 选择（1.1.5 S8，2026-11-02 东林拍板）。
+ * 与 HoloAI 其他功能同口径：显式 HOLO_DISCOVERY_<STAGE>_PROVIDER/MODEL 优先，否则跟随聊天通道
+ * （生产 HOLO_CHAT_PROVIDER/MODEL = qwen/qwen3.7-flash）。
+ * 撤销 S2「有 DeepSeek 钥匙即钉 deepseek-chat」：S2 是同步链路下的止血（qwen 候选 60–71s 超客户端
+ * 60s 超时）；S3/S4 异步取件后客户端轮询 ≈4 分钟/会话、作业上限 5 分钟，慢模型不再阻断。
+ * 显式 env 保留为回滚通道（例：HOLO_DISCOVERY_CANDIDATE_PROVIDER=deepseek + _MODEL=deepseek-chat）。
+ * 函数声明会提升，DEFAULT_CONFIG 在模块顶部即可调用。
+ * @param {Record<string, string|undefined>} env
+ * @param {"CANDIDATE"|"VERIFY"} stage
+ * @returns {{ provider: string, model: string }}
+ */
+export function discoveryRouteTarget(env, stage) {
+  return {
+    provider: env[`HOLO_DISCOVERY_${stage}_PROVIDER`] ?? env.HOLO_CHAT_PROVIDER ?? "mock",
+    model: env[`HOLO_DISCOVERY_${stage}_MODEL`] ?? env.HOLO_CHAT_MODEL ?? "holo-mock",
+  };
+}
+
+/**
+ * 深度报告新引擎 writer/checker 的 provider/model（成对选取，防错配）：
+ * 自身 env 优先 → 深度分析专用通道（2026-11-10 东林拍板深度分析走 deepseek-flash）→ agent_loop 链。
+ * 2026-11-20 补：此前只有旧引擎跟随专用通道，新引擎仍落 qwen。
+ */
+function deepReportTarget(role) {
+  const env = process.env;
+  if (env[`HOLO_DEEP_REPORT_${role}_PROVIDER`]) {
+    return {
+      provider: env[`HOLO_DEEP_REPORT_${role}_PROVIDER`],
+      model: env[`HOLO_DEEP_REPORT_${role}_MODEL`] ?? env.HOLO_AGENT_LOOP_MODEL ?? env.HOLO_CHAT_MODEL ?? "holo-mock",
+    };
+  }
+  if (env.HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER) {
+    return { provider: env.HOLO_CLOUD_DEEP_ANALYSIS_PROVIDER, model: env.HOLO_CLOUD_DEEP_ANALYSIS_MODEL ?? "deepseek-flash" };
+  }
+  return {
+    provider: env.HOLO_AGENT_LOOP_PROVIDER ?? env.HOLO_CHAT_PROVIDER ?? "mock",
+    model: env.HOLO_AGENT_LOOP_MODEL ?? env.HOLO_CHAT_MODEL ?? "holo-mock",
+  };
+}
+
 export function loadConfig(overrides = {}) {
   return {
     // 后台维护止损预算，采用高于当前 Flash 账单价的保守费率；不是会员展示额度。
@@ -802,6 +1031,19 @@ export function loadConfig(overrides = {}) {
       inputPerMillionCNY: Number(process.env.HOLO_BACKGROUND_INPUT_PRICE ?? 3),
       outputPerMillionCNY: Number(process.env.HOLO_BACKGROUND_OUTPUT_PRICE ?? 9),
       cachedPerMillionCNY: Number(process.env.HOLO_BACKGROUND_CACHED_PRICE ?? 0.1),
+      // 开发设备池（2026-11-09）：上报过 build_channel=debug 埋点的设备，其后台调用单独记账——
+      // 不占真实用户的全局止损闸；单设备额度放宽（东林日用机跑内部灰度的个人档案链路，
+      // ¥2/月池 10 天见底）；另设开发全局闸兜底开发版失控。默认值按东林真机 11 月实测峰值/日均留约 3 倍余量。
+      // env 置 HOLO_BACKGROUND_DEV_POOL_ENABLED=false 即回退单池（全部按真实用户池记账）。
+      devPoolEnabled: process.env.HOLO_BACKGROUND_DEV_POOL_ENABLED !== "false",
+      dev: {
+        dailyCNY: Number(process.env.HOLO_BACKGROUND_DEV_DAILY_CNY ?? 1),
+        monthlyCNY: Number(process.env.HOLO_BACKGROUND_DEV_MONTHLY_CNY ?? 20),
+        discoveryDailyCNY: Number(process.env.HOLO_BACKGROUND_DEV_DISCOVERY_DAILY_CNY ?? 1),
+        discoveryMonthlyCNY: Number(process.env.HOLO_BACKGROUND_DEV_DISCOVERY_MONTHLY_CNY ?? 5),
+        globalDailyCNY: Number(process.env.HOLO_BACKGROUND_DEV_GLOBAL_DAILY_CNY ?? 3),
+        globalMonthlyCNY: Number(process.env.HOLO_BACKGROUND_DEV_GLOBAL_MONTHLY_CNY ?? 40),
+      },
       ...overrides.backgroundCost,
     },
     auth: {
@@ -815,6 +1057,15 @@ export function loadConfig(overrides = {}) {
     visionAutomation: {
       ...DEFAULT_CONFIG.visionAutomation,
       ...overrides.visionAutomation,
+    },
+    visionPersonalTransfer: {
+      ...DEFAULT_CONFIG.visionPersonalTransfer,
+      ...overrides.visionPersonalTransfer,
+    },
+    // 2026-11-20 补并：11-07 起此键漏并入，运行时总闸恒为 undefined，新引擎从未在生产生效
+    deepReportEngine: {
+      ...DEFAULT_CONFIG.deepReportEngine,
+      ...overrides.deepReportEngine,
     },
     routes: {
       ...DEFAULT_CONFIG.routes,
@@ -867,6 +1118,28 @@ export function loadConfig(overrides = {}) {
         ...DEFAULT_CONFIG.thoughtSemanticRelate.requestLimits,
         ...(overrides.thoughtSemanticRelate?.requestLimits ?? {}),
       },
+    },
+    thoughtScopeRules: {
+      ...DEFAULT_CONFIG.thoughtScopeRules,
+      ...overrides.thoughtScopeRules,
+    },
+    thoughtFollowup: {
+      ...DEFAULT_CONFIG.thoughtFollowup,
+      ...overrides.thoughtFollowup,
+      budgets: {
+        ...DEFAULT_CONFIG.thoughtFollowup.budgets,
+        ...(overrides.thoughtFollowup?.budgets ?? {}),
+      },
+      pricing: {
+        ...DEFAULT_CONFIG.thoughtFollowup.pricing,
+        ...(overrides.thoughtFollowup?.pricing ?? {}),
+      },
+      requestLimits: {
+        ...DEFAULT_CONFIG.thoughtFollowup.requestLimits,
+        ...(overrides.thoughtFollowup?.requestLimits ?? {}),
+      },
+      pilotSubjects: overrides.thoughtFollowup?.pilotSubjects
+        ?? DEFAULT_CONFIG.thoughtFollowup.pilotSubjects,
     },
     thoughtTopicInsight: {
       ...DEFAULT_CONFIG.thoughtTopicInsight,
@@ -960,6 +1233,7 @@ export function loadConfig(overrides = {}) {
     thoughtOrganizeBudgetStore: overrides.thoughtOrganizeBudgetStore,
     discoveryControlStore: overrides.discoveryControlStore,
     discoveryRunStore: overrides.discoveryRunStore,
+    discoveryStageJobStore: overrides.discoveryStageJobStore,
     runtimeEnvironment: overrides.runtimeEnvironment ?? process.env.NODE_ENV ?? "development",
     agentStepIdempotencyTtlSeconds: Number(
       overrides.agentStepIdempotencyTtlSeconds

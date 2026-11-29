@@ -27,23 +27,28 @@ struct FinanceEvidenceReviewDeepLink: Equatable {
     var sourceEvidenceID: String?
 }
 
-/// 图片自动记账复核深链的 sheet(item:) 包装（UUID 不满足 Identifiable）
-struct ReceiptReviewDeepLinkID: Equatable, Identifiable {
-    var id: UUID
-}
-
 extension DeepLinkState {
     /// 报告证据「点按核对」→ 账单复核页的统一跳转入口。
     /// 聊天页 / 收藏夹等所有报告入口共用，避免 DeepLink 构造漂移。
     static func openFinanceEvidenceReview(_ drilldown: HoloRenderedFinanceDrilldown) {
-        let keyword = drilldown.keyword?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var keyword = drilldown.keyword?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var start = drilldown.start
+        var end = drilldown.end
+        // 存量报告治愈（2026-11-10 恩格尔报告实锤）：修复前落库的按月/日分组证据
+        // 把「2026-05」这类时间桶当关键词存了，点进去是空页。派发口统一转正：
+        // 时间桶形状 → 不带关键词、下钻到该桶时间窗（新报告已在渲染侧根治）
+        if let bucket = keyword, !bucket.isEmpty, HoloCloudEvidencePresenter.isTimeBucketKey(bucket) {
+            if let bucketStart = HoloCloudEvidencePresenter.timeBucketStart(of: bucket) { start = bucketStart }
+            if let bucketEnd = HoloCloudEvidencePresenter.timeBucketEnd(of: bucket) { end = min(bucketEnd, Date()) }
+            keyword = nil
+        }
         let normalizedKeyword = keyword?.isEmpty == false ? keyword : nil
         DeepLinkState.shared.navigate(to: .financeEvidenceReview(FinanceEvidenceReviewDeepLink(
             title: normalizedKeyword.map { String(localized: "\($0)数据依据") } ?? String(localized: "财务数据依据"),
             label: drilldown.label,
             keyword: normalizedKeyword,
-            start: drilldown.start,
-            end: drilldown.end,
+            start: start,
+            end: end,
             baselineStart: drilldown.baselineStart,
             baselineEnd: drilldown.baselineEnd,
             sourceEvidenceID: drilldown.sourceEvidenceID
@@ -65,10 +70,14 @@ enum DeepLinkTarget: Equatable {
     case habits
     /// 周一晨报：打开今日看板并展示上周小结卡
     case weeklyBrief
+    /// 每周回顾：打开个人页并直达每周回顾页（周四晚回顾推送点击进入）
+    case weeklyReview
     /// 从 AI Chat 卡片跳转到对应模块
     case finance
     /// 预算详情页（结转回执通知点击进入；FinanceView 消费弹层）
     case budgetDetail
+    /// 账户详情页（信用卡还款提醒点击进入；FinanceView 消费弹层）
+    case accountDetail(accountId: UUID)
     case transactionDetail(transactionId: UUID)
     case financeAnalysis(FinanceAnalysisDeepLink)
     case financeEvidenceReview(FinanceEvidenceReviewDeepLink)
@@ -80,10 +89,16 @@ enum DeepLinkTarget: Equatable {
     /// 纪念日模块
     case anniversaries
     case anniversaryDetail(anniversaryId: UUID)
+    /// 今日健康模块
+    case health
+    /// 回到首页今日看板
+    case dailyKanban
     /// 从 AI Chat 卡片跳转到记忆长廊；focusNewMemories=true 时由长廊切到洞察 Tab 并高亮新记忆
     case memoryGallery(focusNewMemories: Bool)
     /// 精准打开指定洞察：由 ChatView 消费，在聊天流直接落成该洞察的回放卡片
     case memoryInsight(insightId: UUID)
+    /// 小组件「追问 Holo」：由 ChatView 消费，反查完整 MemoryInsight 并挂载输入栏追问上下文
+    case insightFollowUp(insightId: UUID, fallbackPrefill: String?)
     /// 图片自动记账：直达指定待复核项（§25.3，通知点击进入；FinanceView 消费）
     case receiptReview(draftID: UUID)
     /// 图片自动记账：打开最近结果（设置页结果区；FinanceView 消费）
@@ -126,20 +141,22 @@ class DeepLinkState: ObservableObject {
 
     func handle(url: URL) {
         guard let widgetTarget = HoloWidgetDeepLink.parse(url) else { return }
+        // 产品埋点：小组件点击进入 App（v2.4）。holo:// 深链由小组件 widgetURL/Link
+        // 与控制组件 AppIntent 产生；通知点击走 didReceive 直连 navigate(to:)，不经此处。
+        HoloProductAnalytics.shared.track(.widgetEngaged, [
+            "widget": widgetTarget.analyticsWidget,
+            "action": "tap",
+        ])
         // 权益判断用本地快照（冷启动即从磁盘恢复，弱网不误判），不阻塞在网络刷新上——
         // 否则点小组件拉起 App 后要等最多 30 秒服务端响应才导航；正式权益仍由
         // 冷启动/回前台的既有刷新通道保持准确。
         guard HoloEntitlementState.shared.isPlusActive else {
-            // 免费用户点小组件拉起：弹付费墙；无论购买成功（resume）还是直接关闭
-            // （onDismiss，深链落点页面本身不需要 Plus），都续跳到目标页，
-            // 避免用户关掉付费墙后被丢在首页。
-            let navigateToTarget = {
-                self.navigate(to: DeepLinkTarget(widgetTarget))
-            }
+            // 免费用户点小组件拉起：弹付费墙，购买成功才续跳到目标页。
+            // 直接关闭 = 放弃、回到原界面（2026-11-24 东林拍板「所见即所得」）——旧设计
+            // 关墙也续跳，表现为「一定要先看 Plus 页，关掉才看到要去的页面」。
             HoloPlusActionCoordinator.shared.requirePlus(
                 context: .desktopWidget,
-                resume: navigateToTarget,
-                onDismiss: navigateToTarget
+                resume: { self.navigate(to: DeepLinkTarget(widgetTarget)) }
             )
             return
         }
@@ -176,10 +193,24 @@ private extension DeepLinkTarget {
             self = .habits
         case .tasks:
             self = .tasks
+        case .taskDetail(let id):
+            self = .taskDetail(taskId: id)
         case .goalDetail(let id):
             self = .goalDetail(goalId: id)
         case .anniversaries:
             self = .anniversaries
+        case .health:
+            self = .health
+        case .memoryGallery(let focusInsights):
+            self = .memoryGallery(focusNewMemories: focusInsights)
+        case .memoryInsight(let id):
+            self = .memoryInsight(insightId: id)
+        case .insightFollowUp(let id, let fallbackPrefill):
+            self = .insightFollowUp(insightId: id, fallbackPrefill: fallbackPrefill)
+        case .chat(let prefill):
+            self = .chat(prefill: prefill)
+        case .dailyKanban:
+            self = .dailyKanban
         }
     }
 }

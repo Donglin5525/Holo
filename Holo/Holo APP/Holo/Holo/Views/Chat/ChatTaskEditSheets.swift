@@ -43,7 +43,10 @@ struct ChatTaskEditSheet: View {
             ) { date, allDay in
                 applyPatch(edit, [
                     TaskPendingDefaults.userDueDateKey:
-                        TaskPendingDefaults.formatUserDueDate(date, hasTime: !allDay)
+                        TaskPendingDefaults.formatUserDueDate(date, hasTime: !allDay),
+                    // 手动给了时刻 = 精确钟点，覆盖之前选建议写入的模糊时段；同时清空之前的「都保留」
+                    TaskPendingDefaults.userTimeWindowKey: "0",
+                    TaskPendingDefaults.conflictDismissedKey: ""
                 ])
             }
 

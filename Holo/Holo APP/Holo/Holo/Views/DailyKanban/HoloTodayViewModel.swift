@@ -56,6 +56,7 @@ final class HoloTodayViewModel: ObservableObject {
         await CoreDataStack.shared.waitUntilReady()
             #if DEBUG && targetEnvironment(simulator)
             GoalProgressUITestSeeder.seedIfNeeded()
+            GoalPaceUITestSeeder.seedIfNeeded()
             #endif
         #if DEBUG
         TodayReliefUITestSeeder.seedIfNeeded()

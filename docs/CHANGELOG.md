@@ -13,6 +13,63 @@
 ## [Unreleased]
 
 ### Features
+- **iOS**: 任务日程冲突提示与本地改期建议（P0+P1+P2 全链路落地，纯客户端本地规则、不调 AI、免后端发版）
+  - 宽松判定与模糊时段：`TodoTask` 新增增量字段 `timeWindowRaw`（0 精确/1 上午/2 中午/3 下午/4 晚上，已在 `CoreDataStoreUpgrade` 登记升级簿；发版前需同步部署到 CloudKit 生产 Schema）；对话单任务自动从原话识别模糊时段，手改时间自动清回精确钟点；`ScheduleItem` 新增 `holoTaskId`（解析 `holo-task://`）剔除任务镜像日程避免自撞
+  - 纯本地改期引擎（`Services/Tasks/Conflict/`）：按「优先挪模糊时段、绝不挪系统日历、绝不顺手挪已有重复任务」选目标，按「当天冲突后 → 次日同时段 → 当天冲突前」在 08:00–22:00 且 ≥ 当前+1 小时内找空档；`TaskConflictDismissalStore` 本地记忆「都保留」任务对与时间签名，任一方改时间后自动重新判断
+  - 全入口轻提示接入（共用 `Views/Components/TaskConflictHintView.swift`，不弹窗、不变红、不拦保存）：对话确认卡（`TaskChatConflictSection` + 确认时一并落库「挪另一个任务」）、手动新建（`TaskCreationSheet`）、任务详情改时间与计划时间段（`TaskDetailView` / `TaskDetailPropertiesSection` / `PlannedTimeRangeSheet`，已有任务仅在动过时间后提醒）、延期弹层（`TaskPostponeSheet`）
+  - 验证：`TaskConflictTests` 25/25 + `TaskConflictCopyTests` 8/8 + `CoreDataSchemaHistoryTests` 10/10 全绿；六道静态守门 0 新增违例；无头模拟器端到端实测通过（顺手修复 `TaskChatConflictSection` 空 `Group` 吞 `.task` 缺陷；冲突提示重做为极浅暖底收纳条 + 流式紧凑轻芯片防裁字；`VoiceInputSheet` 识别确认态去大靶心与 240pt 空框瘦身至 270pt；语音识别与意图解析 5 处 `refreshStatus()` 改后台异步刷新不再阻塞出结果）
+- **iOS**: 财务统计分析报表高审美改版与趋势图对齐/截止日期 Bug 修复（2026-11-26，纯客户端免后端发版）
+  - 顶栏与纸本无卡重构：省去顶栏「统计分析」整行大字，日期切换胶囊居中合并进导航栏释放 44pt 空间；总览、明细、类别页全面去白卡外壳与残留圆体字（`design: .rounded`），改用 0.5pt 暖灰细线与纸底留白分层
+  - 总览页主角化与三态解耦：`OverviewTabView` 周期汇总改为 34pt 衬线主角大数字 + 单行轻量三列次级指标；`TrendChartView` 拆分为「收支 | 余额 | 现金流」三态独立切换（一图一件事，未选中时不复读全月收支大字）；`HoloWaterfallChart` 头部精简为 2 行结论、行距放宽、右侧金额回归暖墨色并修复「期末水位」压条；`TopCategoryCard` 去掉双圆圈排名改用无卡 + 3pt 发丝占比条
+  - 明细页空间扩容与常驻联动保留：`DetailTabView` 保留顶部常驻趋势图 +「交易明细」头与下方列表独立滚动联动定位（点柱/横滑实时定位并高亮对应日期），去掉白卡外壳与冗余读数后首屏常驻直出 6 条完整明细
+  - 类别页精简与月度堆叠柱图：`CategoryTabView` 去掉厚重橙色大通栏，将轻量「支出/收入」与「项目筛选」合并单行；`HoloStackedAreaChart`「近 6 月」升级为 2 列紧凑可点击图例（点击高亮单类走势）+ 月度堆叠柱状图，并修复横轴月份整体右偏半格问题；`ProjectTabView` / `AccountTabView` 同步清理圆体并统一周期天数副标
+  - 统计口径与图表 Bug 修复：`FinanceAnalysisState` 新增 `effectiveChartEnd`（进行中周期趋势图横轴截断至今天，不再留未来空槽）与 `elapsedDayCount`（日均按已过天数计算，标示「已过 X/Y 天」）；`HoloCartesianChart` 横轴刻度优先对齐柱中心并修复双轴下退款净负柱戳穿 0 线压进横轴问题
+  - 原型与验证：`docs/design/2026-11-26-财务统计报表高审美改版原型.html`；`aesthetic_guard.py` 0 新增违例、`holo_build.py build` 真绿、图表几何 11,077 项断言 + `FinanceChartScaleTests` 20/20 + `HoloChartEnhancementTests` 13/13 + `HoloChartRenderSmokeTests` 1/1 全绿 + 无头模拟器逐屏实拍验收通过
+- **iOS**: 全局动效体系升级（Apple 临界阻尼弹簧语言）与模块打开 1–2 秒卡顿 / 转场文字抢跑根治（2026-11-26，纯客户端免后端发版）
+  - 统一动效物理语言：`HoloAnimation.quick / standard / smooth / enter / snappy / grounded` 与 `Animation.holoScreenTransition` 全面收敛为临界阻尼弹簧并新增 `HoloAnimation.resolved(_:reduceMotion:fallback:)` 统一 Reduce Motion 收口，同步更新《设计规范》§7；全库清理 `CategoryPicker` / `WeekView` / `ExpandedCalendarView` / `PopupCalendarSheet` / `FeedbackSheet` / `TaskCardView` 散落裸动画
+  - 状态变化细腻度：`HoloCountBadge` 与任务进度数字接入等宽数字滚动过渡，`HoloHeaderIconBtn` / `QuickTagChip` / 模块 Tab / FAB 补齐 `HoloPressStyle` 按压反馈，macOS 补齐 `holoHover` 悬停高亮；修复 `HoloLightResponse` 新插入视图 `KeyframeAnimator` 卡初值问题；全局 `HoloToast` 升级非对称弹性进出与替换态隔离；`HoloInlineState` 与今日看板加载→就绪补齐平滑过渡；侧边栏与顶栏胶囊采用 `matchedGeometryEffect` 滑动，习惯单页回顾改为方向性推入
+  - 跟手与可打断手势：`SwipeBackModifier` 改容器实宽 1:1 跟手、无动画事务实时追踪与速度自适应弹簧收尾；`SwipeActionView` 改渐近橡皮筋超拉、按进度浮现操作钮并修复慢拖过半误回弹
+  - 转场错层与 1–2 秒主线程卡顿根治：`AnyTransition.holoScreenTransition` 改为容器级 24pt 轻上浮 + 淡入，消除任务等内容先于模块底板出现的问题；任务页首帧改按需懒挂载可见视图模式与侧栏，并将 `TaskSnapshotReader.readAllSnapshotsInBackground()` 移至后台上下文读取；习惯页消除 `init` + `warmUp` 双倍全库同步刷新并延后回顾快照计算；财务账本去除 `init` 重复预算聚合；想法页幂等清理延后 500ms 避开进场帧；全局静态缓存 11 个高频视图内 30+ 处渲染期 `DateFormatter` / `NumberFormatter`
+  - 验证：独立干净 worktree 下 `holo_build.py build` 真绿，View Weight / ForEach / Banned API / Coupling 守门零新增违例
+- **iOS + 后端**: Holo Plus 付费墙编辑感重构、场景化门禁直达、权益表对齐与免费深度洞察调整为 1 次/天（2026-11-26，客户端重构+B 方案 StoreKit 配置；后端配额 2→1 改动待新版 iOS 上架后再发版）
+  - 付费墙结构与审美升级（`HoloPlusPaywallView`）：改为纸底无卡 + `HoloNoteSerif` 衬线主标题 + 一页一橙（去深褐发光黑卡、去白卡列表与按钮外发光）；底部固定吸底双卡（年/月左右并排 + 唯一主按钮），打开第一眼即见价格与开通按钮；完整 App Store 3.1.2 续费披露保留在滚动区底部，无障碍大字体自动取消吸底防死锁，弱网/商品拉取失败展示温和兜底与重试
+  - 场景化动态置顶与路径直达：新增 `HoloPlusGateContext.deepAnalysis` / `.lifePlan` 独立场景枚举，付费墙按触发来源把用户刚被拦的能力置顶高亮，其余 3 条从单一核心卖点池去重拼装；聊天流额度耗尽卡（`ChatMessageListPane`）与报告内追问 Dock（`ReportFollowUpDock`）点击升级改为按场景直达付费墙并支持购买后自动续跑，不再绕路通用会员中心丢上下文
+  - 权益对比表 1:1 对齐门禁（`HoloPlusBenefitComparisonTable` / `HoloMembershipCenterView`）：补齐全部 6 项实际拦截能力（账单智能导入、预算管理、财务分期、自定义账单周期、信用卡还款提醒、习惯补签），按三大类分组并去掉 `sparkles`；底部承诺同步修正为「日常记账、待办、想法与习惯打卡永久免费，你的个人记录始终归你所有。」
+  - 配额与 B 方案配置：普通用户深度洞察免费额度由 2 次/天调整为 1 次/天（同步改后端 `quotaPolicy.js`、`subscription-acceptance.test.js` 与客户端 `HoloEntitlementState` / 会员中心 / 权益表 / 付费墙）；`HoloPlus.storekit` 对齐 App Store Connect B 方案（¥98/年 + 7 天免费试用，¥12/月）
+  - 验证：后端配额单测 13/13、iOS `HoloPlusGateTests` 10/10 真绿、`aesthetic_guard.py` 0 新增违例、`coupling_guard.py` 本次涉及模块零新增耦合
+- **iOS**: 财务「固定支出」升级（订阅 / 分期 / 大件重构 + 到期提醒 + 36 个品牌图标 + 四合一外观选择器）& CoreData 纯增量安全自动升级（2026-11-26，纯客户端免后端发版）
+  - 信息架构与视觉重构：保持底部第 4 个 Tab「固定支出」，页内拆分为「订阅与周期」与「大件持有」双分段；遵循 Holo 无卡纸本高审美规范（衬线主角大数字、7 天内即将到期朱砂橙提示、即将到期 / 订阅中 / 分期中发丝进度条 / 折叠已停订），新建表单精简为「订阅 | 分期 | 大件」三段
+  - 多周期与仅提醒模式：周期扩展支持每周 / 每月 / 每季 / 每年；开放「到期自动写入账本」与扣款账户选择，仅提醒模式自动推进下次续费日且不重复灌入账本流水
+  - 订阅到期提醒与门禁：单条订阅独立开关与提前量（当天 / 提前 1 天 / 3 天 / 7 天），每条预排未来 2 期通知并区分自动记账与仅提醒文案；免费档支持 3 个订阅提醒，不提前露出付费墙、开启第 4 个撞墙时弹 Plus（`HoloPlusGateContext.subscriptionReminder`）；同步去掉通知设置页前置 Plus 锁并支持 7 天默认提前量，点击到期通知跳转财务模块
+  - 36 个订阅品牌图标与四合一外观融合：批量导入 AI / 国内影音 / 国际流媒体 / 生活电商游戏共 36 个品牌原色图标（兼容浅深色）；升级「品牌 | 贴纸 | Emoji | 经典」四合一外观选择器（带品牌关键词搜索与新建输入名称自动匹配），彻底解决引入贴纸后无法使用 Emoji 与经典图标的问题
+  - 稳定性与防卡死根治：拆分 `SpendingProjectsView` 首次同步与通知纯读刷新 + `syncRecurringProjects()` 脏标记幂等，根治财务模块与固定支出广播死循环卡死；`CoreDataStoreUpgrade` 新增 SQLite 真实列级只读核验（`isSQLiteAdditiveSchemaUpgrade`），安全向前纯增量加字段自动先备份再无损轻量迁移，不再因漏填手工白名单阻塞用户启动（删表/删列/改类型/降级仍严格拦截）
+  - 验证：`SubscriptionDueReminderTests` 7/7 + `CoreDataSchemaHistoryTests` 6/6 真绿，六道机器守门（View Weight / ForEach / Banned API / Test Mount / Aesthetic / Coupling）全部 0 新增违例
+- **iOS**: 想法头图重排「方案 B」——照片原比例满幅、贴纸站舞台、同图去重（东林 11-23 实报头图「尺寸不对、与正文割裂」，三方案对比原型拍板选 B；纯客户端免后端发版，零 Schema 改动）
+  - 根因：照片沿用了贴纸的摆法（固定 148 高、居中、两侧留白，宽图只占卡片 73% 宽）；原型只画过贴纸头图、照片在列表里的样子从未被设计；原型里的淡色舞台与细分隔线没落地；日期行夹在图与正文之间形成 76pt 空白带；同一张图既设头图又当正文附件时显示两次
+  - 照片头图：贴卡片顶边铺满，高度跟随照片比例并夹在 16:9 与 4:3 之间（竖图/全景裁中间；像素尺寸未同步到按 4:3；系统大字号压到最矮一档）；编辑页头图块用同一套比例规则；列表里点头图与点正文走同一入口
+  - 贴纸头图：站回原型的淡色舞台（纸色→衬底渐变 + 底边细线），列表 148 高 / 编辑页 232 高
+  - 卡片：头图通栏不进卡片内边距；日期行紧贴通栏下沿（图到正文空白 76→44）；照片通栏卡的纸张装饰（票根/对折/书签等）只画在下方纸面，不压照片；无头图卡片排版逐项不变
+  - 同图去重：列表里与头图是同一张照片的附件不再重复显示缩略图（编辑页附件网格与全屏浏览不动）；两次落库的编码与尺寸不同、文件哈希对不上，改按画面比对（中心方裁 24×24 灰度，相关系数 ≥0.997；门槛用真实照片校准——同图 0.9999、画面偏移 1% 即 0.992；纯色画面不参与判定）
+  - 头图缩放/位移：铺满态只放大不缩小（缩小会露底），平移夹在不露底范围内
+  - 验证：`ThoughtHeroLayoutTests` 9 例（UIHostingController 真实排版量通栏高度）+ `ThoughtHeroPhotoFingerprintTests` 4 例 + 相关 20 例回归全绿；模拟器新包启动→想法列表→编辑页无闪退、普通卡片 AX 坐标与改前一致；带头图卡片的实际观感待东林手机验收
+  - 未做：渐隐效果、「从现有附件设头图」入口、紧凑显示头图开关、调焦点（裁切固定取中间）
+- **iOS**: 习惯「今日详情抽屉」（`HabitTodayRecordSheet`）V3 视觉与信息架构重构（东林 11-19 拍板 HTML 原型落地，纯客户端免后端发版）
+  - 顶部去重与身份区：导航栏居中改轻量日期/结算口径（加不透明顶栏底衬防滚动穿帮），习惯名在身份区一次立稳并补齐今日状态胶囊（已打卡/待打卡/已记/未记）与规则标签（频率/目标/提醒/文件夹）
+  - 3 列核心 KPI 卡片（`HabitTodayDetailMetrics.swift`）：纯本地投影打卡（连续+最长 / 本月完成+较上月 / 累计坚持）、坏习惯（连续克制 / 本月发生 / 克制率）、计数（今日进度+进度条 / 本月日均 / 本月累计）、测量（最新+较上次 / 近期均值 / 区间范围，按真实记录数统计避免同日多条打架；0 条空态自动收起空壳、单条态不重复数字）
+  - 交互式可视化卡片（`HabitTodayVizCard.swift`）：打卡型由 7 个小圆点升级为「本月打卡日历 / 近 30 天」双视图，点击任意日期内联展示时间与备注，漏卡日直达「补录这天」；计数型复用公共件 `HoloBarChart`（含目标参考线），测量型复用 `HoloMiniTrendChart`（新增 `singlePointPrefix`，同日多条自动显示「当日最新」）
+  - 本地「节律观察」：按 `recordedAt` 统计常记录时段（含 `0h/12h/24h` 刻度微缩柱）与工作日/周末规律；不足 5 个记录日自动降级为温和起步提示，不硬凑百分比
+  - 底栏与备注体验：打卡完成后主按钮改为温和的「今日已完成 · 写条备注」（支持行内快速保存备注），撤销退居侧边；计数型支持底栏直接 `−1 / +1` 实时更新
+  - 原型与验证：`docs/design-prototypes/2026-11-19-habit-today-detail-redesign.html`；`holo_build.py` 编译与构建守门全绿 + 无头模拟器 3 轮实拍与只读子代理挑刺儿复核通过
+- **iOS**: 「记一笔」弹层空间改版 + 分类长按拖拽排序（东林 11-09 两轮拍板，五态 HTML 原型 1:1 落实，纯客户端免后端发版）
+  - 空间账根治（分类只露一行的根因=键盘 350pt 吃掉半屏）：键盘瘦身 350→240pt——运算符 ÷×－+ 从独占一行 56pt 大键压成托盘顶排条 4 小 chip（视觉 28pt/命中区 44pt）与快捷金额并排，主键盘 5 行×56→4 行×46；两段式 ✓/AC/⌫/↩︎ 语义全保留，AmountMath 零改动（`HoloAmountKeypad` 加 `operatorsInTray` 开关，退款弹层维持旧 5 行不变）
+  - 键盘状态机：打开弹层默认收起（一级宫格 10 格两行全量可见）；只有点金额框（或托盘快捷金额 chip）才弹出，点分类/信息卡/Tab/滚动区等其他任何交互一律收起；键盘态点「最近使用」chip 只选中不收键盘（敲数字→点 chip→✓ 一步保存链路保命脉）
+  - **口径更正（2026-11-16）**：上一行「打开弹层默认收起」已作废——东林 11-15 实报后恢复「打开即弹数字键盘」（`1965460e3`），现行口径见 `docs/standards/设计规范.md` 文首「已拍板口径」第 2 条
+  - 分类卡去标题行：「选择分类/⚙管理」整行删除，「最近使用」顶卡头；下钻二级态改「‹ 分类名」返回小胶囊（高 24）
+  - 长按双语义（iOS 原生惯例）：长按科目格原地松手=打开现有分类管理页；长按后拖动=排序——被拖格放大悬浮+原位虚线占位，落位即持久化；一级在一级内、二级在父级内、支出/收入各自独立，「＋新增」恒末位；**复用 Category 既有排序字段（与分类管理页同源），零新字段/零 CloudKit 影响**；拖动会话期间锁弹层滚动防跟手
+  - 坑处理：隐藏系统分类「余额调整」不在宫格但排序保存须同层全量提交，自动接末位（否则每次拖完一级弹「分类已发生变化，请重试」存不进），测试覆盖
+  - Tab 分段控件：支出/收入下划线式改灰轨道+白浮起块（对齐设计规范 §8.8，顺还存量债）
+  - 测试：新增 `CategoryGridReorderTests` 16 用例（顺序持久化/层级隔离/末位规则/隐藏分类）+ 相关 11 套件 207 测 0 败；模拟器冒烟过（默认无键盘/键盘区实测 240pt/打开不闪退）；长按与拖拽手感待真机验收
+  - 坑在档：iOS 26.3 模拟器测试中途崩溃被静默剔除总数——「0 失败」须核对开始数=通过数（本轮实抓 8 例）
 - **iOS**: 习惯·暂停（Holo Plus 权益）——健身受伤/出差等场景让习惯「休息而不弃坑」，连续进度冻结保留，纯 iOS 无后端发版
   - 冻结口径（东林拍板「47 天暂停 10 天回来打卡 = 48」）：暂停期间连续天数原样冻结、恢复后接着涨；实现铁律**记录优先于窗口**（暂停当天已打卡照常计数，避免「上午打卡下午暂停数字倒掉」）+ 窗口只豁免「没做」的日子（窗口外漏卡照常断，冻结≠无限豁免）+ 关窗统一到昨天（没打开 App 的日子没见过习惯回来，不算断）
   - 统计口径：完成率/期望天数分母挖掉冻结日（暂停不拉低成绩）；统计页月历暂停日浅灰「休」标记（不红不绿）；暂停日不算补签漏卡；累计与历史记录一分不动；坏习惯暂停日不算克制也不算破戒；每周 N 次习惯整周落在暂停内则该周不参与达标判定
@@ -236,6 +293,19 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS**: 财务模块极端数值省略（`12345…`）全盘清扫与排版修复（2026-11-29，纯客户端免后端发版）
+  - 统计分析-项目与账户页（`ProjectTabView` / `AccountTabView` / `ScopeInsightSections`）：项目详情头卡有预算时由单行四列拥挤排布改为 **2×2 双行网格**（上行总支出/总收入，下行净投入或净收益/预算剩余或超支），每格宽度翻倍并将「净收益」提升为列标题；`ScopeHeadCell` 水平内边距收至 10pt、缩放下限放宽至 `0.55`，「本期汇总」三格统一切换为 `NumberFormatter.compactCurrency`；项目与账户列表行右侧金额列声明 `.fixedSize(horizontal: true, vertical: true)` + `.layoutPriority(1)`，长项目名自动让位给金额与预算百分比
+  - 账户与项目管理列表及详情页（`FinanceProjectListView` / `FinanceProjectDetailView` / `AccountListView` / `AccountDetailView`）：项目汇总卡支持收入超支出时自动显示「净收益」并补齐缩放保护；项目行与分类预算行副标预算改用 `compactCurrency` 且右侧金额列加 `.layoutPriority(1)`；项目详情与账户详情三列指标、36pt 账户大余额、信用卡本期账单与可用额度、分类构成百分比（`minWidth: 34` 兼容 `100%`）全量补齐 `.monospacedDigit()` + `.lineLimit(1)` + `.minimumScaleFactor`
+  - 固定支出、预算与统计报表（`SpendingProjectsView` / `SpendingProjectDetailView` / `OverviewTabView` / `CategoryTabView` / `DetailTabView` / `CategoryComparisonListView` / `BudgetDetailView` / `KanbanBudgetSection`）：固定支出「年化」「总购置」「购入」、统计总览三列次级指标（总收入/净结余/日均或月均支出）、明细页顶部收支汇总与按日分组头、科目对比 74pt 定宽列、预算三格统计（今日支出/日均可用）全面切换为 `compactCurrency` 并补齐单行缩放与布局优先级
+  - 验证：`FinanceProjectRepositoryTests` 新增千万/亿级极端金额与超长项目名边界单测（28/28 全绿），六道静态守门 0 新增违例
+- **iOS**: 每周回顾「确认过的理解」重复/错周拉取与推送打开中央竖条根治（2026-11-26，纯客户端免后端发版）
+  - 确认理解重复与旧理解混入：`HoloResolvedKnowledge` 新增真实确认时间 `confirmedAt`（取用户 `.confirm` 操作 `issuedAt`，不受后台证据刷新或迁移 `aliasImport` 污染）；新增 `WeeklyReviewMath.selectConfirmedInsights` 纯函数，统一按周一 00:00 + `confirmedAt` 过滤、按确认时间倒序稳定排序并按文案去重，修复同一文案重复出现 3 次及旧理解误入本周问题
+  - 推送打开中央竖条根治：根因是加载态纵向 `ScrollView` 未设宽、收缩成约 20pt 宽（仅包裹 `ProgressView`）再涂 `holoPaper` 背景，与导航容器 `holoBackground` 形成中央竖带；给 `ScrollView` 与加载态 `ProgressView` 补满 `.frame(maxWidth: .infinity)`、`background(Color.holoPaper.ignoresSafeArea())`，`WeekReviewNavContainerBackground` 统一为 `Color.holoPaper`，且 `.task` 先同步渲染四项足迹快照再异步补查确认理解，首帧直出内容
+  - 验证：`WeeklyReviewAggregatorTests` 9/9 真绿、`aesthetic_guard.py` 0 新增违例
+- **iOS**: 环形图引导线标签叠字修复（东林 11-08 真机截图：任务统计「本期完成来自哪些清单」看不清写的是什么）
+  - 根因：环形图组件（财务分类页与任务统计共用唯一实现 HoloDonutChart）判断「名字画进彩色环带」只看扇区角度不看名字宽度——财务两字分类名（餐饮/交通）恰好塞得进约 25pt 宽的环带，任务清单「Holo 开发任务」这类长名硬塞进去后横穿环带，与引导线、行末占比挤在同一水平线上糊成一团（50/50 两扇区时名字正落在左右两侧，最坏情形）
+  - 修复：环带内名称加几何准入——名字文本框须整个落在环带内（按扇区所在角度真实计算：环顶/环底环带是横的放得下四个字，左右两侧环带是竖的只容两个字），塞不下并入行末「名字+占比」；行末放不下保名字弃占比、纯名字仍放不下按宽截断加省略号（全名在图例行），不再画出界压到环上；按加粗宽度测量，选中时名字不跳位。财务短分类名的环带内观感不变
+  - 回归场景：图表样板页（`-HoloChartGallery`）「占比」补 50/50 双清单长名实录场景；纯 iOS 无后端发版
 - **iOS**: 预算不动根治——「记了东京旅游项目的消费预算条一直不动」（东林 10-5 反馈）根因不是项目消费被排除（计算层 fetchSpentAmount 谓词只有账户/时间窗/类型/软删/对账排除，挂项目交易从不缺席，FinanceProjectRepository 头注释铁律+既有单测钉死），真凶是**刷新断链**：预算卡/账本汇总/今天页全部只靠 `.financeDataDidChange` 通知重算，而 FinanceRepository 核心写方法落库后一个都不广播，只有财务页 FAB/深链/退款等零星入口各自补发——AI 说话记账（IntentRouter）、聊天内编辑、搜索页/账户详情/证据复核内编辑表单全部漏发，用户用这些入口记账后全 App 预算停在旧数
   - 修复A（单一水龙头）：通知下沉仓库层——addTransaction/updateTransaction/deleteTransaction/分期三方法/addRefundTransaction/bookTransactionAtomically 落库成功后统一广播一次；分期组逐笔落库不逐笔广播（整组一次）；bookTransactionAtomically 幂等命中提前返回不广播；今后任何新入口自动获得刷新，不再依赖入口层自觉补发。入口层既有补发（FinanceView/HomeView/AddTransactionSheet 退款）暂保留为兜底冗余（双发只多重算一次，无害；三文件有并行在途改动本轮不碰，待收口后统一清理）
   - 修复B：KanbanBudgetSection 补 `.onReceive(.financeDataDidChange)`（旧版看板 flag 路径；看板常驻时 onAppear 不重触发，此前即使通知发了也不刷新）；新版「今天减负」页不渲染该组件，不受影响
@@ -292,6 +362,12 @@
 - **iOS**: 修复首页底部导航高亮残留——进入「记忆长廊」再退回首页，底部导航的「记忆长廊」一直保持选中态不消失。「个人」走 sheet 在 `onDismiss` 兜底复位，而「记忆长廊」走常驻导航栈，退回时无清理逻辑；改为在 `onChange(of: activeScreen)` 统一入口里「回到首页（activeScreen == nil）即复位 selectedTab」，覆盖所有常驻模块，不只是记忆长廊
 
 ### Improvements
+- **iOS**: 全 App 120Hz ProMotion 高刷启用、冷启动主线程风暴治理与习惯/HoloAI/列表滑动掉帧根治（2026-11-28，纯客户端免后端发版，零 Schema 改动）
+  - 120Hz 高刷对齐：`Info.plist` 补齐 `CADisableMinimumFrameDurationOnPhone = true`；移除 `DailyKanbanEntryButton`（20fps）与 `MemoryWarmLightTransition`（60fps）的 `TimelineView` 帧率上限并补齐隐藏脏标记；`ChatScrollController` `CADisplayLink` 对齐 60–120Hz
+  - 冷启动与 CloudKit 同步主线程风暴根治（iPhone 17 Pro 真机 `xctrace` 实证）：修复 `HoloApp` 冷启动 `.task` 与 `.onAppear → handleScenePhaseChange(.active)` 双倍重跑，非首屏通知排期/小组件快照/记忆观测/标签维护延后 2.5–4.0s 错峰并波次间 `Task.yield()`；`ThoughtSemanticChangeFeed` 将全量对账与 `ThoughtTopicVerifier.evaluationVersion` 移至后台 `newBackgroundContext()` 且每轮只算 1 次（消除每条想法主线程重扫 `Topic` 表 60ms+ 阻塞），远端变更 `handleRemoteChange` 加 2.0s 防抖
+  - 习惯模块点亮动效与滚动瘦身：`HabitModuleViewModel` 打卡确认改单习惯增量投影（`HabitProjectionData.updatingHabit` + `tryRecordFacts(for:)`）并过滤本地写入引发的 150ms 二次全库刷新；`HabitLightDirector` 几何状态改为非 `@Published` `stage`、飞行光点拆入独立 `HabitLightFlightStore` 并去掉逐帧 `.blur`；`HabitRowView` 当月缝线由 30+ `ZStack` 子视图改为单 `Canvas` 绘制；`HabitTodayView` iOS 18+ 改用 `onScrollGeometryChange` / `onGeometryChange` 消除滚动每帧 `GeometryReader + PreferenceKey` 树归约
+  - HoloAI 对话与全 App 列表减负：`ChatMessageListPane` 去掉 `scrollController` `@ObservedObject` 与 O(N²) `aiHeaderMessageIDs`，`ChatMessageViewData` 预计算 `showsAIHeader` 并精简 `==`；`MessageBubbleView` 去掉 2 个全局 `@ObservedObject` 并补齐菜单「复制」，`AIReadableResponseView` 去掉逐段 `.textSelection(.enabled)`；`VisualAssetRepository.resolvePlacement` / `Category+Icon` / `ThoughtTopicLinkProjection` / `MemoryGalleryHeroBanner` 补齐内存缓存与后台加载；`DetailTabView` 改 `LazyVStack` + 聚合缓存；`SwipeActionView` 隐藏时摘除窗口 `UIPanGestureRecognizer`；`HoloRecordArrival` 改定向发布源并短路无事件休眠
+  - 防回归：`ScrollAndMotionPerfGuardTests` 5/5 + `HabitLightDirectorTests` 15/15 + `ChatMessageViewDataAgentResultTests` 23/23 + `ReleaseGateFiveEntryUITests` 1/1 全绿；新增静态性能守门 `BuildScripts/perf_render_guard.py`（578 文件 0 新增违例）；iPhone 17 Pro 真机实测通过
 - **iOS**: 同步后刷新风暴收敛（掉帧治理第一批）——iCloud 同步落地瞬间全 App 曾被连环重拉放大卡顿：同步事件「一开始就当数据落地」就触发全模块刷新（失败/进行中也刷，记忆模块独立容器的同步也误触发）；财务修复扫描有 7 个入口都能强开全库扫描且可互相叠跑；修复删除无差别连发六域通知；首页信号灯对多域通知逐条重查重发布。现改为：只有「已结束且成功」的主容器数据导入才触发刷新（尾部合并 500ms、窗口上限 2s 必发，持续导入不再被无限推迟）；扫描单工作者（正在扫时任何新请求只记待补做，扫完补一轮，绝不叠跑；超时只记日志不重开）；修复删除按实际受影响的数据域精准通知；信号灯状态没变不重复发布、多域通知 200ms 合并成一次、首页不可见时只记脏回到首页再算。纯调度层改动：无数据迁移、不碰 CloudKit、无需后端发版；新增 14 项调度语义测试全绿（含「强制请求绕不过在途扫描」「过期回调清不掉新任务状态」等关键断言），Debug/Release 构建绿。**性能收益待真机验证**：本批修的是嫌疑最大的「同步→刷新放大」路径，若同步期间滑动仍掉帧，下一批目标为想法卡片文字测量与导览标记采集两个独立热点（真机诊断已见）
 - **iOS**: 交易发生时间（时分秒）入明细页展示——此前交易实际几点发生只在数据里，界面上任何位置都看不到（iPhone 点开交易进编辑表单，「日期」行只显示「9月30日 周三」纯日期；iPad 右栏详情有时分无秒），查「这笔钱当天几点花的」无从下手；现编辑已有交易时「日期」行显示完整时刻「9月30日 周三 14:30:45」（当天带「（今天）」标记），iPad 右栏详情属性行同步补齐到秒。**口径（东林拍板）：时分秒只在明细页放出来，列表页一律不带**——账本/分析明细/账户流水/搜索等列表保持原样不显时间，避免每行冗余破坏列表观感；新建记账不显示时间（交易尚未发生，且日期弹层只暴露日期组件、时分不可改，不暗示可编辑）；改日期只动日期部分、发生时刻原样保留（既有行为不变）。纯 iOS 界面改动，无需后端发版
 - **iOS**: 任务详情「来自想法」来源卡上移至标题正下方——想法转来的任务标题常被提炼改写，回忆「当时的原话」是高频动作，此前来源卡垫在属性设置区（时间/清单/优先级/状态/目标）之后，要滑约 2 屏到页底才能看到；现移到标题卡之后，打开详情第一屏即见。卡片样式、内容、点击跳回想法详情的行为均不变；普通任务（无来源）不显示该卡不受影响。纯客户端改动，无需后端发版；改动前后对比原型存档于 `docs/design-prototypes/task-detail-source-thought-prototype.html`
@@ -300,6 +376,7 @@
 - **backend**: 升级 hono 4.13 / @hono/node-server 2.x（框架版本，无业务改动）
 - **docs**: 规范文档归类重组——创建 `docs/standards/` 规范中心，集中 6 个开发/Prompt/图表/Agent 规范文档，新增 `INDEX.md` 按场景索引；清理根目录临时过程文件（findings/progress/task_plan/memory）
 - **docs**: 键盘避让事故复盘沉淀进开发守则（三轮误判错误模式、`KeyboardAvoidanceDisabler` 修复方案）；速查表加「键盘弹出输入框被顶起」条目；自检清单加键盘检查项
+- **docs**: 「已拍板口径」入册——首页布局不许动、记一笔打开即弹键盘、个人页 Holo Plus 入口置顶、原型即契约 1:1、交易时分秒只在明细页、App 内不加调试入口：这六条都是东林拍板过的产品口径，此前只记在助手的记忆里、仓库文档查不到，多次在改版时被顺带翻转；现写入 `设计规范.md` 文首（含动工前对照清单），`INDEX.md` 与根目录 `AGENTS.md` 同步加入口。同批：`quality-redlines.md` §4 补「东林日用设备恒装最新开发包——排查先拿证据，禁拿『没装新包』当解释」；`开发规范.md` 纠正流程图里的 `git add .`（与「提交只暂存自己改动的文件」的并行会话纪律冲突），并给「全局中文化」加三语现状注
 
 ### Notes
 - **后端发版**: 语音转写按入口分流数字归一化（想法/任务保留口述原文）——iOS 侧已随本批提交（语音请求带 source 标识），服务端 app.js 路由改动与 5 个配套测试已完成但**暂未提交未发版**（后端工作区另有在途改动待确认，按东林决定暂缓）；待下次后端发版一并生效，生效前想法模块语音数字仍会被归一化（无破坏）

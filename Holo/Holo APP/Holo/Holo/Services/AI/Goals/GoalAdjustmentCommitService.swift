@@ -470,9 +470,14 @@ final class GoalAdjustmentCommitService {
             goal.deadline = newDeadline
         }
         if var source = payload.resultSource, let newTarget = change.newTargetValue {
+            let oldTarget = source.targetValue ?? goal.metricTargetValueDouble
             source.targetValue = newTarget
             payload.resultSource = source
             goal.metricTargetValueDouble = newTarget
+            if let oldTarget {
+                let updated = GoalQuickAdjustService.updatedTitle(goal.title, oldTarget: oldTarget, newTarget: newTarget)
+                if updated != goal.title { goal.title = updated }
+            }
         }
         goal.updatedAt = Date()
     }

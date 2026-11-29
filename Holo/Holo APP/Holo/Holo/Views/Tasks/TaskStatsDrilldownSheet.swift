@@ -40,7 +40,7 @@ struct TaskStatsDrilldownSheet: View {
         case .missingTime: return String(localized: "缺少完成时间的任务")
         case .attentionOverdue: return String(localized: "当前逾期")
         case .attentionUnscheduled: return String(localized: "重要但未安排时段")
-        case .attentionUnclassified: return String(localized: "待整理")
+        case .attentionUnclassified: return String(localized: "待确认")
         }
     }
 
@@ -227,7 +227,8 @@ struct TaskStatsDrilldownSheet: View {
                         onUndo: {
                             completionCoordinator.undo(in: repository)
                             HapticManager.light()
-                        }
+                        },
+                        completedTaskID: completionCoordinator.pending?.taskID
                     )
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.bottom, 6)

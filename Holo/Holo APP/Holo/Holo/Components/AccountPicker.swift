@@ -32,7 +32,7 @@ struct AccountPicker: View {
             
             // 账户列表
             VStack(spacing: HoloSpacing.sm) {
-                ForEach(accounts, id: \.objectID) { account in
+                ForEach(accounts.renderable, id: \.objectID) { account in
                     AccountRow(
                         account: account,
                         // 使用 objectID 比较，避免因 Core Data 模型字段不一致导致崩溃
@@ -103,7 +103,8 @@ struct AccountRow: View {
 
                     let balance = FinanceRepository.shared.getAccountBalance(account)
                     Text(formatBalance(balance))
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
                         .foregroundColor(balance >= 0 ? .holoTextSecondary : .holoError)
                 }
                 
@@ -121,6 +122,7 @@ struct AccountRow: View {
                 RoundedRectangle(cornerRadius: HoloRadius.md)
                     .fill(isSelected ? Color.holoPrimary.opacity(0.05) : Color.clear)
             )
+            .contentShape(Rectangle())
         }
     }
 

@@ -107,6 +107,92 @@ test("v2 字典 9 个新事件名全部在白名单内（双端契约：iOS 枚�
   assert.equal(JSON.parse(byName.get("receipt_booking_started").params).entry, "shortcutScreenshot");
 });
 
+test("v2.1 字典 2 个新事件名全部在白名单内（第二周留存钩子漏斗；双端契约：iOS 枚举同步变更）", async () => {
+  const database = createDatabase({ dbPath: ":memory:" });
+  const store = createProductEventStore(database.db);
+  const app = createTestApp({ productEventStore: store });
+
+  const events = [
+    makeEvent({ name: "notification_opened", params: { source: "weekly_review", target: "replay" } }),
+    makeEvent({ name: "weekly_review_viewed", params: { weekStart: "2026-11-02" } }),
+  ];
+  const response = await sendEvents(app, events);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).accepted, 2);
+  assert.equal(store.count(), 2);
+
+  const byName = new Map(store.listByDevice("device-a").map((row) => [row.name, row]));
+  assert.equal(JSON.parse(byName.get("notification_opened").params).target, "replay");
+  assert.equal(JSON.parse(byName.get("weekly_review_viewed").params).weekStart, "2026-11-02");
+});
+
+test("v2.2 字典 2 个新事件名全部在白名单内（留存漏斗第一环 + 付费转化终点；双端契约：iOS 枚举同步变更）", async () => {
+  const database = createDatabase({ dbPath: ":memory:" });
+  const store = createProductEventStore(database.db);
+  const app = createTestApp({ productEventStore: store });
+
+  const events = [
+    makeEvent({ name: "notification_permission", params: { status: "granted" } }),
+    makeEvent({ name: "paywall_purchase_completed", params: { result: "purchased" } }),
+  ];
+  const response = await sendEvents(app, events);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).accepted, 2);
+  assert.equal(store.count(), 2);
+
+  const byName = new Map(store.listByDevice("device-a").map((row) => [row.name, row]));
+  assert.equal(JSON.parse(byName.get("notification_permission").params).status, "granted");
+  assert.equal(JSON.parse(byName.get("paywall_purchase_completed").params).result, "purchased");
+});
+
+test("v2.3 字典 6 个「一个发现」事件名全部在白名单内（iOS 已随 1.1.7 包带上；双端契约：iOS 枚举同步变更）", async () => {
+  const database = createDatabase({ dbPath: ":memory:" });
+  const store = createProductEventStore(database.db);
+  const app = createTestApp({ productEventStore: store });
+
+  const events = [
+    makeEvent({ name: "discovery_enabled", params: { scope: "all" } }),
+    makeEvent({ name: "discovery_disabled", params: { reason: "settings" } }),
+    makeEvent({ name: "discovery_review_opened", params: { surface: "card" } }),
+    makeEvent({ name: "discovery_today_shown", params: { surface: "card" } }),
+    makeEvent({ name: "discovery_today_action", params: { action: "confirm" } }),
+    makeEvent({ name: "discovery_pending_action", params: { action: "snooze" } }),
+  ];
+  const response = await sendEvents(app, events);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).accepted, 6);
+  assert.equal(store.count(), 6);
+
+  const byName = new Map(store.listByDevice("device-a").map((row) => [row.name, row]));
+  assert.equal(JSON.parse(byName.get("discovery_enabled").params).scope, "all");
+  assert.equal(JSON.parse(byName.get("discovery_today_action").params).action, "confirm");
+  assert.equal(JSON.parse(byName.get("discovery_pending_action").params).action, "snooze");
+});
+
+test("v2.4 字典 6 个留存补盲事件名全部在白名单内（上报健康/会话时长/识图漏斗中段/推送送达/通知开关/Widget）", async () => {
+  const database = createDatabase({ dbPath: ":memory:" });
+  const store = createProductEventStore(database.db);
+  const app = createTestApp({ productEventStore: store });
+
+  const events = [
+    makeEvent({ name: "analytics_flush_failure", params: { reason: "4xx", dropped: "12", queue: "3" } }),
+    makeEvent({ name: "app_session_end", params: { duration: "180" } }),
+    makeEvent({ name: "receipt_booking_outcome", params: { step: "review", result: "cancelled" } }),
+    makeEvent({ name: "push_token_registered", params: { result: "success" } }),
+    makeEvent({ name: "notification_settings_changed", params: { scope: "weeklyReview", enabled: "false" } }),
+    makeEvent({ name: "widget_engaged", params: { widget: "todo", action: "tap" } }),
+  ];
+  const response = await sendEvents(app, events);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).accepted, 6);
+  assert.equal(store.count(), 6);
+
+  const byName = new Map(store.listByDevice("device-a").map((row) => [row.name, row]));
+  assert.equal(JSON.parse(byName.get("analytics_flush_failure").params).reason, "4xx");
+  assert.equal(JSON.parse(byName.get("receipt_booking_outcome").params).result, "cancelled");
+  assert.equal(JSON.parse(byName.get("notification_settings_changed").params).scope, "weeklyReview");
+});
+
 test("空数组、超 100 条批次、params 非对象拒绝 400", async () => {
   const app = createTestApp();
   assert.equal((await sendEvents(app, [])).status, 400);

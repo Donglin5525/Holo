@@ -455,6 +455,13 @@ struct AgentDeepAnalysisDetailSheet: View {
                     }
                 } else {
                     opening(model)
+                    if !result.components.isEmpty {
+                        VStack(spacing: 10) {
+                            ForEach(result.components) { component in
+                                ReportComponentView(component: component)
+                            }
+                        }
+                    }
                     recommendationsSection(model.recommendations)
                     observationsSection(model.observations)
                     trendSection
@@ -553,9 +560,33 @@ struct AgentDeepAnalysisDetailSheet: View {
                 narrative: narrative,
                 question: userQuestion,
                 scopeLabel: result.scope?.displayLabel,
-                generatedAt: askedAt
+                generatedAt: askedAt,
+                digest: shareDigest
             )
         }
+    }
+
+    /// 一屏分享图摘要：研报版式取 reportStructure 小节，旧版式取观察章节
+    private var shareDigest: ReportShareDigest {
+        let model = narrative
+        if let report = result.reportStructure {
+            return .make(
+                title: result.title,
+                lede: model.keyInsight ?? result.narrativeSummary,
+                sections: report.sections.map { .init(title: $0.title, paragraphs: $0.paragraphs) },
+                conclusions: report.conclusionItems.map(\.text),
+                recommendations: model.recommendations.map { (title: $0.title, body: $0.body) },
+                components: result.components
+            )
+        }
+        return .make(
+            title: model.openingTitle,
+            lede: model.keyInsight ?? model.openingBody,
+            sections: model.observations.map { .init(title: $0.title, paragraphs: [$0.body]) },
+            conclusions: [],
+            recommendations: model.recommendations.map { (title: $0.title, body: $0.body) },
+            components: result.components
+        )
     }
 
     /// 详情页展示的提问：优先本次提问（question），旧报告退回追问链根问题；都为空时不渲染提问卡。
@@ -607,7 +638,7 @@ struct AgentDeepAnalysisDetailSheet: View {
                 Image(systemName: "chart.line.uptrend.xyaxis")
                     .font(.system(size: 42, weight: .medium))
                     .foregroundColor(.holoPrimary.opacity(0.62))
-                Image(systemName: "sparkles")
+                Image(systemName: "smallcircle.filled.circle")
                     .font(.system(size: 19, weight: .bold))
                     .foregroundColor(.holoPrimary)
                     .offset(x: 45, y: -43)
@@ -647,7 +678,7 @@ struct AgentDeepAnalysisDetailSheet: View {
     private var header: some View {
         HStack(alignment: .center) {
             HStack(spacing: 10) {
-                Image(systemName: "sparkles")
+                Image(systemName: "smallcircle.filled.circle")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.holoPrimary)
                     .frame(width: 34, height: 34)
@@ -918,12 +949,15 @@ struct AgentDeepAnalysisDetailSheet: View {
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text(observation.body)
-                .font(.system(size: 15.5, weight: .regular))
-                .foregroundColor(dark ? Color.white.opacity(0.78) : Color.holoTextPrimary.opacity(0.86))
-                .lineSpacing(7)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            // 与研报版式同一可读性规则：超长段按句界拆分，只强调短主题句与数字
+            ForEach(Array(AgentDeepReportView.readableParagraphs([observation.body]).enumerated()), id: \.offset) { _, paragraph in
+                Text(AgentDeepReportView.emphasizedParagraph(paragraph))
+                    .font(.system(size: 15.5, weight: .regular))
+                    .foregroundColor(dark ? Color.white.opacity(0.78) : Color.holoTextPrimary.opacity(0.84))
+                    .lineSpacing(7)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
 
             if let assertions = observation.metricAssertions,
                assertions.contains(where: { $0.value != nil }) {
@@ -1054,8 +1088,9 @@ struct AgentDeepAnalysisDetailSheet: View {
                                     .font(.system(size: 13, weight: .bold))
                                     .foregroundColor(.holoTextPrimary.opacity(0.82))
 
+                                // 橙点=来源条数预览（封顶 8），与下方「N 条可核对来源」一致，免得像卡住的加载圈
                                 HStack(spacing: 4) {
-                                    ForEach(0..<min(evidence.count, 4), id: \.self) { _ in
+                                    ForEach(0..<min(evidence.count, 8), id: \.self) { _ in
                                         Circle()
                                             .fill(Color.holoPrimary.opacity(0.55))
                                             .frame(width: 5, height: 5)
@@ -1086,6 +1121,15 @@ struct AgentDeepAnalysisDetailSheet: View {
 
                 if isEvidenceExpanded {
                     VStack(spacing: 0) {
+                        // 区块说明（2026-11-21 东林实报看不懂依据区）：一句话交代它是干嘛的
+                        Text("报告里的数字都出自下面这些核对条目，每条是从你的记录里算出的一句事实，可逐条对照。")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.holoTextSecondary.opacity(0.9))
+                            .lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 2)
+                            .padding(.bottom, 8)
                         ForEach(Array(evidence.enumerated()), id: \.offset) { index, item in
                             if index > 0 {
                                 Divider()
@@ -1095,8 +1139,14 @@ struct AgentDeepAnalysisDetailSheet: View {
 
                             if let drilldown = item.drilldown, let onFinanceDrilldown {
                                 Button {
+                                    // 「点按核对」必达（2026-11-10 东林实报「点不进去直接退回」）：
+                                    // 报告页是全屏弹层，dismiss 动画未落定时深链要开的新页会被
+                                    // SwiftUI 静默丢弃（同窗单呈现规则，2026-10-14 识图复核同款
+                                    // 事故）——先收弹层，落定后再派发深链
                                     dismiss()
-                                    onFinanceDrilldown(drilldown)
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                                        onFinanceDrilldown(drilldown)
+                                    }
                                 } label: {
                                     evidenceCard(item)
                                 }

@@ -59,6 +59,16 @@ final class GoalRepository: ObservableObject {
             NSSortDescriptor(key: "updatedAt", ascending: false)
         ]
         goals = DuplicateRowFilter.deduplicatingCopies((try? context.fetch(request)) ?? [])
+        hasLoadedOnce = true
+    }
+
+    /// 首次使用才读取（init 保持零 I/O）。习惯页、每周回顾、进展提示等不经过目标页 / Today 的入口
+    /// 读取 goals 前必须先调用，否则冷启动直达时会把「还没加载」当成「没有目标」。
+    private var hasLoadedOnce = false
+
+    func loadIfNeeded() {
+        guard !hasLoadedOnce else { return }
+        loadGoals()
     }
 
     func activeGoalsForAI(limit: Int) -> [Goal] {
@@ -134,6 +144,13 @@ final class GoalRepository: ObservableObject {
         goal.metricTargetValueDouble = draft.metricTargetValue
         goal.baselineValueDouble = draft.goalKind == .target ? draft.metricBaselineValue : nil
         goal.sourceHabitId = draft.metricSource == .habit ? draft.sourceHabitId : nil
+        if draft.metricSource == .ledger {
+            goal.ledgerScopePayload = draft.ledgerScope
+        } else if draft.metricSource == .healthKit {
+            goal.healthMetricKindEnum = draft.healthMetricKind
+        } else {
+            goal.ledgerScope = nil
+        }
         goal.baselineDate = now
     }
 
@@ -160,7 +177,7 @@ final class GoalRepository: ObservableObject {
     /// 批量更新目标字段。nil 参数表示不修改该字段。
     /// 量化字段：goalKind 传 .process 会清空全部量化配置（切回过程型）；
     /// metricUnit/metricTargetValue/metricBaselineValue 沿用双层可选约定（.some(nil)=清空）；
-    /// metricSource/sourceHabitId 变化视为换口径，累计起点 baselineDate 重置为当前时刻。
+    /// metricSource/sourceHabitId/ledgerScope 变化视为换口径，累计起点 baselineDate 重置为当前时刻。
     func updateFields(
         _ goal: Goal,
         title: String? = nil,
@@ -177,6 +194,11 @@ final class GoalRepository: ObservableObject {
         metricBaselineValue: Double?? = nil,
         metricSource: GoalMetricSource? = nil,
         sourceHabitId: UUID?? = nil,
+        ledgerScope: GoalLedgerScopePayload?? = nil,
+        healthMetricKind: GoalHealthMetricKind?? = nil,
+        metricComparison: GoalResultComparison? = nil,
+        metricComparisonIsExplicit: Bool? = nil,
+        metricStartDate: Date?? = nil,
         expectedPlanRevisionID: UUID? = nil
     ) throws {
         let priorRow = GoalPlanRevisionStore.latestRevisionRow(goalID: goal.id, in: context)
@@ -188,6 +210,22 @@ final class GoalRepository: ObservableObject {
         }
         let priorAttributes = goal.dictionaryWithValues(forKeys: Array(goal.entity.attributesByName.keys))
         var insertedRevision: GoalPlanRevisionMO?
+        let previousKind = goal.goalKindEnum
+        let previousSource = goal.metricSourceEnum
+        let previousHabitID = goal.sourceHabitId
+        let previousHealthKind = goal.healthMetricKindEnum
+        let previousPlanSource = priorRow?.planPayloadV2?.resultSource
+        let previousLedgerScope = goal.ledgerScopePayload ?? previousPlanSource?.ledgerScope
+        let nextUnit = metricUnit ?? goal.metricUnit
+        if (goalKind ?? previousKind) != .process, (metricSource ?? previousSource) == .manual,
+           previousSource != .manual || !HoloQuantityUnit.sameStorageUnit(previousPlanSource?.unit ?? goal.metricUnit, nextUnit) {
+            let logs = GoalMetricLog.fetchRequest()
+            logs.predicate = NSPredicate(format: "goalId == %@", goal.id as CVarArg)
+            logs.fetchLimit = 1
+            guard try context.count(for: logs) == 0 else {
+                throw GoalAdjustmentCommitError.validation(String(localized: "这个目标已有手动数值记录。请沿用原单位，或用新单位另建目标。"))
+            }
+        }
         if let title { goal.title = title }
         if let summary { goal.summary = summary }
         if let domain { goal.goalDomain = domain }
@@ -205,6 +243,7 @@ final class GoalRepository: ObservableObject {
                 goal.baselineValue = nil
                 goal.baselineDate = nil
                 goal.sourceHabitId = nil
+                goal.ledgerScope = nil
             } else if goal.baselineDate == nil {
                 // 过程型转量化：以转换时刻为累计/速率起点
                 goal.baselineDate = Date()
@@ -214,37 +253,61 @@ final class GoalRepository: ObservableObject {
         if let metricTargetValue { goal.metricTargetValueDouble = metricTargetValue }
         if let metricBaselineValue { goal.baselineValueDouble = metricBaselineValue }
 
-        // 换源/换源习惯：口径变了，旧累计起点无意义，重置为当前时刻
-        let sourceChanged = (metricSource != nil && metricSource != goal.metricSourceEnum)
-            || (sourceHabitId != nil && sourceHabitId != goal.sourceHabitId)
+        // 换源/换源习惯/换账本范围：口径变了，旧累计起点无意义，重置为当前时刻
+        let startChanged = metricStartDate.map { $0 != goal.baselineDate } ?? false
+        let sourceChanged = (goalKind != nil && goalKind != previousKind)
+            || (metricSource != nil && metricSource != previousSource)
+            || (sourceHabitId.map { $0 != previousHabitID } ?? false)
+            || (healthMetricKind.map { $0 != previousHealthKind } ?? false)
+            || (ledgerScope.map { $0 != previousLedgerScope } ?? false)
         if let metricSource { goal.metricSourceEnum = metricSource }
         if let sourceHabitId { goal.sourceHabitId = sourceHabitId }
-        if sourceChanged && goal.isQuantitative {
-            goal.baselineDate = Date()
+        if let ledgerScope, goal.metricSourceEnum != .healthKit { goal.ledgerScopePayload = ledgerScope }
+        if goal.metricSourceEnum == .healthKit {
+            if let healthMetricKind { goal.healthMetricKindEnum = healthMetricKind }
+            if sourceChanged { goal.baselineValueDouble = nil }
+        }
+        if goal.isQuantitative && (sourceChanged || startChanged) {
+            goal.baselineDate = goal.goalKindEnum == .cumulative ? metricStartDate.flatMap { $0 } ?? Date() : Date()
         }
         if goal.isQuantitative && goal.metricSource == nil {
             goal.metricSource = GoalMetricSource.manual.rawValue
         }
         goal.updatedAt = Date()
         do {
-            if let priorRow, var next = priorRow.planPayloadV2 {
-                let old = next
+            if priorRow?.planPayloadV2 != nil || metricComparison != nil {
+                var next = priorRow?.planPayloadV2 ?? GoalPlanResolver.legacyBaselinePayload(goal: goal, legacySummary: nil, now: Date())
+                let old = priorRow?.planPayloadV2
                 next.intent.deadline = goal.deadline
                 next.intent.successCriteria = goal.desiredOutcome
                 if !goal.isQuantitative { next.resultSource = nil }
-                else if sourceChanged || next.resultSource == nil {
-                    next.resultSource = GoalPlanResolver.legacyBaselinePayload(goal: goal, legacySummary: nil, now: Date()).resultSource
+                else if sourceChanged || next.resultSource == nil || (goal.metricSourceEnum == .healthKit && next.resultSource?.sourceType != .healthKit) {
+                    next.resultSource = GoalPlanResolver.legacyResultSource(goal: goal)
                 } else {
                     next.resultSource?.targetValue = goal.metricTargetValueDouble
                     next.resultSource?.unit = goal.metricUnit
                     next.resultSource?.baselineValue = goal.baselineValueDouble
+                    if startChanged {
+                        next.resultSource?.baselineObservedAt = goal.baselineDate
+                        if next.resultSource?.sourceType == .habit && next.resultSource?.aggregation == .sum {
+                            next.resultSource?.countsFromBaseline = true
+                        }
+                    }
+                    if goal.metricSourceEnum == .ledger {
+                        next.resultSource?.ledgerScope = goal.ledgerScopePayload
+                    }
+                }
+                if let metricComparison { next.resultSource?.comparison = metricComparison }
+                if let metricComparisonIsExplicit { next.resultSource?.comparisonIsExplicit = metricComparisonIsExplicit }
+                if sourceChanged {
+                    updateResultBindings(in: &next, previous: previousPlanSource)
                 }
                 if next.resultSource?.sourceType != .ledger { next.fundSchedule = [] }
                 if old != next {
                     next.schemaVersion = 3
                     next.basis = GoalPlanDecisionBasisV2(origin: .adjustment, confirmedAt: Date(), selectedChangeSummaries: ["用户编辑目标条件"])
                     insertedRevision = try GoalPlanRevisionStore.makeRevisionRow(in: context, goalID: goal.id, sourceSessionID: nil,
-                        revisionNumber: Int(priorRow.revisionNumber) + 1, baseRevisionID: priorRow.id, operationID: UUID(), effectiveFrom: Date(), payload: next, legacySummary: nil)
+                        revisionNumber: Int(priorRow?.revisionNumber ?? 0) + 1, baseRevisionID: priorRow?.id, operationID: UUID(), effectiveFrom: Date(), payload: next, legacySummary: nil)
                 }
             }
             try context.save()
@@ -254,6 +317,31 @@ final class GoalRepository: ObservableObject {
             throw error
         }
         loadGoals()
+    }
+
+    private func updateResultBindings(in plan: inout GoalPlanPayloadV2, previous: GoalPlanResultSourceV2?) {
+        let replaced = Set([previous?.sourceID, previous?.ledgerScope?.accountID].compactMap { $0 })
+        plan.bindings.removeAll { binding in
+            binding.role == .result && !binding.isGoalOwned && binding.entityID.map { replaced.contains($0) } == true
+        }
+        guard let source = plan.resultSource else { return }
+        let type: GoalPlanBindingEntityType
+        let id: UUID
+        if source.sourceType == .habit, let habitID = source.sourceID {
+            type = .habit
+            id = habitID
+        } else if source.sourceType == .ledger, let accountID = source.ledgerScope?.accountID {
+            type = .account
+            id = accountID
+        } else {
+            return
+        }
+        guard !plan.bindings.contains(where: { $0.isActive && $0.entityType == type && $0.entityID == id }) else { return }
+        plan.bindings.append(GoalPlanBindingV2(
+            id: GoalPlanBindingV2.stableID(entityType: type, entityID: id), entityType: type,
+            entityID: id, role: .result, effectiveFrom: source.baselineObservedAt,
+            isGoalOwned: false
+        ))
     }
 
     func linkTask(_ task: TodoTask, to goal: Goal) throws {
@@ -289,18 +377,127 @@ final class GoalRepository: ObservableObject {
     }
 
     func deleteGoal(_ goal: Goal) throws {
-        // 手动记录与目标无 Core Data 关系，删除目标时一并清理，避免孤儿数据
-        for log in getMetricLogs(for: goal) {
-            context.delete(log)
-        }
-        context.delete(goal)
-        try context.save()
-        loadGoals()
+        try deleteGoal(goal, deletingOwnedEntities: false)
     }
 
-    func deleteGoal(id: UUID) throws {
+    /// 删除目标时会被一并删除的「目标创建」实体清单（isGoalOwned 绑定）。
+    /// 复用/手动挂进来的旧习惯、旧任务不在其中——它们有自己的生活，只解除关联。
+    struct OwnedEntityImpact {
+        let ownedHabits: [Habit]
+        let ownedTasks: [TodoTask]
+
+        var isEmpty: Bool { ownedHabits.isEmpty && ownedTasks.isEmpty }
+
+        var summaryText: String {
+            var parts: [String] = []
+            if !ownedHabits.isEmpty {
+                parts.append(String(localized: "\(ownedHabits.count) 个习惯"))
+            }
+            if !ownedTasks.isEmpty {
+                parts.append(String(localized: "\(ownedTasks.count) 个任务"))
+            }
+            return parts.joined(separator: "、")
+        }
+    }
+
+    /// 读取当前生效计划里的目标专属绑定，解析成真实对象（已删/已归档的跳过）。
+    /// 查询全部走本仓库 context——测试注入的独立上下文同样成立，不串 shared 单例的库。
+    func ownedEntityImpact(of goal: Goal) -> OwnedEntityImpact {
+        guard let row = GoalPlanRevisionStore.latestRevisionRow(goalID: goal.id, in: context),
+              let payload = row.planPayloadV2 else {
+            return OwnedEntityImpact(ownedHabits: [], ownedTasks: [])
+        }
+        let now = Date()
+        var habits: [Habit] = []
+        var tasks: [TodoTask] = []
+        for binding in payload.activeBindings(at: now) where binding.isGoalOwned {
+            guard let entityID = binding.entityID else { continue }
+            switch binding.entityType {
+            case .habit:
+                // 自带 deletedAt == nil AND isArchived == NO 过滤
+                if let habit = GoalWorkshopCommitService.fetchHabit(id: entityID, in: context) {
+                    habits.append(habit)
+                }
+            case .task:
+                let request = TodoTask.fetchRequest()
+                request.predicate = NSPredicate(format: "id == %@ AND deletedFlag == NO", entityID as CVarArg)
+                request.fetchLimit = 1
+                if let task = try? context.fetch(request).first {
+                    tasks.append(task)
+                }
+            case .budget, .account, .fundSchedule:
+                continue
+            }
+        }
+        return OwnedEntityImpact(ownedHabits: habits, ownedTasks: tasks)
+    }
+
+    /// 删除目标；deletingOwnedEntities = true 时连同目标创建的习惯（硬删，记录级联）
+    /// 与任务（软删进回收站，30 天可恢复）一起删除，其余关联实体仅解除关联。
+    /// 全程在同一 context 事务内完成；保存成功后再发各模块通知。
+    func deleteGoal(_ goal: Goal, deletingOwnedEntities: Bool) throws {
+        guard goal.deletedAt == nil else { return }
+        let now = Date()
+        let impact = deletingOwnedEntities ? ownedEntityImpact(of: goal) : nil
+        // 目标创建的任务：整批一个回收站批次（软删标记，与任务模块单删同链路可恢复）
+        if let impact, !impact.ownedTasks.isEmpty {
+            let title = goal.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let shortTitle = title.count > 16 ? String(title.prefix(16)) + "…" : title
+            let batch = RecycleBinService.makeSingleItemBatch(
+                module: .task,
+                summary: String(localized: "删除目标 · \(shortTitle.isEmpty ? String(localized: "无标题") : shortTitle)"),
+                context: context,
+                now: now
+            )
+            for task in impact.ownedTasks {
+                // 打软删标记后 goal.sortedTasks（过滤 deletedAt）就看不到它了，解绑必须在这里一并做
+                task.goal = nil
+                task.deletedFlag = true
+                task.markDeleted(batchId: batch.id)
+                task.updatedAt = now
+            }
+        }
+        // 单条软删（deletedAt != nil, deletedBatchId == nil）：
+        // 避免在 NavigationStack 退栈动画完成前 context.delete 触发 Core Data 悬空崩溃，并对齐全库 SoftDeletable 规范。
+        for log in getMetricLogs(for: goal) {
+            log.deletedAt = now
+            log.deletedBatchId = nil
+        }
+        for task in goal.sortedTasks {
+            task.goal = nil
+        }
+        for habit in goal.sortedHabits {
+            habit.goal = nil
+        }
+        // 目标创建的习惯硬删（与习惯模块单删同语义：记录随 Habit→HabitRecord 级联规则带走）
+        var deletedHabitIDs: [UUID] = []
+        if let impact {
+            for habit in impact.ownedHabits {
+                deletedHabitIDs.append(habit.id)
+                context.delete(habit)
+            }
+        }
+        if UserDefaults.standard.string(forKey: "holo.today.focusGoalID") == goal.id.uuidString {
+            UserDefaults.standard.removeObject(forKey: "holo.today.focusGoalID")
+        }
+        goal.deletedAt = now
+        goal.deletedBatchId = nil
+        goal.updatedAt = now
+        try context.save()
+        loadGoals()
+        TodoRepository.shared.loadActiveTasks()
+        HabitRepository.shared.loadActiveHabits()
+        for habitID in deletedHabitIDs {
+            HabitRepository.shared.notifyDataChange(habitId: habitID)
+        }
+        for taskID in impact?.ownedTasks.map(\.id) ?? [] {
+            TodoRepository.shared.notifyTaskChange(.deleted, taskId: taskID)
+        }
+    }
+
+    func deleteGoal(id: UUID, deletingOwnedEntities: Bool = false) throws {
         guard let goal = findGoal(by: id) else { return }
-        try deleteGoal(goal)
+        try deleteGoal(goal, deletingOwnedEntities: deletingOwnedEntities)
     }
 
     private func parseDate(_ text: String?) -> Date? {
@@ -414,16 +611,35 @@ extension GoalRepository {
     /// 记一笔。写完后 touch goal.updatedAt 触发详情页 ObservedObject 刷新，
     /// 进度每次展示时实时重算，无需任何缓存同步
     @discardableResult
-    func addMetricLog(for goal: Goal, value: Double, date: Date = Date(), note: String? = nil) throws -> GoalMetricLog {
+    func addMetricLog(
+        for goal: Goal, value: Double, date: Date = Date(), note: String? = nil, recordID: UUID? = nil
+    ) throws -> GoalMetricLog {
+        if let recordID {
+            let request = GoalMetricLog.fetchRequest()
+            request.predicate = NSPredicate(format: "id == %@", recordID as CVarArg)
+            request.fetchLimit = 1
+            if let existing = try context.fetch(request).first {
+                guard existing.goalId == goal.id, existing.deletedAt == nil else {
+                    throw GoalAdjustmentCommitError.validation(String(localized: "这项记录的状态已变化，请重新核对目标。"))
+                }
+                return existing
+            }
+        }
         let log = GoalMetricLog(context: context)
-        log.id = UUID()
+        log.id = recordID ?? UUID()
         log.goalId = goal.id
         log.date = date
         log.value = value
         log.note = note
         log.createdAt = Date()
+        let previousUpdatedAt = goal.updatedAt
         goal.updatedAt = Date()
-        try context.save()
+        do { try context.save() }
+        catch {
+            context.delete(log)
+            goal.updatedAt = previousUpdatedAt
+            throw error
+        }
         loadGoals()
         return log
     }

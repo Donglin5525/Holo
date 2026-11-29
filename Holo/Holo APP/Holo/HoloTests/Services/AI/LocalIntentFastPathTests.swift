@@ -1,0 +1,236 @@
+//
+//  LocalIntentFastPathTests.swift
+//  HoloTests
+//
+//  P1/P2 本地确定性快通道单测：覆盖习惯打卡、简单建任务、完成任务、简单记账的正例与反例防误判。
+//
+
+import XCTest
+@testable import Holo
+
+@MainActor
+final class LocalIntentFastPathTests: XCTestCase {
+
+    private var fixedDate: Date {
+        var comps = DateComponents()
+        comps.year = 2026
+        comps.month = 11
+        comps.day = 28
+        comps.hour = 10
+        comps.minute = 0
+        return Calendar.current.date(from: comps)!
+    }
+
+    private func makeSnapshot(
+        habits: [LocalIntentFastPathSnapshot.HabitCandidate] = [
+            .init(name: "俯卧撑", isNumericType: false, unitText: ""),
+            .init(name: "喝水", isNumericType: true, unitText: "ml"),
+            .init(name: "跑步", isNumericType: true, unitText: "公里")
+        ],
+        tasks: [LocalIntentFastPathSnapshot.TaskCandidate] = [
+            .init(title: "买牛奶"),
+            .init(title: "提交报销单"),
+            .init(title: "周报整理"),
+            .init(title: "周报发送")
+        ],
+        accounts: [String] = ["招商银行信用卡", "微信零钱", "支付宝"],
+        projects: [String] = ["日本旅行"],
+        categoryResolver: (@MainActor (String) async -> (primary: String, sub: String)?)? = { note in
+            switch note {
+            case "咖啡", "星巴克": return ("餐饮", "饮品")
+            case "打车": return ("交通", "打车")
+            case "午饭": return ("餐饮", "午餐")
+            default: return nil
+            }
+        }
+    ) -> LocalIntentFastPathSnapshot {
+        LocalIntentFastPathSnapshot(
+            activeHabits: habits,
+            activeTasks: tasks,
+            accountNames: accounts,
+            activeProjectNames: projects,
+            referenceDate: fixedDate,
+            resolveExpenseCategory: categoryResolver
+        )
+    }
+
+    // MARK: - P1 习惯打卡
+
+    func testHabitCheckInPositiveCases() async {
+        let snapshot = makeSnapshot()
+
+        let b1 = await LocalIntentFastPath.match(text: "俯卧撑打卡", snapshot: snapshot)
+        XCTAssertEqual(b1?.first?.intent, .checkIn)
+        XCTAssertEqual(b1?.first?.extractedData?["habitName"], "俯卧撑")
+        XCTAssertEqual(b1?.first?.routeSource, "local_fast_path")
+
+        let b2 = await LocalIntentFastPath.match(text: "打卡俯卧撑", snapshot: snapshot)
+        XCTAssertEqual(b2?.first?.intent, .checkIn)
+        XCTAssertEqual(b2?.first?.extractedData?["habitName"], "俯卧撑")
+
+        let b3 = await LocalIntentFastPath.match(text: "喝水 500ml", snapshot: snapshot)
+        XCTAssertEqual(b3?.first?.intent, .checkIn)
+        XCTAssertEqual(b3?.first?.extractedData?["habitName"], "喝水")
+        XCTAssertEqual(b3?.first?.extractedData?["value"], "500")
+        XCTAssertEqual(b3?.first?.extractedData?["unit"], "ml")
+
+        let b4 = await LocalIntentFastPath.match(text: "跑步5公里", snapshot: snapshot)
+        XCTAssertEqual(b4?.first?.intent, .checkIn)
+        XCTAssertEqual(b4?.first?.extractedData?["habitName"], "跑步")
+        XCTAssertEqual(b4?.first?.extractedData?["value"], "5")
+        XCTAssertEqual(b4?.first?.extractedData?["unit"], "公里")
+    }
+
+    func testHabitCheckInFallbackCases() async {
+        let snapshot = makeSnapshot()
+
+        // 未匹配已有习惯
+        let unknown = await LocalIntentFastPath.match(text: "冥想打卡", snapshot: snapshot)
+        XCTAssertNil(unknown)
+
+        // 历史补卡回退云端
+        let past = await LocalIntentFastPath.match(text: "昨天俯卧撑打卡", snapshot: snapshot)
+        XCTAssertNil(past)
+
+        // 数值型习惯没给数值回退云端
+        let missingVal = await LocalIntentFastPath.match(text: "喝水打卡", snapshot: snapshot)
+        XCTAssertNil(missingVal)
+
+        // 疑问/情绪回退云端
+        let question = await LocalIntentFastPath.match(text: "今天俯卧撑打卡了吗？", snapshot: snapshot)
+        XCTAssertNil(question)
+    }
+
+    // MARK: - P1 简单建任务
+
+    func testCreateTaskPositiveCases() async {
+        let snapshot = makeSnapshot()
+
+        let b1 = await LocalIntentFastPath.match(text: "提醒我明天下午3点复查", snapshot: snapshot)
+        XCTAssertEqual(b1?.first?.intent, .createTask)
+        XCTAssertEqual(b1?.first?.extractedData?["title"], "复查")
+        XCTAssertEqual(b1?.first?.extractedData?["dueDate"], "2026-11-29 15:00")
+
+        let b2 = await LocalIntentFastPath.match(text: "明天下午去打球", snapshot: snapshot)
+        XCTAssertEqual(b2?.first?.intent, .createTask)
+        XCTAssertEqual(b2?.first?.extractedData?["title"], "去打球")
+        XCTAssertEqual(b2?.first?.extractedData?["dueDate"], "2026-11-29")
+
+        let b3 = await LocalIntentFastPath.match(text: "记得买猫粮", snapshot: snapshot)
+        XCTAssertEqual(b3?.first?.intent, .createTask)
+        XCTAssertEqual(b3?.first?.extractedData?["title"], "买猫粮")
+    }
+
+    func testCreateTaskFallbackCases() async {
+        let snapshot = makeSnapshot()
+
+        // 重复规则必须回退云端走 taskRepeat parser
+        let repeatTask = await LocalIntentFastPath.match(text: "提醒我每天晚上10点吃药", snapshot: snapshot)
+        XCTAssertNil(repeatTask)
+
+        // 多动作复合句回退云端
+        let multi = await LocalIntentFastPath.match(text: "明天下午3点复查，顺便买牛奶", snapshot: snapshot)
+        XCTAssertNil(multi)
+
+        // 过去式陈述句不得误建任务
+        let pastStmt = await LocalIntentFastPath.match(text: "今天中午已经吃了拉面", snapshot: snapshot)
+        XCTAssertNil(pastStmt)
+
+        // 规划类问句不得误建任务
+        let plan = await LocalIntentFastPath.match(text: "帮我规划一下明天的安排", snapshot: snapshot)
+        XCTAssertNil(plan)
+    }
+
+    // MARK: - P1 完成任务
+
+    func testCompleteTaskPositiveAndFallbackCases() async {
+        let snapshot = makeSnapshot()
+
+        let b1 = await LocalIntentFastPath.match(text: "完成买牛奶", snapshot: snapshot)
+        XCTAssertEqual(b1?.first?.intent, .completeTask)
+        XCTAssertEqual(b1?.first?.extractedData?["taskKeyword"], "买牛奶")
+
+        let b2 = await LocalIntentFastPath.match(text: "提交报销单搞定了", snapshot: snapshot)
+        XCTAssertEqual(b2?.first?.intent, .completeTask)
+        XCTAssertEqual(b2?.first?.extractedData?["taskKeyword"], "提交报销单")
+
+        // 模糊多命中（周报整理 + 周报发送）必须回退云端
+        let ambiguous = await LocalIntentFastPath.match(text: "完成周报", snapshot: snapshot)
+        XCTAssertNil(ambiguous)
+
+        // 否定句不得误判
+        let negated = await LocalIntentFastPath.match(text: "买牛奶还没完成", snapshot: snapshot)
+        XCTAssertNil(negated)
+    }
+
+    // MARK: - P2 简单记账
+
+    func testSimpleExpensePositiveCases() async {
+        let snapshot = makeSnapshot()
+
+        let b1 = await LocalIntentFastPath.match(text: "咖啡 28", snapshot: snapshot)
+        XCTAssertEqual(b1?.first?.intent, .recordExpense)
+        XCTAssertEqual(b1?.first?.extractedData?["amount"], "28")
+        XCTAssertEqual(b1?.first?.extractedData?["note"], "咖啡")
+        XCTAssertEqual(b1?.first?.extractedData?["primaryCategory"], "餐饮")
+        XCTAssertEqual(b1?.first?.extractedData?["subCategory"], "饮品")
+
+        let b2 = await LocalIntentFastPath.match(text: "打车 35.5", snapshot: snapshot)
+        XCTAssertEqual(b2?.first?.intent, .recordExpense)
+        XCTAssertEqual(b2?.first?.extractedData?["amount"], "35.5")
+        XCTAssertEqual(b2?.first?.extractedData?["primaryCategory"], "交通")
+
+        let b3 = await LocalIntentFastPath.match(text: "午饭花了 42", snapshot: snapshot)
+        XCTAssertEqual(b3?.first?.intent, .recordExpense)
+        XCTAssertEqual(b3?.first?.extractedData?["amount"], "42")
+        XCTAssertEqual(b3?.first?.extractedData?["note"], "午饭")
+        XCTAssertEqual(b3?.first?.extractedData?["subCategory"], "午餐")
+    }
+
+    func testSimpleExpenseFallbackCases() async {
+        let snapshot = makeSnapshot()
+
+        // 分类不明确 → 回退云端，绝不落待分类
+        let unknownCat = await LocalIntentFastPath.match(text: "杂七杂八东西 88", snapshot: snapshot)
+        XCTAssertNil(unknownCat)
+
+        // 退款 / 分期 / 收入 / AA → 回退云端
+        let refund = await LocalIntentFastPath.match(text: "咖啡退款 28", snapshot: snapshot)
+        XCTAssertNil(refund)
+        let installment = await LocalIntentFastPath.match(text: "买电脑分期 6000", snapshot: snapshot)
+        XCTAssertNil(installment)
+
+        // 提及具体账户或项目 → 回退云端
+        let accountMention = await LocalIntentFastPath.match(text: "支付宝咖啡 28", snapshot: snapshot)
+        XCTAssertNil(accountMention)
+        let projectMention = await LocalIntentFastPath.match(text: "日本旅行咖啡 28", snapshot: snapshot)
+        XCTAssertNil(projectMention)
+
+        // 多数字/多笔复合句 → 回退云端
+        let multiNum = await LocalIntentFastPath.match(text: "2杯咖啡 56", snapshot: snapshot)
+        XCTAssertNil(multiNum)
+        let multiItem = await LocalIntentFastPath.match(text: "咖啡 28 打车 35", snapshot: snapshot)
+        XCTAssertNil(multiItem)
+
+        // 历史日期 → 回退云端
+        let pastDay = await LocalIntentFastPath.match(text: "昨天咖啡 28", snapshot: snapshot)
+        XCTAssertNil(pastDay)
+    }
+
+    // MARK: - 全局防误判护栏
+
+    func testGlobalGuardrailsBlockChatAndComplexInputs() async {
+        let snapshot = makeSnapshot()
+
+        let cases = [
+            "今天好累不想做俯卧撑打卡",
+            "最近消费怎么这么高？",
+            "咖啡 28，顺便提醒我明天复查",
+            "把明天下午3点的复查改到后天"
+        ]
+        for input in cases {
+            let result = await LocalIntentFastPath.match(text: input, snapshot: snapshot)
+            XCTAssertNil(result, "不应命中本地快通道：\(input)")
+        }
+    }
+}

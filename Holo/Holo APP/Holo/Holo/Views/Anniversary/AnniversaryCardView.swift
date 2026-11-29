@@ -103,12 +103,16 @@ struct AnniversaryCardView: View {
         }
     }
 
-    private var infoLine: String {
+    private static let cardDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        let baseDate = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
         formatter.setLocalizedDateFormatFromTemplate("yMMMd")
+        return formatter
+    }()
 
-        var parts: [String] = [formatter.string(from: baseDate)]
+    private var infoLine: String {
+        let baseDate = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
+
+        var parts: [String] = [Self.cardDateFormatter.string(from: baseDate)]
         if anniversary.repeatYearly { parts.append(String(localized: "每年")) }
         if anniversary.reminderEnabled {
             if let preset = AnniversaryReminderPreset(rawValue: anniversary.reminderDaysBefore) {
@@ -168,7 +172,7 @@ struct AnniversaryHeroCard: View {
     @ViewBuilder
     private var todayBadge: some View {
         if anniversary.isToday {
-            Text(String(localized: "🎉 就是今天"))
+            Text(String(localized: "就是今天"))
                 .font(.system(size: 10.5, weight: .heavy))
                 .foregroundColor(Color(hex: "#C2410C"))
                 .padding(.horizontal, 11)
@@ -230,7 +234,7 @@ struct AnniversaryHeroCard: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text("\(anniversary.displayDays)")
-                    .font(.system(size: 54, weight: .heavy, design: .rounded))
+                    .font(.holoHeroNumber(size: 54))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .animation(HoloAnimation.smooth, value: anniversary.displayDays)
@@ -313,7 +317,7 @@ struct AnniversaryHeroCard: View {
             }
             .padding(.top, 14)
 
-            Text(String(localized: "就是今天 🎉"))
+            Text(String(localized: "就是今天"))
                 .font(.system(size: 36, weight: .heavy, design: .rounded))
                 .foregroundColor(.white)
                 .padding(.top, 12)
@@ -338,7 +342,7 @@ struct AnniversaryHeroCard: View {
         switch anniversary.anniversaryType {
         case .birthday: return String(localized: "🎂 今天到了 · 生日快乐")
         case .anniversary: return String(localized: "❤️ 今天到了 · 周年快乐")
-        default: return String(localized: "✨ 今天到了")
+        default: return String(localized: "今天到了")
         }
     }
 
@@ -364,11 +368,15 @@ struct AnniversaryHeroCard: View {
         return parts.joined(separator: " · ")
     }
 
-    private var heroDateText: String {
+    private static let heroDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        let baseDate = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
         formatter.setLocalizedDateFormatFromTemplate("M月d日EEEE")
-        return formatter.string(from: baseDate)
+        return formatter
+    }()
+
+    private var heroDateText: String {
+        let baseDate = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
+        return Self.heroDateFormatter.string(from: baseDate)
     }
 }
 

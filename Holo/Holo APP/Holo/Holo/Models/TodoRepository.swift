@@ -323,7 +323,8 @@ class TodoRepository: ObservableObject {
         sourceThought: Thought? = nil,
         sourceTextSnippet: String? = nil,
         plannedStart: Date? = nil,
-        plannedEnd: Date? = nil
+        plannedEnd: Date? = nil,
+        timeWindow: TaskTimeWindow = .unspecified
     ) throws -> TodoTask {
         if plannedStart != nil || plannedEnd != nil {
             // R06（2026-10-04 体检）：非法时段抛可捕获错误——precondition 是进程终止，catch 接不住
@@ -353,6 +354,8 @@ class TodoRepository: ObservableObject {
         }
         // 记录来源文字快照（选中文字转化时，供正文 ✅ 标记反向定位）
         task.sourceTextSnippet = sourceTextSnippet
+        // 模糊时段只对带钟点的截止时间有意义（全天任务不参与冲突判定）
+        task.timeWindowRaw = (dueDate != nil && !isAllDay) ? timeWindow.rawValue : 0
 
         // 调度提醒通知（绝对提醒不需要截止日期，scheduleReminder 内部按模式分别处理）
         if let reminders = reminders, !reminders.isEmpty {
@@ -417,7 +420,8 @@ class TodoRepository: ObservableObject {
         isAllDay: Bool? = nil,
         list: TaskListUpdate? = nil,
         reminders: Set<TaskReminder>? = nil,
-        plannedTime: TaskPlannedTimeUpdate? = nil
+        plannedTime: TaskPlannedTimeUpdate? = nil,
+        timeWindow: TaskTimeWindow? = nil
     ) throws {
         // R06（2026-10-04 体检）：先验证后变更——旧实现在检查前已改其他字段，
         // 抛错会留下部分修改的对象
@@ -437,12 +441,20 @@ class TodoRepository: ObservableObject {
         // 截止时间被改动时，需要把已调度的本地通知挪到新时间，
         // 否则旧通知仍按原时间响、新通知不会建（通知是一次性绑死在固定时间点的）。
         let dueDateChanged = dueDate != nil
+        let previousTiming = (task.dueDate, task.isAllDay)
         switch dueDate {
         case .set(let date): task.dueDate = date
         case .clear: task.dueDate = nil
         case nil: break
         }
         if let isAllDay = isAllDay { task.isAllDay = isAllDay }
+        // 模糊时段：显式传入才改；截止时刻真的变了（用户手动给了时刻）回到精确钟点。
+        // 比对实际值而非参数是否传入：详情页保存会整包回传未改动的日期，不能误清
+        if let timeWindow = timeWindow {
+            task.timeWindowRaw = timeWindow.rawValue
+        } else if previousTiming != (task.dueDate, task.isAllDay) {
+            task.timeWindowRaw = 0
+        }
         switch list {
         case .set(let targetList): task.list = targetList
         case .clear: task.list = nil
@@ -567,7 +579,7 @@ class TodoRepository: ObservableObject {
     /// 软删除任务（进入回收站）
     /// 单条删除建批次（东林 2026-09-06 拍板：保留 30 天、可自助恢复），与模块清空共用回收站链路。
     func deleteTask(_ task: TodoTask) throws {
-        let title = (task.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let shortTitle = title.count > 16 ? String(title.prefix(16)) + "…" : title
         let batch = RecycleBinService.makeSingleItemBatch(
             module: .task,

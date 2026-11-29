@@ -187,7 +187,7 @@ struct HabitTileView: View {
     private var iconChip: some View {
         Group {
             if EmojiCatalog.isEmojiIcon(habit.icon) {
-                Text(habit.icon).font(.system(size: 17))
+                habit.iconImage(size: 17)
             } else {
                 habit.iconImage(size: 17)
                     .foregroundColor(isCompleted ? .white : habit.habitColor)
@@ -1033,7 +1033,7 @@ struct HabitProgressHeader: View {
                         .font(.system(size: 14))
                         .foregroundColor(.holoToolTextSecondary)
                     Text("\(completed)")
-                        .font(.system(size: 33, weight: .heavy, design: .rounded))
+                        .font(.holoHeroNumber(size: 33))
                         .foregroundColor(.holoPrimary)
                     Text("/ \(total)")
                         .font(.system(size: 15, weight: .semibold))
@@ -1087,7 +1087,7 @@ struct HabitProgressHeader: View {
 
     private var subtitle: String {
         if total == 0 { return "" }
-        return isAllDone ? String(localized: "完美的一天 ✨") : String(localized: "还有 \(total - completed) 项待点亮")
+        return isAllDone ? String(localized: "今天的都做到了") : String(localized: "还有 \(total - completed) 项待点亮")
     }
 }
 

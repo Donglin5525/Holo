@@ -51,6 +51,9 @@ struct HomeView: View {
     /// 首页推送通道服务
     @ObservedObject private var scheduleService = HomeScheduleService.shared
 
+    /// 首页视觉模板（允许用户自由切换经典光球 / 纸本星象 / 盈亏月相）
+    @ObservedObject private var homeTemplate = HomeTemplateManager.shared
+
     /// 当前选中的导航标签
     @State private var selectedTab: BottomNavBar.TabItem = .ai
 
@@ -88,6 +91,8 @@ struct HomeView: View {
     @State private var showDailyKanban: Bool = false
     /// 周一晨报入口信号：点通知打开看板时置 true，让看板顶部展示上周小结卡
     @State private var showWeeklyBriefCard: Bool = false
+    /// 每周回顾入口信号：点通知打开个人页并 push 回顾页
+    @State private var pushWeeklyReviewOpen: Bool = false
 
     /// AI 对话页面的预填文本
     @State private var chatPrefillText: String?
@@ -110,6 +115,8 @@ struct HomeView: View {
 
     /// 从 AI 对话卡片跳转到个人目标详情
     @State private var pendingGoalDetailId: UUID?
+    /// 深链直达目标详情页（不借道 PersonalView → GoalListView 三层迷宫）
+    @State private var directGoalDetailTarget: DirectGoalDetailRoute?
 
     /// 从小组件跳转到想法详情
     @State private var pendingThoughtDetailId: UUID?
@@ -182,9 +189,18 @@ struct HomeView: View {
     
     var body: some View {
         ZStack {
-            // 背景色
+            // 根底色：原底色。常驻模块页与 iPad 的设置 / 个人页都盖在这层 ZStack 上、自己不带整页底色，
+            // 透出来的就是这里——所以它必须保持原色。
             Color.holoBackground
                 .ignoresSafeArea()
+
+            // 随一天的时间走的纸色：只在首页自己露面时铺，盖上来时与转场同步淡回原底色
+            //（否则会透给所有盖在上面的页面）。仅浅色模式生效，深色模式与正午仍是原底色；
+            // 见 HoloDaylightPaperBackground。
+            HoloDaylightPaperBackground()
+                .ignoresSafeArea()
+                .opacity(homePageIsOnTop ? 1 : 0)
+                .animation(.holoScreenTransition, value: homePageIsOnTop)
 
             // 首页内容：activeScreen 非 nil 时隐藏（但保留在视图树以维持状态）
             homeContent
@@ -255,6 +271,7 @@ struct HomeView: View {
                         }
                     },
                     pendingGoalDetailId: $pendingGoalDetailId,
+                    pushWeeklyReviewOpen: $pushWeeklyReviewOpen,
                     onClose: { sidebarSelection = .today }
                 )
                 .holoContentColumn(paintsBackground: false)
@@ -523,9 +540,27 @@ struct HomeView: View {
                     DispatchQueue.main.async {
                         DeepLinkState.shared.navigate(to: target)
                     }
-                }, pendingGoalDetailId: $pendingGoalDetailId)
+                }, pendingGoalDetailId: $pendingGoalDetailId, pushWeeklyReviewOpen: $pushWeeklyReviewOpen, onClose: {
+                    showPersonalView = false
+                })
                     .preferredColorScheme(DarkModeManager.shared.colorScheme)
             }
+        }
+        // 深链直达目标详情（从对话卡片 / 通知直接打开，关闭即原位返回）
+        .sheet(item: $directGoalDetailTarget) { route in
+            DirectGoalDetailSheet(
+                goalId: route.id,
+                onOpenLinkedEntity: { target in
+                    directGoalDetailTarget = nil
+                    DispatchQueue.main.async {
+                        DeepLinkState.shared.navigate(to: target)
+                    }
+                },
+                onClose: {
+                    directGoalDetailTarget = nil
+                }
+            )
+            .preferredColorScheme(DarkModeManager.shared.colorScheme)
         }
         // Deep Link / 小组件 - 快速记账
         .sheet(isPresented: $showAddTransactionSheet) {
@@ -787,21 +822,21 @@ struct HomeView: View {
                 showSettingsPage = false
                 showPersonalPage = false
                 if activeScreen != nil {
-                    _ = residentNavigation.dismissAll()
+                    residentNavigation.dismissAll()
                 }
 
             case .profile:
                 showSettingsPage = false
                 showPersonalPage = true
                 if activeScreen != nil {
-                    _ = residentNavigation.dismissAll()
+                    residentNavigation.dismissAll()
                 }
 
             case .settings:
                 showPersonalPage = false
                 showSettingsPage = true
                 if activeScreen != nil {
-                    _ = residentNavigation.dismissAll()
+                    residentNavigation.dismissAll()
                 }
 
             default:
@@ -831,7 +866,9 @@ struct HomeView: View {
         case .finance:
             FinanceView(
                 initialAnalysisDeepLink: pendingFinanceAnalysisDeepLink,
-                initialEvidenceReviewDeepLink: pendingFinanceEvidenceReviewDeepLink
+                initialEvidenceReviewDeepLink: pendingFinanceEvidenceReviewDeepLink,
+                // ZStack 常驻活性标记（2026-11-10）：隐藏时不得消费全局深链
+                isScreenActive: activeScreen == .finance
             )
             .preferredColorScheme(DarkModeManager.shared.colorScheme)
 
@@ -1028,8 +1065,124 @@ struct HomeView: View {
             }
         }
         .background(
-            backgroundDecorations
+            activeBackgroundDecorations
         )
+    }
+
+    @ViewBuilder
+    private var activeBackgroundDecorations: some View {
+        switch homeTemplate.currentStyle {
+        case .classic:
+            backgroundDecorations
+        case .sundial:
+            sundialAmbientBackground
+        case .moonPhase:
+            moonPhaseAmbientBackground
+        }
+    }
+
+    /// 纸本星象环境光：克制的暖纸微光晕 + 大径极细天文轨道
+    private var sundialAmbientBackground: some View {
+        TimelineView(.animation(minimumInterval: 0.1, paused: !backgroundMotionActive)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let drift = CGFloat(0.5 + 0.5 * sin(2 * .pi * t / 8.0))
+            let slowArc = (t / 120.0).truncatingRemainder(dividingBy: 1.0) * 360.0
+            ZStack {
+                Color.holoPaper
+                    .ignoresSafeArea()
+
+                // 顶部极淡暖日光晕
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color.holoPrimaryLight.opacity(0.18), Color.clear],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: 240
+                        )
+                    )
+                    .frame(width: 480, height: 480)
+                    .offset(x: 70, y: -150 + drift * 10)
+                    .blur(radius: 70)
+
+                // 底部极淡墨蓝空气感
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color.holoInfo.opacity(0.07), Color.clear],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: 220
+                        )
+                    )
+                    .frame(width: 420, height: 420)
+                    .offset(x: -90, y: 180 - drift * 8)
+                    .blur(radius: 65)
+
+                // 大径极细天文弧线
+                Circle()
+                    .trim(from: 0.05, to: 0.34)
+                    .stroke(Color.holoAlmanacInk.opacity(0.08), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
+                    .frame(width: 390, height: 390)
+                    .rotationEffect(.degrees(slowArc))
+            }
+            .allowsHitTesting(false)
+        }
+        .scaleEffect(homeWidthTier == .expanded ? 1.6 : (homeWidthTier == .medium ? 1.25 : 1.0))
+    }
+
+    /// 盈亏月相环境光：晨昏雾感渐变 + 缓慢呼吸星尘细点
+    private var moonPhaseAmbientBackground: some View {
+        TimelineView(.animation(minimumInterval: 0.1, paused: !backgroundMotionActive)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let drift = CGFloat(0.5 + 0.5 * sin(2 * .pi * t / 9.0))
+            let twinkleA = 0.35 + 0.65 * (0.5 + 0.5 * sin(2 * .pi * t / 4.8))
+            let twinkleB = 0.35 + 0.65 * (0.5 + 0.5 * sin(2 * .pi * t / 6.2 + 1.4))
+            ZStack {
+                Color.holoPaper
+                    .ignoresSafeArea()
+
+                // 中心柔和月雾光晕
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.holoInfo.opacity(0.11),
+                                Color.holoPrimaryLight.opacity(0.09),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 20,
+                            endRadius: 250
+                        )
+                    )
+                    .frame(width: 500, height: 500)
+                    .offset(y: -12 + drift * 10)
+                    .blur(radius: 75)
+
+                // 右上淡琥珀晨昏晕
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [Color.holoPrimary.opacity(0.07), Color.clear],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: 190
+                        )
+                    )
+                    .frame(width: 360, height: 360)
+                    .offset(x: 110, y: -170 - drift * 8)
+                    .blur(radius: 60)
+
+                // 4 颗克制呼吸的细微星点
+                decorDot(color: .holoAlmanacInk, size: 3.0, radius: 182, angle: -24, opacity: twinkleA * 0.7)
+                decorDot(color: .holoPrimary, size: 3.5, radius: 196, angle: 48, opacity: twinkleB * 0.85)
+                decorDot(color: .holoInfo, size: 3.0, radius: 174, angle: 142, opacity: twinkleA * 0.75)
+                decorDot(color: .holoAlmanacInk, size: 2.5, radius: 188, angle: 235, opacity: twinkleB * 0.65)
+            }
+            .allowsHitTesting(false)
+        }
+        .scaleEffect(homeWidthTier == .expanded ? 1.6 : (homeWidthTier == .medium ? 1.25 : 1.0))
     }
 
     // MARK: - 子视图
@@ -1040,6 +1193,12 @@ struct HomeView: View {
 
     private var homeMotionIsVisible: Bool {
         activeScreen == nil && !showDailyKanban && !showSettingsView && !showPersonalView && !showSettingsPage && !showPersonalPage
+    }
+
+    /// 首页自己是否正露在这层 ZStack 的最上面：没有常驻模块、也没有 iPad 侧栏的设置 / 个人页盖着。
+    /// iPhone 上设置 / 个人 / 今日看板走系统 sheet 与全屏覆盖，首页仍在它们后面，不算盖住。
+    private var homePageIsOnTop: Bool {
+        activeScreen == nil && !showSettingsPage && !showPersonalPage
     }
     private var backgroundDecorations: some View {
         TimelineView(.animation(minimumInterval: 0.1, paused: !backgroundMotionActive)) { timeline in
@@ -1137,17 +1296,32 @@ struct HomeView: View {
         HStack {
             // 左侧问候语
             VStack(alignment: .leading, spacing: 4) {
-                Text("Holo")
-                    .font(.holoLabel)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .kerning(1.2)
-                
-                Text(UserDisplayNameSettings.greetingText(
-                    hour: Calendar.current.component(.hour, from: Date()),
-                    rawName: userName
-                ))
-                    .font(.holoHeading)
-                    .foregroundColor(.holoToolText)
+                if homeTemplate.currentStyle.isEditorial {
+                    Text(Self.editorialDateEyebrow)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .kerning(1.8)
+
+                    Text(UserDisplayNameSettings.greetingText(
+                        hour: Calendar.current.component(.hour, from: Date()),
+                        rawName: userName
+                    ))
+                    .font(.holoEditorialSerif(size: 24, bold: true))
+                    .kerning(0.6)
+                    .foregroundStyle(Color.holoAlmanacInk)
+                } else {
+                    Text("Holo")
+                        .font(.holoLabel)
+                        .foregroundColor(.holoToolTextSecondary)
+                        .kerning(1.2)
+                    
+                    Text(UserDisplayNameSettings.greetingText(
+                        hour: Calendar.current.component(.hour, from: Date()),
+                        rawName: userName
+                    ))
+                        .font(.holoHeading)
+                        .foregroundColor(.holoToolText)
+                }
             }
             
             Spacer()
@@ -1157,23 +1331,50 @@ struct HomeView: View {
                 Button {
                     showSettingsView = true
                 } label: {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: HoloRadius.full)
-                            .fill(.ultraThinMaterial)
-                            .frame(width: 52, height: 52)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: HoloRadius.full)
-                                    .stroke(Color.holoBorder, lineWidth: 1)
-                            )
+                    if homeTemplate.currentStyle.isEditorial {
+                        ZStack {
+                            Circle()
+                                .fill(Color.holoCardBackground.opacity(0.65))
+                                .frame(width: 44, height: 44)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.holoAlmanacInk.opacity(0.18), lineWidth: 0.7)
+                                )
 
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundColor(.holoToolText)
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 16, weight: .light))
+                                .foregroundStyle(Color.holoAlmanacInk)
+                        }
+                    } else {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: HoloRadius.full)
+                                .fill(.ultraThinMaterial)
+                                .frame(width: 52, height: 52)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: HoloRadius.full)
+                                        .stroke(Color.holoBorder, lineWidth: 1)
+                                )
+
+                            Image(systemName: "gearshape.fill")
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundColor(.holoToolText)
+                        }
                     }
                 }
                 .accessibilityLabel(String(localized: "设置"))
             }
         }
+    }
+
+    private static let editorialDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy · MM · dd · EEE"
+        return formatter
+    }()
+
+    private static var editorialDateEyebrow: String {
+        editorialDateFormatter.string(from: Date()).uppercased()
     }
     
     /// 中央主内容区域
@@ -1186,9 +1387,10 @@ struct HomeView: View {
                 .coachMarkTarget(HomeCoachTour.featureButtonsID)
 
             // 中央「今天」入口按钮（置于顶层，确保真机触摸事件不被 GeometryReader 拦截）
-            DailyKanbanEntryButton(todayViewModel: todayViewModel) {
-                showDailyKanban = true
-            }
+            DailyKanbanEntryButton(
+                action: { showDailyKanban = true },
+                todayViewModel: todayViewModel
+            )
             .coachMarkTarget(HomeCoachTour.kanbanEntryID)
         }
         .padding(.horizontal, HoloSpacing.lg)
@@ -1394,19 +1596,6 @@ struct HomeView: View {
     
     // MARK: - Deep Link 处理
 
-    /// 识图记账深链专用清场：收掉会挡住财务模块 sheet 的输入/浏览弹层。
-    /// onboarding/付费墙/导入这类系统级流程不在此列（不该被记账结果打断）。
-    /// - Returns: 是否收掉了任何弹层
-    private func dismissReceiptBlockingPresentations() -> Bool {
-        var dismissedAny = false
-        if showThoughtEditor { showThoughtEditor = false; dismissedAny = true }
-        if showAddTaskSheet { showAddTaskSheet = false; dismissedAny = true }
-        if showAddTransactionSheet { showAddTransactionSheet = false; dismissedAny = true }
-        if showMatterList { showMatterList = false; dismissedAny = true }
-        if matterDetailTarget != nil { matterDetailTarget = nil; dismissedAny = true }
-        return dismissedAny
-    }
-
     /// 处理 Deep Link 跳转
     /// 由 .onAppear（冷启动）和 .onChange（热启动/后台）触发
     ///
@@ -1416,12 +1605,34 @@ struct HomeView: View {
     private func handleDeepLink() {
         guard let target = deepLinkState.pendingTarget else { return }
 
+        // 识图记账落点：置顶弹层直接盖在当前界面之上——不切屏、不收任何已开页面。
+        // 旧做法「先收掉挡路弹层、切到财务模块、等 dismissal 落定再由 FinanceView 弹」
+        // 认不全所有页面（聊天页等兄弟模块的 sheet 就收不到）——东林实报「开着别的页面，
+        // 截图记账的内容要关掉那个页面才出来」（2026-11-24）。
+        if case .receiptReview(let draftID) = target {
+            // 草案可能已被处理/过期：不存在时明确提示，不开空页
+            if ReceiptBookingResultStore.shared.loadDrafts().contains(where: { $0.id == draftID }) {
+                ReceiptBookingPagePresenter.shared.present(.review(draftID: draftID))
+            } else {
+                HoloToastCenter.shared.show(String(localized: "这条待复核已处理或已过期"), type: .info)
+            }
+            deepLinkState.pendingTarget = nil
+            return
+        }
+        if case .receiptBookingResult(let resultID) = target {
+            if ReceiptBookingResultStore.shared.loadResults().contains(where: { $0.id == resultID }) {
+                ReceiptBookingPagePresenter.shared.present(.bookingSettings(resultID: resultID))
+            } else {
+                HoloToastCenter.shared.show(String(localized: "这条结果已过期清理"), type: .info)
+            }
+            deepLinkState.pendingTarget = nil
+            return
+        }
+
         // 深链到达时先收起内容覆盖层（个人/设置、iPad 页面层、看板 cover）：
         // 下方 navigateToScreen 只切常驻栈，导航发生在覆盖层下面时用户看到的
         // 还是原界面（点小组件拉起后停在个人页不动的根因）。目标自身要开的层
         // （看板、各编辑器 sheet、goalDetail 的个人页）在各 case 里再开。
-        let hadCoverPresentation = showPersonalView || showSettingsView
-            || showPersonalPage || showSettingsPage || showDailyKanban
         showPersonalView = false
         showSettingsView = false
         showPersonalPage = false
@@ -1453,8 +1664,7 @@ struct HomeView: View {
                 navigateToScreen(.tasks)
             }
         case .goalDetail(let goalId):
-            pendingGoalDetailId = goalId
-            showPersonalView = true
+            directGoalDetailTarget = DirectGoalDetailRoute(id: goalId)
             deepLinkState.pendingTarget = nil
         case .habitDetail:
             if activeScreen != .habits {
@@ -1470,6 +1680,11 @@ struct HomeView: View {
             showWeeklyBriefCard = true
             showDailyKanban = true
             deepLinkState.pendingTarget = nil
+        case .weeklyReview:
+            // 周回顾点开直达个人页 → 每周回顾页（push 信号由 PersonalView 的 navigationDestination 消费）
+            pushWeeklyReviewOpen = true
+            showPersonalView = true
+            deepLinkState.pendingTarget = nil
         case .finance:
             pendingFinanceAnalysisDeepLink = nil
             pendingFinanceEvidenceReviewDeepLink = nil
@@ -1477,6 +1692,9 @@ struct HomeView: View {
             deepLinkState.pendingTarget = nil
         case .budgetDetail:
             // 结转回执通知：切到财务模块，pendingTarget 由 FinanceView 消费弹预算详情页
+            navigateToScreen(.finance)
+        case .accountDetail:
+            // 信用卡还款提醒：切到财务模块，pendingTarget 由 FinanceView 消费弹账户详情页
             navigateToScreen(.finance)
         case .transactionDetail:
             navigateToScreen(.finance)
@@ -1489,23 +1707,8 @@ struct HomeView: View {
             pendingFinanceEvidenceReviewDeepLink = link
             navigateToScreen(.finance)
         case .receiptReview, .receiptBookingResult:
-            // 图片自动记账：先开财务模块，pendingTarget 由 FinanceView 消费弹复核/结果。
-            // 2026-10-14 清场：财务模块的复核/结果 sheet 会被任何还开着的弹层静默
-            // 挡住（SwiftUI 同窗同时刻只呈现一个 sheet，被挡的呈现直接丢弃且无回执）
-            // ——东林实锤「Holo 打开了其他页面就不会立马跳到记账确认页」。这里把
-            // HomeView 层的输入/浏览弹层一并收掉；有弹层在收时延迟重派一次深链，
-            // 等 dismissal 落定后 FinanceView 再消费，确认页必达。
-            let hadBlockingPresentation = hadCoverPresentation
-                || dismissReceiptBlockingPresentations()
-            navigateToScreen(.finance)
-            if hadBlockingPresentation {
-                // navigate 对相同目标先清空再异步设置，onChange 必再触发；
-                // 弹层 dismissal 动画约 0.4s，0.6s 后重派时已落定
-                let current = target
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                    deepLinkState.navigate(to: current)
-                }
-            }
+            // 函数开头已交给置顶弹层并 return，此分支只为 switch 穷尽
+            break
         case .addTransaction:
             showAddTransactionSheet = true
             deepLinkState.pendingTarget = nil
@@ -1515,6 +1718,14 @@ struct HomeView: View {
         case .anniversaries:
             // pendingTarget 由 TasksView.handleDeepLink() 消费：切到纪念日 Tab 后清除
             navigateToScreen(.tasks)
+        case .health:
+            navigateToScreen(.health)
+            deepLinkState.pendingTarget = nil
+        case .dailyKanban:
+            withAnimation(.holoScreenTransition) {
+                residentNavigation.dismissAll()
+            }
+            deepLinkState.pendingTarget = nil
         case .anniversaryDetail:
             // 同上；详情 ID 的展开暂不直开，先落到纪念日列表
             navigateToScreen(.tasks)
@@ -1542,6 +1753,11 @@ struct HomeView: View {
         case .memoryInsight(_):
             // 目标由 ChatView 消费：洞察内容自长廊撤除回放卡后统一在 AI 页展示，
             // ChatView 打开对应回放卡片后清空 pendingTarget 并落已读。
+            if activeScreen != .ai {
+                navigateToScreen(.ai)
+            }
+        case .insightFollowUp:
+            // 小组件「追问 Holo」：切到 AI 页，由 ChatView 反查完整 MemoryInsight 并挂载承接条
             if activeScreen != .ai {
                 navigateToScreen(.ai)
             }
@@ -1626,6 +1842,62 @@ struct HomeView: View {
     private func handleScheduleTap(_ state: ScheduleReminderState) {
         guard let target = state.deepLinkTarget else { return }
         deepLinkState.pendingTarget = target
+    }
+}
+
+struct DirectGoalDetailRoute: Identifiable, Equatable {
+    let id: UUID
+}
+
+struct DirectGoalDetailSheet: View {
+    let goalId: UUID
+    let onOpenLinkedEntity: (DeepLinkTarget) -> Void
+    let onClose: () -> Void
+
+    @ObservedObject private var repository = GoalRepository.shared
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let goal = repository.findGoal(by: goalId) {
+                    GoalDetailView(
+                        goal: goal,
+                        onOpenLinkedEntity: onOpenLinkedEntity,
+                        onDeleteRequested: { deletedId, cascading in
+                            try? repository.deleteGoal(id: deletedId, deletingOwnedEntities: cascading)
+                            GoalNotificationService.broadcastGoalDataChange()
+                            onClose()
+                        }
+                    )
+                } else {
+                    VStack(spacing: HoloSpacing.md) {
+                        Text("未找到该目标")
+                            .font(.holoBody)
+                            .foregroundColor(.holoToolTextSecondary)
+                        Button("返回") { onClose() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.holoToolBackground)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                    Button {
+                        onClose()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("关闭目标详情")
+                }
+            }
+        }
+        .swipeBackToDismiss {
+            onClose()
+        }
     }
 }
 

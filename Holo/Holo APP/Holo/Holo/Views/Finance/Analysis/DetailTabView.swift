@@ -28,7 +28,10 @@ private enum DetailTabFormatters {
 
 // MARK: - DetailTabView
 
-/// 明细 Tab 视图
+/// 明细 Tab 视图：
+/// 紧凑无卡趋势图与「交易明细」头常驻固定在顶部（2026-10-30 东林拍板交互：
+/// 图表不动、下方明细独立滚动，横滑/点柱实时定位下方列表；
+/// 2026-11-26 去掉白卡外壳与冗余读数后压缩图表区高度，首屏即可直出 5-6 条明细）
 struct DetailTabView: View {
     @ObservedObject var state: FinanceAnalysisState
     /// push 覆盖层模式：外层已带返回栏与分类标题，分类筛选横幅不在本页重复出现
@@ -37,110 +40,189 @@ struct DetailTabView: View {
     @State private var sortOrder: FinanceDetailSortOrder = .timeDescending
     @State private var listScrollTarget: Date?
     @State private var listScrollRequestID = 0
+    /// 缓存派生的分组/图表/退款汇总：避免横滑趋势图改变 selectedChartDate 时每帧重算几百笔账单
+    @State private var cachedFilteredTransactions: [Transaction] = []
+    @State private var cachedTotals: (expense: Decimal, income: Decimal) = (0, 0)
+    @State private var cachedChartPoints: [ChartDataPoint] = []
+    @State private var cachedDayGroups: [DayGroup] = []
+    @State private var cachedAmountSorted: [Transaction] = []
+    @State private var cachedRefundTotals: [UUID: Decimal] = [:]
 
-    private var filteredTransactions: [Transaction] {
-        guard let category = state.selectedDetailCategory else {
-            return state.transactions
-        }
-        return state.transactions.filter {
-            state.transaction($0, matchesDetailCategory: category)
-        }
+    private struct DayGroup: Identifiable {
+        let date: Date
+        let transactions: [Transaction]
+        let expense: Decimal
+        let income: Decimal
+        var id: Date { date }
     }
 
-    private var sortedFilteredTransactions: [Transaction] {
-        filteredTransactions.sorted {
-            sortOrder.areInIncreasingOrder(sortValue(for: $0), sortValue(for: $1))
-        }
+    private struct DerivationKey: Equatable {
+        let txCount: Int
+        let firstID: UUID?
+        let lastID: UUID?
+        let categoryID: UUID?
+        let sortOrder: FinanceDetailSortOrder
+        let rangeStart: Date
+        let rangeEnd: Date
     }
 
-    private var dailyChartDataPoints: [ChartDataPoint] {
+    private var derivationKey: DerivationKey {
+        let range = state.currentDateRange
+        return DerivationKey(
+            txCount: state.transactions.count,
+            firstID: state.transactions.first?.id,
+            lastID: state.transactions.last?.id,
+            categoryID: state.selectedDetailCategory?.id,
+            sortOrder: sortOrder,
+            rangeStart: range.start,
+            rangeEnd: range.end
+        )
+    }
+
+    private func rebuildDerivedData() {
+        let filtered: [Transaction]
+        if let category = state.selectedDetailCategory {
+            filtered = state.transactions.filter {
+                state.transaction($0, matchesDetailCategory: category)
+            }
+        } else {
+            filtered = state.transactions
+        }
+
+        let stats = filtered.filter { !$0.isReconciliationAdjustment }
+        let exp = stats.filter { $0.statisticsType == .expense }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+        let inc = stats.filter { $0.statisticsType == .income }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: filteredTransactions) { tx in
+        let grouped = Dictionary(grouping: filtered) { tx in
             calendar.startOfDay(for: tx.date)
         }
         let range = state.currentDateRange
         var current = calendar.startOfDay(for: range.start)
-        let end = calendar.startOfDay(for: range.end)
+        let effectiveEnd = FinanceAnalysisState.effectiveChartEnd(
+            start: range.start,
+            end: range.end,
+            transactions: filtered,
+            calendar: calendar
+        )
+        let end = calendar.startOfDay(for: effectiveEnd)
         var points: [ChartDataPoint] = []
-
         while current < end {
             let dayTxns = grouped[current] ?? []
-            let expense = dayTxns
+            let dayExp = dayTxns
                 .filter { $0.statisticsType == .expense }
                 .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            let income = dayTxns
+            let dayInc = dayTxns
                 .filter { $0.statisticsType == .income }
                 .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-
             points.append(ChartDataPoint(
                 date: current,
                 label: DetailTabFormatters.dayLabel.string(from: current),
-                expense: expense,
-                income: income,
+                expense: dayExp,
+                income: dayInc,
                 transactionCount: dayTxns.count
             ))
-
             guard let next = calendar.date(byAdding: .day, value: 1, to: current) else { break }
             current = next
         }
 
-        return points
+        let dates = grouped.keys.sorted {
+            sortOrder == .timeAscending ? $0 < $1 : $0 > $1
+        }
+        let groups: [DayGroup] = dates.map { date in
+            let dayTx = sortedTransactions(grouped[date] ?? [])
+            let dayExp = dayTx.filter { $0.statisticsType == .expense }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+            let dayInc = dayTx.filter { $0.statisticsType == .income }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+            return DayGroup(date: date, transactions: dayTx, expense: dayExp, income: dayInc)
+        }
+
+        // 一次遍历按原交易 ID 汇总当期退款总额，消除百行 TransactionRowView 各自跑 .task N+1 查库
+        var refundMap: [UUID: Decimal] = [:]
+        for tx in state.transactions where tx.isRefund {
+            if let origID = tx.refundOfTransactionId {
+                refundMap[origID, default: 0] += tx.amountAsDecimal
+            }
+        }
+
+        cachedFilteredTransactions = filtered
+        cachedTotals = (exp, inc)
+        cachedChartPoints = points
+        cachedDayGroups = groups
+        cachedAmountSorted = sortOrder.groupsByDay ? [] : sortedTransactions(filtered)
+        cachedRefundTotals = refundMap
     }
 
+    private var filteredTransactions: [Transaction] { cachedFilteredTransactions }
+    private var filteredTotals: (expense: Decimal, income: Decimal) { cachedTotals }
+    private var sortedFilteredTransactions: [Transaction] { cachedAmountSorted }
+    private var dailyChartDataPoints: [ChartDataPoint] { cachedChartPoints }
+
     var body: some View {
-        // 趋势卡与列表头固定在顶部，滚动的只有交易明细（2026-10-30 东林需求：
-        // 卡片不动、下方数据动，同时收紧纵向留白让首屏多露明细行）。
-        // 与 2026-10-16 修掉的「双层滚动顶牛」不同：图表在滚动容器之外，
-        // 全页只有列表一个滚动体，不存在内层滚到底不交棒的问题。
+        // 趋势图与列表头常驻固定在顶部，滚动的只有下方交易明细；
+        // 图表在滚动容器之外，横滑/点按选日实时联动列表定位，且不存在双层滚动顶牛。
         VStack(spacing: 0) {
             trendSection
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.top, HoloSpacing.sm)
-                .padding(.bottom, HoloSpacing.sm)
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, 10)
+                .padding(.bottom, 10)
+
+            HoloHairlineDivider()
 
             transactionListHeader
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.bottom, HoloSpacing.xs)
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
 
             ScrollViewReader { listProxy in
                 ScrollView {
                     transactionListContent
-                        .padding(.horizontal, HoloSpacing.lg)
-                        .padding(.bottom, HoloSpacing.lg)
+                        .padding(.horizontal, HoloSpacing.page)
+                        .padding(.bottom, HoloSpacing.xxl)
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: listScrollRequestID) { _, _ in
                     guard let target = listScrollTarget else { return }
-
                     // 排序模式切换与列表重建发生在同一轮更新，下一帧再定位可确保锚点已存在。
                     DispatchQueue.main.async {
-                        listProxy.scrollTo(target, anchor: .top)
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            listProxy.scrollTo(target, anchor: .top)
+                        }
                     }
                 }
             }
         }
         .background(Color.holoToolBackground)
+        .onAppear { rebuildDerivedData() }
+        .onChange(of: derivationKey) { _, _ in rebuildDerivedData() }
+        .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
+            DispatchQueue.main.async { rebuildDerivedData() }
+        }
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in
                 state.refresh()
+                rebuildDerivedData()
             }
         }
     }
 
     private var trendSection: some View {
-        VStack(spacing: HoloSpacing.md) {
+        let totals = filteredTotals
+        let expText = NumberFormatter.compactCurrency(totals.expense)
+        let incText = NumberFormatter.compactCurrency(totals.income)
+        return VStack(spacing: HoloSpacing.sm) {
             if !isPushed, let category = state.selectedDetailCategory {
                 categoryFilterBanner(category)
             }
 
-            // 与总览/项目/账户页签同一张「收支趋势」柱状卡（红支出/绿收入同框），
-            // 取代本页原有的折线形态+支出/收入切换器；点选/滑动选日→列表实时定位。
-            // 不挂「查看明细」按钮：选日瞬间列表已跳转定位，按钮必是空动作（10-30 东林实报移除）。
             TrendChartView(
                 dataPoints: dailyChartDataPoints,
                 showsBalanceLine: false,
                 selectedDate: state.selectedChartDate,
-                onScrubDate: selectChartDateAndScroll
+                onScrubDate: selectChartDateAndScroll,
+                usesDayTickAnchors: true,
+                isCardless: true,
+                compactMode: true,
+                compactSummary: (expense: expText, income: incText)
             )
         }
     }
@@ -270,60 +352,66 @@ struct DetailTabView: View {
     // MARK: - 分组交易列表
 
     private var groupedTransactionsView: some View {
-        let grouped = Dictionary(grouping: filteredTransactions) { tx in
-            Calendar.current.startOfDay(for: tx.date)
-        }
-        let dates = grouped.keys.sorted {
-            sortOrder == .timeAscending ? $0 < $1 : $0 > $1
-        }
-
-        return VStack(alignment: .leading, spacing: 10) {
-            ForEach(dates, id: \.self) { date in
-                let dayTransactions = sortedTransactions(grouped[date] ?? [])
-
+        // 真懒加载 LazyVStack：避免一次实例化整月/整年几百笔 TransactionRowView 导致进页与滚动卡顿
+        LazyVStack(alignment: .leading, spacing: HoloSpacing.md) {
+            ForEach(cachedDayGroups) { group in
                 VStack(alignment: .leading, spacing: 2) {
-                    dateHeader(date: date, transactions: dayTransactions)
-                    compactTransactionRows(dayTransactions, showsDate: false)
+                    dateHeader(date: group.date, expense: group.expense, income: group.income)
+                    compactTransactionRows(group.transactions, showsDate: false)
                 }
             }
         }
     }
 
     private var amountSortedTransactionsView: some View {
-        compactTransactionRows(
-            sortedFilteredTransactions,
-            showsDate: true
-        )
+        LazyVStack(spacing: 0) {
+            ForEach(sortedFilteredTransactions.renderable) { transaction in
+                TransactionRowView(
+                    transaction: transaction,
+                    isCompact: true,
+                    showsDate: true,
+                    preloadedRefundTotal: .some(cachedRefundTotals[transaction.id])
+                ) {
+                    editingTransaction = transaction
+                }
+
+                if transaction.id != sortedFilteredTransactions.last?.id {
+                    Divider()
+                        .background(Color.holoDivider.opacity(0.55))
+                        .padding(.leading, 56)
+                }
+            }
+        }
     }
 
-    private func dateHeader(date: Date, transactions: [Transaction]) -> some View {
-        let expense = transactions
-            .filter { $0.statisticsType == .expense }
-            .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-        let income = transactions
-            .filter { $0.statisticsType == .income }
-            .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-
+    private func dateHeader(date: Date, expense: Decimal, income: Decimal) -> some View {
         return HStack(spacing: HoloSpacing.sm) {
             Text(DetailTabFormatters.dayWeekday.string(from: date))
                 .holoText(.supporting)
                 .foregroundColor(.holoToolTextSecondary)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if expense > 0 {
-                Text("-\(NumberFormatter.currency.string(from: expense as NSDecimalNumber) ?? "")")
-                    .font(.system(size: 12))
+                Text("-\(NumberFormatter.compactCurrency(expense))")
+                    .font(.holoLabel)
+                    .monospacedDigit()
                     .foregroundColor(.holoToolError)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             if income > 0 {
-                Text("+\(NumberFormatter.currency.string(from: income as NSDecimalNumber) ?? "")")
-                    .font(.system(size: 12))
+                Text("+\(NumberFormatter.compactCurrency(income))")
+                    .font(.holoLabel)
+                    .monospacedDigit()
                     .foregroundColor(.holoSuccess)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
         }
-        .padding(.horizontal, HoloSpacing.xs)
-        .padding(.vertical, 2)
+        // 水平与行内图标左缘同列（6pt，修旧版 xs 的顶格错位）；上下补一档呼吸
+        .padding(.horizontal, 6)
+        .padding(.vertical, HoloSpacing.xs)
         .background(
             RoundedRectangle(cornerRadius: HoloRadius.sm)
                 .fill(isSelectedDay(date) ? Color.holoPrimary.opacity(0.08) : Color.clear)
@@ -336,11 +424,12 @@ struct DetailTabView: View {
         showsDate: Bool
     ) -> some View {
         VStack(spacing: 0) {
-            ForEach(transactions) { transaction in
+            ForEach(transactions.renderable) { transaction in
                 TransactionRowView(
                     transaction: transaction,
                     isCompact: true,
-                    showsDate: showsDate
+                    showsDate: showsDate,
+                    preloadedRefundTotal: .some(cachedRefundTotals[transaction.id])
                 ) {
                     editingTransaction = transaction
                 }

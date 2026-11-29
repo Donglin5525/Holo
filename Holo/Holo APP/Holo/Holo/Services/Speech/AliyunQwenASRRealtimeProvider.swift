@@ -229,6 +229,7 @@ final class AliyunQwenASRRealtimeProvider: StreamingSpeechRecognitionProvider {
 }
 
 private final class AliyunQwenASRStreamingSession: SpeechRecognitionStreamingSession {
+    var onPartialTranscript: ((String) -> Void)?
     private let task: URLSessionWebSocketTask
     private var isCancelled = false
 
@@ -375,6 +376,16 @@ private struct ASRError: Decodable {
 enum SpeechRecognitionProviderFactory {
     @MainActor
     static func makeConfiguredProvider(source: SpeechRecognitionSource? = nil) -> SpeechRecognitionProvider {
-        HoloBackendSpeechRecognitionProvider(requestSource: source?.rawValue)
+        let cloudProvider = HoloBackendSpeechRecognitionProvider(requestSource: source?.rawValue)
+        // HoloAI 对话短语音优先走 iOS 端侧实时识别（边说边出字、零上传干等），
+        // 不可用或超过 30 秒长语音无缝回退云端 ASR；想法/任务长口述保留云端高精度转写。
+        if source == .chat {
+            return HybridSpeechRecognitionProvider(
+                onDeviceProvider: AppleOnDeviceSpeechRecognitionProvider(),
+                cloudProvider: cloudProvider,
+                shortSpeechMaxSeconds: 30
+            )
+        }
+        return cloudProvider
     }
 }

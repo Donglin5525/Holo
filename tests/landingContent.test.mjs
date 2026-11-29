@@ -1,48 +1,43 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 
 import {
-  coreSections,
+  appStoreUrl,
   legalLinks,
+  navItems,
   productModules,
 } from '../src/landing/content.js'
 
-test('landing page exposes the five Holo product modules in order', () => {
+test('landing page describes the five Holo product modules in order', () => {
   assert.deepEqual(
     productModules.map((module) => module.title),
     ['记账', '待办', '习惯', '想法', '健康'],
   )
 
   for (const module of productModules) {
-    assert.ok(module.description.length > 0, `${module.title} should have description copy`)
-    assert.ok(module.aiSignal.length > 0, `${module.title} should explain its HoloAI signal`)
+    assert.ok(module.description.trim(), `${module.title} should have description copy`)
   }
 })
 
-test('landing page includes the required HoloAI memory narrative sections', () => {
+test('primary navigation leads to the product, HoloAI, and memory sections', () => {
   assert.deepEqual(
-    coreSections.map((section) => section.title),
-    ['HoloAI', '记忆长廊', '记忆陪伴'],
-  )
-
-  assert.ok(
-    coreSections.find((section) => section.title === 'HoloAI').description.includes('个人上下文'),
-  )
-  assert.ok(
-    coreSections.find((section) => section.title === '记忆长廊').description.includes('时间线'),
-  )
-  assert.ok(
-    coreSections.find((section) => section.title === '记忆陪伴').description.includes('陪伴'),
+    navItems.map((item) => item.href),
+    ['#modules', '#holoai', '#memory-gallery'],
   )
 })
 
-test('landing page includes App Store review support and privacy links', () => {
-  assert.deepEqual(
-    legalLinks.map((link) => link.title),
-    ['隐私政策', '用户支持', '数据删除', '健康数据说明'],
-  )
+test('download points to the same official listing with or without JavaScript', async () => {
+  assert.equal(appStoreUrl, 'https://apps.apple.com/cn/app/id6770199832')
 
-  assert.ok(
-    legalLinks.find((link) => link.title === '健康数据说明').description.includes('HealthKit'),
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8')
+  const fallback = html.match(/<noscript>[\s\S]*?<\/noscript>/)?.[0]
+  assert.ok(fallback?.includes(`href="${appStoreUrl}"`))
+})
+
+test('support and legal links point to their standalone pages', () => {
+  assert.deepEqual(
+    legalLinks.map((link) => link.href),
+    ['/support', '/privacy', '/terms', '/data-deletion'],
   )
 })

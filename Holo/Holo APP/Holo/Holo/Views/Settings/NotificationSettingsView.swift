@@ -45,14 +45,17 @@ struct NotificationSettingsView: View {
     @State private var dailyEnabled = false
     @State private var habitEnabled = false
     @State private var weeklyEnabled = false
+    @State private var weeklyReviewEnabled = false
     @State private var billEnabled = false
     @State private var budgetEnabled = false
 
-    // 摘要计数（Core Data 查询，加载/回前台/数据变化时刷新，不在 body 中执行）
+    /// 摘要计数（Core Data 查询，加载/回前台/数据变化时刷新，不在 body 中执行）
     @State private var soloHabitCount = 0
     @State private var taskReminderCount = 0
     @State private var anniversaryReminderCount = 0
     @State private var goalNudgeCount = 0
+    /// 已开启还款提醒的信用卡数
+    @State private var ccDueReminderCount = 0
 
     /// 入口行（任务/纪念日/目标）展开的说明。
     /// 主导航栈耦合在 HomeView 内、无法从设置 sheet 全局切 tab，跳转退化为行内展开说明
@@ -62,6 +65,7 @@ struct NotificationSettingsView: View {
         case tasks
         case anniversary
         case goal
+        case creditCard
 
         var id: String { rawValue }
     }
@@ -80,11 +84,13 @@ struct NotificationSettingsView: View {
                             dailyRow
                             habitRow
                             weeklyRow
+                            weeklyReviewRow
                             insightRow
                         }
 
                         group(String(localized: "财务提醒")) {
                             billRow
+                            creditCardEntryRow
                             budgetRow
                         }
 
@@ -97,7 +103,9 @@ struct NotificationSettingsView: View {
                             goalEntryRow
                         }
 
+                        #if DEBUG
                         testSection
+                        #endif
                     }
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.md)
@@ -239,8 +247,10 @@ struct NotificationSettingsView: View {
                 DailyBriefScheduler.shared.refresh()
                 HabitReminderScheduler.shared.refresh()
                 WeeklyBriefScheduler.shared.refresh()
+                WeeklyReviewScheduler.shared.refresh()
                 BillDueReminderScheduler.shared.refresh()
                 BudgetOverrunNotificationService.shared.refresh()
+                CreditCardDueReminderScheduler.shared.refresh()
             } catch {
                 showPermissionAlert = true
             }
@@ -258,6 +268,7 @@ struct NotificationSettingsView: View {
         ) {
             toggle(isOn: $dailyEnabled) { newValue in
                 DailyBriefScheduler.shared.isEnabled = newValue
+                HoloProductAnalytics.shared.trackNotificationSettingsChanged(scope: .daily, enabled: newValue)
             }
         }
     }
@@ -271,6 +282,7 @@ struct NotificationSettingsView: View {
         ) {
             toggle(isOn: $habitEnabled) { newValue in
                 HabitReminderScheduler.shared.isEnabled = newValue
+                HoloProductAnalytics.shared.trackNotificationSettingsChanged(scope: .habit, enabled: newValue)
             }
         }
     }
@@ -298,16 +310,33 @@ struct NotificationSettingsView: View {
         }
     }
 
+    /// 每周回顾（2026-11-07 拍板：周四 20:30 固定，一期无详情页，仅独立开关）
+    private var weeklyReviewRow: some View {
+        settingRow(
+            icon: "calendar",
+            title: String(localized: "每周回顾"),
+            summary: weeklyReviewEnabled ? String(localized: "周四 20:30") : String(localized: "已关闭"),
+            action: {}
+        ) {
+            toggle(isOn: $weeklyReviewEnabled) { newValue in
+                WeeklyReviewScheduler.shared.isEnabled = newValue
+                HoloProductAnalytics.shared.trackNotificationSettingsChanged(scope: .weeklyReview, enabled: newValue)
+            }
+        }
+    }
+
     private var insightRow: some View {
         settingRow(
-            icon: "sparkles",
+            icon: "smallcircle.filled.circle",
             iconColor: .holoAI,
             title: String(localized: "AI 回放"),
             summary: insightSummary,
             action: { path.append(.insight) }
         ) {
             // 写回与排期由 MemoryInsightScheduleSettings.didSet 处理
-            toggle(isOn: $insightSettings.weeklyReminderEnabled) { _ in }
+            toggle(isOn: $insightSettings.weeklyReminderEnabled) { newValue in
+                HoloProductAnalytics.shared.trackNotificationSettingsChanged(scope: .insight, enabled: newValue)
+            }
         }
     }
 
@@ -325,46 +354,24 @@ struct NotificationSettingsView: View {
 
     // MARK: - 财务提醒
 
-    /// 周期账单行：Plus=开关行；非 Plus=只读当前值+锁，整行点击升级
-    @ViewBuilder
+    /// 订阅与周期账单到期提醒（免费档限 3 个订阅，总开关与默认时间/提前量全员可配）
     private var billRow: some View {
-        if entitlementState.isPlusActive {
-            settingRow(
-                icon: "receipt",
-                title: String(localized: "周期账单到期提醒"),
-                plusBadge: true,
-                summary: billSummary,
-                action: { path.append(.bill) }
-            ) {
-                toggle(isOn: $billEnabled) { newValue in
-                    BillDueReminderScheduler.shared.isEnabled = newValue
-                }
-            }
-        } else {
-            settingRow(
-                icon: "receipt",
-                title: String(localized: "周期账单到期提醒"),
-                plusBadge: true,
-                summary: billSummary,
-                action: {
-                    HoloPlusActionCoordinator.shared.requirePlus(context: .billingCycle)
-                }
-            ) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 12))
-                    .foregroundColor(.holoTextSecondary.opacity(0.6))
+        settingRow(
+            icon: "receipt",
+            title: String(localized: "订阅与周期到期提醒"),
+            summary: billSummary,
+            action: { path.append(.bill) }
+        ) {
+            toggle(isOn: $billEnabled) { newValue in
+                BillDueReminderScheduler.shared.isEnabled = newValue
             }
         }
     }
 
-    /// 账单行摘要：Plus 关=已关闭；Plus 开/非 Plus=当前提前量+时间（非 Plus 只读展示当前生效值）
     private var billSummary: String {
+        guard billEnabled else { return String(localized: "已关闭") }
         let scheduler = BillDueReminderScheduler.shared
-        let value = "\(advanceText(scheduler.advance)) \(timeText(scheduler.reminderTime))"
-        if entitlementState.isPlusActive {
-            return billEnabled ? value : String(localized: "已关闭")
-        }
-        return value
+        return "\(advanceText(scheduler.advance)) \(timeText(scheduler.reminderTime))"
     }
 
     private var budgetRow: some View {
@@ -381,6 +388,25 @@ struct NotificationSettingsView: View {
     }
 
     // MARK: - 按条设置的提醒（入口行：就地展开说明）
+
+    /// 信用卡还款提醒入口行：每张卡独立开关，统一挂进通知管理（2026-11-09 东林拍板）
+    private var creditCardEntryRow: some View {
+        entryRow(
+            icon: "creditcard.fill",
+            title: String(localized: "信用卡还款提醒"),
+            summary: ccDueSummary,
+            note: .creditCard,
+            noteText: String(localized: "在财务 → 账户里点开信用卡，打开「还款提醒」即可，每张卡单独设置。")
+        )
+    }
+
+    /// 摘要：开了提醒的卡数；免费档带上名额说明（第 4 张被锁的原因要让用户在这里看得见）
+    private var ccDueSummary: String {
+        if entitlementState.isPlusActive {
+            return ccDueReminderCount == 0 ? String(localized: "未设置") : String(localized: "\(ccDueReminderCount) 张已开启")
+        }
+        return String(localized: "\(ccDueReminderCount)/3 张已开启")
+    }
 
     private var taskEntryRow: some View {
         entryRow(
@@ -507,15 +533,20 @@ struct NotificationSettingsView: View {
         .animation(HoloAnimation.standard, value: expandedEntry)
     }
 
-    /// 行内 Toggle（未授权时禁用）
+    /// 行内 Toggle（未授权时禁用）。回调走 Binding set 而非 onChange：
+    /// onChange 对 loadRowStates 的程序化赋值也会触发，进页面/详情页返回时的重读
+    /// 会空跑调度器写回并误报埋点；set 只有用户经 Toggle 拨动才走。
     private func toggle(isOn: Binding<Bool>, onChange: @escaping (Bool) -> Void) -> some View {
-        Toggle("", isOn: isOn)
-            .labelsHidden()
-            .tint(.holoPrimary)
-            .disabled(!notificationService.isAuthorized)
-            .onChange(of: isOn.wrappedValue) { _, newValue in
+        Toggle("", isOn: Binding(
+            get: { isOn.wrappedValue },
+            set: { newValue in
+                isOn.wrappedValue = newValue
                 onChange(newValue)
             }
+        ))
+        .labelsHidden()
+        .tint(.holoPrimary)
+        .disabled(!notificationService.isAuthorized)
     }
 
     // MARK: - 测试
@@ -547,6 +578,7 @@ struct NotificationSettingsView: View {
         dailyEnabled = DailyBriefScheduler.shared.isEnabled
         habitEnabled = HabitReminderScheduler.shared.isEnabled
         weeklyEnabled = WeeklyBriefScheduler.shared.isEnabled
+        weeklyReviewEnabled = WeeklyReviewScheduler.shared.isEnabled
         billEnabled = BillDueReminderScheduler.shared.isEnabled
         budgetEnabled = BudgetOverrunNotificationService.shared.isEnabled
     }
@@ -571,6 +603,8 @@ struct NotificationSettingsView: View {
         let goalRequest = Goal.fetchRequest()
         goalRequest.predicate = NSPredicate(format: "proactiveNudge == YES AND allowAIContext == YES")
         goalNudgeCount = (try? CoreDataStack.shared.viewContext.count(for: goalRequest)) ?? 0
+
+        ccDueReminderCount = CreditCardDueReminderScheduler.enabledReminderAccounts().count
     }
 
     // MARK: - 动作与文案辅助
@@ -752,7 +786,7 @@ private struct InsightNotificationDetailView: View {
 
                 VStack(spacing: 0) {
                     DetailToggleRow(
-                        icon: "sparkles",
+                        icon: "smallcircle.filled.circle",
                         iconColor: .holoAI,
                         title: String(localized: "每周提醒我生成周回放"),
                         isOn: $insightSettings.weeklyReminderEnabled,
@@ -885,20 +919,16 @@ private struct BillDueNotificationDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                DetailNoteCard(text: String(localized: "房租、订阅等周期账单，到期前提醒一次，点开可快速记一笔。仅 Plus 账户可用（随周期账单功能）。"))
+                DetailNoteCard(text: String(localized: "开启后，在固定支出中打开提醒的订阅与分期会在到期前按各自提前天数推送通知。"))
 
-                if entitlementState.isPlusActive {
-                    plusCard
-                        .opacity(notificationService.isAuthorized ? 1 : 0.5)
-                } else {
-                    lockedCard
-                }
+                plusCard
+                    .opacity(notificationService.isAuthorized ? 1 : 0.5)
             }
             .padding(.horizontal, HoloSpacing.md)
             .padding(.vertical, HoloSpacing.sm)
         }
         .background(Color.holoBackground)
-        .navigationTitle("周期账单到期提醒")
+        .navigationTitle("订阅与周期到期提醒")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -910,10 +940,10 @@ private struct BillDueNotificationDetailView: View {
         }
     }
 
-    /// Plus：开关 + 提前量三选一 chips + 时间
+    /// 全局开关 + 默认提前量（0/1/3/7 天）+ 提醒时间
     private var plusCard: some View {
         VStack(spacing: 0) {
-            DetailToggleRow(icon: "receipt", title: String(localized: "到期提醒"), plusBadge: true, isOn: $enabled, disabled: !notificationService.isAuthorized)
+            DetailToggleRow(icon: "receipt", title: String(localized: "到期提醒"), isOn: $enabled, disabled: !notificationService.isAuthorized)
                 .onChange(of: enabled) { _, newValue in
                     BillDueReminderScheduler.shared.isEnabled = newValue
                 }
@@ -981,10 +1011,10 @@ private struct BillDueNotificationDetailView: View {
         }
     }
 
-    /// 提前量三选一 chips（0/1/3 天）；interactive=false 时仅展示当前选中
+    /// 默认提前量 chips（0/1/3/7 天）
     private func advanceChips(interactive: Bool) -> some View {
         HStack(spacing: 8) {
-            ForEach([0, 1, 3], id: \.self) { days in
+            ForEach([0, 1, 3, 7], id: \.self) { days in
                 let selected = advance == days
                 Button {
                     withAnimation(HoloAnimation.quick) {

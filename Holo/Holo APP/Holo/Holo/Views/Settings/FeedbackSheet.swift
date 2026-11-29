@@ -132,7 +132,7 @@ struct FeedbackSheet: View {
     private func categoryCard(_ item: FeedbackCategory) -> some View {
         let isSelected = category == item
         return Button {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+            withAnimation(HoloAnimation.quick) {
                 category = item
             }
         } label: {
@@ -259,7 +259,7 @@ struct FeedbackSheet: View {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 16))
                     .foregroundColor(.holoTextPrimary)
-                    .background(Circle().fill(Color.white))
+                    .background(Circle().fill(Color.holoCardBackground))
             }
             .offset(x: 6, y: -6)
         }
@@ -322,7 +322,7 @@ struct FeedbackSheet: View {
             shots.append(contentsOf: loaded)
             pickerItems = []
             isProcessingImages = false
-            await PhotoLibraryImageLoader.announceLoadFailure(failedCount: failedCount, totalCount: items.prefix(remaining).count, permissionRequired: permissionRequired, limitedAccess: limitedAccess, cloudFailed: cloudFailed)
+            PhotoLibraryImageLoader.announceLoadFailure(failedCount: failedCount, totalCount: items.prefix(remaining).count, permissionRequired: permissionRequired, limitedAccess: limitedAccess, cloudFailed: cloudFailed)
         }
     }
     #else

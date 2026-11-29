@@ -19,7 +19,7 @@ struct OverviewTabView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: HoloSpacing.lg) {
+            VStack(alignment: .leading, spacing: 0) {
                 // 年档：同比对照卡（今年 vs 上一个同口径年，随口径切换基准；
                 // 直选历史年后标题改用年份数字，不再自称「今年」）
                 if state.isYearView {
@@ -29,10 +29,11 @@ struct OverviewTabView: View {
                         currentLabel: yearLabels.current,
                         previousLabel: yearLabels.previous
                     )
+                    .padding(.bottom, HoloSpacing.lg)
                 }
 
-                // 周期汇总卡片
-                periodSummaryCard
+                // 无卡纸本主角汇总区（2026-11-26 原型 1:1）
+                heroSummarySection
 
                 // 年档：支出同比双柱（今年 vs 上一个同口径年，按月/账期逐桶对照）
                 if state.isYearView {
@@ -41,26 +42,35 @@ struct OverviewTabView: View {
                         currentLabel: yearLabels.current,
                         previousLabel: yearLabels.previous
                     )
+                    .padding(.top, HoloSpacing.lg)
                 }
 
-                // 收支趋势：收支柱（下层）+ 余额线（上层）同画布分区
-                TrendChartView(dataPoints: state.chartDataPoints)
+                // 三态独立图表区（收支 | 余额 | 现金流），一图只讲一件事
+                TrendChartView(
+                    dataPoints: state.chartDataPoints,
+                    waterfallItems: state.cashflowItems.isEmpty ? nil : state.cashflowItems,
+                    usesDayTickAnchors: true,
+                    isCardless: true
+                )
+                .padding(.top, 22)
 
                 // 年档 + 自然年口径 + 设有「每年」预算：年预算进度卡
-                //（预算周期自身管理起止，一期只挂自然年口径，记账年视图下不显示）
                 if state.isYearView && state.yearBasis == .calendar {
                     YearBudgetProgressCard()
+                        .padding(.top, HoloSpacing.lg)
                 }
 
-                // TOP3 分类
+                // 无卡分类排行
                 TopCategoryCard(
                     expenseAggregations: state.expenseCategoryAggregations,
                     incomeAggregations: state.incomeCategoryAggregations
                 ) { category in
                     onCategoryTap?(category)
                 }
+                .padding(.top, 26)
             }
-            .padding(HoloSpacing.lg)
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.bottom, HoloSpacing.xxl)
         }
         .background(Color.holoToolBackground)
     }
@@ -70,61 +80,57 @@ struct OverviewTabView: View {
         state.yearComparisonLabels
     }
 
-    /// 汇总卡头部的周期描述（与顶部日期选择器口径一致：range.end 是排他上界，减 1 秒显示）
+    /// 汇总区副标：进行中周期显「已过 X/Y 天」，完整历史周期显「共 Y 天」
     private var periodSubtitle: String {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate(state.timeRange == .year ? "yMMMd" : "MMMd")
-        return "\(formatter.string(from: state.currentDateRange.start)) - \(formatter.string(from: state.currentDateRange.end.addingTimeInterval(-1)))"
+        let info = FinanceAnalysisState.elapsedDayCount(
+            start: state.currentDateRange.start,
+            end: state.currentDateRange.end
+        )
+        if info.elapsed < info.total {
+            return String(localized: "已过 \(info.elapsed)/\(info.total) 天")
+        }
+        return String(localized: "共 \(info.total) 天")
     }
 
-    // MARK: - 周期汇总卡片
+    /// 主角汇总标题
+    private var heroExpenseTitle: String {
+        state.timeRange == .month
+            ? String(localized: "本月支出")
+            : String(localized: "本期支出")
+    }
 
-    private var periodSummaryCard: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.md) {
-            // 卡头与「收支趋势」「分类排行」同一套标题语言
-            HStack(spacing: HoloSpacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("周期汇总")
-                        .font(.holoLabel)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.holoToolText)
+    // MARK: - 无卡纸本主角汇总区
 
-                    Text(periodSubtitle)
-                        .font(.system(size: 10))
-                        .foregroundColor(.holoToolTextSecondary)
-                }
+    private var heroSummarySection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(heroExpenseTitle) · \(periodSubtitle)")
+                    .font(.system(size: 12))
+                    .foregroundColor(.holoToolTextSecondary)
 
                 Spacer(minLength: HoloSpacing.sm)
 
                 Text("\(state.periodSummary.transactionCount) 笔")
-                    .font(.system(size: 10))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
                     .foregroundColor(.holoToolTextSecondary)
             }
 
-            // 三列必须同构对齐：任一列行数不同就会被 HStack 垂直居中整体下坠
-            //（净收入列无日均小字时标题/金额比左右两列低半行），顶部对齐 + 空槽占位钉死
-            HStack(alignment: .top, spacing: 0) {
-                PeriodSummaryItem(
-                    title: String(localized: "总支出"),
-                    amount: state.periodSummary.formattedExpense,
-                    subtitle: averageSubtitle(expense: true),
-                    color: .holoError,
-                    badge: yoyBadge(
-                        current: state.periodSummary.totalExpense,
-                        previous: state.previousPeriodSummary.totalExpense,
-                        increaseIsNegative: false
-                    )
-                )
+            // 主角大数字（34pt 衬线等宽）
+            Text(state.periodSummary.formattedExpense)
+                .font(.holoHeroNumber(size: 34))
+                .monospacedDigit()
+                .foregroundColor(.holoToolText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.top, 6)
 
-                Divider()
-                    .opacity(0.4)
-                    .frame(height: 40)
-
-                PeriodSummaryItem(
-                    title: String(localized: "总收入"),
-                    amount: state.periodSummary.formattedIncome,
-                    subtitle: averageSubtitle(expense: false),
-                    color: .holoSuccess,
+            // 次级指标单行三列：总收入 · 净结余 · 日均/月均支出
+            HStack(alignment: .top, spacing: 12) {
+                heroSubMetric(
+                    label: String(localized: "总收入"),
+                    value: NumberFormatter.compactCurrency(state.periodSummary.totalIncome),
+                    color: .holoChartInflow,
                     badge: yoyBadge(
                         current: state.periodSummary.totalIncome,
                         previous: state.previousPeriodSummary.totalIncome,
@@ -132,33 +138,64 @@ struct OverviewTabView: View {
                     )
                 )
 
-                Divider()
-                    .opacity(0.4)
-                    .frame(height: 40)
-
-                PeriodSummaryItem(
-                    title: String(localized: "净收入"),
-                    amount: state.periodSummary.formattedNetIncome,
-                    subtitle: "",
-                    color: state.periodSummary.netIncome >= 0 ? .holoSuccess : .holoError,
+                heroSubMetric(
+                    label: String(localized: "净结余"),
+                    value: (state.periodSummary.netIncome >= 0 ? "+" : "") + NumberFormatter.compactCurrency(state.periodSummary.netIncome),
+                    color: state.periodSummary.netIncome >= 0 ? .holoChartInflow : .holoError,
                     badge: netIncomeBadge
                 )
+
+                heroSubMetric(
+                    label: state.isYearView ? String(localized: "月均支出") : String(localized: "日均支出"),
+                    value: averageExpenseValueText,
+                    color: .holoToolText,
+                    badge: nil
+                )
             }
+            .padding(.top, 16)
         }
-        .padding(HoloSpacing.md)
-        .holoSurface()
+        .padding(.top, 18)
+        .padding(.bottom, 18)
+        .overlay(alignment: .bottom) {
+            HoloHairlineDivider()
+        }
     }
 
-    /// 均值副标题：年档给月均（看全年时日均没有信息量），其他档位保持日均
-    private func averageSubtitle(expense: Bool) -> String {
-        let value = expense
-            ? (state.isYearView ? state.periodSummary.averageMonthlyExpense : state.periodSummary.averageDailyExpense)
-            : (state.isYearView ? state.periodSummary.averageMonthlyIncome : state.periodSummary.averageDailyIncome)
-        let prefix = state.isYearView
-            ? String(localized: "月均")
-            : String(localized: "日均")
-        let amount = NumberFormatter.currency.string(from: value as NSDecimalNumber) ?? "¥0"
-        return "\(prefix) \(amount)"
+    private func heroSubMetric(
+        label: String,
+        value: String,
+        color: Color,
+        badge: (text: String, color: Color)?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundColor(.holoToolTextSecondary)
+                .lineLimit(1)
+
+            Text(value)
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+                .foregroundColor(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+
+            if let badge {
+                Text(badge.text)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(badge.color)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var averageExpenseValueText: String {
+        let value = state.isYearView
+            ? state.periodSummary.averageMonthlyExpense
+            : state.periodSummary.averageDailyExpense
+        return NumberFormatter.compactCurrency(value)
     }
 
     /// 同比 badge（年档专属）：▲/▼ 百分比；上期为 0 无基准时不显示
@@ -166,7 +203,7 @@ struct OverviewTabView: View {
         guard state.isYearView, previous > 0 else { return nil }
         let percentage = Double(truncating: ((current - previous) / previous * 100) as NSDecimalNumber)
         let arrow = percentage >= 0 ? "▲" : "▼"
-        let color: Color = (percentage >= 0) == increaseIsNegative ? .holoSuccess : .holoError
+        let color: Color = (percentage >= 0) == increaseIsNegative ? .holoChartInflow : .holoChartOutflow
         return ("\(arrow) \(String(format: "%.1f", abs(percentage)))%", color)
     }
 
@@ -175,7 +212,7 @@ struct OverviewTabView: View {
         guard state.isYearView else { return nil }
         let current = state.periodSummary.netIncome
         let previous = state.previousPeriodSummary.netIncome
-        let color: Color = current >= previous ? .holoSuccess : .holoError
+        let color: Color = current >= previous ? .holoChartInflow : .holoChartOutflow
         let diff = current - previous
         let amount = NumberFormatter.compactCurrency(abs(diff))
         return (String(localized: "较\(yearLabels.previous) \(diff >= 0 ? "+" : "-")\(amount)"), color)
@@ -202,7 +239,8 @@ struct PeriodSummaryItem: View {
                 .foregroundColor(.holoToolTextSecondary)
 
             Text(amount)
-                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .font(.system(size: 17, weight: .semibold))
+                .monospacedDigit()
                 .foregroundColor(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -272,7 +310,7 @@ struct YearOverYearSummaryCard: View {
                 if previousAmount > 0 {
                     let percentage = Double(truncating: ((currentAmount - previousAmount) / previousAmount * 100) as NSDecimalNumber)
                     let arrow = percentage >= 0 ? "▲" : "▼"
-                    let color: Color = (percentage >= 0) == upIsBad ? .holoError : .holoSuccess
+                    let color: Color = (percentage >= 0) == upIsBad ? .holoChartOutflow : .holoChartInflow
                     Text("\(arrow) \(String(format: "%.1f", abs(percentage)))%")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(color)
@@ -318,7 +356,8 @@ struct YearOverYearSummaryCard: View {
             HoloProgress(value: base > 0 ? Double(truncating: (amount / base) as NSDecimalNumber) : 0, color: color, lineWidth: 7).frame(height: 14)
 
             Text(NumberFormatter.compactCurrency(amount))
-                .font(.system(size: 10, design: .rounded))
+                .font(.system(size: 10))
+                .monospacedDigit()
                 .foregroundColor(.holoToolTextSecondary)
                 .lineLimit(1)
                 .fixedSize()
@@ -340,6 +379,25 @@ struct YearComparisonChartView: View {
     var previousLabel: String = String(localized: "上年")
     @State private var selection: String?
 
+    /// 参考线（2026-11-15 图表增强）：当前年月均支出，真实值算出
+    private var meanRule: HoloChartRule? {
+        let values = points.compactMap { $0.isFuture ? nil : Double(truncating: $0.current as NSDecimalNumber) }
+        guard !values.isEmpty else { return nil }
+        let mean = values.reduce(0, +) / Double(values.count)
+        return HoloChartRule(value: mean,
+                             label: "\(currentLabel)月均 \(NumberFormatter.compactCurrency(Decimal(mean)))")
+    }
+
+    /// 底部对照句：两年月均一比，好坏不用读图也能懂
+    private var meanCaption: String? {
+        let current = points.compactMap { $0.isFuture ? nil : Double(truncating: $0.current as NSDecimalNumber) }
+        let previous = points.map { Double(truncating: $0.previous as NSDecimalNumber) }
+        guard !current.isEmpty, !previous.isEmpty else { return nil }
+        let currentMean = current.reduce(0, +) / Double(current.count)
+        let previousMean = previous.reduce(0, +) / Double(previous.count)
+        return "\(currentLabel)月均 \(NumberFormatter.compactCurrency(Decimal(currentMean))) · \(previousLabel)同期月均 \(NumberFormatter.compactCurrency(Decimal(previousMean)))"
+    }
+
     var body: some View {
         HoloChartFrame(title: "支出同比", independent: true) {
             HoloBarChart(buckets: points.enumerated().map { index, point in
@@ -347,10 +405,14 @@ struct YearComparisonChartView: View {
                                 values: [point.isFuture ? nil : Double(truncating: point.current as NSDecimalNumber),
                                          Double(truncating: point.previous as NSDecimalNumber)],
                                 futureSeries: point.isFuture ? [0] : [])
-            }, series: [.init(id: "current", title: currentLabel, color: .holoError),
-                        .init(id: "previous", title: previousLabel, color: .holoToolTextSecondary)],
+            }, series: [.init(id: "current", title: currentLabel, color: .holoChartOutflow),
+                        .init(id: "previous", title: previousLabel, color: .holoChartStone)],
                selection: $selection, height: 160,
-               valueText: { NumberFormatter.currency.string(from: NSNumber(value: $0)) ?? "—" })
+               valueText: { NumberFormatter.currency.string(from: NSNumber(value: $0)) ?? "—" },
+               rules: meanRule.map { [$0] } ?? [])
+            if let meanCaption {
+                Text(meanCaption).font(.caption).foregroundStyle(Color.holoToolTextSecondary)
+            }
         }
         .onChange(of: currentLabel) { _, _ in selection = nil }
     }

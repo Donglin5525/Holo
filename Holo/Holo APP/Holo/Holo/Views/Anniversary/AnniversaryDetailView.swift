@@ -284,7 +284,7 @@ struct AnniversaryDetailView: View {
                             .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 1.2))
                         VStack(spacing: 2) {
                             Text(celebrationBigText)
-                                .font(.system(size: 58, weight: .heavy, design: .rounded))
+                                .font(.holoHeroNumber(size: 58))
                                 .monospacedDigit()
                                 .foregroundColor(.white)
                             Text(celebrationBigUnit)
@@ -416,8 +416,9 @@ struct AnniversaryDetailView: View {
                 icon: anniversary.icon,
                 title: anniversary.title,
                 dateText: formatter.string(from: anniversary.date),
-                bigText: celebrationBigText.isEmpty ? "🎉" : celebrationBigText,
-                unitLine: String(localized: "就是今天 🎉"),
+                // 无周年数的一次性纪念日用「今天」做大字，副行改为「就是这一天」避免与大字重复
+                bigText: celebrationBigText.isEmpty ? String(localized: "今天") : celebrationBigText,
+                unitLine: celebrationBigText.isEmpty ? String(localized: "就是这一天") : String(localized: "就是今天"),
                 wishText: wishText,
                 tint: themeColor)
         }

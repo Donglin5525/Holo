@@ -39,14 +39,33 @@ enum MemorySignalDataAdapter {
 
     // MARK: - Finance → FinanceMemorySnapshotInput
 
+    /// 发现与记忆共用财务统计口径，限期读取真实消费，保留可回源的分类和交易 ID。
+    static func buildRecordedExpenseInputs(window: DateInterval) async throws -> [FinanceMemoryTransactionInput] {
+        let repository = FinanceRepository.shared
+        let transactions = try await repository.getStatisticsTransactions(from: window.start, to: window.end)
+        return transactions.compactMap { transaction in
+            guard transaction.transactionType == .expense, !transaction.isRefund,
+                  let category = transaction.category, category.deletedAt == nil else { return nil }
+            let names = repository.resolveCategoryNames(from: category)
+            return FinanceMemoryTransactionInput(
+                id: transaction.id.uuidString, amount: transaction.amount.doubleValue, isExpense: true,
+                categoryID: category.id.uuidString, categoryName: names.sub ?? names.primary,
+                merchant: nil, occurredAt: transaction.date,
+                revisionDigest: "\(transaction.updatedAt.timeIntervalSince1970)-\(transaction.amount.stringValue)-\(category.id.uuidString)-\(stableDigest(names.sub ?? names.primary))"
+            )
+        }
+    }
+
     static func buildFinanceMemorySnapshotInput(
         now: Date = Date()
     ) async -> FinanceMemorySnapshotInput {
         let calendar = Calendar.current
         let currentStart = calendar.date(byAdding: .day, value: -90, to: now) ?? now
         let previousStart = calendar.date(byAdding: .day, value: -180, to: now) ?? currentStart
-        // 统计口径：排除对账调整流水，避免「余额调整」混进消费信号
-        let transactions = (try? await FinanceRepository.shared.getAllTransactions())?
+        // 统计口径：排除对账调整流水，避免「余额调整」混进消费信号。
+        // 只取窗口起点（近 180 天）之后的流水：快照只用得到这些，不必全表取出再在内存里按时间筛
+        // （2026-11-24 性能剖析：原先全表一万多笔逐笔映射，是启动后主线程卡顿的来源之一）。
+        let transactions = (try? await FinanceRepository.shared.getAllTransactions(from: previousStart))?
             .filter { !$0.isReconciliationAdjustment } ?? []
         let mapped = transactions.compactMap { transaction -> FinanceMemoryTransactionInput? in
             // 消费信号只看真实消费行为：退款笔（冲减流水）不参与记忆信号

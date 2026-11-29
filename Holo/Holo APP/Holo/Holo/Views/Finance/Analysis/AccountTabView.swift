@@ -72,7 +72,7 @@ struct AccountTabView: View {
                         .fontWeight(.semibold)
                         .foregroundColor(.holoToolText)
 
-                    ForEach(activeAccounts, id: \.id) { account in
+                    ForEach(activeAccounts.renderable, id: \.id) { account in
                         accountRow(account, aggregation: aggByAccount[account.id])
                     }
 
@@ -82,7 +82,7 @@ struct AccountTabView: View {
                             .foregroundColor(.holoToolTextSecondary)
                             .padding(.top, HoloSpacing.sm)
 
-                        ForEach(archivedAccounts, id: \.id) { account in
+                        ForEach(archivedAccounts.renderable, id: \.id) { account in
                             accountRow(account, aggregation: aggByAccount[account.id], isArchived: true)
                         }
                     }
@@ -106,10 +106,14 @@ struct AccountTabView: View {
     }
 
     private var rangeSubtitle: String {
-        let (start, end) = state.currentDateRange
-        let df = DateFormatter()
-        df.setLocalizedDateFormatFromTemplate("MMMd")
-        return "\(df.string(from: start)) - \(df.string(from: end.addingDays(-1)))"
+        let info = FinanceAnalysisState.elapsedDayCount(
+            start: state.currentDateRange.start,
+            end: state.currentDateRange.end
+        )
+        if info.elapsed < info.total {
+            return String(localized: "已过 \(info.elapsed)/\(info.total) 天")
+        }
+        return String(localized: "共 \(info.total) 天")
     }
 
     private func accountRow(_ account: Account, aggregation: AccountAggregation?, isArchived: Bool = false) -> some View {
@@ -156,21 +160,29 @@ struct AccountTabView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     if let spent = aggregation?.expense, spent > 0 {
                         Text(NumberFormatter.compactCurrency(spent))
-                            .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundColor(.holoToolText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     } else {
                         Text(String(localized: "无支出"))
                             .font(.system(size: 11))
                             .foregroundColor(.holoTextPlaceholder)
+                            .lineLimit(1)
                     }
 
                     if let income = aggregation?.income, income > 0 {
                         Text(String(localized: "收入 \(NumberFormatter.compactCurrency(income))"))
                             .font(.system(size: 10))
+                            .monospacedDigit()
                             .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: true, vertical: true)
+                .layoutPriority(1)
             }
             .padding(.vertical, 3)
             .contentShape(Rectangle())
@@ -327,15 +339,16 @@ private struct AccountInsightView: View {
     private func headerStat(title: String, value: String, highlight: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 9.5))
-                .foregroundColor(.white.opacity(0.8))
+                .font(.system(size: 10))
+                .foregroundColor(.white.opacity(0.82))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
             Text(value)
                 .font(.system(size: 15, weight: .bold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 6)
@@ -356,9 +369,18 @@ private struct AccountInsightView: View {
                     .foregroundColor(.holoToolTextSecondary)
             }
 
-            HStack(spacing: 0) {
-                ScopeHeadCell(title: String(localized: "支出"), value: insight.summary.formattedExpense, subtitle: "\(insight.summary.transactionCount) 笔", valueColor: .holoError)
-                ScopeHeadCell(title: String(localized: "收入"), value: insight.summary.formattedIncome, subtitle: "")
+            HStack(spacing: HoloSpacing.xs) {
+                ScopeHeadCell(
+                    title: String(localized: "支出"),
+                    value: NumberFormatter.compactCurrency(insight.summary.totalExpense),
+                    subtitle: "\(insight.summary.transactionCount) 笔",
+                    valueColor: .holoError
+                )
+                ScopeHeadCell(
+                    title: String(localized: "收入"),
+                    value: NumberFormatter.compactCurrency(insight.summary.totalIncome),
+                    subtitle: ""
+                )
                 ScopeHeadCell(
                     title: String(localized: "净额"),
                     value: NumberFormatter.compactCurrency(insight.summary.netIncome),

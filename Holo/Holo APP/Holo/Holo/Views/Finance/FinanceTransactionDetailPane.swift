@@ -142,8 +142,11 @@ struct FinanceTransactionDetailPane: View {
                         .foregroundColor(.holoTextSecondary)
 
                     Text((tx.transactionType == .income ? "+" : "-") + tx.formattedAmount)
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .font(.holoHeroNumber(size: 34))
+                        .monospacedDigit()
                         .foregroundColor(tx.transactionType == .income ? .holoSuccess : .holoError)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
 
                     if let label = tx.installmentLabel {
                         CardBadge(text: label, color: .holoPrimary)

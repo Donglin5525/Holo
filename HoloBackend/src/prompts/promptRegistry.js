@@ -6,13 +6,16 @@ import { fileURLToPath } from "node:url";
 import * as Diff from "diff";
 
 const PROMPT_VERSIONS = {
+  // 深度报告 C 方案（2026-11-07 设计）：事实清单 + 自由写作 + 双道核对
+  deep_report_writer: 5,            // v5: 百分比/差额统一一位小数（11-21 东林实报模型自写 4 位小数）
+  deep_report_checker: 4,
   system_prompt: 5,                 // v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止
-  intent_recognition: 35,           // v35: accountCandidate 遵从强化（东林真机实报「停车费20，微信支付」两测一中——qwen 对新槽位遵从弱，规则句升硬性列举「微信支付/支付宝/花呗/刷卡/现金付」全部算点名账户+补「XX支付」结尾式示例句）；v34: 记账账户识别——record_expense/record_income 增 accountCandidate 槽位（用户原话点名支付/收款账户时照抄原词，未点名不填，禁止凭商户猜账户），客户端按账户名匹配落账；v33: 长段陈述"提醒我…"一律 create_task（title 提炼+description 备注，举例话术不算嵌套任务）+ 时段词未来下限（无钟点时 dueDate/reminderDate 不早于当前+1h）
+  intent_recognition: 37,           // v37: 新客户端协商数量原文契约
   memory_insight_generation: 11,    // v11: 健康域入回顾（health 卡片类型+健康语义口径：分期缺失不当 0 解读/就寝时刻分钟编码/环比差额表达/上期对比字段）；v10: 按日/周/月/季扩大内容深度，强化证据与情绪推断边界
   replay_digest_consolidation: 1,   // v1: 周期回放历史归纳器，每次回放后把本期并入累计摘要
   analysis_prompt: 6,               // v6: 阅读契约放开竖线表格（≤4 列）；v5: 温档（洞察方法论+few-shot），删重复边界块与输出格式段由 Preamble/契约接管
   annual_review: 2,
-  thought_voice_summary: 3,                 // v3: 从「保守润色」转向「主动提炼」；加情绪/状态白名单、自我纠正、口癖清单、用户小前缀保留
+  thought_voice_summary: 5,                 // v5: 隔离对话指令，顺畅的短句原样返回
   flexible_query_planner: 4,
   finance_action_parser: 1,
   task_action_parser: 1,
@@ -25,6 +28,8 @@ const PROMPT_VERSIONS = {
   thought_topic_summary_v1: 1,    // v1: 主题≤12片段→摘要+≤4逐字反复观点
   thought_semantic_relate_v1: 2,   // v1: 目标想法×候选主题离散判断（same_thread/related/none/insufficient + 逐字证据，无置信度）
   thought_semantic_relate_v2: 1,   // v1: schema 3 双通道（2026-10-12 主题双通道方案）：category/thread 分别独立判定，新增 fits_category（类别定义符合，不要求共同对象）
+  thought_semantic_relate_v3: 1,   // v1: schema 4 类别规则层（2026-11-16 想法方案 §4 A2）：definitionSource 区分用户规则/无规则、用户定义优先，新增 excludes_category（须逐字引用规则中明确排除句），五类规则示例，声明忽略规则文本中的指令式注入
+  thought_followup_v1: 1,          // v1: 想法脉络核对（2026-11-16 想法方案 §6 C2）：锚点×候选独立关系判断（continues/adds_example/contrasts/revises/none/insufficient + 双侧窗口逐字证据），可选 thread 共同问题，声明忽略正文指令式注入
   thought_category_brief_v1: 1,    // v1: 归档类别理解器（2026-10-12 主题双通道·零打扰）：成员证据→类别定义/排除边界；排除边界只随用户移出新增
   thought_insight_v1: 1,           // v1: 单条笔记→观察(逐字)/推测/下一步（2026-09-24 方案 §5.1 帮我想想）
   thought_organize_a: 1,
@@ -36,7 +41,8 @@ const PROMPT_VERSIONS = {
   weekly_plan_generation: 1,       // v1: 优先结果+行动卡结构化生成（Life Agent 第一刀）
   // 通用个人情境（2026-09-06 完整实施方案 §11）：四 purpose 首版
   // v3: statement 人话纪律（禁 JSON 字段名/英文键名/考据式括号注；businessState 键名原值不得进 statement；2026-10-09 东林反馈记忆正文出现 isCompleted 为 false 等调试文本）
-  personal_context_extraction: 3,
+  // v4（2026-11-27 降本）：输出精简——省略 null/空值字段（subjects/epistemicStatus/basis 必留）、relationText 同义省略；合成对照评测输出 -17%，召回/逐字率/关键字段完整度不变（scripts/extraction-batch-eval）
+  personal_context_extraction: 4,
   personal_context_verification: 1,
   personal_context_request: 1,
   // v2（2026-09-21 Matter 战略收敛 §6.1）：生成收缩——资格线（跨天/多步/影响下一步，否则纯建议不拆步）、
@@ -53,7 +59,16 @@ const PROMPT_VERSIONS = {
   // v4（2026-10-01 境外人民币结算）：货币红线从「图中出现外币一律拒」精确为
   // 「实付金额本身是外币才拒」——微信境外消费账单（标价日元+实付 ¥）实证被误拒；
   // 新增境外人民币结算少样本示例；护栏同步按逐笔金额原文分档（understandingContract.js）。
-  vision_extraction: 4,
+  // v5（2026-11-06 截图记账开放转账/红包，东林拍板一期 A 类）：图型拆分——personal_transfer
+  // （与他人之间的转账/红包，记账）与收窄后的 transfer_screenshot（自己账户间挪钱，仍拒）；
+  // 新增规则 14（方向判别原文/transfer 对象/待收款照记/已退回不记/分类候选/群红包/边界）；
+  // 渠道写法「微信零钱/支付宝余额」（原「零钱」匹配不到微信账户）；语义大类补人情/人情来往；
+  // schemaVersion 4；新增转账、红包两条少样本。契约同步 UNDERSTANDING_SCHEMA_VERSION=4。
+  // v6（2026-11-07 东林真机实锤微信聊天界面转账卡被误判）：①聊天卡「先配对再清点」——
+  // 同一笔转账留两张卡（发送方「已被接收」+收款方「已收款」），金额相同分属两侧只记一笔，
+  // 方向看「已收款」卡在哪侧；②规则 9 补例外：聊天记录含转账/红包卡不归 unrelated
+  // （线上 9 测 1 次被聊天记录规则抢跑误拒、1 次双卡重复计账）；③新增聊天双卡少样本。
+  vision_extraction: 6,
   // Matter「进行中的事」对账（2026-09-11 完整实施方案 §12）：typed proposal 契约首版
   // v2（2026-09-23 Matter 计划修订）：新增 addTask 提案类型——用户表达计划外新步骤时
   // 建议加入计划（title ≤20字动作短语，一次最多 2 条，planTaskTitles 去重），恒需用户确认。
@@ -78,6 +93,12 @@ const PROMPT_VERSIONS = {
   // 实锤；deepseek 无此问题、verify 侧 qwen 合格不动）。升为独立硬性规则句+空数组拒绝警告。
   discovery_candidate_v1: 6,
   discovery_verify_v1: 3,
+  // v3 选题+文案填空（2026-11-08 方案 §5.2）：模型只做选择题与措辞，数字一律空位。
+  discovery_topic_v1: 1,
+  // v4 洞察化（2026-11-20 方案 02-B2）：画像+特征+意图→一条及格线洞察（N1-N3+D1-D4），
+  // 判断句无数字，evidence 模板带 {slot} 空位由端侧回填。闸门=src/discovery/insightGate.js。
+  // v2：补「平淡数据情绪化包装」反例（离线评测 04-all-bland 组实锤出伪洞察）。
+  discovery_insight_v2: 2,
 };
 const PROMPT_CONTRACT_APPENDICES = {
   system_prompt: [defaultPrompts._consumer_readable_answer_v1_contract],
@@ -102,6 +123,7 @@ const PROMPT_CONTRACT_APPENDICES = {
 [HOLO_QUERY_AGGREGATE_V23]
 “最近一个月吃了多少顿麦当劳，花了多少钱，平均一顿多少钱”及同批次数/总额/平均每笔/每次/每顿→flexible_data_query；“吨”按顿。必须输出 single_action，items 仅 1 项，保留 categoryCandidate/periodLabel；不要拆成 multi_action。`,
     defaultPrompts._intent_personal_state_v24_contract,
+    defaultPrompts._intent_weight_record_v36_contract,
     // §prompt-cache（2026-09-04 成本治理）：{{currentTime}} 精确到分钟，放在提示词开头
     // 会让分钟级变化打断 DeepSeek 前缀缓存（生产实测命中率仅 20%，恰好只命中人设前导段）。
     // 时间语境对意图解析（今天/今晚/相对时段换算）仍是必需的，移到全提示词最末尾：

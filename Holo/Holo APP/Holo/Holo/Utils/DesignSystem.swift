@@ -186,50 +186,83 @@ extension Color {
     /// 占位符文字
     static let holoTextPlaceholder = Color("TextPlaceholder")
     
-    // MARK: - 功能性颜色
-    /// 成功状态 - 绿色
-    static let holoSuccess = Color(red: 34/255, green: 197/255, blue: 94/255)  // #22C55E
+    // MARK: - 功能性颜色（2026-11-21 去 AI 味：对齐图表 V4「纸本调性」，告别 Tailwind 原色，明暗双值）
+    /// 成功状态 · 苔绿（= holoChart3）
+    static let holoSuccess = v4(0x4E8C64, 0x7DBF92)
     /// 成功状态深色（渐变收尾用）
-    static let holoSuccessDark = Color(red: 22/255, green: 163/255, blue: 74/255)  // #16A34A
+    static let holoSuccessDark = v4(0x3D7350, 0x6AAE80)
     /// 成功状态浅色背景
-    static let holoSuccessLight = Color(red: 209/255, green: 250/255, blue: 229/255)  // #D1FAE5
-    /// 成功状态文字级绿色（白/纸底对比 ≥4.5:1；#22C55E 仅 2.3:1 禁止再直接作文字色）
-    static let holoSuccessText = Color.holoDynamic(light: HoloDynamicColor(red: 21/255, green: 128/255, blue: 61/255, alpha: 1),
-                                                   dark: HoloDynamicColor(red: 74/255, green: 222/255, blue: 128/255, alpha: 1))  // 浅#15803D / 暗#4ADE80
-    /// 错误/支出状态 - 红色
-    static let holoError = Color(red: 239/255, green: 68/255, blue: 68/255)  // #EF4444
-    /// 错误状态深色（渐变收尾用）
-    static let holoErrorDark = Color(red: 220/255, green: 38/255, blue: 38/255)  // #DC2626
+    static let holoSuccessLight = v4(0xE4EEE7, 0x23332A)
+    /// 成功状态文字级苔绿（与 ToolSuccess 同值，纸底/内嵌底对比 ≥4.5:1）
+    static let holoSuccessText = v4(0x3A6E4D, 0x86C399)
+    /// 错误/支出状态 · 印泥红（= holoChart4）
+    static let holoError = v4(0xB84A3E, 0xE57A6E)
+    /// 错误状态深色（渐变收尾 + 危险按钮实底；两种模式下白字对比度均 ≥5:1，深色档禁止调浅）
+    static let holoErrorDark = v4(0xA8432F, 0xB84A3E)
     /// 错误状态浅色背景
-    static let holoErrorLight = Color(red: 254/255, green: 226/255, blue: 226/255)  // #FEE2E2
-    /// 信息提示 - 蓝色
-    static let holoInfo = Color(red: 96/255, green: 165/255, blue: 250/255)  // #60A5FA
-    /// 紫色装饰
-    static let holoPurple = Color(red: 192/255, green: 132/255, blue: 252/255)  // #C084FC
-    /// AI 专属色 - 紫色，用于 AI 自动整理等智能功能入口标识，与品牌橙色区分
-    static let holoAI = Color(red: 124/255, green: 92/255, blue: 252/255)  // #7C5CFC
+    static let holoErrorLight = v4(0xF5E3DF, 0x3A2522)
+    /// 信息提示 · 墨蓝（= holoChart1）
+    static let holoInfo = v4(0x40546B, 0x8FA8C4)
+    /// 装饰紫 · 藕紫（= holoChart5）
+    static let holoPurple = v4(0x93799F, 0xB9A0C6)
+    /// AI 专属色 · 靛灰（= holoChart9）。刻意不用紫色：「紫色 + 星星」是行业通用的 AI 符号，会让 Holo 显得模板化
+    static let holoAI = v4(0x5B6488, 0x9CA4C4)
     
-    // MARK: - 图表颜色
-    /// 图表颜色系列（12 色调色板，色相均匀分布，保证视觉可区分）
-    static let holoChart1  = Color(red: 59/255,  green: 130/255, blue: 246/255)  // #3B82F6 蓝
-    static let holoChart2  = Color(red: 249/255, green: 115/255, blue: 22/255)   // #F97316 橙
-    static let holoChart3  = Color(red: 34/255,  green: 197/255, blue: 94/255)   // #22C55E 绿
-    static let holoChart4  = Color(red: 239/255, green: 68/255,  blue: 68/255)   // #EF4444 红
-    static let holoChart5  = Color(red: 139/255, green: 92/255,  blue: 246/255)  // #8B5CF6 紫
-    static let holoChart6  = Color(red: 20/255,  green: 184/255, blue: 166/255)  // #14B8A6 青
-    static let holoChart7  = Color(red: 236/255, green: 72/255,  blue: 153/255)  // #EC4899 粉
-    static let holoChart8  = Color(red: 234/255, green: 179/255, blue: 8/255)    // #EAB308 黄
-    static let holoChart9  = Color(red: 99/255,  green: 102/255, blue: 241/255)  // #6366F1 靛
-    static let holoChart10 = Color(red: 6/255,   green: 182/255, blue: 212/255)  // #06B6D4 天蓝
-    static let holoChart11 = Color(red: 244/255, green: 63/255,  blue: 94/255)   // #F43F5E 玫红
-    static let holoChart12 = Color(red: 132/255, green: 204/255, blue: 22/255)   // #84CC16 黄绿
+    // MARK: - 图表颜色（视觉 V4「纸本调性」，2026-11-15 东林拍板）
+    // 原型契约：docs/design-prototypes/Holo图表视觉V4-纸本调性.html
+    // 从品牌橙与 #FDFCF8 纸底推导的降饱和语义色；同屏最多两种语义色，其余退石灰。
+    // 分类色板前六色刻意不含绿：绿只表达流入 / 达成。
 
-    /// 预定义调色板（12 色，按最大色相间距排列，相邻色相差 ≥107°）
-    /// 排列逻辑：蓝→黄→紫→绿→橙→天蓝→玫红→青→红→靛→黄绿→粉
+    private static func v4(_ light: UInt32, _ dark: UInt32) -> Color {
+        func make(_ hex: UInt32) -> HoloDynamicColor {
+            HoloDynamicColor(red: CGFloat((hex >> 16) & 0xFF) / 255,
+                             green: CGFloat((hex >> 8) & 0xFF) / 255,
+                             blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        return Color.holoDynamic(light: make(light), dark: make(dark))
+    }
+
+    static let holoChart1  = v4(0x40546B, 0x8FA8C4)   // 墨蓝（存量 / 测量 / 分类 2）
+    static let holoChart2  = v4(0xDB6A3A, 0xF08A5B)   // 赭橙（流出 / 支出 / 分类 1）
+    static let holoChart3  = v4(0x4E8C64, 0x7DBF92)   // 苔绿（流入 / 收入 / 达成）
+    static let holoChart4  = v4(0xB84A3E, 0xE57A6E)   // 印泥红
+    static let holoChart5  = v4(0x93799F, 0xB9A0C6)   // 藕紫（分类 4）
+    static let holoChart6  = v4(0x5E9C98, 0x86C2BE)   // 青瓷（分类 5）
+    static let holoChart7  = v4(0xC2847A, 0xD9A39A)   // 砖粉（分类 6）
+    static let holoChart8  = v4(0xCF9F45, 0xE2B866)   // 麦金（分类 3）
+    static let holoChart9  = v4(0x5B6488, 0x9CA4C4)   // 靛灰
+    static let holoChart10 = v4(0x4A8294, 0x82B6C6)   // 湖青
+    static let holoChart11 = v4(0xB55B6E, 0xD98B9B)   // 暗玫
+    static let holoChart12 = v4(0x7E9653, 0xA8C07A)   // 橄榄
+
+    /// 流入 / 收入 / 达成 · 苔绿
+    static let holoChartInflow = holoChart3
+    /// 流出 / 支出 · 赭橙（品牌橙同族）
+    static let holoChartOutflow = holoChart2
+    /// 余额 / 存量 / 测量值 · 墨蓝
+    static let holoChartInk = holoChart1
+    /// 其余 / 上期 / 非主角 · 石灰
+    static let holoChartStone = v4(0xBDB5A8, 0x7A746C)
+
+    // MARK: - 年鉴（2026-11-21 记忆长廊年鉴卡 / 年鉴分享图）
+    /// 年鉴墨色：月度条、每日刻度（浅底暖墨 / 深底米白）；轨道与没记用它的低透明度
+    static let holoAlmanacInk = v4(0x2F2B26, 0xECE7DD)
+    /// 分享图纸面：固定浅色，不随深色模式（与想法分享图同规则）
+    static let holoAlmanacPaper = v4(0xF4EFE4, 0xF4EFE4)
+    /// 分享图纸面上的墨色与次要文字（固定）
+    static let holoAlmanacPaperInk = v4(0x1F1C17, 0x1F1C17)
+    static let holoAlmanacPaperMuted = v4(0x7A7064, 0x7A7064)
+    /// 分类色板（赭橙 / 墨蓝 / 麦金 / 藕紫 / 青瓷 / 砖粉）；「其余」恒用 holoChartStone
+    static let holoChartCategoryPalette: [Color] = [
+        .holoChart2, .holoChart1, .holoChart8,
+        .holoChart5, .holoChart6, .holoChart7
+    ]
+
+    /// 预定义调色板（前六色即 V4 分类色板，不含流入绿，避免分类与收入语义撞色）
     private static let chartPalette: [Color] = [
-        .holoChart1, .holoChart8, .holoChart5, .holoChart3,
-        .holoChart2, .holoChart10, .holoChart11, .holoChart6,
-        .holoChart4, .holoChart9, .holoChart12, .holoChart7
+        .holoChart2, .holoChart1, .holoChart8, .holoChart5,
+        .holoChart6, .holoChart7, .holoChart10, .holoChart9,
+        .holoChart4, .holoChart11, .holoChart12, .holoChart3
     ]
 
     /// 生成指定数量的图表颜色（12 色内用预定义调色板，超出用黄金角度补充）
@@ -381,6 +414,19 @@ extension Color {
 /// Holo 应用字体系统
 /// 统一管理字体大小和样式
 extension Font {
+    /// 主角数字（2026-11-21 去 AI 味）：页面上唯一的大数字（余额、净资产、倒数日、统计总数）用系统 New York 衬线体，
+    /// 取代圆体带来的「工具感」。只用于 ≥28pt 的主角数字；小数字、输入框、正文保持系统无衬线。字重统一 semibold。
+    static func holoHeroNumber(size: CGFloat) -> Font {
+        .system(size: size, weight: .semibold, design: .serif)
+    }
+
+    /// 刊物衬线体（2026-11-24 高审美双轨排印）：复用随包思源宋体（HoloNoteSerif），
+    /// 用于首页模板问候/标题、每周回顾个人周刊、引言与空态短句；支持系统动态字体缩放。
+    static func holoEditorialSerif(size: CGFloat, bold: Bool = false) -> Font {
+        let name = bold ? "HoloNoteSerif-Bold" : "HoloNoteSerif-Regular"
+        return .custom(name, size: size, relativeTo: size >= 24 ? .title2 : .body)
+    }
+
     /// 超大标题，用于金额显示；跟随系统动态字体缩放。
     static let holoAmount = Font.largeTitle.weight(.bold)
     
@@ -503,21 +549,31 @@ enum HoloAnimation {
     static func replayDelay(order: Int) -> TimeInterval {
         Double(min(max(order, 0), 3)) * 0.1
     }
-    // MARK: 时长动画（easeInOut）
-    /// 微交互——开关切换、高亮、按压反馈
-    static let quick: Animation = .easeInOut(duration: 0.15)
-    /// 常规切换——展开/收起、淡入淡出、状态变化（默认首选）
-    static let standard: Animation = .easeInOut(duration: 0.2)
-    /// 较慢切换——导航高亮、板块过渡
-    static let smooth: Animation = .easeInOut(duration: 0.25)
-    /// 入场减速——列表行/卡片淡入出现（easeOut 曲线：起快收缓，出现不拖沓）
-    static let enter: Animation = .easeOut(duration: 0.2)
+    // MARK: 核心状态曲线（Apple 临界阻尼弹簧：跟手、可打断、继承初速、不回弹抢戏）
+    /// 微交互——按压反馈、开关切换、高亮、悬停、计数微跳（最快最轻，高频操作不拖沓）
+    static let quick: Animation = .spring(duration: 0.2, bounce: 0.0)
+    /// 常规切换——展开/收起、淡入淡出、内容状态切换（默认首选）
+    static let standard: Animation = .spring(duration: 0.28, bounce: 0.0)
+    /// 较慢切换——导航高亮、侧栏展开/收起、板块过渡
+    static let smooth: Animation = .spring(duration: 0.34, bounce: 0.0)
+    /// 入场减速——列表行/卡片出现（起快收缓，可打断）
+    static let enter: Animation = .spring(duration: 0.3, bounce: 0.0)
 
-    // MARK: 弹簧动画（spring）
-    /// 弹性交互（最常用）——拖拽、卡片弹入、选中态回弹
-    static let snappy: Animation = .spring(response: 0.3, dampingFraction: 0.7)
-    /// 沉稳弹性——滑动返回、大块视图位移
-    static let grounded: Animation = .spring(response: 0.45, dampingFraction: 0.82)
+    // MARK: 弹性交互（轻微回弹，仅用于需要物理落定感的空间交互）
+    /// 弹性交互——胶囊滑块、拖拽落位、卡片回弹
+    static let snappy: Animation = .spring(duration: 0.32, bounce: 0.12)
+    /// 沉稳弹性——滑动返回回弹、大块视图位移
+    static let grounded: Animation = .spring(duration: 0.42, bounce: 0.05)
+
+    // MARK: Reduce Motion 统一收口
+    /// 尊重系统「减少动态效果」：开启时降级为指定兜底动画（默认 nil 直接切态，不产生位移）。
+    static func resolved(
+        _ animation: Animation,
+        reduceMotion: Bool,
+        fallback: Animation? = nil
+    ) -> Animation? {
+        reduceMotion ? fallback : animation
+    }
 
     // MARK: B 活页归档（动效融合 G2）
     /// 收页回执整段时长：一次「升起微弹 → 上浮淡出」的自播关键帧，播完即隐
@@ -525,6 +581,44 @@ enum HoloAnimation {
     static let paperReceiptDuration: TimeInterval = 0.75
     /// 记录行/纸页行入场：轻微显现，不做表演
     static let paperSettle: Animation = .spring(response: 0.4, dampingFraction: 0.85)
+
+    // MARK: 记忆长廊随机漫步「一束暖光」（2026-11-13 暖光规格 §4.2，时长真源在此）
+    /// 主段：光晕从 0.74 缩放 / 0.18 亮度推进到终态（HTML 原型 --motion-duration 1.45s）
+    static let warmLightMainDuration: TimeInterval = 1.45
+    /// 抵达后合成层整体淡出（HTML .is-landing transition 0.21s ease-out）
+    static let warmLightFadeDuration: TimeInterval = 0.21
+    /// 系统「减少动态」主段（原型 prefers-reduced-motion 分支 850ms，光形固定终态）
+    static let warmLightReducedMainDuration: TimeInterval = 0.85
+
+    // MARK: 2026-11-23 审美七项
+    /// 习惯灯点亮：灯芯放大到最亮的时长
+    static let lampIgniteDuration: TimeInterval = 0.30
+    /// 点亮瞬间的光晕从出现到完全消失
+    static let lampHaloDuration: TimeInterval = 1.6
+    /// 光晕亮到峰值（前 0.48 秒）、从峰值放大淡出（余下 1.12 秒）
+    static let lampHaloRise: Animation = .easeOut(duration: 0.48)
+    static let lampHaloFade: Animation = .easeOut(duration: lampHaloDuration - 0.48)
+    /// 已点亮的灯芯「呼吸」一个周期
+    static let lampBreathPeriod: TimeInterval = 3.6
+    /// 光点从习惯行飞到页头「今日的灯」
+    static let lightFlightDuration: TimeInterval = 0.7
+    /// 光点在点亮后多久起飞（与灯芯最亮时刻对齐）
+    static let lightFlightDelay: TimeInterval = 0.25
+    /// 页头灯落入后的轻跳时长（scale 1 → 1.7 → 1）
+    static let lightLandDuration: TimeInterval = 0.7
+    /// 页头灯落入后的轻跳
+    static let lightLandPulse: Animation = .easeOut(duration: lightLandDuration)
+    /// 轻跳的两段：放大（前 40% 时长）、回落（余下 60%）
+    static let lightLandRise: Animation = .easeOut(duration: lightLandDuration * 0.4)
+    static let lightLandFall: Animation = .easeOut(duration: lightLandDuration * 0.6)
+    /// 任务完成墨线划过
+    static let inkStrikeDuration: TimeInterval = 0.32
+    /// 墨线划完后文字变淡
+    static let inkStrikeSettle: Animation = .easeOut(duration: 0.2)
+    /// 纸色随时段切换的淡入淡出
+    static let paperCrossfade: Animation = .easeInOut(duration: 1.5)
+    /// 关闭动效时的统一降级
+    static let reducedFade: Animation = .easeOut(duration: 0.25)
 }
 
 // MARK: - Holo Plus 主题
@@ -690,11 +784,13 @@ enum HoloTaskPaperTheme {
 /// 任何计数展示一律用它；禁止再自造橙数字、白字胶囊、方块徽章等旁支形态。
 struct HoloCountBadge: View {
     let count: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Text(verbatim: "\(count)")
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .font(.system(size: 12, weight: .semibold))
             .monospacedDigit()
+            .contentTransition(reduceMotion ? .identity : .numericText(value: Double(count)))
             .foregroundColor(.holoToolTextSecondary)
             .padding(.horizontal, 6)
             .frame(minWidth: 20, minHeight: 20)
@@ -702,6 +798,22 @@ struct HoloCountBadge: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.holoNestedCardBackground)
             )
+            .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: count)
+    }
+}
+
+/// 无布局位移的按压反馈，不添加手势，也不改变系统按钮的可访问性。
+/// 定义在 DesignSystem.swift 以兼容主 App 与 Widget Extension 双 target。
+struct HoloPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(HoloMotionRollout.interactionKey) private var enabled = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.5)
+            .scaleEffect(configuration.isPressed && enabled && !reduceMotion ? HoloAnimation.pressScale : 1)
+            .animation(enabled && !reduceMotion ? HoloAnimation.quick : nil, value: configuration.isPressed)
     }
 }
 
@@ -720,7 +832,7 @@ struct HoloHeaderIconBtn<Content: View>: View {
         Group {
             if let action {
                 Button(action: action) { label }
-                    .buttonStyle(.plain)
+                    .buttonStyle(HoloPressStyle())
             } else {
                 label
             }
@@ -779,12 +891,12 @@ struct HoloNestedCardStyle: ViewModifier {
 }
 
 extension View {
-    /// 应用 Holo 标准卡片外观
+    /// 兼容存量页面的旧卡片外观（2026-11-24 起禁止新增；新页面默认无卡用 `HoloCardlessRow` + `HoloHairlineDivider`，仅独立实体用 `.holoSurface(.independent)`）
     func holoCard() -> some View {
         modifier(HoloCardStyle())
     }
 
-    /// 应用卡片容器内的次级卡片外观
+    /// 兼容存量页面的嵌套卡片外观（2026-11-24 起禁止新增；由 `BuildScripts/aesthetic_guard.py` 冻结存量）
     func holoNestedCard(cornerRadius: CGFloat = HoloRadius.lg) -> some View {
         modifier(HoloNestedCardStyle(cornerRadius: cornerRadius))
     }
@@ -809,6 +921,36 @@ extension View {
         modifier(HoloSheetShellModifier())
     }
 }
+
+// MARK: - 颜色混合
+
+extension Color {
+    /// 与另一颜色按比例混合：`fraction` 为 0 得到原色，为 1 得到另一颜色。
+    /// 用于在既有 token / 习惯色上派生深浅（如习惯灯的中心提亮），不新增色值。
+    func holoMixed(with other: Color, fraction: Double) -> Color {
+        let t = min(max(fraction, 0), 1)
+        #if canImport(UIKit)
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        guard HoloDynamicColor(self).getRed(&r1, green: &g1, blue: &b1, alpha: &a1),
+              HoloDynamicColor(other).getRed(&r2, green: &g2, blue: &b2, alpha: &a2) else {
+            return self
+        }
+        #else
+        guard let from = HoloDynamicColor(self).usingColorSpace(.deviceRGB),
+              let to = HoloDynamicColor(other).usingColorSpace(.deviceRGB) else {
+            return self
+        }
+        let r1 = from.redComponent, g1 = from.greenComponent, b1 = from.blueComponent, a1 = from.alphaComponent
+        let r2 = to.redComponent, g2 = to.greenComponent, b2 = to.blueComponent, a2 = to.alphaComponent
+        #endif
+        return Color(red: r1 + (r2 - r1) * t,
+                     green: g1 + (g2 - g1) * t,
+                     blue: b1 + (b2 - b1) * t,
+                     opacity: a1 + (a2 - a1) * t)
+    }
+}
+
 
 // MARK: - 习惯磁贴配色
 
@@ -916,7 +1058,10 @@ struct HoloTextStyle: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.font(.system(size: pointSize, weight: role.weight))
+        // 2026-11-21：金额角色用衬线（与 Font.holoHeroNumber 同口径）；注释小字加 0.2pt 字距提升精致感，幅度刻意小以免紧凑行被挤换行
+        content
+            .font(.system(size: pointSize, weight: role.weight, design: role == .amount ? .serif : .default))
+            .tracking(role == .metadata ? 0.2 : 0)
     }
 }
 
@@ -1005,17 +1150,22 @@ struct HoloInlineState: View {
     let message: String
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
             HStack(alignment: .top, spacing: HoloSpacing.sm) {
-                if kind == .loading {
-                    ProgressView().tint(Color.holoToolAction)
-                } else {
-                    Image(systemName: kind == .failure ? "exclamationmark.circle" : "tray")
-                        .foregroundStyle(kind == .failure ? Color.holoToolError : Color.holoToolTextSecondary)
-                        .accessibilityHidden(true)
+                Group {
+                    if kind == .loading {
+                        ProgressView().tint(Color.holoToolAction)
+                    } else {
+                        Image(systemName: kind == .failure ? "exclamationmark.circle" : "tray")
+                            .foregroundStyle(kind == .failure ? Color.holoToolError : Color.holoToolTextSecondary)
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .accessibilityHidden(true)
+                    }
                 }
+                .transition(.opacity)
                 Text(message)
                     .holoText(.supporting)
                     .foregroundStyle(Color.holoToolTextSecondary)
@@ -1024,9 +1174,11 @@ struct HoloInlineState: View {
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .buttonStyle(HoloActionStyle(role: .secondary))
+                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: kind)
         .accessibilityElement(children: .contain)
     }
 }

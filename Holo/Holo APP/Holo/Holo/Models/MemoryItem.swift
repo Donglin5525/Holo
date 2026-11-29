@@ -18,6 +18,7 @@ enum MemoryItemType: String, CaseIterable {
     case habitRecord = "habitRecord"
     case task = "task"
     case thought = "thought"
+    case goalClosure = "goalClosure"
 
     var displayName: String {
         switch self {
@@ -25,6 +26,7 @@ enum MemoryItemType: String, CaseIterable {
         case .habitRecord: return "习惯"
         case .task: return "任务"
         case .thought: return "想法"
+        case .goalClosure: return "目标回顾"
         }
     }
 
@@ -34,6 +36,7 @@ enum MemoryItemType: String, CaseIterable {
         case .habitRecord: return "checkmark.circle.fill"
         case .task: return "checklist"
         case .thought: return "lightbulb.fill"
+        case .goalClosure: return "flag.checkered"
         }
     }
 }
@@ -90,7 +93,8 @@ extension MemoryItem {
     static func from(habitRecord: HabitRecord, habit: Habit) -> MemoryItem {
         var subtitle: String?
         if habit.isNumericType, let value = habitRecord.valueDouble {
-            subtitle = "\(value)\(habit.unit ?? "")"
+            // 与长廊同口径（HabitValueText 单一真源）：1.0 → 1、71.5 → 71.5
+            subtitle = HabitValueText.valueText(value, unit: habit.unit)
         } else if habit.isCheckInType {
             subtitle = "已完成"
         }
@@ -107,6 +111,29 @@ extension MemoryItem {
             note: habitRecord.note,
             createdAt: habitRecord.createdAt,
             sourceId: habit.id
+        )
+    }
+
+    /// 从目标收尾回顾卡创建 MemoryItem（第三批 ⑥）
+    static func from(closure: GoalClosureRecordV1) -> MemoryItem {
+        var parts: [String] = ["\(closure.daysElapsed) 天"]
+        if let start = closure.startValueText, let end = closure.endValueText {
+            parts.append("\(start) → \(end)")
+        } else if let delta = closure.deltaText {
+            parts.append(delta)
+        }
+        return MemoryItem(
+            id: closure.goalID,
+            type: .goalClosure,
+            date: closure.closedAt,
+            title: closure.title,
+            subtitle: parts.joined(separator: " · "),
+            icon: "flag.checkered",
+            colorHex: "#EA580C",
+            amount: nil,
+            note: closure.narrative,
+            createdAt: closure.closedAt,
+            sourceId: closure.goalID
         )
     }
 

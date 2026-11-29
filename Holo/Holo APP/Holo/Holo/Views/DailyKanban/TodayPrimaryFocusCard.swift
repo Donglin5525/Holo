@@ -170,7 +170,7 @@ struct TodayPrimaryFocusCard: View {
             if let onCalmQuickRecord {
                 Button(action: onCalmQuickRecord) {
                     HStack(spacing: 7) {
-                        Image(systemName: "sparkles")
+                        Image(systemName: "smallcircle.filled.circle")
                         Text(String(localized: "试试对 Holo 说一句话"))
                         Image(systemName: "chevron.right")
                             .font(.system(size: 12, weight: .semibold))
@@ -232,7 +232,7 @@ struct TodayPrimaryFocusCard: View {
             }
             return String(localized: "已经过了截止时间，今天处理掉它。")
         case .matterAtRisk:
-            if let days = args.daysUntilTarget, let title = args.matterTitle {
+            if args.daysUntilTarget != nil, let title = args.matterTitle {
                 return String(localized: "「\(title)」的目标已过或临近，这件事还没确认。")
             }
             return String(localized: "这件事存在已确认的风险，需要今天推进。")

@@ -440,6 +440,23 @@ extension CoreDataStack {
         accountCreditLimit.isOptional = true
         accountAttributes.append(accountCreditLimit)
 
+        // 信用卡还款提醒开关（2026-11-09 还款提醒：免费档限 3 张，额度判定在排程器/UI 层）
+        // 给已有实体加字段：已在 CoreDataStoreUpgrade.propertyHistory 登记「1.1.8（信用卡还款提醒）」
+        let accountDueReminderEnabled = NSAttributeDescription()
+        accountDueReminderEnabled.name = "dueReminderEnabled"
+        accountDueReminderEnabled.attributeType = .booleanAttributeType
+        accountDueReminderEnabled.isOptional = false
+        accountDueReminderEnabled.defaultValue = false
+        accountAttributes.append(accountDueReminderEnabled)
+
+        // 信用卡还款提醒提前天数（0-7，0=当天），默认提前 1 天
+        let accountDueReminderLeadDays = NSAttributeDescription()
+        accountDueReminderLeadDays.name = "dueReminderLeadDays"
+        accountDueReminderLeadDays.attributeType = .integer16AttributeType
+        accountDueReminderLeadDays.isOptional = false
+        accountDueReminderLeadDays.defaultValue = Int16(1)
+        accountAttributes.append(accountDueReminderLeadDays)
+
         // 导入批次 ID：标记由某次导入自动创建的账户，撤回时据此判断可否删除
         let accountImportBatchId = NSAttributeDescription()
         accountImportBatchId.name = "importBatchId"
@@ -675,6 +692,11 @@ extension CoreDataStack {
             projectAttribute("lastUsedDate", .dateAttributeType, optional: true),
             projectAttribute("categoryId", .UUIDAttributeType, optional: true),
             projectAttribute("accountId", .UUIDAttributeType, optional: true),
+            // 订阅到期提醒（2026-11-26 增量字段，兼容 CloudKit 开发库）
+            projectAttribute("reminderEnabled", .booleanAttributeType, defaultValue: false),
+            projectAttribute("reminderLeadDays", .integer32AttributeType, defaultValue: 3),
+            // 融合外观图标：支持 Emoji / Holo 经典图标名 / 品牌图标 key（如 sub_netflix）
+            projectAttribute("icon", .stringAttributeType, optional: true),
             projectAttribute("createdAt", .dateAttributeType, defaultValue: Date()),
             projectAttribute("updatedAt", .dateAttributeType, defaultValue: Date())
         ]

@@ -2,23 +2,22 @@
 //  DiscoverySettings.swift
 //  Holo
 //
-//  「HoloAI 一个发现」功能开关与许可状态（01 设置迁移 / 02 §9.2 localGrantEpoch）。
+//  「HoloAI 一个发现」功能开关与许可状态（v3：本机权威，01 设置迁移 / 02 §9.2 localGrantEpoch）。
 //
 //  单设备本地一份（无账号体系，不做按账号隔离命名）；切换账号/注销通过
-//  handleSignOut() 钩子清理（store 侧数据清理由调用方配合 DiscoveryStore.clearAllForAccount 完成）。
-//  运行期 UI 状态（waitingForMaterial/scheduled/preparing/ready/noFinding/backoff）
-//  存 DiscoveryRunStateMO，不在这里；本文件只存用户决定的原始值。
+//  handleSignOut() 钩子清理。v3 起无服务端批链路与本地运行态库，
+//  本文件即用户决定的唯一持久层（评审结果走知识库）。
 //
 
 import Foundation
 
 extension Notification.Name {
     /// 「一个发现」设置变化（开启/关闭/范围调整）。userInfo: enabled: Bool。
-    /// 调度器据此重新排队或取消在途批次（G6 接入）。
+    /// 宿主据此刷新胶囊与设置页状态。
     static let holoDiscoverySettingsDidChange = Notification.Name("holoDiscoverySettingsDidChange")
 }
 
-/// 设置快照（纯值，供 DiscoveryAccessPolicy 注入判定）
+/// 设置快照（纯值，供本机服务与评审范围判定）
 struct DiscoverySettingsSnapshot: Equatable, Sendable {
     var isEnabled: Bool = false
     var allowedDomains: Set<DiscoverySourceDomain> = []
@@ -35,12 +34,15 @@ enum DiscoverySettingsError: Error, Equatable, Sendable {
 final class DiscoverySettings {
 
     static let shared = DiscoverySettings()
+    static let localFinanceKey = "holo.discovery.localFinanceReview"
+    static let localHealthKey = "holo.discovery.localHealthReview"
+    static let enabledKey = "holo.discovery.enabled"
 
     private let defaults: UserDefaults
 
     private enum Keys {
         static let prefix = "holo.discovery."
-        static let enabled = "holo.discovery.enabled"
+        static let enabled = DiscoverySettings.enabledKey
         static let allowedDomains = "holo.discovery.allowedDomains"
         static let localGrantEpoch = "holo.discovery.localGrantEpoch"
         /// 首次明确同意开启的时间戳（说明文案「开启即同意必要片段交外部 AI 处理」的依据记录）
@@ -67,6 +69,19 @@ final class DiscoverySettings {
         defaults.integer(forKey: Keys.localGrantEpoch)
     }
 
+    /// v3 域口径（东林 2026-11-08 拍板「一个开关管所有域」）：发现=记忆萃取的一个
+    /// 功能，域范围不再由分域开关决定——开启即全七域参与，具体能读到什么由各数据
+    /// 源的授权自然决定（全局 AI 数据授权、HealthKit 系统权限），不增加理解成本。
+    func memoryReviewDomains() -> Set<HoloMemoryDomain> {
+        guard snapshot().isEnabled else { return [] }
+        return Set(HoloMemoryDomain.allCases)
+    }
+
+    private func clearLocalReviewScope() {
+        defaults.removeObject(forKey: Self.localFinanceKey)
+        defaults.removeObject(forKey: Self.localHealthKey)
+    }
+
     // MARK: - 写入
 
     /// 开启（首次或再次开启）。至少一类来源；关闭→开启时 localGrantEpoch 递增，
@@ -89,6 +104,7 @@ final class DiscoverySettings {
     /// 关闭。epoch 不清零（保持单调递增），停新请求/拒绝采纳迟到结果由门控与调度负责。
     func disable() {
         guard defaults.bool(forKey: Keys.enabled) else { return }
+        clearLocalReviewScope()
         defaults.set(false, forKey: Keys.enabled)
         postChange(enabled: false)
     }
@@ -105,13 +121,13 @@ final class DiscoverySettings {
     // MARK: - 账号/注销清理钩子
 
     /// 注销、切换账号或撤回总授权时调用：关闭开关、清空范围并递增 epoch
-    /// （作废旧代数结果）。注意本方法**只管设置**；候选、摘录、索引、在途数据
-    /// 与否定指纹的清理由调用方执行 DiscoveryStore.clearAllForAccount /
-    /// resetNegativeFeedback（02 §9.3：注销清候选与摘录、保留按账号隔离的否定指纹）。
+    /// （作废旧代数结果）。注意本方法**只管设置**；v3 起旧批链路的本地派生库
+    /// 已随链路退役（历史库文件留档不清理），无需调用方配合清库。
     func handleSignOut() {
         let wasEnabled = defaults.bool(forKey: Keys.enabled)
         defaults.set(false, forKey: Keys.enabled)
         defaults.removeObject(forKey: Keys.allowedDomains)
+        clearLocalReviewScope()
         defaults.set(defaults.integer(forKey: Keys.localGrantEpoch) + 1, forKey: Keys.localGrantEpoch)
         if wasEnabled {
             postChange(enabled: false)
@@ -121,13 +137,14 @@ final class DiscoverySettings {
     // MARK: - 重置
 
     /// 显式重置本功能设置（回到默认关闭、无范围；epoch 归零）。
-    /// 供「重置本功能」入口使用；否定指纹的重置走 DiscoveryStore.resetNegativeFeedback。
+    /// 供「重置本功能」入口使用。
     func resetAll() {
         let wasEnabled = defaults.bool(forKey: Keys.enabled)
         defaults.removeObject(forKey: Keys.enabled)
         defaults.removeObject(forKey: Keys.allowedDomains)
         defaults.removeObject(forKey: Keys.localGrantEpoch)
         defaults.removeObject(forKey: Keys.consentRecordedAt)
+        clearLocalReviewScope()
         if wasEnabled {
             postChange(enabled: false)
         }

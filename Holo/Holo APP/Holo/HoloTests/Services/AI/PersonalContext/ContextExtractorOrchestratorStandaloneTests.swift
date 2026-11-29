@@ -13,6 +13,13 @@ import Foundation
 #if HOLO_XCTEST_BRIDGE
 import XCTest
 @testable import Holo
+
+// 进测试工程后的断言出口：记为用例失败并继续，不再崩掉整个测试进程。
+// 只在本文件生效（外层 #if HOLO_XCTEST_BRIDGE 已保证仅测试工程编译）；独立脚本运行仍用标准库的 fatalError / precondition。
+private func fatalError(_ message: @autoclosure () -> String, file: StaticString = #filePath, line: UInt = #line) {
+    XCTFail(message(), file: file, line: line)
+}
+
 #else
 @main
 private struct HoloStandaloneLauncher {
@@ -33,10 +40,14 @@ struct ContextExtractorOrchestratorStandaloneTests {
     }
 
     static func main() async throws {
+        // C9 失败包隔离计数存 UserDefaults（本机持久）——测试入口统一清零，防止
+        // 上一次运行的失败计数叠加导致本套件行为跨运行漂移。
+        UserDefaults.standard.removeObject(forKey: HoloPersonalContextExtractor.BatchQuarantine.defaultsKey)
         try await testDuplicateSourceBatch()
         try await testHappyPathCreatesRecordsAndAdvancesCursor()
         try await testBatchIdempotencySkipsLLMOnReplay()
         try await testLLMFailureDoesNotAdvanceCursor()
+        try await testQuarantineAfterRepeatedBillingFailures()
         try await testGenerationChangeRejectsStaleBatch()
         try await testSourceRevisionChangeRejectsStaleBatch()
         try await testTombstoneSuppressesResurrection()
@@ -46,7 +57,57 @@ struct ContextExtractorOrchestratorStandaloneTests {
         try await testMidPageFailureRetriesRemainingPackagesOnly()
         try await testDomainFollowsOrchestratorAndEvidenceCarriesQuote()
         try await testRebuildMigrationArchivesAndResets()
+        testTierPolicyFreeVersusPlus()
+        try await testHistoryFloorExcludesOlderSources()
         print("ContextExtractorOrchestratorStandaloneTests: \(assertionCount) 断言全部通过")
+    }
+
+    /// C9（2026-11-12 降本四修）：计费类失败按批次键计数——第 3 次失败落空批回执放行
+    /// 游标（不再整页卡死重复付费）；同键此后幂等跳过；正文/修订变化产生新键，
+    /// 不受旧失败计数影响。
+    static func testQuarantineAfterRepeatedBillingFailures() async throws {
+        let sources = [source()]
+        let (extractor, llm, writer) = makeExtractor(sources: sources)
+        let badParse = HoloPersonalContextResponseParser.ParseError.notJSON
+
+        // 前两次失败：照旧抛错、游标不动（保留正常重试语义）。
+        for round in 1...2 {
+            llm.extractError = badParse
+            do {
+                _ = try await extractor.runOneBatch(now: Date(timeIntervalSince1970: 1_790_000_000))
+                expect(false, "第 \(round) 次失败应抛错")
+            } catch {
+                expect(true, "第 \(round) 次失败照旧抛错")
+            }
+            expect(writer.cursor == nil, "前两次失败不推游标")
+        }
+
+        // 第 3 次失败：隔离放行——不抛错、落空批回执、游标前进、无记录。
+        llm.extractError = badParse
+        let outcome = try await extractor.runOneBatch(now: Date(timeIntervalSince1970: 1_790_000_100))
+        expect(outcome.quarantinedBatches == 1, "第 3 次失败应被隔离放行（quarantinedBatches=1）")
+        expect(writer.cursor != nil, "隔离后页游标前进（不再卡死重复付费）")
+        expect(writer.records.isEmpty, "隔离不落任何记录")
+        let callsAfterQuarantine = llm.extractCallCount
+        expect(callsAfterQuarantine == 3, "恰好三次调用后隔离（前两次重试+第三次隔离，不多付）")
+
+        // 隔离回执落库后：同键幂等跳过，不再调 LLM。
+        llm.extractError = nil
+        llm.extractResponses = [extractionRaw()]
+        llm.verifyResponses = ["{\"verdicts\":[{\"candidateRef\":\"c1\",\"verdict\":\"supported\"}]}"]
+        let replay = try await extractor.runOneBatch(now: Date(timeIntervalSince1970: 1_790_000_200))
+        expect(replay.quarantinedBatches == 0 && replay.createdRecords == 0, "同键重放零处理")
+        expect(llm.extractCallCount == callsAfterQuarantine, "隔离回执后同键不再调用模型")
+
+        // 正文变化 → 新批次键：旧失败计数不跟随，正常成功。
+        let sources2 = [source(id: "thought-1", text: "最近轮到我照料邻居家的猫两周。", revision: "rev-1")]
+        let (extractor2, llm2, writer2) = makeExtractor(sources: sources2)
+        llm2.extractResponses = [extractionRaw(ref: "c9", statement: "我近期临时照料邻居的猫", quote: "照料", sourceID: "thought-1")]
+        llm2.verifyResponses = ["{\"verdicts\":[{\"candidateRef\":\"c9\",\"verdict\":\"supported\"}]}"]
+        let outcome2 = try await extractor2.runOneBatch(now: Date(timeIntervalSince1970: 1_790_000_300))
+        expect(outcome2.createdRecords == 1 && outcome2.quarantinedBatches == 0,
+               "新批次键不受旧失败计数影响，正常处理")
+        _ = writer2
     }
 
     // MARK: 测试替身
@@ -62,8 +123,12 @@ struct ContextExtractorOrchestratorStandaloneTests {
         /// 指定第 N 次萃取调用抛错（1-based；模拟页内中包失败）。
         var extractErrorOnCall: (call: Int, error: Error)?
 
+        /// 收到的萃取 prompt（断言来源范围用）。
+        private(set) var extractPrompts: [String] = []
+
         func extract(prompt: String) async throws -> String {
             extractCallCount += 1
+            extractPrompts.append(prompt)
             if let extractError { throw extractError }
             if let scheduled = extractErrorOnCall, scheduled.call == extractCallCount {
                 extractErrorOnCall = nil
@@ -445,20 +510,84 @@ struct ContextExtractorOrchestratorStandaloneTests {
         expect(merged.personalContext?.v1?.basis.count == 2, "证据追加（旧1+新1）")
     }
 
+    // MARK: 会员分档（2026-11-27 东林拍板：免费每天一轮、只看近 30 天，历史给 Plus）
+
+    static func testTierPolicyFreeVersusPlus() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        // 2026-11-27 15:00 北京
+        let now = Date(timeIntervalSince1970: 1_795_762_800)
+        let policy = HoloContextExtractionTierPolicy.self
+
+        let floor = policy.historyFloor(isPlus: false, now: now, calendar: calendar)
+        let expectedFloor = calendar.date(byAdding: .day, value: -30, to: calendar.startOfDay(for: now))
+        expect(floor == expectedFloor, "免费版历史下界 = 今天零点往前 30 天")
+        expect(policy.historyFloor(isPlus: true, now: now, calendar: calendar) == nil, "Plus 无历史下界")
+
+        let earlierToday = now.addingTimeInterval(-3 * 3600)
+        expect(!policy.isPassDue(isPlus: false, lastPassAt: earlierToday, now: now, bypassDebounce: true, calendar: calendar),
+               "免费版同一天已跑过不再跑（冷启动跳防抖也不例外）")
+        expect(policy.isPassDue(isPlus: false, lastPassAt: now.addingTimeInterval(-86_400), now: now, bypassDebounce: false, calendar: calendar),
+               "免费版跨天可跑")
+        expect(!policy.isPassDue(isPlus: true, lastPassAt: now.addingTimeInterval(-600), now: now, bypassDebounce: false, calendar: calendar),
+               "Plus 30 分钟内不重复跑")
+        expect(policy.isPassDue(isPlus: true, lastPassAt: now.addingTimeInterval(-600), now: now, bypassDebounce: true, calendar: calendar),
+               "Plus 冷启动可跳防抖")
+        expect(policy.isPassDue(isPlus: false, lastPassAt: nil, now: now, bypassDebounce: false, calendar: calendar),
+               "从未跑过即可跑")
+
+        expect(policy.packageLimit(isPlus: false, requested: 2) == 1, "免费每轮 1 页")
+        expect(policy.packageLimit(isPlus: true, requested: 2) == 2, "Plus 每轮 2 页")
+
+        expect(policy.needsHistoryBackfill(previousTier: "free", isPlus: true), "免费升 Plus 需补萃历史")
+        expect(!policy.needsHistoryBackfill(previousTier: nil, isPlus: true), "首次记录档位不触发补萃")
+        expect(!policy.needsHistoryBackfill(previousTier: "plus", isPlus: true), "Plus 续期不触发补萃")
+        expect(!policy.needsHistoryBackfill(previousTier: "plus", isPlus: false), "Plus 降免费不触发补萃")
+
+        let baseline = Date(timeIntervalSince1970: 1_000)
+        let later = Date(timeIntervalSince1970: 2_000)
+        expect(policy.effectiveBaseline(learningBaseline: baseline, historyFloor: later) == later, "两条下界取较晚者")
+        expect(policy.effectiveBaseline(learningBaseline: later, historyFloor: baseline) == later, "用户清空基线更晚时以基线为准")
+        expect(policy.effectiveBaseline(learningBaseline: nil, historyFloor: nil) == nil, "都没有则无下界")
+    }
+
+    /// 历史下界生效：早于下界的来源不进萃取请求。
+    static func testHistoryFloorExcludesOlderSources() async throws {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let sources = [
+            source(id: "thought-old", text: "两个月前写的旧想法", updatedAt: now.addingTimeInterval(-60 * 86_400)),
+            source(id: "thought-new", text: "上周写的新想法", updatedAt: now.addingTimeInterval(-7 * 86_400)),
+        ]
+        let llm = FakeLLM()
+        let writer = FakeWriter()
+        writer.seedRevisions(from: HoloContextSourceIndex(sources).sources)
+        let extractor = HoloPersonalContextExtractor(
+            paging: HoloContextInMemorySourcePaging(sources: sources),
+            llm: llm,
+            writer: writer,
+            domain: "thought",
+            historyFloor: now.addingTimeInterval(-30 * 86_400)
+        )
+        _ = try await extractor.runOneBatch(now: now)
+        let prompt = llm.extractPrompts.joined()
+        expect(prompt.contains("上周写的新想法"), "下界之后的来源必须进萃取")
+        expect(!prompt.contains("两个月前写的旧想法"), "早于历史下界的来源不得进萃取")
+    }
+
     // MARK: 页内多包（2026-09-08 根治：原实现一页只处理首包即推游标）
 
-    /// 30 条来源切段超过一包预算（12 段/包）→ 页内 3 包全部处理，30 条全部计入进度。
-    /// 来源 ID 零补位：内存分页按 sourceID 字典序，保证包边界可预期（01-12/13-24/25-30）。
+    /// 50 条来源（一页）切段超过一包预算（24 段/包，2026-11-27 由 12 放宽）→ 页内 3 包全部处理，50 条全部计入进度。
+    /// 来源 ID 零补位：内存分页按 sourceID 字典序，保证包边界可预期（01-24/25-48/49-50）。
     static func testMultiPackagePageProcessesAllSources() async throws {
-        let sources = (1...30).map { index in
+        let sources = (1...50).map { index in
             source(id: String(format: "thought-%02d", index), text: "医生说要低盐饮食，要注意。（第\(index)条）")
         }
         let (extractor, llm, writer) = makeExtractor(sources: sources)
         // 三包各给不同命题（同命题会被身份归并去重，create 计数不涨）。
         llm.extractResponses = [
             extractionRaw(ref: "p1", statement: "父亲被要求低盐饮食", sourceID: "thought-01"),
-            extractionRaw(ref: "p2", statement: "母亲需要定期监测血糖", sourceID: "thought-13"),
-            extractionRaw(ref: "p3", statement: "家中空调滤网需每月清洗", sourceID: "thought-25"),
+            extractionRaw(ref: "p2", statement: "母亲需要定期监测血糖", sourceID: "thought-25"),
+            extractionRaw(ref: "p3", statement: "家中空调滤网需每月清洗", sourceID: "thought-49"),
         ]
         llm.verifyResponses = [
             "{\"verdicts\":[{\"candidateRef\":\"p1\",\"verdict\":\"supported\"}]}",
@@ -472,13 +601,13 @@ struct ContextExtractorOrchestratorStandaloneTests {
         expect(llm.verifyCallCount == 3, "页内 3 包各调一次核验")
         expect(outcome.createdRecords == 3, "每包各建一条（实际 \(outcome.createdRecords)）")
         expect(writer.records.count == 3, "落库 3 条")
-        expect(writer.cursor?.progress.scannedSources == 30, "整页 30 条计入扫描（实际 \(writer.cursor?.progress.scannedSources ?? -1)）")
+        expect(writer.cursor?.progress.scannedSources == 50, "整页 50 条计入扫描（实际 \(writer.cursor?.progress.scannedSources ?? -1)）")
         expect(writer.cursor?.sourceCursor != nil, "页非空时游标推进到页尾（G1：追平由下一轮空页判定）")
     }
 
     /// 页内第 2 包失败：抛错、游标不推进；已成功包按 receipt 幂等，重试只补余下包。
     static func testMidPageFailureRetriesRemainingPackagesOnly() async throws {
-        let sources = (1...30).map { index in
+        let sources = (1...50).map { index in
             source(id: String(format: "thought-%02d", index), text: "医生说要低盐饮食，要注意。（第\(index)条）")
         }
         let (extractor, llm, writer) = makeExtractor(sources: sources)
@@ -502,7 +631,7 @@ struct ContextExtractorOrchestratorStandaloneTests {
         expect(llm.extractCallCount == 4, "重试只补 2 包（3+4，实际 \(llm.extractCallCount)）")
         expect(writer.records.count == 1, "不重复落库")
         expect(writer.cursor?.sourceCursor != nil, "重试成功后游标推进到页尾（G1 语义）")
-        expect(writer.cursor?.progress.scannedSources == 30, "整页 30 条计入扫描（实际 \(writer.cursor?.progress.scannedSources ?? -1)）")
+        expect(writer.cursor?.progress.scannedSources == 50, "整页 50 条计入扫描（实际 \(writer.cursor?.progress.scannedSources ?? -1)）")
         expect(outcome.createdRecords == 0, "重试零新建")
     }
 

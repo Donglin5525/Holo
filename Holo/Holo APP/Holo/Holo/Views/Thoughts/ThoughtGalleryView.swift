@@ -50,7 +50,7 @@ struct ThoughtGalleryView: View {
 
                 // 图片区域
                 TabView(selection: $currentIndex) {
-                    ForEach(Array(attachments.enumerated()), id: \.offset) { index, _ in
+                    ForEach(Array(attachments.renderable.enumerated()), id: \.offset) { index, _ in
                         ZoomableImageView(
                             image: pageImage(index),
                             isLoading: pageImage(index) == nil,
@@ -65,7 +65,7 @@ struct ThoughtGalleryView: View {
 
                 // 页码指示器
                 Text("\(currentIndex + 1)/\(attachments.count)")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(ThoughtLayout.body.weight(.medium))
                     .foregroundColor(.white.opacity(0.7))
                     .padding(.bottom, 40)
             }

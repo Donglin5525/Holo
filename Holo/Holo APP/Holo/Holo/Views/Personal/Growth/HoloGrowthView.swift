@@ -1,4 +1,6 @@
 // 我的积累：个人页与长廊共用的成长总览。
+// 2026-11-23 审美七项 P4：主标题/区块标题改思源宋体（holoEditorialSerif），
+// metadata 行换刊头（HoloIssueKicker）+ 0.5pt 细线；数字保持 New York 衬线。
 import SwiftUI
 
 struct HoloGrowthView: View {
@@ -6,7 +8,14 @@ struct HoloGrowthView: View {
     @State private var showRules = false
     @State private var nextMetric: HoloGrowthMetric?
     @State private var selectedEvent: HoloGrowthMilestone?
+    /// 人生年鉴（2026-11-22 从记忆长廊迁来）：今年怎么过的
+    @StateObject private var almanacStore = MemoryAlmanacStore()
+    @State private var almanacSelectedDay: Date?
+    @State private var showAlmanacShare = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // P6 纸色随时间变化：导航栏底色要与页面同一张纸
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(HoloPaperSettings.daylightKey) private var daylightPaperEnabled = true
     let onOpenModule: @MainActor @Sendable (DeepLinkTarget) -> Void
 
     init(service: HoloGrowthService? = nil, onOpenModule: @escaping @MainActor @Sendable (DeepLinkTarget) -> Void = { DeepLinkState.shared.navigate(to: $0) }) {
@@ -22,6 +31,9 @@ struct HoloGrowthView: View {
                 }
                 if let snapshot = service.snapshot {
                     HoloGrowthHero(days: snapshot.recordedDays, isSyncing: service.isDownloading)
+                    if snapshot.recordedDays > 0, let almanac = almanacStore.almanac {
+                        almanacCard(almanac)
+                    }
                     if snapshot.recordedDays > 0 || !service.isDownloading {
                         metricList(snapshot)
                         if let next = stableNext(snapshot) {
@@ -47,9 +59,15 @@ struct HoloGrowthView: View {
             .holoContentColumn(paintsBackground: false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.holoToolBackground.ignoresSafeArea())
+        // P6：纸色随一天的时间走（仅浅色模式；深色模式与正午仍是 holoToolBackground）
+        .holoDaylightPaper()
         #if canImport(UIKit)
-        .toolbarBackground(Color.holoToolBackground, for: .navigationBar)
+        // 导航栏底色跟页面同一张纸，避免夜里滚动时顶部露出一条色差带
+        .toolbarBackground(
+            HoloDaylightPaperBackground.currentPaper(isDark: colorScheme == .dark,
+                                                     isEnabled: daylightPaperEnabled),
+            for: .navigationBar
+        )
         #endif
         .navigationTitle("我的积累")
         #if canImport(UIKit)
@@ -67,13 +85,42 @@ struct HoloGrowthView: View {
         .sheet(item: $selectedEvent) { event in
             NavigationStack { HoloGrowthMilestoneView(event: event, service: service) }
         }
+        .sheet(isPresented: $showAlmanacShare) {
+            if let almanac = almanacStore.almanac {
+                MemoryAlmanacShareSheet(almanac: almanac)
+            }
+        }
+        .task { await almanacStore.load() }
         .task {
             await service.refresh()
             if nextMetric == nil { nextMetric = service.snapshot?.next?.metric }
         }
-        .refreshable { await service.refresh() }
+        .refreshable {
+            await service.refresh()
+            await almanacStore.load()
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: service.snapshot?.recordedDays)
         .accessibilityIdentifier("growth.overview")
+    }
+
+    /// 人生年鉴紧凑版：累计大数字之下讲「今年」；选中某天可跳到长廊时间线的那一天
+    private func almanacCard(_ almanac: MemoryAlmanacYear) -> some View {
+        MemoryAlmanacCard(
+            almanac: almanac,
+            earliestYear: almanacStore.earliestYear,
+            selectedDate: almanacSelectedDay,
+            onSelectDate: { almanacSelectedDay = $0 },
+            onChangeYear: { year in
+                almanacSelectedDay = nil
+                Task { await almanacStore.load(year: year) }
+            },
+            onShare: { showAlmanacShare = true },
+            showsHero: false,
+            onOpenDay: { day in
+                MemoryGalleryDayRequest.shared.request(day)
+                onOpenModule(.memoryGallery(focusNewMemories: false))
+            }
+        )
     }
 
     private func stableNext(_ snapshot: HoloGrowthSnapshot) -> HoloGrowthProgress? {
@@ -118,7 +165,8 @@ struct HoloGrowthView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("每一种开始，都值得")
                 .holoText(.metadata).foregroundStyle(Color.holoToolAction)
-            Text("留下你的第一条记录").holoText(.sectionTitle)
+            Text("留下你的第一条记录")
+                .font(.holoEditorialSerif(size: HoloGrowthSerifMetrics.sectionTitle, bold: true))
             Text("一笔账、一个念头，或一次习惯打卡。")
                 .holoText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
             Button("记录一笔") { onOpenModule(.addTransaction) }
@@ -132,7 +180,8 @@ struct HoloGrowthView: View {
     private var history: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(service.milestones.isEmpty ? "未来的里程碑" : "走过的里程碑").holoText(.body).fontWeight(.semibold)
+                Text(service.milestones.isEmpty ? "未来的里程碑" : "走过的里程碑")
+                    .font(.holoEditorialSerif(size: HoloGrowthSerifMetrics.sectionTitle, bold: true))
                 Spacer()
                 if service.milestones.count > 3 {
                     NavigationLink { HoloGrowthHistoryView(service: service) } label: {
@@ -159,17 +208,22 @@ struct HoloGrowthHero: View {
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize: CGFloat = 64
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("日子里的小小积累").holoText(.metadata).foregroundStyle(Color.holoToolTextSecondary)
+            // P4 刊头：替代原 metadata 行「日子里的小小积累」
+            issueKicker
             if days == 0 {
-                Text(isSyncing ? "正在接收你的记录" : "从第一笔开始积累").holoText(.pageTitle)
+                Text(isSyncing ? "正在接收你的记录" : "从第一笔开始积累")
+                    .font(.holoEditorialSerif(size: HoloGrowthSerifMetrics.heroTitle, bold: true))
+                    .lineSpacing(2)
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("记录了").holoText(.pageTitle)
+                        Text("记录了").font(.holoEditorialSerif(size: HoloGrowthSerifMetrics.heroTitle, bold: true))
                         Text(days.formatted()).font(.system(size: numberSize, weight: .regular, design: .serif)).contentTransition(.numericText())
-                        Text("天").holoText(.sectionTitle)
+                        Text("天").font(.holoEditorialSerif(size: HoloGrowthSerifMetrics.heroUnit, bold: true))
                     }
-                    Text("累计记录 \(days) 天").holoText(.pageTitle)
+                    Text("累计记录 \(days) 天")
+                        .font(.holoEditorialSerif(size: HoloGrowthSerifMetrics.heroTitle, bold: true))
+                        .lineSpacing(2)
                 }
             }
             Text(days == 0 ? (isSyncing ? "本机还没有可统计的记录，同步后会在这里更新。" : "不用做很多，留下一点就很好。") : "那些看似平常的日子，都留下了痕迹。")
@@ -179,6 +233,28 @@ struct HoloGrowthHero: View {
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
+
+    /// 刊头 + 0.5pt 细线（P4 #2）：细线与下方内容间距 HoloSpacing.md
+    ///（本 VStack 间距 12 + 底部补 HoloSpacing.xs = 16）。
+    private var issueKicker: some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            HoloIssueKicker(date: Date())
+            Rectangle()
+                .fill(Color.holoToolBorder)
+                .frame(height: 0.5)
+        }
+        .padding(.bottom, HoloSpacing.xs)
+    }
+}
+
+/// 「我的积累」宋体标题的局部排版尺寸（2026-11-23 审美七项 P4）。
+enum HoloGrowthSerifMetrics {
+    /// 主标题（原 pageTitle 档 28pt 的衬线等档）
+    static let heroTitle: CGFloat = 28
+    /// 主标题里的量词「天」
+    static let heroUnit: CGFloat = 20
+    /// 各区块标题（原黑体 sectionTitle/body 档改衬线 17pt）
+    static let sectionTitle: CGFloat = 17
 }
 
 struct HoloGrowthMetricRow: View {
@@ -230,7 +306,8 @@ struct HoloGrowthNextStop: View {
                     Spacer()
                     Image(systemName: "flag").accessibilityHidden(true)
                 }.foregroundStyle(Color.holoToolAction)
-                Text(progress.metric.milestoneTitle(target)).holoText(.sectionTitle)
+                Text(progress.metric.milestoneTitle(target))
+                    .font(.holoEditorialSerif(size: HoloGrowthSerifMetrics.sectionTitle, bold: true))
                 Text("还差 \(target - progress.count) \(progress.metric.unit)，慢慢积累就好。")
                     .holoText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
                 ProgressView(value: Double(progress.count), total: Double(target))

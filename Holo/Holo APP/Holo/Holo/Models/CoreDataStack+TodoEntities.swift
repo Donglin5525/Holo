@@ -200,6 +200,15 @@ extension CoreDataStack {
         taskIsAllDay.defaultValue = false
         todoTaskAttributes.append(taskIsAllDay)
 
+        // 模糊时段（2026-11-27 任务冲突提示）：0=精确钟点/未知 1=上午 2=中午 3=下午 4=晚上。
+        // 增量字段带默认值，旧数据零迁移（全部按精确钟点处理）
+        let taskTimeWindowRaw = NSAttributeDescription()
+        taskTimeWindowRaw.name = "timeWindowRaw"
+        taskTimeWindowRaw.attributeType = .integer16AttributeType
+        taskTimeWindowRaw.isOptional = false
+        taskTimeWindowRaw.defaultValue = 0
+        todoTaskAttributes.append(taskTimeWindowRaw)
+
         // 计划时间段（时间块）：成对出现、可全部为空；与 dueDate（截止）语义分离
         let taskPlannedStart = NSAttributeDescription()
         taskPlannedStart.name = "plannedStart"

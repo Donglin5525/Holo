@@ -457,6 +457,38 @@ final class FinanceProjectRepositoryTests: XCTestCase {
         XCTAssertNil(deletedIncome.financeProjectId)
     }
 
+    // MARK: - 极端金额与大数排版边界
+
+    func test_extremeProjectAmounts_summaryAndFormattingDoNotOverflowOrTruncate() async throws {
+        // 模拟千万级/亿级大额项目与极端预算比例
+        let megaBudget = Decimal(string: "50000000")!      // 5000万预算
+        let megaExpense = Decimal(string: "123456789.56")! // 1.23亿支出
+        let megaIncome = Decimal(string: "8888888.88")!    // 888.9万收入
+
+        let project = try makeProject(name: "超长名称测试项目：跨年度大型商业空间装修改造与设备采购", budget: megaBudget)
+        _ = try await addExpense(megaExpense, project: project)
+        _ = try await repo.addTransaction(
+            amount: megaIncome, type: .income, category: lunchCategory, account: account,
+            date: Date(), note: "大额阶段回款", financeProject: project
+        )
+
+        let summary = projectRepo.summary()
+        XCTAssertEqual(summary.activeCount, 1)
+        XCTAssertEqual(summary.totalExpense, megaExpense)
+        XCTAssertEqual(summary.totalIncome, megaIncome)
+        XCTAssertEqual(summary.totalBudget, megaBudget)
+
+        // 验证紧凑金额与千分位金额格式化对亿级/千万级极端值的稳定性
+        XCTAssertEqual(NumberFormatter.compactCurrency(megaExpense), "¥1.23亿")
+        XCTAssertEqual(NumberFormatter.compactCurrency(megaIncome), "¥888.9万")
+        XCTAssertEqual(NumberFormatter.compactCurrency(megaBudget), "¥5000.0万")
+        XCTAssertEqual(AccountCardFormat.amount(megaExpense), "123,456,789.56")
+
+        let rowItem = FinanceProjectRowItem(project: project, totalExpense: megaExpense)
+        XCTAssertTrue(rowItem.isOverBudget)
+        XCTAssertEqual(rowItem.budgetProgress, 1.0, "超支进度条上限应钳制在 1.0")
+    }
+
     // MARK: - Private
 
     private var todayRange: (start: Date, end: Date) {

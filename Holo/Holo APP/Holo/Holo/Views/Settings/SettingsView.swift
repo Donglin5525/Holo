@@ -41,7 +41,7 @@ struct SettingsView: View {
 
         var icon: String {
             switch self {
-            case .aiMemory: return "sparkles"
+            case .aiMemory: return "smallcircle.filled.circle"
             case .dataSync: return "internaldrive.fill"
             case .privacySecurity: return "lock.shield.fill"
             case .general: return "slider.horizontal.3"
@@ -83,6 +83,11 @@ struct SettingsView: View {
     /// 任务纸面动效灰度开关（动效融合 G2）：key/默认值与 HoloTaskMotionRolloutPolicy 对齐，
     /// 未设置时默认开；拨动即落 UserDefaults，重启/即时生效（外观由视图每次取值）
     @AppStorage(HoloTaskMotionRolloutPolicy.Flag.taskPaperMotionEnabled.rawValue) private var taskPaperMotionEnabled: Bool = true
+    /// 纸张（2026-11-23 审美七项）：随时间变换纸色 / 旧记忆泛黄，key 与 HoloPaperSettings 对齐，
+    /// 默认开；只改变展示，拨动即时生效
+    @AppStorage(HoloPaperSettings.daylightKey) private var daylightPaperEnabled = true
+    @AppStorage(HoloPaperSettings.agingKey) private var memoryAgingEnabled = true
+    @State private var deleteAccountConfirmText = ""
     #if DEBUG
     /// 「开发者选项」折叠行展开状态（默认收起，跨启动记忆）
     @AppStorage("settings.developerOptionsExpanded") private var developerOptionsExpanded = false
@@ -106,6 +111,8 @@ struct SettingsView: View {
 
     // 规整后新增的二级页
     @State private var showAppearancePage = false
+    @State private var showStickerLibrary = false
+    @State private var stickerCount = 0
     @State private var showRecycleBin = false
     @State private var showFinanceTransfer = false
     @State private var showThoughtAIScope = false
@@ -163,13 +170,19 @@ struct SettingsView: View {
         } message: {
             Text("退出登录只会清除 Holo 的本地登录状态，不会删除本机数据，也不会删除 iCloud 云端数据。")
         }
+        .interactiveDismissDisabled(isDeletingAccountData)
         .alert("删除 Holo 账号与数据？", isPresented: $showDeleteAccountDataConfirmation) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
+            TextField("输入「删除」以确认", text: $deleteAccountConfirmText)
+            Button("取消", role: .cancel) {
+                deleteAccountConfirmText = ""
+            }
+            Button("确认永久删除", role: .destructive) {
+                deleteAccountConfirmText = ""
                 Task { await deleteAccountAndData() }
             }
+            .disabled(deleteAccountConfirmText.trimmingCharacters(in: .whitespacesAndNewlines) != "删除")
         } message: {
-            Text("这会删除本机 Holo 数据、附件、AI 记忆、缓存和登录状态。已同步到 iCloud 的 Holo 数据会在系统同步后尝试删除；如果设备离线，删除同步可能延后。")
+            Text("此操作不可撤销，将永久删除本机 Holo 数据、附件、AI 记忆、缓存和登录状态，并在系统同步后尝试删除 iCloud 数据。请输入「删除」以继续。")
         }
         .sheet(isPresented: $showUserProfileEditor) {
             UserProfileEditorView()
@@ -199,6 +212,7 @@ struct SettingsView: View {
             VStack(spacing: HoloSpacing.lg) {
                 userInfoCard
                 generalSection
+                paperSettingsSection
                 dataSyncSection
                 privacySecuritySection
                 aiMemorySection
@@ -325,7 +339,12 @@ struct SettingsView: View {
         case .aiMemory: aiMemorySection
         case .dataSync: dataSyncSection
         case .privacySecurity: privacySecuritySection
-        case .general: generalSection
+        case .general:
+            // 纸张属于显示偏好，与「使用偏好」同栏呈现，不单独占一个导航项
+            VStack(spacing: HoloSpacing.lg) {
+                generalSection
+                paperSettingsSection
+            }
         case .support: supportSection
         case .danger: dangerSection
         }
@@ -421,7 +440,7 @@ struct SettingsView: View {
     /// AI 行为统一进入 HoloAI 设置；授权与排除范围归入隐私组。
     private var aiMemorySection: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            sectionHeader(icon: "sparkles", title: "HoloAI 与想法")
+            sectionHeader(icon: "smallcircle.filled.circle", title: "HoloAI 与想法")
 
             VStack(spacing: 0) {
                 // HoloAI 统一用户设置（2026-10-23「一个发现」随附）：一个发现/长期记忆/自动处理/数据与隐私
@@ -436,8 +455,8 @@ struct SettingsView: View {
                 }
                 .sheet(isPresented: $showHoloAIUserSettings) {
                     HoloAIUserSettingsView(
-                        discoveryState: DiscoveryCoordinator.shared.settingsDetailState,
-                        discoveryService: DiscoveryCoordinator.shared,
+                        discoveryState: DiscoveryLocalService.shared.settingsDetailState,
+                        discoveryService: DiscoveryLocalService.shared,
                         onOpenMemoryGallery: {
                             showHoloAIUserSettings = false
                             DeepLinkState.shared.navigate(to: .memoryGallery(focusNewMemories: false))
@@ -697,6 +716,30 @@ struct SettingsView: View {
 
                 SettingsRowDivider()
 
+                // 我的贴纸：拍身边物品做成的贴纸集中在这里，供各记录复用与分组管理
+                SettingsNavRow(
+                    icon: "sparkles.rectangle.stack",
+                    iconColor: .holoPrimary,
+                    title: String(localized: "我的贴纸"),
+                    subtitle: String(localized: "管理、分组与复用已制作的贴纸"),
+                    value: stickerCount > 0 ? String(localized: "\(stickerCount) 张") : ""
+                ) {
+                    showStickerLibrary = true
+                }
+                .onAppear {
+                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in
+                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                }
+                .sheet(isPresented: $showStickerLibrary, onDismiss: {
+                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                }) {
+                    VisualAssetLibraryView()
+                }
+
+                SettingsRowDivider()
+
                 // 统一通知中心入口（早报/习惯提醒/晨报/AI 回放的完整开关与时间都在这里）
                 SettingsNavRow(
                     icon: "bell.badge",
@@ -710,6 +753,36 @@ struct SettingsView: View {
                     NotificationSettingsView()
                 }
 
+            }
+            .holoSurface()
+        }
+    }
+
+    // MARK: - 纸张
+
+    /// 纸色随一天的时间走、旧记忆慢慢泛黄（2026-11-23 审美七项）；两个开关互相独立，只改变展示。
+    private var paperSettingsSection: some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            sectionHeader(icon: "text.page", title: String(localized: "纸张"), color: .holoToolTextSecondary)
+
+            VStack(spacing: 0) {
+                SettingsToggleRow(
+                    icon: "sun.max",
+                    iconColor: .holoPrimary,
+                    title: String(localized: "随时间变换纸色"),
+                    subtitle: String(localized: "早晨更亮，夜里更暖。只影响首页和我的积累。"),
+                    isOn: $daylightPaperEnabled
+                )
+
+                SettingsRowDivider()
+
+                SettingsToggleRow(
+                    icon: "book.pages",
+                    iconColor: .holoPrimary,
+                    title: String(localized: "旧记忆慢慢泛黄"),
+                    subtitle: String(localized: "记忆长廊里越早的日子，纸色越旧。"),
+                    isOn: $memoryAgingEnabled
+                )
             }
             .holoSurface()
         }
@@ -835,7 +908,7 @@ struct SettingsView: View {
                     // AI 设置：仅 Debug 构建可见（服务商/API Key/温度/Token 是开发者参数；
                     // 2026-10-21 拍板退役入口，代码保留，预留未来 Pro 版自接 API）
                     settingsRow(
-                        icon: "sparkles",
+                        icon: "smallcircle.filled.circle",
                         iconColor: .purple,
                         title: String(localized: "AI 助手"),
                         subtitle: String(localized: "模型与提示词配置")

@@ -8,7 +8,7 @@
 import SwiftUI
 import EventKit
 
-struct ScheduleItem: Identifiable, Equatable {
+nonisolated struct ScheduleItem: Identifiable, Equatable {
     /// eventIdentifier + 发生时刻合成，保证重复日程多场各自唯一（Identifiable）
     let id: String
     let eventIdentifier: String
@@ -26,6 +26,8 @@ struct ScheduleItem: Identifiable, Equatable {
     let endDate: Date
     let isAllDay: Bool
     let location: String?
+    /// 由 Holo 任务同步过去的镜像事件对应的任务 ID（冲突判定剔除镜像，防任务和自己撞车）
+    let holoTaskId: UUID?
 
     /// 完成态定位键：外部标识缺失时退回 eventIdentifier（本地日历事件可能无外部标识）
     var completionKey: String {
@@ -49,7 +51,14 @@ struct ScheduleItem: Identifiable, Equatable {
         self.endDate = event.endDate
         self.isAllDay = event.isAllDay
         self.location = event.location
-        self.id = "\(event.eventIdentifier)|\(event.startDate.timeIntervalSince1970)"
+        self.holoTaskId = Self.holoTaskId(fromEventURL: event.url)
+        self.id = "\(event.eventIdentifier ?? "")|\(event.startDate.timeIntervalSince1970)"
+    }
+
+    /// 解析事件 url 中埋入的任务标识：holo-task://<uuid>
+    static func holoTaskId(fromEventURL url: URL?) -> UUID? {
+        guard let url, url.scheme == "holo-task" else { return nil }
+        return UUID(uuidString: url.host ?? url.absoluteString.replacingOccurrences(of: "holo-task://", with: ""))
     }
 
     static func == (lhs: ScheduleItem, rhs: ScheduleItem) -> Bool {

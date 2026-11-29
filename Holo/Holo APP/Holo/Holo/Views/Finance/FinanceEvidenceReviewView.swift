@@ -106,7 +106,7 @@ struct FinanceEvidenceReviewView: View {
 
             Button(action: onBackToAI) {
                 HStack(spacing: 4) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "smallcircle.filled.circle")
                         .font(.system(size: 13, weight: .semibold))
                     Text("回到AI")
                         .font(.holoTinyLabel)
@@ -298,7 +298,7 @@ struct FinanceEvidenceReviewView: View {
                 emptySection
             } else {
                 VStack(spacing: 0) {
-                    ForEach(transactions) { transaction in
+                    ForEach(transactions.renderable) { transaction in
                         VStack(spacing: 0) {
                             TransactionRowView(transaction: transaction) {
                                 editingTransaction = transaction

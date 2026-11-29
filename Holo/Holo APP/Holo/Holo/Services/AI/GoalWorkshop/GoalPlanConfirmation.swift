@@ -61,12 +61,20 @@ struct GoalPlanConfirmation: Equatable {
             let kind: GoalResultSourceKind
             switch draft.metricSource {
             case .manual: kind = .manual
+            case .healthKit: kind = .healthKit
             case .habit: kind = .habit
             case .ledger: kind = .ledger
             }
             let comparison: GoalResultComparison
-            if draft.goalKind == .target, let target = draft.metricTargetValue, let baseline = draft.metricBaselineValue, target < baseline {
-                comparison = .trendDown
+            if let explicitComparison = draft.metricComparison {
+                comparison = explicitComparison
+            } else if draft.habits.contains(where: { $0.isBadHabit == true && $0.successRule == "stayBelowTarget" }) {
+                comparison = .stayBelow
+            } else if draft.goalKind == .target {
+                let inferred = GoalResultComparison.inferredTarget(title: draft.title, unit: draft.metricUnit,
+                    healthMetric: draft.healthMetricKind, baseline: draft.metricBaselineValue, target: draft.metricTargetValue)
+                // 旧 AI 草案缺少手建表单的方向选择，上升时沿用已有的直接达标口径。
+                comparison = inferred == .trendDown ? .trendDown : .reach
             } else {
                 comparison = .reach
             }
@@ -77,11 +85,15 @@ struct GoalPlanConfirmation: Equatable {
                 aggregation: aggregation,
                 comparison: comparison,
                 targetValue: draft.metricTargetValue,
-                baselineValue: draft.goalKind == .target ? draft.metricBaselineValue : nil,
-                baselineObservedAt: now,
+                baselineValue: draft.goalKind == .target && kind != .healthKit ? draft.metricBaselineValue : nil,
+                baselineObservedAt: draft.goalKind == .cumulative ? draft.metricStartDate ?? now : now,
                 freshnessDays: aggregation == .latest ? 14 : nil,
-                ledgerScope: nil,
-                isPending: kind == .habit && draft.sourceHabitId == nil
+                // 表单选定的账本范围随草案进计划（2026-11-14）：全账本/指定账户净结余增加/账户余额
+                ledgerScope: kind == .ledger ? draft.ledgerScope : nil,
+                isPending: (kind == .habit && draft.sourceHabitId == nil) || (kind == .healthKit && draft.healthMetricKind == nil),
+                healthMetricKind: kind == .healthKit ? draft.healthMetricKind : nil,
+                countsFromBaseline: kind == .habit && aggregation == .sum && draft.metricComparison != nil ? true : nil,
+                comparisonIsExplicit: draft.metricComparisonIsExplicit
             )
         }
         return GoalPlanConfirmation(
@@ -104,7 +116,7 @@ struct GoalPlanConfirmation: Equatable {
         var confirmation = defaults(from: plan.draft, successEvidence: plan.successEvidence, now: now)
         confirmation.originalWish = plan.draft.desiredOutcome ?? plan.draft.summary
 
-        if let source = plan.resultSource, let kind = GoalResultSourceKind(rawValue: source.sourceType) {
+        if let source = plan.resultSource, let kind = GoalResultSourceKind(rawValue: source.sourceType), kind != .healthKit {
             var sourceID: UUID?
             var pending = source.isPending ?? false
             var ledgerScope: GoalLedgerScopePayload?
@@ -117,18 +129,18 @@ struct GoalPlanConfirmation: Equatable {
                 }
             case .ledger:
                 let scopeKind = source.ledgerScope.flatMap(GoalLedgerScopeKind.init(rawValue:)) ?? .wholeLedgerDelta
-                if scopeKind == .accountBalance {
+                if scopeKind == .accountBalance || scopeKind == .accountDelta {
                     if let ref = source.candidateRef, let account = candidates.account(ref: ref), !account.isCreditLiability {
-                        ledgerScope = GoalLedgerScopePayload(kind: .accountBalance, accountID: account.id)
+                        ledgerScope = GoalLedgerScopePayload(kind: scopeKind, accountID: account.id)
                     } else {
-                        // 没有可靠账户：范围保留 account_balance 待用户选定，结果待补齐
-                        ledgerScope = GoalLedgerScopePayload(kind: .accountBalance, accountID: nil)
+                        // 没有可靠账户：范围保留账户口径待用户选定，结果待补齐
+                        ledgerScope = GoalLedgerScopePayload(kind: scopeKind, accountID: nil)
                         pending = true
                     }
                 } else {
                     ledgerScope = GoalLedgerScopePayload(kind: .wholeLedgerDelta, accountID: nil)
                 }
-            case .manual:
+            case .manual, .healthKit:
                 break
             }
             let aggregation = source.aggregation.flatMap(GoalHabitAggregationKind.init(rawValue:))

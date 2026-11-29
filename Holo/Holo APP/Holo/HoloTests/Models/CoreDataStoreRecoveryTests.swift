@@ -30,6 +30,48 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
 
     // MARK: - 指纹冲突识别
 
+    func test_habitFolderUpgradePreservesExistingStoreAndRecords() throws {
+        let storeURL = workDir.appendingPathComponent("HabitBeforeFolders.sqlite")
+        let batch = try XCTUnwrap(CoreDataStoreUpgrade.propertyHistory.firstIndex {
+            $0.release == "习惯累计与文件夹"
+        })
+        let habitID = UUID()
+        let recordID = UUID()
+        try autoreleasepool {
+            let model = CoreDataStack.shared.legacyDataModel(removing: CoreDataStoreUpgrade.additions(since: batch))
+            model.entities = model.entities.filter { $0.name != "HabitFolder" }
+            let oldStore = makeSyncContainer(model: model, storeURL: storeURL)
+            XCTAssertNil(loadAndWait(oldStore))
+            let context = oldStore.viewContext
+            let habit = NSEntityDescription.insertNewObject(forEntityName: "Habit", into: context)
+            habit.setValue(habitID, forKey: "id")
+            habit.setValue("俯卧撑", forKey: "name")
+            let record = NSEntityDescription.insertNewObject(forEntityName: "HabitRecord", into: context)
+            record.setValue(recordID, forKey: "id")
+            record.setValue(habitID, forKey: "habitId")
+            record.setValue(NSNumber(value: 40), forKey: "value")
+            record.setValue(habit, forKey: "habit")
+            try context.save()
+            let store = try XCTUnwrap(oldStore.persistentStoreCoordinator.persistentStores.first)
+            try oldStore.persistentStoreCoordinator.remove(store)
+        }
+
+        let upgraded = makeSyncContainer(model: CoreDataStack.shared.createDataModel(), storeURL: storeURL)
+        let description = try XCTUnwrap(upgraded.persistentStoreDescriptions.first)
+        description.shouldMigrateStoreAutomatically = true
+        description.shouldInferMappingModelAutomatically = true
+        if let error = loadAndWait(upgraded) { throw error }
+        let habit = try XCTUnwrap(upgraded.viewContext.fetch(Habit.fetchRequest()).first)
+        let record = try XCTUnwrap(upgraded.viewContext.fetch(HabitRecord.fetchRequest()).first)
+        XCTAssertEqual(habit.id, habitID)
+        XCTAssertNil(habit.folderID)
+        XCTAssertEqual(record.id, recordID)
+        XCTAssertEqual(record.valueDouble, 40)
+        XCTAssertEqual(record.habit?.id, habitID)
+        XCTAssertEqual(try upgraded.viewContext.count(for: NSFetchRequest<HabitFolder>(entityName: "HabitFolder")), 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: workDir.appendingPathComponent("StoreUpgradeBackups").path))
+    }
+
     func test_isModelMismatch_matchesCocoaConflictFamily() {
         func cocoa(_ code: Int) -> Error {
             NSError(domain: NSCocoaErrorDomain, code: code)
@@ -289,8 +331,9 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         let changed = actual.keys.filter { expected[$0] != nil && expected[$0] != actual[$0] }.sorted()
         let added = actual.keys.filter { expected[$0] == nil }.sorted()
         let removed = expected.keys.filter { actual[$0] == nil }.sorted()
+        let changedDetail = changed.map { "\($0)=\(actual[$0] ?? "")" }
         XCTAssertTrue(changed.isEmpty && added.isEmpty && removed.isEmpty, """
-            数据模型变了——改动实体 \(changed)，新增实体 \(added)，消失实体 \(removed)。
+            数据模型变了——改动实体 \(changedDetail)，新增实体 \(added)，消失实体 \(removed)。
             给已有实体加可选属性/关系：在 CoreDataStoreUpgrade.propertyHistory 登记新批次并更新本快照；
             只加新表：只更新快照；删改属性或改类型：破坏性变更，先报东林。
             """)
@@ -353,9 +396,304 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         XCTAssertEqual(verdict(["A": a, "B": b, "C": c, "D": Data([4])]), .rejected, "库比模型多出实体 = 降级，必须拒开")
     }
 
+    /// 2026-11-26：未在手工登记簿中但严格纯增量加可选字段时，SQLite 列级核验自动放行（绝不阻塞用户）
+    func test_sqliteAdditiveColumnUpgrade_allowsUnregisteredOptionalColumn() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("holo-additive-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storeURL = dir.appendingPathComponent("test.sqlite")
+
+        let oldModel = makeMinimalModel(includeExtraColumn: false)
+        let psc = NSPersistentStoreCoordinator(managedObjectModel: oldModel)
+        try psc.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: storeURL, options: nil)
+        try psc.persistentStores.forEach { try psc.remove($0) }
+
+        let newModel = makeMinimalModel(includeExtraColumn: true)
+        let storeHashes = try XCTUnwrap(CoreDataStack.readStoreModelVersionHashes(at: storeURL))
+        XCTAssertTrue(CoreDataStoreUpgrade.isSQLiteAdditiveSchemaUpgrade(at: storeURL, storeHashes: storeHashes, model: newModel))
+        XCTAssertEqual(CoreDataStack.upgradeVerdict(store: storeHashes, model: newModel, storeURL: storeURL), .additiveColumns)
+        XCTAssertNil(CoreDataStack.storeFingerprintRejection(at: storeURL, model: newModel))
+    }
+
+    /// 2026-11-26：老库比新模型多出列（删字段或旧版降级打开新版库）必须严格拒开
+    func test_sqliteAdditiveColumnUpgrade_rejectsDroppedColumnOrDowngrade() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("holo-downgrade-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storeURL = dir.appendingPathComponent("test.sqlite")
+
+        // 先用新版建库（含 extraNote 列），再用旧版模型（不含 extraNote 列）尝试打开
+        let newerModel = makeMinimalModel(includeExtraColumn: true)
+        let psc = NSPersistentStoreCoordinator(managedObjectModel: newerModel)
+        try psc.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: storeURL, options: nil)
+        try psc.persistentStores.forEach { try psc.remove($0) }
+
+        let olderModel = makeMinimalModel(includeExtraColumn: false)
+        let storeHashes = try XCTUnwrap(CoreDataStack.readStoreModelVersionHashes(at: storeURL))
+        XCTAssertFalse(CoreDataStoreUpgrade.isSQLiteAdditiveSchemaUpgrade(at: storeURL, storeHashes: storeHashes, model: olderModel))
+        XCTAssertEqual(CoreDataStack.upgradeVerdict(store: storeHashes, model: olderModel, storeURL: storeURL), .rejected)
+        XCTAssertNotNil(CoreDataStack.storeFingerprintRejection(at: storeURL, model: olderModel))
+    }
+
+    /// 2026-11-26：改列类型或新增非可选无默认值字段，SQLite 列级核验必须严格拒绝
+    func test_sqliteAdditiveColumnUpgrade_rejectsTypeChangeAndNonOptionalAddition() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("holo-unsafe-schema-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storeURL = dir.appendingPathComponent("test.sqlite")
+
+        let baseModel = makeMinimalModel(includeExtraColumn: false)
+        let psc = NSPersistentStoreCoordinator(managedObjectModel: baseModel)
+        try psc.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: storeURL, options: nil)
+        try psc.persistentStores.forEach { try psc.remove($0) }
+        let storeHashes = try XCTUnwrap(CoreDataStack.readStoreModelVersionHashes(at: storeURL))
+
+        // 1) 改类型：title 从 String 改为 Int64
+        let typeChangedModel = makeMinimalModel(includeExtraColumn: false)
+        let titleAttr = try XCTUnwrap(typeChangedModel.entitiesByName["SampleItem"]?.attributesByName["title"])
+        titleAttr.attributeType = .integer64AttributeType
+        XCTAssertFalse(CoreDataStoreUpgrade.isSQLiteAdditiveSchemaUpgrade(at: storeURL, storeHashes: storeHashes, model: typeChangedModel))
+        XCTAssertEqual(CoreDataStack.upgradeVerdict(store: storeHashes, model: typeChangedModel, storeURL: storeURL), .rejected)
+
+        // 2) 新增必填无默认值字段
+        let nonOptionalModel = makeMinimalModel(includeExtraColumn: false)
+        let entity = try XCTUnwrap(nonOptionalModel.entitiesByName["SampleItem"])
+        let requiredAttr = NSAttributeDescription()
+        requiredAttr.name = "mustHaveCode"
+        requiredAttr.attributeType = .stringAttributeType
+        requiredAttr.isOptional = false
+        requiredAttr.defaultValue = nil
+        entity.properties.append(requiredAttr)
+        XCTAssertFalse(CoreDataStoreUpgrade.isSQLiteAdditiveSchemaUpgrade(at: storeURL, storeHashes: storeHashes, model: nonOptionalModel))
+        XCTAssertEqual(CoreDataStack.upgradeVerdict(store: storeHashes, model: nonOptionalModel, storeURL: storeURL), .rejected)
+    }
+
+    /// 2026-11-26 红队回归：同亲和类改类型（Date → Double）、收紧已有含 NULL 列为非可选、删除多对多关系，均必须严格拦截
+    func test_sqliteAdditiveColumnUpgrade_rejectsDateToDoubleTightenedNullAndDroppedManyToMany() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("holo-redteam-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // A) Date → Double（两者 SQLite affinity 都是 REAL，必须靠 TIMESTAMP vs FLOAT 区分拦截）
+        //    + 已有列含 NULL 时收紧为非可选无默认值，必须拦截
+        let storeA = dir.appendingPathComponent("date-null.sqlite")
+        let oldModelA = makeMinimalModel(includeExtraColumn: false)
+        let oldItem = try XCTUnwrap(oldModelA.entitiesByName["SampleItem"])
+        let createdAt = NSAttributeDescription()
+        createdAt.name = "createdAt"
+        createdAt.attributeType = .dateAttributeType
+        createdAt.isOptional = true
+        oldItem.properties.append(createdAt)
+        do {
+            let psc = NSPersistentStoreCoordinator(managedObjectModel: oldModelA)
+            try psc.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: storeA, options: nil)
+            let ctx = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+            ctx.persistentStoreCoordinator = psc
+            let row = NSEntityDescription.insertNewObject(forEntityName: "SampleItem", into: ctx)
+            row.setValue(UUID(), forKey: "id")
+            // title 故意留 nil
+            row.setValue(Date(), forKey: "createdAt")
+            try ctx.save()
+            try psc.persistentStores.forEach { try psc.remove($0) }
+        }
+        let hashesA = try XCTUnwrap(CoreDataStack.readStoreModelVersionHashes(at: storeA))
+
+        let dateToDoubleModel = try XCTUnwrap(oldModelA.copy() as? NSManagedObjectModel)
+        dateToDoubleModel.entitiesByName["SampleItem"]?.attributesByName["createdAt"]?.attributeType = .doubleAttributeType
+        XCTAssertFalse(CoreDataStoreUpgrade.isSQLiteAdditiveSchemaUpgrade(at: storeA, storeHashes: hashesA, model: dateToDoubleModel))
+
+        let tightenedNullModel = try XCTUnwrap(oldModelA.copy() as? NSManagedObjectModel)
+        tightenedNullModel.entitiesByName["SampleItem"]?.attributesByName["title"]?.isOptional = false
+        XCTAssertFalse(CoreDataStoreUpgrade.isSQLiteAdditiveSchemaUpgrade(at: storeA, storeHashes: hashesA, model: tightenedNullModel))
+
+        // B) 删除多对多关系（旧库有 Z_<N>TAGS 联合表，新模型删除该关系 → 必须拦截）
+        let storeB = dir.appendingPathComponent("many-to-many.sqlite")
+        let m2mModel = makeManyToManyModel(includeRelationship: true)
+        do {
+            let psc = NSPersistentStoreCoordinator(managedObjectModel: m2mModel)
+            try psc.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: storeB, options: nil)
+            try psc.persistentStores.forEach { try psc.remove($0) }
+        }
+        let hashesB = try XCTUnwrap(CoreDataStack.readStoreModelVersionHashes(at: storeB))
+        let droppedM2MModel = makeManyToManyModel(includeRelationship: false)
+        XCTAssertFalse(CoreDataStoreUpgrade.isSQLiteAdditiveSchemaUpgrade(at: storeB, storeHashes: hashesB, model: droppedM2MModel))
+    }
+
+    private func makeManyToManyModel(includeRelationship: Bool) -> NSManagedObjectModel {
+        let model = NSManagedObjectModel()
+        let note = NSEntityDescription()
+        note.name = "M2MNote"
+        note.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
+        let noteTitle = NSAttributeDescription()
+        noteTitle.name = "title"
+        noteTitle.attributeType = .stringAttributeType
+        noteTitle.isOptional = true
+
+        let tag = NSEntityDescription()
+        tag.name = "M2MTag"
+        tag.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
+        let tagName = NSAttributeDescription()
+        tagName.name = "name"
+        tagName.attributeType = .stringAttributeType
+        tagName.isOptional = true
+
+        if includeRelationship {
+            let tagsRel = NSRelationshipDescription()
+            tagsRel.name = "tags"
+            tagsRel.destinationEntity = tag
+            tagsRel.isOptional = true
+            tagsRel.maxCount = 0
+
+            let notesRel = NSRelationshipDescription()
+            notesRel.name = "notes"
+            notesRel.destinationEntity = note
+            notesRel.isOptional = true
+            notesRel.maxCount = 0
+
+            tagsRel.inverseRelationship = notesRel
+            notesRel.inverseRelationship = tagsRel
+
+            note.properties = [noteTitle, tagsRel]
+            tag.properties = [tagName, notesRel]
+        } else {
+            note.properties = [noteTitle]
+            tag.properties = [tagName]
+        }
+        model.entities = [note, tag]
+        return model
+    }
+
+    /// 2026-11-26：干净关闭且目录只读（无法创建 -shm 锁文件）时，必须触发 immutable=1 兜底而不是误拒锁库
+    func test_sqliteAdditiveColumnUpgrade_immutableFallbackOnReadOnlyDir() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("holo-readonly-dir-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let storeURL = dir.appendingPathComponent("test.sqlite")
+
+        let oldModel = makeMinimalModel(includeExtraColumn: false)
+        let psc = NSPersistentStoreCoordinator(managedObjectModel: oldModel)
+        try psc.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: storeURL, options: nil)
+        try psc.persistentStores.forEach { try psc.remove($0) }
+        // 清理 WAL/SHM 后将目录设为只读，强制普通 SQLITE_OPEN_READONLY 无法创建 -shm
+        for suffix in ["-wal", "-shm"] {
+            let sidecar = URL(fileURLWithPath: storeURL.path + suffix)
+            if FileManager.default.fileExists(atPath: sidecar.path) {
+                try FileManager.default.removeItem(at: sidecar)
+            }
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+
+        let newModel = makeMinimalModel(includeExtraColumn: true)
+        let storeHashes = try XCTUnwrap(CoreDataStack.readStoreModelVersionHashes(at: storeURL))
+        XCTAssertTrue(CoreDataStoreUpgrade.isSQLiteAdditiveSchemaUpgrade(at: storeURL, storeHashes: storeHashes, model: newModel))
+        XCTAssertEqual(CoreDataStack.upgradeVerdict(store: storeHashes, model: newModel, storeURL: storeURL), .additiveColumns)
+        XCTAssertNil(CoreDataStack.storeFingerprintRejection(at: storeURL, model: newModel))
+    }
+
+    /// 2026-11-26：用 Holo 真实完整模型（65 实体）模拟「漏登记新增可选字段」的端到端自动备份与无损升级
+    func test_realFullModel_unregisteredAdditiveColumnUpgrade_succeedsEndToEnd() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("holo-real-full-model-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storeURL = dir.appendingPathComponent("HoloReal.sqlite")
+        let projectID = UUID()
+
+        // 1) 用当前真实 65 实体模型建库并写入一条真实 SpendingProject
+        try autoreleasepool {
+            let currentModel = try XCTUnwrap(CoreDataStack.shared.createDataModel().copy() as? NSManagedObjectModel)
+            for entity in currentModel.entities {
+                entity.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
+            }
+            let psc = NSPersistentStoreCoordinator(managedObjectModel: currentModel)
+            try psc.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: storeURL, options: nil)
+            let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+            context.persistentStoreCoordinator = psc
+            let project = NSEntityDescription.insertNewObject(forEntityName: "SpendingProject", into: context)
+            project.setValue(projectID, forKey: "id")
+            project.setValue("iCloud+", forKey: "name")
+            project.setValue(Date(), forKey: "createdAt")
+            try context.save()
+            try psc.persistentStores.forEach { try psc.remove($0) }
+        }
+
+        // 2) 构造「未来版本真实完整模型」：给 SpendingProject 加一个未在 propertyHistory 登记的可选字段
+        let futureModel = try XCTUnwrap(CoreDataStack.shared.createDataModel().copy() as? NSManagedObjectModel)
+        for entity in futureModel.entities {
+            entity.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
+        }
+        let spendingProject = try XCTUnwrap(futureModel.entitiesByName["SpendingProject"])
+        let futureNote = NSAttributeDescription()
+        futureNote.name = "futureUnregisteredNote"
+        futureNote.attributeType = .stringAttributeType
+        futureNote.isOptional = true
+        spendingProject.properties.append(futureNote)
+
+        // 3) 校验 verdict 落到 .additiveColumns，并通过 loadStoreAllowingRecovery 完成先备份再无损迁移
+        let storeHashes = try XCTUnwrap(CoreDataStack.readStoreModelVersionHashes(at: storeURL))
+        XCTAssertEqual(CoreDataStack.upgradeVerdict(store: storeHashes, model: futureModel, storeURL: storeURL), .additiveColumns)
+
+        let container = NSPersistentContainer(name: "HoloDataModel", managedObjectModel: futureModel)
+        let description = NSPersistentStoreDescription(url: storeURL)
+        description.shouldAddStoreAsynchronously = false
+        description.type = NSSQLiteStoreType
+        description.shouldMigrateStoreAutomatically = true
+        description.shouldInferMappingModelAutomatically = true
+        container.persistentStoreDescriptions = [description]
+
+        var loadError: Error?
+        let done = expectation(description: "real full model additive upgrade")
+        CoreDataStack.loadStoreAllowingRecovery(container, logger: Logger(subsystem: "com.holo.app.tests", category: "FullModelUpgrade")) { error in
+            loadError = error
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 10)
+        XCTAssertNil(loadError, "真实 65 实体模型未登记纯增量加字段应自动放行，实际报错：\(String(describing: loadError))")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("StoreUpgradeBackups").path), "升级前必须落一致性备份")
+
+        let fetch = NSFetchRequest<NSManagedObject>(entityName: "SpendingProject")
+        let rows = try container.viewContext.fetch(fetch)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.value(forKey: "id") as? UUID, projectID)
+        XCTAssertEqual(rows.first?.value(forKey: "name") as? String, "iCloud+")
+        rows.first?.setValue("无损升级验证", forKey: "futureUnregisteredNote")
+        try container.viewContext.save()
+    }
+
+    private func makeMinimalModel(includeExtraColumn: Bool) -> NSManagedObjectModel {
+        let model = NSManagedObjectModel()
+        let entity = NSEntityDescription()
+        entity.name = "SampleItem"
+        entity.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
+
+        let idAttr = NSAttributeDescription()
+        idAttr.name = "id"
+        idAttr.attributeType = .UUIDAttributeType
+        idAttr.isOptional = true
+
+        let titleAttr = NSAttributeDescription()
+        titleAttr.name = "title"
+        titleAttr.attributeType = .stringAttributeType
+        titleAttr.isOptional = true
+
+        var props: [NSPropertyDescription] = [idAttr, titleAttr]
+        if includeExtraColumn {
+            let extraAttr = NSAttributeDescription()
+            extraAttr.name = "extraNote"
+            extraAttr.attributeType = .stringAttributeType
+            extraAttr.isOptional = true
+            props.append(extraAttr)
+        }
+        entity.properties = props
+        model.entities = [entity]
+        return model
+    }
+
     // MARK: 当前模型快照（1.1.6，65 实体；Habit 含习惯描述，其余取自 1.1.4 构建写下的真实库）
     static let currentEntityHashes: [String: String] = [
-        "Account": "ovMHcXG4YxhTNgKPpW8eLMO0cUcZWllBCcle/nWSGkI=",
+        "Account": "2x54m/FMsSkocs81CnrvmpFy1rsAH0PrLI0lR7ds+ek=",
         "Anniversary": "CsOU1vM24WP4iciccGy3T9+iiqEqRk1dwgfd7Vy8Ecc=",
         "Budget": "hdkln9Baf0drjJZw054cMs0Gtigdoci+V3WZykA58Oc=",
         "Category": "ZYvOYKKZXU45rtHC2nOFDvl5Km6D8UYs41PAeB3lNr8=",
@@ -369,8 +707,9 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         "GoalPlanRevisionMO": "rYag1nJkfPRtCQdkWPfbDtajnruma0TiuvBlFsQJjgA=",
         "GoalReviewLinkMO": "8JNdN7j7LY7HZwBNWrtHYPWz6XgTLcH3dPT89zu3nDg=",
         "GoalWorkshopSessionMO": "pYgJBbdBRy5RhlWZwEPEkaeYGo5++H8pcGe5LKcyS5I=",
-        "Habit": "sTtC95zHqoXzSl1iZ7zs0zptX1g9lPosT1QX27K1q1E=",
+        "Habit": "p7Vzrg5dLQtdg7qny3cattuGtOLNk33p/64gFxQzszE=",
         "HabitDailyConfirmationMO": "MP5sdx6f3gV3uMUjVjvozfxmwylPv6mF4ssI67GumwE=",
+        "HabitFolder": "Pj5QC8VqlNmUcCD8yibTJXSS5wZdYgqJoR1hnLIgOms=",
         "HabitRecord": "HA+8OUQuXUOmCDv+lmEYppXSd/usihlFqMYScKp3ANM=",
         "HoloMatter": "QnFKzi5qiMscz4Qi2LiuWRs/UTzbyZhOoI7GJ4RXmow=",
         "HoloMatterEvent": "DI3IOkwbKaQYPl6oNkQleHclU1gsvMEFSJ0zuH96/bc=",
@@ -401,7 +740,7 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         "PlanSignalMO": "ip6+cnUuLPEpbKdIVV8sKHTYYLWxPT1bo1gjev78/SY=",
         "RecycleBinBatch": "QIouNCais6f37FpCYqQwjf84Cn1NanTA5a2ioFCm8EU=",
         "RepeatRule": "pC6XzT5J9+tkBesxqhgR9gZPb4RGTCytqXL7iLyJRqI=",
-        "SpendingProject": "WtYlwjbZD3scyI4QS6EOyGLFPIYS2URKTfWA2d0ycn0=",
+        "SpendingProject": "IQYckCJTp5J8dPL2W1My6Sz/EQDQSo+JD1asn3N/tB4=",
         "TaskAttachment": "1/3Y51dfSZQoa2dEwV/9c97xECRrBNJyqg0b+ZleC+c=",
         "TaskScheduleMirror": "sWvW52Dk23TP4qrYF+gJ/7TEtCiPwrhaJv9KeS/5S/A=",
         "Thought": "yr4JRLLgySoKq+56tWM8Puysr3knQvKi1FpE/LB35fc=",
@@ -414,16 +753,25 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         "TodoFolder": "Wl1goHqCx9oGScQ9uJDq70Zdmt9VqvGwlWyA/Bte4is=",
         "TodoList": "I8foRw/pGGAplOubmLHXfLrm82jqBaCtgMJ0etovkDw=",
         "TodoTag": "oImgH+BtB4dN4b2PYdrrBOETV+jkkclUzO5fQ0eB8tg=",
-        "TodoTask": "ECiRNGhEJ29POvC5bnRXMwnQjbrYbk9KArnQGknwlBM=",
+        "TodoTask": "rlAXWgoKqzEqXHGR00PJ/52g3Ru07Vt1mEnM79i1Zg0=",
         "Topic": "a1FFJfgpbTGE899p4X+nEcRf1wS4NzNauPrGGitIsG8=",
         "Transaction": "hwzFm4nOCJ6FC5U8SRyRtNs8cXXnn+iY9LLlxU67Bh8=",
         "TransactionAttachment": "Co2y517EKCQINYHGpWgtLECXnnXlRbznoxBv70bTITQ=",
         "UserAvatarEntity": "RGNVTE+zZtYf/JzaxmJajBY2uPZUosC4XDgRpnKGkRQ=",
         "UserPreferenceEntity": "d2n0eWHrPSB5FoeLj71jqG8fF7dW6AiSeNin4WllQwY=",
+        "VisualAsset": "daQBTzsv64K6znyE4VU/xGHyPg5PxW+I42yNTb7m9yw=",
+        "VisualAssetTombstone": "rcyGNqZIJRGOsRRmk3X7R1W0lQygKH2hfqS80auzk2Y=",
+        "VisualPlacementRevision": "rO5j1kxinIjsCHgr+WaH+AeVXRlwAiaGcVmLn3ci0Aw=",
     ]
 
     // MARK: 历史形态锚点（真实旧库中与当前不同的实体指纹）
     static let legacyAnchors: [(release: String, note: String, hashes: [String: String])] = [
+        ("习惯文件夹外观", "文件夹增加 Emoji 前", [
+            "HabitFolder": "Bb8UNHCdxVbjm/i2/RT9ZndU648D7GVsDNVEjLB8Els=",
+        ]),
+        ("1.1.8（信用卡还款提醒）", "11-09 模拟器库 · 还款提醒落地前形态", [
+            "Account": "ovMHcXG4YxhTNgKPpW8eLMO0cUcZWllBCcle/nWSGkI=",
+        ]),
         ("1.1.6（习惯描述）", "11-02 库 · 1.1.3/1.1.4 正式版形态", [
             "Habit": "3MlFS2KW4u3JuzCrbYywWg/yVWOEFWXTPjG7wQ6VmUM=",
         ]),

@@ -184,30 +184,15 @@ struct ChatView: View {
         .sheet(item: $activeSheet, onDismiss: handleSheetDismiss) { sheet in
             sheetContent(sheet)
         }
-        // 「一个发现」阅读面板（01 §2）：打开期间不被新结果替换；撤权/失效由
-        // refreshDiscoveryState 强制关闭并显示失效说明
+        // 共用既有弹层通道，承载规律确认和旧观察阅读。
         .sheet(isPresented: $viewModel.showsDiscoveryDetail) {
-            DiscoveryDetailSheet(
-                finding: viewModel.discoveryFinding,
-                invalidationText: viewModel.discoveryInvalidationText,
-                service: viewModel.discoveryService,
-                onOpenSource: { sourceRef in
-                    viewModel.openRecord(sourceRef: sourceRef)
-                },
-                onOpenSettings: {
-                    viewModel.closeDiscoveryDetail()
-                    activeSheet = .holoAIUserSettings
-                },
-                onStartConversation: { _ in
-                    viewModel.closeDiscoveryDetail()
-                },
-                onDismiss: {
-                    viewModel.closeDiscoveryDetail()
-                }
-            )
+            DiscoverySheetContent(viewModel: viewModel)
         }
         .task {
+            // 打开链路分段计时起点（首屏 reveal 处收尾落盘，见 revealInitialConversationIfReady）
+            ChatOpenPerfProbe.shared.beginOpen()
             await viewModel.setup()
+            ChatOpenPerfProbe.shared.mark("setupDone")
             await viewModel.refreshDiscoveryState()
             await loadMemoryInboxNoticeIfNeeded()
             reportViewModel.bind(chatViewModel: viewModel)
@@ -289,6 +274,34 @@ struct ChatView: View {
             coverContent(route)
         }
         #endif
+        .confirmationDialog(
+            "复盘哪个目标？",
+            isPresented: Binding(
+                get: { viewModel.pendingGoalReviewChoice != nil },
+                set: { presented in
+                    // 关闭回调可能先于按钮动作：推迟一拍再判，选中的按钮已清掉挂起则不当取消处理
+                    guard !presented else { return }
+                    DispatchQueue.main.async {
+                        if viewModel.pendingGoalReviewChoice != nil {
+                            viewModel.choosePendingGoalReview(nil)
+                        }
+                    }
+                }
+            ),
+            titleVisibility: .visible,
+            presenting: viewModel.pendingGoalReviewChoice
+        ) { pending in
+            ForEach(pending.options) { option in
+                Button(option.title) {
+                    viewModel.choosePendingGoalReview(option.id)
+                }
+            }
+            Button("取消", role: .cancel) {
+                viewModel.choosePendingGoalReview(nil)
+            }
+        } message: { _ in
+            Text("你有几个进行中的目标，选一个，Holo 只围绕它和它关联的习惯、任务来分析。")
+        }
         .confirmationDialog(
             "删除确认",
             isPresented: $showDeleteConfirmation,
@@ -645,15 +658,24 @@ struct ChatView: View {
         #endif
     }
 
-    /// 消费 .memoryInsight 深链（首页洞察胶囊 / 系统通知）：
-    /// 在聊天流直接打开该洞察的回放卡片，落已读后首页胶囊让位下一条候选。
+    /// 消费 .memoryInsight / .insightFollowUp 深链（首页洞察胶囊 / 系统通知 / 小组件「追问 Holo」）：
+    /// - .memoryInsight：在聊天流直接打开该洞察的回放卡片，落已读后首页胶囊让位下一条候选；
+    /// - .insightFollowUp：反查完整 MemoryInsight 挂载到输入栏承接条，确保追问自带完整上下文。
     /// 无论目标洞察是否还可用都先清空 pendingTarget，避免残留目标反复触发导航。
     private func consumeInsightDeepLink() {
-        guard case .memoryInsight(let insightId) = deepLinkState.pendingTarget else { return }
-        deepLinkState.pendingTarget = nil
-        selectedPageTab = .chat
-        Task {
-            await viewModel.openScheduledInsight(id: insightId)
+        switch deepLinkState.pendingTarget {
+        case .memoryInsight(let insightId):
+            deepLinkState.pendingTarget = nil
+            selectedPageTab = .chat
+            Task {
+                await viewModel.openScheduledInsight(id: insightId)
+            }
+        case .insightFollowUp(let insightId, let fallbackPrefill):
+            deepLinkState.pendingTarget = nil
+            selectedPageTab = .chat
+            viewModel.prepareInsightFollowUp(id: insightId, fallbackPrefill: fallbackPrefill)
+        default:
+            return
         }
     }
 
@@ -1079,7 +1101,7 @@ private struct ChatContentColumn: View {
 
             // 流式超时未完成的工作中提示（watchdog 第一段触发）：让用户知道 AI 没有卡死
             if let hint = viewModel.streamingStatusHint, viewModel.isStreaming {
-                Label(hint, systemImage: "sparkles")
+                Label(hint, systemImage: "smallcircle.filled.circle")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.holoToolText)
                     .padding(.horizontal, 12)
@@ -1096,7 +1118,7 @@ private struct ChatContentColumn: View {
             // 清空输入框或发送后自动消失（见 VM 计算属性）
             if let scenarioTitle = viewModel.activeScenarioPrefillTitle {
                 HStack(spacing: 5) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "smallcircle.filled.circle")
                         .font(.system(size: 10, weight: .semibold))
                     Text("将按「\(scenarioTitle)」场景分析 · 可改写问句，确认后发送")
                         .font(.system(size: 11, weight: .medium))
@@ -1249,6 +1271,8 @@ private struct ChatContentColumn: View {
         withTransaction(transaction) {
             isInitialConversationVisible = true
         }
+        // 首屏 reveal = 一次「打开」的终点，探针在此落盘本轮分段耗时
+        ChatOpenPerfProbe.shared.endOpen()
     }
 }
 

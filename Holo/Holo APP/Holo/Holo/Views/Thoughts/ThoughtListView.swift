@@ -459,11 +459,17 @@ struct ThoughtListView: View {
         }
         // P1 §3.2 归入回执：AI 落库成功广播 → 该想法在当前列表时给一次短暂 toast
         // （不用常驻进度条；离线/未授权/无匹配是合法静默，不产生本事件）
+        // 2026-11-16 时机根治两道闸：①编辑器开着（正在写作/编辑）不弹——此刻回执
+        // 说不清归属哪条且打断写作；②回执只跟「你刚写完的那条」走——只有该想法的
+        // 编辑会话在时效窗口内结束才弹。后台积压消化（启动对账/存量补跑/迟到重试）
+        // 的落库与用户动作无因果，一律静默，归类结果由卡片徽章呈现
         .onReceive(NotificationCenter.default.publisher(for: .thoughtTopicLinkDidCommit)) { note in
             guard let payload = note.object as? [String: Any],
                   let thoughtId = payload["thoughtId"] as? UUID,
                   let topicTitle = payload["topicTitle"] as? String,
                   thoughts.contains(where: { $0.id == thoughtId }) else { return }
+            guard !ThoughtEditingSessionRegistry.shared.hasActiveSession,
+                  ThoughtEditingSessionRegistry.shared.isWithinReceiptWindow(thoughtId) else { return }
             HoloToastCenter.shared.show(String(localized: "已归入「\(topicTitle)」"), type: .success)
         }
         .onReceive(NotificationCenter.default.publisher(for: .thoughtDataDidChange)) { _ in
@@ -541,10 +547,10 @@ struct ThoughtListView: View {
                 .font(.system(size: 30))
                 .foregroundColor(.holoTextPlaceholder)
             Text("选一条想法打开")
-                .holoText(.body)
+                .font(ThoughtLayout.body)
                 .foregroundColor(.holoToolTextSecondary)
             Text("在左侧轻点卡片，在这里展开编辑")
-                .holoText(.supporting)
+                .font(ThoughtLayout.secondary)
                 .foregroundColor(.holoTextPlaceholder)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -574,7 +580,7 @@ struct ThoughtListView: View {
                         .tint(.holoPrimary)
 
                     Text("AI 自动归纳中（\(orgQueue.batchCompleted)/\(total)）")
-                        .holoText(.supporting)
+                        .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoToolTextSecondary)
 
                     Spacer()
@@ -591,7 +597,7 @@ struct ThoughtListView: View {
                         .foregroundColor(.holoToolTextSecondary)
 
                     Text("今日 AI 额度已用尽，剩余条目明天自动续做")
-                        .holoText(.supporting)
+                        .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoToolTextSecondary)
 
                     Spacer()
@@ -606,12 +612,12 @@ struct ThoughtListView: View {
                     showConfirmationQueue = true
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "sparkles")
+                        Image(systemName: "smallcircle.filled.circle")
                             .font(.system(size: 11))
                             .foregroundColor(.holoToolAction)
 
                         Text("AI 有 \(pendingConfirmationCount) 条主题归属想跟你确认")
-                            .holoText(.supporting)
+                            .font(ThoughtLayout.secondary)
                             .foregroundColor(.holoToolTextSecondary)
 
                         Spacer()
@@ -634,7 +640,7 @@ struct ThoughtListView: View {
                         .tint(.holoPrimary)
 
                     Text("AI 自动归纳中...")
-                        .holoText(.supporting)
+                        .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoToolTextSecondary)
 
                     Spacer()
@@ -666,13 +672,13 @@ struct ThoughtListView: View {
 
     private var aiEducationBanner: some View {
         HStack(spacing: 9) {
-            Image(systemName: "sparkles")
+            Image(systemName: "smallcircle.filled.circle")
                 .font(.system(size: 12))
                 .foregroundColor(.holoToolAction)
 
             // 信息排序：是什么 → 可以拒绝 → 可以不管（最后一句卸下心理负担）
             Text("Holo 会自动为想法打标签、归主题。不合适的建议点 ✗ 即可，不管它也没关系。")
-                .holoText(.supporting)
+                .font(ThoughtLayout.secondary)
                 .foregroundColor(.holoToolTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -682,7 +688,7 @@ struct ThoughtListView: View {
                 }
             } label: {
                 Text("知道了")
-                    .holoText(.supporting)
+                    .font(ThoughtLayout.secondary)
                     .fontWeight(.semibold)
                     .foregroundColor(.holoPrimary)
                     .padding(.horizontal, 4)
@@ -701,7 +707,7 @@ struct ThoughtListView: View {
                         .stroke(Color.holoToolAction.opacity(0.22), lineWidth: 1)
                 )
         )
-        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.horizontal, ThoughtLayout.pageInset)
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
@@ -864,27 +870,20 @@ struct ThoughtListView: View {
     /// 当前浏览范围的基集（抽屉范围优先；nil = 全部想法）。
     /// 面板筛选与刷新共用，保证「范围内叠加条件」的口径一致。
     private func baseThoughtsForCurrentScope() throws -> [Thought] {
-        if let drawerSelection, drawerSelection != .aiOrganize {
-            var scoped: [Thought] = []
-            switch drawerSelection {
-            case nil, .allNotes:
-                scoped = try thoughtRepository.fetchAll()
-            case .unclassified:
-                scoped = try thoughtRepository.fetchUnclassifiedThoughts()
-            case .aiTag(let tagName):
-                scoped = try thoughtRepository.fetchThoughtsByAITag(tagName)
-            case .userTag(let pathKey):
-                scoped = try thoughtRepository.fetchThoughtsByUserTag(pathKey: pathKey)
-            case .topic(let topicId):
-                scoped = try topicRepository.fetchThoughts(byTopic: topicId)
-            case .archived:
-                scoped = try thoughtRepository.fetchArchived()
-            case .aiOrganize:
-                scoped = try thoughtRepository.fetchAll()
-            }
-            return scoped
+        switch drawerSelection {
+        case nil, .allNotes, .aiOrganize:
+            return try thoughtRepository.fetchAll()
+        case .unclassified:
+            return try thoughtRepository.fetchUnclassifiedThoughts()
+        case .aiTag(let tagName):
+            return try thoughtRepository.fetchThoughtsByAITag(tagName)
+        case .userTag(let pathKey):
+            return try thoughtRepository.fetchThoughtsByUserTag(pathKey: pathKey)
+        case .topic(let topicId):
+            return try topicRepository.fetchThoughts(byTopic: topicId)
+        case .archived:
+            return try thoughtRepository.fetchArchived()
         }
-        return try thoughtRepository.fetchAll()
     }
 
     /// P1：整理状态匹配（待确认判定复用 Policy，认可集合为列表层缓存）
@@ -1002,21 +1001,21 @@ struct ThoughtListView: View {
         VStack(spacing: HoloSpacing.lg) {
             // 标题
             HStack(spacing: HoloSpacing.sm) {
-                Image(systemName: "sparkles")
+                Image(systemName: "smallcircle.filled.circle")
                     .foregroundColor(.holoToolAction)
                 Text("批量 AI 整理")
-                    .holoText(.sectionTitle)
+                    .font(ThoughtLayout.title)
                     .foregroundColor(.holoToolText)
                 Spacer()
             }
 
             // 说明
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            VStack(alignment: .leading, spacing: ThoughtLayout.itemGap) {
                 Text("将为 **\(unprocessedCount)** 条未整理想法生成 AI 标签")
-                    .holoText(.body)
+                    .font(ThoughtLayout.body)
                     .foregroundColor(.holoToolText)
                 Text("每条想法会产生 ≤3 个标签建议，可在详情页确认或拒绝。")
-                    .holoText(.supporting)
+                    .font(ThoughtLayout.secondary)
                     .foregroundColor(.holoToolTextSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1027,7 +1026,7 @@ struct ThoughtListView: View {
                     .foregroundColor(.holoPrimary)
                     .font(.system(size: 12))
                 Text("后台串行整理，受每日配额限制，会占用今日 AI 额度（与聊天等共享，可能影响新想法当天的自动整理）；多余条目会在后续打开 App 时自动续做。")
-                    .holoText(.supporting)
+                    .font(ThoughtLayout.secondary)
                     .foregroundColor(.holoToolTextSecondary)
             }
             .padding(HoloSpacing.md)
@@ -1079,7 +1078,7 @@ struct ThoughtListView: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(.holoToolTextSecondary)
                         Text(sidebarScopeTitle)
-                            .holoText(.sectionTitle)
+                            .font(ThoughtLayout.title)
                             .foregroundColor(.holoToolText)
                             .lineLimit(1)
                     }
@@ -1099,7 +1098,7 @@ struct ThoughtListView: View {
                             Image(systemName: "plus")
                                 .font(.system(size: 13, weight: .semibold))
                             Text("新建")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(ThoughtLayout.secondary.weight(.semibold))
                         }
                         .foregroundColor(.white)
                         .padding(.horizontal, 14)
@@ -1117,7 +1116,7 @@ struct ThoughtListView: View {
                 }
                 .accessibilityIdentifier("thoughts.settings.open")
             }
-            .padding(.horizontal, HoloSpacing.page)
+            .padding(.horizontal, ThoughtLayout.pageInset)
             .padding(.vertical, HoloSpacing.sm)
             .background(Color.holoToolBackground)
         } else {
@@ -1159,7 +1158,7 @@ struct ThoughtListView: View {
 
             // 标题
             Text("想法")
-                .holoText(.sectionTitle)
+                .font(ThoughtLayout.title)
                 .foregroundColor(.holoToolText)
 
             Spacer()
@@ -1173,7 +1172,7 @@ struct ThoughtListView: View {
                         Image(systemName: "plus")
                             .font(.system(size: 13, weight: .semibold))
                         Text("新建")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(ThoughtLayout.secondary.weight(.semibold))
                     }
                     .foregroundColor(.white)
                     .padding(.horizontal, 14)
@@ -1229,7 +1228,7 @@ struct ThoughtListView: View {
             RoundedRectangle(cornerRadius: HoloRadius.md)
                 .stroke(Color.holoToolBorder, lineWidth: 1)
         )
-        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.horizontal, ThoughtLayout.pageInset)
         .padding(.bottom, HoloSpacing.sm)
     }
 
@@ -1246,7 +1245,7 @@ struct ThoughtListView: View {
                     .font(.system(size: 12, weight: .medium))
                     .symbolEffect(.bounce, value: isSelected)
                 Text(title)
-                    .holoText(.supporting)
+                    .font(ThoughtLayout.secondary)
             }
             .foregroundColor(isSelected ? .white : .holoToolTextSecondary)
             .frame(maxWidth: .infinity)
@@ -1272,7 +1271,7 @@ struct ThoughtListView: View {
 
             TextField("搜索想法或标签...", text: $searchText)
                 .focused($searchFieldFocused)
-                .holoText(.supporting)
+                .font(ThoughtLayout.secondary)
                 .foregroundColor(.holoToolText)
 
             if !searchText.isEmpty {
@@ -1317,7 +1316,7 @@ struct ThoughtListView: View {
             RoundedRectangle(cornerRadius: HoloRadius.md)
                 .stroke(Color.holoToolBorder, lineWidth: 1)
         )
-        .padding(.horizontal, HoloSpacing.page)
+        .padding(.horizontal, ThoughtLayout.pageInset)
         .padding(.vertical, HoloSpacing.sm)
     }
 
@@ -1329,13 +1328,18 @@ struct ThoughtListView: View {
         return filters.startDate != nil || filters.endDate != nil || filters.organizationState != nil
     }
 
+    private static let panelDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日"
+        return formatter
+    }()
+
     /// 面板日期条件的摘要文案：「3月1日 起」「截至 3月5日」「3月1日 – 3月5日」
     private var panelDateRangeText: String? {
         guard let filters = currentFilters,
               filters.startDate != nil || filters.endDate != nil else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M月d日"
+        let formatter = Self.panelDateFormatter
         switch (filters.startDate, filters.endDate) {
         case let (start?, end?):
             return "\(formatter.string(from: start)) – \(formatter.string(from: end))"
@@ -1369,14 +1373,14 @@ struct ThoughtListView: View {
                     clearAllPanelFilters()
                 } label: {
                     Text("清除筛选")
-                        .font(.holoTinyLabel)
+                        .font(ThoughtLayout.metadata)
                         .foregroundColor(.holoToolTextSecondary)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, HoloSpacing.page)
+            .padding(.horizontal, ThoughtLayout.pageInset)
             .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
@@ -1398,16 +1402,16 @@ struct ThoughtListView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("主题脉络")
-                            .holoText(.supporting)
+                            .font(ThoughtLayout.secondary)
                             .fontWeight(.semibold)
                             .foregroundColor(.holoToolText)
                         Text(topicScopeDescription)
-                            .font(.holoTinyLabel)
+                            .font(ThoughtLayout.metadata)
                             .foregroundColor(.holoToolTextSecondary)
                     }
                     Spacer(minLength: 0)
                     Text("查看")
-                        .holoText(.supporting)
+                        .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoSuccessText)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
@@ -1420,7 +1424,7 @@ struct ThoughtListView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, HoloSpacing.page)
+            .padding(.horizontal, ThoughtLayout.pageInset)
             .padding(.bottom, HoloSpacing.xs)
             .accessibilityLabel(String(localized: "查看主题脉络"))
         }
@@ -1455,7 +1459,7 @@ struct ThoughtListView: View {
         if !intersections.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(intersections, id: \.topic.id) { item in
+                    ForEach(intersections.filter { $0.topic.isRenderable }, id: \.topic.id) { item in
                         Button {
                             selectedTopicId = item.topic.id
                         } label: {
@@ -1463,7 +1467,7 @@ struct ThoughtListView: View {
                                 Image(systemName: "leaf.fill")
                                     .font(.system(size: 11, weight: .semibold))
                                 Text(String(localized: "其中 \(item.count) 条也在「\(item.topic.title)」"))
-                                    .holoText(.supporting)
+                                    .font(ThoughtLayout.secondary)
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 9, weight: .semibold))
                             }
@@ -1479,7 +1483,7 @@ struct ThoughtListView: View {
                         .accessibilityLabel(String(localized: "\(item.count) 条想法也在主题\(item.topic.title)，点按查看"))
                     }
                 }
-                .padding(.horizontal, HoloSpacing.page)
+                .padding(.horizontal, ThoughtLayout.pageInset)
             }
             .padding(.bottom, HoloSpacing.xs)
         }
@@ -1500,7 +1504,7 @@ struct ThoughtListView: View {
     private func summaryChip(text: String, onRemove: @escaping () -> Void) -> some View {
         HStack(spacing: 4) {
             Text(text)
-                .holoText(.metadata)
+                .font(ThoughtLayout.metadata)
                 .foregroundColor(.holoToolText)
                 .lineLimit(1)
             Button {
@@ -1588,7 +1592,7 @@ struct ThoughtListView: View {
                 }
 
                 // 常用标签
-                ForEach(frequentTags) { tag in
+                ForEach(frequentTags.renderable) { tag in
                     HoloFilterChip(
                         title: tag.name,
                         iconColor: tag.tagColor,
@@ -1602,7 +1606,7 @@ struct ThoughtListView: View {
 
                 // V3 新 UI：主题筛选 chips（与用户 #标签混排一行）
                 if ThoughtSemanticFeatureFlags.uiEnabled {
-                    ForEach(Array(filterTopics), id: \.id) { topic in
+                    ForEach(filterTopics.renderable, id: \.id) { topic in
                         Button {
                             let node = DrawerNode.topic(topic.id)
                             let isSame = drawerSelection == node
@@ -1616,7 +1620,7 @@ struct ThoughtListView: View {
                                 Image(systemName: "leaf.fill")
                                     .font(.system(size: 9, weight: .semibold))
                                 Text(topic.title)
-                                    .holoText(.metadata)
+                                    .font(ThoughtLayout.metadata)
                                     .lineLimit(1)
                             }
                             .foregroundColor(isTopicFilterSelected(topic)
@@ -1651,7 +1655,7 @@ struct ThoughtListView: View {
                 }
                 .accessibilityLabel(String(localized: "筛选"))
             }
-            .padding(.horizontal, HoloSpacing.lg)
+            .padding(.horizontal, ThoughtLayout.pageInset)
             .padding(.vertical, HoloSpacing.sm)
         }
     }
@@ -1660,8 +1664,8 @@ struct ThoughtListView: View {
 
     private var thoughtListView: some View {
         ScrollView(showsIndicators: false) {
-            LazyVStack(spacing: 12) {
-                ForEach(Array(filteredThoughts.enumerated()), id: \.element) { index, thought in
+            LazyVStack(spacing: ThoughtLayout.cardGap) {
+                ForEach(Array(filteredThoughts.renderable.enumerated()), id: \.element) { index, thought in
                     SwipeActionView(
                         isRevealed: Binding(
                             get: { revealedThoughtId == thought.id },
@@ -1728,7 +1732,7 @@ struct ThoughtListView: View {
                                 Button {
                                     askHoloAboutThought(thought)
                                 } label: {
-                                    Label("问问 Holo", systemImage: "sparkles")
+                                    Label("问问 Holo", systemImage: "smallcircle.filled.circle")
                                 }
 
                                 Button {
@@ -1754,7 +1758,7 @@ struct ThoughtListView: View {
                     .holoStaggeredAppear(index: index)
                 }
             }
-            .padding(.horizontal, HoloSpacing.page)
+            .padding(.horizontal, ThoughtLayout.pageInset)
             .padding(.top, HoloSpacing.md)
             .padding(.bottom, 90) // 给浮动按钮留位
         }
@@ -1830,6 +1834,7 @@ struct ThoughtListView: View {
     private func removeThoughtLocally(_ thought: Thought, topic: Topic) {
         do {
             try topicRepository.remove(thoughtId: thought.id, fromTopic: topic.id)
+            HoloToastCenter.shared.show(String(localized: "已从这条想法移除"), type: .success)
             NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
             if case .topic(let id) = drawerSelection, id == topic.id {
                 // 正按该主题筛选时移除，就地从列表消失
@@ -1849,59 +1854,15 @@ struct ThoughtListView: View {
 
     private var emptyStateView: some View {
         // 空态按语境区分（R3 体检实锤）：搜索/筛选无结果 ≠ 一条想法都没有——
-        // 前两者引导换关键词/换范围，只有真·零想法才引导「记录第一条」，
-        // 否则搜索落空时出现「记录第一条想法」按钮语义错位
-        let isSearching = !searchText.trimmingCharacters(in: .whitespaces).isEmpty
-        let isFiltering = currentFilters != nil
-            || selectedTagName != nil
-            || (drawerSelection != nil && drawerSelection != .aiOrganize)
-        let icon = isSearching ? "magnifyingglass" : "lightbulb"
-        let title = isSearching ? "没有找到相关想法" : (isFiltering ? "该范围内暂无想法" : "暂无想法")
-        let caption = isSearching ? "换个关键词试试"
-            : (isFiltering ? "换个范围，或清空筛选再看看" : "一闪而过的念头，都值得留下来")
-        return VStack(spacing: 20) {
-            Image(systemName: icon)
-                .font(.system(size: 60, weight: .light))
-                .foregroundColor(.holoToolTextSecondary.opacity(0.3))
-
-            Text(title)
-                .holoText(.body)
-                .foregroundColor(.holoToolTextSecondary)
-
-            Text(caption)
-                .holoText(.supporting)
-                .foregroundColor(.holoToolTextSecondary.opacity(0.7))
-
-            // 空态行动按钮：右下 FAB 是本屏唯一橙主行动，此处退为灰描边次级引导
-            if !isSearching && !isFiltering {
-                Button {
-                    showAddThought = true
-                } label: {
-                    Label(String(localized: "记录第一条想法"), systemImage: "plus.circle")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .padding(.horizontal, 26)
-                        .padding(.vertical, 11)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.holoToolBorder, lineWidth: 1)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 4)
-                .accessibilityIdentifier("thoughtEmptyCta")
-            }
-
-            if ICloudSyncStatusService.shared.isInitialSyncPending {
-                Text("正在从 iCloud 恢复数据，稍等片刻就会显示")
-                    .holoText(.supporting)
-                    .foregroundColor(.holoInfo)
-                    .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, 40)
+        // 前两者引导换关键词/换范围，只有真·零想法才给「记一条想法」入口
+        ThoughtQuietEmptyState(
+            isSearching: !searchText.trimmingCharacters(in: .whitespaces).isEmpty,
+            isFiltering: currentFilters != nil
+                || selectedTagName != nil
+                || (drawerSelection != nil && drawerSelection != .aiOrganize),
+            onRecord: { showAddThought = true },
+            showsRestoreHint: ICloudSyncStatusService.shared.isInitialSyncPending
+        )
     }
 }
 

@@ -36,6 +36,25 @@ final class HoloPeriodReplayCoordinator {
         }
         networkMonitor.start(queue: networkMonitorQueue)
         registerCloudHandlers()
+        observeInsightGeneration()
+    }
+
+    /// 报告生成即进聊天（2026-11-17 东林拍板）：洞察生成成功的同一时刻（本地/
+    /// 云端/自动补跑轨道共用此广播）就把报告卡静默落进聊天——此前报告只在
+    /// 「深度分析完成刷新报告页」或「用户点开首页胶囊」时才补卡，自动洞察会
+    /// 积压在档案里直到下一次深度分析完成被一次性倒出。backfill 自带 triple
+    /// 去重：用户主动回放的 streaming 占位消息已占住同周期键，不会重复落卡。
+    private func observeInsightGeneration() {
+        NotificationCenter.default.addObserver(
+            forName: .memoryInsightDidGenerate,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.backfillUnopenedInsightCards()
+            }
+        }
     }
 
     /// 云端回放轨道接线（2026-09-01 云端化统一）：进度/终态/回落三个回调由
@@ -60,7 +79,9 @@ final class HoloPeriodReplayCoordinator {
         cloud.periodReplayFallbackHandler = { [weak self] messageId in
             guard let self else { return }
             guard let job = self.repository.periodReplayJob(messageId: messageId) else { return }
-            self.schedule(messageId: messageId, job: job)
+            // 软退役（2026-11-10 东林拍板本地分析退役）：云端生成中断不再回落
+            // 本地执行链——诚实失败卡，重试即重新走云端（与深度分析 9-11 口径一致）
+            self.markFailed(messageId: messageId, job: job, category: "CLOUD_INTERRUPTED")
         }
         cloud.cloudTaskSlotReleasedHandler = { [weak self] in
             // 云端任务位已释放：唤醒因单飞排队的回放（含云端失败回落后排队的那个）
@@ -245,7 +266,9 @@ final class HoloPeriodReplayCoordinator {
                     sourceMessageID: cloudMessageId
                 )
                 if !handled {
-                    self.schedule(messageId: cloudMessageId, job: job)
+                    // 软退役（2026-11-10）：云端未接管（功能关闭/未同意隐私/任务位
+                    // 占用）不再回落本地生成——诚实失败卡
+                    self.markFailed(messageId: cloudMessageId, job: job, category: "CLOUD_UNAVAILABLE")
                 }
             }
             return
@@ -265,8 +288,8 @@ final class HoloPeriodReplayCoordinator {
               existing.insightStatus == .ready,
               existing.parsedPayload != nil else { return nil }
         let builder = MemoryInsightContextBuilder()
-        guard let (_, snapshotHash) = try? await builder.build(periodType: periodType, start: start, end: end),
-              snapshotHash == existing.sourceSnapshotHash else { return nil }
+        let (_, snapshotHash) = await builder.build(periodType: periodType, start: start, end: end)
+        guard snapshotHash == existing.sourceSnapshotHash else { return nil }
         return existing
     }
 

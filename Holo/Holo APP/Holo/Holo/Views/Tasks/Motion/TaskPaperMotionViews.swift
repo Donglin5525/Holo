@@ -60,33 +60,63 @@ struct TaskPaperHeaderCard: View {
 struct HoloUndoToast: View {
     let message: String
     var onUndo: () -> Void
+    /// 完成任务时传入：若它是所属目标手上最后一件事，多一行「还没有下一步 · 去安排」
+    var completedTaskID: UUID? = nil
 
     var body: some View {
+        let nextStep = completedTaskID.flatMap { GoalNextStepPrompt.prompt(completingTaskID: $0) }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.holoPrimary)
+
+                Text(message)
+                    .holoText(.supporting)
+                    .foregroundColor(.holoToolText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 8)
+
+                Button(action: onUndo) {
+                    Text(String(localized: "撤回"))
+                        .font(.holoBody.weight(.semibold))
+                        .foregroundColor(.holoToolAction)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("holo.undo")
+            }
+            if let nextStep {
+                nextStepRow(nextStep)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .holoCard()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func nextStepRow(_ info: GoalNextStepPromptInfo) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.holoPrimary)
-
-            Text(message)
+            Text(String(localized: "「\(info.goalTitle)」还没有下一步"))
                 .holoText(.supporting)
-                .foregroundColor(.holoToolText)
-                .fixedSize(horizontal: false, vertical: true)
-
+                .foregroundColor(.holoToolTextSecondary)
+                .lineLimit(2)
             Spacer(minLength: 8)
-
-            Button(action: onUndo) {
-                Text(String(localized: "撤回"))
+            Button {
+                DeepLinkState.shared.navigate(to: .goalDetail(goalId: info.goalID))
+            } label: {
+                Text(String(localized: "去安排"))
                     .font(.holoBody.weight(.semibold))
                     .foregroundColor(.holoToolAction)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("holo.undo")
+            .accessibilityIdentifier("holo.undo.goalNextStep")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .holoCard()
-        .accessibilityElement(children: .contain)
+        .padding(.leading, 26)
     }
 }

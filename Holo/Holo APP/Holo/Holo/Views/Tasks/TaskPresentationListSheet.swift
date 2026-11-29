@@ -81,7 +81,8 @@ struct TaskPresentationListSheet: View {
                 if completionCoordinator.pending != nil, let onUndoCompletion {
                     HoloUndoToast(
                         message: String(localized: "已完成 · \(Int(HoloTaskCompletionCoordinator.confirmDelay)) 秒内可撤回"),
-                        onUndo: onUndoCompletion
+                        onUndo: onUndoCompletion,
+                        completedTaskID: completionCoordinator.pending?.taskID
                     )
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.bottom, 12)
@@ -96,7 +97,7 @@ struct TaskPresentationListSheet: View {
             member: member,
             calendar: model.calendar,
             now: model.now,
-            isCompleting: model.pendingCompletionTaskID == member.id,
+            isCompleting: model.isCompletionInFlight(member.id),
             isCompleted: member.completed,
             isInTodayPlan: model.todayEntryIDs.contains(member.id),
             onToggleCompletion: { actions.onToggleCompletion(member) },

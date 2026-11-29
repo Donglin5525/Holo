@@ -8,6 +8,22 @@
 
 import SwiftUI
 
+// MARK: - 任务行动作句柄（多视图共用）
+
+/// 任务行动作句柄：多视图各 surface 共用同一套行回调（由 TaskExperienceView 组装）
+struct TaskRowActionHandlers {
+    let onToggleCompletion: (TaskRecordSnapshot) -> Void
+    let onOpenDetail: (TaskRecordSnapshot) -> Void
+    let onClassify: (TaskRecordSnapshot) -> Void
+    let onChangeDue: (TaskRecordSnapshot) -> Void
+    let onPlanRange: (TaskRecordSnapshot) -> Void
+    let onToggleToday: (TaskRecordSnapshot) -> Void
+    let onArchive: (TaskRecordSnapshot) -> Void
+    let onDelete: (TaskRecordSnapshot) -> Void
+    let onToggleCheckItem: (TaskRecordSnapshot, CheckItemSnapshot) -> Void
+    let onAddCheckItem: (TaskRecordSnapshot, String) -> Bool
+}
+
 // MARK: - 任务行
 
 enum TaskExperienceRowLayout {
@@ -75,14 +91,18 @@ struct TaskExperienceRow: View {
                     withAnimation(HoloAnimation.snappy) { isExpanded.toggle() }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(member.title)
-                            .holoText(.body)
-                            .fontWeight(.semibold)
-                            .foregroundColor(isCompleted ? .holoToolTextSecondary : .holoTextPrimary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .strikethrough(isCompleted, color: .holoTextPlaceholder)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        // 完成即划掉：墨线从左往右划过标题，划完文字淡为完成色（审美七项 P2）
+                        HoloInkStrikeText(
+                            text: member.title,
+                            isStruck: isCompleting || isCompleted,
+                            font: .system(.body).weight(.semibold),
+                            activeColor: .holoTextPrimary,
+                            doneColor: .holoToolTextSecondary,
+                            strikeColor: .holoToolText.opacity(0.75)
+                        )
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         // 唯一辅助信息：历史行报完成时间；进行中报截止（今天橙/逾期红）
                         if let auxiliary = auxiliaryText {
@@ -265,6 +285,20 @@ struct TaskExperienceRow: View {
         return formatter
     }()
 
+    private static let naturalMonthDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("M月d日")
+        return formatter
+    }()
+
+    private static let naturalTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
     /// 自然语言截止（今天/明天/后天；具体时刻附时间，§4.4）
     static func formatNatural(_ due: Date, member: TaskRecordSnapshot, calendar: Calendar) -> String {
         let base: String
@@ -275,16 +309,10 @@ struct TaskExperienceRow: View {
         } else if calendar.isDate(due, inSameDayAs: calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: Date())) ?? due) {
             base = String(localized: "后天")
         } else {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "zh_CN")
-            formatter.setLocalizedDateFormatFromTemplate("M月d日")
-            base = formatter.string(from: due)
+            base = naturalMonthDayFormatter.string(from: due)
         }
         if member.isAllDay { return base }
-        let timeFormatter = DateFormatter()
-        timeFormatter.locale = Locale(identifier: "zh_CN")
-        timeFormatter.dateFormat = "HH:mm"
-        return base + " " + timeFormatter.string(from: due)
+        return base + " " + naturalTimeFormatter.string(from: due)
     }
 
     // MARK: 长按菜单（原「⋯」的继任者：低频操作收进长按，不占常驻视觉）
@@ -314,6 +342,7 @@ struct TaskExperienceRow: View {
         Button(action: onArchive) {
             Label(String(localized: "归档"), systemImage: "archivebox")
         }
+        Divider()
         Button(role: .destructive, action: onDelete) {
             Label(String(localized: "删除"), systemImage: "trash")
         }
@@ -545,13 +574,25 @@ struct TaskPlannedRangeQuickSheet: View {
         )
     }
 
+    private static let dueDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("M月d日")
+        return formatter
+    }()
+
+    private static let dueDateTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("M月d日 HH:mm")
+        return formatter
+    }()
+
     private var dueSummary: String {
         guard let due = snapshot.effectiveDue(calendar: calendar) else {
             return String(localized: "未设截止")
         }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.setLocalizedDateFormatFromTemplate(snapshot.isAllDay ? "M月d日" : "M月d日 HH:mm")
+        let formatter = snapshot.isAllDay ? Self.dueDayFormatter : Self.dueDateTimeFormatter
         return formatter.string(from: due)
     }
 

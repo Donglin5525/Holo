@@ -80,7 +80,9 @@ struct AddTransactionSheet: View {
     /// 是否显示未保存修改确认弹窗
     @State var showDismissAlert: Bool = false
 
-    /// 是否显示数字键盘（默认显示，新开页面时弹出；UITest 直通模式可不弹以排除键盘遮挡变量）
+    /// 是否显示数字键盘（2026-11-15 东林实报恢复：打开弹层键盘默认弹出，记账路径键盘先行，
+    /// 与 RefundEntryWalkthroughUITests「记账键盘默认弹出」断言同口径；11-09 空间改版曾改默认收起，
+    /// 键盘已瘦身 350→240，弹出后分类宫格仍可滚动触达。UITest 直通模式可不弹以排除键盘遮挡变量）
     @State var showNumericKeypad: Bool = !ProcessInfo.processInfo.arguments.contains("UITEST_NO_KEYPAD")
 
     /// 备注输入框是否获得焦点（用于控制键盘切换）
@@ -138,6 +140,12 @@ struct AddTransactionSheet: View {
     @State var showCustomPeriods: Bool = false
     @State var customPeriodsText: String = ""
 
+    // 退款关联（手动记收入时的引导：关联原支出后落成退款笔，统计冲减其分类支出）
+    /// 已关联的原支出快照（nil=未关联，按普通收入保存）
+    @State var refundLink: RefundLink?
+    /// 用户已明确不关联（选了「直接按普通收入记录」/ 取消关联 / 改选分类）：本次不再提示
+    @State var refundHintDeclined: Bool = false
+
     /// 分期设置弹窗
     @State var showInstallmentSheet: Bool = false
 
@@ -157,6 +165,8 @@ struct AddTransactionSheet: View {
     @State var showAddCategory = false
     /// 快速新增分类的父级，nil 表示新增一级分类
     @State var addCategoryParentId: UUID?
+    /// 宫格长按拖拽排序会话（一级/二级共用；长按原地松手=打开分类管理）
+    @StateObject var categoryReorder = CategoryGridReorderModel()
 
     // 下拉保存相关
     /// 下拉偏移量
@@ -231,7 +241,7 @@ struct AddTransactionSheet: View {
                     // 1. 顶部操作栏
                     topBar
 
-                    // 2. 类型 Tab（支出/收入下划线样式）
+                    // 2. 类型 Tab（支出/收入分段控件）
                     typeTabBar
 
                     // 3. 固定输入区：浏览和选择科目时始终保留金额与名称
@@ -240,7 +250,19 @@ struct AddTransactionSheet: View {
                         .padding(.top, 12)
                         .modifier(ShakeEffect(animatableData: CGFloat(saveBlockShake)))
 
+                    // 3.5 退款引导：紧贴名称输入框下方（触发源就在上面，分类宫格再高也不会把它挤出视野）。
+                    // 独立 struct 自带弹层，不往本视图的视图树与修饰链上叠体量
+                    RefundGuideSection(
+                        link: refundLink,
+                        showsHint: showsRefundHint,
+                        amount: refundGuideAmount,
+                        nameHint: note,
+                        onPick: linkRefund,
+                        onUnlink: unlinkRefund
+                    )
+
                     // 4. 中间滚动区（分类 + 信息）
+                    // 排序会话激活时锁滚动：拖拽跟手位移不再与垂直滚动争抢
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 12) {
                             categoryGrid
@@ -269,6 +291,7 @@ struct AddTransactionSheet: View {
                             isRemarkFocused = false
                         }
                     }
+                    .scrollDisabled(categoryReorder.isSessionActive)
                     .refreshable {
                         if canSave && !isSaving {
                             await MainActor.run {
@@ -363,8 +386,17 @@ struct AddTransactionSheet: View {
         }
         .onChange(of: selectedCategory) { _, newValue in
             loadQuickTags(for: newValue)
+            // 关联态下改选分类（含切类型时被清空）= 改按普通收入记到这个分类 → 解除关联
+            // （关联本身不动 selectedCategory，这里触发必是用户操作）
+            if refundLink != nil {
+                unlinkRefund()
+            }
         }
         .onChange(of: transactionType) { _, newValue in
+            // 退款引导只属于收入域：切走后「已拒绝」不跨类型记忆
+            if newValue != .income {
+                refundHintDeclined = false
+            }
             // 挂靠记忆只在支出域生效（防「上次项目」误挂到收入——2026-10 bug 根源）：
             // 新增流程切收入清掉预选值；编辑流程切型保留（正在编辑的这笔归属用户最清楚）。
             // 切回支出时编辑模式回原交易挂靠、新增模式恢复上次记忆（preset 优先）
@@ -542,8 +574,10 @@ struct AddTransactionSheet: View {
         } label: {
             HStack(spacing: 6) {
                 Text(amountString == "0" ? String(localized: "金额") : String(localized: "¥ \(displayAmountString)"))
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(amountString == "0" ? .holoToolTextSecondary : .holoToolText)
+                    // 占位态降到 placeholder 语言（细字浅灰）：18pt semibold 中灰在浅色下
+                    // 被读成「已输入」（11-05 挑刺专项F）
+                    .font(.system(size: 18, weight: amountString == "0" ? .regular : .semibold))
+                    .foregroundColor(amountString == "0" ? .holoTextPlaceholder : .holoToolText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
                     .accessibilityIdentifier("transactionSheet.amountDisplay")
@@ -606,19 +640,20 @@ struct AddTransactionSheet: View {
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
     }
 
-    /// 数字键盘托盘：统一承载快捷标签栏和键盘圆角
+    /// 数字键盘托盘（240pt）：顶排条（运算符 chip + 快捷金额）36 + 主键盘 4 行 204
+    /// 圆角以背景形状绘制而不裁剪内容——运算符 chip 的外扩命中区要越过托盘上沿
     private var numericKeypadTray: some View {
         VStack(spacing: 0) {
-            QuickTagBar(
-                tags: amountTags,
-                onTagTap: handleQuickTagTap
-            )
+            keypadTopRow
 
             numericKeypad
         }
-        .background(Color.transactionKeypadTrayBackground)
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))
-        .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: -4)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: HoloRadius.xl, topTrailingRadius: HoloRadius.xl)
+                .fill(Color.transactionKeypadTrayBackground)
+                .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: -4)
+                .ignoresSafeArea(edges: .bottom)
+        )
     }
 
     /// 是否可以保存
@@ -628,6 +663,8 @@ struct AddTransactionSheet: View {
               absoluteAmountString != "0" else {
             return false
         }
+        // 退款关联态：分类沿用原支出，不要求本单选分类
+        if refundLink != nil { return true }
         return selectedCategory?.isSubCategory == true
     }
 
@@ -864,8 +901,8 @@ struct RefundEntrySheet: View {
                     .foregroundColor(.holoToolTextSecondary)
                 Spacer()
                 Menu {
-                    ForEach(accounts, id: \.id) { account in
-                        Button(account.name ?? "") {
+                    ForEach(accounts.renderable, id: \.id) { account in
+                        Button(account.name) {
                             selectedAccount = account
                         }
                     }
@@ -1062,7 +1099,7 @@ struct RefundPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(refunds, id: \.objectID) { refund in
+                ForEach(refunds.renderable, id: \.objectID) { refund in
                     Button {
                         onSelect(refund)
                     } label: {

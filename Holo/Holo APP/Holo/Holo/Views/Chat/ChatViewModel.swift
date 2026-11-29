@@ -74,6 +74,8 @@ final class ChatViewModel: ObservableObject {
     @Published private(set) var earlierHistoryLoadFailed: Bool = false
     /// 用户从某份 Agent Result 发起的短时追问锚点；发送、取消或离开页面后清空。
     @Published var continuationDraft: HoloAgentContinuationDraft?
+    /// 用户从小组件「追问 Holo」发起的完整发现追问上下文；发送或点取消后清空。
+    @Published var insightFollowUpDraft: HoloInsightFollowUpContext?
     /// 截图识别：AI 消息 → 识别出支付通道匹配的账户。确认落库后把交易
     /// 从默认账户搬到该账户（拍板 6）；会话级内存表，重装后自然消失。
     private var visionAccountByMessageID: [UUID: UUID] = [:]
@@ -123,23 +125,30 @@ final class ChatViewModel: ObservableObject {
     /// 详情被服务侧强制关闭时的失效说明（撤权/来源失效）。
     @Published var discoveryInvalidationText: String?
 
-    var discoveryService: any DiscoveryService { DiscoveryCoordinator.shared }
+    var discoveryService: any DiscoveryService { DiscoveryLocalService.shared }
 
     /// 拉取发现状态（onAppear / 回前台 / 关键动作后调用）。
     @MainActor
     func refreshDiscoveryState() async {
         await discoveryService.refresh()
         discoveryPresentationState = discoveryService.presentationState
-        if !discoveryService.isDetailPresented, showsDiscoveryDetail {
+        if !discoveryService.isDetailPresented, showsDiscoveryDetail, discoveryFinding != nil {
             // 撤权/失效：服务侧已关闭阅读，带上失效说明
             discoveryInvalidationText = "这条发现已失效或授权已撤回"
             showsDiscoveryDetail = false
         }
     }
 
-    /// 胶囊点击：打开当前有效发现（过期/失效返回 nil 则不呈现）。
+    /// 胶囊打开规律确认页，允许用户查看整理中、无结果和有结果。
     @MainActor
     func openDiscoveryFinding() {
+        discoveryFinding = nil
+        discoveryInvalidationText = nil
+        showsDiscoveryDetail = true
+    }
+
+    @MainActor
+    func openEarlierDiscoveryFinding() {
         if let finding = discoveryService.openFinding() {
             discoveryFinding = finding
             discoveryInvalidationText = nil
@@ -151,7 +160,9 @@ final class ChatViewModel: ObservableObject {
     @MainActor
     func closeDiscoveryDetail() {
         showsDiscoveryDetail = false
-        discoveryPresentationState = discoveryService.presentationState
+        discoveryFinding = nil
+        // 关闭即刷新（设计检查 #11）：处理完今日卡后胶囊状态立即回真，不等下次回前台。
+        Task { await refreshDiscoveryState() }
     }
 
     /// 「一个发现」依据「打开原记录」路由：sourceRef canonical 串（thought:<uuid> /
@@ -244,6 +255,8 @@ final class ChatViewModel: ObservableObject {
     /// 本地状态劫持（2026-09-19 深度分析失效事故 + 提示词方案 P1 根治：
     /// 「认真改写问题反而失去所选模式」）。
     private(set) var pendingScenarioIntent: AnalysisScenario?
+    /// 对话问目标且有多个进行中目标时，等用户选一个（ChatGoalReviewRouting）
+    @Published var pendingGoalReviewChoice: ChatPendingGoalReviewChoice?
 
     /// 目标规划问答是否处于收集答案期（此期间普通输入会被会话消费，UI 需常驻提示）
     var isGoalPlanningCollecting: Bool {
@@ -400,7 +413,8 @@ final class ChatViewModel: ObservableObject {
         question: String,
         aiMessageId: UUID,
         intent: String?,
-        scenario: AnalysisScenario? = nil
+        scenario: AnalysisScenario? = nil,
+        parentReportBrief: String? = nil
     ) async -> Bool {
         if !HoloCloudAnalysisService.privacyConsented {
             // 首次使用：弹隐私说明并把本次分析挂起；确认后续跑上云，关闭则落不可用卡
@@ -418,10 +432,17 @@ final class ChatViewModel: ObservableObject {
         #if canImport(UIKit)
 HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 #endif
+        // 问目标 → 绑定到具体目标走目标复盘（追问沿用父报告范围，不改道）
+        if parentReportBrief == nil,
+           await routeGoalReviewIfNeeded(question: question, aiMessageId: aiMessageId,
+                                         intent: intent, scenarioID: scenario?.rawValue) {
+            return true
+        }
         switch await HoloCloudAnalysisService.shared.attempt(
             question: question,
             sourceMessageID: aiMessageId,
-            scenario: scenario
+            scenario: scenario,
+            parentReportBrief: parentReportBrief
         ) {
         case .handled:
             return true
@@ -476,6 +497,12 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         )
     }
 
+    /// 目标复盘路由的说明卡（复用深度分析不可用卡的落库形态）
+    @MainActor
+    func finalizeGoalReviewCard(_ aiMessageId: UUID, intent: String?, detail: String) {
+        finalizeDeepAnalysisUnavailableCard(aiMessageId, intent: intent, detail: detail)
+    }
+
     @MainActor
     private func finalizeDeepAnalysisUnavailableCard(_ aiMessageId: UUID, intent: String?, detail: String) {
         let title = "这次没有开始云端分析"
@@ -512,6 +539,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             // 极端情况（崩溃恢复有孤儿 streaming）首屏可能短暂显示占位，随后自动收敛。
             await repo.loadCurrentSessionLightweightMessagesAsync(limit: self.initialHistoryLimit)
             self.hasLoadedMessages = true
+            ChatOpenPerfProbe.shared.mark("hasLoadedMessages")
             self.reconcileInterruptedPlanningRuns()
             self.syncHasEarlierSessions()
             // 消息加载完成后刷新能力入口（此时 isTrulyEmptyConversation 可靠）
@@ -606,6 +634,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 previous: previous
             )
         }
+        ChatMessageViewData.applyAIHeaderFlags(to: &result)
         return result
     }
 
@@ -633,6 +662,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             return
         }
 
+        insightFollowUpDraft = nil
         continuationDraft = HoloAgentContinuationDraft(
             parentJobID: parentJobID,
             parentResultID: parentResultID,
@@ -656,6 +686,52 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
     func clearContinuationDraft() {
         continuationDraft = nil
+    }
+
+    /// 桌面小组件「追问 Holo」入口：按 insightId 反查完整 MemoryInsight 挂载到输入栏承接条；
+    /// 查不到（已被删除/同步未达/小组件示例卡片）时诚实降级为 fallbackPrefill，不伪造上下文。
+    func prepareInsightFollowUp(id: UUID, fallbackPrefill: String?) {
+        let repository = MemoryInsightRepository()
+        guard let insight = repository.fetchAvailableInsight(id: id) else {
+            insightFollowUpDraft = nil
+            if inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let fallback = fallbackPrefill, !fallback.isEmpty {
+                inputText = fallback
+            }
+            return
+        }
+
+        let periodLabel: String
+        switch insight.insightPeriodType {
+        case .daily: periodLabel = String(localized: "每日观察")
+        case .weekly: periodLabel = String(localized: "本周观察")
+        case .monthly: periodLabel = String(localized: "月度洞察")
+        default: periodLabel = String(localized: "生活观察")
+        }
+
+        let cards = insight.parsedCards.map {
+            HoloInsightFollowUpContext.CardDigest(title: $0.title, body: $0.body)
+        }
+        let displayTitle = (cards.first?.title.isEmpty == false ? cards.first?.title : nil) ?? insight.title
+
+        continuationDraft = nil
+        insightFollowUpDraft = HoloInsightFollowUpContext(
+            insightID: insight.id,
+            periodLabel: periodLabel,
+            periodRange: insight.formattedPeriodRange,
+            title: displayTitle,
+            summary: insight.summary,
+            cards: cards
+        )
+        errorMessage = nil
+
+        if inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            inputText = String(localized: "展开说说这条发现，背后的具体数据是什么？")
+        }
+    }
+
+    func clearInsightFollowUpDraft() {
+        insightFollowUpDraft = nil
     }
 
     /// 结果卡「换范围」：以显式窗口重跑同一分析（.changeScope 追问）。
@@ -903,7 +979,13 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 }
 
                 // 防重软提示（拍板 9：只提示不阻断），独立消息不入卡片流
-                for hint in preparation.duplicateHints {
+                // 待收款转账/红包（2026-11-06 东林拍板照常记，被退回自己删）同样走独立提示，同一说法只提示一次
+                var awaitingReceiptHints: [String] = []
+                for transaction in preparation.understanding.transactions where transaction.transfer?.awaitingReceipt == true {
+                    let hint = HoloVisionTransferInfo.awaitingReceiptHint(isIncome: transaction.isIncome)
+                    if !awaitingReceiptHints.contains(hint) { awaitingReceiptHints.append(hint) }
+                }
+                for hint in preparation.duplicateHints + awaitingReceiptHints {
                     _ = chatRepo.addMessage(role: "assistant", content: hint)
                 }
                 if let accountID = preparation.matchedAccountID {
@@ -1052,11 +1134,22 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             inputText = text
             return
         case .regular:
+            if continuationDraft == nil, insightFollowUpDraft == nil,
+               handlePendingQuantityReply(text, chatRepo: chatRepo) { return }
             break
         }
 
         // 1. 保存用户消息
-        trackOutgoingMessage(kind: continuationDraft != nil ? "report_followup" : "text")
+        let activeInsightFollowUp = self.insightFollowUpDraft
+        if activeInsightFollowUp != nil {
+            self.insightFollowUpDraft = nil
+        }
+        let messageKind: String = {
+            if continuationDraft != nil { return "report_followup" }
+            if activeInsightFollowUp != nil { return "insight_followup" }
+            return "text"
+        }()
+        trackOutgoingMessage(kind: messageKind)
         let userMessageId = chatRepo.addMessage(role: "user", content: text)
         lastSentUserText = text
 
@@ -1092,9 +1185,18 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             var keepsAgentMessageActive = false
 
             do {
-                // 构建上下文，并注入「最近对话关联的任务」（modify_task_items 意图识别 + taskId 补全）
-                var userContext = await UserContextBuilder.shared.buildContext()
-                userContext.recentLinkedTask = self.resolveRecentLinkedTask()
+                // 仅构建意图识别最小上下文（<10ms），避免全库串行无用功；
+                // 真正进入自由对话 / 分析 / 周计划时再按需补全全量 UserContext。
+                let needsIntentContext = explicitScenario == nil
+                var userContext: UserContext
+                if needsIntentContext {
+                    userContext = await UserContextBuilder.shared.buildIntentContext()
+                    userContext.recentLinkedTask = self.resolveRecentLinkedTask()
+                    userContext.insightFollowUp = activeInsightFollowUp
+                } else {
+                    userContext = .empty
+                    userContext.insightFollowUp = activeInsightFollowUp
+                }
 
                 // 活跃规划会话检测：过滤流式占位，只看已定稿的历史消息
                 let activePlanningRunID = self.latestUnresolvedContextPlanRunID()
@@ -1409,24 +1511,88 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                         }
                     }
                     // 云端独占轨道（2026-09-11 拍板）：深度分析只走云端，失败落诚实卡片
-                    // 不再回落本地；周计划与续跑仍走本地轨道（下方 runAnalysis）。
+                    // 不再回落本地。追问上云 + 周计划上云（2026-11-10 东林拍板本地分析
+                    // 软退役）：分析类追问（executeFromResult 已在上方分流处置 nil）与
+                    // 周计划固定问句同样走云端轨道，本地分析入口至此全部收口。
                     // 显式场景随问题上云（P1 冻结任务）：改写问句不丢场景。
-                    if !isWeeklyPlanning, continuation == nil {
+                    if isWeeklyPlanning {
+                        // 周计划：固定问句走云端深度分析，完成后从消息库读回 rendered
+                        // 组装计划卡；云端不可用/失败=诚实卡片，不回落本地。
+                        let weeklyQuestion = "汇总我最近一周的生活数据快照：任务完成与逾期、习惯打卡、支出结构、睡眠与活动、想法主题；列出其中显著的变化与异常（附数据依据）。不需要深挖单个域，快照汇总即可，供制定本周生活计划使用"
                         let cloudFinished = await self.runCloudOnlyAnalysis(
-                            question: text,
+                            question: weeklyQuestion,
                             aiMessageId: aiMessageId,
-                            intent: processResult.firstIntent?.rawValue,
-                            scenario: explicitScenario
+                            intent: processResult.firstIntent?.rawValue
                         )
+                        progressPoller.cancel()
                         if cloudFinished {
-                            progressPoller.cancel()
+                            if let rendered = await self.chatRepo?.loadRenderedResultByMessageID(aiMessageId),
+                               rendered.failure == nil {
+                                let fullUserContext = await UserContextBuilder.shared.buildContext()
+                                await self.finalizeWeeklyPlanning(
+                                    aiMessageId: aiMessageId,
+                                    rendered: rendered,
+                                    intent: processResult.firstIntent?.rawValue,
+                                    userContext: fullUserContext
+                                )
+                            } else if await self.chatRepo?.loadRenderedResultByMessageID(aiMessageId) == nil {
+                                // 云端已终局但结果读不回（竞态/损坏）：诚实失败，不留转圈
+                                self.chatRepo?.finalizeMessage(
+                                    aiMessageId,
+                                    finalContent: "本周计划的数据分析没有完成，重新发起即可重试。",
+                                    intent: processResult.firstIntent?.rawValue,
+                                    extractedDataJSON: nil,
+                                    parsedBatchJSON: nil,
+                                    executionBatchJSON: nil,
+                                    analysisContextJSON: nil,
+                                    rawLogJSON: nil,
+                                    agentResultJSON: nil
+                                )
+                            }
                             self.concludeStreamingSession(aiMessageId: aiMessageId)
                             return
                         }
-                        // 云端轨道因用户点「停止」而退出：取消语义到此为止，
-                        // 不得再启动本地全量分析（结果不展示但额度照烧）
+                        // 用户点「停止」退出云端轨道：取消语义到此为止，不回落本地
                         try Task.checkCancellation()
+                        return
                     }
+                    var parentBrief: String? = nil
+                    if let continuation {
+                        parentBrief = await HoloCloudAnalysisService.makeParentReportBrief(draft: continuation)
+                    } else if let activeInsightFollowUp {
+                        parentBrief = activeInsightFollowUp.makeCloudAnalysisBrief()
+                    }
+                    let cloudFinished = await self.runCloudOnlyAnalysis(
+                        question: text,
+                        aiMessageId: aiMessageId,
+                        intent: processResult.firstIntent?.rawValue,
+                        scenario: explicitScenario,
+                        parentReportBrief: parentBrief
+                    )
+                    if cloudFinished {
+                        progressPoller.cancel()
+                        self.concludeStreamingSession(aiMessageId: aiMessageId)
+                        return
+                    }
+                    // 云端轨道因用户点「停止」而退出：取消语义到此为止，
+                    // 不得再启动本地全量分析（结果不展示但额度照烧）
+                    try Task.checkCancellation()
+                    // 软退役（2026-11-10 东林拍板）：云端未终局且非用户取消的理论
+                    // 边缘同样不回落本地——诚实收尾，本地 runAnalysis 至此不可达
+                    self.chatRepo?.finalizeMessage(
+                        aiMessageId,
+                        finalContent: "这次分析没有完成，重新提问即可重试。",
+                        intent: processResult.firstIntent?.rawValue,
+                        extractedDataJSON: nil,
+                        parsedBatchJSON: nil,
+                        executionBatchJSON: nil,
+                        analysisContextJSON: nil,
+                        rawLogJSON: nil,
+                        agentResultJSON: nil
+                    )
+                    progressPoller.cancel()
+                    self.concludeStreamingSession(aiMessageId: aiMessageId)
+                    return
                     let rendered = await self.analysisService.runAnalysis(
                         question: isWeeklyPlanning
                             ? "汇总我最近一周的生活数据快照：任务完成与逾期、习惯打卡、支出结构、睡眠与活动、想法主题；列出其中显著的变化与异常（附数据依据）。不需要深挖单个域，快照汇总即可，供制定本周生活计划使用"
@@ -1559,11 +1725,12 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             .compactMap { $0 }
                             .joined(separator: "\n\n")
 
-                        // 传递实际 userContext（含 profileSnapshot）而非 empty
+                        // 传递实际全量 userContext（含 profileSnapshot）而非轻量/empty
                         // Provider 内部会从 userContext.profileSnapshot 读取 profile 注入
+                        let fullUserContext = await UserContextBuilder.shared.buildContext()
                         let stream = self.provider.chatStreaming(
                             messages: [],
-                            userContext: userContext,
+                            userContext: fullUserContext,
                             systemContextOverride: analysisSystemContext,
                             promptType: .analysisPrompt
                         )
@@ -1604,17 +1771,18 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             rawLogJSON: nil
                         )
                     } else {
-                        // 标准查询路径 → 流式对话
+                        // 标准查询路径 → 流式对话：此时按需构建全量上下文
                         guard let chatRepo = self.chatRepo else { return }
                         let historyDTOs = await chatRepo.loadRecentDTOsAsync(limit: 20)
+                        var contextualUserContext = await UserContextBuilder.shared.buildContext()
                         let memorySummary = await HoloMemorySummaryProvider.selectRelevantSummary(
                             purpose: nil,
                             queryText: text,
                             requireQueryMatch: true,
                             consumer: .chat
                         )
-                        var contextualUserContext = userContext
                         contextualUserContext.memorySummary = memorySummary
+                        contextualUserContext.insightFollowUp = activeInsightFollowUp
                         let stream = self.provider.chatStreaming(
                             messages: historyDTOs,
                             userContext: contextualUserContext
@@ -2016,6 +2184,82 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         if HoloAIFeatureFlags.agentRuntimeEnabled {
             Task { await HoloAgentScheduler.shared.cancelActiveUserQuestions() }
         }
+    }
+
+    static let quantityOriginMessageKey = "quantityOriginMessageID"
+
+    static func pendingQuantitySource(
+        after latest: ChatMessageViewData, load: (UUID) -> ChatMessageViewData?
+    ) -> ChatMessageViewData? {
+        guard latest.role == "assistant", !latest.isStreaming else { return nil }
+        if let originID = latest.extractedDataDictionary?[quantityOriginMessageKey].flatMap(UUID.init(uuidString:)) {
+            return load(originID)
+        }
+        if latest.metadataState == .unloaded || latest.metadataState == .loading { return load(latest.id) }
+        return latest
+    }
+
+    /// 补数始终回到原回复更新对应记录，保存用原动作 ID 防重。
+    private func handlePendingQuantityReply(_ text: String, chatRepo: ChatMessageRepository) -> Bool {
+        guard let latest = chatRepo.messages.last,
+              let message = Self.pendingQuantitySource(after: latest, load: { id in
+                  if let cached = chatRepo.messages.first(where: { $0.id == id }), cached.metadataState == .loaded {
+                      return cached
+                  }
+                  return chatRepo.loadMessageViewData(id: id)
+              }),
+              let batch = message.executionBatch else { return false }
+        let candidates = batch.items.compactMap { item -> (AIExecutionItem, IntentRouter.QuantityTarget)? in
+            guard item.status == .skipped,
+                  let target = IntentRouter.QuantityTarget(renderData: item.renderData) else { return nil }
+            return (item, target)
+        }
+        let named = candidates.filter { text.hasPrefix($0.1.title) }
+        let matches = named.isEmpty ? candidates : named
+        guard matches.count == 1, let (pending, target) = matches.first,
+              let recordID = UUID(uuidString: pending.id) else { return false }
+        let quantity = named.isEmpty ? text : String(text.dropFirst(target.title.count))
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ":：")))
+        let result: IntentRouter.RouteResult
+        do {
+            guard let resumed = try IntentRouter.shared.resumeQuantity(
+                quantity, intent: pending.intent, target: target, recordID: recordID, habitRepo: .shared, goalRepo: .shared
+            ) else { return false }
+            result = resumed
+        } catch {
+            let notice = String(localized: "「\(target.title)」暂时保存失败，可以再补发这一项。")
+            result = IntentRouter.RouteResult(text: notice, status: .skipped, pendingQuantity: target)
+        }
+        trackOutgoingMessage(kind: "text")
+        let userID = chatRepo.addMessage(role: "user", content: text)
+        lastSentUserText = text
+        let renderData = ConversationCoordinator.buildRenderData(intent: pending.intent, parsedData: nil, routeResult: result)
+        let next = AIExecutionItem(
+            id: pending.id, parseItemId: pending.parseItemId, intent: pending.intent, status: result.status,
+            summaryText: result.text,
+            renderData: renderData,
+            linkedEntityType: result.linkedEntity?.type.rawValue, linkedEntityId: result.linkedEntity?.id.uuidString,
+            errorText: nil
+        )
+        replaceQuantityItem(next, in: message, batch: batch, chatRepo: chatRepo)
+        let hasMorePending = result.pendingQuantity != nil || candidates.contains { $0.0.id != pending.id }
+        let followUp = hasMorePending ? Self.encodeExtractedData([Self.quantityOriginMessageKey: message.id.uuidString]) : nil
+        chatRepo.addMessage(role: "assistant", content: result.text, extractedDataJSON: followUp, parentMessageId: userID)
+        return true
+    }
+
+    private func replaceQuantityItem(
+        _ next: AIExecutionItem, in message: ChatMessageViewData, batch: AIExecutionBatch, chatRepo: ChatMessageRepository
+    ) {
+        guard let index = batch.items.firstIndex(where: { $0.id == next.id && $0.status == .skipped }) else { return }
+        var items = batch.items
+        items[index] = next
+        let updated = AIExecutionBatch(mode: batch.mode, items: items, finalText: ConversationCoordinator.buildFinalText(from: items))
+        chatRepo.updateMessage(message.id, content: updated.finalText)
+        chatRepo.updateMessageMetadata(
+            message.id, intent: message.intent, extractedDataJSON: Self.encodeExtractedData(message.extractedDataDictionary),
+            parsedBatchJSON: Self.encodeParseBatch(message.parsedBatch), executionBatchJSON: Self.encodeExecutionBatch(updated)
+        )
     }
 
     // MARK: - Retry
@@ -2587,6 +2831,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     }
 
     private static func confirmedFinalText(from items: [AIExecutionItem]) -> String {
+        if items.contains(where: { $0.renderData?["pendingKind"] == "quantity" }) {
+            return ConversationCoordinator.buildFinalText(from: items)
+        }
         guard !items.isEmpty else { return String(localized: "已处理") }
         if items.count == 1 { return items[0].summaryText }
         // 与真实状态对齐：还有未确认项时不说「已处理」。
@@ -2667,10 +2914,24 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     clarificationQuestion: nil,
                     responseText: nil
                 )
-                let routeResult = try await IntentRouter.shared.route(result)
-                GoalNotificationService.broadcastGoalDataChange()
-
-                confirmedRenderData["confirmationStatus"] = "confirmed"
+                let routeResult: IntentRouter.RouteResult
+                if currentItems.intent == .logMetricValue {
+                    let original = currentRenderData["originalInput"] ?? self.messages
+                        .first(where: { $0.id == message.parentMessageId })?.content
+                    routeResult = try IntentRouter.shared.recordMetricValue(
+                        result, originalInput: original, habitRepo: .shared, goalRepo: .shared,
+                        recordID: UUID(uuidString: itemId)
+                    )
+                } else {
+                    routeResult = try await IntentRouter.shared.route(result)
+                    GoalNotificationService.broadcastGoalDataChange()
+                }
+                if let pendingQuantity = routeResult.pendingQuantity {
+                    confirmedRenderData = pendingQuantity.renderData
+                } else {
+                    confirmedRenderData["confirmationStatus"] = routeResult.status == .success ? "confirmed" : "failed"
+                    confirmedRenderData["errorText"] = routeResult.status == .failed ? routeResult.text : nil
+                }
                 if let entity = routeResult.linkedEntity {
                     confirmedRenderData["entityType"] = entity.type.rawValue
                     confirmedRenderData["entityId"] = entity.id.uuidString
@@ -2690,7 +2951,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     id: pending.id,
                     parseItemId: pending.parseItemId,
                     intent: pending.intent,
-                    status: .success,
+                    status: routeResult.status == .failed ? .skipped : routeResult.status,
                     summaryText: routeResult.text,
                     renderData: confirmedRenderData,
                     linkedEntityType: routeResult.linkedEntity?.type.rawValue,
@@ -2818,12 +3079,16 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         let itemId = batch.items[pendingIndex].id
         guard !confirmingItemIds.contains(itemId) else { return }
 
-        // 分期入账为 Plus 权益：非 Plus 先弹付费墙，购买成功后自动续上本次确认
+        // 分期入账为 Plus 权益：非 Plus 先弹付费墙，购买成功后自动续上本次确认；
+        // 直接关闭 = 放弃本次确认
         if batch.items[pendingIndex].renderData?["installmentEnabled"] == "true",
            !HoloEntitlementState.shared.isPlusActive {
-            HoloPlusActionCoordinator.shared.requirePlus(context: .financeInstallment) { [weak self] in
-                self?.confirmPendingTransaction(from: message, itemID: itemID)
-            }
+            HoloPlusActionCoordinator.shared.requirePlus(
+                context: .financeInstallment,
+                resume: { [weak self] in
+                    await self?.confirmPendingTransaction(from: message, itemID: itemID)
+                }
+            )
             return
         }
         confirmingItemIds.insert(itemId)
@@ -4258,7 +4523,13 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 userMessageId = nil
             }
 
+            let aiMessageId = chatRepo.addStreamingMessage(
+                role: "assistant",
+                parentMessageId: userMessageId,
+                messageType: .goalPlanning
+            )
             isStreaming = true
+            streamingText = ""
             defer {
                 isStreaming = false
                 streamingText = ""
@@ -4266,32 +4537,53 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
             do {
                 let userContext = await UserContextBuilder.shared.buildContext()
-                let result = try await goalPlanningCoordinator.start(
+                let allowedMemoryIDs = userContext.memorySummary?.sourceIDs ?? []
+                var lastFlush = ContinuousClock.now
+                let result = try await goalPlanningCoordinator.startStreaming(
                     seedText: seedText,
                     userContext: userContext,
                     provider: provider,
-                    maxTurns: planningMaxTurns
+                    maxTurns: planningMaxTurns,
+                    onQuestionText: { [weak self] partial in
+                        guard let self else { return }
+                        let now = ContinuousClock.now
+                        if now - lastFlush > .milliseconds(33) {
+                            self.streamingText = self.strippedGoalPlanningText(partial, allowedMemoryIDs: allowedMemoryIDs)
+                            lastFlush = now
+                        }
+                    },
+                    onDraftGenerating: { [weak self] in
+                        self?.streamingText = String(localized: "信息已经清楚了，正在为你整理目标计划…")
+                    }
                 )
                 activeGoalPlanningSession = result.session
                 GoalPlanningSessionStore.save(session: result.session, draftForReview: result.draft)
-                if let question = result.assistantText {
-                    _ = chatRepo.addMessage(
-                        role: "assistant",
-                        content: strippedGoalPlanningText(
-                            question,
-                            allowedMemoryIDs: userContext.memorySummary?.sourceIDs ?? []
-                        ),
-                        parentMessageId: userMessageId,
-                        messageType: .goalPlanning
-                    )
-                }
                 if let draft = result.draft {
                     goalDraftForReview = draft
-                    let summary = String(localized: "已根据你的需求生成了目标计划「\(draft.title)」\(draft.cardSummary)")
-                    _ = chatRepo.addMessage(
-                        role: "assistant",
-                        content: summary,
-                        parentMessageId: userMessageId,
+                    let summary = String(localized: "我为你整理好了目标计划「\(draft.title)」（\(draft.cardSummary)），你可以点击下方卡片确认或微调细节。")
+                    chatRepo.finalizeMessage(
+                        aiMessageId,
+                        finalContent: summary,
+                        intent: nil,
+                        extractedDataJSON: nil,
+                        parsedBatchJSON: nil,
+                        executionBatchJSON: nil,
+                        analysisContextJSON: nil,
+                        rawLogJSON: nil,
+                        messageType: .goalPlanning
+                    )
+                } else if let question = result.assistantText {
+                    let cleanQuestion = strippedGoalPlanningText(question, allowedMemoryIDs: allowedMemoryIDs)
+                    streamingText = cleanQuestion
+                    chatRepo.finalizeMessage(
+                        aiMessageId,
+                        finalContent: cleanQuestion,
+                        intent: nil,
+                        extractedDataJSON: nil,
+                        parsedBatchJSON: nil,
+                        executionBatchJSON: nil,
+                        analysisContextJSON: nil,
+                        rawLogJSON: nil,
                         messageType: .goalPlanning
                     )
                 }
@@ -4302,20 +4594,30 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     // 否则后续普通消息仍会被路由成规划回答、反复触发额度报错。
                     activeGoalPlanningSession = nil
                     GoalPlanningSessionStore.clear()
-                    _ = chatRepo.addMessage(
-                        role: "assistant",
-                        content: quotaError.userMessage,
-                        parentMessageId: userMessageId,
+                    chatRepo.finalizeMessage(
+                        aiMessageId,
+                        finalContent: quotaError.userMessage,
+                        intent: nil,
+                        extractedDataJSON: nil,
+                        parsedBatchJSON: nil,
+                        executionBatchJSON: nil,
+                        analysisContextJSON: nil,
+                        rawLogJSON: nil,
                         messageType: .quotaExhausted
                     )
                 } else {
                     // errorMessage 没有界面消费点，失败必须落到气泡，否则用户发消息石沉大海
                     let userMessage = HoloAIUserErrorMapper.message(for: error)
                     errorMessage = userMessage
-                    _ = chatRepo.addMessage(
-                        role: "assistant",
-                        content: String(localized: "目标规划没有完成：\(userMessage) 可以再试一次，或直接用文字告诉我你的目标。"),
-                        parentMessageId: userMessageId,
+                    chatRepo.finalizeMessage(
+                        aiMessageId,
+                        finalContent: String(localized: "目标规划没有完成：\(userMessage) 可以再试一次，或直接用文字告诉我你的目标。"),
+                        intent: nil,
+                        extractedDataJSON: nil,
+                        parsedBatchJSON: nil,
+                        executionBatchJSON: nil,
+                        analysisContextJSON: nil,
+                        rawLogJSON: nil,
                         messageType: .goalPlanning
                     )
                 }
@@ -4328,7 +4630,13 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         inputText = ""
         errorMessage = nil
         let userMessageId = chatRepo.addMessage(role: "user", content: text, messageType: .goalPlanning)
+        let aiMessageId = chatRepo.addStreamingMessage(
+            role: "assistant",
+            parentMessageId: userMessageId,
+            messageType: .goalPlanning
+        )
         isStreaming = true
+        streamingText = ""
         defer {
             isStreaming = false
             streamingText = ""
@@ -4336,32 +4644,53 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
         do {
             let userContext = await UserContextBuilder.shared.buildContext()
-            let result = try await goalPlanningCoordinator.handleUserReply(
+            let allowedMemoryIDs = userContext.memorySummary?.sourceIDs ?? []
+            var lastFlush = ContinuousClock.now
+            let result = try await goalPlanningCoordinator.handleUserReplyStreaming(
                 text,
                 session: session,
                 userContext: userContext,
-                provider: provider
-            )
-                activeGoalPlanningSession = result.session
-                GoalPlanningSessionStore.save(session: result.session, draftForReview: result.draft)
-                if let question = result.assistantText {
-                    _ = chatRepo.addMessage(
-                        role: "assistant",
-                        content: strippedGoalPlanningText(
-                            question,
-                            allowedMemoryIDs: userContext.memorySummary?.sourceIDs ?? []
-                        ),
-                        parentMessageId: userMessageId,
-                        messageType: .goalPlanning
-                    )
+                provider: provider,
+                onQuestionText: { [weak self] partial in
+                    guard let self else { return }
+                    let now = ContinuousClock.now
+                    if now - lastFlush > .milliseconds(33) {
+                        self.streamingText = self.strippedGoalPlanningText(partial, allowedMemoryIDs: allowedMemoryIDs)
+                        lastFlush = now
+                    }
+                },
+                onDraftGenerating: { [weak self] in
+                    self?.streamingText = String(localized: "信息已经清楚了，正在为你整理目标计划…")
                 }
-                if let draft = result.draft {
-                    goalDraftForReview = draft
-                    let summary = String(localized: "已根据你的需求生成了目标计划「\(draft.title)」\(draft.cardSummary)")
-                    _ = chatRepo.addMessage(
-                        role: "assistant",
-                    content: summary,
-                    parentMessageId: userMessageId,
+            )
+            activeGoalPlanningSession = result.session
+            GoalPlanningSessionStore.save(session: result.session, draftForReview: result.draft)
+            if let draft = result.draft {
+                goalDraftForReview = draft
+                let summary = String(localized: "我为你整理好了目标计划「\(draft.title)」（\(draft.cardSummary)），你可以点击下方卡片确认或微调细节。")
+                chatRepo.finalizeMessage(
+                    aiMessageId,
+                    finalContent: summary,
+                    intent: nil,
+                    extractedDataJSON: nil,
+                    parsedBatchJSON: nil,
+                    executionBatchJSON: nil,
+                    analysisContextJSON: nil,
+                    rawLogJSON: nil,
+                    messageType: .goalPlanning
+                )
+            } else if let question = result.assistantText {
+                let cleanQuestion = strippedGoalPlanningText(question, allowedMemoryIDs: allowedMemoryIDs)
+                streamingText = cleanQuestion
+                chatRepo.finalizeMessage(
+                    aiMessageId,
+                    finalContent: cleanQuestion,
+                    intent: nil,
+                    extractedDataJSON: nil,
+                    parsedBatchJSON: nil,
+                    executionBatchJSON: nil,
+                    analysisContextJSON: nil,
+                    rawLogJSON: nil,
                     messageType: .goalPlanning
                 )
             }
@@ -4372,20 +4701,30 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 // 不能让用户后续每条消息都被当成规划回答反复撞额度墙。
                 activeGoalPlanningSession = nil
                 GoalPlanningSessionStore.clear()
-                _ = chatRepo.addMessage(
-                    role: "assistant",
-                    content: quotaError.userMessage,
-                    parentMessageId: userMessageId,
+                chatRepo.finalizeMessage(
+                    aiMessageId,
+                    finalContent: quotaError.userMessage,
+                    intent: nil,
+                    extractedDataJSON: nil,
+                    parsedBatchJSON: nil,
+                    executionBatchJSON: nil,
+                    analysisContextJSON: nil,
+                    rawLogJSON: nil,
                     messageType: .quotaExhausted
                 )
             } else {
                 // 同上：失败写气泡，避免静默失败
                 let userMessage = HoloAIUserErrorMapper.message(for: error)
                 errorMessage = userMessage
-                _ = chatRepo.addMessage(
-                    role: "assistant",
-                    content: String(localized: "目标规划没有完成：\(userMessage) 可以再试一次，或直接用文字告诉我你的目标。"),
-                    parentMessageId: userMessageId,
+                chatRepo.finalizeMessage(
+                    aiMessageId,
+                    finalContent: String(localized: "目标规划没有完成：\(userMessage) 可以再试一次，或直接用文字告诉我你的目标。"),
+                    intent: nil,
+                    extractedDataJSON: nil,
+                    parsedBatchJSON: nil,
+                    executionBatchJSON: nil,
+                    analysisContextJSON: nil,
+                    rawLogJSON: nil,
                     messageType: .goalPlanning
                 )
             }
@@ -4414,15 +4753,40 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     }
 
     func finishGoalPlanningSave(_ result: GoalDraftSaveResult) {
-        let extractedData: [String: String] = [
-            "goalId": result.goal.id.uuidString,
-            "goalTitle": result.goal.title,
+        let goal = result.goal
+        var metricSummary: String? = nil
+        if goal.goalKindEnum != .process, let target = goal.metricTargetValueDouble {
+            let fmt: (Double) -> String = { v in
+                v.rounded() == v ? String(Int(v)) : String(format: "%.1f", v)
+            }
+            let unitSuffix = (goal.metricUnit ?? "").isEmpty ? "" : " \(goal.metricUnit ?? "")"
+            if goal.goalKindEnum == .target, let baseline = goal.baselineValueDouble {
+                metricSummary = "\(fmt(baseline)) → \(fmt(target))\(unitSuffix)"
+            } else {
+                metricSummary = String(localized: "目标 \(fmt(target))\(unitSuffix)")
+            }
+        }
+
+        var extractedData: [String: String] = [
+            "goalId": goal.id.uuidString,
+            "goalTitle": goal.title,
             "createdTaskCount": "\(result.createdTaskCount)",
             "createdHabitCount": "\(result.createdHabitCount)"
         ]
+        if let metricSummary {
+            extractedData["metricSummary"] = metricSummary
+        }
+
+        let closingMessage: String
+        if let metricSummary {
+            closingMessage = String(localized: "目标「\(goal.title)」已经建好了，核心指标是 \(metricSummary)，同时帮你安排了 \(result.createdTaskCount) 个任务和 \(result.createdHabitCount) 个习惯。之后可以在目标详情里随时记录进展，点下面卡片就能直接查看。")
+        } else {
+            closingMessage = String(localized: "目标「\(goal.title)」已经建好了，共生成 \(result.createdTaskCount) 个任务和 \(result.createdHabitCount) 个习惯。点下面卡片可以直接进入目标详情开始推进。")
+        }
+
         _ = chatRepo?.addMessage(
             role: "assistant",
-            content: String(localized: "已创建目标「\(result.goal.title)」，并生成 \(result.createdTaskCount) 个任务、\(result.createdHabitCount) 个习惯。"),
+            content: closingMessage,
             extractedDataJSON: Self.encodeExtractedData(extractedData),
             messageType: .goalPlanning
         )

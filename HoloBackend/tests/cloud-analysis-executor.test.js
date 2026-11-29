@@ -1073,6 +1073,431 @@ test("交付核验：断言对账失败 → 正文数字同撤回进修复轮，
   assert.ok(!result.warnings.some((w) => w.startsWith("METRIC_MISMATCH")), "修复轮后不再有对账失败警告");
 });
 
+// —— 派生数字放行（2026-11-09 恩格尔系数事故）：比例/系数类答案的数字本身
+// 不在台账里（台账只有底数），原规则必然整条撤回→诚实失败。见 verifyDelivery
+// derivedNumberAllowed。以下四例同时锁定「放行边界」：底数必须已核，编错的
+// 比例照样毙（999/9999/99999 系列防编数用例在下方各自独立锁定空台账场景）。
+
+function engelToolRequest() {
+  return {
+    id: "t1",
+    tool: "finance",
+    query: "dynamic_query",
+    parameters: {
+      dynamicPlan: {
+        source: "finance.transactions",
+        filters: [],
+        groupBy: [],
+        aggregations: [
+          { id: "food", operation: "sum", field: "amount", unit: "元", filters: [{ field: "category", operation: "equal", value: { type: "text", text: "餐饮" } }] },
+          { id: "total", operation: "sum", field: "amount", unit: "元" },
+        ],
+        derivations: [],
+      },
+    },
+  };
+}
+// 快照口径：餐饮 -32-42-28=-102，总支出 -319；102/319≈31.98%
+const ENGEL_METRIC_ASSERTIONS = [
+  { metricKey: "dynamic.finance_transactions.food.all", value: -102, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] },
+  { metricKey: "dynamic.finance_transactions.total.all", value: -319, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] },
+];
+
+test("交付核验派生放行：正文写出两个已核底数 → 恩格尔系数百分比不再误杀", async () => {
+  const provider = makeProvider([
+    agentJson("need_tools", { toolRequests: [engelToolRequest()] }),
+    agentJson("final_claims", {
+      claims: [{
+        summary: "近一年食品支出 102 元 / 总支出 319 元，恩格尔系数约 32.0%",
+        displayText: "近一年食品支出 102 元，总支出 319 元，恩格尔系数约 32.0%",
+        metricAssertions: ENGEL_METRIC_ASSERTIONS,
+        evidenceIDs: ["dynamic-finance_transactions.food.all", "dynamic-finance_transactions.total.all"],
+        type: "observation",
+        confidence: 0.9,
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-engel-ok", question: "算一下历史近一年的恩格尔系数" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+
+  assert.equal(await executor.run(task.id), "completed");
+  assert.equal(provider.calls.length, 2, "两个底数已核：一次过核验，不进修复轮");
+  const result = JSON.parse(store.getDecrypted(task.id, ["result"]).result);
+  assert.equal(result.claims.length, 1, "含正确派生比例的 claim 必须交付");
+  assert.ok(result.claims[0].displayText.includes("32.0"));
+  assert.ok(!result.warnings.some((w) => w.startsWith("CLAIM_NUMBERS_UNVERIFIED")), "派生比例不再是未核验数字");
+});
+
+test("交付核验派生放行：比例无底数且断言不足 → 先撤回，修复轮写出底数后 completed", async () => {
+  // 只挂了一个底数断言、正文只给比例：单操作数派生不出 → 撤回进修复轮；
+  // 修复轮教学（写出两个工具查得底数）被采纳后交付——修复轮反馈是根治闭环的一半
+  const provider = makeProvider([
+    agentJson("need_tools", { toolRequests: [engelToolRequest()] }),
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "恩格尔系数约 32%",
+        metricAssertions: [ENGEL_METRIC_ASSERTIONS[0]],
+        evidenceIDs: ["dynamic-finance_transactions.food.all"],
+      }],
+    }),
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "近一年食品支出 102 元 / 总支出 319 元，恩格尔系数约 32%",
+        metricAssertions: ENGEL_METRIC_ASSERTIONS,
+        evidenceIDs: ["dynamic-finance_transactions.food.all", "dynamic-finance_transactions.total.all"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-engel-repair", question: "算一下恩格尔系数" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+
+  assert.equal(await executor.run(task.id), "completed");
+  assert.equal(provider.calls.length, 3, "原始 + 修复轮各一次");
+  const repairTurn = provider.calls[2].messages.find((m) => m.role === "user" && m.content.includes("派生"));
+  assert.ok(repairTurn, "修复轮反馈必须教派生数字的正确写法（derivations 或两个底数）");
+  const result = JSON.parse(store.getDecrypted(task.id, ["result"]).result);
+  assert.equal(result.claims.length, 1, "修复轮写出底数后必须交付");
+});
+
+test("交付核验派生放行：底数真实但比例编错（102/319 写 55%）→ 仍撤回，修复轮不改 → 诚实 failed", async () => {
+  const badEngel = () => agentJson("final_claims", {
+    claims: [{
+      displayText: "食品支出 102 元 / 总支出 319 元，恩格尔系数约 55%",
+      metricAssertions: ENGEL_METRIC_ASSERTIONS,
+      evidenceIDs: ["dynamic-finance_transactions.food.all", "dynamic.finance_transactions.total.all"],
+    }],
+  });
+  const provider = makeProvider([
+    agentJson("need_tools", { toolRequests: [engelToolRequest()] }),
+    badEngel(),
+    badEngel(),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-engel-fake", question: "恩格尔系数" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+
+  assert.equal(await executor.run(task.id), "failed");
+  const failure = store.getDecrypted(task.id, ["failureReason"]).failureReason;
+  assert.ok(failure.includes("可核验"), `编错比例不得借派生放行交付，实际：${failure}`);
+});
+
+test("交付核验派生放行：差值形式（总支出比餐饮多 217 元）→ 由两个已核底数算出 → 交付", async () => {
+  const provider = makeProvider([
+    agentJson("need_tools", { toolRequests: [engelToolRequest()] }),
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "总支出 319 元，比餐饮 102 元多花 217 元",
+        metricAssertions: ENGEL_METRIC_ASSERTIONS,
+        evidenceIDs: ["dynamic-finance_transactions.food.all", "dynamic-finance_transactions.total.all"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-engel-diff", question: "支出结构差多少" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+
+  assert.equal(await executor.run(task.id), "completed");
+  const result = JSON.parse(store.getDecrypted(task.id, ["result"]).result);
+  assert.equal(result.claims.length, 1, "已核底数的差值必须交付");
+});
+
+// —— 口径对账通用化（2026-11-09 恩格尔后续）：问句窗口超出数据实际覆盖时，
+// 引擎信封携带 coverage 缺口、开局注入事实通知、结果载荷如实记录——结论
+// 必须按真实覆盖口径表述，不再把半年数冒充一年数。全数据集生效，无特判。
+
+function windowedToolRequest(startSec, endSec) {
+  return {
+    id: "t1",
+    tool: "finance",
+    query: "dynamic_query",
+    parameters: {
+      dynamicPlan: {
+        source: "finance.transactions",
+        filters: [],
+        groupBy: [],
+        aggregations: [{ id: "total", operation: "sum", field: "amount", unit: "元" }],
+        derivations: [],
+        timeRange: { label: "问句窗口", start: startSec, end: endSec },
+      },
+    },
+  };
+}
+
+test("口径对账：查询窗口实质早于数据起点 → coverage.shortfall=true 且 note 写明实际覆盖段", async () => {
+  // 数据行 2026-08-01~05；查询窗 2026-01-01~12-31：缺口 212 天 > 宽限 → 必须标缺口
+  const provider = makeProvider([
+    agentJson("need_tools", { toolRequests: [windowedToolRequest(1767225600, 1798761600)] }),
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "数据自 2026-08-01 起，该段总支出 319 元",
+        metricAssertions: [{ metricKey: "dynamic.finance_transactions.total.all", value: -319, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] }],
+        evidenceIDs: ["dynamic-finance_transactions.total.all"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-coverage-gap", question: "算一下近一年" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+  assert.equal(await executor.run(task.id), "completed");
+
+  const toolTurn = provider.calls[1].messages.find((m) => m.content?.startsWith("toolResults:"));
+  const coverage = JSON.parse(toolTurn.content.slice("toolResults: ".length))[0].coverage;
+  assert.ok(coverage, "聚合结果必须携带 coverage");
+  assert.equal(coverage.shortfall, true, "缺口实质：shortfall 必须为真");
+  assert.ok(coverage.note.includes("2026-08-01"), `note 必须写明数据实际覆盖起点，实际：${coverage.note}`);
+  // 诚实表述（自 X 起 + 覆盖段金额）必须过核验交付
+  const result = JSON.parse(store.getDecrypted(task.id, ["result"]).result);
+  assert.equal(result.claims.length, 1, "如实口径表述必须交付");
+});
+
+test("口径对账：窗口在数据覆盖内（缺口 4 天 < 宽限）→ coverage 如实回填但不标缺口", async () => {
+  // 查询窗 2026-07-28 起：缺口 4 天，宽限 max(3天, 窗口 5%)≈7.8 天 → 不触发
+  const provider = makeProvider([
+    agentJson("need_tools", { toolRequests: [windowedToolRequest(1785168000, 1798761600)] }),
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "该段总支出 319 元",
+        metricAssertions: [{ metricKey: "dynamic.finance_transactions.total.all", value: -319, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] }],
+        evidenceIDs: ["dynamic-finance_transactions.total.all"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-coverage-ok", question: "近四个月" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+  assert.equal(await executor.run(task.id), "completed");
+
+  const toolTurn = provider.calls[1].messages.find((m) => m.content?.startsWith("toolResults:"));
+  const coverage = JSON.parse(toolTurn.content.slice("toolResults: ".length))[0].coverage;
+  assert.ok(coverage, "coverage 始终携带实际覆盖区间");
+  assert.equal(coverage.shortfall, false, "噪声级缺口不得触发");
+  assert.equal(coverage.note, null);
+});
+
+test("口径对账：问句窗口超出数据 → 开局注入 window_coverage_notice + 结果载荷记录缺口", async () => {
+  const snapshotWithTask = {
+    ...SNAPSHOT,
+    answerTask: {
+      scenarioID: "",
+      userQuestion: "算一下历史近一年的恩格尔系数",
+      questionKind: "general",
+      primaryTimeRange: { label: "近1年", start: 1767225600, end: 1798761600 },
+    },
+  };
+  const provider = makeProvider([
+    agentJson("need_tools", {
+      toolRequests: [{
+        ...engelToolRequest(),
+        parameters: {
+          ...engelToolRequest().parameters,
+          dynamicPlan: {
+            ...engelToolRequest().parameters.dynamicPlan,
+            timeRange: { label: "近1年", start: 1767225600, end: 1798761600 },
+          },
+        },
+      }],
+    }),
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "数据自 2026-08-01 起：该段食品占比约 32%（食品 102 元 / 总支出 319 元）",
+        metricAssertions: ENGEL_METRIC_ASSERTIONS,
+        evidenceIDs: ["dynamic-finance_transactions.food.all", "dynamic-finance_transactions.total.all"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-coverage-notice", question: "算一下历史近一年的恩格尔系数" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(snapshotWithTask) });
+  assert.equal(await executor.run(task.id), "completed");
+
+  // 开局通知：第一轮 system 里就声明数据覆盖事实，不依赖模型自己发现
+  const systemContent = provider.calls[0].messages.find((m) => m.role === "system").content;
+  assert.ok(systemContent.includes("<window_coverage_notice>"), "开局通知必须注入");
+  assert.ok(systemContent.includes("finance.transactions"), "通知点名具体数据集");
+  assert.ok(systemContent.includes("2026-08-01"), "通知写明数据实际起点");
+  // 结果载荷：客户端可见的确定性事实（iOS DatasetCoverage 解码忽略未知字段，向后兼容）
+  const result = JSON.parse(store.getDecrypted(task.id, ["result"]).result);
+  const dsCoverage = result.snapshotCoverage["finance.transactions"];
+  assert.equal(dsCoverage.questionStart, "2026-01-01");
+  assert.ok(dsCoverage.windowShortfallDays >= 200, `缺口天数必须如实记录，实际：${dsCoverage.windowShortfallDays}`);
+  assert.equal(result.claims.length, 1, "诚实口径 + 派生比例组合必须交付");
+});
+
+test("口径对账：问句窗口在数据内 → 不注入开局通知（零提示词开销）", async () => {
+  const snapshotWithTask = {
+    ...SNAPSHOT,
+    answerTask: {
+      scenarioID: "",
+      userQuestion: "最近一周花了多少",
+      questionKind: "fact",
+      primaryTimeRange: { label: "近7天", start: 1785196800, end: 1798761600 },
+    },
+  };
+  const provider = makeProvider([
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "本周账务记录若干，无异常口径问题",
+        metricAssertions: [],
+        evidenceIDs: ["finance.transactions#0"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-coverage-none", question: "最近一周花了多少" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(snapshotWithTask) });
+  assert.equal(await executor.run(task.id), "completed");
+
+  const systemContent = provider.calls[0].messages.find((m) => m.role === "system").content;
+  assert.ok(!systemContent.includes("<window_coverage_notice>"), "无缺口时不得注入通知");
+  const result = JSON.parse(store.getDecrypted(task.id, ["result"]).result);
+  assert.equal(result.snapshotCoverage["finance.transactions"].windowShortfallDays, null);
+});
+
+// —— oneOf 协议对齐（2026-11-09 恩格尔二连事故根因）：引擎支持多值匹配但
+// 校验器不认其值形状 → 模型按正确语义写必被判 invalid_json 且重发无原因
+// → 12 轮烧完。三件套：oneOf 值合法化、重发带具体错误、个位数百分比入核验。
+
+test("oneOf 多值过滤：校验器与引擎对齐 → 集合过滤查询+结论全链交付", async () => {
+  const provider = makeProvider([
+    agentJson("need_tools", {
+      toolRequests: [{
+        id: "t1",
+        tool: "finance",
+        query: "dynamic_query",
+        parameters: {
+          dynamicPlan: {
+            source: "finance.transactions",
+            filters: [],
+            groupBy: [],
+            aggregations: [{
+              id: "mixed",
+              operation: "sum",
+              field: "amount",
+              unit: "元",
+              filters: [{ field: "category", operation: "oneOf", value: { oneOf: [{ type: "text", text: "餐饮" }, { type: "text", text: "交通" }] } }],
+            }],
+            derivations: [],
+          },
+        },
+      }],
+    }),
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "餐饮与交通合计 120 元",
+        metricAssertions: [{ metricKey: "dynamic.finance_transactions.mixed.all", value: -120, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] }],
+        evidenceIDs: ["dynamic-finance_transactions.mixed.all"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-oneof", question: "餐饮加交通花了多少" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+
+  assert.equal(await executor.run(task.id), "completed", "oneOf 查询不得再被判 invalid_json");
+  const result = JSON.parse(store.getDecrypted(task.id, ["result"]).result);
+  assert.equal(result.claims.length, 1, "oneOf 聚合结论必须交付");
+});
+
+test("invalid_json 重发必须携带具体错误原因（模型自我纠正的前提）", async () => {
+  const provider = makeProvider([
+    '{"status":"bogus","reasoning":"r"}',
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "本月餐饮支出多发生在工作日",
+        metricAssertions: [],
+        evidenceIDs: ["finance.transactions#0"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-invalid-feedback", question: "q" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+  assert.equal(await executor.run(task.id), "completed");
+  const resend = provider.calls[1].messages.find((m) => m.role === "user" && m.content.includes("具体错误"));
+  assert.ok(resend, "重发消息必须包含具体错误原因");
+  assert.ok(resend.content.includes("status"), "原因须指向具体字段");
+});
+
+test("个位数百分比入核验：正确小比例放行（派生），编造小比例撤回", async () => {
+  // 正例：交通 18 / 总 319 → 5.6%，由两个已核底数派生 → 交付
+  const okProvider = makeProvider([
+    agentJson("need_tools", {
+      toolRequests: [{
+        id: "t1",
+        tool: "finance",
+        query: "dynamic_query",
+        parameters: {
+          dynamicPlan: {
+            source: "finance.transactions",
+            filters: [],
+            groupBy: [],
+            aggregations: [
+              { id: "traffic", operation: "sum", field: "amount", unit: "元", filters: [{ field: "category", operation: "equal", value: { type: "text", text: "交通" } }] },
+              { id: "total", operation: "sum", field: "amount", unit: "元" },
+            ],
+            derivations: [],
+          },
+        },
+      }],
+    }),
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "交通支出 18 元 / 总支出 319 元，占比约 5.6%",
+        metricAssertions: [
+          { metricKey: "dynamic.finance_transactions.traffic.all", value: -18, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] },
+          { metricKey: "dynamic.finance_transactions.total.all", value: -319, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] },
+        ],
+        evidenceIDs: ["dynamic-finance_transactions.traffic.all", "dynamic-finance_transactions.total.all"],
+      }],
+    }),
+  ]);
+  const okExecutor = makeExecutor(okProvider);
+  const okTask = okExecutor.store.create({ deviceId: "d-pct-ok", question: "交通占比" });
+  okExecutor.store.attachSnapshot({ id: okTask.id, snapshot: JSON.stringify(SNAPSHOT) });
+  assert.equal(await okExecutor.executor.run(okTask.id), "completed");
+  const okResult = JSON.parse(okExecutor.store.getDecrypted(okTask.id, ["result"]).result);
+  assert.equal(okResult.claims.length, 1, "真实的个位数百分比必须交付");
+
+  // 反例：底数全部已核，但「5.3%」与底数对不上（102/319≈32%）→ 个位数百分比
+  // 不再免检 → 撤回；修复轮仍编 → 诚实 failed
+  const badPct = () => agentJson("final_claims", {
+    claims: [{
+      displayText: "食品占总支出 319 元的 5.3%",
+      metricAssertions: [
+        { metricKey: "dynamic.finance_transactions.traffic.all", value: -319, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] },
+        { metricKey: "dynamic.finance_transactions.total.all", value: -319, baselineValue: null, unit: "元", comparison: null, evidenceIDs: [] },
+      ],
+      evidenceIDs: [],
+    }],
+  });
+  const badProvider = makeProvider([
+    agentJson("need_tools", {
+      toolRequests: [{
+        id: "t1",
+        tool: "finance",
+        query: "dynamic_query",
+        parameters: {
+          dynamicPlan: {
+            source: "finance.transactions",
+            filters: [],
+            groupBy: [],
+            aggregations: [{ id: "traffic", operation: "sum", field: "amount", unit: "元" }, { id: "total", operation: "sum", field: "amount", unit: "元" }],
+            derivations: [],
+          },
+        },
+      }],
+    }),
+    badPct(),
+    badPct(),
+  ]);
+  const badExecutor = makeExecutor(badProvider);
+  const badTask = badExecutor.store.create({ deviceId: "d-pct-bad", question: "占比" });
+  badExecutor.store.attachSnapshot({ id: badTask.id, snapshot: JSON.stringify(SNAPSHOT) });
+  assert.equal(await badExecutor.executor.run(badTask.id), "failed", "编造的个位数百分比不得再免检交付");
+});
+
 test("交付核验 R03：断言对不上且修复轮仍编造 → 诚实 failed（不再剥断言留正文）", async () => {
   const toolRequest = {
     id: "t1",
@@ -2071,4 +2496,39 @@ test("v27报告结构：kicker 编数字→置空该字段但保留段落；无 
   assert.equal(sec.kicker, null, "kicker 白名单外数字（99999）应置空");
   assert.equal(sec.chartHint, null, "非法 kind/空 dataset 的 chartHint 应剥离");
   assert.equal(sec.paragraphClaimIDs.length, 1, "段落本身保留");
+});
+
+// —— 追问上云（2026-11-10 东林拍板：追问与深度分析同通道）：父报告结论摘要
+// 随快照上行注入 <parent_report_context>；旧快照无字段=行为不变 ——
+
+test("追问上下文：快照带 parentReportBrief → system 注入父报告块；无字段不注入", async () => {
+  const withBrief = { ...SNAPSHOT, parentReportBrief: "【父报告】根问题：算一下我半年来每个月的恩格尔系数\n· 五个完整月系数 49.9%~51.0%" };
+  const provider = makeProvider([
+    agentJson("final_claims", {
+      claims: [{
+        displayText: "结合父报告口径：五个完整月系数稳定",
+        metricAssertions: [],
+        evidenceIDs: ["finance.transactions#0"],
+      }],
+    }),
+  ]);
+  const { store, executor } = makeExecutor(provider);
+  const task = store.create({ deviceId: "d-fup", question: "为什么5月占比那么高？" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(withBrief) });
+  assert.equal(await executor.run(task.id), "completed");
+  const systemContent = provider.calls[0].messages.find((m) => m.role === "system").content;
+  assert.ok(systemContent.includes("<parent_report_context>"), "父报告块必须注入 system");
+  assert.ok(systemContent.includes("算一下我半年来每个月的恩格尔系数"), "父报告根问题随块上行");
+
+  const noBriefProvider = makeProvider([
+    agentJson("final_claims", {
+      claims: [{ displayText: "本月餐饮支出多发生在工作日", metricAssertions: [], evidenceIDs: ["finance.transactions#0"] }],
+    }),
+  ]);
+  const noBrief = makeExecutor(noBriefProvider);
+  const task2 = noBrief.store.create({ deviceId: "d-fup-none", question: "q" });
+  noBrief.store.attachSnapshot({ id: task2.id, snapshot: JSON.stringify(SNAPSHOT) });
+  assert.equal(await noBrief.executor.run(task2.id), "completed");
+  const sys2 = noBriefProvider.calls[0].messages.find((m) => m.role === "system").content;
+  assert.ok(!sys2.includes("<parent_report_context>"), "旧快照无字段不得注入空块");
 });

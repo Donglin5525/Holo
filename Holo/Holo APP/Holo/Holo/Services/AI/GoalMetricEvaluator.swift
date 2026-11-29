@@ -11,6 +11,97 @@
 import Foundation
 import CoreData
 
+struct GoalHealthSample: Equatable, Sendable {
+    let value: Double
+    let date: Date?
+    var coveredNights: Int? = nil
+
+    var hasEnoughData: Bool { coveredNights.map { $0 == 7 } ?? true }
+}
+
+@MainActor
+final class GoalHealthKitCache {
+    static let shared = GoalHealthKitCache()
+
+    struct Reading: Equatable {
+        let current: HoloHealthQueryOutcome<GoalHealthSample>
+        let baseline: GoalHealthSample?
+    }
+
+    private struct Key: Equatable {
+        let kind: GoalHealthMetricKind
+        let since: Date
+    }
+
+    private struct Entry {
+        let key: Key
+        let cutoff: Date
+        let reading: Reading
+    }
+
+    private var entries: [UUID: Entry] = [:]
+    private var inFlight: [UUID: (key: Key, token: UUID)] = [:]
+    #if DEBUG
+    private var simulated: [UUID: Double] = [:]
+
+    func setValue(_ value: Double?, for goalID: UUID) {
+        simulated[goalID] = value
+    }
+    #endif
+
+    func reading(for goal: Goal, kind: GoalHealthMetricKind, cutoff: Date) -> Reading? {
+        #if DEBUG
+        if let value = simulated[goal.id] {
+            return Reading(current: .value(GoalHealthSample(value: value, date: nil)),
+                           baseline: goal.baselineValueDouble.map { GoalHealthSample(value: $0, date: nil) })
+        }
+        #endif
+        let key = Key(kind: kind, since: goal.baselineDate ?? goal.createdAt)
+        guard let entry = entries[goal.id], entry.key == key, entry.cutoff <= cutoff else { return nil }
+        return entry.reading
+    }
+
+    func refreshIfNeeded(for goal: Goal, force: Bool = false) async {
+        guard goal.isRenderable, goal.metricSourceEnum == .healthKit,
+              let kind = goal.healthMetricKindEnum else { return }
+        let id = goal.id
+        let key = Key(kind: kind, since: goal.baselineDate ?? goal.createdAt)
+        let cutoff = Date()
+        guard inFlight[id]?.key != key else { return }
+        if !force, let entry = entries[id], entry.key == key, cutoff.timeIntervalSince(entry.cutoff) < 30 { return }
+
+        let token = UUID()
+        inFlight[id] = (key, token)
+        let repository = HealthRepository.shared
+        async let current = repository.fetchGoalMetric(kind: kind, since: key.since, before: cutoff)
+        async let baseline = Self.readBaseline(kind: kind, since: key.since, cutoff: cutoff, in: repository)
+        let reading = await Reading(current: current, baseline: baseline)
+        guard inFlight[id]?.token == token else { return }
+        inFlight[id] = nil
+        guard goal.isRenderable, goal.metricSourceEnum == .healthKit, goal.healthMetricKindEnum == kind,
+              (goal.baselineDate ?? goal.createdAt) == key.since else { return }
+        let previous = entries.updateValue(Entry(key: key, cutoff: cutoff, reading: reading), forKey: id)
+        if previous?.key != key || previous?.reading != reading {
+            GoalNotificationService.broadcastGoalDataChange()
+        }
+    }
+
+    private static func readBaseline(kind: GoalHealthMetricKind, since start: Date, cutoff: Date,
+                                     in repository: HealthRepository) async -> GoalHealthSample? {
+        guard kind == .bodyMass || kind == .bodyFatPercentage else { return nil }
+        let startingPoint = await repository.fetchGoalMetric(kind: kind, since: start, before: start)
+        switch startingPoint {
+        case .value(let sample): return sample
+        case .noData:
+            if case .value(let first) = await repository.fetchGoalMetric(kind: kind, since: start, before: cutoff, firstSample: true) {
+                return first
+            }
+        case .waitingForUnlock, .unavailable: break
+        }
+        return nil
+    }
+}
+
 /// 量化目标进度快照
 struct GoalMetricProgress: Equatable {
     /// 累积型=当前累计值；达标型=最新记录值（无记录时=基线）
@@ -18,11 +109,11 @@ struct GoalMetricProgress: Equatable {
     /// 0~1。累积型=累计÷目标；达标型=|基线−当前|÷|基线−目标|（基线视角，不从 0 起）
     let progress: Double
     let isAchieved: Bool
-    /// 进度 <10% 或速率不足时为 nil（低速段预测波动大，不输出避免误判打击用户）
+    /// 由 GoalPaceJudge 按类型取窗口推算；数据不够稳、方向不对、已达成时为 nil（拿不准就不说）
     let forecast: GoalMetricForecast?
 }
 
-/// 预测结论：日均速率外推出的预计达成日 + 与截止日的比较
+/// 预测结论：GoalPaceJudge 推算的预计达成日 + 与截止日的比较
 struct GoalMetricForecast: Equatable {
     let predictedDate: Date
     /// 有截止日期时才有结论：true=预计如期达成
@@ -35,161 +126,44 @@ enum GoalMetricEvaluator {
     /// 入口：非量化目标或配置不完整返回 nil（调用方回落过程型展示）。
     /// habit 源习惯失效（被删/归档）同样返回 nil，由 isHabitSourceUnavailable 区分提示。
     static func evaluate(goal: Goal) -> GoalMetricProgress? {
-        guard goal.isQuantitative,
-              let target = goal.metricTargetValueDouble, target > 0 else { return nil }
-
-        switch goal.metricSourceEnum {
-        case .manual:
-            return evaluateManual(goal: goal, target: target)
-        case .habit:
-            return evaluateHabit(goal: goal, target: target)
-        case .ledger:
-            return evaluateLedger(goal: goal, target: target)
-        }
+        evaluate(goal: goal, finance: .shared)
     }
 
-    // MARK: - manual 源
-
-    private static func evaluateManual(goal: Goal, target: Double) -> GoalMetricProgress? {
-        switch goal.goalKindEnum {
-        case .process:
-            return nil
-        case .cumulative:
-            // 累积型：从累计起点对手动记录求和
-            let start = goal.baselineDate ?? goal.createdAt
-            let sum = GoalRepository.shared.getMetricLogs(for: goal)
-                .filter { $0.date >= start }
-                .reduce(0.0) { $0 + $1.value }
-            return makeProgress(goal: goal, current: sum, target: target, baseline: nil, elapsedAnchor: start)
-        case .target:
-            // 达标型：取最新一条记录为当前水平，无记录时=基线
-            guard let baseline = goal.baselineValueDouble, baseline != target else { return nil }
-            guard let current = GoalRepository.shared.latestMetricLog(for: goal)?.value else { return nil }
-            return makeProgress(goal: goal, current: current, target: target, baseline: baseline, elapsedAnchor: goal.baselineDate ?? goal.createdAt)
-        }
+    /// 同一份观测供目标详情、卡片、回顾与小组件使用。
+    static func evaluate(goal: Goal, finance: FinanceRepository) -> GoalMetricProgress? {
+        guard goal.isQuantitative, let context = goal.managedObjectContext else { return nil }
+        let configuration = GoalPlanResolver.resultConfiguration(goal: goal, in: context)
+        guard let source = configuration.source else { return nil }
+        let builder = GoalEvaluationSnapshotBuilder(
+            context: context, financeRepository: finance, budgetRepository: .shared, habitRepository: .shared
+        )
+        let result = builder.resultObservation(goal: goal, source: source, reviewDays: configuration.reviewDays, now: Date())
+        return progress(for: result, goal: goal)
     }
 
-    // MARK: - habit 源
+    static func progress(for observation: GoalResultObservation, goal: Goal) -> GoalMetricProgress? {
+        guard observation.status == .observed,
+              let current = observation.value ?? observation.moneyValue.map({ NSDecimalNumber(decimal: $0).doubleValue }),
+              observation.targetValue != nil, let achieved = observation.isAchieved,
+              let fraction = observation.progressFraction ?? (achieved ? 1 : nil) else { return nil }
+        let verdict = GoalPaceInputBuilder.verdict(goal: goal, observation: observation)
+        return GoalMetricProgress(
+            currentValue: current,
+            progress: fraction,
+            isAchieved: achieved,
+            forecast: achieved ? nil : GoalPaceJudge.forecast(from: verdict, deadline: goal.deadline)
+        )
+    }
 
-    /// habit 源的源习惯（活跃未归档才有效）；nil = 源失效（进度不可算，详情页提示重选）
+    /// 原始习惯被归档或删除时，保持引用，等用户主动重选。
     static func sourceHabit(for goal: Goal) -> Habit? {
-        guard goal.metricSourceEnum == .habit, let habitId = goal.sourceHabitId else { return nil }
-        guard let habit = HabitRepository.shared.findHabit(by: habitId), !habit.isArchived else { return nil }
+        guard goal.metricSourceEnum == .habit, let habitId = goal.sourceHabitId,
+              let habit = HabitRepository.shared.findHabit(by: habitId), !habit.isArchived else { return nil }
         return habit
     }
 
-    /// habit 源是否失效（源习惯被删除或归档）
     static func isHabitSourceUnavailable(goal: Goal) -> Bool {
         goal.isQuantitative && goal.metricSourceEnum == .habit && sourceHabit(for: goal) == nil
-    }
-
-    private static func evaluateHabit(goal: Goal, target: Double) -> GoalMetricProgress? {
-        guard let habit = sourceHabit(for: goal) else { return nil }
-        switch goal.goalKindEnum {
-        case .process:
-            return nil
-        case .cumulative:
-            // 累积型：源习惯按日聚合后从累计起点求和。
-            // sum 口径习惯天然适配；latest 口径（测量类）做累积源时每日取最新值再加总，
-            // 口径错配的提示在表单侧做行内提醒，这里不硬拦
-            let start = goal.baselineDate ?? goal.createdAt
-            let sum = HabitRepository.shared.getDailyAggregatedData(for: habit, dateRange: start...Date())
-                .reduce(0.0) { $0 + $1.value }
-            return makeProgress(goal: goal, current: sum, target: target, baseline: nil, elapsedAnchor: start)
-        case .target:
-            // 达标型：源习惯最新一条为当前水平，无记录时=基线
-            guard let baseline = goal.baselineValueDouble, baseline != target else { return nil }
-            guard let current = HabitRepository.shared.getLatestValue(for: habit) else { return nil }
-            return makeProgress(goal: goal, current: current, target: target, baseline: baseline, elapsedAnchor: goal.baselineDate ?? goal.createdAt)
-        }
-    }
-
-    // MARK: - ledger 源
-
-    /// ledger 源只配累积型（存钱目标）：当前净结余 − 基线日净结余。
-    /// 口径=全账本（未归档）期初+净流，与净资产页一致，含信用卡负债
-    private static func evaluateLedger(goal: Goal, target: Double) -> GoalMetricProgress? {
-        guard goal.goalKindEnum == .cumulative else { return nil }
-        let finance = FinanceRepository.shared
-        // 兼容旧入口与小组件：已有单账户约定时，也必须读取该真实账户。
-        if let context = goal.managedObjectContext {
-            let request = NSFetchRequest<NSDictionary>(entityName: "GoalPlanRevisionMO")
-            request.resultType = .dictionaryResultType
-            request.propertiesToFetch = ["planPayloadJSON"]
-            request.predicate = NSPredicate(format: "goalID == %@ AND deletedAt == nil", goal.id as CVarArg)
-            request.sortDescriptors = [NSSortDescriptor(key: "revisionNumber", ascending: false), NSSortDescriptor(key: "createdAt", ascending: false)]
-            request.fetchLimit = 1
-            guard let rows = try? context.fetch(request) else { return nil }
-            if let json = rows.first?["planPayloadJSON"] as? String {
-                switch GoalPlanPayloadCodec.decode(json) {
-                case .current(let plan):
-                    if plan.resultSource?.resolvedLedgerScope == .accountBalance {
-                        guard let id = plan.resultSource?.ledgerScope?.accountID,
-                              case .observed(let balance, _, _, _) = finance.accountBalanceObservation(accountId: id, before: Date()) else { return nil }
-                        let current = NSDecimalNumber(decimal: balance).doubleValue
-                        return GoalMetricProgress(currentValue: current, progress: min(max(current / target, 0), 1), isAchieved: current >= target, forecast: nil)
-                    }
-                case .unsupportedFuture, .corrupted: return nil
-                default: break
-                }
-            }
-        }
-        let start = goal.baselineDate ?? goal.createdAt
-        let saved = finance.getCumulativeBalance(before: Date()) - finance.getCumulativeBalance(before: start)
-        let current = NSDecimalNumber(decimal: saved).doubleValue
-        return makeProgress(goal: goal, current: current, target: target, baseline: nil, elapsedAnchor: start)
-    }
-
-    // MARK: - 进度与预测
-
-    private static func makeProgress(
-        goal: Goal,
-        current: Double,
-        target: Double,
-        baseline: Double?,
-        elapsedAnchor: Date
-    ) -> GoalMetricProgress {
-        // 已变多少 / 共需变多少；达标型方向由基线与目标大小自动决定
-        let moved: Double
-        let total: Double
-        if let baseline, baseline != target {
-            total = abs(target - baseline)
-            moved = max(0, target > baseline ? (current - baseline) : (baseline - current))
-        } else {
-            total = target
-            moved = max(0, current)
-        }
-        let progress = total > 0 ? min(moved / total, 1) : 0
-        let achieved = moved >= total
-
-        return GoalMetricProgress(
-            currentValue: current,
-            progress: progress,
-            isAchieved: achieved,
-            forecast: makeForecast(goal: goal, moved: moved, total: total, elapsedAnchor: elapsedAnchor, achieved: achieved, progress: progress)
-        )
-    }
-
-    /// 预测：日均速率外推预计达成日，与 deadline 比较出结论。
-    /// 已达成、进度 <10%、速率为 0 时不输出。
-    private static func makeForecast(
-        goal: Goal,
-        moved: Double,
-        total: Double,
-        elapsedAnchor: Date,
-        achieved: Bool,
-        progress: Double
-    ) -> GoalMetricForecast? {
-        guard !achieved, progress >= 0.1 else { return nil }
-        let elapsedDays = max(1.0, Date().timeIntervalSince(elapsedAnchor) / 86400)
-        let dailyRate = moved / elapsedDays
-        guard dailyRate > 0 else { return nil }
-        let remainingDays = (total - moved) / dailyRate
-        let predictedDate = Date().addingTimeInterval(remainingDays * 86400)
-        return GoalMetricForecast(
-            predictedDate: predictedDate,
-            meetsDeadline: goal.deadline.map { predictedDate <= $0 }
-        )
     }
 
     // MARK: - 展示格式化

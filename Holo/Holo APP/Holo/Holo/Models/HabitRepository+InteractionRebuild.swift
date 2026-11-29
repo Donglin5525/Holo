@@ -24,8 +24,20 @@ extension HabitRepository {
         let newState: Bool
     }
 
+    /// 带回执路径的打卡埋点（2026-11-08 断线修复）：本文件写入路径不走主文件老 API，
+    /// 此前漏发埋点通知导致每日看板等新 UI 的打卡全部漏记（生产库 habit_checkin 为零）。
+    /// 语义与老 API 对齐：仅成功完成记事件，撤销打卡不记
+    private func postCheckinAnalytics(kind: String, to completed: Bool, source: String) {
+        guard completed else { return }
+        NotificationCenter.default.post(
+            name: .holoHabitCheckinDidRecord,
+            object: nil,
+            userInfo: ["kind": kind, "source": source]
+        )
+    }
+
     /// 打卡（返回回执；幂等复用既有取消态行，保持一天一条数据形态）
-    func performCheckInReceipt(habitId: UUID, note: String? = nil) throws -> CheckInReceiptData {
+    func performCheckInReceipt(habitId: UUID, note: String? = nil, analyticsSource: String = "manual") throws -> CheckInReceiptData {
         if !isReady { setup() }
         guard let habit = findHabit(by: habitId) else { throw HabitError.notFound }
         guard habit.isCheckInType else { throw HabitError.invalidData }
@@ -44,6 +56,7 @@ extension HabitRepository {
                 throw error
             }
             notifyDataChange(habitId: habit.id)
+            postCheckinAnalytics(kind: "check", to: existing.isCompleted, source: analyticsSource)
             return CheckInReceiptData(recordId: existing.id, previousState: previous, newState: existing.isCompleted)
         }
 
@@ -55,11 +68,12 @@ extension HabitRepository {
             throw error
         }
         notifyDataChange(habitId: habit.id)
+        postCheckinAnalytics(kind: "check", to: true, source: analyticsSource)
         return CheckInReceiptData(recordId: record.id, previousState: false, newState: true)
     }
 
     /// 新增数值记录（调用方负责值合法性校验）
-    func performAddNumericReceipt(habitId: UUID, value: Double, note: String? = nil) throws -> UUID {
+    func performAddNumericReceipt(habitId: UUID, value: Double, note: String? = nil, analyticsSource: String = "manual") throws -> UUID {
         if !isReady { setup() }
         guard let habit = findHabit(by: habitId) else { throw HabitError.notFound }
         guard habit.isNumericType else { throw HabitError.invalidData }
@@ -74,6 +88,7 @@ extension HabitRepository {
             throw error
         }
         notifyDataChange(habitId: habit.id)
+        postCheckinAnalytics(kind: "numeric", to: true, source: analyticsSource)
         return record.id
     }
 
@@ -92,6 +107,9 @@ extension HabitRepository {
         let oType = habit.type
         let oFrequency = habit.frequency
         let oAggregation = habit.aggregationType
+        let oCumulativeStartDay = habit.cumulativeStartDay
+        let oFolderID = habit.folderID
+        let oPrefersQuantity = habit.prefersQuantityInput
         let oTargetCount = habit.targetCount
         let oTargetValue = habit.targetValue
         let oUnit = habit.unit
@@ -109,6 +127,9 @@ extension HabitRepository {
             habit.type = oType
             habit.frequency = oFrequency
             habit.aggregationType = oAggregation
+            habit.cumulativeStartDay = oCumulativeStartDay
+            habit.folderID = oFolderID
+            habit.prefersQuantityInput = oPrefersQuantity
             habit.targetCount = oTargetCount
             habit.targetValue = oTargetValue
             habit.unit = oUnit
@@ -122,13 +143,40 @@ extension HabitRepository {
 
         let trimmedName = payload.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { throw HabitError.invalidData }
+        switch payload.unit {
+        case .keep: break
+        case .set(let unit): try validateStorageUnitChange(for: habit, to: unit)
+        case .clear: try validateStorageUnitChange(for: habit, to: nil)
+        }
+        if case .set(let id) = payload.folderID { try validateHabitFolder(id) }
+        let requestedGoal: Goal?
+        if case .set(let goalID?) = payload.goalId {
+            let request = Goal.fetchRequest()
+            request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", goalID as CVarArg)
+            request.fetchLimit = 1
+            guard let goal = try context.fetch(request).first else { throw HabitError.notFound }
+            requestedGoal = goal
+        } else {
+            requestedGoal = nil
+        }
 
         let typeChanged = payload.type.rawValue != habit.type
+        let aggregationChanged = payload.aggregationType != habit.configuredAggregationType
+        if typeChanged || aggregationChanged {
+            if !typeChanged, habit.isNumericType, payload.aggregationType == .sum,
+               hasRecordedMeasurement(for: habit) {
+                let dayEndMinutes = payload.dayEndTime.hour * 60 + payload.dayEndTime.minute
+                // 保留旧版能识别的测量配置，升级版从生效日使用累计。
+                habit.cumulativeStartDay = habit.nextCumulativeDay(dayEndMinutes: dayEndMinutes)
+            } else {
+                habit.habitAggregationType = payload.aggregationType
+                habit.cumulativeStartDay = nil
+            }
+        }
         habit.name = trimmedName
         habit.icon = payload.icon
         habit.color = payload.color
         habit.frequency = payload.frequency.rawValue
-        habit.aggregationType = payload.aggregationType.rawValue
         habit.isBadHabit = payload.isBadHabit
         habit.habitReminderMode = payload.reminderMode
         habit.reminderTime = payload.reminderTime
@@ -158,20 +206,19 @@ extension HabitRepository {
         case .set(let value): habit.habitDescription = Habit.normalizedDescription(value)
         case .clear: habit.habitDescription = nil
         }
+        switch payload.folderID {
+        case .keep: break
+        case .set(let id): habit.folderID = id
+        case .clear: habit.folderID = nil
+        }
+        switch payload.prefersQuantityInput {
+        case .keep: break
+        case .set(let enabled): habit.prefersQuantityInput = NSNumber(value: enabled)
+        case .clear: habit.prefersQuantityInput = nil
+        }
         switch payload.goalId {
         case .keep: break
-        case .set(let goalId):
-            if let goalId {
-                let request = Goal.fetchRequest()
-                request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", goalId as CVarArg)
-                request.fetchLimit = 1
-                guard let goal = try context.fetch(request).first else {
-                    throw HabitError.notFound  // 关系指向的目标不存在：报错重试，不静默丢关系
-                }
-                habit.goal = goal
-            } else {
-                habit.goal = nil
-            }
+        case .set: habit.goal = requestedGoal
         case .clear: habit.goal = nil
         }
 
@@ -229,7 +276,27 @@ extension HabitRepository {
                 date: record.date,
                 isCompleted: record.isCompleted,
                 value: record.valueDouble,
-                isRetroactive: record.isRetroactive
+                isRetroactive: record.isRetroactive,
+                recordedAt: record.isRetroactive ? record.createdAt : record.date
+            )
+        }
+    }
+
+    /// 仅取单个习惯的有效记录（单习惯打卡/计数增量刷新用，避免全库扫描）
+    func tryRecordFacts(for habitId: UUID) throws -> [HabitRecordFact] {
+        let request = HabitRecord.fetchRequest()
+        request.predicate = NSPredicate(format: "habitId == %@ AND deletedAt == nil", habitId as CVarArg)
+        request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: true)]
+
+        return try context.fetch(request).map { record in
+            HabitRecordFact(
+                id: record.id,
+                habitId: record.habitId,
+                date: record.date,
+                isCompleted: record.isCompleted,
+                value: record.valueDouble,
+                isRetroactive: record.isRetroactive,
+                recordedAt: record.isRetroactive ? record.createdAt : record.date
             )
         }
     }
@@ -273,7 +340,7 @@ extension HabitRepository {
     func persistTodayOrder(_ orderedActiveIds: [UUID]) throws {
         if !isReady { setup() }
         let all = fetchAllHabitsForReview()
-        let byId = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let mergedIds = HabitOrderMerge.interleaveActive(
             allIds: all.map(\.id),
             newActiveOrder: orderedActiveIds

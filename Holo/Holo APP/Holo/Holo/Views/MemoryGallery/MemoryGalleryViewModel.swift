@@ -43,12 +43,6 @@ class MemoryGalleryViewModel: ObservableObject {
     /// 洞察数（预留字段）
     @Published var totalInsights: Int = 0
 
-    /// 最近 13 周每日主动活跃计数
-    @Published var heatmapData: [Date: Int] = [:]
-
-    /// 当前选中的热力图日期
-    @Published var selectedHeatmapDate: Date?
-
     // MARK: - AI Insight Properties
 
     /// 周/月洞察状态
@@ -264,7 +258,6 @@ class MemoryGalleryViewModel: ObservableObject {
         let milestones: [(date: Date, data: MilestoneData)]
         let totalMemoryCount: Int
         let totalRecordedDays: Int
-        let heatmap: [Date: Int]
     }
 
     private func computeSnapshot() async throws -> GallerySnapshot {
@@ -275,14 +268,12 @@ class MemoryGalleryViewModel: ObservableObject {
             let highlights = HighlightDetector.detect(for: dates, context: context, achievements: achievements)
             let milestones = try MilestoneDetector.detect(context: context, achievements: achievements)
             let stats = Self.computeAggregateStats(context: context)
-            let heatmap = Self.computeHeatmapData(context: context)
             return GallerySnapshot(
                 items: items,
                 batchHighlights: highlights,
                 milestones: milestones,
                 totalMemoryCount: stats.memoryCount,
-                totalRecordedDays: stats.recordedDays,
-                heatmap: heatmap
+                totalRecordedDays: stats.recordedDays
             )
         }
     }
@@ -309,7 +300,6 @@ class MemoryGalleryViewModel: ObservableObject {
                 totalMemoryCount = snapshot.totalMemoryCount
                 totalRecordedDays = snapshot.totalRecordedDays
                 totalInsights = 0
-                heatmapData = snapshot.heatmap
             }
 
             // 计算日期范围
@@ -364,6 +354,7 @@ class MemoryGalleryViewModel: ObservableObject {
         items.append(contentsOf: try fetchHabitRecords(context: context))
         items.append(contentsOf: try fetchTasks(context: context))
         items.append(contentsOf: try fetchThoughts(context: context))
+        items.append(contentsOf: GoalClosureService.galleryClosureRecords(in: context).map { MemoryItem.from(closure: $0) })
 
         return items.sorted { $0.date > $1.date }
     }
@@ -477,7 +468,7 @@ class MemoryGalleryViewModel: ObservableObject {
         transactionRequest.predicate = NSPredicate(format: "deletedAt == nil")
         let txCount = (try? context.count(for: transactionRequest)) ?? 0
 
-        let activeHabitIds = fetchActiveHabitIds(context: context)
+        let activeHabitIds = MemoryDayCountQuery.activeHabitIds(context: context)
         let habitRecordCount = countHabitRecords(for: activeHabitIds, context: context)
 
         let taskRequest = TodoTask.fetchRequest()
@@ -524,64 +515,12 @@ class MemoryGalleryViewModel: ObservableObject {
         )
     }
 
-    private static func computeHeatmapData(context: NSManagedObjectContext) -> [Date: Int] {
-        let today = Date().startOfDay
-        let currentWeekStart = today.startOfWeek
-        let windowStart = currentWeekStart.addingWeeks(-12)
-        let windowEnd = currentWeekStart.addingDays(7)
-        let activeHabitIds = fetchActiveHabitIds(context: context)
-
-        var counts: [Date: Int] = [:]
-        mergeDayCounts(into: &counts, fetchDayCounts(
-            entityName: "Transaction",
-            key: "date",
-            predicate: NSPredicate(format: "deletedAt == nil AND date >= %@ AND date < %@", windowStart as NSDate, windowEnd as NSDate),
-            context: context
-        ))
-        mergeDayCounts(into: &counts, fetchHabitRecordDayCounts(
-            for: activeHabitIds,
-            start: windowStart,
-            end: windowEnd,
-            context: context
-        ))
-        mergeDayCounts(into: &counts, fetchDayCounts(
-            entityName: "TodoTask",
-            key: "completedAt",
-            predicate: NSPredicate(format: "deletedAt == nil AND archived == NO AND completed == YES AND completedAt >= %@ AND completedAt < %@", windowStart as NSDate, windowEnd as NSDate),
-            context: context
-        ))
-        mergeDayCounts(into: &counts, fetchDayCounts(
-            entityName: "Thought",
-            key: "createdAt",
-            predicate: NSPredicate(format: "deletedAt == nil AND isArchived == NO AND createdAt >= %@ AND createdAt < %@", windowStart as NSDate, windowEnd as NSDate),
-            context: context
-        ))
-
-        return counts
-    }
-
-    private static func fetchActiveHabitIds(context: NSManagedObjectContext) -> [UUID] {
-        let request = Habit.fetchRequest()
-        request.predicate = NSPredicate(format: "isArchived == NO AND deletedAt == nil")
-        let habits = (try? context.fetch(request)) ?? []
-        return habits.map(\.id)
-    }
-
-    /// 排除取消打卡行（isCompleted=NO 仅在取消后出现；数值型行该字段恒 false，不适用），
-    /// 记忆总数/记录天数/热力图三个口径共用，口径变更只动这里
-    private static var excludeCancelledCheckInPredicate: NSPredicate {
-        NSPredicate(
-            format: "(habit.type != %d OR isCompleted == YES)",
-            HabitType.checkIn.rawValue
-        )
-    }
-
     private static func countHabitRecords(for activeHabitIds: [UUID], context: NSManagedObjectContext) -> Int {
         guard !activeHabitIds.isEmpty else { return 0 }
         let request = HabitRecord.fetchRequest()
         request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             NSPredicate(format: "habitId IN %@ AND deletedAt == nil", activeHabitIds),
-            excludeCancelledCheckInPredicate
+            MemoryDayCountQuery.excludeCancelledCheckInPredicate
         ])
         return (try? context.count(for: request)) ?? 0
     }
@@ -591,39 +530,13 @@ class MemoryGalleryViewModel: ObservableObject {
         let request = NSFetchRequest<NSDictionary>(entityName: "HabitRecord")
         request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             NSPredicate(format: "habitId IN %@ AND deletedAt == nil", activeHabitIds),
-            excludeCancelledCheckInPredicate
+            MemoryDayCountQuery.excludeCancelledCheckInPredicate
         ])
         request.resultType = .dictionaryResultType
         request.propertiesToFetch = ["date"]
         request.returnsDistinctResults = true
         let rows = (try? context.fetch(request)) ?? []
         return Set(rows.compactMap { ($0["date"] as? Date)?.startOfDay })
-    }
-
-    private static func fetchHabitRecordDayCounts(
-        for activeHabitIds: [UUID],
-        start: Date,
-        end: Date,
-        context: NSManagedObjectContext
-    ) -> [Date: Int] {
-        guard !activeHabitIds.isEmpty else { return [:] }
-        let request = NSFetchRequest<NSDictionary>(entityName: "HabitRecord")
-        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-            NSPredicate(
-                format: "habitId IN %@ AND date >= %@ AND date < %@ AND deletedAt == nil",
-                activeHabitIds,
-                start as NSDate,
-                end as NSDate
-            ),
-            excludeCancelledCheckInPredicate
-        ])
-        request.resultType = .dictionaryResultType
-        request.propertiesToFetch = ["date"]
-        let rows = (try? context.fetch(request)) ?? []
-        return rows.reduce(into: [Date: Int]()) { result, row in
-            guard let date = row["date"] as? Date else { return }
-            result[date.startOfDay, default: 0] += 1
-        }
     }
 
     private static func fetchUniqueDates(
@@ -639,29 +552,6 @@ class MemoryGalleryViewModel: ObservableObject {
         request.returnsDistinctResults = true
         let rows = (try? context.fetch(request)) ?? []
         return Set(rows.compactMap { ($0[key] as? Date)?.startOfDay })
-    }
-
-    private static func fetchDayCounts(
-        entityName: String,
-        key: String,
-        predicate: NSPredicate?,
-        context: NSManagedObjectContext
-    ) -> [Date: Int] {
-        let request = NSFetchRequest<NSDictionary>(entityName: entityName)
-        request.predicate = predicate
-        request.resultType = .dictionaryResultType
-        request.propertiesToFetch = [key]
-        let rows = (try? context.fetch(request)) ?? []
-        return rows.reduce(into: [Date: Int]()) { result, row in
-            guard let date = row[key] as? Date else { return }
-            result[date.startOfDay, default: 0] += 1
-        }
-    }
-
-    private static func mergeDayCounts(into target: inout [Date: Int], _ source: [Date: Int]) {
-        for (date, count) in source {
-            target[date, default: 0] += count
-        }
     }
 
     // MARK: - Today Summary
@@ -757,38 +647,6 @@ class MemoryGalleryViewModel: ObservableObject {
         let positive = values.filter { $0 > 0 }
         guard !positive.isEmpty else { return nil }
         return positive.reduce(0, +) / Double(positive.count)
-    }
-
-    // MARK: - Heatmap Timeline Linking
-
-    func findSectionInWeek(of date: Date) -> Date? {
-        let weekStart = date.startOfWeek
-        let weekEnd = weekStart.addingDays(7)
-        return timelineSections.first { section in
-            section.date >= weekStart && section.date < weekEnd
-        }?.id
-    }
-
-    func ensureWeekLoaded(_ date: Date) async {
-        let weekStart = date.startOfWeek
-
-        while findSectionInWeek(of: date) == nil && hasMoreData {
-            let previousOffset = currentDayOffset
-            await loadMore()
-
-            if currentDayOffset == previousOffset {
-                break
-            }
-
-            if let loadedThroughDate, loadedThroughDate < weekStart {
-                break
-            }
-        }
-    }
-
-    private var loadedThroughDate: Date? {
-        guard currentDayOffset > 0 else { return nil }
-        return Date().startOfDay.addingDays(-(currentDayOffset - 1))
     }
 
     // MARK: - AI Insight Methods

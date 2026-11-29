@@ -14,6 +14,7 @@ import SwiftUI
 
 struct ReportFollowUpDock: View {
     @ObservedObject var controller: ReportFollowUpController
+    @ObservedObject private var entitlement = HoloEntitlementState.shared
 
     var body: some View {
         VStack(spacing: 7) {
@@ -34,49 +35,94 @@ struct ReportFollowUpDock: View {
 
     // MARK: 输入态
 
+    private var isQuotaExhausted: Bool {
+        if let remaining = controller.quotaRemaining, remaining <= 0 {
+            return true
+        }
+        return false
+    }
+
     private var inputDock: some View {
         VStack(spacing: 7) {
-            HStack(spacing: 8) {
-                TextField("就这份报告继续问…", text: $controller.draftText, axis: .vertical)
-                    .font(.system(size: 13))
-                    .foregroundColor(.holoTextPrimary)
-                    .lineLimit(1...3)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 9)
-                    .background(Color.holoBackground.opacity(0.9), in: Capsule())
-                    .overlay(
-                        Capsule().stroke(Color.holoBorder.opacity(0.6), lineWidth: 0.8)
-                    )
-                    .onSubmit { controller.sendDraft() }
-
-                Button {
-                    controller.sendDraft()
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 34, height: 34)
-                        .background(
-                            canSend ? Color.holoPrimary : Color.holoTextSecondary.opacity(0.3),
-                            in: Circle()
+            if !isQuotaExhausted {
+                HStack(spacing: 8) {
+                    TextField("就这份报告继续问…", text: $controller.draftText, axis: .vertical)
+                        .font(.system(size: 13))
+                        .foregroundColor(.holoTextPrimary)
+                        .lineLimit(1...3)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 9)
+                        .background(Color.holoBackground.opacity(0.9), in: Capsule())
+                        .overlay(
+                            Capsule().stroke(Color.holoBorder.opacity(0.6), lineWidth: 0.8)
                         )
+                        .onSubmit { controller.sendDraft() }
+
+                    Button {
+                        controller.sendDraft()
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                canSend ? Color.holoPrimary : Color.holoTextSecondary.opacity(0.3),
+                                in: Circle()
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .accessibilityLabel(String(localized: "发送追问"))
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .accessibilityLabel(String(localized: "发送追问"))
             }
 
             quotaNote
         }
     }
 
-    /// 额度说明行：发送前讲清成本；额度用尽时换成恢复提示。
+    /// 额度说明行：发送前讲清成本；额度用尽时对免费用户直达深度洞察付费墙，Plus 用户提示次日重置。
     @ViewBuilder
     private var quotaNote: some View {
-        if let remaining = controller.quotaRemaining, remaining <= 0 {
-            Text("深度洞察额度已用完，恢复后可继续追问；普通对话不受影响")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundColor(.holoToolError)
+        if isQuotaExhausted {
+            if !entitlement.isPlusActive {
+                HStack(spacing: 8) {
+                    Text("今日免费深度洞察已用完 · Plus 享 10 次/天")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        let hasDraft = !controller.draftText
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                            .isEmpty
+                        HoloPlusActionCoordinator.shared.requirePlus(
+                            context: .deepAnalysis,
+                            resume: hasDraft ? { @MainActor in controller.sendDraft() } : nil
+                        )
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("升级 Plus")
+                                .font(.system(size: 12, weight: .semibold))
+                            Image(systemName: "chevron.right")
+                                .holoIconSize(.xs, weight: .semibold)
+                        }
+                        .foregroundStyle(Color.holoToolAction)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.vertical, 2)
+            } else {
+                Text("今日深度洞察额度已用完，明天重置后可继续追问；普通对话不受影响")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.holoToolError)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 4)
+            }
         } else {
             Text(quotaNoteText)
                 .font(.system(size: 10.5, weight: .medium))
@@ -86,13 +132,13 @@ struct ReportFollowUpDock: View {
 
     private var quotaNoteText: String {
         if let remaining = controller.quotaRemaining {
-            return String(localized: "追问会生成一份新报告挂在本报告下 · 消耗深度洞察额度（本周剩 \(remaining) 次）")
+            return String(localized: "追问会生成一份新报告挂在本报告下 · 消耗深度洞察额度（今日剩 \(remaining) 次）")
         }
         return String(localized: "追问会生成一份新报告挂在本报告下 · 消耗深度洞察额度")
     }
 
     private var canSend: Bool {
-        !controller.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isQuotaExhausted && !controller.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     // MARK: 生成中
@@ -155,18 +201,56 @@ struct ReportFollowUpDock: View {
                     .foregroundColor(.holoError.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button {
-                    controller.retryLast(text: controller.draftText)
-                } label: {
-                    Text("重试")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Color.holoPrimary, in: Capsule())
+                HStack(spacing: 6) {
+                    Button {
+                        controller.returnToDraft()
+                    } label: {
+                        Text("修改")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.holoTextSecondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.holoBackground.opacity(0.9), in: Capsule())
+                            .overlay(
+                                Capsule().stroke(Color.holoBorder.opacity(0.6), lineWidth: 0.8)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "返回修改追问内容"))
+
+                    if !entitlement.isPlusActive, message.contains("Holo Plus") {
+                        Button {
+                            HoloPlusActionCoordinator.shared.requirePlus(
+                                context: .deepAnalysis,
+                                resume: { @MainActor in
+                                    controller.retryLast(text: controller.draftText)
+                                }
+                            )
+                        } label: {
+                            Text("升级 Plus")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Color.holoToolAction, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "升级 Holo Plus 并继续追问"))
+                    } else {
+                        Button {
+                            controller.retryLast(text: controller.draftText)
+                        } label: {
+                            Text("重试")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Color.holoPrimary, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "原样重试这次追问"))
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "原样重试这次追问"))
             }
         }
     }

@@ -19,6 +19,8 @@ struct HoloApp: App {
     /// 深色模式管理器
     @StateObject private var darkModeManager = DarkModeManager.shared
     @StateObject private var plusActionCoordinator = HoloPlusActionCoordinator.shared
+    /// 识图记账落点页（待复核 / 最近结果）：置顶弹层，见 ReceiptBookingPagePresenter
+    @ObservedObject private var receiptBookingPresenter = ReceiptBookingPagePresenter.shared
 
     /// 应用锁：isLocked 在冷启动首帧前同步确定，根部闸门层防内容闪现（方案 §5.3）
     @ObservedObject private var appLock = AppLockManager.shared
@@ -66,6 +68,9 @@ struct HoloApp: App {
         // 注册周期性支出自动补账任务
         SpendingProjectBackgroundService.shared.registerBackgroundTask()
 
+        // 理解引擎：授权撤销 → 影子残留全清（数据边界：影子产物只在授权内存留）
+        UnderstandingConsentSweeper.install(.holoAIDataProcessingConsentDidChange)
+
         // 长期记忆只保留严格语义 V2；先清理旧格式，再允许新洞察写入候选。
         HoloLongTermMemoryStore.performSemanticV2MigrationIfNeeded()
 
@@ -100,11 +105,46 @@ struct HoloApp: App {
         TaskExecutionMigration.runIfNeeded()
         TodoListEphemeralMigration.runIfNeeded()
         HoloWidgetSnapshotService.shared.startObserving()
+        GoalMilestoneAnnouncer.shared.startObserving()
         HoloReplayDigestObserver.startObserving()
         HoloReportUnderstandingCoordinator.startObserving()
     }
 
     // MARK: - Body
+
+    // MARK: - 影子理解试跑（启动参数 -understandingShadowRun，DEBUG-only；东林 11-14
+    // 禁令：App 内不加调试口子，验收工具走启动参数）
+    #if DEBUG
+    @State private var understandingShadowResult: String?
+    @State private var understandingShadowFinished = false
+
+    @ViewBuilder
+    private var understandingShadowRunView: some View {
+        if let understandingShadowResult {
+            UnderstandingShadowRunOverlay(summary: understandingShadowResult) {
+                understandingShadowFinished = true
+            }
+        } else if understandingShadowFinished {
+            Color.clear.ignoresSafeArea()
+        } else {
+            ProgressView(String(localized: "影子理解运行中…"))
+                .padding(40)
+                .task {
+                    understandingShadowResult = await UnderstandingShadowLaunchRunner.runAndSummarize()
+                }
+        }
+    }
+    #else
+    // Release：影子轮验收工具整体不编译（UnderstandingShadowLaunchRunner.swift 包在
+    // #if DEBUG 里），此处给同名空壳让 body 的分支引用可编译——isRequested 恒 false，
+    // 分支永不进入，线上行为零影响
+    private enum UnderstandingShadowLaunchRunner {
+        static var isRequested: Bool { false }
+    }
+
+    @ViewBuilder
+    private var understandingShadowRunView: some View { EmptyView() }
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -116,6 +156,8 @@ struct HoloApp: App {
                 growthValidationView
             } else if HoloChartGalleryView.isRequested {
                 HoloChartGalleryView()
+            } else if UnderstandingShadowLaunchRunner.isRequested {
+                understandingShadowRunView
             } else {
                 // 应用锁闸门层与业务根视图同帧渲染：锁定时首帧即锁屏，无内容闪现；
                 // 热回时由 AppLockManager 的系统级窗口盖住浮层（fullScreenCover/sheet）
@@ -176,9 +218,42 @@ struct HoloApp: App {
                 }
                 .holoContentColumn()
             }
-            .fullScreenCover(isPresented: $plusActionCoordinator.isPaywallPresented) {
-                HoloPlusPaywallView(context: plusActionCoordinator.context)
+            // 付费墙走置顶弹层（2026-11-24）：挂在根视图的 fullScreenCover 会被任何开着的
+            // sheet 挡住——在打卡页 / 记账页里点 Plus 功能「按钮点击无响应」，或要关掉当前
+            // 页面才弹。收起动画落定后才回调，购买后的续接动作届时再执行。
+            .holoTopSheet(
+                item: paywallRequest,
+                style: .fullScreen,
+                onDismiss: { plusActionCoordinator.paywallDidDismiss() }
+            ) { request in
+                HoloPlusPaywallView(context: request.context)
                     .holoContentColumn()
+            }
+            // 识图记账落点页同样置顶：截图后不管开着什么页面，确认页立刻盖在最上面
+            .holoTopSheet(
+                item: receiptBookingPage,
+                onDismiss: {
+                    // 复核弹层整体关闭后兜底广播：确保账本/账户汇总与最新入账一致
+                    NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+                }
+            ) { page in
+                switch page {
+                case .review(let draftID):
+                    ReceiptReviewListView(initialDraftID: draftID)
+                        .holoSheetWidth(.form)
+                        // 换草案时重建视图：直达路由与去重标记都跟着新草案走
+                        .id(draftID)
+                        .onAppear {
+                            // 确认页真正到达才落「已自动弹出」去重标记（2026-10-14）：
+                            // 没弹成就不落，下次回前台仍会重试
+                            ReceiptBookingForegroundPresenter.acknowledge(draftID: draftID)
+                        }
+                case .bookingSettings:
+                    NavigationStack {
+                        ReceiptBookingSettingsView()
+                    }
+                    .holoSheetWidth(.form)
+                }
             }
             #if DEBUG
             .fullScreenCover(isPresented: $isDebugMembershipPresented) {
@@ -198,6 +273,9 @@ struct HoloApp: App {
             }
             #endif
             .task {
+                // 会员权益最先取（2026-11-24）：门禁、付费墙、小组件快照都读它，点小组件
+                // 冷启动的深链更是首帧就要判权益——排在迁移等 await 之后会拉长空窗期
+                let entitlementRefresh = Task { await HoloSubscriptionService.shared.refreshStatus() }
                 // Debug / Release 均在库真正可用后装配服务，失败态不挂载此 task。
                 startStoreDependentServices()
                 // 产品埋点：首启事件 + 上次会话积压补报（独立于 Agent 能力，置于长 await 前）
@@ -205,7 +283,7 @@ struct HoloApp: App {
                 Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
 
                 await SensitiveDebugDataMigration.runIfNeeded()
-                await HoloSubscriptionService.shared.refreshStatus()
+                await entitlementRefresh.value
                 #if DEBUG
                 // Plus 功能验收通道：HOLO_DEBUG_PLUS=1 本地按 Plus 展示（不落盘、不与服务端同步权益）。
                 // 放服务端刷新之后：后端免费态先落、本地覆盖最后写，测试机无网/有网都成立。
@@ -216,6 +294,8 @@ struct HoloApp: App {
 
                 // 检查通知权限状态
                 TodoNotificationService.shared.checkAuthorizationStatus()
+                // 产品埋点：推送权限状态快照（变化才上报，覆盖老用户现状与设置回流）
+                await HoloProductAnalytics.shared.trackNotificationPermissionSnapshot()
 
                 // Store 就绪后安排下一次周期性支出补账；具体执行仍由系统后台策略决定
                 await CoreDataStack.shared.waitUntilReady()
@@ -224,19 +304,6 @@ struct HoloApp: App {
                 // 先恢复用户主动发起的周期回放，再执行低优先级自动洞察与历史回填。
                 await HoloPeriodReplayCoordinator.shared.appDidLaunch()
 
-                // 目标风险通知：按当前数据全量重排（文案在排程时固定，iOS 更新后可能清通知）
-                GoalNotificationService.shared.rescheduleAll()
-
-                // 每日早报：滚动重排未来 7 天（含旧「每日提醒」一次性迁移）
-                await DailyBriefScheduler.shared.handleAppActivity()
-                // 习惯打卡提醒 + 周一晨报：滚动重排
-                await HabitReminderScheduler.shared.handleAppActivity()
-                await WeeklyBriefScheduler.shared.handleAppActivity()
-                // 财务提醒：周期账单到期（Plus）+ 预算超支检查 + 严格模式结转回执排期
-                await BillDueReminderScheduler.shared.handleAppActivity()
-                await BudgetOverrunNotificationService.shared.handleAppActivity()
-                await BudgetCarryoverNotificationService.shared.handleAppActivity()
-
                 #if DEBUG
                 let appStoreScreenshotModeActive =
                     await HoloAppStoreScreenshotSeeder.runIfRequested()
@@ -244,34 +311,12 @@ struct HoloApp: App {
                     await HoloMemorySimulatorValidationScenario.runIfRequested()
                 // Matter 模拟器纵向验收合成数据（-MatterDemoSeed 启动参数触发，幂等）
                 await MatterDemoSeed.seedIfNeeded()
+                // 剧本文件演示数据（HOLO_STORY_FILE 指向 Documents 下的 JSON，按 storyId 幂等）
+                await HoloStorySeeder.runIfRequested()
                 #else
                 let appStoreScreenshotModeActive = false
                 let simulatorMemoryValidationActive = false
                 #endif
-
-                // 宣传图截图模式由 Seeder 全权提供可复现记忆数据；跳过迁移与候选重评估，
-                // 避免旧版本地记忆在启动时覆盖「待确认」演示状态。
-                if !simulatorMemoryValidationActive && !appStoreScreenshotModeActive {
-                    await HoloMemoryRuntime.shared.migrateLegacyMemoryIfNeeded()
-                    await HoloMemoryRuntime.shared.reconcilePendingCandidatesIfNeeded()
-                    // 通用知识（v2.2）：存量分流迁移（幂等收据/断点续跑）必须先于新写入开放；
-                    // 来源失效扇出挂业务保存/远端变更/授权变更信号。
-                    await HoloMemoryRuntime.shared.migrateKnowledgeIfNeeded()
-                    HoloMemoryRuntime.shared.startKnowledgeInvalidationFanout()
-                }
-                await HoloMemorySettings.shared.reconcileWithRepository()
-                if !simulatorMemoryValidationActive {
-                    await HoloMemoryObservationScheduler.shared.lightweightCheck(trigger: .appLaunch)
-                    // 通用个人情境萃取：启动补建历史想法（内部闸，冷启动不防抖）。
-                    if !appStoreScreenshotModeActive {
-                        Task { await HoloPersonalContextExtractionScheduler.runPassIfDue(bypassDebounce: true) }
-                        // 财务规律挖矿（2026-11-01 规律路径补件）：本地确定性统计，
-                        // 每日限一次，产出进「值得确认」等用户确认。
-                        Task.detached(priority: .utility) {
-                            await HoloFinancePatternMiningRuntime.runIfNeeded()
-                        }
-                    }
-                }
 
                 // 统一领域记忆链是唯一写入口；旧 JSON 仅保留一个版本用于迁移回滚。
                 FinanceRepository.shared.setup()
@@ -282,71 +327,129 @@ struct HoloApp: App {
                 #if DEBUG
                 // 财务图表/账本模拟器纵向验收合成数据（-FinanceDemoSeed 启动参数触发，幂等）
                 await FinanceDemoSeed.seedIfNeeded()
+                // 影子理解引擎合成数据（-UnderstandingDemoSeed，幂等）：模拟器全链验证用
+                await UnderstandingDemoSeed.seedIfNeeded()
                 // 统计页「项目×分类」走查种子（-FinanceProjectSeed 触发，幂等）
                 await FinanceDemoSeed.seedProjectIfNeeded()
                 #endif
-                // 图片快捷指令自动记账（2026-09-14 方案 §27.2）：启动清理过期复核草案/证据（7 天），
-                // 不常驻轮询
-                ReceiptBookingResultStore.shared.purgeExpired()
-                SpendingProjectBackgroundService.shared.scheduleNextTask()
-                if !appStoreScreenshotModeActive {
-                    MemoryInsightBackgroundService.shared.scheduleBackgroundTask()
-                    await MemoryInsightBackgroundService.shared.checkForegroundCompensation()
-                    // 「一个发现」：启动轻量检查（内部按调度决策排 utility 批次，不阻塞首屏）
-                    await DiscoveryCoordinator.shared.refresh()
-                }
-
-                // 启动时轻量聚合未消费反馈（更新 rerank 用的偏好）
-                if InsightFeatureFlags.preferenceLearningEnabled {
-                    let context = CoreDataStack.shared.viewContext
-                    InsightFeedbackAggregator.shared.aggregate(in: context)
-                }
-
-                // AI 想法整理：首次启动 backfill + 恢复 pending 队列
-                let repository = ThoughtRepository()
-                repository.backfillTagAssignmentsIfNeeded()
-                repository.normalizeExistingTags()
-                // V2（2026-09-05 方案 §8.2）：旧 ai 关系标 legacy、词条身份回填（幂等，一次性）
-                repository.migrateLegacyThoughtIndexIfNeeded()
-
-                // 断网挂起 / 网络恢复续做（飞行模式写笔记等场景）
-                ThoughtOrganizationQueue.shared.startObservingNetwork()
-                ThoughtOrganizationQueue.shared.rebuildFromDatabase(coldStart: true)
-                // V2：仅恢复上次会话的持久任务展示，不再自动发起新一轮归并生成
-                Task {
-                    await ThoughtTagConvergenceJob.shared.resumePersistedJobIfNeeded()
-                }
-
-                // 回收站启动维护：旧软删标记一次性迁移 + 30 天过期数据物理清理
-                Task {
-                    await RecycleBinService.shared.performStartupMaintenance()
-                }
-
-                // 首屏数据准备后刷新一次小组件快照，保证冷启动后桌面数据可用
-                await HoloWidgetSnapshotService.shared.refreshAllSnapshots()
-
-                // 老用户首次升级：回填周期回放远期累计摘要（后台执行，不阻塞 UI）
-                Task {
-                    await HoloReplayDigestService.shared.backfillIfNeeded(
-                        historyRepo: MemoryInsightRepository()
-                    )
-                }
 
                 if HoloAIFeatureFlags.agentRuntimeEnabled {
                     await MainActor.run {
                         HoloBackgroundContinuationManager.shared.appDidLaunch()
-                    // 网络恢复自动唤醒等待网络的 Agent 任务（锁屏高可用）
-                    HoloBackgroundContinuationManager.shared.startNetworkRecoveryMonitoring()
-                    // 云端分析：恢复上次会话未领取的云端任务（结果云端暂存 ≤7 天）
-                    HoloCloudAnalysisService.shared.recoverIfNeeded()
-                    // 启动即注册远程通知（不弹授权）：云端任务完成推送的令牌上报失败
-                    // 在下次启动自动补报——注册面不再只依赖深度分析/回放两个入口
-                    HoloCloudPushTokenService.shared.registerRemoteNotifications()
-                    // 设备会话预热（S01）：提前持钥换会话，首个业务请求不必等两段往返
-                    HoloDeviceSessionManager.shared.warmUp()
+                        // 网络恢复自动唤醒等待网络的 Agent 任务（锁屏高可用）
+                        HoloBackgroundContinuationManager.shared.startNetworkRecoveryMonitoring()
+                        // 云端分析：恢复上次会话未领取的云端任务（结果云端暂存 ≤7 天）
+                        HoloCloudAnalysisService.shared.recoverIfNeeded()
+                        // 启动即注册远程通知（不弹授权）：云端任务完成推送的令牌上报失败
+                        // 在下次启动自动补报——注册面不再只依赖深度分析/回放两个入口
+                        HoloCloudPushTokenService.shared.registerRemoteNotifications()
+                        // 设备会话预热（S01）：提前持钥换会话，首个业务请求不必等两段往返
+                        HoloDeviceSessionManager.shared.warmUp()
                     }
                     // 遥测增量上报：上次会话的锁屏/租约/终态事件落服务端，出障可查
                     Task { await HoloAgentTelemetryUploader.shared.uploadIfNeeded() }
+                }
+
+                // 非首屏必需的启动维护延后错峰执行（2026-11-28 真机冷启动掉帧根治）：
+                // 通知排期、小组件全量快照、历史标签归一化、记忆观测与语义对账不与首屏前 2.5s
+                // 的滑动交互争抢主线程，波次间让出 RunLoop 保持 120Hz 帧预算（≤8.3ms）。
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2.5))
+                    guard !Task.isCancelled else { return }
+
+                    // 目标风险通知 + 各模块滚动本地通知排期（波次间让出主线程）
+                    GoalNotificationService.shared.rescheduleAll()
+                    await Task.yield()
+                    await DailyBriefScheduler.shared.handleAppActivity()
+                    await HabitReminderScheduler.shared.handleAppActivity()
+                    await WeeklyBriefScheduler.shared.handleAppActivity()
+                    await WeeklyReviewScheduler.shared.handleAppActivity()
+                    await Task.yield()
+                    await BillDueReminderScheduler.shared.handleAppActivity()
+                    await BudgetOverrunNotificationService.shared.handleAppActivity()
+                    await BudgetCarryoverNotificationService.shared.handleAppActivity()
+                    await CreditCardDueReminderScheduler.shared.handleAppActivity()
+
+                    try? await Task.sleep(for: .seconds(1.5))
+                    guard !Task.isCancelled else { return }
+
+                    // 宣传图截图模式由 Seeder 全权提供可复现记忆数据；跳过迁移与候选重评估，
+                    // 避免旧版本地记忆在启动时覆盖「待确认」演示状态。
+                    if !simulatorMemoryValidationActive && !appStoreScreenshotModeActive {
+                        await HoloMemoryRuntime.shared.migrateLegacyMemoryIfNeeded()
+                        await HoloMemoryRuntime.shared.reconcilePendingCandidatesIfNeeded()
+                        // 通用知识（v2.2）：存量分流迁移（幂等收据/断点续跑）必须先于新写入开放；
+                        // 来源失效扇出挂业务保存/远端变更/授权变更信号。
+                        await HoloMemoryRuntime.shared.migrateKnowledgeIfNeeded()
+                        HoloMemoryRuntime.shared.startKnowledgeInvalidationFanout()
+                    }
+                    await HoloMemorySettings.shared.reconcileWithRepository()
+                    if !simulatorMemoryValidationActive {
+                        await HoloMemoryObservationScheduler.shared.lightweightCheck(trigger: .appLaunch)
+                        // 通用个人情境萃取：启动补建历史想法（内部闸，冷启动不防抖）。
+                        if !appStoreScreenshotModeActive {
+                            Task { await HoloPersonalContextExtractionScheduler.runPassIfDue(bypassDebounce: true) }
+                            // 2026-11-20 记忆洞察重构（Phase 1-4）：停用旧版财务算术模板直写记忆；
+                            // 冷启动预热记忆中心快照缓存（实现秒开），并按智能节流运行全局画像与跨模块洞察合成。
+                            Task.detached(priority: .utility) {
+                                await HoloMemoryCenterViewModel.prewarmIfNeeded()
+                                await UnderstandingShadowScheduler.runIfDue()
+                                _ = await HoloPortraitSynthesisRuntime.runIfDue()
+                            }
+                        }
+                    }
+
+                    // 图片快捷指令自动记账（2026-09-14 方案 §27.2）：启动清理过期复核草案/证据（7 天），
+                    // 不常驻轮询
+                    ReceiptBookingResultStore.shared.purgeExpired()
+                    SpendingProjectBackgroundService.shared.scheduleNextTask()
+                    if !appStoreScreenshotModeActive {
+                        MemoryInsightBackgroundService.shared.scheduleBackgroundTask()
+                        await MemoryInsightBackgroundService.shared.checkForegroundCompensation()
+                    }
+                    await Task.yield()
+
+                    // 启动时轻量聚合未消费反馈（更新 rerank 用的偏好）
+                    if InsightFeatureFlags.preferenceLearningEnabled {
+                        let context = CoreDataStack.shared.viewContext
+                        InsightFeedbackAggregator.shared.aggregate(in: context)
+                    }
+
+                    // AI 想法整理：首次启动 backfill + 恢复 pending 队列
+                    let repository = ThoughtRepository()
+                    repository.backfillTagAssignmentsIfNeeded()
+                    repository.normalizeExistingTags()
+                    // V2（2026-09-05 方案 §8.2）：旧 ai 关系标 legacy、词条身份回填（幂等，一次性）
+                    repository.migrateLegacyThoughtIndexIfNeeded()
+                    await Task.yield()
+
+                    // 断网挂起 / 网络恢复续做（飞行模式写笔记等场景）
+                    ThoughtOrganizationQueue.shared.startObservingNetwork()
+                    ThoughtOrganizationQueue.shared.rebuildFromDatabase(coldStart: true)
+                    // V2：仅恢复上次会话的持久任务展示，不再自动发起新一轮归并生成
+                    Task {
+                        await ThoughtTagConvergenceJob.shared.resumePersistedJobIfNeeded()
+                    }
+                    // 语义索引对账放在后台低优先级任务执行，不阻塞主线程
+                    Task.detached(priority: .utility) {
+                        await ThoughtSemanticChangeFeed.shared.reconcileAllThoughts()
+                        await ThoughtSemanticPipeline.shared.kickQueue()
+                    }
+
+                    // 回收站启动维护：旧软删标记一次性迁移 + 30 天过期数据物理清理
+                    Task {
+                        await RecycleBinService.shared.performStartupMaintenance()
+                    }
+
+                    // 首屏数据准备后刷新一次小组件快照，保证冷启动后桌面数据可用
+                    await HoloWidgetSnapshotService.shared.refreshAllSnapshots()
+
+                    // 老用户首次升级：回填周期回放远期累计摘要（后台执行，不阻塞 UI）
+                    Task {
+                        await HoloReplayDigestService.shared.backfillIfNeeded(
+                            historyRepo: MemoryInsightRepository()
+                        )
+                    }
                 }
             }
             // §7.2：设备解锁（protected data 可用）后由 Scheduler 恢复等待解锁的 Agent 任务
@@ -360,81 +463,138 @@ struct HoloApp: App {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
-                #if DEBUG
-                guard HoloMemorySimulatorValidationEnvironment.current == nil else { return }
-                guard !HoloAppStoreScreenshotSeeder.isRequested else { return }
-                #endif
-                switch phase {
-                case .background:
-                    // 产品埋点：退后台兜底冲刷一次，缩短事件到达服务端的延迟
-                    Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
-                    Task {
-                        await HoloMemoryObservationScheduler.shared.lightweightCheck(
-                            trigger: .enteredBackground
-                        )
-                    }
-                    if HoloAIFeatureFlags.agentRuntimeEnabled {
-                        HoloBackgroundContinuationManager.shared.appDidEnterBackground()
-                    }
-                case .active:
-                    // 产品埋点：冷启动首激活记 cold 会话；inactive 抖动（拉下通知中心等）不重复记
-                    if !hasLoggedSession || lastScenePhase == .background {
-                        HoloProductAnalytics.shared.trackSessionStart(cold: !hasLoggedSession)
-                        hasLoggedSession = true
-                    }
-                    Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
-                    HoloPeriodReplayCoordinator.shared.appWillEnterForeground()
-                    #if DEBUG
-                    // 删除链路 UITest 冒烟播种：须在兜底弹出之前落盘，弹出检查才能看到草案
-                    ReceiptBookingResultStore.shared.seedDraftsForUITestsIfRequested()
-                    #endif
-                    // 图片快捷记账确认页必达（2026-09-22）：回前台统一兜底——存在
-                    // 未自动弹过的待复核草案就直接弹复核页。用户从横幅/图标/多任务
-                    // 任何一路回到 Holo 都命中这里，不再依赖快捷指令拉起或通知点击。
-                    // 2026-10-14 结果播报必达：确认页没弹（无待复核草案/非刚识别）时，
-                    // 拒识/失败等结果改由悬浮 toast 交代「这笔没入账」，不再只依赖通知权限。
-                    if !ReceiptBookingForegroundPresenter.presentIfNeeded() {
-                        ReceiptBookingResultSurfacer.surfaceIfNeeded()
-                    }
-                    // 想法整理：断网期间回退 pending 的条目，回前台有网时续做（幂等）
-                    ThoughtOrganizationQueue.shared.appWillEnterForeground()
-                Task { await ThoughtSemanticChangeFeed.shared.reconcileAllThoughts(); await ThoughtSemanticPipeline.shared.kickQueue() }
-                    // 权益状态回前台刷新：长期后台驻留后续订/降级/他设备购买，本会话档位需跟上
-                    Task { await HoloSubscriptionService.shared.refreshStatus() }
-                    Task {
-                        // 回前台滚动重排早报/习惯提醒/晨报：跨天驻留后文案快照已过期
-                        await DailyBriefScheduler.shared.handleAppActivity()
-                        await HabitReminderScheduler.shared.handleAppActivity()
-                        await WeeklyBriefScheduler.shared.handleAppActivity()
-                        // 财务提醒：周期账单到期（Plus）+ 预算超支检查 + 严格模式结转回执排期
-                        await BillDueReminderScheduler.shared.handleAppActivity()
-                        await BudgetOverrunNotificationService.shared.handleAppActivity()
-                        await BudgetCarryoverNotificationService.shared.handleAppActivity()
-                        await MemoryInsightBackgroundService.shared.checkForegroundCompensation()
-                        // 「一个发现」：前台激活轻量检查（资源让位决策在调度器内做）
-                        await DiscoveryCoordinator.shared.refresh()
-                        await HoloReplayDigestService.shared.backfillIfNeeded(
-                            historyRepo: MemoryInsightRepository()
-                        )
-                        await HoloMemoryObservationScheduler.shared.lightweightCheck(
-                            trigger: .becameActive
-                        )
-                        // 通用个人情境萃取：回前台补偿（内部闸+30 分钟防抖）。
-                        Task { await HoloPersonalContextExtractionScheduler.runPassIfDue() }
-                    }
-                    if HoloAIFeatureFlags.agentRuntimeEnabled {
-                        HoloBackgroundContinuationManager.shared.appWillEnterForeground()
-                        // 前台化遥测增量上报（含恢复哨兵刚标记的停滞事件）
-                        Task { await HoloAgentTelemetryUploader.shared.uploadIfNeeded() }
-                        // 云端分析：锁屏期间轮询暂停、云端持续执行，回前台恢复领取
-                        HoloCloudAnalysisService.shared.resumePolling()
-                    }
-                default:
-                    break
+                handleScenePhaseChange(phase)
+            }
+            // 冷启动兜底（2026-11-24）：场景在首帧之前就已经是 active 时，上面的 onChange 不会
+            // 触发，整段「回到前台」逻辑被整段跳过——截图记账确认页冷启动约一半不弹的根因
+            //（专用模拟器实测 8 次只弹 3 次，日志坐实 onChange 从未执行）；同批被跳过的还有
+            // 会话埋点、权益回前台刷新、各类提醒重排。首帧已是 active 就补跑一次。
+            // 与推送深链冷启动时序是同一类坑（docs/_common/notes/push-deeplink-fix.md）。
+            .onAppear {
+                if scenePhase == .active, !hasLoggedSession {
+                    handleScenePhaseChange(.active)
                 }
-                lastScenePhase = phase
             }
             .modifier(StoreConflictRecoveryGate())
+    }
+
+    /// 付费墙置顶呈现的 item：协调器仍是唯一状态源，这里只做 Bool → item 的桥接
+    private var paywallRequest: Binding<HoloPlusPaywallRequest?> {
+        Binding(
+            get: {
+                plusActionCoordinator.isPaywallPresented
+                    ? HoloPlusPaywallRequest(context: plusActionCoordinator.context)
+                    : nil
+            },
+            set: { plusActionCoordinator.isPaywallPresented = $0 != nil }
+        )
+    }
+
+    private var receiptBookingPage: Binding<ReceiptBookingPage?> {
+        Binding(
+            get: { receiptBookingPresenter.page },
+            set: { if $0 == nil { receiptBookingPresenter.dismiss() } }
+        )
+    }
+
+    /// 场景阶段变化处理：回到前台 / 退后台的统一入口（onChange 与冷启动首帧兜底共用）。
+    /// hasLoggedSession 只在 .active 分支置位，因此「尚未处理过 active」可以用它判定。
+    private func handleScenePhaseChange(_ phase: ScenePhase) {
+        #if DEBUG
+        guard HoloMemorySimulatorValidationEnvironment.current == nil else { return }
+        guard !HoloAppStoreScreenshotSeeder.isRequested else { return }
+        #endif
+        switch phase {
+        case .background:
+            // 产品埋点：会话终点（与 .active 的 trackSessionStart 对称）+
+            // 停前台定时上报 + 退后台兜底冲刷一次
+            HoloProductAnalytics.shared.trackSessionEndIfNeeded()
+            HoloProductAnalytics.shared.endForegroundFlushLoop()
+            Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
+            Task {
+                await HoloMemoryObservationScheduler.shared.lightweightCheck(
+                    trigger: .enteredBackground
+                )
+            }
+            if HoloAIFeatureFlags.agentRuntimeEnabled {
+                HoloBackgroundContinuationManager.shared.appDidEnterBackground()
+            }
+        case .active:
+            let isColdStart = !hasLoggedSession
+            // 产品埋点：冷启动首激活记 cold 会话；inactive 抖动（拉下通知中心等）不重复记
+            if isColdStart || lastScenePhase == .background {
+                HoloProductAnalytics.shared.trackSessionStart(cold: isColdStart)
+                hasLoggedSession = true
+            }
+            HoloProductAnalytics.shared.beginForegroundFlushLoop()
+            Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
+            HoloPeriodReplayCoordinator.shared.appWillEnterForeground()
+            #if DEBUG
+            // 删除链路 UITest 冒烟播种：须在兜底弹出之前落盘，弹出检查才能看到草案
+            ReceiptBookingResultStore.shared.seedDraftsForUITestsIfRequested()
+            #endif
+            // 图片快捷记账确认页必达（2026-09-22）：回前台统一兜底——存在
+            // 未自动弹过的待复核草案就直接弹复核页。用户从横幅/图标/多任务
+            // 任何一路回到 Holo 都命中这里，不再依赖快捷指令拉起或通知点击。
+            // 2026-10-14 结果播报必达：确认页没弹（无待复核草案/非刚识别）时，
+            // 拒识/失败等结果改由悬浮 toast 交代「这笔没入账」，不再只依赖通知权限。
+            if !ReceiptBookingForegroundPresenter.presentIfNeeded() {
+                ReceiptBookingResultSurfacer.surfaceIfNeeded()
+            }
+            // 冷启动时下列重任务已由 appRoot.task 错峰调度，不在首帧重复再跑一遍（2026-11-28）；
+            // 仅「后台回前台」才执行回前台补偿，且延后 1.5s 避开刚回前台的首屏滑动窗口。
+            if !isColdStart && lastScenePhase == .background {
+                // 想法整理：断网期间回退 pending 的条目，回前台有网时续做（幂等）
+                ThoughtOrganizationQueue.shared.appWillEnterForeground()
+                // 权益状态回前台刷新：长期后台驻留后续订/降级/他设备购买，本会话档位需跟上
+                Task { await HoloSubscriptionService.shared.refreshStatus() }
+                Task.detached(priority: .utility) {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    await ThoughtSemanticChangeFeed.shared.reconcileAllThoughts()
+                    await ThoughtSemanticPipeline.shared.kickQueue()
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.5))
+                    // 回前台滚动重排早报/习惯提醒/晨报：跨天驻留后文案快照已过期
+                    await DailyBriefScheduler.shared.handleAppActivity()
+                    await HabitReminderScheduler.shared.handleAppActivity()
+                    await WeeklyBriefScheduler.shared.handleAppActivity()
+                    await WeeklyReviewScheduler.shared.handleAppActivity()
+                    await Task.yield()
+                    // 财务提醒：周期账单到期（Plus）+ 预算超支检查 + 严格模式结转回执排期
+                    await BillDueReminderScheduler.shared.handleAppActivity()
+                    await BudgetOverrunNotificationService.shared.handleAppActivity()
+                    await BudgetCarryoverNotificationService.shared.handleAppActivity()
+                    // 信用卡还款提醒：权益可能在后台变化（续费恢复超额卡 / 过期降级到前 3 张）
+                    await CreditCardDueReminderScheduler.shared.handleAppActivity()
+                    await Task.yield()
+                    await MemoryInsightBackgroundService.shared.checkForegroundCompensation()
+                    await HoloReplayDigestService.shared.backfillIfNeeded(
+                        historyRepo: MemoryInsightRepository()
+                    )
+                    await HoloMemoryObservationScheduler.shared.lightweightCheck(
+                        trigger: .becameActive
+                    )
+                    // 通用个人情境萃取：回前台补偿（内部闸+30 分钟防抖）。
+                    Task { await HoloPersonalContextExtractionScheduler.runPassIfDue() }
+                    // 影子理解引擎与全局画像洞察：回前台跨天补偿（单飞+智能节流）。
+                    Task.detached(priority: .utility) {
+                        await UnderstandingShadowScheduler.runIfDue()
+                        _ = await HoloPortraitSynthesisRuntime.runIfDue()
+                    }
+                }
+            }
+            if HoloAIFeatureFlags.agentRuntimeEnabled {
+                HoloBackgroundContinuationManager.shared.appWillEnterForeground()
+                // 前台化遥测增量上报（含恢复哨兵刚标记的停滞事件）
+                Task { await HoloAgentTelemetryUploader.shared.uploadIfNeeded() }
+                // 云端分析：锁屏期间轮询暂停、云端持续执行，回前台恢复领取
+                HoloCloudAnalysisService.shared.resumePolling()
+            }
+        default:
+            break
+        }
+        lastScenePhase = phase
     }
 }
 

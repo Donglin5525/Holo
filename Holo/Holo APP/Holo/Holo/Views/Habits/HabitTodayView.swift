@@ -2,10 +2,7 @@
 //  HabitTodayView.swift
 //  Holo
 //
-//  今天页（V2 §5）：日期与已记录数量 → 分节习惯列表（打卡主角/记数字/周月/坏习惯）
-//  → 底部轻量暂停入口。名称打开「今天的记录」；缝线只读；无顶部七天统计条。
-//  长按行卡 = 编辑/暂停/归档/删除直达（2026-10-18 东林拍板，长按换序退役，
-//  排序统一走更多 → 今天列表排序弹层）。
+//  今天页按用户的主题文件夹组织，习惯行保留直接记录入口。
 //
 
 import SwiftUI
@@ -14,7 +11,7 @@ import Combine
 struct HabitTodayView: View {
 
     @ObservedObject var model: HabitModuleViewModel
-    let onOpenAddHabit: () -> Void
+    let onOpenAddHabit: (UUID?) -> Void
     /// 打开「今天的记录」弹层
     var onOpenTodayRecords: (UUID) -> Void
     /// 打开习惯编辑表单（长按菜单「编辑习惯」，容器接 AddHabitSheet 编辑态）
@@ -25,18 +22,54 @@ struct HabitTodayView: View {
     var focusHabitId: UUID? = nil
     var onFocusConsumed: () -> Void = {}
 
+    // MARK: 光归处导演（2026-11-23 审美七项 P1）
+
+    /// 完成事件在本层统一消费一次，再分发到行内点亮与页面级飞行
+    @StateObject private var lightDirector = HabitLightDirector()
+    @ObservedObject private var motionCenter = HoloMotionFeedbackCenter.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.holoMotionSurfaceIsActive) private var parentSurfaceActive
+    @AppStorage(HoloMotionRollout.completionKey) private var completionMotionEnabled = true
+
+    /// 等待弹层收起中（收起后按转场时长延迟再播）
+    @State private var wasWaitingForSurface = false
+    /// 上一帧「已记录习惯」集合（撤销打卡时清理导演状态）
+    @State private var recordedHabitIds: Set<UUID> = []
+    /// 数值/计数习惯对应的目标副标题缓存（页级批量预计算，避免滚动时每行主线程查 CoreData）
+    @State private var goalSublines: [UUID: String] = [:]
+
+    private var lampMotionAllowed: Bool {
+        completionMotionEnabled && !reduceMotion
+    }
+
+    /// 弹层遮住今天页时不消费事件（含本页自己的 sheet）
+    private var lightSurfaceActive: Bool {
+        parentSurfaceActive && presentedSheet == nil
+    }
+
     // MARK: 弹层状态
 
-    /// 测量输入目标（记录/再记录）
-    @State private var measureInputTarget: HabitRowSnapshot?
-    /// 补录的习惯选择
-    @State private var showRetroactiveHabitPicker = false
+    @State private var presentedSheet: HabitTodaySheet?
+
+    @AppStorage("habit.today.collapsedFolders") private var collapsedFolderStorage = ""
+
+    private var collapsedFolders: Set<UUID> {
+        Set(collapsedFolderStorage.split(separator: ",").compactMap { UUID(uuidString: String($0)) })
+    }
+
+    private func setFolderCollapsed(_ id: UUID, to collapsed: Bool) {
+        var ids = collapsedFolders
+        if collapsed { ids.insert(id) } else { ids.remove(id) }
+        collapsedFolderStorage = ids.map(\.uuidString).sorted().joined(separator: ",")
+    }
 
     // MARK: 排序（列表内长按换序已退役；顺序由更多 → 今天列表排序弹层落库）
 
     /// 主角区（每日打卡）显示上限，超出折叠（2026-10-15 东林拍板：放 4 个）
     private static let heroCardLimit = 4
-    @State private var heroExpanded = false
+    /// 折叠记忆（2026-11-21 东林反馈）：超过 4 张卡时记住展开状态，不再每次进入重置成折叠
+    @AppStorage("habit.today.heroExpanded") private var heroExpanded = false
 
     private var orderedRows: [HabitRowSnapshot] {
         model.todayRows
@@ -73,35 +106,171 @@ struct HabitTodayView: View {
                 LazyVStack(alignment: .leading, spacing: HoloSpacing.sm) {
                     headerSection
 
-                    if model.todayRows.isEmpty {
+                    if model.todayRows.isEmpty, model.folders.isEmpty {
                         emptyState
                     } else {
-                        sectionList
+                        if model.folders.isEmpty {
+                            sectionList
+                        } else {
+                            folderList
+                        }
                         pausedEntry
                     }
                 }
+                // 光归处：内容坐标系 + 起终点收集 + 飞行层（与内容同系，滚动不错位）
+                .coordinateSpace(name: HabitTodayLightSpace.content)
+                .overlay(alignment: .topLeading) {
+                    HabitLightFlightOverlay(store: lightDirector.flightStore) {
+                        lightDirector.land($0)
+                    }
+                }
+                .modifier(HabitLegacyContentTopReporter())
+                // 所有几何上报统一写入非发布的 lightDirector.stage，彻底避免滚动或布局微调触发整页重算
+                .onPreferenceChange(HabitLampOriginKey.self) { lightDirector.stage.rowLampOrigins = $0 }
+                .onPreferenceChange(HabitLampDestinationKey.self) { lightDirector.stage.headerLampCenters = $0 }
+                .onPreferenceChange(HabitTallyVisibleKey.self) { lightDirector.stage.tallyIsFullyVisible = $0 }
+                // 还没量到（首帧之前）按没滚动算；那时小灯必然完整可见，走不到「往上飞走」这支
+                .onPreferenceChange(HabitContentTopKey.self) { lightDirector.stage.contentTopInViewport = $0 ?? 0 }
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.top, HoloSpacing.xs)
                 .padding(.bottom, 40)
             }
+            .modifier(HabitScrollOffsetTracker(director: lightDirector))
+            .coordinateSpace(name: HabitTodayLightSpace.viewport)
             .onAppear {
                 consumeFocus(proxy)
+                recordedHabitIds = currentRecordedHabitIds()
+                reloadGoalSublines()
+                dispatchHabitLightEvents()
             }
             .onChange(of: focusHabitId) { _, _ in consumeFocus(proxy) }
-        }
-        .sheet(item: $measureInputTarget) { snapshot in
-            HabitMeasureInputSheet(snapshot: snapshot) { value, note in
-                await model.record(kind: .addNumeric(value: value), habitId: snapshot.id, note: note)
+            .onChange(of: model.todayRows.map(\.id)) { _, _ in consumeFocus(proxy) }
+            // 同步分发：与数据更新落在同一次界面刷新里就压住页头小灯。
+            // 用 .task 会晚一拍，小灯会先亮一帧再被压住（模拟器连拍实抓）
+            .onChange(of: lightDelivery) { _, _ in
+                dispatchHabitLightEvents()
+            }
+            .onChange(of: model.todayRows) { _, rows in
+                cancelLightsForUnrecorded(rows)
+                reloadGoalSublines()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in
+                reloadGoalSublines()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { lightDirector.clearTransient() }
             }
         }
-        .sheet(isPresented: $showRetroactiveHabitPicker) {
-            RetroactiveHabitPicker(model: model)
+        .sheet(item: $presentedSheet) { route in
+            switch route {
+            case .numeric(let snapshot):
+                HabitMeasureInputSheet(snapshot: snapshot) { value, note in
+                    await model.record(kind: .addNumeric(value: value), habitId: snapshot.id, note: note)
+                }
+            case .retroactive:
+                RetroactiveHabitPicker(model: model)
+            case .move(let row):
+                HabitFolderMoveSheet(model: model, row: row)
+            case .addExisting(let folder):
+                HabitFolderEditSheet(model: model, folder: folder)
+            }
         }
+    }
+
+    // MARK: 光归处：事件分发（一处消费，两路播放）
+
+    /// 事件投递信号：今天页各习惯的完成世代 + 三个门控，任一变化即重新评估
+    private struct HabitLightDelivery: Hashable {
+        var generations: [UUID: UUID]
+        var allowsMotion: Bool
+        var surfaceActive: Bool
+        var appActive: Bool
+    }
+
+    private var lightDelivery: HabitLightDelivery {
+        var generations: [UUID: UUID] = [:]
+        for row in model.todayRows {
+            generations[row.id] = motionCenter.generations[HoloMotionSubject(domain: .habit, id: row.id)]
+        }
+        return HabitLightDelivery(generations: generations,
+                                  allowsMotion: lampMotionAllowed,
+                                  surfaceActive: lightSurfaceActive,
+                                  appActive: scenePhase == .active)
+    }
+
+    /// 事件分发：常规路径同步消费，与数据更新落在同一次界面刷新里；
+    /// 只有「等弹层退出」这一种情况需要延迟。
+    private func dispatchHabitLightEvents() {
+        guard lampMotionAllowed, scenePhase == .active else {
+            // 关闭动效 / 后台：与 HoloRecordArrival 同口径，直接取走丢弃，重开不补播
+            for row in model.todayRows {
+                _ = motionCenter.consume(HoloMotionSubject(domain: .habit, id: row.id),
+                                         enabled: false, isVisible: true)
+            }
+            return
+        }
+        guard lightSurfaceActive else {
+            // 弹层遮住：事件留在账上，等弹层收起后（信号变化）再播
+            wasWaitingForSurface = true
+            return
+        }
+        if wasWaitingForSurface {
+            wasWaitingForSurface = false
+            // 等弹层收起转场结束再点亮，避免灯在被遮住的列表里提前亮完
+            Task { @MainActor in
+                do { try await Task.sleep(for: .seconds(HoloScreenTransitionMetrics.duration)) } catch { return }
+                drainHabitLightEvents()
+            }
+            return
+        }
+        drainHabitLightEvents()
+    }
+
+    /// 把账上的完成事件取走，分发行内点亮与飞行
+    private func drainHabitLightEvents() {
+        guard lampMotionAllowed, scenePhase == .active, lightSurfaceActive else { return }
+        for row in model.todayRows {
+            let subject = HoloMotionSubject(domain: .habit, id: row.id)
+            guard let event = motionCenter.consume(subject, enabled: true, isVisible: true) else { continue }
+            lightDirector.handle(event: event,
+                                 habitId: row.id,
+                                 color: Color(hex: row.colorHex),
+                                 flight: flightPlan(for: row))
+        }
+    }
+
+    /// 起飞决策（规则在 HabitLightDirector.flightPlan）：这一层只负责把量到的位置交过去
+    private func flightPlan(for row: HabitRowSnapshot) -> HabitLightFlightPlan? {
+        HabitLightDirector.flightPlan(start: lightDirector.stage.rowLampOrigins[row.id],
+                                      destination: lightDirector.stage.headerLampCenters[row.id],
+                                      tallyCount: model.todayLights.count,
+                                      stage: lightDirector.stage)
+    }
+
+    private func currentRecordedHabitIds() -> Set<UUID> {
+        Set(model.todayRows.filter { $0.today.isRecorded }.map(\.id))
+    }
+
+    /// 撤销打卡（isRecorded true→false）：清理该习惯的点火 / 飞行 / 页头占位
+    private func cancelLightsForUnrecorded(_ rows: [HabitRowSnapshot]) {
+        let recorded = Set(rows.filter { $0.today.isRecorded }.map(\.id))
+        for removed in recordedHabitIds.subtracting(recorded) {
+            lightDirector.cancel(habitId: removed)
+        }
+        recordedHabitIds = recorded
     }
 
     /// 定位到目标习惯（「去今天记录」回跳；等行渲染完成后再滚）
     private func consumeFocus(_ proxy: ScrollViewProxy) {
-        guard let focusHabitId else { return }
+        guard let focusHabitId, let row = model.todayRows.first(where: { $0.id == focusHabitId }) else { return }
+        if let folderID = row.folderID {
+            setFolderCollapsed(folderID, to: false)
+        }
+        if model.folders.isEmpty,
+           let index = groupedRows[.checkInHero]?.firstIndex(where: { $0.id == focusHabitId }),
+           index >= Self.heroCardLimit {
+            heroExpanded = true
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             withAnimation {
                 proxy.scrollTo(focusHabitId, anchor: .center)
@@ -110,16 +279,36 @@ struct HabitTodayView: View {
         }
     }
 
+    private func reloadGoalSublines() {
+        var next: [UUID: String] = [:]
+        for row in model.todayRows where row.kind != .checkIn && !row.isBadHabit {
+            if let habit = HabitRepository.shared.findHabit(by: row.id),
+               !habit.isInvalidated,
+               let subline = GoalHabitSourceLink.tileSubline(for: habit) {
+                next[row.id] = subline
+            }
+        }
+        if next != goalSublines {
+            goalSublines = next
+        }
+    }
+
     private func habitRow(_ row: HabitRowSnapshot) -> some View {
         HabitRowView(
             snapshot: row,
             isSaving: model.coordinator.savingHabitIds.contains(row.id),
             inlineErrorMessage: model.inlineError?.habitId == row.id ? model.inlineError?.message : nil,
+            ignitionToken: lightDirector.ignitions[row.id],
+            goalSubline: goalSublines[row.id],
             onOpenTodayRecords: {
                 onOpenTodayRecords(row.id)
             },
             onToggleCheckIn: {
-                Task { await model.record(kind: .toggleCheckIn, habitId: row.id) }
+                // 来源是今天页：好习惯首次完成的回执触感延后到灯最亮那一刻（§4.8）
+                Task {
+                    await model.record(kind: .toggleCheckIn, habitId: row.id,
+                                       deferCompletionHapticToLamp: true)
+                }
             },
             onIncrement: {
                 Task { await model.record(kind: .increment(amount: 1), habitId: row.id) }
@@ -128,54 +317,100 @@ struct HabitTodayView: View {
                 Task { await model.record(kind: .removeLatestNumeric, habitId: row.id) }
             },
             onMeasureRecord: {
-                measureInputTarget = row
+                presentedSheet = .numeric(row)
             }
         )
-        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings)
+        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings) {
+            presentedSheet = .move(row)
+        }
     }
 
-    // MARK: 头部（日期 + 已记录数量 + 补录入口；P2 撤筛选，2026-10-15 东林拍板）
+    // MARK: 头部（日期 + 今日的灯 + 补录入口；「已记录 N 项」挪到第二行，P1 光归处）
 
     private var headerSection: some View {
-        HStack(spacing: 6) {
-            Text(dateLineText)
-                .font(.system(size: 13))
-                .foregroundColor(.holoToolTextSecondary)
-            Text("·")
-                .font(.system(size: 13))
-                .foregroundColor(.holoToolTextSecondary.opacity(0.5))
-            Text(String(localized: "今天已记录 \(model.recordedTodayCount) 项"))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(model.recordedTodayCount > 0 ? .holoPrimary : .holoToolTextSecondary)
+        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
+            HStack(spacing: 6) {
+                Text(dateLineText)
+                    .font(.system(size: 13))
+                    .foregroundColor(.holoToolTextSecondary)
 
-            Spacer(minLength: 0)
+                Spacer(minLength: 0)
 
-            Button {
-                showRetroactiveHabitPicker = true
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 11))
-                        .foregroundColor(.holoToolTextSecondary)
-                    Text(String(localized: "补录"))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.holoToolText)
+                Button {
+                    presentedSheet = .retroactive
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 11))
+                            .foregroundColor(.holoToolTextSecondary)
+                        Text(String(localized: "补录"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.holoToolText)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 30)
+                    .background(Capsule().fill(Color.holoToolInset))
                 }
-                .padding(.horizontal, 10)
-                .frame(minHeight: 30)
-                .background(Capsule().fill(Color.holoToolInset))
+                .buttonStyle(HoloPressStyle())
+                .accessibilityIdentifier("habit.today.retroactive")
             }
-            .buttonStyle(HoloPressStyle())
-            .accessibilityIdentifier("habit.today.retroactive")
+            .accessibilityElement(children: .combine)
+
+            if !model.todayLights.isEmpty {
+                todayLightsRow
+            }
         }
-        .accessibilityElement(children: .combine)
     }
 
-    private var dateLineText: String {
+    /// 第二行：今天点亮了 N / M + 一排小灯（M > 12 只留文字；飞行落地前 N 与小灯先压住）
+    private var todayLightsRow: some View {
+        let lights = model.todayLights
+        let lit = lights.filter { $0.isLit && !lightDirector.pendingLanding.contains($0.id) }.count
+        return HStack(spacing: HoloSpacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: HoloSpacing.xs) {
+                Text("今天点亮了")
+                    .font(.system(size: 13))
+                    .foregroundColor(.holoToolTextSecondary)
+                Text("\(lit)")
+                    .font(.holoHeroNumber(size: 17))
+                    .foregroundColor(lit > 0 ? .holoToolText : .holoToolTextSecondary)
+                    .contentTransition(.numericText(value: Double(lit)))
+                Text("/ \(lights.count)")
+                    .font(.system(size: 13))
+                    .foregroundColor(.holoToolTextSecondary)
+            }
+            Spacer(minLength: 0)
+            if lights.count <= HabitTodayLightsMetrics.maxLampCount {
+                HStack(spacing: HabitTodayLightsMetrics.lampSpacing) {
+                    ForEach(lights) { light in
+                        HabitTodayHeaderLamp(
+                            light: light,
+                            color: Color(hex: light.colorHex),
+                            landingSuppressed: lightDirector.pendingLanding.contains(light.id),
+                            animatesLanding: lampMotionAllowed
+                        )
+                    }
+                }
+                .accessibilityHidden(true)
+                // 小灯排是否完整露在视口里（iOS 18+ 仅测量 content 静态 Y + onScrollGeometryChange 推导，
+                // 消除滚动每帧 GeometryReader + PreferenceKey 树归约）
+                .modifier(HabitTallyGeometryReporter(director: lightDirector))
+            }
+        }
+        .animation(HoloAnimation.lightLandPulse, value: lit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("今天点亮了 \(lit) / \(lights.count)"))
+    }
+
+    private static let dateLineFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale.current
         formatter.setLocalizedDateFormatFromTemplate("MMMMd EEEE")
-        return formatter.string(from: model.projectionNow)
+        return formatter
+    }()
+
+    private var dateLineText: String {
+        Self.dateLineFormatter.string(from: model.projectionNow)
     }
 
     // MARK: 分节列表（今天的打卡主角 → 记数字 → 每周每月 → 想减少的事）
@@ -288,26 +523,38 @@ struct HabitTodayView: View {
                 .accessibilityHint(Text(String(localized: "连续打卡中")))
 
                 Button {
-                    Task { await model.record(kind: .toggleCheckIn, habitId: row.id) }
+                    // 来源是今天页：好习惯首次完成的回执触感延后到灯最亮那一刻（§4.8）
+                    Task {
+                        await model.record(kind: .toggleCheckIn, habitId: row.id,
+                                           deferCompletionHapticToLamp: true)
+                    }
                 } label: {
                     Group {
                         if done {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 24, weight: .bold))
-                                .foregroundColor(.white)
-                                .frame(width: 56, height: 56)
-                                .background(Circle().fill(accent))
+                            // 已打卡 = 一盏更大的习惯灯（主角卡按比例放大）
+                            HabitLampView(
+                                color: accent,
+                                ignitionToken: lightDirector.ignitions[row.id],
+                                allowsMotion: lampMotionAllowed,
+                                lampDiameter: HabitTodayLightsMetrics.heroLampDiameter
+                            )
+                            .frame(width: 56, height: 56)
+                            .transition(.opacity)
                         } else {
                             Text(String(localized: "打卡"))
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(accent)
                                 .frame(width: 66, height: 52)
                                 .background(Capsule().fill(accent.opacity(0.14)))
+                                .transition(.opacity)
                         }
                     }
+                    .animation(HoloAnimation.reducedFade, value: done)
                 }
                 .buttonStyle(HoloPressStyle())
                 .disabled(model.coordinator.savingHabitIds.contains(row.id))
+                // 光点起飞起点 = 主角卡打卡灯中心
+                .habitLampOrigin(id: row.id)
                 .accessibilityIdentifier("habit.row.\(row.id).record")
                 .accessibilityLabel(Text(done ? String(localized: "取消打卡") : String(localized: "打卡")))
             }
@@ -335,7 +582,9 @@ struct HabitTodayView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(accent.opacity(0.25), lineWidth: 1)
         )
-        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings)
+        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings) {
+            presentedSheet = .move(row)
+        }
     }
 
     /// 大卡副行：没打卡给习惯名+激励，已打卡给习惯名；周条贴卡底
@@ -344,6 +593,84 @@ struct HabitTodayView: View {
         return row.streak?.value ?? 0 > 0
             ? "\(row.name) · \(String(localized: "别断了今天"))"
             : row.name
+    }
+
+    // MARK: 主题文件夹
+
+    @ViewBuilder
+    private var folderList: some View {
+        let folderIDs = Set(model.folders.map(\.id))
+        let grouped = Dictionary(grouping: model.todayRows) { row in
+            row.folderID.flatMap { folderIDs.contains($0) ? $0 : nil }
+        }
+
+        ForEach(model.folders) { folder in
+            let rows = grouped[folder.id] ?? []
+            let isCollapsed = collapsedFolders.contains(folder.id)
+            folderHeader(folder, count: rows.count, isCollapsed: isCollapsed)
+            if !isCollapsed {
+                if rows.isEmpty {
+                    addToFolderMenu(folder)
+                } else {
+                    habitRows(rows)
+                }
+            }
+        }
+
+        if let ungrouped = grouped[nil], !ungrouped.isEmpty {
+            sectionLabel(String(localized: "未分组"))
+            habitRows(ungrouped)
+        }
+    }
+
+    private func habitRows(_ rows: [HabitRowSnapshot]) -> some View {
+        ForEach(rows) { row in
+            habitRow(row)
+                .id(row.id)
+        }
+    }
+
+    private func folderHeader(_ folder: HabitFolderSummary, count: Int, isCollapsed: Bool) -> some View {
+        Button {
+            withAnimation(HoloAnimation.quick) { setFolderCollapsed(folder.id, to: !isCollapsed) }
+        } label: {
+            HStack(spacing: HoloSpacing.sm) {
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 16)
+                    .foregroundColor(.holoToolTextSecondary)
+                HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
+                Text(folder.name)
+                    .holoText(.body)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+            }
+            .foregroundColor(.holoToolText)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HoloPressStyle())
+        .accessibilityValue(isCollapsed
+                            ? String(localized: "已折叠，\(count) 项习惯")
+                            : String(localized: "已展开，\(count) 项习惯"))
+        .accessibilityIdentifier("habit.folder.\(folder.id)")
+    }
+
+    private func addToFolderMenu(_ folder: HabitFolderSummary) -> some View {
+        Menu {
+            if model.todayRows.contains(where: { $0.folderID != folder.id }) {
+                Button(String(localized: "从已有习惯添加")) { presentedSheet = .addExisting(folder) }
+            }
+            Button(String(localized: "新建习惯")) { onOpenAddHabit(folder.id) }
+        } label: {
+            Label(String(localized: "添加习惯"), systemImage: "plus")
+                .holoText(.supporting)
+                .foregroundColor(.holoToolAction)
+                .frame(minHeight: 44)
+        }
+        .padding(.leading, HoloSpacing.lg)
     }
 
     // MARK: 底部暂停轻量入口（有活跃列表且有暂停时）
@@ -372,77 +699,161 @@ struct HabitTodayView: View {
         }
     }
 
-    // MARK: 空状态（分形态，不伪装；全暂停/全归档/首次空；筛选已撤）
+    // MARK: 空状态（分形态，不伪装；全暂停/全归档/首次空；P5 #9 改一句话留白）
 
     @ViewBuilder
     private var emptyState: some View {
         if !model.pausedRows.isEmpty {
-            emptyCard(
-                title: String(localized: "给日常留一点空隙"),
-                message: String(localized: "暂停中的习惯和以前的记录都还在。"),
-                buttonTitle: String(localized: "查看暂停习惯"),
-                icon: "pause.circle"
-            ) {
-                onOpenLifecycleList()
-            }
+            HoloQuietEmptyState(
+                line: "给日常留一点空隙",
+                byline: "— \(String(localized: "暂停中的习惯和以前的记录都还在。"))",
+                actionTitle: "查看暂停习惯",
+                action: { onOpenLifecycleList() }
+            )
         } else if !model.archivedRows.isEmpty {
-            emptyCard(
-                title: String(localized: "习惯都已归档"),
-                message: String(localized: "想继续的时候，可以再找回来。"),
-                buttonTitle: String(localized: "查看归档习惯"),
-                icon: "archivebox"
-            ) {
-                onOpenLifecycleList()
-            }
+            HoloQuietEmptyState(
+                line: "习惯都已归档",
+                byline: "— \(String(localized: "想继续的时候，可以再找回来。"))",
+                actionTitle: "查看归档习惯",
+                action: { onOpenLifecycleList() }
+            )
         } else {
-            emptyCard(
-                title: String(localized: "从一件小事开始"),
-                message: String(localized: "先创建一个习惯，今天就能留下第一条记录。"),
-                buttonTitle: String(localized: "创建第一个习惯")
-            ) {
-                onOpenAddHabit()
+            HoloQuietEmptyState(
+                line: "从一件小事开始",
+                byline: "— \(String(localized: "先创建一个习惯，今天就能留下第一条记录。"))",
+                actionTitle: "创建第一个习惯",
+                action: { onOpenAddHabit(nil) }
+            )
+        }
+    }
+}
+
+// MARK: - 页头小灯（E 光归处的落点）
+
+/// 「今日的灯」的局部尺寸
+enum HabitTodayLightsMetrics {
+    /// 超过这个数量不画小灯，只显示文字（打卡也不飞）
+    static let maxLampCount = 12
+    /// 小灯直径与间距
+    static let lampDiameter: CGFloat = 9
+    static let lampSpacing: CGFloat = 6
+    /// 落地轻跳的放大峰值（scale 1 → 1.7 → 1）
+    static let landScale: CGFloat = 1.7
+    /// 轻跳里「放大」占整段时长的比例，其余时间回落
+    static let landRiseFraction: Double = 0.4
+    /// 主角大卡的灯体直径（56pt 命中区按 30/44 同比例放大）
+    static let heroLampDiameter: CGFloat = 38
+    /// 灯体中心与白色混合比例（深色更收敛，与行内灯一致）
+    static let mixFraction: Double = 0.55
+    static let mixFractionDark: Double = 0.35
+}
+
+/// 页头一颗小灯：未亮 = 边框灰；亮 = 习惯色径向渐变（同灯体按比例缩小）。
+/// 飞行落地前被 pendingLanding 压住画成未亮；落地（或兜底放行）后亮起并轻跳。
+/// 结构固定不变（灰底 + 亮层叠在一起，只变透明度）：不靠「插入一个新视图 + 过渡动画」来亮灯，
+/// 实测那种写法在亮灯同时起跳时会先在错位处闪一下、再灭一下才正常亮。
+private struct HabitTodayHeaderLamp: View {
+    let light: HabitTodayLight
+    let color: Color
+    let landingSuppressed: Bool
+    /// 是否播放落地轻跳（完成动效开关 + 系统减弱动态效果）
+    let animatesLanding: Bool
+    @Environment(\.colorScheme) private var scheme
+    /// 轻跳的当前缩放（1 = 静止）。用状态动画驱动：KeyframeAnimator 在这种
+    /// 「视图插入即起播」的场景下实测不播（模拟器连拍：落地后小灯始终 9pt 没有放大）
+    @State private var litScale: CGFloat = 1
+
+    private var showsLit: Bool {
+        light.isLit && !landingSuppressed
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.holoToolBorder)
+            Circle()
+                .fill(litGradient)
+                .opacity(showsLit ? 1 : 0)
+        }
+        .scaleEffect(litScale)
+        .frame(width: HabitTodayLightsMetrics.lampDiameter,
+               height: HabitTodayLightsMetrics.lampDiameter)
+        // 亮 / 熄都是 0.25s 淡变；落地轻跳由 playLandingPulse 用状态动画播
+        .animation(HoloAnimation.reducedFade, value: showsLit)
+        .onChange(of: showsLit) { _, isLit in
+            if isLit {
+                if animatesLanding { playLandingPulse() }
+            } else {
+                litScale = 1
             }
+        }
+        // 终点上报：小灯中心（habitToday 坐标系）
+        .background(
+            GeometryReader { geo in
+                let frame = geo.frame(in: .named(HabitTodayLightSpace.content))
+                Color.clear.preference(
+                    key: HabitLampDestinationKey.self,
+                    value: [light.id: CGPoint(x: frame.midX, y: frame.midY)]
+                )
+            }
+        )
+        .accessibilityHidden(true)
+    }
+
+    /// 落地轻跳：scale 1 → 1.7 → 1，共 lightLandDuration。只在「未亮 → 亮」的变化时播；
+    /// 打开页面时已经亮着的灯不跳
+    private func playLandingPulse() {
+        litScale = 1
+        Task { @MainActor in
+            withAnimation(HoloAnimation.lightLandRise) { litScale = HabitTodayLightsMetrics.landScale }
+            try? await Task.sleep(
+                for: .seconds(HoloAnimation.lightLandDuration * HabitTodayLightsMetrics.landRiseFraction))
+            withAnimation(HoloAnimation.lightLandFall) { litScale = 1 }
         }
     }
 
-    private func emptyCard(title: String, message: String,
-                           buttonTitle: String? = nil,
-                           icon: String = "leaf",
-                           action: (() -> Void)? = nil) -> some View {
-        VStack(spacing: HoloSpacing.md) {
-            Image(systemName: icon)
-                .font(.system(size: 24, weight: .light))
-                .foregroundColor(.holoPrimary.opacity(0.7))
-                .frame(width: 52, height: 52)
-                .background(RoundedRectangle(cornerRadius: 17).fill(Color.holoToolInset))
-            Text(title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(.holoToolText)
-            Text(message)
-                .font(.system(size: 12))
-                .foregroundColor(.holoToolTextSecondary)
-                .multilineTextAlignment(.center)
-            if let buttonTitle, let action {
-                Button(action: action) {
-                    Text(buttonTitle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.holoToolOnAction)
-                        .padding(.horizontal, 18)
-                        .frame(minHeight: 44)
-                        .background(Capsule().fill(Color.holoToolAction))
-                }
-                .buttonStyle(HoloPressStyle())
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
+    private var litGradient: RadialGradient {
+        RadialGradient(
+            colors: [
+                color.holoMixed(
+                    with: .white,
+                    fraction: scheme == .dark
+                        ? HabitTodayLightsMetrics.mixFractionDark
+                        : HabitTodayLightsMetrics.mixFraction),
+                color
+            ],
+            center: .center,
+            startRadius: 0,
+            endRadius: HabitTodayLightsMetrics.lampDiameter / 2
+        )
     }
 }
 
 // MARK: - 测量输入弹层
 
+private enum HabitTodaySheet: Identifiable {
+    case numeric(HabitRowSnapshot)
+    case retroactive
+    case move(HabitRowSnapshot)
+    case addExisting(HabitFolderSummary)
+
+    var id: String {
+        switch self {
+        case .numeric(let row): return "numeric-\(row.id)"
+        case .retroactive: return "retroactive"
+        case .move(let row): return "move-\(row.id)"
+        case .addExisting(let folder): return "folder-\(folder.id)"
+        }
+    }
+}
+
 /// 测量记录输入：有限非负数值（含真实 0），可选备注（方案 §8.2/§11.4）
 struct HabitMeasureInputSheet: View {
+
+    private enum Field: Hashable {
+        case value
+        case note
+    }
 
     let snapshot: HabitRowSnapshot
     var onSave: (Double, String?) async -> Bool
@@ -453,102 +864,114 @@ struct HabitMeasureInputSheet: View {
     @State private var errorMessage: String?
     @State private var isSaving = false
     @State private var showDismissAlert = false
-    @FocusState private var valueFocused: Bool
+    @FocusState private var focusedField: Field?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.lg) {
-            Text(String(localized: "记录\(snapshot.name)"))
-                .font(.holoHeading)
-                .foregroundColor(.holoToolText)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    TextField(unitPlaceholder, text: $valueText)
-                        #if canImport(UIKit)
-                        .keyboardType(.decimalPad)
-                        #endif
-                        .font(.system(size: 26, weight: .semibold).monospacedDigit())
-                        .foregroundColor(.holoToolText)
-                        .focused($valueFocused)
-                        .accessibilityIdentifier("habit.measure.value")
-                    if !unitText.isEmpty {
-                        Text(unitText)
-                            .font(.system(size: 15))
-                            .foregroundColor(.holoToolTextSecondary)
+        HoloSheetScaffold(
+            title: String(localized: "记录\(snapshot.name)"),
+            onClose: {
+                // 与原「取消」同语义：空内容直接关，动过就先确认（§2.3）
+                if valueText.isEmpty && note.isEmpty { dismiss() } else { showDismissAlert = true }
+            },
+            primaryTitle: isSaving ? String(localized: "保存中…") : String(localized: "保存"),
+            primaryAction: { Task { await save() } },
+            primaryDisabled: isSaving || !isValidInput,
+            primaryHint: inputHint,
+            footerBackground: .clear,
+            footerShowsDivider: false,
+            primaryIdentifier: "habit.record.save"
+        ) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: HoloSpacing.md) {
+                    if snapshot.kind == .count, let total = snapshot.today.todayValue {
+                        Text("今天已累计 \(HabitPresentationProjector.formatValue(total)) \(unitText)")
+                            .holoText(.metadata)
+                            .foregroundStyle(Color.holoToolTextSecondary)
                     }
-                }
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(size: 12))
-                        .foregroundColor(.holoToolError)
-                }
-            }
-            .padding()
-            .background(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous).fill(Color.holoToolInset))
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            TextField(unitPlaceholder, text: $valueText)
+                                #if canImport(UIKit)
+                                .keyboardType(.decimalPad)
+                                #endif
+                                .font(.system(size: 26, weight: .semibold).monospacedDigit())
+                                .foregroundColor(.holoToolText)
+                                .focused($focusedField, equals: .value)
+                                .accessibilityIdentifier("habit.measure.value")
+                            if !unitText.isEmpty {
+                                Text(unitText)
+                                    .font(.system(size: 15))
+                                    .foregroundColor(.holoToolTextSecondary)
+                            }
+                        }
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.system(size: 12))
+                                .foregroundColor(.holoToolError)
+                        }
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous).fill(Color.holoToolInset))
 
-            TextField(String(localized: "备注（可选）"), text: $note)
-                .font(.holoBody)
-                .foregroundColor(.holoToolText)
-                .padding()
-                .background(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous).fill(Color.holoToolInset))
-
-            HStack(spacing: HoloSpacing.md) {
-                Button {
-                    if valueText.isEmpty && note.isEmpty { dismiss() } else { showDismissAlert = true }
-                } label: {
-                    Text(String(localized: "取消"))
-                        .font(.system(size: 15, weight: .medium))
+                    TextField(String(localized: "备注（可选）"), text: $note)
+                        .font(.holoBody)
                         .foregroundColor(.holoToolText)
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(Capsule().fill(Color.holoToolInset))
+                        .focused($focusedField, equals: .note)
+                        .submitLabel(.done)
+                        .onSubmit { focusedField = nil }
+                        .padding()
+                        .background(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous).fill(Color.holoToolInset))
                 }
-                .buttonStyle(HoloPressStyle())
-
-                Button {
-                    Task { await save() }
-                } label: {
-                    Text(isSaving ? String(localized: "保存中…") : String(localized: "保存"))
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.holoToolOnAction)
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(Capsule().fill(Color.holoToolAction))
-                }
-                .buttonStyle(HoloPressStyle())
-                .accessibilityIdentifier("habit.record.save")
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, HoloSpacing.md)
+                .padding(.bottom, HoloSpacing.sm)
             }
-
-            Spacer(minLength: 0)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .padding(HoloSpacing.lg)
-        .presentationDetents([.height(320)])
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(String(localized: "完成")) { valueFocused = false }
-            }
-        }
-        .onAppear { valueFocused = true }
+        .presentationDetents([.height(300)])
+        .onAppear { focusedField = .value }
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving || !valueText.isEmpty || !note.isEmpty)
         .unsavedChangesAlert(isPresented: $showDismissAlert) { dismiss() }
     }
 
-    private var unitText: String { snapshot.target?.unit ?? "" }
-
-    private var unitPlaceholder: String {
-        snapshot.kind == .measure ? String(localized: "输入今天的数值") : String(localized: "输入数量")
+    /// 输入是否可保存（Locale 合法数值且过符号门槛）。无效即置灰主按钮，
+    /// 不再「点了才报错」（11-05 挑刺 P2）
+    private var isValidInput: Bool {
+        parsedValue != nil
     }
 
-    private func save() async {
-        guard !isSaving else { return }
-        // Locale 合法小数 + 有限值（方案 §11.4）；测量允许 0
+    /// 主按钮置灰时的一行原因
+    private var inputHint: String? {
+        guard !isSaving, !isValidInput else { return nil }
+        return valueText.trimmingCharacters(in: .whitespaces).isEmpty
+            ? String(localized: "输入本次数值后可保存")
+            : String(localized: "数值格式不对，例如 70.5")
+    }
+
+    /// 当前输入解析结果（save 与置灰判断共用同一套口径）
+    private var parsedValue: Double? {
         let formatter = NumberFormatter()
         formatter.locale = Locale.current
         formatter.numberStyle = .decimal
         guard let number = formatter.number(from: valueText.trimmingCharacters(in: .whitespaces)),
-              let value = number as? Double, value.isFinite, snapshot.kind == .count ? value > 0 : value >= 0 else {
-            errorMessage = String(localized: "请输入有效的数值（不能为空或负数）")
-            valueFocused = true
+              let value = number as? Double, value.isFinite,
+              snapshot.kind == .count ? value > 0 : value >= 0 else { return nil }
+        return value
+    }
+
+    private var unitText: String { snapshot.unit }
+
+    private var unitPlaceholder: String {
+        snapshot.kind == .measure ? String(localized: "本次测量值") : String(localized: "本次数量")
+    }
+
+    private func save() async {
+        guard !isSaving, let value = parsedValue else {
+            if parsedValue == nil {
+                errorMessage = String(localized: "请输入有效的数值（不能为空或负数）")
+                focusedField = .value
+            }
             return
         }
         isSaving = true

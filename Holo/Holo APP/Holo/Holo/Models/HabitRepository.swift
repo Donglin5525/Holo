@@ -309,10 +309,13 @@ class HabitRepository: ObservableObject {
         isBadHabit: Bool = false,
         reminderMode: HabitReminderMode = .follow,
         reminderTime: (hour: Int, minute: Int) = (hour: 9, minute: 0),
-        dayEndTime: (hour: Int, minute: Int) = (hour: 0, minute: 0)
+        dayEndTime: (hour: Int, minute: Int) = (hour: 0, minute: 0),
+        folderID: UUID? = nil,
+        prefersQuantityInput: Bool? = nil
     ) throws -> Habit {
         if !isReady { setup() }
         // 计算新的排序顺序
+        try validateHabitFolder(folderID)
         let maxSortOrder = activeHabits.map { $0.sortOrder }.max() ?? -1
 
         let habit = Habit.create(
@@ -334,7 +337,10 @@ class HabitRepository: ObservableObject {
             dayEndTime: dayEndTime
         )
         
-        try context.save()
+        habit.folderID = folderID
+        habit.prefersQuantityInput = prefersQuantityInput.map { NSNumber(value: $0) }
+        do { try context.save() }
+        catch { context.delete(habit); throw error }
         loadActiveHabits()
         // 新建习惯需出现在今日看板；看板白名单非空时自动纳入（不限频率），避免新建后看不到
         HabitStatsDisplaySettings.shared.addDashboardHabitIfNeeded(habit.id)
@@ -352,7 +358,9 @@ class HabitRepository: ObservableObject {
     /// 更新习惯
     func updateHabit(_ habit: Habit, updates: HabitUpdates) throws {
         if !isReady { setup() }
+        if let unit = updates.unit { try validateStorageUnitChange(for: habit, to: unit) }
         if let type = updates.type, type.rawValue != habit.type {
+            habit.cumulativeStartDay = nil
             habit.type = type.rawValue
             bridgeRecordsForTypeChange(habit, to: type)
         }
@@ -363,7 +371,10 @@ class HabitRepository: ObservableObject {
         if let targetCount = updates.targetCount { habit.targetCount = NSNumber(value: targetCount) }
         if let targetValue = updates.targetValue { habit.targetValue = NSNumber(value: targetValue) }
         if let unit = updates.unit { habit.unit = unit }
-        if let aggregationType = updates.aggregationType { habit.aggregationType = aggregationType.rawValue }
+        if let aggregationType = updates.aggregationType {
+            habit.habitAggregationType = aggregationType
+            habit.cumulativeStartDay = nil
+        }
         if let isBadHabit = updates.isBadHabit { habit.isBadHabit = isBadHabit }
         if let reminderMode = updates.reminderMode { habit.habitReminderMode = reminderMode }
         if let reminderTime = updates.reminderTime { habit.reminderTime = reminderTime }
@@ -564,14 +575,40 @@ class HabitRepository: ObservableObject {
     }
     
     // MARK: - Record Operations
+
+    func validateHabitFolder(_ id: UUID?) throws {
+        guard let id else { return }
+        let request = NSFetchRequest<HabitFolder>(entityName: "HabitFolder")
+        request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+        request.fetchLimit = 1
+        guard try context.count(for: request) > 0 else { throw HabitError.notFound }
+    }
+
+    func hasRecordedMeasurement(for habit: Habit) -> Bool {
+        guard habit.isNumericType, habit.configuredAggregationType == .latest else { return false }
+        return getAllRecords(for: habit).contains { $0.valueDouble?.isFinite == true }
+    }
+
+    func validateStorageUnitChange(for habit: Habit, to unit: String?) throws {
+        let implicitUnit = habit.isCountType ? String(localized: "次") : nil
+        let oldUnit = HoloQuantityUnit.label(habit.unit) ?? implicitUnit
+        let newUnit = HoloQuantityUnit.label(unit) ?? implicitUnit
+        guard !HoloQuantityUnit.sameStorageUnit(oldUnit, newUnit) else { return }
+        // 回收站中的原值也可能恢复，所以同一序列需要沿用原口径。
+        let request = HabitRecord.fetchRequest()
+        request.predicate = NSPredicate(format: "habitId == %@ AND value != nil", habit.id as CVarArg)
+        request.fetchLimit = 1
+        guard try context.count(for: request) == 0 else { throw HabitError.unitChangeRequiresNewSeries }
+    }
     
     /// 打卡（打卡型习惯）- 切换今日完成状态
     /// - Parameters:
     ///   - habit: 习惯
     ///   - note: 本次打卡备注（取消打卡时忽略；AI/手动补备注传入）
+    ///   - analyticsSource: 埋点来源标识（manual=手动 UI，ai=AI 对话记打卡）
     /// - Returns: 当前完成状态
     @discardableResult
-    func toggleCheckIn(for habit: Habit, note: String? = nil) throws -> Bool {
+    func toggleCheckIn(for habit: Habit, note: String? = nil, analyticsSource: String = "manual") throws -> Bool {
         if !isReady { setup() }
         guard habit.isCheckInType else { return false }
         // 暂停期不打卡（详情页/磁贴/AI 工具/小组件共用此闸）；想打卡先恢复
@@ -593,7 +630,7 @@ class HabitRepository: ObservableObject {
                 NotificationCenter.default.post(
                     name: .holoHabitCheckinDidRecord,
                     object: nil,
-                    userInfo: ["kind": "check"]
+                    userInfo: ["kind": "check", "source": analyticsSource]
                 )
             }
             return existingRecord.isCompleted
@@ -606,7 +643,7 @@ class HabitRepository: ObservableObject {
             NotificationCenter.default.post(
                 name: .holoHabitCheckinDidRecord,
                 object: nil,
-                userInfo: ["kind": "check"]
+                userInfo: ["kind": "check", "source": analyticsSource]
             )
             return true
         }
@@ -619,10 +656,24 @@ class HabitRepository: ObservableObject {
     ///   - note: 备注
     /// - Returns: 新建的记录
     @discardableResult
-    func addNumericRecord(for habit: Habit, value: Double, note: String? = nil) throws -> HabitRecord {
+    func addNumericRecord(
+        for habit: Habit, value: Double, note: String? = nil, analyticsSource: String = "manual", recordID: UUID? = nil
+    ) throws -> HabitRecord {
         // 暂停期不记数，与打卡型同一道闸
         guard !habit.isPaused else { throw HabitError.habitIsPaused }
+        if let recordID {
+            let request = HabitRecord.fetchRequest()
+            request.predicate = NSPredicate(format: "id == %@", recordID as CVarArg)
+            request.fetchLimit = 1
+            if let existing = try context.fetch(request).first {
+                guard existing.habitId == habit.id, existing.deletedAt == nil, existing.valueDouble != nil else {
+                    throw HabitError.invalidData
+                }
+                return existing
+            }
+        }
         let record = HabitRecord.createNumeric(in: context, habit: habit, value: value, note: note)
+        if let recordID { record.id = recordID }
 
         do { try context.save() }
         catch { context.delete(record); throw error }
@@ -631,16 +682,16 @@ class HabitRepository: ObservableObject {
         NotificationCenter.default.post(
             name: .holoHabitCheckinDidRecord,
             object: nil,
-            userInfo: ["kind": "numeric"]
+            userInfo: ["kind": "numeric", "source": analyticsSource]
         )
 
         return record
     }
-    
+
     /// 快捷 +1（计数类数值型习惯）
     @discardableResult
-    func incrementCount(for habit: Habit, by amount: Int = 1) throws -> HabitRecord {
-        return try addNumericRecord(for: habit, value: Double(amount))
+    func incrementCount(for habit: Habit, by amount: Int = 1, analyticsSource: String = "manual") throws -> HabitRecord {
+        return try addNumericRecord(for: habit, value: Double(amount), analyticsSource: analyticsSource)
     }
     
     /// 删除记录
@@ -653,13 +704,18 @@ class HabitRepository: ObservableObject {
     /// - Returns: 是否成功删除（false = 今日无记录可删，不抛错）
     @discardableResult
     func removeLatestTodayRecord(for habit: Habit) throws -> Bool {
+        try removeLatestTodayRecordValue(for: habit) != nil
+    }
+
+    func removeLatestTodayRecordValue(for habit: Habit) throws -> Double? {
         if !isReady { setup() }
         // 历史迁移或同步可能留下空值记录；撤销只针对最新一笔有效数值记录
-        guard let latest = getTodayRecords(for: habit).first(where: { $0.valueDouble?.isFinite == true }) else {
-            return false
+        guard let latest = getTodayRecords(for: habit).first(where: { $0.valueDouble?.isFinite == true }),
+              let value = latest.valueDouble else {
+            return nil
         }
         try deleteRecord(latest)
-        return true
+        return value
     }
     
     /// 更新记录
@@ -806,9 +862,10 @@ class HabitRepository: ObservableObject {
         } else {
             // 数值型：计数类默认补 1 次；测量类必须带值
             let numericValue: Double
-            if let value {
+            let isCount = habit.isCountType(on: dayStart)
+            if let value, value.isFinite, isCount ? value > 0 : value >= 0 {
                 numericValue = value
-            } else if habit.isCountType {
+            } else if value == nil, isCount, habit.prefersQuantityInput?.boolValue != true {
                 numericValue = 1
             } else {
                 return .invalidDate
@@ -819,6 +876,12 @@ class HabitRepository: ObservableObject {
         try context.save()
         if !isPlus { HabitRetroactiveQuota.consume() }
         notifyDataChange(habitId: habit.id)
+        // 产品埋点：补签成功也是一次有效完成（kind=retroactive 与当日打卡区分开）
+        NotificationCenter.default.post(
+            name: .holoHabitCheckinDidRecord,
+            object: nil,
+            userInfo: ["kind": "retroactive", "source": "manual"]
+        )
 
         let streakAfter = habit.isCheckInType ? calculateStreakInfo(for: habit).value : 0
         return .success(streakBefore: streakBefore, streakAfter: streakAfter)
@@ -1210,8 +1273,22 @@ class HabitRepository: ObservableObject {
 
     // MARK: - 周期连续性私有方法
 
-    /// 统计 [start, end) 范围内的不同打卡天数（按归属日）
-    private func countDistinctCompletionDays(for habit: Habit, from start: Date, to end: Date) -> Int {
+    /// 某日期所属自然周期的 [start, end) 区间（.weekOfYear=自然周 / .month=自然月）。
+    /// streak 与习惯提醒调度共用，保证周期切分口径一致。
+    static func periodInterval(periodComponent: Calendar.Component, containing date: Date, calendar: Calendar) -> (start: Date, end: Date)? {
+        let start: Date?
+        if periodComponent == .weekOfYear {
+            start = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date))
+        } else {
+            start = calendar.date(from: calendar.dateComponents([.year, .month], from: date))
+        }
+        guard let start, let end = calendar.date(byAdding: periodComponent, value: 1, to: start) else { return nil }
+        return (start, end)
+    }
+
+    /// 统计 [start, end) 范围内的不同打卡天数（按归属日）。
+    /// streak 与习惯提醒调度（周频/月频本周期进度）共用。
+    func countDistinctCompletionDays(for habit: Habit, from start: Date, to end: Date) -> Int {
         let calendar = Calendar.current
         guard let lastDay = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: end)) else { return 0 }
         let distinctDays = Set(
@@ -1237,17 +1314,12 @@ class HabitRepository: ObservableObject {
         let calendar = Calendar.current
         let today = habit.currentDay(calendar: calendar)
 
-        // 计算当前周期的起始日
-        let currentPeriodStart: Date
-        if periodComponent == .weekOfYear {
-            currentPeriodStart = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: today))!
-        } else {
-            currentPeriodStart = calendar.date(from: calendar.dateComponents([.year, .month], from: today))!
-        }
-
-        guard let currentPeriodEnd = calendar.date(byAdding: periodComponent, value: 1, to: currentPeriodStart) else {
+        // 计算当前周期区间（切分口径与提醒调度共用，见 periodInterval）
+        guard let currentPeriod = Self.periodInterval(periodComponent: periodComponent, containing: today, calendar: calendar) else {
             return 0
         }
+        let currentPeriodStart = currentPeriod.start
+        let currentPeriodEnd = currentPeriod.end
 
         // 判断当前周期是否已达标，决定起始检查周期
         let currentCount = periodCount(habit, currentPeriodStart, currentPeriodEnd)
@@ -1380,15 +1452,16 @@ class HabitRepository: ObservableObject {
     }
 
     /// 详情统计、趋势图和统计总览共享同一套数值口径（样本时刻为归属时刻，按习惯结算时间切天）。
-    func aggregateDailyNumericValues(for habit: Habit, records: [HabitRecord]) -> [DailyHabitData] {
-        let calendar = Calendar.current
+    func aggregateDailyNumericValues(for habit: Habit, records: [HabitRecord],
+                                     calendar: Calendar = .current) -> [DailyHabitData] {
+        guard habit.isNumericType else { return [] }
         let dayEnd = habit.dayEndMinutes
         return HabitNumericAggregator.aggregateDaily(
             samples: records.map {
-                HabitNumericSample(date: $0.attributedMoment(dayEndMinutes: dayEnd, calendar: calendar), value: $0.valueDouble)
+                HabitNumericSample(date: $0.attributedMoment(dayEndMinutes: dayEnd, calendar: calendar),
+                                   value: $0.valueDouble, recordedAt: $0.createdAt)
             },
-            isCountType: habit.isCountType,
-            calendar: calendar
+            calendar: calendar, isCountOnDay: habit.isCountType(on:)
         )
         .map { DailyHabitData(date: $0.date, value: $0.value) }
     }
@@ -1687,6 +1760,7 @@ enum HabitError: LocalizedError {
     case notFound
     case saveFailed
     case habitIsPaused
+    case unitChangeRequiresNewSeries
 
     var errorDescription: String? {
         switch self {
@@ -1694,6 +1768,7 @@ enum HabitError: LocalizedError {
         case .notFound: return String(localized: "习惯不存在")
         case .saveFailed: return String(localized: "保存失败")
         case .habitIsPaused: return String(localized: "习惯已暂停，恢复后即可继续记录")
+        case .unitChangeRequiresNewSeries: return String(localized: "这项习惯已有数值记录。请沿用原单位，或用新单位另建习惯。")
         }
     }
 }
@@ -1708,11 +1783,26 @@ extension HabitRepository {
         let isolated = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
         isolated.persistentStoreCoordinator = context.persistentStoreCoordinator
         guard let target = try isolated.existingObject(with: recordID) as? HabitRecord,
-              target.deletedAt == nil, let parent = target.habit, parent.deletedAt == nil else { throw HabitError.notFound }
+              target.deletedAt == nil else { throw HabitError.notFound }
+        let parent: Habit
+        if let linked = target.habit {
+            guard linked.id == habitID, linked.deletedAt == nil else { throw HabitError.notFound }
+            parent = linked
+        } else {
+            // 导入和旧记录可能只有 habitId，编辑与撤销沿用取数时的归属。
+            let request = Habit.fetchRequest()
+            request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", habitID as CVarArg)
+            request.fetchLimit = 1
+            guard let matching = try isolated.fetch(request).first else { throw HabitError.notFound }
+            parent = matching
+        }
         if delete { isolated.delete(target) }
         else {
             if !parent.isCheckInType, let value {
-                guard value.isFinite, parent.isCountType ? value > 0 : value >= 0 else { throw HabitError.invalidData }
+                let day = target.attributedDay(dayEndMinutes: parent.dayEndMinutes, calendar: .current)
+                guard value.isFinite, parent.isCountType(on: day) ? value > 0 : value >= 0 else {
+                    throw HabitError.invalidData
+                }
                 target.valueDouble = value
             }
             target.note = note

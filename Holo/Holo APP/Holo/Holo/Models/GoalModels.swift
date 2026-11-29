@@ -71,6 +71,32 @@ enum GoalDomain: String, Codable, CaseIterable, Identifiable {
         case .other: return "🎯"
         }
     }
+
+    /// 领域自动认领（2026-11-13 目标界面减法重设计 v3，S3b）：
+    /// 表单不再让用户选领域，按标题本地关键词 contains 匹配认领，认不出=其他。
+    /// 纯客户端零后端；career 排 life 前（「跳槽后陪家人」类歧义按职业归）。
+    static func infer(from title: String) -> GoalDomain {
+        let text = title.lowercased()
+        if text.range(of: #"(跑|走)\s*[0-9]|[0-9]\s*步"#, options: .regularExpression) != nil {
+            return .health
+        }
+        let table: [(GoalDomain, [String])] = [
+            (.health, [
+                "跑步", "晨跑", "夜跑", "慢跑", "跑满", "马拉松", "徒步", "散步", "快走", "步数",
+                "减肥", "减重", "体重", "公斤", "kg", "睡眠", "早睡", "晚睡", "午睡", "睡满", "睡够",
+                "熬夜", "戒烟", "戒酒", "健身", "游泳",
+            ]),
+            (.finance, ["存款", "贷款", "攒", "还", "花", "省钱", "预算", "投资", "基金", "股票", "万", "块"]),
+            (.learning, ["读", "书", "学", "考", "证", "雅思", "英语", "日语", "课", "单词"]),
+            (.project, ["上线", "发布", "交付", "项目", "开发", "写完", "做完"]),
+            (.career, ["上班", "跳槽", "简历", "晋升", "绩效", "面试"]),
+            (.life, ["家人", "朋友", "见", "陪", "旅行", "搬"]),
+        ]
+        for (domain, keywords) in table where keywords.contains(where: { text.contains($0) }) {
+            return domain
+        }
+        return .other
+    }
 }
 
 /// 量化目标类型：进度怎么算
@@ -81,6 +107,8 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
     case cumulative
     /// 达标型：当前水平到达/降到目标值，如减到 70kg
     case target
+    /// 保持型（第三批 ⑥）：达成后继续维持在目标值以下/以上，如保持在 65kg 以下
+    case maintain
 
     var id: String { rawValue }
 
@@ -89,6 +117,7 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
         case .process: return String(localized: "过程型")
         case .cumulative: return String(localized: "累积型")
         case .target: return String(localized: "达标型")
+        case .maintain: return String(localized: "保持型")
         }
     }
 
@@ -98,6 +127,7 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
         case .process: return String(localized: "拆成任务和习惯，靠行动推进")
         case .cumulative: return String(localized: "从 0 累计到一个总量，如跑 300km")
         case .target: return String(localized: "让当前水平到达一个值，如减到 70kg")
+        case .maintain: return String(localized: "持续保持在目标水平，如保持在 65kg 以下")
         }
     }
 }
@@ -110,6 +140,8 @@ enum GoalMetricSource: String, Codable, CaseIterable, Identifiable {
     case habit
     /// 账本：财务流水自动算（3b 接入）
     case ledger
+    /// 苹果健康：HealthKit 被动同步（体重 / 步数 / 跑步距离 / 睡眠 / 活动能量）
+    case healthKit
 
     var id: String { rawValue }
 
@@ -118,16 +150,67 @@ enum GoalMetricSource: String, Codable, CaseIterable, Identifiable {
         case .manual: return String(localized: "手动记录")
         case .habit: return String(localized: "数值习惯")
         case .ledger: return String(localized: "账本")
+        case .healthKit: return String(localized: "苹果健康")
         }
     }
 
     /// 表单可选项（按目标类型收窄矩阵）：
-    /// 累积型可选手动/习惯/账本；达标型只选手动/习惯（「账本」没有「降到某值」的语义）
+    /// 累积型可选手动/习惯/账本/苹果健康；
+    /// 达标型可选手动/习惯/账本/苹果健康
     static func selectable(for kind: GoalKind) -> [GoalMetricSource] {
         switch kind {
         case .process: return [.manual]
-        case .cumulative: return [.manual, .habit, .ledger]
-        case .target: return [.manual, .habit]
+        case .cumulative: return [.manual, .habit, .ledger, .healthKit]
+        case .target, .maintain: return [.manual, .habit, .ledger, .healthKit]
+        }
+    }
+}
+
+/// 苹果健康量化指标类型（GoalMetricSource.healthKit 使用）
+enum GoalHealthMetricKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case bodyMass
+    case bodyFatPercentage
+    case stepCount
+    case distanceWalkingRunning
+    case activeEnergyBurned
+    case sleepHours
+    case sleepAverage
+    case workoutMinutes
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .bodyMass: return String(localized: "体重")
+        case .bodyFatPercentage: return String(localized: "体脂率")
+        case .stepCount: return String(localized: "步数")
+        case .distanceWalkingRunning: return String(localized: "步行/跑步距离")
+        case .activeEnergyBurned: return String(localized: "活动能量")
+        case .sleepHours: return String(localized: "昨晚睡眠")
+        case .sleepAverage: return String(localized: "最近 7 晚平均睡眠")
+        case .workoutMinutes: return String(localized: "运动时长")
+        }
+    }
+
+    var defaultUnit: String {
+        switch self {
+        case .bodyMass: return "kg"
+        case .bodyFatPercentage: return "%"
+        case .stepCount: return String(localized: "步")
+        case .distanceWalkingRunning: return "km"
+        case .activeEnergyBurned: return "kcal"
+        case .sleepHours, .sleepAverage: return String(localized: "小时")
+        case .workoutMinutes: return String(localized: "分钟")
+        }
+    }
+
+    /// true = 取最新观测值（如体重、体脂率、睡眠）；false = 累计求和（如步数、距离、热量）
+    var isLatestSample: Bool {
+        switch self {
+        case .bodyMass, .bodyFatPercentage, .sleepHours, .sleepAverage:
+            return true
+        case .stepCount, .distanceWalkingRunning, .activeEnergyBurned, .workoutMinutes:
+            return false
         }
     }
 }
@@ -210,46 +293,101 @@ struct GoalDraft: Codable, Equatable, Identifiable {
     var metricBaselineValue: Double? = nil
     /// habit 源指向的数值习惯（三期 3b）
     var sourceHabitId: UUID? = nil
+    /// ledger 源的账本范围（2026-11-14 表单暴露）：累积型=全账本/指定账户净结余增加，
+    /// 达标型=账户余额；nil=未指定（老草案解码兼容，按全账本解释）
+    var ledgerScope: GoalLedgerScopePayload? = nil
+    /// healthKit 源对应的苹果健康指标类型（体重 / 步数 / 距离 / 睡眠等）
+    var healthMetricKind: GoalHealthMetricKind? = nil
+    var metricComparison: GoalResultComparison? = nil
+    var metricComparisonIsExplicit: Bool? = nil
+    var metricStartDate: Date? = nil
 
     var isQuantitative: Bool { goalKind != .process }
+
+    /// 量化目标摘要（如 "82 → 70 kg" 或 "目标 300 km"），过程型返回 nil
+    var quantitativeSummary: String? {
+        guard isQuantitative, let target = metricTargetValue else { return nil }
+        let targetText = Self.formatMetricNumber(target)
+        let unitSuffix = metricUnit.map { $0.isEmpty ? "" : " \($0)" } ?? ""
+        if goalKind == .target, let baseline = metricBaselineValue {
+            let baseText = Self.formatMetricNumber(baseline)
+            return "\(baseText) → \(targetText)\(unitSuffix)"
+        }
+        return String(localized: "目标 \(targetText)\(unitSuffix)")
+    }
+
+    private static func formatMetricNumber(_ value: Double) -> String {
+        if value.rounded() == value {
+            return String(Int(value))
+        }
+        return String(format: "%.1f", value)
+    }
 
     var cardSummary: String {
         let taskCount = tasks.filter(\.isSelected).count
         let habitCount = habits.filter(\.isSelected).count
-        return String(localized: "\(taskCount) 个任务 · \(habitCount) 个习惯")
+        let actionPart = String(localized: "\(taskCount) 个任务 · \(habitCount) 个习惯")
+        if let metric = quantitativeSummary {
+            return "\(metric) · \(actionPart)"
+        }
+        return actionPart
     }
 }
 
 // MARK: - AI 草案解码兼容（外部输入边界）
 
 extension GoalDraft {
-    /// AI 产出的草案 JSON 不含量化字段（后端 prompt 未升级前），
-    /// 解码时缺失的量化键回退默认值，不阻断既有规划链路
+    /// AI 产出的草案 JSON 可能缺少量化字段，或将数字编码为字符串；
+    /// 解码时做容错与默认值回退，不阻断规划链路
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
-        domain = try c.decode(GoalDomain.self, forKey: .domain)
+        domain = (try? c.decode(GoalDomain.self, forKey: .domain)) ?? .other
         iconEmoji = try c.decodeIfPresent(String.self, forKey: .iconEmoji)
         desiredOutcome = try c.decodeIfPresent(String.self, forKey: .desiredOutcome)
         motivation = try c.decodeIfPresent(String.self, forKey: .motivation)
         deadlineText = try c.decodeIfPresent(String.self, forKey: .deadlineText)
         tasks = try c.decode([GoalTaskDraft].self, forKey: .tasks)
         habits = try c.decode([GoalHabitDraft].self, forKey: .habits)
-        missingInfoWarnings = try c.decode([String].self, forKey: .missingInfoWarnings)
-        goalKind = try c.decodeIfPresent(GoalKind.self, forKey: .goalKind) ?? .process
-        metricSource = try c.decodeIfPresent(GoalMetricSource.self, forKey: .metricSource) ?? .manual
+        missingInfoWarnings = (try? c.decodeIfPresent([String].self, forKey: .missingInfoWarnings)) ?? []
+        goalKind = (try? c.decodeIfPresent(GoalKind.self, forKey: .goalKind)) ?? .process
+        metricSource = (try? c.decodeIfPresent(GoalMetricSource.self, forKey: .metricSource)) ?? .manual
         metricUnit = try c.decodeIfPresent(String.self, forKey: .metricUnit)
-        metricTargetValue = try c.decodeIfPresent(Double.self, forKey: .metricTargetValue)
-        metricBaselineValue = try c.decodeIfPresent(Double.self, forKey: .metricBaselineValue)
-        sourceHabitId = try c.decodeIfPresent(UUID.self, forKey: .sourceHabitId)
+        metricTargetValue = Self.decodeFlexibleDouble(from: c, forKey: .metricTargetValue)
+        metricBaselineValue = Self.decodeFlexibleDouble(from: c, forKey: .metricBaselineValue)
+        sourceHabitId = try? c.decodeIfPresent(UUID.self, forKey: .sourceHabitId)
+        ledgerScope = try? c.decodeIfPresent(GoalLedgerScopePayload.self, forKey: .ledgerScope)
+        healthMetricKind = try? c.decodeIfPresent(GoalHealthMetricKind.self, forKey: .healthMetricKind)
+        metricComparison = try? c.decodeIfPresent(GoalResultComparison.self, forKey: .metricComparison)
+        metricComparisonIsExplicit = try? c.decodeIfPresent(Bool.self, forKey: .metricComparisonIsExplicit)
+        metricStartDate = try? c.decodeIfPresent(Date.self, forKey: .metricStartDate)
+        // 若模型给出了有效目标值但漏标 goalKind，自动按达标/累积兜底，避免量化目标退化成纯过程型
+        if goalKind == .process, metricTargetValue != nil {
+            goalKind = metricBaselineValue != nil ? .target : .cumulative
+        }
+    }
+
+    private static func decodeFlexibleDouble(
+        from container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) -> Double? {
+        if let value = try? container.decodeIfPresent(Double.self, forKey: key) {
+            return value
+        }
+        if let text = try? container.decodeIfPresent(String.self, forKey: key) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Double(trimmed)
+        }
+        return nil
     }
 
     enum CodingKeys: String, CodingKey {
         case id, title, summary, domain, iconEmoji, desiredOutcome, motivation, deadlineText
         case tasks, habits, missingInfoWarnings
         case goalKind, metricSource, metricUnit, metricTargetValue, metricBaselineValue, sourceHabitId
+        case ledgerScope, healthMetricKind, metricComparison, metricComparisonIsExplicit, metricStartDate
     }
 }
 

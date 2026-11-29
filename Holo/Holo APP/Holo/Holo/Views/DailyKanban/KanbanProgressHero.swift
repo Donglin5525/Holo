@@ -147,11 +147,12 @@ struct KanbanProgressHero: View {
 
     private var progressMessage: String {
         let pct = Int(overallPercent * 100)
-        if pct == 100 { return "全部完成！" }
-        if pct >= 75 { return "就快完成了，加油！" }
-        if pct >= 50 { return "已过半，继续保持" }
+        // 2026-11-21 去 AI 味：陈述句、不喊口号、不用感叹号
+        if pct == 100 { return "今天的都做完了" }
+        if pct >= 75 { return "还差一点" }
+        if pct >= 50 { return "过半了" }
         if pct > 0 { return "迈出了第一步" }
-        return "开始美好的一天"
+        return "今天还没开始"
     }
 
     /// 目标贡献文案：今天做的事有多少关联着目标
@@ -183,7 +184,8 @@ struct KanbanProgressHero: View {
     }
 
     private var sleepText: String {
-        let hours = healthRepo.todaySleep
+        // 按晚口径（方案第三步）：主睡眠缺失如实显示缺数，不回退自然日合计
+        guard let hours = healthRepo.lastNightSleep?.mainSession?.asleepHours else { return "--" }
         return String(format: "%.1fh", hours)
     }
 

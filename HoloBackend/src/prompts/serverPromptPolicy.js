@@ -3,9 +3,9 @@ import { getPrompt } from "./promptRegistry.js";
 import defaultPrompts from "./defaultPrompts.json" with { type: "json" };
 
 /**
- * Persona Preamble —— Holo 所有 purpose 共享的人格前置层。
+ * Persona Preamble —— Holo 的通用人格前置层。
  * 真源：docs/_common/PROMPT_GUIDELINES.md 第 2 节。
- * 在每个 system prompt 前 prepend，统一人格底色与表达边界，
+ * 在通用任务的 system prompt 前 prepend，统一人格底色与表达边界，
  * 让各 purpose prompt 不必再各自重复"表达边界"块。
  * 改这段必须同步改 iOS 端 PromptManager.personaPreamble + 文档单一真源。
  */
@@ -35,6 +35,10 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   thought_semantic_relate_v1: "thought_semantic_relate_v1",
   // schema 3 双通道判定（2026-10-12）：类别候选（fits_category）与脉络候选分别独立判断
   thought_semantic_relate_v2: "thought_semantic_relate_v2",
+  // schema 4 类别规则层（2026-11-16）：用户定义优先 + excludes_category 排除判定
+  thought_semantic_relate_v3: "thought_semantic_relate_v3",
+  // 想法脉络核对（2026-11-16 方案 §6 C2）：锚点×候选独立关系判断，专用无状态端点
+  thought_followup_v1: "thought_followup_v1",
   // 归档类别理解器（2026-10-12 主题双通道·零打扰）：成员证据→类别定义/排除边界
   thought_category_brief_v1: "thought_category_brief_v1",
   thought_topic_name_v1: "thought_topic_name_v1",
@@ -46,6 +50,10 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   agent_loop: "agent_loop",
   personal_context_extraction: "personal_context_extraction",
   personal_context_verification: "personal_context_verification",
+  // 理解引擎提案（2026-11-14 补全：通道注册时漏 prompt 映射，真机实锤 PROMPT_NOT_FOUND）。
+  understanding_proposal: "understanding_proposal",
+  // 全局用户画像与跨模块洞察合成（2026-11-20 重构 Phase 2）。
+  portrait_synthesis: "portrait_synthesis",
   personal_context_request: "personal_context_request",
   personal_context_planning: "personal_context_planning",
   vision_extraction: "vision_extraction",
@@ -56,6 +64,10 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   // HoloAI「一个发现」两阶段（2026-10-23）：专用控制器调用，通用 chat 显式拒绝
   discovery_candidate_v1: "discovery_candidate_v1",
   discovery_verify_v1: "discovery_verify_v1",
+  // v3 选题+文案填空（2026-11-08）：模板回填后用户直接阅读
+  discovery_topic_v1: "discovery_topic_v1",
+  // v4 洞察化（2026-11-20 方案 02-B2）：走通用 chat 网关（缓冲校验+SSE 心跳，见 app.js）
+  discovery_insight_v2: "discovery_insight_v2",
 });
 
 // 多语言输出指令（一期繁体/二期英文）：客户端随请求传 x-holo-language，
@@ -74,7 +86,6 @@ const LANGUAGE_ALLOWED_PURPOSES = new Set([
   "replayDigest",
   "health_insight_generation",
   "weekly_plan_generation",
-  "thought_voice_summary",
   "thought_organization",
   "agent_loop",
   // 个人情境：planning/request 输出用户直接阅读 → 多语言；extraction/verification
@@ -89,6 +100,10 @@ const LANGUAGE_ALLOWED_PURPOSES = new Set([
   // 一个发现：claim 标题/正文用户直接阅读（quote 保持原文原样，由 prompt 约束）
   "discovery_candidate_v1",
   "discovery_verify_v1",
+  // v3 选题模板（2026-11-08）：按请求 language 生成对应语言文案
+  "discovery_topic_v1",
+  // v4 洞察（2026-11-20）：headline/insight 用户直接阅读 → 多语言
+  "discovery_insight_v2",
 ]);
 
 // 个人档案通道（2026-11-01 东林拍板「档案=通用指令而非备注」）：
@@ -105,7 +120,6 @@ const PROFILE_CHANNEL_PURPOSES = new Set([
   "insight",
   "health_insight_generation",
   "weekly_plan_generation",
-  "thought_voice_summary",
   "agent_loop",
   "personal_context_planning",
   "personal_context_request",
@@ -149,6 +163,27 @@ export function buildProfileChannelMessage(purpose, profileBrief, options = {}) 
   };
 }
 
+/** 内部引擎用（不暴露为网关 purpose）：按 promptType 直接组装主 system + 档案 system。
+ * 深度报告 writer 需要 persona/档案/语言指令，但不新增 PURPOSE_PROMPT_TYPES 条目
+ * （避免 /v1/ai/chat/completions 出现可白嫖的新 purpose）。 */
+export function injectPromptTypeMessages(promptType, messages, options = {}) {
+  const prompt = getPrompt(promptType);
+  if (!prompt?.content) {
+    throw new GatewayError("PROMPT_NOT_FOUND", `Server prompt is unavailable: ${promptType}`, 503);
+  }
+  let finalSystemContent = PERSONA_PREAMBLE ? `${PERSONA_PREAMBLE}\n\n${renderPromptVariables(prompt.content, options.now)}` : renderPromptVariables(prompt.content, options.now);
+  const languageDirective = LANGUAGE_DIRECTIVES[options.language];
+  if (languageDirective) finalSystemContent += languageDirective;
+  const profileMessage = buildProfileChannelMessage("agent_loop", options.profileBrief, {
+    enabled: options.profileChannelEnabled,
+    maxBytes: options.profileBriefMaxBytes,
+  });
+  const finalMessages = [{ role: "system", content: finalSystemContent }];
+  if (profileMessage) finalMessages.push(profileMessage);
+  finalMessages.push(...messages);
+  return finalMessages;
+}
+
 export function injectServerPrompt(purpose, messages, options = {}) {
   const promptType = PURPOSE_PROMPT_TYPES[purpose];
   if (!promptType) {
@@ -161,6 +196,18 @@ export function injectServerPrompt(purpose, messages, options = {}) {
   }
 
   const systemContent = renderPromptVariables(prompt.content, options.now);
+  // 口述整理的输出是用户自己的正文。旧客户端传来的系统指令和个人档案不参与编辑。
+  if (purpose === "thought_voice_summary") {
+    return {
+      promptType,
+      promptVersion: prompt.version,
+      messages: [
+        { role: "system", content: systemContent },
+        ...messages.filter((message) => message.role === "user"),
+      ],
+    };
+  }
+
   // Persona Preamble 统一 prepend：人格层在前、purpose 任务指令在后。
   // preamble 不含 {{变量}}，无需过 renderPromptVariables。
   let finalSystemContent = PERSONA_PREAMBLE
@@ -169,6 +216,12 @@ export function injectServerPrompt(purpose, messages, options = {}) {
   const languageDirective = LANGUAGE_DIRECTIVES[options.language];
   if (languageDirective && LANGUAGE_ALLOWED_PURPOSES.has(purpose)) {
     finalSystemContent += languageDirective;
+  }
+  if (purpose === "intent" && options.intentQuantityVersion === "1") {
+    const timeIndex = finalSystemContent.lastIndexOf("\n\n[HOLO_INTENT_TIME_V29]");
+    const index = timeIndex < 0 ? finalSystemContent.length : timeIndex;
+    finalSystemContent = finalSystemContent.slice(0, index)
+      + defaultPrompts._intent_quantity_v37_contract + finalSystemContent.slice(index);
   }
 
   // 个人档案通道：紧跟主 system prompt 之后注入（purpose 任务指令先框定任务，

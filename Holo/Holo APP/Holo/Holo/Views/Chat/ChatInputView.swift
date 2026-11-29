@@ -6,6 +6,8 @@
 //  承接条 / 输入框 / 工具行（图片·语音·发送）收进同一个浮起容器，
 //  多行时工具行始终锚在舱底；发送键空态置灰��有字亮橙、生成中变停止键。
 //  图片入口：截图识别记账（docs/plans/2026-09-09-screenshot-receipt-billing-plan.md §4）
+//  2026-11-07 放大定稿：可见行数 5→6、按钮热区 44、上下留白对称
+//  （docs/_common/plans/2026-11-07-聊天输入舱放大重设计/01-设计方案.md）
 //
 
 import SwiftUI
@@ -97,16 +99,63 @@ struct ChatInputView: View {
                     .frame(height: 0.5)
                     .padding(.trailing, 2)
                     .padding(.bottom, 2)
+            } else if let insightDraft = viewModel.insightFollowUpDraft {
+                HStack(spacing: 9) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.holoPurple)
+                        .frame(width: 26, height: 26)
+                        .background(Color.holoPurple.opacity(0.12))
+                        .clipShape(Circle())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(String(localized: "追问这条发现 · \(insightDraft.periodRange)"))
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.holoPurple)
+                        Text(insightDraft.title)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.holoTextPrimary)
+                            .lineLimit(1)
+                        if !insightDraft.previewBody.isEmpty {
+                            Text(insightDraft.previewBody)
+                                .font(.system(size: 11.5, weight: .regular))
+                                .foregroundColor(.holoToolTextSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Button {
+                        viewModel.clearInsightFollowUpDraft()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.holoToolTextSecondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "取消追问这条发现"))
+                }
+                .padding(.top, 7)
+                .padding(.bottom, 8)
+                .padding(.trailing, 2)
+                .transition(.move(edge: .top).combined(with: .opacity))
+
+                Rectangle()
+                    .fill(Color.holoToolBorder.opacity(0.6))
+                    .frame(height: 0.5)
+                    .padding(.trailing, 2)
+                    .padding(.bottom, 2)
             }
 
             TextField(String(localized: "告诉 Holo 发生了什么…"), text: $viewModel.inputText, axis: .vertical)
                 .focused($isInputFocused)
-                .lineLimit(1...5)
+                .lineLimit(1...6)
                 .textFieldStyle(.plain)
                 .holoText(.body)
                 .tint(Color.holoPrimary)
-                .padding(.top, 9)
-                .padding(.bottom, 7)
+                .padding(.top, 10)
+                .padding(.bottom, 10)
                 .padding(.trailing, 6)
                 .simultaneousGesture(
                     TapGesture().onEnded {
@@ -127,12 +176,12 @@ struct ChatInputView: View {
                 } label: {
                     if isLoadingPick {
                         ProgressView()
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                     } else {
                         Image(systemName: "photo")
-                            .font(.system(size: 19, weight: .medium))
+                            .font(.system(size: 20, weight: .medium))
                             .foregroundColor(imageButtonColor)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                     }
                 }
                 .disabled(viewModel.isStreaming || isLoadingPick)
@@ -142,18 +191,17 @@ struct ChatInputView: View {
                     onVoiceInputTap()
                 } label: {
                     Image(systemName: "mic")
-                        .font(.system(size: 19, weight: .medium))
+                        .font(.system(size: 20, weight: .medium))
                         .foregroundColor(voiceButtonColor)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                 }
                 .disabled(viewModel.isStreaming)
                 .accessibilityLabel(String(localized: "语音输入"))
 
                 Spacer(minLength: 0)
 
-                // 发送/停止按钮：停止键在「普通流式进行中」或「存在等待/恢复中的 Agent 消息」
-                // 时都要可见——Agent 等待网络/系统资源期间输入框已解锁可发新消息，但用户
-                // 必须始终保有停止入口（cancelStreaming 会取消等待任务并定稿消息）。
+                // 发送/停止按钮：普通流式进行中只显停止；若后台有等待/恢复中的 Agent 分析
+                // 且输入框已解锁，保留停止入口的同时允许继续发新消息（不因 30 分钟后台任务锁死发送键）。
                 if viewModel.isStreaming || viewModel.hasActiveStreamingMessage {
                     Button {
                         viewModel.cancelStreaming()
@@ -161,26 +209,29 @@ struct ChatInputView: View {
                         Image(systemName: "square.fill")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(.holoToolAction)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 40, height: 40)
                             .background(Color.holoPrimary.opacity(0.09))
                             .clipShape(Circle())
                             .overlay {
                                 Circle().strokeBorder(Color.holoToolAction.opacity(0.28), lineWidth: 1)
                             }
+                            .frame(width: 44, height: 44)
                     }
                     .keyboardShortcut(".", modifiers: .command)
                     .accessibilityLabel(String(localized: "停止生成"))
-                } else {
+                }
+                if !viewModel.isStreaming && (!viewModel.hasActiveStreamingMessage || canSend) {
                     Button {
                         Task { await viewModel.sendMessage() }
                     } label: {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundColor(canSend ? .holoToolOnAction : .holoToolTextSecondary.opacity(0.4))
-                            .frame(width: 36, height: 36)
+                            .frame(width: 40, height: 40)
                             .background(canSend ? Color.holoPrimary : Color.holoToolInset)
                             .clipShape(Circle())
                             .shadow(color: canSend ? Color.holoPrimary.opacity(0.38) : .clear, radius: 7, y: 3)
+                            .frame(width: 44, height: 44)
                     }
                     .disabled(!canSend)
                     .animation(HoloAnimation.quick, value: canSend)
@@ -191,10 +242,10 @@ struct ChatInputView: View {
                 }
             }
         }
-        .padding(.top, 4)
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .padding(.bottom, 8)
+        .padding(.top, 6)
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .padding(.bottom, 10)
         .contentShape(Rectangle())
         .onTapGesture {
             // 舱体空白处（如输入框右侧留白）也能唤起输入，避免点击死区
@@ -209,6 +260,7 @@ struct ChatInputView: View {
         .frame(maxWidth: HoloAdaptiveLayout.isExpandedWidth(inputWindowWidth) ? 720 : .infinity)
         .frame(maxWidth: .infinity)
         .animation(HoloAnimation.standard, value: viewModel.continuationDraft != nil)
+        .animation(HoloAnimation.standard, value: viewModel.insightFollowUpDraft != nil)
         .confirmationDialog(
             String(localized: "识别图片记账"),
             isPresented: $showImageSourceDialog,

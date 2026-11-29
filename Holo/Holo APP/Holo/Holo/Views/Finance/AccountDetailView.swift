@@ -19,6 +19,11 @@ struct AccountDetailView: View {
     @State private var creditCycleRange: (start: Date, end: Date)?
     @State private var creditStatement: (income: Decimal, expense: Decimal, net: Decimal) = (0, 0, 0)
     @State private var creditDaysToDue: Int?
+    /// 还款提醒快捷开关（loadData 里取一次；名额判定要查库，不放 body）
+    @State private var dueReminderOn = false
+    @State private var dueReminderQuotaAllows = true
+    /// 名额判定含会员状态：购买成功/过期即时刷新锁定态
+    @ObservedObject private var entitlementState = HoloEntitlementState.shared
     @State private var budgetStatus: BudgetStatus?
     @State private var showEditSheet = false
     @State private var showAdjustBalance = false
@@ -28,6 +33,8 @@ struct AccountDetailView: View {
     @State private var editingFromReconcile: Account?
     @State private var showBudgetSettings = false
     @State private var showDeleteConfirm = false
+    /// 免费名额已满的说明弹窗（先解释再让用户选，不直接甩付费墙）
+    @State private var showDueQuotaAlert = false
     @State private var errorMessage: String?
     @State private var showError = false
     @Environment(\.dismiss) private var dismiss
@@ -230,6 +237,12 @@ struct AccountDetailView: View {
             Button("确定", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "未知错误")
+        }
+        .holoQuotaNotice(isPresented: $showDueQuotaAlert) {
+            HoloPlusActionCoordinator.shared.requirePlus(
+                context: .creditCardReminder,
+                resume: { setDueReminder(true) }
+            )
         }
         // 编辑交易
         .sheet(item: $editingTransaction) { transaction in
@@ -452,10 +465,14 @@ struct AccountDetailView: View {
             .padding(.top, HoloSpacing.lg)
 
             Text(formatSignedAmount(balance))
-                .font(.system(size: 36, weight: .bold, design: .rounded))
+                .font(.holoHeroNumber(size: 36))
+                .monospacedDigit()
                 .foregroundColor(balance >= 0 ? .holoTextPrimary : .holoError)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .contentTransition(.numericText())
                 .animation(HoloAnimation.smooth, value: balance)
+                .padding(.horizontal, HoloSpacing.lg)
                 .padding(.top, HoloSpacing.sm)
                 .padding(.bottom, HoloSpacing.md)
 
@@ -494,16 +511,22 @@ struct AccountDetailView: View {
             HoloProgress(value: status.progress, color: budgetProgressColor(status.progress), lineWidth: 12)
 
             // 金额和进度百分比（分母为严格模式有效额度）
-            HStack {
+            HStack(spacing: 8) {
                 Text("\(formatAmount(status.spentAmount)) / \(formatAmount(status.effectiveAmount))")
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
                     .foregroundColor(.holoTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 Text("\(Int(status.progress * 100))%")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .monospacedDigit()
                     .foregroundColor(budgetProgressColor(status.progress))
+                    .lineLimit(1)
+                    .fixedSize()
             }
 
             // 严格预算模式：让用户看懂「设了 10000 为什么显示 7000」
@@ -511,7 +534,10 @@ struct AccountDetailView: View {
                 HStack {
                     Text("上月超支结转 −\(formatAmount(status.carryoverDeduction)) · 原额度 \(formatAmount(status.budgetAmount))")
                         .font(.system(size: 11))
+                        .monospacedDigit()
                         .foregroundColor(.holoTextPlaceholder)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Spacer()
                 }
             }
@@ -521,11 +547,17 @@ struct AccountDetailView: View {
                 if status.isOverBudget {
                     Text("已超支 \(formatAmount(abs(status.remainingAmount)))")
                         .font(.holoCaption)
+                        .monospacedDigit()
                         .foregroundColor(.holoToolError)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 } else {
                     Text("剩余 \(formatAmount(status.remainingAmount))")
                         .font(.holoCaption)
+                        .monospacedDigit()
                         .foregroundColor(.holoTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
 
                 Text("·")
@@ -533,7 +565,10 @@ struct AccountDetailView: View {
 
                 Text("\(status.remainingDays)天")
                     .font(.holoCaption)
+                    .monospacedDigit()
                     .foregroundColor(.holoTextSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
         .padding(HoloSpacing.md)
@@ -669,19 +704,28 @@ struct AccountDetailView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(status.progress * 100))%")
                         .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(budgetProgressColor(status.progress))
+                        .lineLimit(1)
                     if status.isOverBudget {
-                        Text("超支 \(formatAmount(status.remainingAmount))")
+                        Text("超支 \(NumberFormatter.compactCurrency(abs(status.remainingAmount)))")
                             .font(.system(size: 10))
+                            .monospacedDigit()
                             .foregroundColor(.holoToolError)
+                            .lineLimit(1)
                     } else {
-                        Text("剩余 \(formatAmount(status.remainingAmount))")
+                        Text("剩余 \(NumberFormatter.compactCurrency(status.remainingAmount))")
                             .font(.system(size: 10))
+                            .monospacedDigit()
                             .foregroundColor(.holoTextSecondary)
+                            .lineLimit(1)
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
             }
             .padding(.vertical, HoloSpacing.sm)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
         .contextMenu {
@@ -758,12 +802,15 @@ struct AccountDetailView: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.holoToolError)
                 Text(formatAmount(creditStatement.expense))
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.holoHeroNumber(size: 28))
+                    .monospacedDigit()
                     .foregroundColor(.holoTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Spacer()
             }
 
-            HStack(spacing: HoloSpacing.xl) {
+            HStack(spacing: HoloSpacing.md) {
                 // 还款日倒计时
                 if let days = creditDaysToDue {
                     VStack(alignment: .leading, spacing: 2) {
@@ -772,7 +819,10 @@ struct AccountDetailView: View {
                             .foregroundColor(.holoTextSecondary)
                         Text(days > 0 ? "\(days) 天" : days == 0 ? "今天" : "已逾期 \(-days) 天")
                             .font(.system(size: 14, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundColor(days < 0 ? .holoError : (days <= 3 ? .holoError : .holoTextPrimary))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
 
@@ -784,17 +834,69 @@ struct AccountDetailView: View {
                             .foregroundColor(.holoTextSecondary)
                         Text(formatAmount(max(limit - creditStatement.expense, 0)))
                             .font(.system(size: 14, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundColor(.holoTextPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
+
+                dueReminderQuickControl
             }
         }
         .padding(HoloSpacing.md)
         .background(Color.holoCardBackground)
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
         .shadow(color: HoloShadow.card, radius: 4, x: 0, y: 2)
+    }
+
+    /// 还款提醒快捷入口：日期没配过 → 铃铛进编辑页先设置；配过 → 开关（免费开第 4 张拨动即弹付费墙）
+    private var dueReminderQuickControl: some View {
+        HStack(spacing: HoloSpacing.xs) {
+            Text("还款提醒")
+                .font(.system(size: 11))
+                .foregroundColor(.holoTextSecondary)
+
+            if account.billingDayInt == nil || account.dueDayInt == nil {
+                Button {
+                    showEditSheet = true
+                } label: {
+                    Image(systemName: "bell.badge")
+                        .font(.system(size: 14))
+                        .foregroundColor(.holoTextSecondary)
+                        .frame(width: 44, height: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("设置还款提醒"))
+            } else {
+                Toggle("还款提醒", isOn: Binding(
+                    get: { dueReminderOn },
+                    set: { setDueReminder($0) }
+                ))
+                .labelsHidden()
+                .tint(.holoPrimary)
+            }
+        }
+    }
+
+    /// 快捷开关落库（走 Repository 通道，保存后自动重排提醒）。
+    /// 免费名额已满时不落库，先弹说明（升级由用户主动选择），购买成功后自动开回
+    private func setDueReminder(_ enabled: Bool) {
+        if enabled && !(entitlementState.isPlusActive || dueReminderQuotaAllows) {
+            showDueQuotaAlert = true
+            return
+        }
+        do {
+            try FinanceRepository.shared.updateAccount(account, dueReminderEnabled: enabled)
+            dueReminderOn = enabled
+            if enabled { CreditCardDueReminderScheduler.requestAuthorizationIfNeeded() }
+        } catch {
+            errorMessage = String(localized: "保存失败：\(error.localizedDescription)")
+            showError = true
+        }
     }
 
     /// 展示信用卡的固定账单日期。
@@ -816,13 +918,17 @@ struct AccountDetailView: View {
         return BillingCycleCalculator.currentCycleRange(startDay: billingDay, reference: Date())
     }
 
-    /// 账单周期文字描述
-    private func cycleRangeText(_ range: (start: Date, end: Date)) -> String {
+    private static let cycleDayFormatter: DateFormatter = {
         let fmt = DateFormatter()
         fmt.dateFormat = "M/d"
+        return fmt
+    }()
+
+    /// 账单周期文字描述
+    private func cycleRangeText(_ range: (start: Date, end: Date)) -> String {
         // end 是半开区间（次周期起始日），显示前一天作为周期末尾
         let lastDay = Calendar.current.date(byAdding: .second, value: -1, to: range.end) ?? range.end
-        return "\(fmt.string(from: range.start)) - \(fmt.string(from: lastDay))"
+        return "\(Self.cycleDayFormatter.string(from: range.start)) - \(Self.cycleDayFormatter.string(from: lastDay))"
     }
 
     /// 距还款日天数（负数=已逾期）
@@ -855,8 +961,12 @@ struct AccountDetailView: View {
                         .foregroundColor(.holoTextSecondary)
                     Text(formatAmount(monthlySummary.income))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(.holoSuccess)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
                 }
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
 
                 Divider()
@@ -868,8 +978,12 @@ struct AccountDetailView: View {
                         .foregroundColor(.holoTextSecondary)
                     Text(formatAmount(monthlySummary.expense))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(.holoToolError)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
                 }
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
 
                 Divider()
@@ -881,10 +995,14 @@ struct AccountDetailView: View {
                         .foregroundColor(.holoTextSecondary)
                     Text(formatSignedAmount(monthlySummary.net))
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(monthlySummary.net > 0 ? .holoSuccess
                                          : monthlySummary.net < 0 ? .holoToolError
                                          : .holoTextPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
                 }
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -999,6 +1117,8 @@ struct AccountDetailView: View {
                 to: range.end
             )
             creditDaysToDue = daysUntilRepayment(cycleRange: range)
+            dueReminderOn = account.dueReminderEnabled
+            dueReminderQuotaAllows = CreditCardDueReminderScheduler.freeQuotaAllows(for: account)
         } else {
             creditCycleRange = nil
             creditDaysToDue = nil
@@ -1019,12 +1139,16 @@ struct AccountDetailView: View {
         }
     }
 
-    private func formatAmount(_ amount: Decimal) -> String {
+    private static let currencyFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSDecimalNumber(decimal: abs(amount))) ?? "¥0.00"
+        return formatter
+    }()
+
+    private func formatAmount(_ amount: Decimal) -> String {
+        Self.currencyFormatter.string(from: NSDecimalNumber(decimal: abs(amount))) ?? "¥0.00"
     }
 
     /// 带符号金额：净变动、账户余额这类「方向即信息」的数值必须保留负号，

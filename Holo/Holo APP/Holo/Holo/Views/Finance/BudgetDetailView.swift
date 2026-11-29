@@ -74,7 +74,7 @@ struct BudgetDetailView: View {
             isPresented: $showAccountPicker,
             titleVisibility: .visible
         ) {
-            ForEach(accounts, id: \.id) { account in
+            ForEach(accounts.renderable, id: \.id) { account in
                 Button(account.name) {
                     editorAccount = account
                     showCategoryBudgetEditor = true
@@ -99,7 +99,7 @@ struct BudgetDetailView: View {
                 } label: {
                     Label(String(localized: "全部账户"), systemImage: selectedAccountId == nil ? "checkmark" : "")
                 }
-                ForEach(accounts, id: \.id) { account in
+                ForEach(accounts.renderable, id: \.id) { account in
                     Button {
                         selectedAccountId = account.id
                         reload()
@@ -192,7 +192,7 @@ struct BudgetDetailView: View {
                 Text(data.isOver ? String(localized: "已超支") : String(localized: "本月剩余"))
                     .font(.holoLabel)
                     .foregroundColor(data.isOver ? .holoError : .holoTextSecondary)
-                HStack(spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if data.isOver {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 14))
@@ -202,10 +202,16 @@ struct BudgetDetailView: View {
                          ? NumberFormatter.currency.string(from: NSDecimalNumber(decimal: data.over)) ?? "¥0"
                          : NumberFormatter.currency.string(from: NSDecimalNumber(decimal: data.remaining)) ?? "¥0")
                         .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(data.isOver ? .holoError : .holoTextPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     Text("/ \(NumberFormatter.currency.string(from: NSDecimalNumber(decimal: data.deduction > 0 ? originalMinusDeduction(data) : data.original)) ?? "¥0")")
                         .font(.holoLabel)
+                        .monospacedDigit()
                         .foregroundColor(.holoTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -268,7 +274,7 @@ struct BudgetDetailView: View {
 
     private var todayExpenseText: String {
         guard let todayExpense else { return String(localized: "加载中") }
-        return NumberFormatter.currency.string(from: NSDecimalNumber(decimal: todayExpense)) ?? "¥0"
+        return NumberFormatter.compactCurrency(todayExpense)
     }
 
     private var dailyBudgetText: String {
@@ -276,7 +282,7 @@ struct BudgetDetailView: View {
         let days = remainingDays
         guard days > 0 else { return "¥0" }
         let daily = max(0, data.remaining) / Decimal(days)
-        return NumberFormatter.currency.string(from: NSDecimalNumber(decimal: daily)) ?? "¥0"
+        return NumberFormatter.compactCurrency(daily)
     }
 
     private var remainingDays: Int {
@@ -294,10 +300,15 @@ struct BudgetDetailView: View {
             Text(label)
                 .font(.holoTinyLabel)
                 .foregroundColor(.holoTextSecondary)
+                .lineLimit(1)
             Text(value)
                 .font(.system(size: 16, weight: .bold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(Color.holoBackground)
@@ -397,17 +408,25 @@ struct BudgetDetailView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(Int(overview.progress * 100))%")
                         .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundColor(budgetProgressColor(overview.progress))
+                        .lineLimit(1)
                     if overview.isOverBudget {
-                        Text(String(localized: "超支 \(formatAmount(overview.totalRemainingAmount))"))
+                        Text(String(localized: "超支 \(NumberFormatter.compactCurrency(abs(overview.totalRemainingAmount)))"))
                             .font(.system(size: 10))
+                            .monospacedDigit()
                             .foregroundColor(.holoToolError)
+                            .lineLimit(1)
                     } else {
-                        Text(String(localized: "剩余 \(formatAmount(overview.totalRemainingAmount))"))
+                        Text(String(localized: "剩余 \(NumberFormatter.compactCurrency(overview.totalRemainingAmount))"))
                             .font(.system(size: 10))
+                            .monospacedDigit()
                             .foregroundColor(.holoTextSecondary)
+                            .lineLimit(1)
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, HoloSpacing.sm)
@@ -470,7 +489,7 @@ struct BudgetDetailView: View {
                     isOn: strictBinding(selectedAccountId!)
                 )
             } else {
-                ForEach(accounts, id: \.id) { account in
+                ForEach(accounts.renderable, id: \.id) { account in
                     strictToggleRow(
                         title: account.name,
                         isOn: strictBinding(account.id)

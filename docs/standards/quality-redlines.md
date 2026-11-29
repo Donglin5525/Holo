@@ -5,6 +5,7 @@
 > 2026-09-23 第三次发作（语音按钮一点即崩，1.0.8 b29，工作区在途 +217 行内联代码把 ChatView 堆回 1993 行），随案增设 §6 ChatView 限重红线。
 > 2026-10-22 第四次发作（真机点 HoloAI 即崩，三连崩同签名；三修终绿后 0925/1007/1017 三轮视觉与文案改动累积 +107 行把 ChatView 推到 1946 行，且三轮交付均未跑真机门禁）。随案收口：①行数闸门自动化（Holo target 构建 phase「ChatView Weight Guard」，超线即构建失败，含东林本人 Xcode 直跑通道）；②ChatMessageListPane/ChatSheet 拆独立文件、pageTabContent 巨帧拆构造帧（makeListActions/reportPane 范本：只拆帧不加 View 层）。
 > 2026-10-24 第五次发作（真机点设置必崩三连，SettingsView 1740 行单 struct 内联，登录态 iCloud 区块深分支爆栈；与 10-19 未定位案并案）。随案推广：全库 View 闸门「View Weight Guard」上线（§6），高危存量拆分启动（任务详情页/任务列表页随案，想法编辑器/列表挂账待在途线收口）。
+> 2026-11-12 每周回顾带病上架事故（非闪退类生产事故：页面永久加载态+渲染伪影随 1.1.7(52) 上架，首个周四推送起用户点入即白屏；根因=发版前 43 分钟塞入 UI 结构改动，配的验证全是不会打开界面的测试，五大入口走查跑在改动之前）。随案增设：§8 归档窗口重跑红线 + View Weight Guard 规则 5「TupleView 劫持修饰链」构建闸门。
 
 ## 1. 交付前入口冒烟（硬闸门）
 - 凡是要给东林真机装包验收的构建，**装包前必须先在模拟器完成五大入口走查**：今日/看板、HoloAI（进页 + 停留 3 秒覆盖异步初始化 + 发一条消息）、想法、任务、财务/设置。
@@ -22,7 +23,7 @@
 ## 3. 已知崩溃陷阱清单（改代码前对照，实锤新坑后追加）
 1. **巨型 body 视图树**（2026-09-17 实锤）：单个 View 的 body/计算属性内联整棵复杂子树（消息列表/输入栏/长修饰符链），结构类型嵌套数十层 → 真机主线程栈溢出。规约：复杂子树拆独立 `struct`（struct 是类型边界，计算属性不是）；ChatView 的 `ChatContentColumn` / `ChatMessageListPane` 两道边界**禁止内联回计算属性**；新增长修饰符链大界面时同步评估拆分。
 2. 非可选 `@NSManaged` UUID 跨线程 / 对象失效后访问 → Task 块内先做值快照（Thought.id / Attachment.id / reconcile 多案实锤）。
-3. CoreData 对象删除后 UI 仍在 ForEach 渲染 → 删除路径保证 UI 读快照或重新 fetch。
+3. **CoreData 对象删除后 UI 仍在 ForEach 渲染**（2026-11-16 主题删除真机崩溃定谳：`.ips` 堆栈 = `ForEachState.update → key path getter for Topic.id → UUID._unconditionallyBridgeFromObjectiveC`；@State 数组持托管对象 + 通知/手动 reload 存在时序窗口，删除落库后 body 重算即读到死对象）。**根治件已上线（2026-11-16，build 58 起）**：`Utils/ManagedObjectRenderSafety.swift` 提供 `.isRenderable` / `.renderable`，全库 29 处渲染托管对象数组的 ForEach 已统一挂过滤。**规约：今后任何 ForEach 直接渲染 NSManagedObject 数组（Topic/Thought/Habit/Goal/Account/Transaction/TodoList 等），数据源一律 `xxx.renderable`；新页面照此执行，属项目标准防线，不是可选项。**
 4. 新增 Codable 持久化字段必须 `var` + 默认值或 Optional（`let` 带默认值不参与解码，恒 nil）。
 5. 容错枚举必须显式手写 `init(from:)` / `encode(to:)`（编译器合成会盖掉协议扩展默认实现）。
 6. 带 sheetDismissGuard 的视图禁止 push（今日看板闪退前科）。
@@ -38,6 +39,8 @@
 ## 4. 装包唯一性与干净组装
 - 给设备装包前记录构建产物路径与时间戳；排查东林手机上的问题时**先核对包身份**（.ips 里的构建号 + 构建产物 UUID 匹配），防多会话 / 旧目录装错包（有前科）。
 - **给东林的验收包必须从干净检出组装**（git worktree 干净检出 HEAD + 只放本次改动文件，方法论见 memory `parallel-workspace-verify-worktree`）；禁止把主工作区多会话叠加态直接打包上机——2026-09-23 事故的直接诱因即未提交在途 +217 行随包上机，任何会话都没有完整验证过叠加态。
+
+- **东林的日用设备（iPhone + Mac）恒装最新开发包**：真机 / 线上行为与预期不符时，先拿证据——线上台账与探针、App 侧日志、构建号与包身份；**禁止把「可能没装新包 / 没更新」列为候选解释**，除非构建号或日志证据确实指向它（2026-10-12、11-06、11-09 三次因这个猜测被东林纠正）。判别铁律：`.ips` 顶部元数据 `modelCode` 以 `Mac` 开头 = 模拟器的崩溃记录，不能当手机装机证据；真机 `.ips` 的 `modelCode` 是 `iPhone18,x` 这类。（2026-11-26 由记忆档入册）
 
 ## 5. 与「少写防御性代码」的边界
 闸门设在**交付流程与陷阱清单**，不在代码里到处 `try?` / 判空。只有确有边界的收口（如 `URL.applicationSupportDirectory` 替代 `.first!`、`if let` 拆包）才动代码；禁止为想象中的异常堆兜底。
@@ -64,6 +67,33 @@
 - 存量脏数据靠自愈修复链（`FinanceRepository.runRepairPass`）拉回正常态，不在读路径各自打补丁；读路径只负责「不留痕不放过」（日志暴露）。
 - 新增「可软删实体」或「按 UUID 挂父引用的实体」时，自检三问：删父时子去哪了？恢复子时父跟不跟？读路径找不到父时账算谁的？三问答不下来不许合入。
 
+## 8. 归档窗口重跑红线（2026-11-12 随每周回顾 1.1.7 带病上架设立）
+
+**原则：跑过闸门之后进来的每一行 UI 代码，都必须在归档前被「打开对应页面看过一眼」——闸门只对它见过的代码有效。**
+
+- 事故实录：11-08 23:28「发版前拍板」改动把每周回顾页的 `.task` 挂到了渲染为空的板块上（页面永久加载态，模拟器一开 100% 必现），该改动只配了选题测试 12/12 + 后端 732/732——**全部不会打开界面**；43 分钟后即打 1.1.7(52) 归档包上架。五大入口走查跑在该改动之前，闸门从未见过这行代码。
+- **归档窗口规则（硬闸门）**：归档前 24 小时窗口内凡改过 `Holo/Views/**` 的提交，对应页面必须在**归档前**重跑开页冒烟（模拟器进入页面 + AX 探针/判读确认内容真的出现）；跑不过、或来不及跑的改动**不许上这班车**，随下版走。改动页清单不靠自觉，机械导出：
+  `git diff --name-only <上个发版标记>..HEAD -- 'Holo/Holo APP/Holo/Holo/Views'`
+- **验证配型规则**：改了界面结构/加载链路的代码，配的验证必须**打开界面**（冒烟/走查/判读）。模型选择、后端、纯函数单测对「视图接线」类缺陷零拦截力——2026-11-12 的 8/8 单测全绿与页面永久白屏同时为真。
+- **机器闸门（同日上线）**：View Weight Guard 新增规则 5——body 内出现「第 2+ 顶层视图（TupleView）+ 其后跟点修饰」签名直接构建失败。TupleView 劫持修饰链编译器零警告，review 也难肉眼盯住，只有构建闸门必拦；改闸门脚本后必须双向实测（§6 纪律，本次已测：原 bug 精确命中 + 全库 440 文件零误报 + 合法写法三用例全放行）。
+
+## 9. 机器守门清单（2026-11-16 随删主题闪退根治设立；东林拍板「反复犯的坑全部按此思路做」）
+
+**原则：文档红线是软约束，靠自觉必失效；构建/提交层的机器闸门才是硬保证。每道守门上线前必须三连自验（现状绿 → 注入违例被拦 → 复绿），防假闸门。**
+
+| 守门 | 拦什么 | 形态 | 挂载点 |
+|---|---|---|---|
+| View Weight Guard | 巨型视图树（真机栈溢出）+ TupleView 劫持修饰链 | 构建相位脚本 | `BuildScripts/view_weight_guard.py` |
+| ForEach ManagedObject Guard | ForEach 渲染已删托管对象（删除后闪退族，§3.3） | 构建相位脚本 | `BuildScripts/foreach_managed_object_guard.py` |
+| Guards: Test Mount + Banned API | 新测试文件未挂 pbxproj（静默不跑）；**独立脚本式套件没有执行入口（不在自动生成的桥接里，挂了也只编译不执行）**；uniqueKeysWithValues 新增；入口 `.first!`/`try!`/`as!` | 构建相位脚本×2 | `BuildScripts/test_mount_guard.py` + `banned_api_guard.py`（存量基线：`test_mount_baseline.json`/`banned_api_baseline.json`；2026-11-24 两份基线均已收缩为空，此后零容忍） |
+| Pre-Commit Guard + Coupling Guard | xcstrings 全量重写/词条骤减、CHANGELOG 整覆盖、pbxproj 大规模删除；**模块耦合新增**（非界面层依赖功能界面/数据层依赖服务/功能界面互引/视图直连数据库栈/界面层单例，只减不增） | git hook（三宿主共用）；耦合闸门在有 `.swift` 改动时随钩子执行（约 2 秒，不进构建相位） | `BuildScripts/pre_commit_guard.py` + `coupling_guard.py` + `coupling_baseline.json`（规则与例外写法见开发规范 §17）；放行=`--no-verify` 且提交说明写明原因（耦合闸门不许这样绕） |
+| holo_build.py | 构建假成功（管道吃 exit code/缺成功标记）；测试假绿（0 用例/计数不符）；**多会话并发构建抢核、每个任务新开产物目录导致每次全量重编** | 统一包装，**以后跑构建/测试一律走它** | `BuildScripts/holo_build.py`（build/test 模式，test 支持 `--expect N` 计数比对；2026-11-24 增设构建秩序：全机排队锁、低优先级运行、产物目录按工程路径固定复用、`ls`/`gc` 回收闲置目录；同日修正用例计数——Xcode 26.3 起控制台用例行换了格式，旧正则一条都认不出，每次测试都被误判成「执行 0 个用例」） |
+| pbxproj_surgery.py | 手改工程文件翻车（锚点空转/ID 撞号/plutil 过但 Xcode 读不了） | 手术工具，**pbxproj 手术一律走它**（备份/断言/lint/-list 四连，失败自动回滚） | `BuildScripts/pbxproj_surgery.py`（`replace` / `insert` / `mount`——`mount --file 路径` 把测试文件四处登记一次到位，`--all-unmounted` 一次挂齐） |
+| 后端 purpose 完整性 | 新增对话类 LLM purpose 忘配 reasoningEffort（4 次实锤） | 后端测试 | `HoloBackend/tests/configPurposeCompleteness.test.js` |
+| 归档冒烟清单导出 | §8 的「清单不靠自觉」固化 | 发版前跑一次 | `BuildScripts/archive_smoke_list.py` |
+
+**新增长守门规矩**：新守门脚本必须带 fail-closed（读不到文件/数量异常=失败）、存量用基线/白名单挂账制（不塞代码）、上线三连自验；守门自身 bug 也要修（holo_build 首版 summary 重复计数 bug 即上线当天被抓修——守门也需要被验证）。
+
 ---
 
-*最后更新：2026-10-24（1024 第五次发作随案：§6 推广为全库 View 闸门「View Weight Guard」+ 高危存量拆分启动 + 登录态深分支为模拟器盲区的实录；历史：1022 §6 ChatView 自动化+拆构造帧；0925 §7 数据沙箱隔离；0923 §6 ChatView 限重 + 装包干净组装）*
+*最后更新：2026-11-26（§4 增「东林日用设备恒装最新开发包：排查先拿证据，禁拿『没装新包』当解释」，由记忆档入册）；上一次：2026-11-24（技术优化一轮：§9 增 Coupling Guard 耦合只减不增、Test Mount 增「独立脚本式套件必须有测试类」规则、holo_build 增构建秩序、pbxproj_surgery 增 mount；历史：1116 删主题真机闪退根治随案：§3.3 renderable 防线 + §9 机器守门清单（ForEach Guard/TestMount/BannedAPI/pre-commit/holo_build/pbxproj 手术/后端 purpose/归档清单八件）；1112 §8 归档窗口重跑 + Weight Guard 规则 5；1024 §6 推广全库；1022 §6 ChatView；0925 §7；0923 §6）*

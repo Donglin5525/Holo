@@ -114,11 +114,16 @@ struct TaskCardView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     // 标题 + 右上时间胶囊
                     HStack(alignment: .top, spacing: 8) {
-                        Text(task.title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .strikethrough(showsCompleted)
-                            .foregroundColor(showsCompleted ? .holoTextSecondary : .holoTextPrimary)
-                            .lineLimit(2)
+                        // 完成即划掉：墨线从左往右划过标题，划完文字淡为完成色（审美七项 P2）
+                        HoloInkStrikeText(
+                            text: task.title,
+                            isStruck: showsCompleted,
+                            font: .system(size: 15, weight: .semibold),
+                            activeColor: .holoTextPrimary,
+                            doneColor: .holoTextSecondary,
+                            strikeColor: .holoToolText.opacity(0.75)
+                        )
+                        .lineLimit(2)
 
                         Spacer(minLength: 6)
 
@@ -211,7 +216,7 @@ struct TaskCardView: View {
                     .padding(.horizontal, HoloSpacing.md)
 
                 VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-                    ForEach(displayedCheckItems, id: \.id) { item in
+                    ForEach(displayedCheckItems.renderable, id: \.id) { item in
                         // 勾选框挂主行完成圈同宽网格（22+11），子任务文字与主行标题同一条左缘线
                         HStack(spacing: 11) {
                             Button {
@@ -248,7 +253,7 @@ struct TaskCardView: View {
                             // 更多项指示 / 展开按钮
                             if checkItems.count > 5 {
                                 Button {
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                    withAnimation(HoloAnimation.standard) {
                                         isChecklistExpanded.toggle()
                                     }
                                 } label: {
@@ -260,7 +265,7 @@ struct TaskCardView: View {
                                     }
                                     .foregroundColor(.holoPrimary)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(HoloPressStyle())
                                 .fixedSize()
                             } else {
                                 Spacer(minLength: 0)
@@ -372,11 +377,11 @@ struct TaskCardView: View {
         } else if task.isOverdue {
             pill(text: overdueText, bg: Color.holoError.opacity(0.09), fg: .holoError)
         } else if task.isDueToday {
-            pill(text: nearText(prefix: String(localized: "今天")), bg: Color.holoPrimary.opacity(0.10), fg: .holoPrimaryDark)
+            pill(text: nearText(prefix: String(localized: "今天")), bg: Color.holoPrimary.opacity(0.12), fg: .holoChart2)
         } else if task.isDueTomorrow {
             pill(text: nearText(prefix: String(localized: "明天")),
-                 bg: Color(red: 0.23, green: 0.51, blue: 0.96).opacity(0.09),
-                 fg: Color(red: 0.23, green: 0.37, blue: 0.84))
+                 bg: Color.holoFollowUpTint.opacity(0.12),
+                 fg: .holoFollowUpTint)
         }
     }
 

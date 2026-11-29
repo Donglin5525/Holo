@@ -73,6 +73,8 @@ struct TimeRangeSelector: View {
 /// 时间范围显示标签（显示当前选中的具体日期范围，可点击下钻，支持左右切换，含自定义按钮）
 struct TimeRangeLabel: View {
     @ObservedObject var state: FinanceAnalysisState
+    /// 嵌入式顶栏紧凑模式（2026-11-26 瘦身顶栏：直接居中于导航栏，去掉外层横铺 Spacer）
+    var isCompactHeader: Bool = false
     var onCustomTap: () -> Void
 
     private var dateRangeText: String {
@@ -89,70 +91,76 @@ struct TimeRangeLabel: View {
     }
 
     var body: some View {
-        HStack(spacing: HoloSpacing.sm) {
-            Spacer()
-            // 上一时间段按钮（历史不设限）
+        if isCompactHeader {
+            pillControl
+        } else {
+            HStack(spacing: HoloSpacing.sm) {
+                Spacer()
+                pillControl
+                Spacer()
+            }
+            .padding(.horizontal, HoloSpacing.lg)
+            .padding(.vertical, HoloSpacing.xs)
+        }
+    }
+
+    private var pillControl: some View {
+        let canGoNext = state.canNavigateToNext
+        return HStack(spacing: 0) {
+            // 上一周期（历史不设限）
             Button {
                 state.navigate(.previous)
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.holoCardBackground)
-                    .clipShape(Circle())
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 32, height: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(String(localized: "上一周期")))
 
-            // 日期范围标签：点击直接进入起止日期选择（融合原「自定义」入口；年档口径选项也收在这里）
+            // 日期范围：点击内联展开时间筛选条
             Button {
                 onCustomTap()
             } label: {
                 HStack(spacing: 4) {
                     Text(dateRangeText)
-                        .font(.holoCaption)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundColor(.holoToolText)
                         .lineLimit(1)
 
                     if let suffix = yearBasisSuffix {
                         Text(suffix)
-                            .font(.system(size: 10))
-                            .foregroundColor(.holoTextSecondary)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.holoToolTextSecondary)
                             .lineLimit(1)
                     }
-
-                    Image(systemName: "calendar")
-                        .font(.system(size: 10, weight: .medium))
                 }
-                .foregroundColor(.holoPrimary)
-                .padding(.horizontal, HoloSpacing.md)
-                .padding(.vertical, HoloSpacing.xs)
-                .background(Color.holoCardBackground)
-                .clipShape(Capsule())
+                .padding(.horizontal, 6)
+                .frame(height: 34)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            // 下一时间段按钮（当前/未来周期禁用：窗口末端已越过现在）
-            let canGoNext = state.canNavigateToNext
+            // 下一周期（当前/未来周期禁用：窗口末端已越过现在）
             Button {
                 state.navigate(.next)
             } label: {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.holoCardBackground)
-                    .clipShape(Circle())
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary.opacity(canGoNext ? 1 : 0.3))
+                    .frame(width: 32, height: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .opacity(canGoNext ? 1 : 0.3)
             .disabled(!canGoNext)
-
-            Spacer()
+            .accessibilityLabel(Text(String(localized: "下一周期")))
         }
-        .padding(.horizontal, HoloSpacing.lg)
-        .padding(.vertical, HoloSpacing.xs)
+        .background(Color.holoToolInset)
+        .clipShape(Capsule())
     }
-
 }
 
 // MARK: - Preview

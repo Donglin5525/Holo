@@ -129,8 +129,7 @@ test("intent_recognition 默认 Prompt 已瘦身并固定个人状态路由（v2
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  // 版本号（v35: accountCandidate 遵从强化（硬性列举+微信支付示例）；v34: 记账账户识别 accountCandidate 槽位；v33: 长段陈述建任务+时段词未来下限；v31: 任务多提醒槽位 reminderDates + 日期一律绝对格式；v30: 新增 contextual_planning 意图；v29: 日期/时间后置——缓存前缀治理）
-  assert.equal(prompt.version, 35);
+  assert.equal(prompt.version, 37);
 
   // 缓存前缀治理（v29）：时间语境必须落在提示词最末尾，不允许回到开头/中部
   const timeIdx = prompt.content.indexOf("当前时间：");
@@ -155,7 +154,10 @@ test("intent_recognition 默认 Prompt 已瘦身并固定个人状态路由（v2
   // 账户示例句直接取自用户实报原话，是小模型点名账户命中的关键，不裁。
   // 红线 9500（2026-11-02 v35 遵从强化：硬性列举规则句+「微信支付」结尾式示例后 ~9368，真机两测一中实报驱动）：
   // qwen 对新槽位遵从弱，规则句与示例句都是命中率关键，不裁。
-  assert.ok(prompt.content.length < 9500, `prompt 长度 ${prompt.content.length} 超过 9500`);
+  // v36 实测体重补混合记录示例和非写入边界，保留既有意图例句。
+  assert.ok(prompt.content.length < 9800, `prompt 长度 ${prompt.content.length} 超过 9800`);
+  assert.match(prompt.content, /\[HOLO_INTENT_WEIGHT_RECORD_V36\]/);
+  assert.match(prompt.content, /multi_action，items 为 record_weight.*check_in.*check_in/);
 
   // 注册表一致性（v25 起「防漏新」）：渲染产物必须包含 intents.json 全部意图与摘要，
   // 且不含任何未注册意图名——新增意图忘了登记 intents.json 会在这里红
@@ -315,25 +317,19 @@ test("Persona Preamble 片段含表达边界，并由 injectServerPrompt 注入�
   }
 });
 
-test("thought_voice_summary 默认 Prompt 要求主动提炼且保留情绪/小前缀", async () => {
+test("thought_voice_summary 默认 Prompt 做最小编辑并保留观点和确定程度", async () => {
   const app = createTestApp();
 
   const response = await app.request("/v1/prompts/thought_voice_summary");
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 3);
-  // v3 核心姿态：从「整理」转向「提炼」
-  assert.match(prompt.content, /提炼/);
-  // 必须保留情绪/状态信号（Holo 调性，区别于听写工具）
-  assert.match(prompt.content, /犹豫|酝酿/);
-  // 自我纠正处理
-  assert.match(prompt.content, /自我纠正/);
-  // 用户主动写的小前缀要保留
-  assert.match(prompt.content, /今天的日记/);
-  // 仍保留：不默认加小标题 + 不用 Markdown 符号
-  assert.match(prompt.content, /不要添加小标题/);
-  assert.match(prompt.content, /不要使用 Markdown 符号/);
+  assert.equal(prompt.version, 5);
+  assert.match(prompt.content, /最小必要的编辑/);
+  assert.match(prompt.content, /保留第一人称.*保留原来的说话人/);
+  assert.match(prompt.content, /不设压缩比例/);
+  assert.match(prompt.content, /确定程度/);
+  assert.match(prompt.content, /整理稿：我本来想先上线，但现在有点犹豫/);
 });
 
 test("默认 Prompt 文件内容与当前版本不一致时会同步为可见历史版本", async () => {

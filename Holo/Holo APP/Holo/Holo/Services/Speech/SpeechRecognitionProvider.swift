@@ -24,10 +24,17 @@ enum SpeechRecognitionSource: String {
 }
 
 protocol StreamingSpeechRecognitionProvider: SpeechRecognitionProvider {
+    /// 流式端侧识别的短语音时长上限（秒）；非 nil 表示流式识别失败/空结果/超时长时可无缝回退 `transcribe(audioFileURL:locale:)`。
+    var streamingFallbackMaxDuration: TimeInterval? { get }
     func makeStreamingSession(locale: String?) async throws -> SpeechRecognitionStreamingSession
 }
 
+extension StreamingSpeechRecognitionProvider {
+    var streamingFallbackMaxDuration: TimeInterval? { nil }
+}
+
 protocol SpeechRecognitionStreamingSession: AnyObject {
+    var onPartialTranscript: ((String) -> Void)? { get set }
     func appendAudio(_ data: Data) async throws
     func finish() async throws -> SpeechRecognitionResult
     func cancel()

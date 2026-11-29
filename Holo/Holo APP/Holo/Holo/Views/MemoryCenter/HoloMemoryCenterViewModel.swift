@@ -124,11 +124,42 @@ final class HoloMemoryCenterViewModel: ObservableObject {
     // MARK: - 操作回执（§5.1：行内回执 + 撤销；保存成功才展示成功）
 
     struct ActionReceipt: Identifiable, Equatable {
+        /// 回执来源账本：撤销必须回到记账的那本（11-05 挑刺 P0#3：
+        /// 知识层确认的回执曾被派给用户控制服务撤销，ID 体系对不上必失败）
+        enum Source: Equatable {
+            /// 知识层（HoloKnowledgeControlService）：按 propositionID+语义指纹+因果操作集撤销
+            case knowledge
+            /// 用户控制层（HoloMemoryUserControlService）：按 recordID+内容版本撤销
+            case userControl
+        }
+
         let id = UUID()
         let recordID: String
         let text: String
         let operationID: String
         let contentVersionAfterApply: Int
+        let source: Source
+        /// 知识层撤销所需：发起时绑定的语义指纹与见过的操作集（userControl 侧为 nil/空）
+        let expectedSemanticDigest: String?
+        let knownOperationIDs: Set<String>
+
+        init(
+            recordID: String,
+            text: String,
+            operationID: String,
+            contentVersionAfterApply: Int,
+            source: Source,
+            expectedSemanticDigest: String? = nil,
+            knownOperationIDs: Set<String> = []
+        ) {
+            self.recordID = recordID
+            self.text = text
+            self.operationID = operationID
+            self.contentVersionAfterApply = contentVersionAfterApply
+            self.source = source
+            self.expectedSemanticDigest = expectedSemanticDigest
+            self.knownOperationIDs = knownOperationIDs
+        }
     }
 
     @Published var receipt: ActionReceipt?
@@ -153,45 +184,83 @@ final class HoloMemoryCenterViewModel: ObservableObject {
     /// 单独成组展示在「已记住」顶部，否则确认完即消失——2026-11-01 补件）。
     @Published private(set) var confirmedKnowledge: [HoloResolvedKnowledge] = []
 
+    /// 主列表展示的已确认理解（2026-11-20 B 方案：自动过滤旧版浅层算术/习惯复述，不物理删除）。
+    var activeConfirmedKnowledge: [HoloResolvedKnowledge] {
+        confirmedKnowledge.filter { !HoloLifeFeatureDistiller.isLegacyShallowTemplate($0.displayText) }
+    }
+
+    /// 自动收纳折叠的旧版统计类确认记录（可逆查看，不挤占主界面）。
+    var foldedLegacyConfirmedKnowledge: [HoloResolvedKnowledge] {
+        confirmedKnowledge.filter { HoloLifeFeatureDistiller.isLegacyShallowTemplate($0.displayText) }
+    }
+
     var hasMoreWorthConfirming: Bool {
         worthConfirming.count > recommendedWorthConfirming.count
     }
 
-    /// 知识层控制：确认绑定当前语义指纹；保存成功才回执。
+    /// 知识层控制入口（来自页面上的具体条目）：语义指纹与因果操作集由条目解析。
     @MainActor
     func performKnowledge(
         _ action: HoloKnowledgeControlAction,
         on knowledge: HoloResolvedKnowledge
     ) async {
+        let digest = knowledge.proposedRevision?.semanticDigest ?? knowledge.currentRevision?.semanticDigest
+        await performKnowledge(
+            action,
+            propositionID: knowledge.propositionID,
+            expectedSemanticDigest: digest,
+            knownOperationIDs: knowledge.restrictingOperationIDs
+        )
+    }
+
+    /// 知识层控制核心：确认绑定当前语义指纹；保存成功才回执；撤销按回执里的因果输入重放。
+    @MainActor
+    func performKnowledge(
+        _ action: HoloKnowledgeControlAction,
+        propositionID: String,
+        expectedSemanticDigest: String?,
+        knownOperationIDs: Set<String>
+    ) async {
+        let isUndo: Bool = { if case .undo = action { return true }; return false }()
         do {
             let repository = try await HoloMemoryRuntime.shared.repository()
             let service = HoloKnowledgeControlService(repository: repository)
-            let digest = knowledge.proposedRevision?.semanticDigest ?? knowledge.currentRevision?.semanticDigest
             let request = HoloKnowledgeControlRequest(
-                propositionID: knowledge.propositionID,
-                expectedSemanticDigest: digest,
-                knownOperationIDs: knowledge.restrictingOperationIDs,
+                propositionID: propositionID,
+                expectedSemanticDigest: expectedSemanticDigest,
+                knownOperationIDs: knownOperationIDs,
                 action: action,
                 entry: "memoryCenter"
             )
             let outcome = try await service.apply(request)
             switch outcome {
             case .applied(_, let undoableID):
-                if let undoableID {
+                if isUndo {
+                    // 撤销成功：回执横幅完成使命，清掉（刷新后条目回到原状态）
+                    self.receipt = nil
+                } else if let undoableID {
                     receipt = ActionReceipt(
-                        recordID: knowledge.propositionID,
+                        recordID: propositionID,
                         text: knowledgeReceiptText(for: action),
                         operationID: undoableID,
-                        contentVersionAfterApply: 0
+                        contentVersionAfterApply: 0,
+                        source: .knowledge,
+                        // 撤销需要发起时的因果输入：语义指纹与见过的操作集
+                        expectedSemanticDigest: expectedSemanticDigest,
+                        knownOperationIDs: knownOperationIDs
                     )
                 }
                 await load()
             case .alreadyApplied:
+                if isUndo { self.receipt = nil }
                 await load()
             case .conflict:
-                actionNotice = "这条理解刚有更新，先看看最新版本再操作。"
+                actionNotice = isUndo
+                    ? "这条理解刚刚有过新变化，撤销没有执行；稍后再试。"
+                    : "这条理解刚有更新，先看看最新版本再操作。"
             case .notFound:
                 actionNotice = "这条理解已不存在，列表已刷新。"
+                self.receipt = nil
                 await load()
             case .notAllowed(let reason):
                 actionNotice = reason == "notMature" ? "这条观察还没有达到可确认的证据门槛。" : "这个操作在这里不适用。"
@@ -200,7 +269,9 @@ final class HoloMemoryCenterViewModel: ObservableObject {
             }
         } catch {
             NSLog("[HoloMemoryCenter] 知识操作异常: \(String(describing: error))")
-            actionNotice = "暂时没做成，稍后再试一次。"
+            actionNotice = isUndo
+                ? "这次撤销没成功，记录没有变化，稍后再试。"
+                : "暂时没做成，稍后再试一次。"
         }
     }
 
@@ -258,10 +329,27 @@ final class HoloMemoryCenterViewModel: ObservableObject {
         }
     }
 
-    /// 撤销回执对应的那笔操作。
+    /// 撤销回执对应的那笔操作。谁记账谁撤销：知识层回执走知识层服务
+    /// （带发起时的语义指纹与因果操作集），用户控制回执走内容版本预检（11-05 挑刺 P0#3）。
     @MainActor
     func undoReceipt() async {
         guard let receipt = receipt else { return }
+        switch receipt.source {
+        case .knowledge:
+            await performKnowledge(
+                .undo(targetOperationID: receipt.operationID),
+                propositionID: receipt.recordID,
+                expectedSemanticDigest: receipt.expectedSemanticDigest,
+                knownOperationIDs: receipt.knownOperationIDs
+            )
+        case .userControl:
+            await undoUserControlReceipt(receipt)
+        }
+    }
+
+    /// 用户控制层回执撤销（原链路：版本预检 + 事件账本撤销）。
+    @MainActor
+    private func undoUserControlReceipt(_ receipt: ActionReceipt) async {
         do {
             let service = try await makeControlService()
             let request = HoloMemoryUserControlRequest(
@@ -280,7 +368,7 @@ final class HoloMemoryCenterViewModel: ObservableObject {
                 await load()
             }
         } catch {
-            actionNotice = "暂时没做成，稍后再试一次。"
+            actionNotice = "这次撤销没成功，记录没有变化，稍后再试。"
         }
     }
 
@@ -297,7 +385,8 @@ final class HoloMemoryCenterViewModel: ObservableObject {
                     recordID: projection.recordID,
                     text: receiptText(for: action),
                     operationID: undoableID,
-                    contentVersionAfterApply: newVersion
+                    contentVersionAfterApply: newVersion,
+                    source: .userControl
                 )
             }
             await load()
@@ -349,46 +438,45 @@ final class HoloMemoryCenterViewModel: ObservableObject {
 
     private let settings: HoloMemorySettings
 
-    init(settings: HoloMemorySettings = .shared) {
-        self.settings = settings
-        self.automaticMemoryEnabled = settings.automaticMemoryEnabled
-        self.answeringEnabled = settings.memoryAssistedAnsweringEnabled
+    /// 内存快照缓存（2026-11-20 秒开优化：Stale-While-Revalidate，再次进入记忆页 0ms 首帧直出，后台静默刷新）。
+    private struct CachedPayload {
+        let snapshot: HoloMemoryManagementSnapshot
+        let worthConfirming: [HoloResolvedKnowledge]
+        let confirmedKnowledge: [HoloResolvedKnowledge]
+        let rowMetaByRecordID: [String: HoloMemoryListRowMeta]
     }
+    private static var memoryCache: CachedPayload?
 
-    // MARK: - 读取（不触发萃取、不产生模型调用）
+    /// 后台完整核验任务句柄（防并发重复核验）。
+    private var backgroundVerifyTask: Task<Void, Never>?
 
-    func load() async {
-        state = .loading
+    /// 冷启动预热记忆中心快照缓存（2026-11-20 秒开根治：App 启动后后台预热，首次点进「Holo 记忆」即 0ms 首帧直出）。
+    static func prewarmIfNeeded() async {
+        guard memoryCache == nil else { return }
+        let settings = HoloMemorySettings.shared
         do {
-            // 先按事件账本收敛崩溃残留（§11.4），再读取快照。
-            let warmupService = try await makeControlService()
-            _ = try await warmupService.reconcileOutstanding()
             let repository = try await HoloMemoryRuntime.shared.repository()
-            // 来源实时核验（v2.2 W1：unknown 不再默认放行；管理页「来源已失效」反映真实状态）。
-            let verifier = HoloKnowledgeCoreDataSourceVerifier(
-                businessContainer: CoreDataStack.shared.persistentContainer
-            )
-            let service = HoloMemoryManagementReadService(
+            let fastService = HoloMemoryManagementReadService(
                 repository: repository,
-                sourceVerifier: HoloKnowledgeSourceAvailabilityBridge(verifier: verifier)
+                sourceVerifier: HoloMemoryUnknownSourceVerifier()
             )
-            let snapshot = try await service.loadSnapshot(
+            async let snapshotTask = fastService.loadSnapshot(
                 answeringEnabled: settings.memoryAssistedAnsweringEnabled
             )
-            // 值得确认：统一决策投影里的成熟行为规律（确认前不跨会话使用）。
-            // 已确认：知识层条目（规律确认/发现保存），「已记住」顶部单独成组。
-            let resolved = try await repository.resolvedKnowledgeAll(now: Date())
-            worthConfirming = resolved
-                .filter { $0.decision == .worthConfirming }
+            async let resolvedTask = repository.resolvedKnowledgeAll(now: Date())
+            let (snapshot, resolved) = try await (snapshotTask, resolvedTask)
+            let recordsByID = snapshot.recordsByID
+            let nextWorthConfirming = resolved
+                .filter {
+                    $0.decision == .worthConfirming
+                        || Self.isPromotedUnderstandingCandidate($0, recordsByID: recordsByID)
+                }
                 .sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
-            confirmedKnowledge = resolved
+            let nextConfirmed = resolved
                 .filter { $0.decision == .confirmedValid }
                 .sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
-            // 行元数据：四类分组 + 一行来源灰字（originLabel 复用快照投影，减法原型 ①）。
-            // 记录复用快照的同一次全量读取，不再二次查库（2026-11-01 性能修复批）。
-            let recordsByID = snapshot.recordsByID
-            rowMetaByRecordID = Dictionary(
-                snapshot.projections.compactMap { projection in
+            let nextRowMeta = Dictionary(
+                snapshot.projections.compactMap { projection -> (String, HoloMemoryListRowMeta)? in
                     guard let record = recordsByID[projection.recordID] else { return nil }
                     return (projection.recordID, HoloMemoryListRowMeta(
                         group: HoloMemoryListGroup.group(for: record),
@@ -397,12 +485,124 @@ final class HoloMemoryCenterViewModel: ObservableObject {
                 },
                 uniquingKeysWith: { first, _ in first }
             )
-            state = .loaded(snapshot)
+            memoryCache = CachedPayload(
+                snapshot: snapshot,
+                worthConfirming: nextWorthConfirming,
+                confirmedKnowledge: nextConfirmed,
+                rowMetaByRecordID: nextRowMeta
+            )
         } catch {
-            // 内部错误细节进日志（§8.3），界面只呈现「失败 + 重试」。
-            NSLog("[HoloMemoryCenter] 加载失败: \(String(describing: error))")
-            state = .failed
+            NSLog("[HoloMemoryCenter] 冷启动预热忽略异常: \(String(describing: error))")
         }
+    }
+
+    init(settings: HoloMemorySettings = .shared) {
+        self.settings = settings
+        self.automaticMemoryEnabled = settings.automaticMemoryEnabled
+        self.answeringEnabled = settings.memoryAssistedAnsweringEnabled
+        if let cached = Self.memoryCache {
+            self.worthConfirming = cached.worthConfirming
+            self.confirmedKnowledge = cached.confirmedKnowledge
+            self.rowMetaByRecordID = cached.rowMetaByRecordID
+            self.state = .loaded(cached.snapshot)
+        }
+    }
+
+    // MARK: - 读取（不触发萃取、不产生模型调用）
+
+    func load() async {
+        // 已有缓存或已加载态时绝不回退到全屏 loading 菊花，保证秒开体验。
+        if case .loaded = state {
+            // 保持当前画面静默刷新
+        } else {
+            state = .loading
+        }
+        do {
+            let repository = try await HoloMemoryRuntime.shared.repository()
+
+            // 阶段一（极速首帧）：先用无 CoreData 逐条核验的快路径并发读快照与知识决议，
+            // 避免首次进页被重型来源核验卡 3–5 秒。
+            let fastService = HoloMemoryManagementReadService(
+                repository: repository,
+                sourceVerifier: HoloMemoryUnknownSourceVerifier()
+            )
+            async let fastSnapshotTask = fastService.loadSnapshot(
+                answeringEnabled: settings.memoryAssistedAnsweringEnabled
+            )
+            async let resolvedTask = repository.resolvedKnowledgeAll(now: Date())
+            let (fastSnapshot, resolved) = try await (fastSnapshotTask, resolvedTask)
+            applyLoaded(snapshot: fastSnapshot, resolved: resolved)
+
+            // 阶段二（后台静默核验）：补跑崩溃残留收敛 + 真实来源可用性核验，不阻塞首帧。
+            backgroundVerifyTask?.cancel()
+            backgroundVerifyTask = Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let warmupService = try await self.makeControlService()
+                    _ = try await warmupService.reconcileOutstanding()
+                    guard !Task.isCancelled else { return }
+                    let verifier = HoloKnowledgeCoreDataSourceVerifier(
+                        businessContainer: CoreDataStack.shared.persistentContainer
+                    )
+                    let fullService = HoloMemoryManagementReadService(
+                        repository: repository,
+                        sourceVerifier: HoloKnowledgeSourceAvailabilityBridge(verifier: verifier)
+                    )
+                    let verifiedSnapshot = try await fullService.loadSnapshot(
+                        answeringEnabled: self.settings.memoryAssistedAnsweringEnabled
+                    )
+                    let refreshedResolved = try await repository.resolvedKnowledgeAll(now: Date())
+                    guard !Task.isCancelled else { return }
+                    self.applyLoaded(snapshot: verifiedSnapshot, resolved: refreshedResolved)
+                } catch {
+                    NSLog("[HoloMemoryCenter] 后台核验刷新忽略异常: \(String(describing: error))")
+                }
+            }
+        } catch {
+            // 已有缓存时不覆盖为失败态，避免偶发抖动白屏。
+            if case .loaded = state {
+                NSLog("[HoloMemoryCenter] 静默刷新失败（保留缓存）: \(String(describing: error))")
+            } else {
+                NSLog("[HoloMemoryCenter] 加载失败: \(String(describing: error))")
+                state = .failed
+            }
+        }
+    }
+
+    private func applyLoaded(
+        snapshot: HoloMemoryManagementSnapshot,
+        resolved: [HoloResolvedKnowledge]
+    ) {
+        let recordsByID = snapshot.recordsByID
+        let nextWorthConfirming = resolved
+            .filter {
+                $0.decision == .worthConfirming
+                    || Self.isPromotedUnderstandingCandidate($0, recordsByID: recordsByID)
+            }
+            .sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
+        let nextConfirmed = resolved
+            .filter { $0.decision == .confirmedValid }
+            .sorted { $0.lastUpdatedAt > $1.lastUpdatedAt }
+        let nextRowMeta = Dictionary(
+            snapshot.projections.compactMap { projection -> (String, HoloMemoryListRowMeta)? in
+                guard let record = recordsByID[projection.recordID] else { return nil }
+                return (projection.recordID, HoloMemoryListRowMeta(
+                    group: HoloMemoryListGroup.group(for: record),
+                    subline: HoloMemorySourceLine.listSubline(origin: projection.originLabel, record: record)
+                ))
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        worthConfirming = nextWorthConfirming
+        confirmedKnowledge = nextConfirmed
+        rowMetaByRecordID = nextRowMeta
+        state = .loaded(snapshot)
+        Self.memoryCache = CachedPayload(
+            snapshot: snapshot,
+            worthConfirming: nextWorthConfirming,
+            confirmedKnowledge: nextConfirmed,
+            rowMetaByRecordID: nextRowMeta
+        )
     }
 
     // MARK: - 列表与计数（与快照同一投影）
@@ -455,5 +655,26 @@ final class HoloMemoryCenterViewModel: ObservableObject {
         originFilter = .all
         domainFilter = nil
         searchText = ""
+    }
+
+    /// 影子理解直出晋升的命题走 observed→sourceLinked，知识层决议为 .remembered，
+    /// 对应旧记录仍停在 candidate / observeOnly（不在「已记住」分组）。
+    /// 将这类待确认的理解命题纳入「值得确认」，由用户确认/否定后再决定是否长期引用。
+    private static func isPromotedUnderstandingCandidate(
+        _ knowledge: HoloResolvedKnowledge,
+        recordsByID: [String: HoloMemoryRecord]
+    ) -> Bool {
+        guard knowledge.decision == .remembered else { return false }
+        let candidateIDs = Set(
+            knowledge.legacyAliases
+                + (knowledge.proposedRevision?.sourceAliases ?? [])
+                + (knowledge.currentRevision?.sourceAliases ?? [])
+        )
+        return candidateIDs.contains { id in
+            guard let record = recordsByID[id] else { return false }
+            let isUnderstanding = (record.lastObservationKey?.hasPrefix("understanding-promotion-") == true)
+                || (record.personalContext?.v1?.contextID.hasPrefix("understanding-") == true)
+            return isUnderstanding && record.state == .candidate && record.userDecision == .none
+        }
     }
 }

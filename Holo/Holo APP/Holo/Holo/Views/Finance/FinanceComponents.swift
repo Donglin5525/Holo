@@ -191,6 +191,8 @@ struct TransactionRowView: View {
     var showsDate: Bool = false
     /// iPad 双栏选中态（右栏详情联动左栏高亮）
     var isSelected: Bool = false
+    /// 父列表已批量预取退款总额时直接传入（nil = 行内自行按需查询；.some(amount) = 已预取，跳过逐行 .task 查库）
+    var preloadedRefundTotal: Decimal?? = nil
     let onTap: () -> Void
 
     /// 原交易的累计退款（「已退 ¥X」徽章；nil=无退款）。退款笔自身徽章走 isRefund 本地判断
@@ -217,14 +219,16 @@ struct TransactionRowView: View {
     /// 独立成行不与标题挤同一行（徽章带金额太长会把科目名挤成省略号）
     private var refundBadgeText: String? {
         if transaction.isRefund { return String(localized: "退款") }
-        if let refundedTotal, refundedTotal > 0 {
-            return String(localized: "已退 ¥\(refundedTotal.formattedAsCurrency())")
+        let resolvedTotal = preloadedRefundTotal ?? refundedTotal
+        if let resolvedTotal, resolvedTotal > 0 {
+            return String(localized: "已退 ¥\(resolvedTotal.formattedAsCurrency())")
         }
         return nil
     }
 
-    /// 支出原交易的退款累计查询（列表行懒加载内跑，索引查询；退款增删靠通知刷新）
+    /// 支出原交易的退款累计查询（列表行懒加载内跑，索引查询；父列表已批量预取时直接跳过）
     private func refreshRefundBadge() async {
+        guard preloadedRefundTotal == nil else { return }
         // 刚删除的交易：行还在退场动画或他处屏幕上时收到删除完成广播，不得访问已死对象，
         // 也不得写 refundedTotal（@State 写入会重算 body，body 读已死属性同样闪退）
         guard !transaction.isInvalidated else { return }
@@ -274,7 +278,7 @@ struct TransactionRowView: View {
                 // 分类图标
                 categoryIcon
 
-                VStack(alignment: .leading, spacing: isCompact ? 2 : 4) {
+                VStack(alignment: .leading, spacing: 4) {
                     // 主标题 + 分期标签
                     HStack(spacing: 4) {
                         Text(categoryPresentation.title)
@@ -290,7 +294,12 @@ struct TransactionRowView: View {
                         }
                     }
 
-                    TransactionCategoryPathView(presentation: categoryPresentation)
+                    // 分类路径（父级 > 分类）：紧凑变体按需显示——标题是备注时路径行
+                    // 补分类身份；无备注时标题即分类名，恒显路径行是重复信息
+                    //（2026-11-16 明细页降密度拍板）。非紧凑（账本/搜索/双栏）保持恒显。
+                    if !isCompact || hasRemark {
+                        TransactionCategoryPathView(presentation: categoryPresentation)
+                    }
 
                     // 退款标记排在分类之后，保持分类路径的固定位置。
                     if let refundBadgeText {
@@ -358,7 +367,9 @@ struct TransactionRowView: View {
             }
             .padding(.leading, isCompact ? 6 : 11)
             .padding(.trailing, isCompact ? HoloSpacing.sm : HoloSpacing.md)
-            .padding(.vertical, isCompact ? HoloSpacing.xs : 10)
+            // 紧凑行上下留白放宽一档（xs→sm，2026-11-16 明细页降密度拍板），
+            // 热区由 holoRowHitArea 保底 ≥44pt 不受影响
+            .padding(.vertical, isCompact ? HoloSpacing.sm : 10)
             .background(
                 // 双栏选中高亮：主色浅底，与右栏详情建立视觉对应
                 isSelected

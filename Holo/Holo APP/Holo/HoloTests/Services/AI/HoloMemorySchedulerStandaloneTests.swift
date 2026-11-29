@@ -52,6 +52,13 @@ actor ExtractionGate {
 #if HOLO_XCTEST_BRIDGE
 import XCTest
 @testable import Holo
+
+// 进测试工程后的断言出口：记为用例失败并继续，不再崩掉整个测试进程。
+// 只在本文件生效（外层 #if HOLO_XCTEST_BRIDGE 已保证仅测试工程编译）；独立脚本运行仍用标准库的 fatalError / precondition。
+private func fatalError(_ message: @autoclosure () -> String, file: StaticString = #filePath, line: UInt = #line) {
+    XCTFail(message(), file: file, line: line)
+}
+
 #else
 @main
 private struct HoloStandaloneLauncher {
@@ -68,6 +75,7 @@ struct HoloMemorySchedulerStandaloneTests {
         testObservationKeyContract()
         testResourceBudget()
         try await testIdempotencyFrequencyAndRetry()
+        try await testDomainFrequencyEveryThreeDays()
         // 2026-10-15 切 qwen 后无峰谷差价，HoloAIWindowPolicy 已改为恒谷（isValleyWindow 恒 true），
         // 「高峰期顺延」语义失效；WindowPolicy 恢复峰谷门控时再启用本用例。
         // try await testPeakWindowDefersToValley()
@@ -75,6 +83,7 @@ struct HoloMemorySchedulerStandaloneTests {
         try await testMaterialThresholdCrossDomainAndDailyBudget()
         try await testOnlyOneAIJobRunsAtATime()
         try await testControlStateRecheckBeforeCommit()
+        try await testFailureCountsBudgetAndCircuitBreaker()
         #if DEBUG
         try await testDebugResetValidationState()
         #endif
@@ -83,7 +92,14 @@ struct HoloMemorySchedulerStandaloneTests {
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
         assertions += 1
-        guard condition() else { fatalError(message) }
+        guard condition() else {
+            #if HOLO_XCTEST_BRIDGE
+            XCTFail(message)
+            return
+            #else
+            fatalError(message)
+            #endif
+        }
     }
 
     private static func testDirtyCoalescingAndBoundedCatchUp() {
@@ -146,6 +162,41 @@ struct HoloMemorySchedulerStandaloneTests {
                "资源正常时应允许静默观察")
     }
 
+    /// 降本（2026-11-27 东林拍板 B）：领域萃取从「每域每天最多一次」降到「每域每 3 个本地日最多一次」。
+    private static func testDomainFrequencyEveryThreeDays() async throws {
+        let control = SchedulerControlBox()
+        let counter = CounterBox()
+        let scheduler = HoloMemoryObservationScheduler(
+            controlStateProvider: { await control.snapshot() },
+            consentProvider: { await control.hasConsent() }
+        )
+        // 2024-07-03 19:46 北京（周三谷时段）；+2 天=周五 19:46、+3 天=周六 19:46，均在谷窗。
+        let start = Date(timeIntervalSince1970: 1_720_007_200)
+        let day: TimeInterval = 86_400
+        func runOnce(at now: Date, digest: String) async -> [HoloMemorySchedulerEvent] {
+            await scheduler.markDirty(target: .domain(.finance), sourceDigest: digest, now: now)
+            return await scheduler.runIfNeeded(
+                now: now.addingTimeInterval(10),
+                resourceSnapshot: .init(),
+                extractorVersion: 1,
+                promptVersion: 1,
+                debounce: 5,
+                materialChange: { _ in true },
+                extract: { _ in await counter.extracted(); return Data("ok".utf8) },
+                commit: { _, _ in await counter.committed() }
+            )
+        }
+        let succeeded: (HoloMemorySchedulerEvent) -> Bool = { if case .succeeded = $0 { true } else { false } }
+
+        let first = await runOnce(at: start, digest: "v1")
+        expect(first.contains(where: succeeded), "首次领域萃取应成功")
+        let twoDaysLater = await runOnce(at: start.addingTimeInterval(2 * day), digest: "v2")
+        expect(twoDaysLater.contains(.deferredByFrequency(.domain(.finance))),
+               "距上次成功不足 3 个本地日的领域萃取应被频控顺延")
+        let threeDaysLater = await runOnce(at: start.addingTimeInterval(3 * day), digest: "v3")
+        expect(threeDaysLater.contains(where: succeeded), "满 3 个本地日后领域萃取应恢复执行")
+    }
+
     private static func testIdempotencyFrequencyAndRetry() async throws {
         let control = SchedulerControlBox()
         let counter = CounterBox()
@@ -203,7 +254,12 @@ struct HoloMemorySchedulerStandaloneTests {
             commit: { _, _ in }
         )
         guard case .failed(_, let retryAt) = failed.last else {
+            #if HOLO_XCTEST_BRIDGE
+            XCTFail("失败 observation 必须记录重试时间")
+            return
+            #else
             fatalError("失败 observation 必须记录重试时间")
+            #endif
         }
         assertions += 1
         let beforeRetry = await retryScheduler.runIfNeeded(
@@ -291,7 +347,12 @@ struct HoloMemorySchedulerStandaloneTests {
             commit: { _, _ in throw HoloMemoryCommitValidationRefused() }
         )
         guard case .failed(_, let retryAt) = events.last else {
+            #if HOLO_XCTEST_BRIDGE
+            XCTFail("校验拒绝必须按失败记录重试时间")
+            return
+            #else
             fatalError("校验拒绝必须按失败记录重试时间")
+            #endif
         }
         // 「每日」频控语义是用户生活日历（本地日），不再是 UTC 日界：
         // UTC 日界会让北京下午起「新的一天」提前到来，每域一天被跑两次。
@@ -436,6 +497,104 @@ struct HoloMemorySchedulerStandaloneTests {
                "日预算耗尽后，剩余领域必须延后")
         expect(budgetEvents.contains(.deferredByResource(.dailyBudgetExhausted)),
                "预算延后应留下可验证事件")
+    }
+
+    /// C8（2026-11-12 降本四修）：①失败调用也计入当日配额（调用一发出即计费）；
+    /// ②同观测键第 3 次失败熔断到次日本地零点，不再指数空转。
+    private static func testFailureCountsBudgetAndCircuitBreaker() async throws {
+        let control = SchedulerControlBox()
+        let counter = CounterBox()
+        // 2024-07-03 19:46 北京（谷窗，与上方用例同时刻语义）。
+        let now = Date(timeIntervalSince1970: 1_720_007_200)
+
+        // ① 失败占预算：dailyAICallLimit=2，两次失败后第三次必须被预算挡住。
+        let budgetScheduler = HoloMemoryObservationScheduler(
+            controlStateProvider: { await control.snapshot() },
+            consentProvider: { await control.hasConsent() }
+        )
+        await budgetScheduler.markDirty(target: .domain(.finance), sourceDigest: "c8-budget", now: now)
+        var lastRetry = now
+        for _ in 0..<2 {
+            let events = await budgetScheduler.runIfNeeded(
+                now: lastRetry.addingTimeInterval(120),
+                resourceSnapshot: .init(dailyAICallLimit: 2),
+                extractorVersion: 1,
+                promptVersion: 1,
+                debounce: 0,
+                materialChange: { _ in true },
+                extract: { _ in await counter.extracted(); throw TestError.expected },
+                commit: { _, _ in await counter.committed() }
+            )
+            guard case .failed(_, let retryAt) = events.last else {
+                #if HOLO_XCTEST_BRIDGE
+                XCTFail("前两次失败应记录指数退避，实际 \(events)")
+                return
+                #else
+                fatalError("前两次失败应记录指数退避，实际 \(events)")
+                #endif
+            }
+            assertions += 1
+            lastRetry = retryAt
+        }
+        let blocked = await budgetScheduler.runIfNeeded(
+            now: lastRetry.addingTimeInterval(120),
+            resourceSnapshot: .init(dailyAICallLimit: 2),
+            extractorVersion: 1,
+            promptVersion: 1,
+            debounce: 0,
+            materialChange: { _ in true },
+            extract: { _ in await counter.extracted(); throw TestError.expected },
+            commit: { _, _ in await counter.committed() }
+        )
+        expect(blocked.contains(.deferredByResource(.dailyBudgetExhausted)),
+               "两次失败已占满 limit=2 的当日配额，第三次必须被预算延后（失败也计数）")
+        let afterBudget = await counter.snapshot()
+        expect(afterBudget.0 == 2, "预算场景恰好两次调用被发出（第三次被挡在前）")
+
+        // ② 第 3 次失败熔断：退避必须越过指数上限 6h（次日本地零点语义）。
+        let circuitScheduler = HoloMemoryObservationScheduler(
+            controlStateProvider: { await control.snapshot() },
+            consentProvider: { await control.hasConsent() }
+        )
+        await circuitScheduler.markDirty(target: .domain(.habit), sourceDigest: "c8-circuit", now: now)
+        var circuitRetry = now.addingTimeInterval(10)
+        for round in 1...3 {
+            let runNow = circuitRetry.addingTimeInterval(1)
+            let events = await circuitScheduler.runIfNeeded(
+                now: runNow,
+                resourceSnapshot: .init(),
+                extractorVersion: 1,
+                promptVersion: 1,
+                debounce: 0,
+                materialChange: { _ in true },
+                extract: { _ in throw TestError.expected },
+                commit: { _, _ in }
+            )
+            guard case .failed(_, let retryAt) = events.last else {
+                #if HOLO_XCTEST_BRIDGE
+                XCTFail("第 \(round) 次失败应记录重试时间，实际 \(events)")
+                return
+                #else
+                fatalError("第 \(round) 次失败应记录重试时间，实际 \(events)")
+                #endif
+            }
+            assertions += 1
+            if round == 3 {
+                // 熔断语义 = 推到「次日本地零点」：retryAt 必须跨本地日界且不足 24h
+                //（不能用 >6h 判据——傍晚失败时次日零点可能只差 3-4 小时）。
+                let calendar = Calendar.current
+                func dayComps(_ d: Date) -> DateComponents {
+                    calendar.dateComponents([.year, .month, .day], from: d)
+                }
+                expect(dayComps(retryAt) != dayComps(runNow)
+                       && retryAt.timeIntervalSince(runNow) < 24 * 60 * 60,
+                       "第 3 次失败必须熔断到次日本地零点（跨日界），实际 retryAt=\(retryAt) runNow=\(runNow)")
+            } else {
+                expect(retryAt.timeIntervalSince(runNow) <= 6 * 60 * 60,
+                       "前两次失败仍应落在指数退避 6h 上限内")
+            }
+            circuitRetry = retryAt
+        }
     }
 
     private static func testOnlyOneAIJobRunsAtATime() async throws {

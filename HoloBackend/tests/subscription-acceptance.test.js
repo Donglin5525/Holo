@@ -92,7 +92,7 @@ test("free and plus acceptance modes use isolated quotas and followPurchase rest
   assert.equal(free.source, "acceptance");
   assert.equal(free.acceptanceMode, "free");
   assert.equal(free.quotas.chat.limit, 15);
-  assert.equal(free.quotas.deepAnalysis.limit, 2);
+  assert.equal(free.quotas.deepAnalysis.limit, 1);
   assert.equal(free.quotas.naturalLanguageTask.limit, 20);
 
   assert.equal((await chat(app, "free-action-1")).status, 200);

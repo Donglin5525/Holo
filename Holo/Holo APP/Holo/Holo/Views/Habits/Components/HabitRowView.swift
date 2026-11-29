@@ -18,11 +18,23 @@ struct HabitRowView: View {
     let isSaving: Bool
     /// 行内错误消息（覆盖副标题位置短暂显示）
     let inlineErrorMessage: String?
+    /// 今天页导演分发的灯点亮令牌（当天首次完成才有；nil = 静止）
+    var ignitionToken: UUID? = nil
+    /// 该习惯是目标进度数据时的一句「离 65 kg 还差 7.4 kg」（由今天页批量预计算传入，避免滚动时逐行查库）
+    var goalSubline: String? = nil
     var onOpenTodayRecords: () -> Void
     var onToggleCheckIn: () -> Void
     var onIncrement: () -> Void
     var onDecrement: () -> Void
     var onMeasureRecord: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(HoloMotionRollout.completionKey) private var completionMotionEnabled = true
+
+    /// 灯动效是否允许（完成动效开关 + 系统减弱动态效果）
+    private var lampMotionAllowed: Bool {
+        completionMotionEnabled && !reduceMotion
+    }
 
     // MARK: 文案
 
@@ -53,15 +65,30 @@ struct HabitRowView: View {
 
     /// 副标题（方案 §4.3）：打卡行=连续+状态；数值行=今日/周期进展+状态
     private var subtitleText: String {
+        if let inlineErrorMessage { return inlineErrorMessage }
+        if snapshot.folderID != nil, snapshot.kind == .checkIn,
+           snapshot.frequency != .daily, let period = snapshot.today.periodValueText {
+            return period
+        }
         var parts: [String] = []
         switch snapshot.kind {
         case .checkIn:
             if let streak = snapshot.streak, streak.value > 0 {
                 parts.append(streak.displayText)
             }
-        case .count, .measure:
+        case .measure:
+            // 右侧已有大号最新值：有目标时副标题换成「离目标还差多少」，没有时保留「最新 x」
+            if let goalSubline {
+                parts.append(goalSubline)
+            } else if let period = snapshot.today.periodValueText {
+                parts.append(period)
+            }
+        case .count:
             if let period = snapshot.today.periodValueText {
                 parts.append(period)
+            }
+            if let goalSubline {
+                parts.append(goalSubline)
             }
         }
         // 数值行的进展文本已表达「今天有记录」，重复念状态只会挤占一行（验收反馈 3）
@@ -100,6 +127,7 @@ struct HabitRowView: View {
     private var showsStreakFlame: Bool {
         guard case .checkIn = snapshot.kind,
               inlineErrorMessage == nil,
+              snapshot.folderID == nil || snapshot.frequency == .daily,
               let streak = snapshot.streak else { return false }
         return streak.value > 0
     }
@@ -200,60 +228,100 @@ struct HabitRowView: View {
         case .checkIn:
             checkInButton
         case .count:
-            countControls
+            if snapshot.prefersQuantityInput {
+                HStack(spacing: 10) {
+                    if snapshot.today.isRecorded { decrementButton }
+                    measureButton
+                }
+            } else {
+                countControls
+            }
         case .measure:
             measureButton
         }
     }
 
+    /// 打卡按钮：好习惯已记录 = 习惯灯（审美七项 P1「A 点亮」），
+    /// 坏习惯保持实心圆 + 对勾（不点灯、不飞、不进「今日的灯」）
     private var checkInButton: some View {
         Button {
             onToggleCheckIn()
         } label: {
             Group {
-                if snapshot.today.isRecorded {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Color(hex: snapshot.colorHex)))
+                if snapshot.isBadHabit {
+                    badHabitCheckInContent
                 } else {
-                    Text(snapshot.isBadHabit ? String(localized: "记录发生") : String(localized: "打卡"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(Color(hex: snapshot.colorHex))
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(
-                            Capsule().fill(Color(hex: snapshot.colorHex).opacity(0.12))
-                        )
+                    goodHabitCheckInContent
                 }
             }
         }
         .buttonStyle(HoloPressStyle())
         .disabled(isSaving)
+        // 光点起飞起点 = 按钮中心（habitToday 坐标系）
+        .habitLampOrigin(id: snapshot.id)
         .accessibilityIdentifier("habit.row.\(snapshot.id).record")
         .accessibilityLabel(Text(snapshot.today.isRecorded
             ? String(localized: snapshot.isBadHabit ? "取消发生记录" : "取消打卡")
             : String(localized: snapshot.isBadHabit ? "记录发生" : "打卡")))
     }
 
+    /// 坏习惯「记录发生」：样式维持现状（无过渡动画）
+    private var badHabitCheckInContent: some View {
+        Group {
+            if snapshot.today.isRecorded {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color(hex: snapshot.colorHex)))
+            } else {
+                Text(String(localized: "记录发生"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(Color(hex: snapshot.colorHex))
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(
+                        Capsule().fill(Color(hex: snapshot.colorHex).opacity(0.12))
+                    )
+            }
+        }
+    }
+
+    /// 好习惯「打卡」：未记录 = 习惯色浅底胶囊；已记录 = 灯。
+    /// 亮灯 / 熄灯按 reducedFade 0.25s 淡变；首次点亮动画由灯自己播
+    private var goodHabitCheckInContent: some View {
+        Group {
+            if snapshot.today.isRecorded {
+                HabitLampView(
+                    color: Color(hex: snapshot.colorHex),
+                    ignitionToken: ignitionToken,
+                    allowsMotion: lampMotionAllowed
+                )
+                .frame(width: 44, height: 44)
+                .transition(.opacity)
+            } else {
+                checkInCapsule
+                    .transition(.opacity)
+            }
+        }
+        .animation(HoloAnimation.reducedFade, value: snapshot.today.isRecorded)
+    }
+
+    private var checkInCapsule: some View {
+        Text(String(localized: "打卡"))
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundColor(Color(hex: snapshot.colorHex))
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(
+                Capsule().fill(Color(hex: snapshot.colorHex).opacity(0.12))
+            )
+    }
+
     private var countControls: some View {
         HStack(spacing: 10) {
             if snapshot.today.isRecorded {
-                // −：撤销最近一条今日记录（有记录才出现，避免「− - +」三个横线并排）
-                Button {
-                    onDecrement()
-                } label: {
-                    Image(systemName: "minus")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.holoToolText)
-                        .frame(width: 32, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(HoloPressStyle())
-                .disabled(isSaving)
-                .accessibilityIdentifier("habit.row.\(snapshot.id).decrement")
-                .accessibilityLabel(Text(String(localized: "撤销最近一次记录")))
+                decrementButton
 
                 Text(todayValueText)
                     .font(.system(size: 19, weight: .semibold).monospacedDigit())
@@ -275,9 +343,28 @@ struct HabitRowView: View {
             }
             .buttonStyle(HoloPressStyle())
             .disabled(isSaving)
+            // 数值行光点从主操作按钮（＋）起飞
+            .habitLampOrigin(id: snapshot.id)
             .accessibilityIdentifier("habit.row.\(snapshot.id).increment")
             .accessibilityLabel(Text(String(localized: "增加一次")))
         }
+    }
+
+    /// 有记录才显示减号，共用原有计数行的点击区域和图标。
+    private var decrementButton: some View {
+        Button(action: onDecrement) {
+            Image(systemName: "minus")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.holoToolText)
+                .frame(width: 32, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(HoloPressStyle())
+        .disabled(isSaving)
+        .accessibilityIdentifier("habit.row.\(snapshot.id).decrement")
+        .accessibilityLabel(Text(snapshot.prefersQuantityInput
+            ? String(localized: "撤销上一笔")
+            : String(localized: "撤销最近一次记录")))
     }
 
     private var measureButton: some View {
@@ -296,7 +383,7 @@ struct HabitRowView: View {
                     }
                     .frame(minWidth: 56, minHeight: 44)
                 } else {
-                    Text(String(localized: "记录"))
+                    Text(snapshot.kind == .count ? String(localized: "记数量") : String(localized: "记录"))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(isOverLimit ? Color.holoError : Color(hex: snapshot.colorHex))
                         .padding(.horizontal, 16)
@@ -311,15 +398,18 @@ struct HabitRowView: View {
         }
         .buttonStyle(HoloPressStyle())
         .disabled(isSaving)
+        // 测量/计数（quantity 输入态）行光点从「记录」按钮起飞
+        .habitLampOrigin(id: snapshot.id)
         .accessibilityIdentifier("habit.row.\(snapshot.id).record")
         .accessibilityLabel(Text(snapshot.today.isRecorded
             ? String(localized: "再记录一次")
-            : String(localized: "记录数值")))
+            : snapshot.kind == .count ? String(localized: "记数量") : String(localized: "记录数值")))
+        .accessibilityValue(Text(snapshot.today.isRecorded ? "\(todayValueText) \(unitText)" : ""))
     }
 
     // MARK: 数值文本
 
-    private var unitText: String { snapshot.target?.unit ?? "" }
+    private var unitText: String { snapshot.unit }
 
     private var todayValueText: String {
         guard let value = snapshot.today.todayValue else { return "-" }
@@ -336,57 +426,59 @@ struct HabitRowView: View {
     // MARK: 当月缝线（月初累加视角，2026-10-07 东林定稿）
 
     /// 实针=已记录 ｜ 空心针=补录 ｜ 针眼=漏做 ｜ 细搭线=暂停日（不算断）｜ 淡点=还没到的日子 ｜
-    /// 空圈=今天游标（位置即日期，不另标数字）；创建前空位不渲染（那时还没有这个习惯，不是漏做）。
+    /// 空圈=今天游标（位置即日期，不另标数字）；创建前=最淡的小点占位（那时还没有这个习惯，
+    /// 不是漏做——但完全不画会让月中新建的习惯整条痕迹缺一截，像没显示全，2026-11-17 东林实报）。
+    /// 2026-11-28 性能根治：整月 30~31 天合并为单个 Canvas 绘制（每行从 31 个 ZStack 子视图降为 1 个），
+    /// 像素与色彩语义保持 1:1 不变。
     private var trailStitches: some View {
-        HStack(spacing: 0) {
-            ForEach(snapshot.trail) { day in
-                stitch(for: day)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        // 打卡缝一针 / 撤销拆针：痕迹值变化时对状态切换播过渡
-        .animation(HoloAnimation.snappy, value: snapshot.trail)
-    }
+        let trail = snapshot.trail
+        let accentColor = Color(hex: snapshot.colorHex)
+        return Canvas(opaque: false, rendersAsynchronously: false) { context, size in
+            let count = trail.count
+            guard count > 0, size.width > 0 else { return }
+            let cellWidth = size.width / CGFloat(count)
+            let centerY = size.height / 2
 
-    @ViewBuilder
-    private func stitch(for day: HabitTrailDay) -> some View {
-        let color = Color(hex: snapshot.colorHex)
-        ZStack {
-            if day.isBeforeCreation {
-                // 创建前：空位，不渲染
-            } else if day.isFuture {
-                // 还没走到的日子：极淡小点，弱于漏做针眼（深色下过淡会隐身，最低 0.6）
-                Circle()
-                    .fill(Color.holoToolBorder.opacity(0.6))
-                    .frame(width: 2, height: 2)
-            } else if day.isRecorded {
-                if day.isRetroactive {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .strokeBorder(color.opacity(0.9), lineWidth: 1.2)
-                        .frame(width: 7, height: 4)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+            let beforeFill = GraphicsContext.Shading.color(Color.holoToolTextSecondary.opacity(0.25))
+            let futureFill = GraphicsContext.Shading.color(Color.holoToolTextSecondary.opacity(0.35))
+            let pausedFill = GraphicsContext.Shading.color(Color.holoToolTextSecondary.opacity(0.8))
+            let missedFill = GraphicsContext.Shading.color(Color.holoToolTextSecondary.opacity(0.75))
+            let recordedShade = GraphicsContext.Shading.color(accentColor.opacity(0.9))
+            let todayStroke = GraphicsContext.Shading.color(accentColor.opacity(0.65))
+
+            for (index, day) in trail.enumerated() {
+                let cx = cellWidth * (CGFloat(index) + 0.5)
+                if day.isBeforeCreation {
+                    let rect = CGRect(x: cx - 1, y: centerY - 1, width: 2, height: 2)
+                    context.fill(Path(ellipseIn: rect), with: beforeFill)
+                } else if day.isFuture {
+                    let rect = CGRect(x: cx - 1, y: centerY - 1, width: 2, height: 2)
+                    context.fill(Path(ellipseIn: rect), with: futureFill)
+                } else if day.isRecorded {
+                    if day.isRetroactive {
+                        // 对齐 RoundedRectangle(cornerRadius: 2).strokeBorder(lineWidth: 1.2) 7×4
+                        let rect = CGRect(x: cx - 3.5, y: centerY - 2, width: 7, height: 4).insetBy(dx: 0.6, dy: 0.6)
+                        let path = Path(roundedRect: rect, cornerRadius: 1.4, style: .continuous)
+                        context.stroke(path, with: recordedShade, lineWidth: 1.2)
+                    } else {
+                        let rect = CGRect(x: cx - 3, y: centerY - 1.5, width: 6, height: 3)
+                        let path = Path(roundedRect: rect, cornerRadius: 1.5, style: .continuous)
+                        context.fill(path, with: recordedShade)
+                    }
+                } else if day.isPaused {
+                    let rect = CGRect(x: cx - 3, y: centerY - 0.5, width: 6, height: 1)
+                    let path = Path(roundedRect: rect, cornerRadius: 0.5, style: .continuous)
+                    context.fill(path, with: pausedFill)
                 } else {
-                    Capsule()
-                        .fill(color.opacity(0.9))
-                        .frame(width: 6, height: 3)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    let rect = CGRect(x: cx - 1.25, y: centerY - 1.25, width: 2.5, height: 2.5)
+                    context.fill(Path(ellipseIn: rect), with: missedFill)
                 }
-            } else if day.isPaused {
-                Capsule()
-                    .fill(Color.holoToolBorder)
-                    .frame(width: 6, height: 1)
-            } else {
-                Circle()
-                    .fill(Color.holoToolBorder.opacity(0.9))
-                    .frame(width: 2.5, height: 2.5)
-            }
 
-            // 今天游标：空圈位置指针，独立于五态，恒显
-            if day.isToday {
-                Circle()
-                    .strokeBorder(color.opacity(0.65), lineWidth: 1)
-                    .frame(width: 4, height: 4)
-                    .offset(y: -7)
+                // 今天游标：空圈位置指针，独立于五态，恒显（对齐 4×4 strokeBorder lineWidth: 1, offset y: -7）
+                if day.isToday {
+                    let ringRect = CGRect(x: cx - 2, y: (centerY - 7) - 2, width: 4, height: 4).insetBy(dx: 0.5, dy: 0.5)
+                    context.stroke(Path(ellipseIn: ringRect), with: todayStroke, lineWidth: 1)
+                }
             }
         }
         .frame(height: 20)

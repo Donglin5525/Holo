@@ -2,9 +2,11 @@
 //  HoloProductAnalytics.swift
 //  Holo
 //
-//  产品埋点（2026-10-19 自建方案，2026-10-25 字典 v2）：匿名使用事件本地队列 + 批量上报。
+//  产品埋点（2026-10-19 自建方案，2026-11-22 字典 v2.4）：匿名使用事件本地队列 + 批量上报。
 //  事件域 = 会话/模块曝光/记账/打卡/建任务/付费墙漏斗（v1）+ AI 交互/想法·习惯·账户创建/
-//  识图记账漏斗/数据导出（v2），字典与后端 PRODUCT_EVENT_NAMES 白名单一一对应
+//  识图记账漏斗/数据导出（v2）+ 通知打开/周回顾查看（v2.1，第二周留存钩子实验漏斗）+
+//  推送权限状态/购买结果（v2.2，留存漏斗第一环与付费转化终点），
+//  字典与后端 PRODUCT_EVENT_NAMES 白名单一一对应
 //  （docs/_common/plans/2026-10-19-产品埋点自建方案/README.md）。
 //  隐私契约：不收任何用户内容（金额/标题/备注/习惯名/消息正文一律不进事件），仅枚举参数。
 //  管线复刻 HoloAgentTelemetryUploader：冷启动/前台化/进后台批量上报，服务端按
@@ -14,6 +16,7 @@
 
 import Foundation
 import os.log
+import UserNotifications
 
 /// 埋点事件名（与后端 PRODUCT_EVENT_NAMES 一一对应；新增事件先发后端白名单再发 iOS）
 enum HoloProductEventName: String, CaseIterable {
@@ -46,6 +49,43 @@ enum HoloProductEventName: String, CaseIterable {
     case receiptBookingStarted = "receipt_booking_started"
     /// 完成一次数据导出；format=csv/json
     case exportPerformed = "export_performed"
+    // v2.1（2026-11-07）：第二周留存钩子实验漏斗（推送点开 + 周回顾查看）
+    /// 点开一条推送通知进入 App；source=推送来源标识（payload source 或通知
+    /// category，取不到 system），target=深链落地面（无路由 none）
+    case notificationOpened = "notification_opened"
+    /// 查看周回顾内容；weekStart=周一日期 yyyy-MM-dd
+    case weeklyReviewViewed = "weekly_review_viewed"
+
+    // 「一个发现」v3（2026-11-08 发版批）：开关/曝光/三键动作
+    case discoveryEnabled = "discovery_enabled"
+    case discoveryDisabled = "discovery_disabled"
+    case discoveryReviewOpened = "discovery_review_opened"
+    case discoveryTodayShown = "discovery_today_shown"
+    case discoveryTodayAction = "discovery_today_action"
+    case discoveryPendingAction = "discovery_pending_action"
+    // v2.2（2026-11-08）：留存漏斗第一环 + 付费转化终点
+    /// 推送权限状态快照；status=granted/provisional/denied/notDetermined。
+    /// 冷启动与授权弹窗返回各查一次，本地按「状态变化才上报」去重（每设备仅几条）
+    case notificationPermission = "notification_permission"
+    /// 购买流程终点（paywall_purchase_tapped 的下游）；result=purchased/cancelled/pending/failed。
+    /// Xcode 沙盒交易不记（与播种模式同理，测试流量不污染漏斗）
+    case paywallPurchaseCompleted = "paywall_purchase_completed"
+    // v2.4（2026-11-22）：管线自观测 + 会话终点 + 漏斗缺口补齐（留存管道健康度用）
+    /// 埋点上报自身失败的自观测；reason=4xx(拒收丢弃)/network(网络与5xx)/rejected(ok=false)，
+    /// dropped=本批丢弃条数，queue=剩余队列长度。同一 reason 进程内只报一次（防失败自身刷屏）
+    case analyticsFlushFailure = "analytics_flush_failure"
+    /// 前台会话终点（与 app_session_start 对称，进后台时补记）；duration=会话秒数整数。
+    /// 进程被系统直接杀死收不到此事件，属已知口径局限
+    case appSessionEnd = "app_session_end"
+    /// 识图记账漏斗的放弃与失败终点（成功侧由 bill_created source=receipt 承接）；
+    /// step=capture/extract/review，result=cancelled/failed
+    case receiptBookingOutcome = "receipt_booking_outcome"
+    /// 推送令牌上报结果；result=success/failed（failed 带 reason 简短错误描述）
+    case pushTokenRegistered = "push_token_registered"
+    /// 通知设置行开关拨动；scope=daily/habit/weeklyReview/insight，enabled=true/false
+    case notificationSettingsChanged = "notification_settings_changed"
+    /// 小组件点击进入 App；widget=组件族标识（todo/goal/habit/…），action=tap
+    case widgetEngaged = "widget_engaged"
 }
 
 /// 待上报事件（字段与后端 normalizeProductEvent 一一对应）
@@ -65,18 +105,29 @@ struct HoloProductPendingEvent: Codable {
 /// 「前后端要对得上、用户 ID 一致」）。设备身份沿用 X-Holo-Device-Id 同一体系。
 /// 后台任务唤醒的进程没有前台会话 → nil → 不带头 → 服务端空值恰好标记非前台行为。
 nonisolated enum HoloAnalyticsSession {
-    private static let lock = OSAllocatedUnfairLock(initialState: String?.none)
+    private static let lock = OSAllocatedUnfairLock(initialState: (id: String?.none, startedAt: Date?.none))
 
     /// 当前会话 ID；nil = 尚无前台会话（冷启动早期/纯后台唤醒）
     static var currentId: String? {
-        lock.withLock { $0 }
+        lock.withLock { $0.id }
     }
 
-    /// 开启新会话并返回其 ID（每次 session_start 时调用）
+    /// 开启新会话并返回其 ID（每次 session_start 时调用）；同时记会话起点供 session_end 计时长
     static func beginNew() -> String {
         let id = UUID().uuidString
-        lock.withLock { $0 = id }
+        lock.withLock {
+            $0.id = id
+            $0.startedAt = Date()
+        }
         return id
+    }
+
+    /// 取走当前会话起点（进后台补记 session_end 时调用一次）；无前台会话返回 nil
+    static func consumeStartedAt() -> Date? {
+        lock.withLock { state in
+            defer { state.startedAt = nil }
+            return state.startedAt
+        }
     }
 }
 
@@ -178,7 +229,8 @@ nonisolated final class HoloProductAnalytics {
             queue: nil
         ) { [weak self] notification in
             let kind = (notification.userInfo?["kind"] as? String) ?? "check"
-            self?.track(.habitCheckin, ["kind": kind])
+            let source = (notification.userInfo?["source"] as? String) ?? "manual"
+            self?.track(.habitCheckin, ["kind": kind, "source": source])
         }
         NotificationCenter.default.addObserver(
             forName: .holoHabitDidCreate,
@@ -217,6 +269,10 @@ nonisolated final class HoloProductAnalytics {
     static var buildChannel: String {
         #if DEBUG
         "debug"
+        #elseif targetEnvironment(simulator)
+        // 模拟器即使跑 Release 配置（无 DEBUG 标记）也强制 debug 渠道：
+        // 开发测试数据绝不冒充正式渠道污染生产留存分析（11-06 build36、11-13 两次实踩后的根治）
+        "debug"
         #else
         "release"
         #endif
@@ -251,6 +307,78 @@ nonisolated final class HoloProductAnalytics {
         track(.appSessionStart, ["trigger": cold ? "cold" : "foreground"])
     }
 
+    /// 会话终点（v2.4）：scenePhase 进后台时补记本次前台会话时长，与 trackSessionStart 对称。
+    /// 口径局限：进程被系统直接杀死（后台回收/用户强杀）收不到 .background，
+    /// 这类会话没有 end 事件，服务端按 session_id 缺失即视为未正常收尾。
+    func trackSessionEndIfNeeded() {
+        guard let startedAt = HoloAnalyticsSession.consumeStartedAt() else { return }
+        let duration = max(0, Int(Date().timeIntervalSince(startedAt)))
+        track(.appSessionEnd, ["duration": String(duration)])
+    }
+
+    // MARK: - 通知设置行开关（v2.4）
+
+    /// 通知设置行开关的 scope 值（挂点：NotificationSettingsView 四组行开关；
+    /// 枚举固定拼写防手写字面量漂移出后端字典口径）
+    enum NotificationSettingScope: String, CaseIterable {
+        case daily
+        case habit
+        case weeklyReview
+        case insight
+    }
+
+    /// 用户拨动通知设置行开关；enabled 取拨动后的新值
+    func trackNotificationSettingsChanged(scope: NotificationSettingScope, enabled: Bool) {
+        track(.notificationSettingsChanged, ["scope": scope.rawValue, "enabled": enabled ? "true" : "false"])
+    }
+
+    // MARK: - 推送权限状态快照（v2.2）
+
+    private let lastPermissionStatusKey = "holo.analytics.lastPermissionStatus"
+    private let statusMapping: [UNAuthorizationStatus: String] = [
+        .authorized: "granted",
+        .provisional: "provisional",
+        .denied: "denied",
+        .notDetermined: "notDetermined",
+    ]
+
+    /// 查一次系统通知权限并按「状态变化才上报」去重记录 notification_permission。
+    /// 挂点：冷启动 task（覆盖老用户现状与从系统设置改权限的回流）+
+    /// 授权弹窗返回处（即时捕捉授权瞬间）；两处共用本闸，每设备全生命周期仅几条。
+    func trackNotificationPermissionSnapshot() async {
+        guard Self.isCollecting else { return }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        let status = statusMapping[settings.authorizationStatus] ?? "notDetermined"
+        let last = UserDefaults.standard.string(forKey: lastPermissionStatusKey)
+        guard last != status else { return }
+        UserDefaults.standard.set(status, forKey: lastPermissionStatusKey)
+        track(.notificationPermission, ["status": status])
+    }
+
+    // MARK: - 前台定时上报（收口时间差根治，2026-11-08）
+
+    /// 前台会话期间每 5 分钟增量上报一次：此前只在冷启动/回前台/进后台冲刷，
+    /// 晚间持续使用的用户当天事件要到进后台才到达服务端，21 点产出的留存报告
+    /// 看到的是缺了当晚数据的假象（DAU 低报/D 悬崖夸大）。scenePhase 驱动启停。
+    @MainActor private var foregroundFlushTask: Task<Void, Never>?
+    private let foregroundFlushInterval: TimeInterval = 300
+
+    @MainActor func beginForegroundFlushLoop() {
+        endForegroundFlushLoop()
+        foregroundFlushTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(foregroundFlushInterval))
+                guard !Task.isCancelled else { return }
+                await self?.uploadIfNeeded()
+            }
+        }
+    }
+
+    @MainActor func endForegroundFlushLoop() {
+        foregroundFlushTask?.cancel()
+        foregroundFlushTask = nil
+    }
+
     /// 增量上报（冷启动/前台化/进后台调用）；无新事件/失败均静默，下次再试。
     func uploadIfNeeded() async {
         guard Self.isCollecting else { return }
@@ -269,6 +397,7 @@ nonisolated final class HoloProductAnalytics {
                 let response: UploadResponse = try await apiClient.send(request)
                 guard response.ok else {
                     logger.error("埋点上报被拒绝，保留待重试")
+                    await trackFlushFailureOnce(reason: "rejected", dropped: 0)
                     return
                 }
                 await queue.remove(ids: Set(batch.map(\.id)))
@@ -279,16 +408,41 @@ nonisolated final class HoloProductAnalytics {
                 if Self.isPermanentClientError(error) {
                     await queue.remove(ids: Set(batch.map(\.id)))
                     logger.error("埋点上报被 4xx 拒绝，丢弃本批：\(error.errorDescription ?? "", privacy: .public)")
+                    await trackFlushFailureOnce(reason: "4xx", dropped: batch.count)
                 } else {
                     logger.error("埋点上报失败（下次前台化重试）：\(String(describing: error), privacy: .public)")
+                    await trackFlushFailureOnce(reason: "network", dropped: 0)
                 }
                 return
             } catch {
                 logger.error("埋点上报失败（下次前台化重试）：\(String(describing: error), privacy: .public)")
+                await trackFlushFailureOnce(reason: "network", dropped: 0)
                 return
             }
             if batch.count < maxBatchSize { return }
         }
+    }
+
+    // MARK: - 上报失败自观测（v2.4）
+
+    /// 同一 reason 进程内只报一次：失败高发期（后端故障/断网）每次前台化都会失败，
+    /// 不去重会让失败事件自己刷屏占队列。锁保护静态，同 HoloAnalyticsSession 的做法。
+    private static let reportedFlushFailureReasons = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    /// reason 首次出现返回 true（可见性为单测闸口：去重语义直接断言这里）
+    static func shouldReportFlushFailureOnce(reason: String) -> Bool {
+        Self.reportedFlushFailureReasons.withLock { $0.insert(reason).inserted }
+    }
+
+    /// flush 失败自观测入队；dropped=本批丢弃条数（保留重试的批次为 0），
+    /// queue=剩余队列长度（服务端归一时截断至 128 字符，值本身是短数字串）
+    private func trackFlushFailureOnce(reason: String, dropped: Int) async {
+        guard Self.shouldReportFlushFailureOnce(reason: reason) else { return }
+        track(.analyticsFlushFailure, [
+            "reason": reason,
+            "dropped": String(dropped),
+            "queue": String(await queue.count()),
+        ])
     }
 
     private static func isPermanentClientError(_ error: APIError) -> Bool {

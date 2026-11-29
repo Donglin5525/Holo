@@ -413,6 +413,7 @@ nonisolated struct HoloCrossDomainTool: HoloDataTool {
             HoloDataField(name: "category", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "分类", label: "分类"),
             HoloDataField(name: "account", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "账户", label: "账户"),
             HoloDataField(name: "project", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "所属财务项目（如东京旅行），未挂项目的交易无此字段", label: "项目"),
+            HoloDataField(name: "fixed", type: .boolean, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "是否为周期固定支出的自动记账（房租、订阅等），true 时时刻是系统生成的", label: "固定支出"),
             HoloDataField(name: "text", type: .text, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "商户或备注", label: "商户备注")
         ],
         sensitivity: .normal, maximumRangeDays: 366
@@ -629,7 +630,7 @@ nonisolated enum HoloDynamicQueryValidator {
             let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)).day ?? 0
             guard days <= schema.maximumRangeDays else { throw HoloDynamicQueryValidationError.rangeTooLarge(days) }
         }
-        let fields = Dictionary(uniqueKeysWithValues: schema.fields.map { ($0.name, $0) })
+        let fields = Dictionary(schema.fields.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         for filter in plan.filters {
             guard filter.field != HoloDynamicFilter.searchFieldName else {
                 // _search 虚拟字段不在目录注册，仅限 contains（跨字段关键词检索唯一用法）
@@ -1234,7 +1235,7 @@ nonisolated enum HoloDynamicQueryEngine {
         let current = currentRows.filter { matches($0, filters: plan.filters) }
         let baseline = baselineRows.filter { matches($0, filters: plan.filters) }
         let currentBuckets = buckets(current, grouping: plan.groupBy.first, calendar: calendar)
-        let baselineBuckets = Dictionary(uniqueKeysWithValues: buckets(baseline, grouping: plan.groupBy.first, calendar: calendar).map { ($0.key, $0.rows) })
+        let baselineBuckets = Dictionary(buckets(baseline, grouping: plan.groupBy.first, calendar: calendar).map { ($0.key, $0.rows) }, uniquingKeysWith: { first, _ in first })
 
         var metrics: [HoloMetric] = []
         for bucket in currentBuckets {

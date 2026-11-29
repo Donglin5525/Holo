@@ -8,13 +8,9 @@
 
 import SwiftUI
 import CoreData
+import ImageIO
 
 struct MessageBubbleView: View {
-    #if DEBUG || INTERNAL_DIAGNOSTICS
-    @ObservedObject private var internalAccess = HoloInternalAccessService.shared
-    @ObservedObject private var internalLogs = HoloInternalLogService.shared
-    #endif
-
     let message: ChatMessageViewData
     let streamingText: String?
     let goalDraftForReview: GoalDraft?
@@ -53,6 +49,7 @@ struct MessageBubbleView: View {
     var onTaskEditReminders: ((ChatMessageViewData, TaskCardData) -> Void)? = nil
     var onTaskEditList: ((ChatMessageViewData, TaskCardData) -> Void)? = nil
     var onTaskEditContent: ((ChatMessageViewData, TaskCardData) -> Void)? = nil
+    var onTaskConflictPatch: ((ChatMessageViewData, TaskCardData, [String: String]) -> Void)? = nil
     var onTransactionConfirm: ((ChatMessageViewData, TransactionCardData) -> Void)? = nil
     var onTransactionCancel: ((ChatMessageViewData, TransactionCardData) -> Void)? = nil
     var onTransactionModifyCategory: ((ChatMessageViewData, TransactionCardData) -> Void)? = nil
@@ -179,6 +176,20 @@ struct MessageBubbleView: View {
             }
         }
         .contextMenu {
+            // 复制全文（替代逐段 .textSelection(.enabled)，消除百余个文本手势与滑动争抢）
+            if !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
+                    #if canImport(UIKit)
+                    UIPasteboard.general.string = displayText
+                    #else
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(displayText, forType: .string)
+                    #endif
+                    HapticManager.light()
+                } label: {
+                    Label("复制", systemImage: "doc.on.doc")
+                }
+            }
             // 删除记录（仅有关联实体且未删除的卡片消息；多卡消息逐张列出）
             if !isUser {
                 ForEach(deletableCards, id: \.entityId) { info in
@@ -200,8 +211,8 @@ struct MessageBubbleView: View {
             #if DEBUG || INTERNAL_DIAGNOSTICS
             // 完整日志仅在内部构建中开放，并继续校验后端身份，不属于 Plus 权益。
             if !isUser,
-               internalAccess.canViewAILogs,
-               internalLogs.hasLog(for: message.id) {
+               HoloInternalAccessService.shared.canViewAILogs,
+               HoloInternalLogService.shared.hasLog(for: message.id) {
                 Button {
                     onViewLog?(message)
                 } label: {
@@ -230,10 +241,16 @@ struct MessageBubbleView: View {
             } else if message.isQuotaExhausted {
                 QuotaExhaustedChatCard(message: message.content, onLearnPlus: onLearnPlus)
             } else if let savedGoalCard = message.savedGoalCard {
+                if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    bubbleContent
+                }
                 GoalSavedChatCard(data: savedGoalCard) {
                     onSavedGoalCardTap?(savedGoalCard.goalId)
                 }
             } else if isGoalDraftReady {
+                if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    bubbleContent
+                }
                 if let draft = goalDraftForReview {
                     GoalDraftReadyChatCard(draft: draft) {
                         onGoalDraftCardTap?()
@@ -398,8 +415,8 @@ struct MessageBubbleView: View {
                     }
                 }
             } else if hasCards {
-                if cards.count > 1 {
-                    multiCardView(cards: cards)
+                if cards.count + message.executionTextItems.count > 1 {
+                    multiCardView(cards: cards, textItems: message.executionTextItems)
                 } else {
                     cardView(for: cards[0])
                 }
@@ -468,7 +485,7 @@ struct MessageBubbleView: View {
             .fill(Color.holoToolAI.opacity(0.15))
             .frame(width: 32, height: 32)
             .overlay {
-                Image(systemName: "sparkles")
+                Image(systemName: "smallcircle.filled.circle")
                     .font(.system(size: 14))
                     .foregroundColor(.holoToolAI)
             }
@@ -505,12 +522,14 @@ struct MessageBubbleView: View {
     @ViewBuilder
     private var bubbleContent: some View {
         if isUser {
+            // 2026-11-07 东林拍板「舒展」：行距 +4 拉开、内边距加宽，治长问题字墙感（密密麻麻）
             StreamingTextView(
                 text: displayText,
-                isStreaming: message.isStreaming && streamingText != nil
+                isStreaming: message.isStreaming && streamingText != nil,
+                lineSpacing: 4
             )
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .background(Color.holoDivider.opacity(0.5))
             .clipShape(BubbleShape(isUser: true))
         } else {
@@ -533,33 +552,55 @@ struct MessageBubbleView: View {
 
     /// 多卡片渲染（带汇总标题）
     @ViewBuilder
-    private func multiCardView(cards: [ChatCardData]) -> some View {
-        let pendingCount = cards.filter(\.isPendingConfirmation).count
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: pendingCount == cards.count ? "checklist" : "checkmark.circle.fill")
-                    .font(.system(size: 12))
-                    .foregroundColor(pendingCount == cards.count ? .holoPrimary : .holoSuccess)
-                Text(summaryHeaderText(cardCount: cards.count, pendingCount: pendingCount))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.holoToolText)
+    private func multiCardView(cards: [ChatCardData], textItems: [AIExecutionItem]) -> some View {
+        let pendingCards = cards.filter(\.isPendingConfirmation).count
+        let pendingCount = pendingCards + textItems.filter { $0.status == .skipped }.count
+        let handledCount = cards.count - pendingCards + textItems.filter(\.didExecute).count
+        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
+            Text(summaryHeaderText(handledCount: handledCount, pendingCount: pendingCount))
+                .holoText(.metadata)
+                .foregroundStyle(Color.holoToolTextSecondary)
+
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
+                    if isRecordReceipt(card) {
+                        if index > 0, isRecordReceipt(cards[index - 1]) {
+                            HoloHairlineDivider()
+                        }
+                        cardView(for: card)
+                    } else {
+                        cardView(for: card)
+                            .padding(.vertical, HoloSpacing.xs)
+                    }
+                }
             }
 
-            ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
-                cardView(for: card)
+            ForEach(textItems) { item in
+                Text(item.summaryText)
+                    .holoText(.supporting)
+                    .foregroundStyle(Color.holoToolText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, HoloSpacing.xs)
             }
         }
     }
 
+    private func isRecordReceipt(_ card: ChatCardData) -> Bool {
+        switch card {
+        case .habitCheckIn, .weight: return true
+        default: return false
+        }
+    }
+
     /// 汇总话术与真实状态对齐：没执行完的不说「已处理」。
-    private func summaryHeaderText(cardCount: Int, pendingCount: Int) -> String {
-        if pendingCount == cardCount {
-            return String(localized: "识别到 \(cardCount) 项，待你确认")
+    private func summaryHeaderText(handledCount: Int, pendingCount: Int) -> String {
+        if handledCount == 0 {
+            return String(localized: "识别到 \(pendingCount) 项，待你确认")
         }
         if pendingCount > 0 {
-            return String(localized: "已处理 \(cardCount - pendingCount) 项，\(pendingCount) 项待确认")
+            return String(localized: "已处理 \(handledCount) 项，\(pendingCount) 项待确认")
         }
-        return String(localized: "已为你处理 \(cardCount) 件事")
+        return String(localized: "已为你处理 \(handledCount) 件事")
     }
 
     /// 根据卡片数据渲染对应领域的卡片视图
@@ -593,6 +634,8 @@ struct MessageBubbleView: View {
                 onTaskEditList?(message, taskData)
             } onEditContent: {
                 onTaskEditContent?(message, taskData)
+            } onConflictPatch: { patch in
+                onTaskConflictPatch?(message, taskData, patch)
             }
         case .budget(let budgetData):
             BudgetChatCard(data: budgetData) {
@@ -711,7 +754,7 @@ struct MessageBubbleView: View {
         case .queryHabits: return "chart.bar.xaxis"
         case .recordWeight: return "scalemass"
         case .unknown: return "questionmark.circle"
-        default: return "sparkles"
+        default: return "smallcircle.filled.circle"
         }
     }
 
@@ -794,9 +837,36 @@ struct VisionChatThumbnail: View {
                 .stroke(Color.holoToolTextSecondary.opacity(0.12), lineWidth: 1)
         )
         .task {
-            // 压缩图长边 ≤2400，直接整图解码；列表滚动中只解码一次
-            image = UIImage(contentsOfFile: url.path)
+            // 显示窗口仅 128×170pt：按 3x 上限在后台线程用 ImageIO 降采样解码。
+            // 存量压缩图长边 ≤2400，整图解码像素约是所需的 30 倍，既拖慢首屏
+            // 又白占内存；降采样后每张图解码与绘制成本都与窗口尺寸成正比。
+            let fileURL = url
+            image = await Task.detached(priority: .utility) {
+                Self.downsampledImage(at: fileURL, maxPixel: 800)
+            }.value
         }
         .accessibilityLabel(String(localized: "识别的图片"))
+    }
+
+    /// ImageIO 降采样解码：解码即缩到 maxPixel，不再先解整图再缩。
+    private nonisolated static func downsampledImage(at url: URL, maxPixel: CGFloat) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        #if canImport(UIKit)
+        return UIImage(cgImage: cgImage)
+        #else
+        return NSImage(
+            cgImage: cgImage,
+            size: NSSize(width: cgImage.width, height: cgImage.height)
+        )
+        #endif
     }
 }

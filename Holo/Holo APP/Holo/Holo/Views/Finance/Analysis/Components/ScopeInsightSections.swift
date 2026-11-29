@@ -104,7 +104,7 @@ struct ScopeCategoryDrillDownView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScopeSubHeaderView(title: category.name ?? "", onBack: onBack)
+            ScopeSubHeaderView(title: category.name, onBack: onBack)
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: HoloSpacing.lg) {
@@ -141,7 +141,7 @@ struct ScopeCategoryDrillDownView: View {
             transactionCategoryIcon(category, size: 44)
 
             VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-                Text(category.name ?? "-")
+                Text(category.name)
                     .font(.holoHeading)
                     .foregroundColor(.holoTextPrimary)
 
@@ -203,22 +203,26 @@ struct ScopeCategoryDrillDownView: View {
     private func subRow(_ item: CategoryAggregation, maxAmount: Decimal) -> some View {
         let name = item.category.id == category.id
             ? String(localized: "其他")
-            : (item.category.name ?? "-")
+            : item.category.name
 
         return HStack(spacing: HoloSpacing.sm) {
             Text(name)
                 .font(.system(size: 10.5))
                 .foregroundColor(.holoTextSecondary)
                 .lineLimit(1)
-                .frame(width: 68, alignment: .leading)
+                .minimumScaleFactor(0.8)
+                .frame(width: 72, alignment: .leading)
 
             HoloProgress(value: maxAmount > 0 ? Double(truncating: (item.amount / maxAmount) as NSDecimalNumber) : 0, color: .holoPrimary, lineWidth: 4)
 
             Text("\(item.formattedCompactAmount) · \(item.formattedPercentage)")
                 .font(.system(size: 9.5, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(.holoTextPlaceholder)
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
         }
         .frame(height: 14)
     }
@@ -247,7 +251,7 @@ struct ScopeCategoryDrillDownView: View {
                     dayHeader(date: date, transactions: dayTxns)
 
                     VStack(spacing: 0) {
-                        ForEach(dayTxns) { tx in
+                        ForEach(dayTxns.renderable) { tx in
                             TransactionRowView(
                                 transaction: tx,
                                 isCompact: true,
@@ -285,18 +289,25 @@ struct ScopeCategoryDrillDownView: View {
             Text(df.string(from: date))
                 .font(.holoCaption)
                 .foregroundColor(.holoTextSecondary)
+                .lineLimit(1)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if expense > 0 {
-                Text("-\(NumberFormatter.currency.string(from: expense as NSDecimalNumber) ?? "")")
+                Text("-\(NumberFormatter.compactCurrency(expense))")
                     .font(.system(size: 12))
+                    .monospacedDigit()
                     .foregroundColor(.holoToolError)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             if income > 0 {
-                Text("+\(NumberFormatter.currency.string(from: income as NSDecimalNumber) ?? "")")
+                Text("+\(NumberFormatter.compactCurrency(income))")
                     .font(.system(size: 12))
+                    .monospacedDigit()
                     .foregroundColor(.holoSuccess)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
         }
         .padding(.horizontal, HoloSpacing.xs)
@@ -346,19 +357,23 @@ struct ScopeCategoryBars: View {
     @ViewBuilder
     private func topRow(_ item: CategoryAggregation, maxAmount: Decimal) -> some View {
         let content = HStack(spacing: HoloSpacing.sm) {
-            Text(item.category.name ?? "-")
+            Text(item.category.name)
                 .font(.holoCaption)
                 .foregroundColor(.holoTextPrimary)
                 .lineLimit(1)
-                .frame(width: 68, alignment: .leading)
+                .minimumScaleFactor(0.8)
+                .frame(width: 72, alignment: .leading)
 
             HoloProgress(value: maxAmount > 0 ? Double(truncating: (item.amount / maxAmount) as NSDecimalNumber) : 0, color: .holoPrimary, lineWidth: 6)
 
             Text("\(item.formattedCompactAmount) · \(item.formattedPercentage)")
                 .font(.system(size: 10, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(.holoTextSecondary)
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
         }
         .frame(height: 16)
         .contentShape(Rectangle())
@@ -417,9 +432,11 @@ struct ScopeTxnRow: View {
             let isExpense = transaction.transactionType == .expense
             Text("\(isExpense ? "-" : "+")\(NumberFormatter.currency.string(from: transaction.amount.decimalValue as NSDecimalNumber) ?? "")")
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(isExpense ? .holoError : .holoSuccess)
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.75)
+                .layoutPriority(1)
         }
         .padding(.vertical, 5)
     }

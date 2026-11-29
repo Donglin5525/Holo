@@ -59,8 +59,15 @@ final class HabitModuleViewModel: ObservableObject {
 
     // MARK: 发布状态
 
-    @Published var selectedTab: Tab = .today
+    @Published var selectedTab: Tab = .today {
+        didSet {
+            if selectedTab == .review, needsReviewRebuild {
+                rebuildReviewOverviewNow()
+            }
+        }
+    }
     @Published private(set) var todayRows: [HabitRowSnapshot] = []
+    @Published private(set) var folders: [HabitFolderSummary] = []
     @Published private(set) var pausedRows: [HabitRowSnapshot] = []
     @Published private(set) var archivedRows: [HabitRowSnapshot] = []
     /// 回顾：当前月份（模块级唯一月份持有者，V2 §A03）
@@ -84,6 +91,9 @@ final class HabitModuleViewModel: ObservableObject {
     @Published private(set) var reviewLoadFailed = false
     /// 今天已记录的不同习惯数（新口径，方案 §9.1）
     @Published private(set) var recordedTodayCount: Int = 0
+    /// 页头「今日的灯」（审美七项 P1 光归处）：好习惯一盏，今天已记录 = 亮。
+    /// 口径与 recordedTodayCount（含坏习惯）不同，互不影响
+    @Published private(set) var todayLights: [HabitTodayLight] = []
     @Published private(set) var isLoading = true
     @Published var todayFilter: TodayFilter = .all {
         didSet { recomputeFilteredRows() }
@@ -114,16 +124,22 @@ final class HabitModuleViewModel: ObservableObject {
 
     // MARK: 初始化
 
+    private var hasLoadedOnce = false
+    private var needsReviewRebuild = true
+    /// 本视图模型自身发起记录写入期间置 true：同步发出的 .habitDataDidChange 在进入
+    /// 150ms 防抖前被过滤掉，防止打卡后第 150ms（灯芯点亮峰值）触发第二次全库 refresh()。
+    private var isPerformingLocalRecordMutation = false
+    /// 测试可观测：记录全量 refresh() 调用次数
+    private(set) var fullRefreshCount = 0
+    /// 测试可观测：记录单习惯增量刷新调用次数
+    private(set) var incrementalRefreshCount = 0
+
     init(repository: HabitRepository = .shared,
          coordinator: HabitActionCoordinator = .shared) {
         self.repository = repository
         self.coordinator = coordinator
         bindDataChangeNotifications()
-        // 仅在存储已就绪时同步投影；未就绪一律走 warmUp 异步初始化，
-        // 绝不在主线程等待数据库（真机冷启动阻塞 = 打开黑屏，2026-10-06 实测）
-        if repository.isReady {
-            refresh()
-        }
+        // 不在 init() 同步扫全库，避免点击习惯模块首帧阻塞主线程 1–2 秒；统一交 warmUp() 执行一次。
     }
 
     /// 异步等待存储就绪后首次刷新（容器 onAppear 调用）。
@@ -132,6 +148,7 @@ final class HabitModuleViewModel: ObservableObject {
     /// （旧写法 `_ = persistentContainer` 拿到的只是容器对象，store 仍在后台加载，
     /// 随后主线程 setup()/refresh() 撞上未就绪的库会阻塞主线程——开发规范 §10）
     func warmUp() {
+        if hasLoadedOnce { return }
         if repository.isReady {
             refresh()
             return
@@ -145,11 +162,24 @@ final class HabitModuleViewModel: ObservableObject {
     }
 
     private func bindDataChangeNotifications() {
-        // 模块根容器观察：页面尚未创建时也不丢刷新；通知重复到达由 refresh 幂等吸收
+        // 模块根容器观察：页面尚未创建时也不丢刷新；本 ViewModel 自身打卡触发的通知在
+        // 进入 debounce 前直接过滤，彻底消灭动画播到第 150ms 时的第二次全库重算。
         NotificationCenter.default.publisher(for: .habitDataDidChange)
+            .filter { [weak self] _ in
+                guard let self else { return true }
+                return !self.isPerformingLocalRecordMutation
+            }
             .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in
                 self?.refresh()
+            }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: .visualAssetsDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.repository.isReady,
+                      let folders = try? self.repository.fetchFolderSummaries() else { return }
+                self.folders = folders
             }
             .store(in: &cancellables)
     }
@@ -164,12 +194,14 @@ final class HabitModuleViewModel: ObservableObject {
         // 未就绪时静默返回（等 warmUp 异步完成后会再刷）；
         // 这里绝不能同步 setup()——会在主线程阻塞等库，页面整体卡黑
         guard repository.isReady else { return }
+        fullRefreshCount += 1
         projectionNow = Date()
         let calendar = Calendar.current
 
         let facts: [HabitRecordFact]
         do {
             facts = try repository.tryAllRecordFacts()
+            folders = try repository.fetchFolderSummaries()
             reviewLoadFailed = false
         } catch {
             // 查询失败：保留旧快照并明确标记（§10 失败可表达），不拿空数据冒充无记录
@@ -199,18 +231,49 @@ final class HabitModuleViewModel: ObservableObject {
         }
 
         recordedTodayCount = todayRows.filter { $0.today.isRecorded }.count
+        rebuildTodayLights()
 
-        // V2 回顾：全量未删除习惯（历史不随生命周期隐去，§6.2）
+        lastProjectionData = data
+        needsReviewRebuild = true
+        if selectedTab == .review {
+            rebuildReviewOverviewNow()
+        }
+
+        recomputeFilteredRows()
+        hasLoadedOnce = true
+        isLoading = false
+    }
+
+    /// 仅在回顾页可见时才拉取回顾用习惯清单并计算月度回顾快照，避免打开「今天」页白做重算。
+    private func rebuildReviewOverviewNow() {
+        guard repository.isReady else { return }
         let reviewHabits = repository.fetchAllHabitsForReview().map { habit -> HabitReviewHabitInfo in
             let lifecycle: HabitLifecycle = habit.isArchived ? .archived : (habit.isPaused ? .paused : .active)
             return HabitReviewHabitInfo(habit: habit, lifecycle: lifecycle)
         }
         lastReviewHabits = reviewHabits
-        lastProjectionData = data
+        needsReviewRebuild = false
         rebuildReviewOverview()
+    }
 
-        recomputeFilteredRows()
-        isLoading = false
+    /// 重建页头「今日的灯」：好习惯一盏，顺序对齐今天页分节显示顺序
+    /// （打卡主角 → 数值 → 每周每月；节内保持库内排序）。
+    private func rebuildTodayLights() {
+        todayLights = todayRows
+            .enumerated()
+            .filter { !$0.element.isBadHabit }
+            .sorted {
+                let rankA = HabitTodayLightOrder.sectionRank(kind: $0.element.kind,
+                                                              frequency: $0.element.frequency)
+                let rankB = HabitTodayLightOrder.sectionRank(kind: $1.element.kind,
+                                                              frequency: $1.element.frequency)
+                return rankA == rankB ? $0.offset < $1.offset : rankA < rankB
+            }
+            .map {
+                HabitTodayLight(id: $0.element.id,
+                                colorHex: $0.element.colorHex,
+                                isLit: $0.element.today.isRecorded)
+            }
     }
 
     /// 按当前 overviewMonth 与展示偏好重建整体快照（纯内存，无 fetch）。
@@ -255,20 +318,80 @@ final class HabitModuleViewModel: ObservableObject {
         }
     }
 
+    /// 单习惯增量刷新：打卡/计数/撤销单条记录时只重算目标习惯快照，
+    /// 避免全库拉取全部历史 HabitRecord 与文件夹/归档表阻塞点亮动效首帧。
+    func refreshSingleHabit(_ habitId: UUID) {
+        guard repository.isReady,
+              let currentData = lastProjectionData,
+              let habit = repository.findHabit(by: habitId),
+              let rowIndex = todayRows.firstIndex(where: { $0.id == habitId }) else {
+            refresh()
+            return
+        }
+        let now = Date()
+        // 跨日后全量重算，避免其他习惯的「今日」状态停在昨天
+        guard currentData.calendar.isDate(now, inSameDayAs: currentData.now) else {
+            refresh()
+            return
+        }
+        let habitFacts: [HabitRecordFact]
+        do {
+            habitFacts = try repository.tryRecordFacts(for: habitId)
+            reviewLoadFailed = false
+        } catch {
+            reviewLoadFailed = true
+            return
+        }
+
+        incrementalRefreshCount += 1
+        projectionNow = now
+        let updatedData = currentData.updatingHabit(habitId, records: habitFacts, now: now)
+        let updatedRow = HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .active, data: updatedData)
+
+        lastProjectionData = updatedData
+        todayRows[rowIndex] = updatedRow
+        recordedTodayCount = todayRows.filter { $0.today.isRecorded }.count
+        if let lightIndex = todayLights.firstIndex(where: { $0.id == habitId }) {
+            let oldLight = todayLights[lightIndex]
+            let newLight = HabitTodayLight(id: oldLight.id, colorHex: updatedRow.colorHex, isLit: updatedRow.today.isRecorded)
+            if oldLight != newLight {
+                todayLights[lightIndex] = newLight
+            }
+        }
+        if let filteredIndex = filteredTodayRows.firstIndex(where: { $0.id == habitId }) {
+            filteredTodayRows[filteredIndex] = updatedRow
+        }
+        needsReviewRebuild = true
+        if selectedTab == .review {
+            rebuildReviewOverviewNow()
+        }
+    }
+
     // MARK: 记录动作
 
     /// 今天页/详情页的记录动作入口。结果驱动快照刷新与反馈时序。
+    /// `deferCompletionHapticToLamp` 仅由习惯今天页的打卡入口传 true（见 §4.8）。
     @discardableResult
-    func record(kind: HabitActionKind, habitId: UUID, note: String? = nil) async -> Bool {
+    func record(kind: HabitActionKind, habitId: UUID, note: String? = nil,
+                deferCompletionHapticToLamp: Bool = false) async -> Bool {
         inlineError = nil
-        guard let result = await coordinator.perform(kind, habitId: habitId, note: note) else {
+        isPerformingLocalRecordMutation = true
+        let result = await coordinator.perform(kind, habitId: habitId, note: note,
+                                               deferCompletionHapticToLamp: deferCompletionHapticToLamp)
+        isPerformingLocalRecordMutation = false
+        guard let result else {
             return false // 同习惯保存中：忽略重复提交
         }
 
         switch result {
         case .confirmed(let receipt):
-            // 先刷新真实快照，再呈现反馈（方案 §12.3）
-            refresh()
+            // 单习惯增量刷新：直接更新当前习惯行与页头灯，不再全库重扫阻塞点亮动效
+            refreshSingleHabit(habitId)
+            if let removed = receipt.removedNumericValue {
+                let value = HabitPresentationProjector.formatValue(removed)
+                let unit = todayRows.first(where: { $0.id == habitId })?.unit ?? ""
+                HoloToastCenter.shared.show(String(localized: "已撤销上一笔 \(value) \(unit)"), type: .info)
+            }
             warnIfOverLimit(receipt: receipt)
             announceMilestoneIfCrossed(habitId: habitId)
             return true
@@ -354,6 +477,28 @@ final class HabitModuleViewModel: ObservableObject {
         case .invalidValue: return String(localized: "数值无效，请检查后重试")
         case .recordChanged: return String(localized: "这条记录已变化，请到详情确认")
         case .archivedNeedsUnarchive: return String(localized: "请先取消归档再记录")
+        }
+    }
+}
+
+// MARK: - 页头「今日的灯」
+
+/// 页头「今日的灯」的一盏（审美七项 P1）：好习惯今天已记录 = 亮
+nonisolated struct HabitTodayLight: Identifiable, Equatable {
+    let id: UUID
+    let colorHex: String
+    let isLit: Bool
+}
+
+/// 「今日的灯」排序 = 今天页分节显示顺序（打卡主角 → 数值 → 每周每月；
+/// 坏习惯不进灯，与今天页「想减少的事」节一致）
+enum HabitTodayLightOrder {
+    static func sectionRank(kind: HabitRowKind, frequency: HabitFrequency) -> Int {
+        switch frequency {
+        case .daily:
+            return kind == .checkIn ? 0 : 1
+        case .weekly, .monthly:
+            return 2
         }
     }
 }

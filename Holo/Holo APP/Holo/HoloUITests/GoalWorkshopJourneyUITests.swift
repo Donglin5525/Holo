@@ -27,22 +27,30 @@ final class GoalWorkshopJourneyUITests: XCTestCase {
 
     /// 从个人页「目标管理」进入目标列表（G1 旅程同款路径）
     private func openGoalList(_ app: XCUIApplication) {
+        let skip = app.buttons["跳过引导"].firstMatch
+        if skip.waitForExistence(timeout: 4) {
+            skip.tap()
+        }
         let personal = app.buttons["个人"].firstMatch
         if personal.waitForExistence(timeout: 8) {
             personal.tap()
         }
+        let byId = app.buttons["personal.goals"].firstMatch
+        if byId.waitForExistence(timeout: 8) {
+            byId.tap()
+            return
+        }
         let goalEntry = app.buttons["目标管理"].firstMatch
-        if goalEntry.waitForExistence(timeout: 8) {
+        if goalEntry.waitForExistence(timeout: 4) {
             goalEntry.tap()
         } else {
-            // iPad/宽屏侧栏形态
-            let sidebarEntry = app.staticTexts["目标管理"].firstMatch
-            XCTAssertTrue(sidebarEntry.waitForExistence(timeout: 6), "找不到目标管理入口")
-            sidebarEntry.tap()
+            let byLabel = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "我的目标")).firstMatch
+            XCTAssertTrue(byLabel.waitForExistence(timeout: 6), "找不到目标管理入口")
+            byLabel.tap()
         }
     }
 
-    private func openWorkshopMenu(_ app: XCUIApplication) {
+    private func openCreateForm(_ app: XCUIApplication) {
         let newButton = app.buttons["新建目标"].firstMatch
         XCTAssertTrue(newButton.waitForExistence(timeout: 8), "新建菜单应可见")
         newButton.tap()
@@ -50,8 +58,8 @@ final class GoalWorkshopJourneyUITests: XCTestCase {
 
     /// 进共创流程；若存在上次会话残留，先「换个新的想法」另建
     private func enterWorkshopFresh(_ app: XCUIApplication) {
-        openWorkshopMenu(app)
-        let workshopItem = app.buttons["一起想清楚"].firstMatch
+        openCreateForm(app)
+        let workshopItem = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "和 HoloAI 一起想")).firstMatch
         XCTAssertTrue(workshopItem.waitForExistence(timeout: 6), "开闸后应显示「一起想清楚」入口")
         workshopItem.tap()
         let fresh = app.buttons["换个新的想法"].firstMatch
@@ -103,8 +111,8 @@ final class GoalWorkshopJourneyUITests: XCTestCase {
         app.buttons["关闭"].firstMatch.tap()
 
         // 再次进入：恢复卡出现「继续」
-        openWorkshopMenu(app)
-        app.buttons["一起想清楚"].firstMatch.tap()
+        openCreateForm(app)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "和 HoloAI 一起想")).firstMatch.tap()
         let resume = app.buttons["继续"].firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 8), "退出再进应给继续入口")
         resume.tap()
@@ -114,8 +122,8 @@ final class GoalWorkshopJourneyUITests: XCTestCase {
 
         // 放弃：清掉会话
         app.buttons["关闭"].firstMatch.tap()
-        openWorkshopMenu(app)
-        app.buttons["一起想清楚"].firstMatch.tap()
+        openCreateForm(app)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "和 HoloAI 一起想")).firstMatch.tap()
         let discard = app.buttons["放弃规划"].firstMatch
         if discard.waitForExistence(timeout: 6) {
             discard.tap()
@@ -137,10 +145,63 @@ final class GoalWorkshopJourneyUITests: XCTestCase {
         app.launchArguments = ["GOAL_WORKSHOP_UI_MOCK"]
         app.launch()
         openGoalList(app)
-        openWorkshopMenu(app)
+        openCreateForm(app)
 
-        XCTAssertFalse(app.buttons["一起想清楚"].waitForExistence(timeout: 3), "关闸时不应显示新入口")
-        XCTAssertTrue(app.buttons["让 HoloAI 规划"].firstMatch.waitForExistence(timeout: 6), "旧规划入口应保留")
-        XCTAssertTrue(app.buttons["手动创建"].firstMatch.waitForExistence(timeout: 4), "手动创建应保留")
+        XCTAssertTrue(app.buttons["创建目标"].firstMatch.waitForExistence(timeout: 6))
+        let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "和 HoloAI 一起想")).firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 4))
+        plan.tap()
+        XCTAssertFalse(app.buttons["先跳过这个问题"].firstMatch.waitForExistence(timeout: 3), "关闸时应使用旧规划入口")
+    }
+
+    func testVisualAuditConfirmPageAllResultSources() throws {
+        let app = launchApp(extraArguments: ["GOAL_WORKSHOP_UI_MOCK_WEIGHT"])
+        openGoalList(app)
+        enterWorkshopFresh(app)
+
+        XCTAssertTrue(app.buttons["先跳过这个问题"].waitForExistence(timeout: 10))
+        app.buttons["先跳过这个问题"].tap()
+        XCTAssertTrue(app.buttons["选这条"].waitForExistence(timeout: 10))
+        app.buttons.matching(identifier: "选这条").element(boundBy: 1).tap()
+        let generate = app.buttons["按这条路径出草案"].firstMatch
+        XCTAssertTrue(generate.waitForExistence(timeout: 8))
+        generate.tap()
+
+        XCTAssertTrue(app.staticTexts["成功标准"].waitForExistence(timeout: 10))
+        let confirm = app.buttons["去确认这份草案"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        confirm.tap()
+
+        XCTAssertTrue(app.navigationBars["确认目标计划"].waitForExistence(timeout: 8))
+        snap(app, "01-confirm-top")
+
+        let scrollView = app.scrollViews.firstMatch
+        let habitSeg = app.segmentedControls.buttons["已有习惯"].firstMatch
+        for _ in 0..<5 {
+            if habitSeg.exists && habitSeg.isHittable { break }
+            scrollView.swipeUp()
+        }
+        snap(app, "02-confirm-result-source-manual")
+
+        XCTAssertTrue(habitSeg.waitForExistence(timeout: 4), "应显示「已有习惯」分段按钮")
+        habitSeg.tap()
+        snap(app, "03-confirm-result-source-habit")
+
+        let ledgerSeg = app.segmentedControls.buttons["账本"].firstMatch
+        XCTAssertTrue(ledgerSeg.waitForExistence(timeout: 4), "应显示「账本」分段按钮")
+        ledgerSeg.tap()
+        snap(app, "04-confirm-result-source-ledger")
+
+        let manualSeg = app.segmentedControls.buttons["手动记录"].firstMatch
+        XCTAssertTrue(manualSeg.waitForExistence(timeout: 4), "应显示「手动记录」分段按钮")
+        manualSeg.tap()
+        snap(app, "05-confirm-result-source-manual-back")
+    }
+
+    private func snap(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }

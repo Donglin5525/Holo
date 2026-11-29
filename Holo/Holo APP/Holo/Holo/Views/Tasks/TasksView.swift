@@ -55,6 +55,7 @@ struct TasksView: View {
     @Namespace private var todoTabNamespace
     /// 当前窗口宽度（v2 断点判断用）
     @Environment(\.holoContentWidth) private var holoContentWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// expanded 宽度（≥1024pt）：内部 Tab 上移顶部，底部导航栏退役
     private var isExpandedWidth: Bool {
         HoloAdaptiveLayout.isExpandedWidth(holoContentWidth)
@@ -192,7 +193,7 @@ struct TasksView: View {
 
     // MARK: - 底部 Tab 栏
 
-    /// 底部导航栏：吸底全宽，右侧为「+」新增
+    /// 底部导航栏（2026-11-05 原型）：白底上边线、图标 22 + 文字 11、选中橙、无指示点
     /// 骨架层（ContentView）已限宽 720：iPad 上整条栏跟随内容列宽，iPhone 撑满
     private var todoTabBar: some View {
         GeometryReader { geo in
@@ -203,15 +204,20 @@ struct TasksView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 8)
+            .padding(.top, 9)
             .padding(.bottom, bottomInset)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(TaskQuadrantPalette.line)
+                    .frame(height: 0.5)
+            }
             .background(
                 Color.holoCardBackground
                     .shadow(color: HoloShadow.card, radius: 10, x: 0, y: -2)
                     .ignoresSafeArea(edges: .bottom)
             )
         }
-        .frame(height: 88)
+        .frame(height: 84)
         .frame(maxWidth: .infinity)
         .background(Color.holoCardBackground.ignoresSafeArea(edges: .bottom))
         .zIndex(40)
@@ -223,14 +229,14 @@ struct TasksView: View {
         HStack(spacing: 8) {
             ForEach(TodoTab.allCases, id: \.self) { tab in
                 Button {
-                    withAnimation(HoloAnimation.quick) {
+                    withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
                         selectedTab = tab
                     }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: tab.icon)
                             .font(.system(size: 12, weight: .medium))
-                            .symbolEffect(.bounce, value: selectedTab == tab)
+                            .symbolEffect(.bounce, value: reduceMotion ? false : selectedTab == tab)
                         Text(tab.displayName)
                             .font(.system(size: 13, weight: selectedTab == tab ? .semibold : .regular))
                     }
@@ -246,7 +252,7 @@ struct TasksView: View {
                     }
                     .foregroundColor(selectedTab == tab ? .holoPrimary : .holoTextSecondary)
                 }
-                .buttonStyle(PlainButtonStyle())
+                .buttonStyle(HoloPressStyle())
                 .holoHover()
             }
             Spacer()
@@ -256,29 +262,26 @@ struct TasksView: View {
         .background(Color.holoBackground)
     }
 
-    /// 统一的 Tab 按钮
+    /// 统一的 Tab 按钮（原型：图标 22 / 文字 11，选中橙 #E85D2B）
     private func todoTabButton(_ tab: TodoTab) -> some View {
         Button {
-            withAnimation(HoloAnimation.quick) {
+            withAnimation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion)) {
                 selectedTab = tab
             }
         } label: {
-            VStack(spacing: 4) {
-                // 顶部指示点
-                Circle()
-                    .fill(selectedTab == tab ? Color.holoPrimary : Color.clear)
-                    .frame(width: 4, height: 4)
-
+            VStack(spacing: 3) {
                 Image(systemName: tab.icon)
                     .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(selectedTab == tab ? .holoPrimary : .holoTextSecondary)
+                    .foregroundColor(selectedTab == tab ? TaskQuadrantPalette.accent : TaskQuadrantPalette.inkSecondary)
 
                 Text(tab.displayName)
-                    .font(.holoTinyLabel)
-                    .foregroundColor(selectedTab == tab ? .holoTextPrimary : .holoTextSecondary)
+                    .font(.system(size: 11))
+                    .foregroundColor(selectedTab == tab ? TaskQuadrantPalette.accent : TaskQuadrantPalette.inkSecondary)
             }
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(HoloPressStyle())
     }
 
     /// 新增 FAB：模块内唯一橙色主行动。纪念日 Tab 下转发给纪念日页自带的新增 sheet
@@ -299,21 +302,15 @@ struct TasksView: View {
                 .font(.system(size: 22, weight: .medium))
                 .foregroundColor(.white)
                 .frame(width: 54, height: 54)
-                .background(
-                    Circle().fill(
-                        LinearGradient(
-                            colors: [Color.holoPrimary, Color.holoPrimaryDark],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                    )
-                )
-                .shadow(color: Color.holoPrimary.opacity(0.35), radius: 14, y: 6)
+                .background(Circle().fill(TaskQuadrantPalette.accent))
+                .shadow(color: TaskQuadrantPalette.accent.opacity(0.30), radius: 14, y: 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoloPressStyle())
+        .holoHover()
         .accessibilityIdentifier("todoAddFAB")
         .accessibilityLabel(Text("新增"))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-        .padding(.trailing, HoloSpacing.page)
+        .padding(.trailing, 16)
         .padding(.bottom, isExpandedWidth ? 28 : 16)
     }
 }

@@ -5,6 +5,7 @@
 //  纪念日列表页 —— 系统 List + swipeActions + 空状态
 //
 
+import CoreData
 import SwiftUI
 
 /// 列表页 sheet 目标（新增 / 编辑某个纪念日）
@@ -103,16 +104,34 @@ struct AnniversaryListView: View {
             ),
             presenting: anniversaryToDelete
         ) { item in
-            Button("删除纪念日及关联任务", role: .destructive) {
-                deleteAnniversary(item, deleteTasks: true)
-            }
-            Button("仅删除纪念日", role: .destructive) {
-                deleteAnniversary(item, deleteTasks: false)
+            let linkedCount = linkedTaskCount(for: item)
+            if linkedCount > 0 {
+                Button("删除纪念日及 \(linkedCount) 条关联任务", role: .destructive) {
+                    deleteAnniversary(item, deleteTasks: true)
+                }
+                Button("仅删除纪念日", role: .destructive) {
+                    deleteAnniversary(item, deleteTasks: false)
+                }
+            } else {
+                Button("删除纪念日", role: .destructive) {
+                    deleteAnniversary(item, deleteTasks: false)
+                }
             }
             Button("取消", role: .cancel) {}
-        } message: { _ in
-            Text("这个纪念日可能已生成关联任务，你想如何处理？")
+        } message: { item in
+            let linkedCount = linkedTaskCount(for: item)
+            if linkedCount > 0 {
+                Text("这个纪念日已生成 \(linkedCount) 条关联任务，你想如何处理？")
+            } else {
+                Text("删除后可在「设置 → 最近删除」中恢复。")
+            }
         }
+    }
+
+    private func linkedTaskCount(for anniversary: Anniversary) -> Int {
+        let request = TodoTask.fetchRequest()
+        request.predicate = NSPredicate(format: "sourceAnniversaryId == %@ AND deletedFlag == NO", anniversary.id as CVarArg)
+        return (try? repository.context.count(for: request)) ?? 0
     }
 
     // MARK: - 顶部导航
@@ -181,7 +200,7 @@ struct AnniversaryListView: View {
 
             if !upcomingOnceItems.isEmpty {
                 section(title: String(localized: "即将到来")) {
-                    ForEach(Array(upcomingOnceItems.enumerated()), id: \.element) { index, item in
+                    ForEach(Array(upcomingOnceItems.renderable.enumerated()), id: \.element) { index, item in
                         row(item).holoStaggeredAppear(index: index)
                     }
                 }
@@ -189,7 +208,7 @@ struct AnniversaryListView: View {
 
             if !yearlyItems.isEmpty {
                 section(title: String(localized: "每年循环")) {
-                    ForEach(Array(yearlyItems.enumerated()), id: \.element) { index, item in
+                    ForEach(Array(yearlyItems.renderable.enumerated()), id: \.element) { index, item in
                         row(item).holoStaggeredAppear(index: upcomingOnceItems.count + index)
                     }
                 }
@@ -197,7 +216,7 @@ struct AnniversaryListView: View {
 
             if !elapsedItems.isEmpty {
                 section(title: String(localized: "时光已过")) {
-                    ForEach(Array(elapsedItems.enumerated()), id: \.element) { index, item in
+                    ForEach(Array(elapsedItems.renderable.enumerated()), id: \.element) { index, item in
                         row(item).holoStaggeredAppear(index: upcomingOnceItems.count + yearlyItems.count + index)
                     }
                 }
@@ -317,10 +336,7 @@ struct AnniversaryListView: View {
 
             // 右下 FAB 是本屏唯一橙主行动；空态引导退为灰描边次级（2026-10-12 橙纪律）
             Button(action: { sheetTarget = .add }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                    Text("点亮一个日子")
-                }
+                Text("点亮一个日子")
                 .font(.holoLabel)
                 .foregroundColor(.holoToolTextSecondary)
                 .padding(.horizontal, HoloSpacing.lg)

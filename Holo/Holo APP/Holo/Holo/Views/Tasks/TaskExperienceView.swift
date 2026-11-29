@@ -14,7 +14,7 @@ import OSLog
 
 struct TaskExperienceView: View {
 
-    @ObservedObject var repository: TodoRepository
+    let repository: TodoRepository
     let onBack: () -> Void
     /// 外层容器（TasksView）转发的搜索触发
     var searchTrigger: Int = 0
@@ -26,15 +26,24 @@ struct TaskExperienceView: View {
     @ObservedObject private var actionCoordinator = TaskPresentationActionCoordinator.shared
 
     @Environment(\.holoContentWidth) private var contentWidth
+    @Environment(\.holoMotionSurfaceIsActive) private var presentationIsVisible
     private var isWideLayout: Bool {
         HoloAdaptiveLayout.isExpandedWidth(contentWidth)
     }
 
-    @State private var showScopeSheet = false
     @State private var showCreationSheet = false
     @State private var creationContext: TaskCreationContext = TaskCreationContext()
-    @State private var showTriageSheet = false
+    @State private var showRulesSheet = false
+    @State private var showAddListSheet = false
     @State private var showSearchView = false
+    /// 待确认侧栏（浮岛与全屏遮罩在主列 overlay 层渲染，见 sidebarOverlay）
+    @State private var showsTaskSidebar = false
+    /// 懒挂载标记：首帧只挂载当前可见视图模式（日历/四象限/列表），切到其他模式后常驻保活，
+    /// 避免首帧同时构造四棵重型视图树阻塞主线程 1–2 秒。
+    @State private var mountedModes: Set<TaskViewMode> = []
+    @State private var hasMountedSidebar = false
+    /// 侧栏/格内长按拖拽的共享状态（板视图上报格 frame，宿主提交落格）
+    @StateObject private var taskDragContext = TaskQuadrantDragContext()
     @State private var showNotificationSettings = false
     @State private var showArchiveManagement = false
     @State private var detailSelection: UUID? = nil
@@ -47,6 +56,8 @@ struct TaskExperienceView: View {
     @State private var pageScrollProxy: ScrollViewProxy? = nil
     /// 范围外新任务提示（提示+查看，用户点才切范围，§7.1）
     @State private var outOfScopeToastID: UUID? = nil
+    @State private var pendingCreatedTaskID: UUID? = nil
+    @State private var pendingDeleteTask: TaskRecordSnapshot? = nil
     /// Deep Link 状态（任务详情目标由本页消费，纪念日仍归容器）
     @ObservedObject private var deepLinkState = DeepLinkState.shared
 
@@ -76,11 +87,22 @@ struct TaskExperienceView: View {
         } detail: {
             detailPane
         }
-        .task {
+        .task(id: presentationIsVisible) {
+            guard presentationIsVisible else { return }
             await CoreDataStack.shared.waitUntilReady()
+            guard !Task.isCancelled else { return }
             repository.setup()
-            model.reload()
+            model.setPresentationVisible(true)
+            model.startPresentation()
+            if let taskID = pendingCreatedTaskID {
+                pendingCreatedTaskID = nil
+                handleCreated(taskID: taskID)
+            }
         }
+        .onChange(of: presentationIsVisible, initial: true) { _, visible in
+            model.setPresentationVisible(visible)
+        }
+        .onDisappear { model.setPresentationVisible(false) }
         .onReceive(NotificationCenter.default.publisher(for: .taskExperienceOpenDetail)) { notification in
             if let taskID = notification.object as? UUID {
                 detailSelection = taskID
@@ -98,6 +120,10 @@ struct TaskExperienceView: View {
         // 统一创建回执：按当前视图定位（§7.2）；范围外任务提示+查看
         .onReceive(NotificationCenter.default.publisher(for: .taskExperienceCreated)) { notification in
             guard let taskID = notification.userInfo?["id"] as? UUID else { return }
+            guard model.canRefreshPresentation else {
+                pendingCreatedTaskID = taskID
+                return
+            }
             handleCreated(taskID: taskID)
         }
         // 任务深链（通知/来源想法）：新首页接住，不被切换截断（§4.5）
@@ -141,34 +167,81 @@ struct TaskExperienceView: View {
 
     // MARK: - 主列
 
+    private var viewLayersStack: some View {
+        ZStack {
+            if mountedModes.contains(.list) || effectiveViewMode == .list {
+                listLayer
+            }
+            if mountedModes.contains(.matrix) || effectiveViewMode == .matrix {
+                matrixLayer
+            }
+            if mountedModes.contains(.calendar) || effectiveViewMode == .calendar {
+                calendarLayer
+            }
+        }
+        .opacity(model.isLoading ? 0 : 1)
+        .animation(HoloAnimation.quick, value: model.isLoading)
+        .clipped()
+        .onAppear {
+            mountedModes.insert(effectiveViewMode)
+        }
+        .onChange(of: effectiveViewMode) { _, mode in
+            mountedModes.insert(mode)
+        }
+        .onChange(of: showsTaskSidebar) { _, shown in
+            if shown { hasMountedSidebar = true }
+        }
+        .overlay(alignment: .bottom) {
+            undoBannerIfVisible
+                .animation(HoloAnimation.snappy, value: showsCompletionUndoBanner)
+        }
+    }
+
     private var masterColumn: some View {
         VStack(spacing: 0) {
             headerView
-            viewSwitcher
             if model.loadFailed {
                 failBanner
             }
-            ZStack {
-                listLayer
-                matrixLayer
-                calendarLayer
-            }
-            .clipped()
-            .overlay(alignment: .bottom) {
-                undoBannerIfVisible
-                    .animation(HoloAnimation.snappy, value: showsCompletionUndoBanner)
-            }
+            viewLayersStack
         }
-        .sheet(isPresented: $showScopeSheet) {
-            TaskScopeSheet(repository: repository, scope: scopeBinding, scopeCounts: model.scopeCounts)
+        // 待确认侧栏浮层盖全屏（含顶栏；原型 inset:0 遮罩），首次打开时懒挂载
+        .overlay {
+            sidebarOverlay
+        }
+        .onChange(of: session.viewMode) { _, _ in
+            closeTaskSidebarIfNeeded()
+        }
+        .onChange(of: model.scope) { _, _ in
+            closeTaskSidebarIfNeeded()
+        }
+        .sheet(isPresented: $showAddListSheet) {
+            AddListSheet(repository: repository, folder: nil)
         }
         .sheet(isPresented: $showCreationSheet) {
             // 创建回执走 .taskExperienceCreated 统一通知（含底部+/统计页入口）
             TaskCreationSheet(repository: repository, context: creationContext)
         }
-        .sheet(isPresented: $showTriageSheet) {
-            TaskTriageSheet(repository: repository, queue: model.makeTriageQueue())
-                .onDisappear { model.reload() }
+        .sheet(isPresented: $showRulesSheet) {
+            TaskQuadrantRulesSheet()
+        }
+        .alert(
+            String(localized: "确认删除任务"),
+            isPresented: Binding(
+                get: { pendingDeleteTask != nil },
+                set: { if !$0 { pendingDeleteTask = nil } }
+            ),
+            presenting: pendingDeleteTask
+        ) { target in
+            Button(String(localized: "取消"), role: .cancel) {
+                pendingDeleteTask = nil
+            }
+            Button(String(localized: "删除"), role: .destructive) {
+                pendingDeleteTask = nil
+                deleteTask(target)
+            }
+        } message: { target in
+            Text(String(localized: "确定要删除「\(target.title)」吗？删除后 30 天内可在「设置 → 最近删除」中恢复。"))
         }
         .sheet(item: Binding(
             get: { classificationTarget.map { ClassificationTarget(snapshot: $0) } },
@@ -312,22 +385,39 @@ struct TaskExperienceView: View {
     }
 
     private var matrixLayer: some View {
-        ScrollView {
-            TaskQuadrantBoardView(
-                model: model,
-                session: session,
-                repository: repository,
-                onOpenDetail: { detailSelection = $0 },
-                onCreateInQuadrant: { openCreation(forQuadrant: $0) },
-                onOpenTriage: { showTriageSheet = true }
-            )
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.top, HoloSpacing.xs)
-            .padding(.bottom, 100)
-        }
+        // 四格全屏化（2026-11-05 原型）：格内各自滚动，矩阵层不再外包竖向滚动
+        TaskQuadrantBoardView(
+            model: model,
+            dragContext: taskDragContext,
+            repository: repository,
+            onOpenDetail: { detailSelection = $0 },
+            onCreateInQuadrant: { openCreation(forQuadrant: $0) }
+        )
         .opacity(effectiveViewMode == .matrix ? 1 : 0)
         .allowsHitTesting(effectiveViewMode == .matrix)
         .accessibilityHidden(effectiveViewMode != .matrix)
+    }
+
+    /// 待确认侧栏浮层：全屏遮罩连顶栏一起盖住（原型 inset:0）；
+    /// 首次打开时懒挂载，之后常驻保活（避免首帧同时构造第四棵重型视图树）
+    @ViewBuilder
+    private var sidebarOverlay: some View {
+        if showsTaskSidebar || hasMountedSidebar {
+            TaskQuadrantSidebarOverlay(
+                model: model,
+                dragContext: taskDragContext,
+                repository: repository,
+                showsSidebar: showsTaskSidebar,
+                onOpenDetail: { detailSelection = $0 },
+                onClose: {
+                    taskDragContext.clearHover()
+                    taskDragContext.endDrag()
+                    withAnimation(TaskQuadrantMetrics.sidebarAnimation) {
+                        showsTaskSidebar = false
+                    }
+                }
+            )
+        }
     }
 
     private var calendarLayer: some View {
@@ -367,10 +457,6 @@ struct TaskExperienceView: View {
                 }
                 .accessibilityLabel(Text("返回"))
                 Spacer()
-                Text("任务")
-                    .font(.holoHeading)
-                    .foregroundColor(.holoTextPrimary)
-                Spacer()
                 HStack(spacing: 8) {
                     Button {
                         showSearchView = true
@@ -386,12 +472,22 @@ struct TaskExperienceView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            // 标题绝对居中（左右按钮数不对称 1:2，overlay 置中不受挤占）
+            .overlay {
+                Text("任务")
+                    .font(.holoHeading)
+                    .foregroundColor(.holoTextPrimary)
+                    .allowsHitTesting(false)
+            }
             .padding(.horizontal, HoloSpacing.page)
             .padding(.vertical, HoloSpacing.sm)
 
-            // 范围菜单：三视图同一份（§3.3）；计数收进统一灰徽章
+            // 范围行（2026-11-05 二轮拍板）：整行点击拉出左侧侧栏（顶部即范围筛选）；
+            // 行内追加浅橙「待确认 N」badge（0 件不显示）
             Button {
-                showScopeSheet = true
+                withAnimation(TaskQuadrantMetrics.sidebarAnimation) {
+                    showsTaskSidebar.toggle()
+                }
             } label: {
                 HStack(spacing: 6) {
                     Text(model.scopeTitle)
@@ -399,6 +495,17 @@ struct TaskExperienceView: View {
                         .lineLimit(1)
                     if !model.scope.isHistorical {
                         HoloCountBadge(count: model.conservedTotal)
+                    }
+                    if model.unclassifiedCount > 0 {
+                        Text(String(localized: "待确认 \(model.unclassifiedCount)"))
+                            .font(.system(size: 11, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundColor(TaskQuadrantPalette.handleText)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(
+                                Capsule().fill(TaskQuadrantPalette.accent.opacity(0.12))
+                            )
                     }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
@@ -427,65 +534,35 @@ struct TaskExperienceView: View {
         .background(Color.holoBackground)
     }
 
-    // MARK: - 三段切换（§9.2：44 热区 + 3 padding = 50 容器）
-
-    private var viewSwitcher: some View {
-        HStack(spacing: 3) {
-            ForEach(TaskViewMode.allCases) { mode in
-                segmentButton(mode)
-            }
+    /// 切走四象限视图或换范围时收起待确认侧栏（浮岛属于矩阵页）
+    private func closeTaskSidebarIfNeeded() {
+        guard showsTaskSidebar, session.viewMode != .matrix || model.scope.isHistorical else { return }
+        withAnimation(TaskQuadrantMetrics.sidebarAnimation) {
+            showsTaskSidebar = false
         }
-        .padding(3)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
-        .padding(.horizontal, HoloSpacing.page)
-        .padding(.bottom, HoloSpacing.xs)
     }
 
-    private func segmentButton(_ mode: TaskViewMode) -> some View {
-        let isSelected = effectiveViewMode == mode
-        return Button {
-            guard effectiveViewMode != mode else { return }
-            HapticManager.selection()
-            // 历史范围切走：显式切回全部未完成并提示（不禁用按钮，§3.3）
-            if model.scope.isHistorical {
-                model.scope = .allUncompleted
-                HoloToastCenter.shared.show(String(localized: "已切回全部未完成"), type: .info)
-            }
-            withAnimation(HoloAnimation.quick) {
-                session.viewMode = mode
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: mode.iconName)
-                    .font(.system(size: 16, weight: .medium))
-                Text(mode.displayTitle)
-                    .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
-            }
-            .foregroundColor(isSelected ? .holoTextPrimary : .holoTextSecondary)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(isSelected ? Color.holoCardBackground : Color.clear)
-                    .shadow(color: isSelected ? HoloShadow.card : .clear, radius: 2, y: 1)
-            )
-            .overlay(
-                // 深色下选中块贴轨道底色：细描边兜出选中边界（浅色下近似隐形）
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isSelected ? Color.holoToolBorder : Color.clear, lineWidth: 0.5)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(mode.displayTitle)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-        .accessibilityIdentifier("tasks.view.\(mode.rawValue)")
-    }
+    // MARK: - 「···」菜单（2026-11-05 顶栏减负：三视图切换与象限规则收进此处）
 
     private var moreMenu: some View {
         Menu {
+            // inline Picker：行左对齐 + 行首勾，与其余菜单项（图标+左对齐）版式一致
+            Picker(String(localized: "查看方式"), selection: viewModeBinding) {
+                ForEach(TaskViewMode.allCases) { mode in
+                    Text(mode.displayTitle).tag(mode)
+                }
+            }
+            .pickerStyle(.inline)
+            Button {
+                showRulesSheet = true
+            } label: {
+                Label(String(localized: "象限规则"), systemImage: "square.grid.2x2")
+            }
+            Button {
+                showAddListSheet = true
+            } label: {
+                Label(String(localized: "新建清单"), systemImage: "folder.badge.plus")
+            }
             if session.viewMode == .calendar && !model.scope.isHistorical {
                 Toggle(String(localized: "显示已完成"), isOn: Binding(
                     get: { session.calendarShowsCompleted },
@@ -502,7 +579,10 @@ struct TaskExperienceView: View {
             } label: {
                 Label(String(localized: "归档管理"), systemImage: "archivebox")
             }
+            // 开发验收开关（§15.1）：误触会把整个模块切回旧版 UI，只留给 Debug 包
+            #if DEBUG
             Toggle(String(localized: "新版任务体验"), isOn: v2ToggleBinding)
+            #endif
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 14, weight: .medium))
@@ -510,6 +590,24 @@ struct TaskExperienceView: View {
                 .frame(width: 34, height: 34)
                 .background(Circle().fill(Color.holoNestedCardBackground))
         }
+    }
+
+    /// 菜单内切换三视图：历史范围切走时显式切回全部未完成并提示（§3.3）
+    private var viewModeBinding: Binding<TaskViewMode> {
+        Binding(
+            get: { effectiveViewMode },
+            set: { mode in
+                guard effectiveViewMode != mode else { return }
+                HapticManager.selection()
+                if model.scope.isHistorical {
+                    model.scope = .allUncompleted
+                    HoloToastCenter.shared.show(String(localized: "已切回全部未完成"), type: .info)
+                }
+                withAnimation(HoloAnimation.quick) {
+                    session.viewMode = mode
+                }
+            }
+        )
     }
 
     /// 开发验收开关（§15.1）：关闭只切回旧 UI，不动数据与模型
@@ -546,7 +644,8 @@ struct TaskExperienceView: View {
         VStack(spacing: 0) {
             if model.isLoading {
                 loadingView
-            } else if model.conservedTotal == 0 && model.unclassifiedCount == 0 {
+            } else if model.listGroups.isEmpty {
+                // 按展示行判断：最后一条任务划掉的 3 秒内仍留在原位，划完再切空态
                 emptyStateView
             } else {
                 Text("按清单查看任务，包含未安排与待判断重要性的任务。")
@@ -578,7 +677,8 @@ struct TaskExperienceView: View {
             Text(group.title)
                 .font(.system(size: 12.5, weight: .bold))
                 .foregroundColor(.holoTextSecondary)
-            HoloCountBadge(count: group.members.count)
+            // 计数不含正在划掉的那条（行留在原位划完再移出，数字先减）
+            HoloCountBadge(count: group.members.filter { !model.isCompletionInFlight($0.id) }.count)
             Spacer()
         }
         .padding(.top, HoloSpacing.md)
@@ -603,6 +703,8 @@ struct TaskExperienceView: View {
             RoundedRectangle(cornerRadius: HoloRadius.lg, style: .continuous)
                 .fill(Color.primary.opacity(0.03))
         )
+        // 划完线落库后行淡出收起，不是整行瞬间消失
+        .animation(reduceMotion ? nil : HoloAnimation.smooth, value: members.map(\.id))
         .padding(.bottom, HoloSpacing.md)
     }
 
@@ -631,7 +733,7 @@ struct TaskExperienceView: View {
             onPlanRange: { member in plannedRangeTarget = member },
             onToggleToday: { member in toggleToday(member) },
             onArchive: { member in archiveTask(member) },
-            onDelete: { member in deleteTask(member) },
+            onDelete: { member in pendingDeleteTask = member },
             onToggleCheckItem: { member, snapshot in toggleCheckItem(member: member, snapshot: snapshot) },
             onAddCheckItem: { member, title in addCheckItem(member: member, title: title) }
         )
@@ -645,7 +747,7 @@ struct TaskExperienceView: View {
             member: member,
             calendar: model.calendar,
             now: model.now,
-            isCompleting: model.pendingCompletionTaskID == member.id,
+            isCompleting: model.isCompletionInFlight(member.id),
             isCompleted: member.completed,
             isHistoryRow: isHistoryRow,
             isInTodayPlan: model.todayEntryIDs.contains(member.id),
@@ -656,7 +758,7 @@ struct TaskExperienceView: View {
             onPlanRange: { plannedRangeTarget = member },
             onToggleToday: { toggleToday(member) },
             onArchive: { archiveTask(member) },
-            onDelete: { deleteTask(member) },
+            onDelete: { pendingDeleteTask = member },
             onToggleCheckItem: { toggleCheckItem(member: member, snapshot: $0) },
             onAddCheckItem: { addCheckItem(member: member, title: $0) }
         )
@@ -710,10 +812,15 @@ struct TaskExperienceView: View {
     /// 键盘高度（真机实报：展开态输「加一步」时完成任务的撤回 toast 被键盘盖住）
     @State private var keyboardHeight: CGFloat = 0
 
-    /// 完成横条只在完成由本页（列表视图）发起时展示；跨页来源由发起页自己出横条
+    /// 系统「减弱动态效果」：行移出不做过渡
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 完成横条只在完成由本页（列表/四象限视图）发起时展示；跨页来源由发起页自己出横条
+    /// （2026-11-05 真机回归：四象限勾选完成一度无撤回提示——source 门闸漏了 taskMatrix）
     private var showsCompletionUndoBanner: Bool {
-        model.pendingCompletionTaskID != nil
-            && completionCoordinator.pending?.source == .taskList
+        guard let source = completionCoordinator.pending?.source else { return false }
+        return model.pendingCompletionTaskID != nil
+            && (source == .taskList || source == .taskMatrix)
     }
 
     @ViewBuilder
@@ -726,7 +833,8 @@ struct TaskExperienceView: View {
                 onUndo: {
                     completionCoordinator.undo(in: repository)
                     HapticManager.light()
-                }
+                },
+                completedTaskID: completionCoordinator.pending?.taskID
             )
             .padding(.horizontal, HoloSpacing.lg)
             .padding(.bottom, 80 + keyboardHeight)
@@ -815,33 +923,15 @@ struct TaskExperienceView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "checklist")
-                .font(.system(size: 52, weight: .light))
-                .foregroundColor(.holoTextSecondary.opacity(0.5))
-            Text("暂无任务")
-                .font(.holoBody)
-                .foregroundColor(.holoTextSecondary)
-            Text("告诉 Holo 要做什么，或手动创建")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary.opacity(0.7))
-            Button {
-                openCreation()
-            } label: {
-                Label(String(localized: "创建第一个任务"), systemImage: "plus.circle")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.holoTextSecondary)
-                    .padding(.horizontal, 26)
-                    .padding(.vertical, 11)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.holoDivider, lineWidth: 1)
-                    )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("taskEmptyCtaV2")
-        }
-        .padding(.top, 60)
+        // 一句话留白（审美七项 P5）：不放图标、不放描边胶囊；本页已有橙色主行动，链接退为墨色
+        HoloQuietEmptyState(
+            line: "今天还是\n一张白纸。",
+            byline: "— 想做点什么，就写下来",
+            actionTitle: "写第一件事",
+            actionStyle: .ink,
+            action: { openCreation() },
+            actionIdentifier: "taskEmptyCtaV2"
+        )
     }
 
     // MARK: - 详情右栏（宽屏）
@@ -874,7 +964,7 @@ struct TaskExperienceView: View {
     ) {
         var context = TaskCreationContext()
         if let quadrant = quadrant {
-            // 象限新增：明示并预填该象限（新任务非重要侧默认 P2，§7.1）
+            // 象限新增：预填该象限两轴（新建弹层只有 重要/不重要 + 紧急/不紧急 两档，§7.1）
             context.importance = quadrantImportance(quadrant)
             context.urgencyMode = quadrantUrgencyMode(quadrant)
             context.sourceQuadrant = quadrant
@@ -911,10 +1001,11 @@ struct TaskExperienceView: View {
         openCreation(plannedStart: range.start, plannedEnd: range.end)
     }
 
+    /// 象限内新建的两轴预填（2026-11-05 新建弹层只有 重要/不重要、紧急/不紧急 两档）
     private func quadrantImportance(_ quadrant: TaskQuadrant) -> TaskImportance {
         switch quadrant {
         case .doFirst, .scheduleTime: return .p1
-        case .batchHandle, .reviewLater: return .p2
+        case .batchHandle, .reviewLater: return .p3
         case .unclassified: return .unknown
         }
     }
@@ -923,7 +1014,7 @@ struct TaskExperienceView: View {
         switch quadrant {
         case .doFirst, .batchHandle: return .p1
         case .scheduleTime, .reviewLater: return .p3
-        case .unclassified: return .auto
+        case .unclassified: return .unknown
         }
     }
 

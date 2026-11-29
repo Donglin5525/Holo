@@ -3,7 +3,7 @@
 //  Holo
 //
 //  任务首页视图模型（方案 §4/§9）：单一快照源驱动范围过滤、四象限计数/分组、
-//  待整理入口、搜索与新增定位；完成撤回窗口用同一 pending 投影。
+//  待确认入口、搜索与新增定位；完成撤回窗口用同一 pending 投影。
 //  刷新链：todoDataDidChange / Today 计划变化 / 前台恢复 / 日期边界。
 //
 
@@ -15,6 +15,7 @@ import AppKit
 #endif
 import Combine
 import CoreData
+import os
 
 extension Notification.Name {
     /// 搜索页等外部 surface 请求首页打开某任务详情（object = 任务 UUID）
@@ -32,7 +33,9 @@ final class TaskExperienceViewModel: ObservableObject {
     // MARK: - 状态
 
     /// 全量任务快照（唯一计算链的源）
-    @Published private(set) var snapshots: [TaskRecordSnapshot] = []
+    @Published private(set) var snapshots: [TaskRecordSnapshot] = [] {
+        didSet { pruneSettlingCompletions() }
+    }
     @Published private(set) var isLoading: Bool = true
     @Published private(set) var loadFailed: Bool = false
 
@@ -60,9 +63,32 @@ final class TaskExperienceViewModel: ObservableObject {
         completionCoordinator.pending?.taskID
     }
 
+    /// 已确认落库、但快照尚未刷新到「已完成」的任务（落库→重读之间的空档）。
+    /// 这段时间行仍按划掉态展示，避免墨线先淡出再整行消失；快照刷新到完成/消失后剪除。
+    private var settlingCompletionIDs: Set<UUID> = []
+
+    /// 「划完线再移出」（2026-11-26 东林拍板）：撤回窗口内与落库空档期的任务
+    /// 仍留在列表原位显示划掉态，计数照旧立即减一。
+    private var completingTaskIDs: Set<UUID> {
+        var ids = settlingCompletionIDs
+        if let pendingID = pendingCompletionTaskID { ids.insert(pendingID) }
+        return ids
+    }
+
+    /// 行是否处于「正在完成」展示态（撤回窗口内或落库空档）
+    func isCompletionInFlight(_ taskID: UUID) -> Bool {
+        completingTaskIDs.contains(taskID)
+    }
+
     private let repository: TodoRepository
+    private let refreshSignposter = OSSignposter(subsystem: "com.holo.app", category: "PresentationRefresh")
     private var cancellables: Set<AnyCancellable> = []
     private var boundaryTimer: AnyCancellable?
+    private var isPresentationVisible = false
+    private var isPresentationReady = false
+    private var needsSnapshotRefresh = true
+    private var needsTodayPlanRefresh = false
+    private var presentationRefreshTask: Task<Void, Never>?
 
     /// 新增定位（保存后展开目标组并滚动到新任务）
     @Published var locateTaskID: UUID? = nil
@@ -82,15 +108,15 @@ final class TaskExperienceViewModel: ObservableObject {
     private func observeChanges() {
         NotificationCenter.default.publisher(for: .todoDataDidChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reload() }
+            .sink { [weak self] _ in self?.requestSnapshotRefresh() }
             .store(in: &cancellables)
 
         // 今日计划变化：行内「加入/放下」菜单态跟随刷新
         NotificationCenter.default.publisher(for: .holoTodayPlanDidChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.refreshTodayEntries()
-                self?.objectWillChange.send()
+                self?.needsTodayPlanRefresh = true
+                self?.schedulePresentationRefresh()
             }
             .store(in: &cancellables)
 
@@ -102,7 +128,7 @@ final class TaskExperienceViewModel: ObservableObject {
         #endif
         NotificationCenter.default.publisher(for: activeName)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reload() }
+            .sink { [weak self] _ in self?.requestSnapshotRefresh() }
             .store(in: &cancellables)
 
         // 显著时间变化（运营商时间同步/跨时区旅行）与时区切换：
@@ -114,17 +140,29 @@ final class TaskExperienceViewModel: ObservableObject {
         #endif
         NotificationCenter.default.publisher(for: significantTimeChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reload() }
+            .sink { [weak self] _ in self?.requestSnapshotRefresh() }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: NSNotification.Name.NSSystemTimeZoneDidChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reload() }
+            .sink { [weak self] _ in self?.requestSnapshotRefresh() }
             .store(in: &cancellables)
 
         // 撤回窗口开/关：计数与行投影同步（不重读库，纯派生）
         completionCoordinator.$pending
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        // 落库成功：行继续保持划掉态，直到快照刷新为已完成再移出（不让墨线回弹）
+        completionCoordinator.$lastConfirmed
+            .dropFirst() // 跳过订阅时回放的旧值（单例里可能是很久以前的一次完成）
+            .compactMap { $0?.taskID }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] taskID in
+                guard let self else { return }
+                objectWillChange.send()
+                settlingCompletionIDs.insert(taskID)
+            }
             .store(in: &cancellables)
 
         scheduleBoundaryRefresh()
@@ -141,12 +179,85 @@ final class TaskExperienceViewModel: ObservableObject {
         boundaryTimer = Timer.publish(every: max(1, next.timeIntervalSinceNow), on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
-                self?.reload()
+                self?.requestSnapshotRefresh()
                 self?.scheduleBoundaryRefresh()
             }
     }
 
+    var canRefreshPresentation: Bool { isPresentationReady && isPresentationVisible }
+
+    func setPresentationVisible(_ visible: Bool) {
+        isPresentationVisible = visible
+        schedulePresentationRefresh()
+    }
+
+    func startPresentation() {
+        isPresentationReady = true
+        schedulePresentationRefresh()
+    }
+
+    private func requestSnapshotRefresh() {
+        needsSnapshotRefresh = true
+        schedulePresentationRefresh()
+    }
+
+    private var reloadGeneration: Int = 0
+
+    private func schedulePresentationRefresh() {
+        guard canRefreshPresentation, needsSnapshotRefresh || needsTodayPlanRefresh,
+              presentationRefreshTask == nil else { return }
+        let isInitialLoad = isLoading
+        presentationRefreshTask = Task { [weak self] in
+            // 首次进入立即后台取数不空等 40ms；后续通知合并沿用 40ms 防抖。
+            if !isInitialLoad {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            guard let self else { return }
+            presentationRefreshTask = nil
+            guard canRefreshPresentation else { return }
+            if needsSnapshotRefresh {
+                await reloadAsync()
+            } else if needsTodayPlanRefresh {
+                refreshTodayEntries()
+            }
+        }
+    }
+
+    /// 异步后台取数：避免打开任务页时在主线程同步扫全库导致 1–2 秒卡顿。
+    func reloadAsync() async {
+        guard canRefreshPresentation else {
+            requestSnapshotRefresh()
+            return
+        }
+        needsSnapshotRefresh = false
+        reloadGeneration += 1
+        let gen = reloadGeneration
+        let interval = refreshSignposter.beginInterval("Task presentation refresh")
+        defer { refreshSignposter.endInterval("Task presentation refresh", interval) }
+        do {
+            let loaded = try await TaskSnapshotReader.readAllSnapshotsInBackground()
+            guard gen == reloadGeneration else { return }
+            snapshots = loaded
+            isLoading = false
+            loadFailed = false
+            validatePersistedScope()
+            refreshTodayEntries()
+        } catch {
+            guard gen == reloadGeneration else { return }
+            isLoading = false
+            loadFailed = true
+            if needsTodayPlanRefresh { refreshTodayEntries() }
+        }
+    }
+
     func reload() {
+        guard canRefreshPresentation else {
+            requestSnapshotRefresh()
+            return
+        }
+        needsSnapshotRefresh = false
+        let interval = refreshSignposter.beginInterval("Task presentation refresh")
+        defer { refreshSignposter.endInterval("Task presentation refresh", interval) }
         do {
             let loaded = try TaskSnapshotReader.readAllSnapshots(in: repository.context)
             snapshots = loaded
@@ -158,6 +269,7 @@ final class TaskExperienceViewModel: ObservableObject {
             // 读失败保留上次快照并如实标记（不显示假 0，§9.4）
             isLoading = false
             loadFailed = true
+            if needsTodayPlanRefresh { refreshTodayEntries() }
         }
     }
 
@@ -231,19 +343,34 @@ final class TaskExperienceViewModel: ObservableObject {
     @Published private(set) var todayEntryIDs: Set<UUID> = []
 
     private func refreshTodayEntries() {
+        needsTodayPlanRefresh = false
         let read = HoloTodayPlanRepository(context: repository.context).currentPlan(scope: HoloTodayDayScope.current())
+        let ids: Set<UUID>
         if case .active(let payload, _) = read.state {
-            todayEntryIDs = Set(payload.entries.map(\.taskID))
+            ids = Set(payload.entries.map(\.taskID))
         } else {
-            todayEntryIDs = []
+            ids = []
         }
+        if todayEntryIDs != ids { todayEntryIDs = ids }
     }
 
-    /// 当前范围的活动未完成任务（pending 完成任务暂时移出待办，§4.3）
+    /// 当前范围的活动未完成任务——计数口径（正在完成的任务立即不计，§4.3）
     var activeMembers: [TaskRecordSnapshot] {
-        let members = scope.activeMembers(from: snapshots, now: now, calendar: calendar)
-        guard let pendingID = pendingCompletionTaskID else { return members }
-        return members.filter { $0.id != pendingID }
+        let completing = completingTaskIDs
+        return displayMembers.filter { !completing.contains($0.id) }
+    }
+
+    /// 列表展示口径：含正在完成的任务，让「一笔划掉」在原位划完再移出
+    private var displayMembers: [TaskRecordSnapshot] {
+        scope.activeMembers(from: snapshots, now: now, calendar: calendar)
+    }
+
+    /// 快照刷新后剪除已落定（已完成 / 已不在快照）的空档任务；
+    /// 若读到的是落库前的旧快照（仍未完成），继续保持划掉态
+    private func pruneSettlingCompletions() {
+        guard !settlingCompletionIDs.isEmpty else { return }
+        let stillOpen = Set(snapshots.lazy.filter { !$0.completed && !$0.deleted }.map(\.id))
+        settlingCompletionIDs.formIntersection(stillOpen)
     }
 
     /// 历史范围成员
@@ -251,7 +378,7 @@ final class TaskExperienceViewModel: ObservableObject {
         scope.historicalMembers(from: snapshots, calendar: calendar)
     }
 
-    /// 四象限计数（不含待整理；pending 投影同步减一，§4.3）
+    /// 四象限计数（不含待确认；pending 投影同步减一，§4.3）
     var quadrantCounts: [TaskQuadrant: Int] {
         var counts: [TaskQuadrant: Int] = [:]
         for member in activeMembers {
@@ -260,17 +387,17 @@ final class TaskExperienceViewModel: ObservableObject {
         return counts
     }
 
-    /// 待整理数（当前范围）
+    /// 待确认数（当前范围；口径 = 象限解析器判定 unclassified，2026-11-05）
     var unclassifiedCount: Int {
-        activeMembers.filter { $0.importance == .unknown }.count
+        activeMembers.filter { $0.quadrant(now: now, calendar: calendar) == .unclassified }.count
     }
 
-    /// 计数守恒：四格 + 待整理 = 范围活动任务总数（§4.3）
+    /// 计数守恒：四格 + 待确认 = 范围活动任务总数（§4.3）
     var conservedTotal: Int { activeMembers.count }
 
     /// 四组任务（组内默认排序）
     var groupedMembers: [(quadrant: TaskQuadrant, members: [TaskRecordSnapshot])] {
-        let byQuadrant = Dictionary(grouping: activeMembers) { $0.quadrant(now: now, calendar: calendar) }
+        let byQuadrant = Dictionary(grouping: displayMembers) { $0.quadrant(now: now, calendar: calendar) }
         return TaskQuadrant.overviewOrder.map { quadrant in
             (quadrant, (byQuadrant[quadrant] ?? []).sorted {
                 TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar)
@@ -278,10 +405,10 @@ final class TaskExperienceViewModel: ObservableObject {
         }
     }
 
-    /// 待整理组（按首页组内默认规则排序）
+    /// 待确认组（按首页组内默认规则排序；口径同 unclassifiedCount）
     var unclassifiedMembers: [TaskRecordSnapshot] {
-        activeMembers
-            .filter { $0.importance == .unknown }
+        displayMembers
+            .filter { $0.quadrant(now: now, calendar: calendar) == .unclassified }
             .sorted { TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar) }
     }
 
@@ -299,7 +426,7 @@ final class TaskExperienceViewModel: ObservableObject {
     /// 失效归属桶置末；0 项清单隐藏；组内复用 defaultOrder；
     /// 指定清单范围省略重复组标题（showsHeader=false 由视图按范围判断）。
     var listGroups: [TaskListGroup] {
-        let members = activeMembers
+        let members = displayMembers
         guard !members.isEmpty else { return [] }
 
         func sortedGroup(_ title: String, _ subset: [TaskRecordSnapshot]) -> TaskListGroup {
@@ -397,12 +524,6 @@ final class TaskExperienceViewModel: ObservableObject {
     /// 详情打开用的规范任务副本
     func repositoryTask(_ id: UUID) -> TodoTask? {
         repository.findTask(by: id)
-    }
-
-    // MARK: - 整理队列（打开时冻结，§6.1）
-
-    func makeTriageQueue() -> [TaskRecordSnapshot] {
-        unclassifiedMembers
     }
 
     // MARK: - 新增定位（§5.4/§7.2）

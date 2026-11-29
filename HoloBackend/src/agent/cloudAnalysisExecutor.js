@@ -10,11 +10,13 @@
  *   增强上下文在 M2b 对齐。
  */
 
-import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
+import { injectServerPrompt, injectPromptTypeMessages } from "../prompts/serverPromptPolicy.js";
+import { getPrompt } from "../prompts/promptRegistry.js";
+import { generateDeepReport, DeepReportError } from "./deepReport/engine.js";
 import { insightMaxTokensFor } from "../config.js";
 import { backgroundSubject } from "../usage/backgroundCostGuard.js";
 import { validateAgentLoopContent } from "../agentResponseValidator.js";
-import { createCloudAnalysisQueryEngine, buildCloudToolCatalog } from "./cloudAnalysisQueryEngine.js";
+import { createCloudAnalysisQueryEngine, buildCloudToolCatalog, datasetCoveredFromMs, windowGapMaterial } from "./cloudAnalysisQueryEngine.js";
 import { createQuestionTimeResolver } from "./questionTimeResolver.js";
 import {
   normalizeGoalScope,
@@ -41,18 +43,53 @@ function sanitizeToken(value) {
 // S03（2026-10-04 体检）：快照覆盖完整性提取——iOS 快照每个数据集携带
 // totalRows（截断前总量）与 coveredFrom（快照内最老一行）；此处原样回显进
 // 结果，客户端据此在报告范围行标注截断。旧快照无元数据时 total=provided。
-function snapshotCoverage(snapshot) {
+/** 问句窗口 vs 数据覆盖的对账（2026-11-09 口径通用化，全数据集生效）：
+ * 任一数据集实际覆盖起点实质晚于冻结问句窗口起点时，开局就把这一事实
+ * 告知模型、并如实记进结果载荷——结论口径的确定性依据由代码算出，
+ * 不依赖模型自己发现「查出来的数没有问句说的那么长」。 */
+function windowCoverageShortfalls(snapshot, answerTask) {
+  const range = answerTask?.primaryTimeRange;
+  if (!range) return [];
+  const out = [];
+  for (const [name, dataset] of Object.entries(snapshot?.datasets ?? {})) {
+    const coveredFromMs = datasetCoveredFromMs(dataset);
+    if (coveredFromMs == null) continue;
+    const gapMs = coveredFromMs - range.startMs;
+    if (!windowGapMaterial(gapMs, range.startMs, range.endMs)) continue;
+    out.push({ dataset: name, coveredFromMs, shortfallDays: Math.round(gapMs / 86_400_000) });
+  }
+  return out;
+}
+
+function windowCoverageNotice(shortfalls, range) {
+  if (shortfalls.length === 0 || !range) return "";
+  const fmtDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const list = shortfalls
+    .map((s) => `${s.dataset}（自 ${fmtDay(s.coveredFromMs)} 起，缺口约 ${s.shortfallDays} 天）`)
+    .join("、");
+  return `\n<window_coverage_notice>\n问句时间范围「${range.label}」自 ${fmtDay(range.startMs)} 起，但以下数据实际覆盖晚于它：${list}。\n结论必须如实按数据实际覆盖口径表述（如「自 ${fmtDay(shortfalls[0].coveredFromMs)} 以来的…」并注明数据起点），不得沿用问句的更大时间窗；缺口区间内没有任何记录，不得推断。\n</window_coverage_notice>\n`;
+}
+
+function snapshotCoverage(snapshot, answerTask = null) {
   const datasets = snapshot?.datasets;
   if (!datasets || typeof datasets !== "object") return null;
+  const shortfalls = windowCoverageShortfalls(snapshot, answerTask);
+  const shortfallByDataset = new Map(shortfalls.map((s) => [s.dataset, s]));
   const coverage = {};
   for (const [name, dataset] of Object.entries(datasets)) {
     const provided = Array.isArray(dataset?.rows) ? dataset.rows.length : 0;
     const total = Number.isInteger(dataset?.totalRows) ? dataset.totalRows : provided;
+    const shortfall = shortfallByDataset.get(name) ?? null;
     coverage[name] = {
       totalRows: total,
       providedRows: provided,
       truncated: provided < total,
       coveredFrom: typeof dataset?.coveredFrom === "string" ? dataset.coveredFrom : null,
+      // 口径缺口（2026-11-09 通用化）：问句窗口起点 vs 数据实际覆盖起点
+      questionStart: answerTask?.primaryTimeRange
+        ? new Date(answerTask.primaryTimeRange.startMs).toISOString().slice(0, 10)
+        : null,
+      windowShortfallDays: shortfall ? shortfall.shortfallDays : null,
     };
   }
   return coverage;
@@ -127,14 +164,16 @@ function buildFrozenTaskBlock(task, availableSources, taskType) {
 }
 
 /** 数值一致性核验用的数字提取：忽略个位数与年份（1900-2099），其余须能在
- * 已核验数字集合中找到（±2% 或 ×100/÷100 的百分比换算），否则视为叙事编数。 */
+ * 已核验数字集合中找到（±2% 或 ×100/÷100 的百分比换算），否则视为叙事编数。
+ * 带百分号的个位数例外（2026-11-09 恩格尔复现实锤）：「5.3%」是比例断言，
+ * 不是序数/月份噪声——跳过它等于给 10% 以下的比例数字开了免检通道。 */
 function extractCheckableNumbers(text) {
-  const matches = String(text ?? "").match(/\d+(?:\.\d+)?/g) ?? [];
+  const matches = String(text ?? "").match(/\d+(?:\.\d+)?%?/g) ?? [];
   const numbers = [];
   for (const match of matches) {
-    const value = Number(match);
+    const value = Number(match.replace(/%$/, ""));
     if (!Number.isFinite(value)) continue;
-    if (value < 10) continue;
+    if (value < 10 && !match.endsWith("%")) continue;
     const asInt = Math.round(value);
     if (Number.isInteger(value) && asInt >= 1900 && asInt <= 2099 && match.length === 4) continue;
     numbers.push(value);
@@ -147,6 +186,31 @@ function numberMatchesAllowed(value, allowed) {
     if (Math.abs(Math.abs(value) - Math.abs(allowedValue)) <= Math.max(0.05, Math.abs(allowedValue) * 0.02)) return true;
     if (Math.abs(value * 100 - allowedValue) <= Math.max(0.05, Math.abs(allowedValue) * 0.02)) return true;
     if (Math.abs(value - allowedValue * 100) <= Math.max(0.05, Math.abs(allowedValue) * 0.02)) return true;
+  }
+  return false;
+}
+
+/** 派生数字放行（2026-11-09 恩格尔系数事故根治）：比例/系数/差值类答案的
+ * 数字本身不在任何台账里（台账只有底数），原规则必然整条撤回→诚实失败。
+ * 放行边界与引擎 sanctioned 派生算子（difference/ratio/percentageChange）同族：
+ * 数字必须能由**本条 claim 已核数字**（保留断言值/所引证据原文数字/正文里
+ * 单独过了白名单的数字）两两经 差/和/商/商×100/环比 算出。防编数闸门不放松：
+ * ①底数池是 claim 局部的小集合，不是全台账两两组合；②空台账（S02 编 99999
+ * 穿透事故）无已核底数，派生路径同样不可达；③编造数字要借道，必须同时给出
+ * 能精确算出它的两个真实底数——那已不是编数，读者可直接复算。 */
+function derivedNumberAllowed(value, verifiedOperands) {
+  const close = (candidate) => candidate != null
+    && Math.abs(value - candidate) <= Math.max(0.05, Math.abs(candidate) * 0.02);
+  for (let i = 0; i < verifiedOperands.length; i += 1) {
+    for (let j = 0; j < verifiedOperands.length; j += 1) {
+      if (i === j) continue;
+      const a = verifiedOperands[i];
+      const b = verifiedOperands[j];
+      if (close(a - b) || close(a + b)) return true;
+      if (b === 0) continue;
+      if (close(a / b) || close((a / b) * 100)) return true;
+      if (close(((a - b) / b) * 100)) return true;
+    }
   }
   return false;
 }
@@ -338,16 +402,32 @@ function verifyDelivery(output, { metricLedger, validEvidenceIDs, evidenceTexts,
     // 聚合值都能过；凭空编造或心算差值（未查派生指标）对不上 → 整条撤回。
     // 数值与口径交给确定性计算，模型负责解释——与报告 AI02 产品决策一致。
     const claimNumbersAllowed = [...ledgerNumbers];
+    // 派生放行底数池（claim 局部）：保留断言值 + 所引证据原文数字 +
+    // 正文里单独过了白名单的数字。见 derivedNumberAllowed 注释。
+    const claimOperands = new Set();
     for (const assertion of sanitized.metricAssertions ?? []) {
-      if (assertion.value != null) claimNumbersAllowed.push(assertion.value);
-      if (assertion.baselineValue != null) claimNumbersAllowed.push(assertion.baselineValue);
+      if (assertion.value != null) {
+        claimNumbersAllowed.push(assertion.value);
+        claimOperands.add(assertion.value);
+      }
+      if (assertion.baselineValue != null) {
+        claimNumbersAllowed.push(assertion.baselineValue);
+        claimOperands.add(assertion.baselineValue);
+      }
     }
     for (const id of sanitized.evidenceIDs ?? []) {
       const excerpt = evidenceTexts.get(id);
-      if (excerpt) claimNumbersAllowed.push(...extractCheckableNumbers(excerpt));
+      if (!excerpt) continue;
+      const excerptNumbers = extractCheckableNumbers(excerpt);
+      claimNumbersAllowed.push(...excerptNumbers);
+      for (const n of excerptNumbers) claimOperands.add(n);
+    }
+    for (const n of extractCheckableNumbers(text)) {
+      if (numberMatchesAllowed(n, claimNumbersAllowed)) claimOperands.add(n);
     }
     const badBodyNumbers = extractCheckableNumbers(text)
-      .filter((n) => !numberMatchesAllowed(n, claimNumbersAllowed));
+      .filter((n) => !numberMatchesAllowed(n, claimNumbersAllowed)
+        && !derivedNumberAllowed(n, [...claimOperands]));
     if (badBodyNumbers.length > 0) {
       warnings.push(`CLAIM_NUMBERS_UNVERIFIED:${sanitized.id ?? "claim"}:${badBodyNumbers.join("/")}`);
       dropped.push({ id: sanitized.id ?? null, reason: `数字与工具结果不一致（${badBodyNumbers.join("/")}）`, excerpt: text.slice(0, 60) });
@@ -529,6 +609,9 @@ export function createCloudAnalysisExecutor({
   // 个人档案通道（2026-11-01）：任务流不经过 /v1/ai/chat/completions 网关，
   // 档案随加密快照上行（snapshot.profileBrief），执行器自行注入同一套边界文案
   profileChannelEnabled = true,
+  // 深度报告 C 方案（2026-11-07 设计）：task_type=deep_report 走新引擎；
+  // writer/checker 两条路由由 app.js 注入，缺省时该分支直接失败（不静默降级旧引擎）
+  deepReportRoutes = null,
   profileBriefMaxBytes = 12 * 1024,
   log = (...args) => console.log("[cloud-analysis]", ...args),
 } = {}) {
@@ -1050,6 +1133,142 @@ export function createCloudAnalysisExecutor({
    * 执行一个任务（queued → running → completed/failed）。
    * 返回最终状态；所有异常落 fail() 不上抛（fire-and-forget 调用安全）。
    */
+  /** 深度报告引擎任务（task_type=deep_report）：额度/终态/推送与旧路径同壳 */
+  async function runDeepReport(taskId, task, snapshot) {
+    let reservation = null;
+    try {
+      const writerRoute = deepReportRoutes?.writer;
+      const checkerRoute = deepReportRoutes?.checker;
+      if (!writerRoute || !checkerRoute) throw new Error("DEEP_REPORT_ROUTES_MISSING");
+      // 目标复盘（2026-11-20 报告改版 C2）：新引擎按 goalReview 算目标事实与组件；
+      // goalScope 非法 → 按普通深度报告处理（与旧引擎「降级不中断」一致），goalReview 超限 → 丢弃不用
+      const deepReportGoalScopeCheck = normalizeGoalScope(snapshot.goalScope);
+      const deepReportGoalScope = deepReportGoalScopeCheck.ok ? deepReportGoalScopeCheck.scope : null;
+      if (snapshot.goalScope != null && !deepReportGoalScope) {
+        log(`goalScope 校验失败(深度报告) taskId=${taskId} reason=${deepReportGoalScopeCheck.reason}`);
+      }
+      const acceptedGoalReview = deepReportGoalScope ? acceptGoalReview(snapshot.goalReview, deepReportGoalScope) : null;
+      if (acceptedGoalReview) snapshot.goalReview = acceptedGoalReview;
+      else delete snapshot.goalReview;
+      if (!taskStore.transition(taskId, "running")) {
+        return taskStore.get(taskId)?.status ?? "conflict";
+      }
+      // 与旧路径同一额度池（deepAnalysis，免费 2/天、plus 10/天），预订-提交语义一致
+      if (quotaLedger && entitlementResolver) {
+        const entitlement = entitlementResolver.resolve(task.device_id);
+        const attempt = quotaLedger.reserve({
+          subjectId: entitlement.usageSubjectId,
+          tier: entitlement.tier,
+          quotaType: "deepAnalysis",
+          actionId: `cloud-deep-report-${taskId}`,
+        });
+        if (!attempt.allowed) {
+          taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "今日深度分析额度已用完" });
+          return "failed";
+        }
+        reservation = attempt;
+      }
+      // 模型调用封装：重试 + ai_call_logs（purpose 按环节区分）+ 路由级超时透传
+      const callModel = async (messages, { purpose, route, responseFormat }) => {
+        const provider = providers.get(route.provider);
+        if (!provider) throw new Error(`DEEP_REPORT_PROVIDER_MISSING: ${route.provider}`);
+        const logId = aiCallLogger
+          ? aiCallLogger.startAiCall({
+            deviceId: task.device_id,
+            purpose,
+            provider: route.provider,
+            model: route.model,
+            stream: false,
+            request: { taskId, messageCount: messages.length },
+          })
+          : null;
+        let lastError = null;
+        try {
+          for (let attempt = 1; attempt <= providerRetries; attempt += 1) {
+            try {
+              const upstream = {
+                purpose: "agent_loop",
+                messages,
+                stream: false,
+                model: route.model,
+                temperature: route.temperature,
+                maxTokens: route.maxTokens,
+                reasoningEffort: route.reasoningEffort,
+                ...(route.timeoutMs ? { timeoutMs: route.timeoutMs } : {}),
+                ...(responseFormat ? { responseFormat } : {}),
+              };
+              const response = await provider.complete(upstream);
+              if (logId) {
+                aiCallLogger.finishAiCall(logId, { status: "success", response: null, usage: response?.usage ?? null });
+              }
+              const content = response?.choices?.[0]?.message?.content;
+              if (typeof content !== "string" || !content.trim()) throw new Error("EMPTY_MODEL_OUTPUT");
+              return content;
+            } catch (error) {
+              lastError = error;
+              log(`provider 调用失败(${purpose}) attempt=${attempt}: ${error?.message ?? error}`);
+              await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+            }
+          }
+          throw lastError ?? new Error("PROVIDER_FAILED");
+        } catch (error) {
+          if (logId) {
+            aiCallLogger.finishAiCall(logId, {
+              status: "error",
+              response: null,
+              error: { code: error?.code ?? "UPSTREAM_ERROR", message: String(error?.message ?? error) },
+            });
+          }
+          throw error;
+        }
+      };
+      const buildWriterMessages = (userContent) => injectPromptTypeMessages("deep_report_writer", [
+        { role: "user", content: userContent },
+      ], {
+        // 档案由 engine 拼进用户消息（贴问题、末位，评测验证的最强位置）；
+        // 这里显式关闭 system 通道，避免同一段档案出现两次
+        profileBrief: undefined,
+        profileChannelEnabled: false,
+        profileBriefMaxBytes,
+      });
+      const checkerPrompt = getPrompt("deep_report_checker");
+      const { result, stats } = await generateDeepReport({
+        snapshot,
+        question: task.question,
+        callModel,
+        buildWriterMessages,
+        checkerSystemPrompt: checkerPrompt?.content ?? "",
+        routes: deepReportRoutes,
+        log,
+      });
+      result.snapshotCoverage = snapshotCoverage(snapshot);
+      // 目标范围原样回显（iOS 以它为报告归类的权威依据，与旧引擎一致）
+      if (deepReportGoalScope) result.goalScope = deepReportGoalScope;
+      const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
+      if (!completed) {
+        if (reservation) quotaLedger.release(reservation);
+        log(`任务完成落库未生效（已被取消或删除）taskId=${taskId}`);
+        return "cancelled";
+      }
+      if (reservation) quotaLedger.commit(reservation);
+      pushTaskCompleted(task.device_id, { title: "深度分析完成", body: "结果已就绪，点按查看", taskId, taskType: "deep_analysis" });
+      log(`任务完成(深度报告) taskId=${taskId} claims=${result.claims.length} 核对: 数字不符=${stats.flaggedNumbers} 语义点名=${stats.semanticProblems} 复核=${stats.secondCheckProblems} 删句=${stats.deleted.length}`);
+      return "completed";
+    } catch (error) {
+      if (reservation) quotaLedger.release(reservation);
+      const reason = error instanceof DeepReportError
+        ? "报告生成失败，请换个问法或稍后重试"
+        : `云端执行失败：${error?.message ?? error}`;
+      try {
+        taskStore.fail({ id: taskId, reason });
+      } catch (failError) {
+        log(`fail 落库也失败 taskId=${taskId}: ${failError?.message ?? failError}`);
+      }
+      log(`任务失败(深度报告) taskId=${taskId}: ${error?.message ?? error}`);
+      return "failed";
+    }
+  }
+
   async function run(taskId) {
     let reservation = null;
     try {
@@ -1083,6 +1302,11 @@ export function createCloudAnalysisExecutor({
       if (!snapshot || typeof snapshot !== "object") {
         taskStore.fail({ id: taskId, reason: "快照缺失或格式非法" });
         return "failed";
+      }
+      // 深度报告 C 方案：事实清单 + 自由写作 + 双道核对（设计 2026-11-07）。
+      // 与旧路径共享任务外壳（额度/推送/完成即焚），报告生成逻辑在 deepReport/engine.js
+      if (task.task_type === "deep_report") {
+        return await runDeepReport(taskId, task, snapshot);
       }
       // 目标闭环（§6.4）：goalScope 防御性二次校验（app.js 上传时已拒绝非法值）；
       // 非法即降级为普通深度分析并留痕，不中断任务
@@ -1166,13 +1390,23 @@ export function createCloudAnalysisExecutor({
         : "";
       // 目标闭环（§6.4）：冻结块 + 统一事实快照；模型不得改写范围，数字以快照为准
       const goalBlock = goalScope ? buildGoalScopeBlock(goalScope, goalReview) : "";
+      // 追问上云（2026-11-10 东林拍板：追问与深度分析同通道）：父报告结论摘要
+      // 由 iOS 从消息库 canonical 重读后随快照上行——追问的指代（「为什么5月…」）
+      // 由此可解；旧快照无此字段=行为不变。父报告数字只是背景指代，本轮结论
+      // 仍须自己查工具取证，不得直接沿用父报告数字当本轮断言。
+      const parentReportBlock = typeof snapshot.parentReportBrief === "string" && snapshot.parentReportBrief.trim()
+        ? `\n<parent_report_context>\n${snapshot.parentReportBrief}\n</parent_report_context>\n`
+        : "";
+      // 口径对账开局通知：问句窗口超出数据实际覆盖时，冻结窗之后紧跟事实说明
+      const coverageShortfalls = windowCoverageShortfalls(snapshot, answerTask);
+      const coverageNoticeBlock = windowCoverageNotice(coverageShortfalls, answerTask?.primaryTimeRange);
       messages.push({
         role: "system",
         content: [
           agentMessages.main,
           // 个人档案通道：紧跟主 system（任务指令），先于工具目录与冻结任务块
           agentMessages.profile,
-          `${buildCloudToolCatalog(snapshot)}${financeLedgerBlock}${checkupBlock}\n\n${buildFrozenTaskBlock(answerTask, datasetNames, task.task_type)}${goalBlock ? `\n\n${goalBlock}` : ""}`,
+          `${buildCloudToolCatalog(snapshot)}${financeLedgerBlock}${checkupBlock}${parentReportBlock}\n\n${buildFrozenTaskBlock(answerTask, datasetNames, task.task_type)}${coverageNoticeBlock}${goalBlock ? `\n\n${goalBlock}` : ""}`,
         ].filter(Boolean).join("\n\n"),
       });
       messages.push({ role: "user", content: task.question });
@@ -1268,12 +1502,17 @@ export function createCloudAnalysisExecutor({
         const content = response?.choices?.[0]?.message?.content ?? "";
         const validation = validateAgentLoopContent(content);
         if (!validation.valid) {
-          // 契约故障按一轮消耗处理后继续（与网关侧同策略：不提前终止任务）
-          log(`轮次 ${round}/${maxRounds} taskId=${taskId} status=invalid_json（已请求重发）`);
+          // 契约故障按一轮消耗处理后继续（与网关侧同策略：不提前终止任务）。
+          // 观察性（2026-11-09 恩格尔二连事故）：只记 invalid_json 不记原因，
+          // 日志一被容器重建抹掉就完全失明——带上校验错误与内容首尾，截断/空
+          // 内容（推理撑爆 maxTokens 的典型形态）当场可辨。
+          const head = String(content).slice(0, 80).replace(/\s+/g, " ");
+          const tail = String(content).slice(-40).replace(/\s+/g, " ");
+          log(`轮次 ${round}/${maxRounds} taskId=${taskId} status=invalid_json（已请求重发）原因=${validation.error ?? "?"} 内容头=${head}…尾=${tail}`);
           messages.push({ role: "assistant", content });
           messages.push({
             role: "user",
-            content: "上一轮输出未通过协议校验，请丢弃坏结构并重新输出完整 JSON（status 只能是 need_tools/need_more_analysis/final_claims）。",
+            content: `上一轮输出未通过协议校验，请丢弃坏结构并重新输出完整 JSON（status 只能是 need_tools/need_more_analysis/final_claims）。具体错误：${validation.error ?? "未知"}。按错误位置修正字段形状，不要原样重发。`,
           });
           continue;
         }
@@ -1322,7 +1561,7 @@ export function createCloudAnalysisExecutor({
           if ((verified.emptyClaims || verified.droppedClaims.length > 0 || missingDomains.length > 0) && !deliveryRepairUsed) {
             deliveryRepairUsed = true;
             const baseDetail = verified.droppedClaims.length > 0
-              ? `final_claims 未通过交付核验，以下结论被撤回：\n${verified.droppedClaims.map((d) => `· ${d.excerpt ? `${d.excerpt} ` : ""}（${d.reason}）`).join("\n")}\n请重新输出完整 final_claims：金额/数量等数字必须与工具查得结果一致，对不上就去掉具体数字；没有任何数据支持时不得输出「主要/最多/持续上升」这类定性规律，改为说明缺少什么数据、哪部分不能判断。`
+              ? `final_claims 未通过交付核验，以下结论被撤回：\n${verified.droppedClaims.map((d) => `· ${d.excerpt ? `${d.excerpt} ` : ""}（${d.reason}）`).join("\n")}\n请重新输出完整 final_claims：金额/数量等数字必须与工具查得结果一致，对不上就去掉具体数字；断言值与正文数字必须从 toolResults 或证据摘要逐字复制（含派生指标的值），禁止自己换算百分比或重算合计；比例/系数/差值类派生数字不能凭空给——要么用 dynamicPlan 的 derivations（ratio/rate/percentageChange）让系统把它算成可核验指标，要么在同一条正文里同时写出算出它的两个工具查得底数（如「食品支出 28584 元 / 总支出 166236 元，占比约 17.2%」）；没有任何数据支持时不得输出「主要/最多/持续上升」这类定性规律，改为说明缺少什么数据、哪部分不能判断。`
               : "final_claims 不允许为空：请基于已查到的证据输出至少一条 claim 直接回答用户问题；关键证据不存在时，输出一条说明「缺什么数据、因此哪部分不能判断」的 observation claim，而不是空数组。";
             const repairDetail = missingDomains.length > 0
               ? `${baseDetail}\n全景体检必须逐域覆盖：以下领域在时间窗内有数据但报告未覆盖——${missingDomains.join("、")}。请为每个缺失领域补一条 claim，并在 claim 上带 "domain" 字段（finance/health/habit/task/thought/goal 之一）。`
@@ -1367,7 +1606,7 @@ export function createCloudAnalysisExecutor({
             goalAdjustmentDraft: sanitizedDraft.draft,
             // S03（2026-10-04 体检）：快照覆盖完整性回显——截断发生时客户端
             // 在报告范围行如实标注，截断明细不再冒充全量
-            snapshotCoverage: snapshotCoverage(snapshot),
+            snapshotCoverage: snapshotCoverage(snapshot, answerTask),
             snapshotCutoffAt: answerTask.snapshotCutoffAt,
             taskRange: answerTask.primaryTimeRange
               ? {

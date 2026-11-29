@@ -66,6 +66,8 @@ struct ThoughtEditorView: View {
     @State private var paperFooterHeight: CGFloat = 0
     @State private var editorViewport: CGRect = .zero
     @State private var showStylePicker = false
+    @State private var showHeroMaker = false
+    @State private var heroRevisionBump = 0
 
     // MARK: - 结构化编辑状态（#/@ Token）
     /// 当前 #/@ 触发上下文（候选面板数据源）
@@ -86,7 +88,8 @@ struct ThoughtEditorView: View {
     // MARK: - UI State
     @State private var showVoiceInput: Bool = false
     @State private var pendingEditorAction: MarkdownEditorAction? = nil
-    @State private var pendingVoiceTranscriptToInsert: String? = nil
+    @State private var pendingVoiceTranscriptToInsert: VoiceTranscriptSubmission?
+    @State private var voiceInsertionStatus: ThoughtVoiceInsertionStatus?
     // 先用短内容的舒适起步高度，避免编辑器等待第一次布局回调时先闪出大块空白。
     @State private var editorHeight: CGFloat = 240
     @State private var typingFormatState: TypingFormatState = TypingFormatState()
@@ -190,6 +193,9 @@ struct ThoughtEditorView: View {
     @State private var selectedAttachmentPhotos: [PhotosPickerItem] = []
     @State private var showAttachmentCamera: Bool = false
     @State private var pendingCameraImageData: Data?
+    /// 扫描文字（系统实况文本）：只收识别文字进正文（东林 11-04 拍板可弃原图）
+    @State private var showTextScanner: Bool = false
+    @State private var pendingScannerText: String?
     @State private var showAttachmentGallery: Bool = false
     @State private var galleryStartIndex: Int = 0
     @State private var editingAttachments: [ThoughtAttachmentGridItem] = []
@@ -215,9 +221,11 @@ struct ThoughtEditorView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: HoloSpacing.md) {
+                    VStack(spacing: ThoughtLayout.cardGap) {
                         // G1：杀进程后未提交内容的恢复入口（用户确认才恢复，不自动覆盖）
                         recoveryBanner
+                        // 头图（上图是主角、下纸是叙事；无头图整段折叠不留空占位）
+                        heroSection
                         // 内容编辑区（含光标吸附候选浮层）
                         contentSection
                         // AI 归类区域（只读回显）
@@ -237,7 +245,7 @@ struct ThoughtEditorView: View {
                                         .font(.system(size: 12, weight: .semibold))
                                     Text("这条想法带有不参与 AI 的标签，AI 功能已停用。想到「想法设置 › AI 分析范围」可调整。")
                                 }
-                                .font(.holoCaption)
+                                .font(ThoughtLayout.secondary)
                                 .foregroundStyle(Color.holoAIShieldTint)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             } else if ThoughtSemanticFeatureFlags.uiEnabled,
@@ -246,9 +254,12 @@ struct ThoughtEditorView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             if !aiExcluded && ThoughtSemanticFeatureFlags.resurfacingEnabled {
+                                // W3（§6 C1）：正文有未保存修改时已核对关系立即隐藏；
+                                // 保存后经既有变化流自然恢复，视图不手动刷新。
                                 ThoughtRelatedSection(
                                     thoughtID: currentThoughtId,
                                     content: content,
+                                    hasUnsavedEdits: content != originalContent,
                                     onOpenThought: { targetId in
                                         NotificationCenter.default.post(
                                             name: .thoughtRequestOpenEditor, object: targetId)
@@ -257,7 +268,7 @@ struct ThoughtEditorView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.horizontal, ThoughtLayout.pageInset)
                     .padding(.bottom, HoloSpacing.xl)  // 底部留白（工具栏已沉入编辑器卡片底部）
                 }
                 .background(Color.holoToolBackground)
@@ -302,6 +313,13 @@ struct ThoughtEditorView: View {
         // 宽屏右栏内联形态没有「退出」语义，停用边缘手势。
         .swipeBackToDismiss(isEnabled: onRequestClose == nil) {
             dismiss()
+        }
+        .sheet(isPresented: $showHeroMaker) {
+            heroMakerSheet
+        }
+        // 头图刷新由纯视觉提交通知驱动（不靠盲 bump 猜异步落库时机）
+        .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in
+            heroRevisionBump += 1
         }
         .sheet(isPresented: $showStylePicker) {
             ThoughtStylePicker(style: selectedStyle, content: content, photoCount: editingAttachments.count + pendingImageItems.count, createdAt: currentThoughtObject?.createdAt ?? Date(), nodes: editorNodesLoaded ? editorNodes : nil, photos: paperPhotoSources) { style in
@@ -396,18 +414,11 @@ struct ThoughtEditorView: View {
             // 排除想法不挂智能总结处理器：语音输入照常，只是不把内容交给 AI 整理
             if smartSummaryEnabled && !aiExcluded {
                 VoiceInputSheet(
+                    thoughtReview: true,
                     speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .thought),
-                    readySubtitle: String(localized: "确认后插入到想法内容"),
-                    submitButtonTitle: String(localized: "插入"),
-                    resultConfig: VoiceResultConfig(
-                        title: String(localized: "智能总结完成"),
-                        subtitle: String(localized: "已整理成更适合想法记录的表达"),
-                        showsOriginalToggle: true
-                    ),
-                    postProcessor: ThoughtVoiceSummaryProcessor(),
-                    transcriptFormatter: formatThoughtVoiceTranscript
-                ) { transcript in
-                    pendingVoiceTranscriptToInsert = transcript
+                    postProcessor: ThoughtVoiceSummaryProcessor()
+                ) { draft in
+                    pendingVoiceTranscriptToInsert = draft
                     showVoiceInput = false
                 }
             } else {
@@ -417,7 +428,7 @@ struct ThoughtEditorView: View {
                     submitButtonTitle: String(localized: "插入"),
                     transcriptFormatter: formatThoughtVoiceTranscript
                 ) { transcript in
-                    pendingVoiceTranscriptToInsert = transcript
+                    pendingVoiceTranscriptToInsert = VoiceTranscriptSubmission(text: transcript, originalToRestore: nil)
                     showVoiceInput = false
                 }
             }
@@ -429,6 +440,11 @@ struct ThoughtEditorView: View {
                 WelcomeNoteSeed.acknowledgePresentation()
             }
             loadEditingData()
+            // 编辑会话登记（既有想法版）：语义管线编辑中不消费中间版本，
+            // 新建草稿在首次落库拿到 ID 时登记（persistContent 内）
+            if let id = editingThoughtId {
+                ThoughtEditingSessionRegistry.shared.beginEditing(id)
+            }
             // G1：孤儿 staged 文件对账（不被任何恢复记录引用且超期的清理掉）
             Task { await ThoughtEditorRecoveryStore.shared.cleanupOrphans() }
         }
@@ -448,12 +464,27 @@ struct ThoughtEditorView: View {
                 task.cancel()
             }
             inFlightTasks.removeAll()
-            guard !didDeleteCurrentThought else { return }
+            // 删除动作走 deleteCurrentThought，不能让兜底保存凭内容把已删想法重建一条；
+            // 删除沿同样要收口编辑登记（不补语义入队：已删想法不进管线）
+            if didDeleteCurrentThought {
+                if let id = currentThoughtId {
+                    ThoughtEditingSessionRegistry.shared.endEditing(id)
+                }
+                return
+            }
             let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
             // G1：主路径已由「完成」承担；这里只兜底退出沿。保存成功时恢复记录已清，
             // 不再补写快照（避免给已落库内容留一份假草稿）；失败时内容留本机快照可找回。
             if case .failed = outcome {
                 Task { @MainActor in await writeRecoverySnapshot() }
+            }
+            // 编辑会话收口：注销登记后用定稿正文补一次语义入队（编辑中被闸住的版本；
+            // 与最终保存沿的入队按 contentHash 去重，不会双跑）
+            if let id = currentThoughtId {
+                ThoughtEditingSessionRegistry.shared.endEditing(id)
+                Task { @MainActor in
+                    await ThoughtSemanticChangeFeed.shared.handleEditingEnded(thoughtID: id)
+                }
             }
         }
         // G1 §E13：无实质修改不触发保存周期——加载时设置的初始值、用户撤销回原文
@@ -536,6 +567,21 @@ struct ThoughtEditorView: View {
                 },
                 onDismiss: {
                     showAttachmentCamera = false
+                }
+            )
+        }
+        #endif
+        #if canImport(UIKit)
+        .fullScreenCover(isPresented: $showTextScanner, onDismiss: {
+            handleScannerResult()
+        }) {
+            ThoughtTextScannerView(
+                onDone: { text in
+                    pendingScannerText = text
+                    showTextScanner = false
+                },
+                onDismiss: {
+                    showTextScanner = false
                 }
             )
         }
@@ -694,6 +740,8 @@ struct ThoughtEditorView: View {
             if currentThoughtId == nil {
                 draftThoughtId = receipt.thoughtId
                 didCreateThoughtInSession = true
+                // 编辑会话登记（新建草稿版）：登记后本次会话的防抖中间保存不再触发语义入队
+                ThoughtEditingSessionRegistry.shared.beginEditing(receipt.thoughtId)
                 MarkdownTextView.IMEDiag.log("persistContent: draft created wasComposing=\(isComposingIME)")
 
                 // AI 自动分类：每个草稿仅首次创建时触发一次
@@ -811,6 +859,10 @@ struct ThoughtEditorView: View {
                 return
             }
         }
+        if currentThoughtId == nil, !pendingImageItems.isEmpty {
+            // 新建想法可能尚未自动保存，先创建记录才能保存暂存照片。
+            guard case .saved = persistContent(shouldDismiss: false, notifyDataChange: false) else { return }
+        }
         if isUploadingPendingImages {
             // 图片转正在途：结束后自动收口，不伪装成功
             finishAfterUploadCompletes = true
@@ -897,6 +949,7 @@ struct ThoughtEditorView: View {
             initialRichJSON = draft.richContentJSON
         }
         editorNodesLoaded = false
+        voiceInsertionStatus = nil
         editorReloadToken += 1
         // 旧记录由当前会话接管身份：清旧记录文件（staged 文件保留给新记录引用）
         let oldSessionId = draft.sessionId
@@ -942,9 +995,9 @@ struct ThoughtEditorView: View {
                     .foregroundColor(.holoPrimary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("检测到上次未保存的内容")
-                        .holoText(.body)
+                        .font(ThoughtLayout.body)
                     Text("保存于 \(draft.updatedAt.formatted(date: .abbreviated, time: .shortened))")
-                        .holoText(.metadata)
+                        .font(ThoughtLayout.metadata)
                         .foregroundColor(.holoToolTextSecondary)
                 }
                 Spacer()
@@ -952,14 +1005,14 @@ struct ThoughtEditorView: View {
                     restoreRecoverableDraft(draft)
                 } label: {
                     Text("恢复")
-                        .holoText(.body)
+                        .font(ThoughtLayout.body)
                         .foregroundColor(.holoPrimary)
                 }
                 Button(role: .destructive) {
                     discardRecoverableDraft(draft)
                 } label: {
                     Text("丢弃")
-                        .holoText(.body)
+                        .font(ThoughtLayout.body)
                 }
             }
             .padding(HoloSpacing.md)
@@ -1106,7 +1159,12 @@ struct ThoughtEditorView: View {
                     caretRect: $caretRect,
                     autoFocus: !isEditing || autoFocusExistingThought,
                     // 语音按钮已收进底部工具栏，正文区不再为悬浮入口预留大片底部空白
-                    textContainerInset: UIEdgeInsets(top: 16, left: selectedStyle == .plain ? 16 : selectedStyle.textInset, bottom: 16, right: selectedStyle == .plain ? 16 : selectedStyle.trailingInset),
+                    textContainerInset: UIEdgeInsets(
+                        top: ThoughtLayout.contentInset,
+                        left: selectedStyle == .plain ? ThoughtLayout.contentInset : selectedStyle.textInset,
+                        bottom: ThoughtLayout.contentInset,
+                        right: selectedStyle == .plain ? ThoughtLayout.contentInset : selectedStyle.trailingInset
+                    ),
                     initialRichJSON: initialRichJSON,
                     presentationStyle: selectedStyle,
                     placeholder: String(localized: "写点什么吧…"),
@@ -1114,6 +1172,7 @@ struct ThoughtEditorView: View {
                         editorNodes = newNodes
                         editorNodesLoaded = true
                     },
+                    onVoiceInsertionChange: { voiceInsertionStatus = $0 },
                     onConvertToTask: { startTaskExtraction() },
                     onConvertSelection: { selectedText, selectedRange in
                         startTaskExtraction(selectedText: selectedText, selectedRange: selectedRange)
@@ -1149,6 +1208,23 @@ struct ThoughtEditorView: View {
             }
             .overlay { ThoughtStationeryBackground(style: selectedStyle) }
 
+            if let thoughtID = currentThoughtId {
+                ThoughtGoalBridgeBar(
+                    thoughtID: thoughtID,
+                    content: content,
+                    createdAt: currentThoughtObject?.createdAt ?? Date()
+                )
+                .padding(.horizontal, ThoughtLayout.contentInset)
+            }
+
+            if let voiceInsertionStatus {
+                ThoughtVoiceInsertionNotice(
+                    status: voiceInsertionStatus,
+                    onSwap: { pendingEditorAction = .swapVoiceTranscript },
+                    onDismiss: { pendingEditorAction = .dismissVoiceReplacement }
+                )
+            }
+
             // 工具栏沉在卡片底部：同底色、同圆角，是输入框自身的一部分而不是键盘附属
             EditorFormatToolbar(
                 onAction: { action in
@@ -1170,6 +1246,10 @@ struct ThoughtEditorView: View {
                         await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
                         showAttachmentPhotoPicker = true
                     }
+                },
+                onScanText: {
+                    if showsColorPalette { showsColorPalette = false }
+                    requestTextScannerAccess()
                 },
                 onVoiceInput: {
                     if showsColorPalette { showsColorPalette = false }
@@ -1320,19 +1400,19 @@ struct ThoughtEditorView: View {
     /// AI 归类区域（只读回显）
     /// 编辑能力（保留/拒绝/重新分类）留待后续与「二次分类」一起设计
     private var aiTagsSection: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+        VStack(alignment: .leading, spacing: ThoughtLayout.itemGap) {
             HStack(spacing: 4) {
                 Text("AI 归类")
-                    .holoText(.supporting)
+                    .font(ThoughtLayout.secondary)
                     .foregroundColor(.holoToolTextSecondary)
-                Image(systemName: "sparkles")
+                Image(systemName: "smallcircle.filled.circle")
                     .font(.system(size: 10))
                     .foregroundColor(.holoToolTextSecondary)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(aiAssignments, id: \.id) { assignment in
+                    ForEach(aiAssignments.renderable, id: \.id) { assignment in
                         aiTagChip(assignment)
                     }
                 }
@@ -1351,11 +1431,11 @@ struct ThoughtEditorView: View {
         return HStack(spacing: 4) {
             // AI 归类展示归一化后的完整主题路径（#碎碎念/加班），与列表/详情页口径一致
             Text("#\(ThoughtTagNormalizer.displayPath(tagName))")
-                .holoText(.metadata)
+                .font(ThoughtLayout.metadata)
                 .foregroundColor(isConfirmed ? .holoPrimary : .holoToolTextSecondary)
 
             Text("AI")
-                .font(.system(size: 10, weight: .semibold))
+                .font(ThoughtLayout.metadata.weight(.semibold))
                 // 微标不做半透明降档：深色下半透橙/灰会跌破可读线
                 .foregroundColor(isConfirmed ? .holoToolWarning : .holoToolTextSecondary)
 
@@ -1432,6 +1512,124 @@ struct ThoughtEditorView: View {
     /// 它自带先落库能力，新建会话也可用。其余操作需要已落库的对象。
     /// 正文有选中文字时出现「转为选中文字任务」——走同一条 .convertToTask 管线
     /// （管线内部：有选中转选中、无选中转整篇），补回工具栏按钮退役后的选区能力。
+    private var heroMenuTitle: String {
+        hasHeroVisual ? String(localized: "更换头图") : String(localized: "添加头图")
+    }
+
+    private var hasHeroVisual: Bool {
+        if case .assetReady = heroCurrentPlacement { return true }
+        return false
+    }
+
+    /// 未落库的想法：先落库再弹选择器（与「转为任务/图片转正」同一 persistContent 能力，
+    /// 东林拍板；落库后 draftThoughtId 更新 → 选择器绑定有目标）
+    private func ensureThoughtPersistedForHero() {
+        guard currentThoughtId == nil else { return }
+        _ = persistContent(shouldDismiss: false, notifyDataChange: false)
+    }
+
+    /// 头图区：已落库且有显式头图才渲染；点击头图直达更换（…菜单入口保留）
+    @ViewBuilder
+    private var heroSection: some View {
+        if let currentThoughtId,
+           let thought = try? thoughtRepository.fetchById(currentThoughtId) {
+            Button {
+                ensureThoughtPersistedForHero()
+                showHeroMaker = true
+            } label: {
+                ThoughtHeroView(placement: thought.resolveHeroVisual(in: viewContext),
+                                style: selectedStyle)
+            }
+            .buttonStyle(.plain)
+            .id(heroRevisionBump)
+        }
+    }
+
+    private var viewContext: NSManagedObjectContext { CoreDataStack.shared.viewContext }
+
+    /// 头图选择器：单层 Sheet + 栈内编辑；回执即绑定（想法编辑器是自动保存型，直改语义）
+    private var heroMakerSheet: some View {
+        let current = heroCurrentPlacement
+        var inUse: UUID?
+        if case .assetReady(let d) = current { inUse = d.assetID }
+        return VisualAppearancePickerView(isPushed: false,
+                                          initialMode: .photo,
+                                          pickerTitle: String(localized: "头图"),
+                                          currentPlacement: current,
+                                          fallbackIcon: "photo.on.rectangle",
+                                          inUseAssetID: inUse,
+                                          onRestoreDefault: { applyHeroPayload(.clear) }) { assetID, presentation in
+            applyHeroPayload(.setAsset(.asset(assetID), presentation: presentation))
+        }
+        .presentationDetents([.large])
+    }
+
+    private var heroCurrentPlacement: ResolvedPlacement? {
+        guard let currentThoughtId,
+              let thought = try? thoughtRepository.fetchById(currentThoughtId) else { return nil }
+        return thought.resolveHeroVisual(in: viewContext)
+    }
+
+    /// 头图绑定：失败如实提示（不吞错）；刷新由 .visualAssetsDidChange 通知驱动
+    private func applyHeroPayload(_ payload: VisualPlacementPayload) {
+        // 回执时想法可能仍未落库：新建会话且正文为空（或还在输入法组合态未上屏）时
+        // persistContent 有意不建空记录（防「打开即退出」垃圾），「添加头图」菜单的
+        // 预落库对它无效——但头图即内容（与图片转正同语义），现场补落库再绑定
+        if currentThoughtId == nil, !persistHeroOnlyThought() { return }
+        guard let currentThoughtId,
+              let thought = try? thoughtRepository.fetchById(currentThoughtId) else {
+            HoloToastCenter.shared.show(String(localized: "头图没有设置成功，请重试"), type: .error)
+            return
+        }
+        guard let ownerKey = thought.visualOwnerKey else { return }
+        let baseline = heroBaselineRevisionID
+        Task {
+            do {
+                _ = try await VisualCommitCoordinator.shared.commit(
+                    .applyPlacement(operationID: UUID(),
+                                    ownerKind: Thought.visualOwnerKind,
+                                    ownerKey: ownerKey,
+                                    slot: Thought.visualSlot,
+                                    expectedSlotWinnerRevisionID: baseline,
+                                    payload: payload),
+                    in: CoreDataStack.shared.persistentContainer)
+            } catch {
+                HoloToastCenter.shared.show(String(localized: "头图没有设置成功，请重试"), type: .error)
+            }
+        }
+    }
+
+    /// 头图回执的空会话兜底落库：以当前正文（可为空）创建想法记录。
+    /// 已落库空正文是合法编辑态（G1 §3.4），退出不会误删；纯头图想法=图片想法
+    private func persistHeroOnlyThought() -> Bool {
+        let sessionId = newSessionThoughtId ?? UUID()
+        if newSessionThoughtId == nil { newSessionThoughtId = sessionId }
+        do {
+            let receipt = try thoughtRepository.commitEditorContent(
+                thoughtId: sessionId,
+                content: content,
+                inlineTags: InlineTagDetector.extractTags(from: content),
+                richContentJSON: nil,
+                references: [],
+                style: nil,
+                createIfMissing: true)
+            draftThoughtId = receipt.thoughtId
+            didCreateThoughtInSession = true
+            ThoughtEditingSessionRegistry.shared.beginEditing(receipt.thoughtId)
+            return true
+        } catch {
+            ThoughtLog.error("头图兜底落库失败", error.localizedDescription)
+            HoloToastCenter.shared.show(String(localized: "保存失败，请重试"), type: .error)
+            return false
+        }
+    }
+
+    private var heroBaselineRevisionID: UUID? {
+        guard let currentThoughtId,
+              let thought = try? thoughtRepository.fetchById(currentThoughtId) else { return nil }
+        return thought.resolveHeroVisual(in: viewContext).winnerRevisionIDIfAny
+    }
+
     private var editorOptionsMenu: some View {
         Menu {
             Button {
@@ -1446,6 +1644,25 @@ struct ThoughtEditorView: View {
             }
             .accessibilityIdentifier("thought.style.choose")
             .accessibilityValue(selectedStyle.title)
+
+            Button {
+                #if canImport(UIKit)
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                #endif
+                ensureThoughtPersistedForHero()
+                showHeroMaker = true
+            } label: {
+                Label(heroMenuTitle, systemImage: "photo.badge.plus")
+            }
+            .accessibilityIdentifier("thought.hero.add")
+            if hasHeroVisual {
+                Button(role: .destructive) {
+                    applyHeroPayload(.clear)
+                } label: {
+                    Label(String(localized: "移除头图"), systemImage: "photo.badge.minus")
+                }
+                .accessibilityIdentifier("thought.hero.remove")
+            }
 
             Divider()
             if editorSelectionLength > 0 {
@@ -1517,19 +1734,15 @@ struct ThoughtEditorView: View {
         retryInFlight = true
         defer { retryInFlight = false }
 
-        do {
-            try thoughtRepository.updateOrganizedStatus(thoughtId: thoughtId, status: "pending")
-        } catch {
-            ThoughtLog.error("重置整理状态失败", error.localizedDescription)
-            return
-        }
         ThoughtClassificationFeedbackStore.log(
             .retry, thoughtId: thoughtId, tagName: "",
             topicConfidence: currentThoughtObject?.topicConfidence
         )
-        organizedStatus = "pending"
-        // 状态先置 pending 再入队；旧 ai 建议保留展示，新结果写入时自然替换（方案 L-3）
-        ThoughtOrganizationQueue.shared.enqueueManual(thoughtId: thoughtId)
+        // V3 下手动重新整理只走语义主题通道，不改写 organizedStatus 为 pending，也不再通过 V2 往 ThoughtTag 写 AI 标签
+        Task {
+            await ThoughtSemanticPipeline.shared.bootstrap()
+            await ThoughtSemanticPipeline.shared.kickQueue()
+        }
     }
 
     /// 删除当前想法：软删进 30 天回收站后关闭编辑器。
@@ -1577,14 +1790,14 @@ struct ThoughtEditorView: View {
             // 标题行
             VStack(spacing: 4) {
                 Text(tokenMenuTitle(token))
-                    .holoText(.sectionTitle)
+                    .font(ThoughtLayout.title)
                     .foregroundColor(.holoToolText)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
 
                 if let subtitle = tokenMenuSubtitle(token) {
                     Text(subtitle)
-                        .holoText(.supporting)
+                        .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoToolTextSecondary)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
@@ -1679,7 +1892,7 @@ struct ThoughtEditorView: View {
                     .font(.system(size: 16))
                     .frame(width: 24)
                 Text(title)
-                    .holoText(.body)
+                    .font(ThoughtLayout.body)
                 Spacer()
             }
             .foregroundColor(isDestructive ? .holoError : .holoToolText)
@@ -1940,25 +2153,21 @@ struct ThoughtEditorView: View {
             // 已落库：直接转正。失败时 commitImageDirectly 已把图挪进暂存条
             //（带 staged 文件）等待重试，不留失败卡。
             let ok = await commitImageDirectly(data, to: thought, sourceType: "photoLibrary")
-            inFlightImages.removeAll { $0.id == id }
             if ok {
                 refreshEditingAttachments()
             }
         } else {
-            // 未落库：staged 文件先行落盘 + 暂存条展示（与旧管线同口径）
-            let preview = await AttachmentFileManager.previewImageInBackground(image, maxDimension: 1024)
-            inFlightImages.removeAll { $0.id == id }
-            if let preview {
-                let stagedName = UUID().uuidString + ".jpg"
-                await ThoughtEditorRecoveryStore.shared.writeStagedImage(data, fileName: stagedName)
-                pendingImageItems.append(
-                    PendingImageItem(data: data, preview: preview, stagedFileName: stagedName)
-                )
-            } else {
-                // preview 生成失败极罕见：直接用成品图占缩略条，不丢图
-                pendingImageItems.append(PendingImageItem(data: data, preview: image))
+            // 照片进入暂存前仍算在途，完成操作要等到编辑器接手这张图。
+            let preview = (await AttachmentFileManager.previewImageInBackground(image, maxDimension: 1024)) ?? image
+            let stagedName = UUID().uuidString + ".jpg"
+            await ThoughtEditorRecoveryStore.shared.writeStagedImage(data, fileName: stagedName)
+            guard !Task.isCancelled else {
+                await ThoughtEditorRecoveryStore.shared.removeStagedImage(stagedName)
+                return
             }
+            pendingImageItems.append(PendingImageItem(data: data, preview: preview, stagedFileName: stagedName))
         }
+        inFlightImages.removeAll { $0.id == id }
         maybeFinishAfterInFlight()
     }
 
@@ -2025,6 +2234,14 @@ struct ThoughtEditorView: View {
         }
     }
 
+    /// 处理扫描文字结果：识别文字进正文（走 insertText 动作管线，无原图）
+    private func handleScannerResult() {
+        guard let text = pendingScannerText else { return }
+        pendingScannerText = nil
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        pendingEditorAction = .insertText(text)
+    }
+
     /// staged 文件先行 + 立即转正一张图；转正失败时原图进暂存条保留重试（G1 §E03），
     /// 不再让失败图凭空消失。
     private func commitImageDirectly(_ data: Data, to thought: Thought, sourceType: String) async -> Bool {
@@ -2069,6 +2286,25 @@ struct ThoughtEditorView: View {
         }
     }
 
+    /// 请求相机权限后打开扫描文字（与拍照同权限、不同落点）
+    private func requestTextScannerAccess() {
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        switch status {
+        case .authorized:
+            showTextScanner = true
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                DispatchQueue.main.async {
+                    if granted {
+                        showTextScanner = true
+                    }
+                }
+            }
+        default:
+            showCameraPermissionAlert = true
+        }
+    }
+
     /// 刷新编辑模式的附件列表
     private func refreshEditingAttachments() {
         // 新建模式的图片转正也会走到这里（草稿 id 在 draftThoughtId），不能用 editingThoughtId
@@ -2094,18 +2330,12 @@ struct ThoughtEditorView: View {
         }
     }
 
-    private func insertVoiceTranscript(_ transcript: String) {
-        let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTranscript.isEmpty else { return }
-        pendingEditorAction = .insertText(trimmedTranscript)
-    }
-
     private func insertPendingVoiceTranscript() {
-        guard let transcript = pendingVoiceTranscriptToInsert else { return }
+        guard let draft = pendingVoiceTranscriptToInsert else { return }
         pendingVoiceTranscriptToInsert = nil
 
         DispatchQueue.main.async {
-            insertVoiceTranscript(transcript)
+            pendingEditorAction = .insertVoiceTranscript(draft)
         }
     }
 }
@@ -2183,7 +2413,7 @@ struct ThoughtEditorView: View {
 
     var body: some View {
         Text("想法编辑将在 Mac 版后续阶段提供")
-            .font(.title3)
+            .font(ThoughtLayout.title)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Combine
 import os.log
 
 struct FinanceLedgerView: View {
@@ -90,14 +91,8 @@ struct FinanceLedgerView: View {
         self.onBack = onBack
         self._showAddTransaction = showAddTransaction
         self.searchTrigger = searchTrigger
-        // 首帧渲染即带上预算数据：若在入场转场中途才由 .task 写入，
-        // 预算卡会作为「转场期间的新插入视图」跳过共享动画，提前以全透明度弹出
-        _globalBudgetSummary = State(
-            initialValue: BudgetRepository.shared.computeGlobalTotalBudgetStatus(period: .month)
-        )
-        _categoryWarnings = State(
-            initialValue: BudgetRepository.shared.getWarningCategoryBudgets(period: .month)
-        )
+        // 预算与日历数据统一在 .task 中备齐后随 isInitialContentReady 原子揭示，
+        // 避免在 init() 阶段同步执行两次 Core Data 预算聚合阻塞首帧进场动画。
     }
 
     /// 操作完成提示
@@ -112,12 +107,17 @@ struct FinanceLedgerView: View {
 
     /// 已展开高度（0 = 收起，maxCalendarHeight = 完全展开）
     @State private var calendarRevealHeight: CGFloat = 0
-    
+
     /// 拖拽过程中的增量位移
     @State private var dragTranslation: CGFloat = 0
-    
-    /// 月历完全展开高度
-    private let maxCalendarHeight: CGFloat = 280
+
+    /// 月历完全展开高度：按当月网格行数动态算。写死 280 会把 6 行月的最后
+    /// 一两行永久裁掉且无处可滚（11-05 挑刺专项A「只露一周」的根因）。
+    /// 预算：标题 26 + 间距 16 + 星期行 14 + 行高 40×rows + 行距 2×(rows-1) + 底距 4
+    private var maxCalendarHeight: CGFloat {
+        let rows = CalendarGridGenerator.generateGrid(for: calendarState.currentMonth).count / 7
+        return 26 + 16 + 14 + CGFloat(rows) * 40 + CGFloat(rows - 1) * 2 + 4
+    }
     
     /// 实时生效高度 = 已锁定 + 拖拽增量，限制在 [0, max]，取整避免亚像素抖动
     private var effectiveCalendarHeight: CGFloat {
@@ -263,6 +263,14 @@ struct FinanceLedgerView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshReceiptDraftCount() }
         }
+        // 草案目录一变就刷新：确认/删除可发生在财务模块层自动弹出的复核页，
+        // 本页没消失、自己的 sheet 也没动，onAppear/onDismiss 全错过（红点残留根治）
+        .onReceive(
+            NotificationCenter.default.publisher(for: ReceiptBookingResultStore.draftsDidChange)
+                .receive(on: RunLoop.main)
+        ) { _ in
+            refreshReceiptDraftCount()
+        }
         // 复制交易日期选择
         .sheet(item: $copyingTransaction) { tx in
             NavigationStack {
@@ -294,20 +302,30 @@ struct FinanceLedgerView: View {
             }
             .presentationDetents([.medium])
         }
-        .task {
+        .task(id: parentMotionSurfaceActive) {
+            guard parentMotionSurfaceActive else { return }
             // 等 Core Data store 就绪再读数：未就绪时 fetch 静默返回空，
             // 会导致预算卡等数据在内容揭示后才补齐、分批弹入
             await CoreDataStack.shared.waitUntilReady()
+            guard !Task.isCancelled else { return }
+            calendarState.setPresentationVisible(true)
             // 预算数据同步可得，先备好，避免内容揭示后再插入预算卡造成布局跳动
             loadBudgetData()
+            guard !isInitialContentReady else { return }
             await calendarState.initialLoad()
+            guard !Task.isCancelled else { return }
             // 数据全部就绪后，内容区一次性淡入（原子化揭示，避免分批弹入）
-            withAnimation(.easeIn(duration: 0.18)) {
+            withAnimation(HoloAnimation.quick) {
                 isInitialContentReady = true
             }
         }
+        .onChange(of: parentMotionSurfaceActive, initial: true) { _, visible in
+            calendarState.setPresentationVisible(visible)
+        }
+        .onDisappear { calendarState.setPresentationVisible(false) }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
             // 账本数据刷新由 CalendarState 统一监听通知负责，这里只补视图本地的预算数据
+            guard parentMotionSurfaceActive, isInitialContentReady else { return }
             loadBudgetData()
         }
         // 监听长按日期事件，触发快速记账 Sheet
@@ -422,11 +440,16 @@ struct FinanceLedgerView: View {
         .background(Color.holoToolBackground)
     }
     
+    private static let headerMonthDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("MMMd")
+        return f
+    }()
+
     /// 标题：今天显示"今日账本"，其他日期仅显示"M月d日"
     private var headerTitle: String {
         if calendarState.selectedDate.isToday { return String(localized: "今日账本") }
-        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("MMMd")
-        return f.string(from: calendarState.selectedDate)
+        return Self.headerMonthDayFormatter.string(from: calendarState.selectedDate)
     }
 
     /// 待复核角标刷新：读草稿目录计数（轻量小文件，与设置页同款口径）
@@ -531,6 +554,21 @@ struct FinanceLedgerView: View {
                 ExpandedCalendarView(calendarState: calendarState)
                     .frame(height: effectiveCalendarHeight)
                     .clipped()
+                    // 部分展开时底缘渐隐，消除生硬裁切线；完全展开整月可见不渐隐
+                    .mask {
+                        if revealProgress < 1 {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .black, location: 0),
+                                    .init(color: .black, location: 0.72),
+                                    .init(color: .clear, location: 1)
+                                ],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                        } else {
+                            Rectangle().fill(.black)
+                        }
+                    }
                     .allowsHitTesting(effectiveCalendarHeight > 0)
             }
             .frame(height: calendarAreaHeight)
@@ -902,20 +940,34 @@ struct DaySwipeContainer<Content: View>: View {
     @State private var offset: CGFloat = 0
     @State private var isSwiping = false
     @State private var gestureLock = HorizontalGestureLock()
-    /// 本次拖动起点已落在左缘排除带内：整段拖动让位给边缘返回手势
-    @State private var edgeExcluded = false
+    /// 本次拖动已命中豁免区（左缘返回带、图表卡片豁免区或子图表横滑进行中）：整段拖动让位
+    @State private var gestureExcluded = false
+    /// 子视图通过 `.daySwipeExcluded()` 上报的切天豁免区域（相对本容器坐标系）
+    @State private var excludedFrames: [CGRect] = []
 
     var body: some View {
         content()
+            .environment(\.daySwipeGestureState, state)
             .allowsHitTesting(!isSwiping) // 滑动中禁止点击账单（含 contextMenu）
             .scrollDisabled(isSwiping) // 水平滑动时锁定垂直滚动
             .offset(x: offset)
+            .coordinateSpace(name: DaySwipeCoordinateSpace.name)
+            .onPreferenceChange(DaySwipeExcludedFramesKey.self) { frames in
+                excludedFrames = frames
+            }
             .simultaneousGesture(
-                DragGesture(minimumDistance: 15)
+                DragGesture(minimumDistance: 15, coordinateSpace: .named(DaySwipeCoordinateSpace.name))
                     .onChanged { value in
-                        if edgeExcluded { return }
-                        if value.startLocation.x < edgeExclusionWidth {
-                            edgeExcluded = true
+                        if gestureExcluded { return }
+                        if state.isChildGestureActive || DaySwipeExclusionPolicy.shouldExclude(
+                            startLocation: value.startLocation,
+                            edgeExclusionWidth: edgeExclusionWidth,
+                            excludedFrames: excludedFrames
+                        ) {
+                            gestureExcluded = true
+                            endSwipe()
+                            isSwiping = false
+                            offset = 0
                             return
                         }
                         switch gestureLock.update(translation: value.translation) {
@@ -933,10 +985,11 @@ struct DaySwipeContainer<Content: View>: View {
                     .onEnded { value in
                         defer {
                             gestureLock.reset()
-                            edgeExcluded = false
+                            gestureExcluded = false
                         }
-                        guard !edgeExcluded, gestureLock.axis == .horizontal else {
+                        guard !gestureExcluded, !state.isChildGestureActive, gestureLock.axis == .horizontal else {
                             endSwipe()
+                            isSwiping = false
                             offset = 0
                             return
                         }
@@ -997,8 +1050,76 @@ struct DaySwipeContainer<Content: View>: View {
     }
 }
 
-/// 日滑动的实时手势标记：引用类型，跨视图共享同一份布尔值，
-/// 点击回调执行时同步读取，不等 SwiftUI 重绘
+/// 日滑动容器的命名坐标系：让豁免区 frame 与 DragGesture.startLocation 严格同源，
+/// 不受安全区、导航栏或滚动位置偏移影响。
+enum DaySwipeCoordinateSpace {
+    static let name = "holo.daySwipeContainer"
+}
+
+/// 子视图向外层 `DaySwipeContainer` 上报「禁止切天手势介入」的矩形集合（如趋势图、时间轴卡片）。
+struct DaySwipeExcludedFramesKey: PreferenceKey {
+    static var defaultValue: [CGRect] { [] }
+    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
+        value.append(contentsOf: nextValue().filter { !$0.isEmpty })
+    }
+}
+
+/// 切天手势豁免判定（纯逻辑，便于单测）：左缘返回带或任意交互图表卡片区域内的起手拖动直接放行。
+enum DaySwipeExclusionPolicy {
+    static func shouldExclude(
+        startLocation: CGPoint,
+        edgeExclusionWidth: CGFloat,
+        excludedFrames: [CGRect]
+    ) -> Bool {
+        if startLocation.x < edgeExclusionWidth {
+            return true
+        }
+        return excludedFrames.contains { !$0.isEmpty && $0.contains(startLocation) }
+    }
+}
+
+extension View {
+    /// 声明本视图区域为 `DaySwipeContainer` 的切天手势豁免区：
+    /// 起手落在该区域内的横向拖动交由内部控件（如图表横滑、分段切换）独占，不触发整页切天。
+    func daySwipeExcluded() -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: DaySwipeExcludedFramesKey.self,
+                    value: [proxy.frame(in: .named(DaySwipeCoordinateSpace.name))]
+                )
+            }
+        )
+    }
+}
+
+/// 日滑动的实时手势标记：引用类型，跨视图共享同一份状态，
+/// 点击回调与图表手势协调器执行时同步读写，不等 SwiftUI 重绘。
 final class DaySwipeGestureState {
     var isSwiping = false
+    /// 子视图内部横向手势（如图表横滑查看数据）正在进行的计数：> 0 时外层切天必须让位
+    private(set) var activeChildGestureCount = 0
+
+    var isChildGestureActive: Bool { activeChildGestureCount > 0 }
+
+    nonisolated deinit {}
+
+    func beginChildGesture() {
+        activeChildGestureCount += 1
+    }
+
+    func endChildGesture() {
+        activeChildGestureCount = max(activeChildGestureCount - 1, 0)
+    }
+}
+
+private struct DaySwipeGestureStateKey: EnvironmentKey {
+    static let defaultValue: DaySwipeGestureState? = nil
+}
+
+extension EnvironmentValues {
+    var daySwipeGestureState: DaySwipeGestureState? {
+        get { self[DaySwipeGestureStateKey.self] }
+        set { self[DaySwipeGestureStateKey.self] = newValue }
+    }
 }

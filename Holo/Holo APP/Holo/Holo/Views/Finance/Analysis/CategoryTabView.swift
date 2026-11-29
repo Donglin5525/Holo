@@ -16,59 +16,70 @@ struct CategoryTabView: View {
 
     @State private var selectedCategory: Category?
     @State private var showIncomeView: Bool = false
+    /// 构成卡视图档：false = 环形（当期构成），true = 趋势（近 6 月堆叠面积）
+    @State private var showsCompositionTrend: Bool = false
+    @State private var trendSelection: String? = nil
 
     // 交易明细弹窗状态
     @State private var transactionSheetData: TransactionSheetData?
 
-    // 图表颜色（饼图和图例共享）
-    // 扇区色取分类自身颜色，与下方列表行图标底色一一对应（扇区色 == 行图标色）；
-    // 两种情况按序回退图表色板，避免无法区分相邻扇区：
-    // 1) 分类是灰系默认色（导入/未设置颜色，shouldUseChartPalette）；
-    // 2) 多个分类共享同一科目色（下钻时子分类继承父科目色），整图会塌缩成单色饼。
+    // 图表颜色（比例条和下方分类列表共享，视觉 V4「纸本调性」）：
+    // 统一走 V4 分类色板（赭橙 / 墨蓝 / 麦金 / 藕紫 / 青瓷 / 砖粉，不含流入绿），
+    // 「其他」或第 6 类之后退石灰色，与趋势堆叠面积图保持同一色板语言。
     private var chartColors: [Color] {
-        let palette = Color.holoChartColors(count: currentAggregations.count)
-        let ownColors = currentAggregations.map { aggregation -> Color? in
-            FinanceCategoryChartColor.shouldUseChartPalette(hex: aggregation.category.color)
-                ? nil
-                : aggregation.category.swiftUIColor
+        let palette = Color.holoChartCategoryPalette
+        return currentAggregations.enumerated().map { index, aggregation in
+            if aggregation.category.name == "其他" && currentAggregations.count > 1 {
+                return .holoChartStone
+            }
+            return palette.indices.contains(index) ? palette[index] : .holoChartStone
         }
-        let present = ownColors.compactMap { $0 }
-        guard Set(present).count == present.count else { return palette }
-        return ownColors.enumerated().map { $1 ?? palette[$0] }
     }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: HoloSpacing.lg) {
-                // 切换收入/支出
-                typeSwitcher
-
-                // 项目筛选（无项目时这行没有意义，不占位）
-                if !state.availableFinanceProjects.isEmpty {
-                    HStack {
+            VStack(alignment: .leading, spacing: 0) {
+                // 合并后的清爽单行筛选：告别橙色大通栏（2026-11-26 原型 1:1）
+                HStack(alignment: .center, spacing: HoloSpacing.sm) {
+                    typeSwitcher
+                    Spacer(minLength: HoloSpacing.sm)
+                    if !state.availableFinanceProjects.isEmpty {
                         projectFilterBar
-                        Spacer()
                     }
                 }
+                .padding(.top, 14)
+                .padding(.bottom, 6)
 
                 // 下钻导航栏
                 if state.isDrillingDown {
                     drillDownHeader
+                        .padding(.top, 8)
                 }
 
-                // 饼图
-                PieChartView(
-                    aggregations: currentAggregations,
-                    selectedCategory: selectedCategory,
-                    colors: chartColors,
-                    onSelectCategory: { category in
-                        selectedCategory = category
+                // 无卡构成区：构成（比例条）⇄ 近6月（月度堆叠柱图）
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center) {
+                        Text(showIncomeView ? "收入构成" : "支出构成")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.holoToolText)
+                        Spacer()
+                        compositionSwitch
                     }
-                )
-                .padding(HoloSpacing.md)
-                .holoSurface()
+                    if showsCompositionTrend {
+                        compositionTrendPane
+                            .task(id: "\(showIncomeView ? "income" : "expense")-\(state.categoryProjectFilter?.id.uuidString ?? "all")") {
+                                await state.loadCategoryTrend(type: showIncomeView ? .income : .expense)
+                            }
+                    } else {
+                        compositionBarPane
+                    }
+                }
+                .padding(.top, 14)
+                .padding(.bottom, 16)
 
-                // 分类列表
+                HoloHairlineDivider()
+
+                // 无卡分类列表（带 3pt 极细占比进度条）
                 CategoryLegendList(
                     aggregations: currentAggregations,
                     selectedCategory: selectedCategory,
@@ -76,15 +87,17 @@ struct CategoryTabView: View {
                 ) { category in
                     handleCategoryTap(category)
                 }
-                .holoSurface()
+                .padding(.top, 4)
 
                 // 选中分类的详情
                 if let category = selectedCategory,
                    let agg = currentAggregations.first(where: { $0.category.id == category.id }) {
                     selectedCategoryDetail(agg)
+                        .padding(.top, HoloSpacing.md)
                 }
             }
-            .padding(HoloSpacing.lg)
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.bottom, HoloSpacing.xxl)
         }
         .background(Color.holoToolBackground)
         .onChange(of: showIncomeView) { _, _ in
@@ -177,10 +190,128 @@ struct CategoryTabView: View {
         }
     }
 
-    // MARK: - 类型切换器
+    // MARK: - 构成卡分段切换（灰轨白块 + 0.5pt 描边，无裸阴影）
+
+    private var compositionSwitch: some View {
+        HStack(spacing: 1) {
+            compositionSegment(String(localized: "构成"), active: !showsCompositionTrend) {
+                if !showsCompositionTrend { return }
+                showsCompositionTrend = false
+            }
+            compositionSegment(String(localized: "近6月"), active: showsCompositionTrend) {
+                if showsCompositionTrend { return }
+                showsCompositionTrend = true
+            }
+        }
+        .padding(2.5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.holoToolInset))
+    }
+
+    private func compositionSegment(_ text: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                .foregroundColor(active ? .holoToolText : .holoToolTextSecondary)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(active ? Color.holoToolSurface : .clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(active ? Color.holoToolBorder : .clear, lineWidth: 0.5)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
+    }
+
+    /// 当期构成（2026-11-26 原型 1:1：28pt 衬线主角大数字 + 10pt 全宽交互比例条）
+    @ViewBuilder private var compositionBarPane: some View {
+        let positive = Array(currentAggregations.enumerated()).filter { $0.element.amount > 0 }
+        if positive.isEmpty {
+            Text(String(localized: "暂无数据，这就开始记一笔吧！"))
+                .font(.caption)
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 100)
+        } else {
+            let total = positive.reduce(Decimal(0)) { $0 + $1.element.amount }
+            let totalDouble = max(Double(truncating: total as NSDecimalNumber), 0.0001)
+            let totalCount = positive.reduce(0) { $0 + $1.element.transactionCount }
+            let focusedAgg = selectedCategory.flatMap { sel in positive.first { $0.element.category.id == sel.id }?.element }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(focusedAgg?.category.name ?? (showIncomeView ? String(localized: "本期收入") : String(localized: "本期支出")))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer(minLength: 8)
+                    if let focusedAgg {
+                        Text("占 \(focusedAgg.formattedPercentage) · \(focusedAgg.transactionCount) 笔")
+                            .font(.system(size: 12)).monospacedDigit()
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    } else if let top = positive.first?.element {
+                        Text("\(top.category.name)占 \(top.formattedPercentage) · 共 \(totalCount) 笔")
+                            .font(.system(size: 12)).monospacedDigit()
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    }
+                }
+                Text(NumberFormatter.currency.string(from: (focusedAgg?.amount ?? total) as NSDecimalNumber) ?? "¥0.00")
+                    .font(.holoHeroNumber(size: 28)).monospacedDigit()
+                    .foregroundStyle(Color.holoToolText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .contentTransition(.numericText())
+                GeometryReader { geo in
+                    let gap: CGFloat = 2
+                    let usable = max(geo.size.width - gap * CGFloat(max(positive.count - 1, 0)), 0)
+                    HStack(spacing: gap) {
+                        ForEach(positive, id: \.element.id) { index, agg in
+                            let weight = Double(truncating: agg.amount as NSDecimalNumber)
+                            let width = max(usable * CGFloat(weight / totalDouble), 3)
+                            let color = chartColors.indices.contains(index) ? chartColors[index] : .holoChartStone
+                            let dimmed = selectedCategory != nil && selectedCategory?.id != agg.category.id
+                            Rectangle()
+                                .fill(color)
+                                .opacity(dimmed ? 0.28 : 1)
+                                .frame(width: width, height: 10)
+                                .onTapGesture {
+                                    withAnimation(.easeOut(duration: 0.18)) {
+                                        selectedCategory = (selectedCategory?.id == agg.category.id) ? nil : agg.category
+                                    }
+                                }
+                        }
+                    }
+                    .clipShape(Capsule())
+                }
+                .frame(height: 10)
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    /// 趋势档内容：近 6 月月度堆叠柱状图 + 2 列紧凑可点击图例
+    @ViewBuilder private var compositionTrendPane: some View {
+        if let trend = state.categoryTrend, !trend.series.isEmpty {
+            HoloStackedAreaChart(
+                buckets: trend.buckets,
+                series: trend.series,
+                selection: $trendSelection,
+                summary: "近 6 月",
+                presentation: .stackedBar,
+                valueText: { NumberFormatter.compactCurrency(Decimal($0)) })
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 160)
+        }
+    }
+
+    // MARK: - 轻量类型切换器（与项目筛选并排，告别橙色大通栏）
 
     private var typeSwitcher: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 1) {
             typeButton(title: String(localized: "支出"), isSelected: !showIncomeView) {
                 showIncomeView = false
             }
@@ -189,26 +320,26 @@ struct CategoryTabView: View {
                 showIncomeView = true
             }
         }
-        .padding(4)
-        .background(Color.holoToolBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.md)
-                .stroke(Color.holoDivider, lineWidth: 1)
-        )
+        .padding(2.5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.holoToolInset))
     }
 
     private func typeButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .holoText(.supporting)
-                .foregroundColor(isSelected ? .white : .holoToolTextSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, HoloSpacing.sm)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: HoloRadius.sm)
-                        .fill(isSelected ? Color.holoPrimary : Color.holoToolSurface)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isSelected ? Color.holoToolSurface : .clear)
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(isSelected ? Color.holoToolBorder : .clear, lineWidth: 0.5)
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

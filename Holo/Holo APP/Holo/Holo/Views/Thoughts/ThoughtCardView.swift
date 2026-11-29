@@ -23,9 +23,9 @@ struct ThoughtCardView: View {
 
     private enum Metrics {
         /// 卡片内边距
-        static let padding: CGFloat = HoloSpacing.md
+        static let padding = ThoughtLayout.contentInset
         /// 顶部/正文/底部三区块间距
-        static let sectionSpacing: CGFloat = 12
+        static let sectionSpacing = ThoughtLayout.cardGap
         /// 主题弱徽章字色强度（绿=主题语义，降强度不当强调色用）
         /// 标签 chip 底色透明度（统一值，前景仍用用户自选色）
         static let tagChipBackgroundOpacity: Double = 0.08
@@ -69,6 +69,8 @@ struct ThoughtCardView: View {
     @State private var reasonEvidence: (relation: String, verifierQuote: String?, engineVersion: String?)? = nil
     /// 「…」菜单删除的二次确认（软删进回收站，提示可恢复）
     @State private var showDeleteConfirm = false
+    /// 与头图是同一张照片的附件：列表里不再重复显示（判定见 ThoughtHeroDuplicateResolver）
+    @State private var heroDuplicateAttachmentIDs: Set<UUID> = []
     /// 分享卡面板
     @State private var showShareCard = false
     /// 菜单项的连环弹层意图：菜单自身收起动画结束前请求新弹层会被系统静默丢弃
@@ -88,17 +90,15 @@ struct ThoughtCardView: View {
         // AI 标签名单次取用：状态徽章与底部标签行原本各查一遍，
         // 每次访问都要重新遍历 Core Data 的标签分配关系
         let aiTagNames = thought.visibleAITagNames
-        return VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-            // 顶部：日期 + 状态
-            headerView(aiTagNames: aiTagNames)
-
-            // 中间：内容预览
-            contentView
-
-            // 底部：标签 + 引用信息
-            footerView(aiTagNames: aiTagNames)
+        let hero = thought.resolveHeroVisual(in: CoreDataStack.shared.viewContext)
+        let duplicatesKey = ThoughtHeroDuplicateResolver.key(hero: hero, attachments: thought.sortedAttachments)
+        return VStack(alignment: .leading, spacing: 0) {
+            // 头图通栏（有显式头图才出现；贴卡片顶边，不进卡片内边距）
+            ThoughtHeroListPreview(placement: hero, style: thought.appearanceStyle) {
+                onNavigate?()
+            }
+            cardPaper(aiTagNames: aiTagNames, hero: hero)
         }
-        .padding(Metrics.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: HoloRadius.lg)
@@ -110,7 +110,17 @@ struct ThoughtCardView: View {
                         .stroke(thought.appearanceStyle.listBorder, lineWidth: 0.5)
                 )
         )
-        .overlay { ThoughtStyleCardDecoration(style: thought.appearanceStyle).allowsHitTesting(false) }
+        // 照片头图通栏自己占住卡片顶边，纸张装饰改画在它下方的纸面里（见 cardPaper）
+        .overlay {
+            if !ThoughtHeroListPreview.isPhotoBand(hero) {
+                ThoughtStyleCardDecoration(style: thought.appearanceStyle).allowsHitTesting(false)
+            }
+        }
+        .task(id: duplicatesKey) {
+            heroDuplicateAttachmentIDs = await ThoughtHeroDuplicateResolver.duplicateIDs(
+                hero: hero, attachments: thought.sortedAttachments,
+                in: CoreDataStack.shared.viewContext)
+        }
         .contentShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
         .holoHover()
         .holoRecordArrival(thought.id, domain: .thought)
@@ -180,13 +190,42 @@ struct ThoughtCardView: View {
         }
     }
 
+    // MARK: - 纸面（日期行 + 正文 + 标签）
+
+    /// 卡片纸面。有头图通栏时紧贴通栏下沿：日期行自身 44 高，日期文字落在行中线，
+    /// 与照片之间的留白就是这 12；无头图时与原排版逐项相同（顶部内边距 + 区块间距）。
+    /// 照片通栏卡片的纸张装饰只画在这一段（01 §6.5：装饰不能覆盖头图主体）。
+    @ViewBuilder
+    private func cardPaper(aiTagNames: [String], hero: ResolvedPlacement) -> some View {
+        let hasBand = ThoughtHeroListPreview.occupiesSpace(hero)
+        let paper = VStack(alignment: .leading, spacing: 0) {
+            // 顶部：日期 + 状态
+            headerView(aiTagNames: aiTagNames)
+            // 中间：内容预览
+            contentView
+                .padding(.top, hasBand ? 0 : Metrics.sectionSpacing)
+            // 底部：标签 + 引用信息
+            footerView(aiTagNames: aiTagNames)
+                .padding(.top, Metrics.sectionSpacing)
+        }
+        .padding(.horizontal, Metrics.padding)
+        .padding(.top, hasBand ? 0 : Metrics.padding)
+        .padding(.bottom, Metrics.padding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if ThoughtHeroListPreview.isPhotoBand(hero) {
+            paper.overlay { ThoughtStyleCardDecoration(style: thought.appearanceStyle).allowsHitTesting(false) }
+        } else {
+            paper
+        }
+    }
+
     // MARK: - 顶部区域
 
     private func headerView(aiTagNames: [String]) -> some View {
         HStack(spacing: 8) {
             // 日期
             Text(thought.formattedDate)
-                .holoText(.supporting)
+                .font(ThoughtLayout.secondary)
                 .foregroundColor(.holoToolTextSecondary)
 
             Spacer()
@@ -253,7 +292,7 @@ struct ThoughtCardView: View {
                         if let onArchive {
                             Button(archiveActionTitle, role: nil) { onArchive() }
                         }
-                        if let onDelete {
+                        if onDelete != nil {
                             Button("删除", role: .destructive) {
                                 pendingMenuAction = .deleteConfirm
                                 showActionSheet = false
@@ -277,7 +316,7 @@ struct ThoughtCardView: View {
 
     private var contentView: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            if thought.appearanceStyle.photosLead, !thought.sortedAttachments.isEmpty { inlineAttachmentsView }
+            if thought.appearanceStyle.photosLead, !visibleAttachments.isEmpty { inlineAttachmentsView }
             HStack(alignment: .top, spacing: HoloSpacing.md) {
                 if thought.appearanceStyle == .calendar { ThoughtCardDateMark(date: thought.createdAt) }
             // 内容渲染整体下沉到 ThoughtContentBody：它只依赖内容字符串本身，
@@ -309,7 +348,7 @@ struct ThoughtCardView: View {
             .accessibilityHint(String(localized: "轻点编辑这条想法"))
             }
 
-            if !thought.appearanceStyle.photosLead, !thought.sortedAttachments.isEmpty {
+            if !thought.appearanceStyle.photosLead, !visibleAttachments.isEmpty {
                 inlineAttachmentsView
             }
         }
@@ -369,7 +408,7 @@ struct ThoughtCardView: View {
                         }
                         if presentation.hiddenCount > 0 {
                             Text("+\(presentation.hiddenCount)")
-                                .holoText(.metadata)
+                                .font(ThoughtLayout.metadata)
                                 .foregroundColor(.holoToolTextSecondary)
                         }
                     }
@@ -377,7 +416,7 @@ struct ThoughtCardView: View {
             } else if !ThoughtSemanticFeatureFlags.uiEnabled, thought.organizedStatus == "processing" {
                 // 正在整理（V3 新 UI 下不出现：AI 过程不进主路径）
                 Text("AI 正在整理...")
-                    .holoText(.metadata)
+                    .font(ThoughtLayout.metadata)
                     .foregroundColor(.holoToolTextSecondary)
             }
 
@@ -390,7 +429,7 @@ struct ThoughtCardView: View {
                     Image(systemName: "link")
                         .font(.system(size: 12))
                     Text("\(refCount)")
-                        .holoText(.metadata)
+                        .font(ThoughtLayout.metadata)
                 }
                 // 引用数是信息不是操作：品牌橙只留给主操作（2026-09-25 颜色纪律）
                 .foregroundColor(.holoToolTextSecondary)
@@ -449,7 +488,7 @@ struct ThoughtCardView: View {
                 Image(systemName: "leaf.fill")
                     .font(.system(size: 9, weight: .semibold))
                 Text(topic.title)
-                    .holoText(.metadata)
+                    .font(ThoughtLayout.metadata)
                     .fontWeight(.semibold)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -505,14 +544,19 @@ struct ThoughtCardView: View {
         }
     }
 
+    /// 列表里实际展示的附件：与头图是同一张照片的不再重复
+    private var visibleAttachments: [ThoughtAttachment] {
+        thought.sortedAttachments.filter { !heroDuplicateAttachmentIDs.contains($0.id) }
+    }
+
     private var inlineAttachmentsView: some View {
-        let sources = thought.sortedAttachments.map {
+        let sources = visibleAttachments.map {
             ThoughtPaperPhotoSource(id: $0.id, thumbnailData: $0.thumbnailData, fileName: $0.thumbnailFileName, thoughtId: thought.id)
         }
         return ThoughtCardPaperPhotos(sources: sources, style: thought.appearanceStyle) { id in
-            guard let index = thought.sortedAttachments.firstIndex(where: { $0.id == id }) else { return }
+            guard let index = visibleAttachments.firstIndex(where: { $0.id == id }) else { return }
             HapticManager.light()
-            galleryStartIndex = index
+            galleryStartIndex = thought.sortedAttachments.firstIndex(where: { $0.id == id }) ?? index
             showAttachmentGallery = true
         }
     }
@@ -541,7 +585,7 @@ struct ThoughtCardView: View {
                         .font(.system(size: 9, weight: .semibold))
                 }
             }
-                .holoText(.metadata)
+                .font(ThoughtLayout.metadata)
                 .foregroundColor(chipColor)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -562,11 +606,11 @@ struct ThoughtCardView: View {
             HStack(spacing: 3) {
                 // AI 归类展示完整主题路径（#碎碎念/加班），让「归到了哪」一眼可见；筛选仍用原始路径
                 Text("#\(ThoughtTagNormalizer.displayPath(tagName))")
-                    .holoText(.metadata)
+                    .font(ThoughtLayout.metadata)
                     .foregroundColor(.holoToolTextSecondary)
 
                 Text("AI")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(ThoughtLayout.metadata.weight(.semibold))
                     // 微标不做半透明降档：深色下会跌破可读线
                     .foregroundColor(.holoToolTextSecondary)
             }
@@ -618,17 +662,17 @@ private struct TopicMembershipReasonSheet: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.holoSuccess)
                     Text(sourceText)
-                        .font(.holoCaption)
+                        .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoTextSecondary)
                 }
                 if let relationText {
                     Text(relationText)
-                        .font(.holoBody)
+                        .font(ThoughtLayout.body)
                         .foregroundColor(.holoTextPrimary)
                 }
                 if let quote = evidence?.verifierQuote, !quote.isEmpty {
                     Text("「\(quote)」")
-                        .font(.holoCaption)
+                        .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoTextSecondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -637,11 +681,13 @@ private struct TopicMembershipReasonSheet: View {
                 }
                 if let engine = evidence?.engineVersion, !engine.isEmpty {
                     Text(String(localized: "判定引擎 \(engine)"))
-                        .font(.holoTinyLabel)
+                        .font(ThoughtLayout.metadata)
                         .foregroundColor(.holoTextPlaceholder)
                 }
-                Text(String(localized: "不想要这个归属：长按徽章「从这条移除」，移出会成为 AI 的反例，同类内容以后不会再收进来。"))
-                    .font(.holoTinyLabel)
+                // A1.6：只承诺这条（pair 级）不复活，不再承诺「同类内容不收」；
+                // 长期规则引导进主题详情的「这个主题收什么」定义编辑器（「查看主题」直达）
+                Text(String(localized: "不想要这个归属：长按徽章「从这条移除」，移出后，Holo 不会再自动把这条归到这里；想让它以后少收这类内容，到主题的「这个主题收什么」写一句规则。"))
+                    .font(ThoughtLayout.metadata)
                     .foregroundColor(.holoTextPlaceholder)
                 Spacer(minLength: 0)
             }
@@ -730,7 +776,7 @@ private struct ThoughtCardStatusBadge: View {
             Image(systemName: status.icon)
                 .font(.system(size: 9, weight: .semibold))
             Text(status.title)
-                .font(.holoTinyLabel)
+                .font(ThoughtLayout.metadata)
         }
         .foregroundColor(status.color)
         .padding(.horizontal, 8)
@@ -745,14 +791,14 @@ private struct ThoughtCardStatusBadge: View {
     /// 徽章三态：整理中（含等网络）/ 待确认 / 整理失败（可点重试）；正常态返回 nil 不渲染
     private var organizationDisplayStatus: (title: String, icon: String, color: Color, action: StatusBadgeAction?)? {
         if thought.organizedStatus == "processing" {
-            return (String(localized: "整理中"), "sparkles", .holoPrimary, nil)
+            return (String(localized: "整理中"), "smallcircle.filled.circle", .holoPrimary, nil)
         }
         if thought.organizedStatus == "pending" {
             // 断网挂起的 pending 实际是「等网络恢复再整理」，如实告知而非装作在整理
             if orgQueue.isOffline {
                 return (String(localized: "整理中"), "wifi.slash", .holoToolTextSecondary, nil)
             }
-            return (String(localized: "整理中"), "sparkles", .holoPrimary, nil)
+            return (String(localized: "整理中"), "smallcircle.filled.circle", .holoPrimary, nil)
         }
         // failed 优先于待确认：用户需要先知道失败并可一键重试
         if thought.organizedStatus == "failed" {
@@ -820,7 +866,7 @@ private struct ThoughtContentBody: View {
 #Preview("想法卡片") {
     VStack(spacing: 16) {
         Text("预览需要 Core Data context")
-            .holoText(.body)
+            .font(ThoughtLayout.body)
             .foregroundColor(.holoToolTextSecondary)
     }
     .padding()

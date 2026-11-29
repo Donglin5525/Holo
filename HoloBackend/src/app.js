@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createErrorResponse, GatewayError, publicMessage } from "./errors.js";
 import { createInMemoryUsageStore } from "./usage/inMemoryUsageStore.js";
 import { createSqliteUsageStore } from "./usage/sqliteUsageStore.js";
-import { createBackgroundCostGuard, backgroundSubject, BACKGROUND_PURPOSES, backgroundPathPurpose } from "./usage/backgroundCostGuard.js";
+import { createBackgroundCostGuard, createDevSubjectResolver, backgroundSubject, BACKGROUND_PURPOSES, backgroundPathPurpose } from "./usage/backgroundCostGuard.js";
 import { createMockChatProvider } from "./providers/mockChatProvider.js";
 import { createOpenAICompatibleProvider } from "./providers/openAICompatibleProvider.js";
 import { createMockAsrProvider } from "./providers/mockAsrProvider.js";
@@ -37,6 +37,11 @@ import { createAppleReceiptVerifier } from "./subscription/appleReceiptVerifier.
 import { HOLO_PLUS_PRODUCT_IDS } from "./subscription/productIds.js";
 import { createQuotaActionLedgerStore } from "./usage/quotaActionLedgerStore.js";
 import { getQuotaRule, QUOTA_TYPES } from "./usage/quotaPolicy.js";
+import {
+  completionReplayKey,
+  createCompletionReplayCache,
+  REPLAYABLE_COMPLETION_PURPOSES,
+} from "./usage/completionReplayCache.js";
 import { createContentReportStore } from "./reports/contentReportStore.js";
 import { createFeedbackStore } from "./feedback/feedbackStore.js";
 import { createAgentTelemetryStore } from "./agent/agentTelemetryStore.js";
@@ -50,17 +55,27 @@ import { createContentModerationService } from "./moderation/contentModerationSe
 import { createThoughtOrganizeBudgetStore } from "./thoughts/thoughtOrganizeBudgetStore.js";
 import { createDiscoveryControlStore } from "./discovery/discoveryControlStore.js";
 import { createDiscoveryRunStore } from "./discovery/discoveryRunStore.js";
+import { createDiscoveryStageJobStore } from "./discovery/discoveryStageJobStore.js";
 import { registerDiscoveryRoutes, DISCOVERY_PURPOSES } from "./discovery/discoveryController.js";
+import { registerTopicSelectionRoutes } from "./discovery/discoveryTopicController.js";
+import {
+  validateInsightPacket, parseModelDraft, evaluateInsightDraft, repairInsightDraft,
+  buildDraftEnvelope, extractModelJson,
+} from "./discovery/insightGate.js";
+import { createInsightDeliveryStore } from "./discovery/insightDeliveryStore.js";
 import { createThoughtOrganizeService } from "./thoughts/organizeService.js";
 import { createThoughtSemanticRelateService } from "./thoughts/semanticRelateService.js";
 import { createThoughtCategoryBriefService } from "./thoughts/categoryBriefService.js";
 import { createThoughtTopicInsightService } from "./thoughts/topicInsightService.js";
 import { createThoughtInsightService } from "./thoughts/thoughtInsightService.js";
+import { createThoughtFollowupService } from "./thoughts/followupService.js";
+import { FOLLOWUP_LIMITS, organizationCapabilities } from "./thoughts/followupSchema.js";
 import { TOPIC_NAME_LIMITS, TOPIC_SUMMARY_LIMITS } from "./thoughts/topicInsightSchema.js";
 import { RELATE_LIMITS } from "./thoughts/semanticRelateSchema.js";
 import { BRIEF_LIMITS } from "./thoughts/categoryBriefSchema.js";
 import { ORGANIZE_LIMITS } from "./thoughts/organizeSchema.js";
-import { extractJsonContent, normalizeUnderstanding } from "./vision/understandingContract.js";
+import { extractJsonContent, normalizeUnderstanding, resolveVisionCapabilities } from "./vision/understandingContract.js";
+import { VISION_CLOSING_REMINDER, visionCaptionLine } from "./vision/visionPromptParts.js";
 
 const CLIENT_ROUTING_FIELDS = ["baseURL", "baseUrl", "apiKey", "provider", "model"];
 
@@ -175,6 +190,7 @@ export function createApp(overrides = {}) {
     config.agentStepIdempotencyStore
       ?? createStepIdempotencyStore(database.db, { responseCipher: stepResponseCipher });
   app.agentStepIdempotencyEncryption = stepIdempotencyStore.encryptionMetadata?.() ?? null;
+  const completionReplayCache = config.completionReplayCache ?? createCompletionReplayCache();
   // TTL 清理定时器：测试注入 fake store 时不启动，避免定时器泄漏
   const agentStepCleanup = config.agentStepIdempotencyStore
     ? { stop() {} }
@@ -214,7 +230,11 @@ export function createApp(overrides = {}) {
       config.agentStepIdempotencyCleanupIntervalMs,
     );
   }
-  const backgroundCostGuard = createBackgroundCostGuard(database.db, config.backgroundCost);
+  const backgroundCostGuard = createBackgroundCostGuard(database.db, config.backgroundCost, Date.now, {
+    isDevSubject: config.backgroundCost.devPoolEnabled
+      ? createDevSubjectResolver({ db: database.db, entitlementStore })
+      : undefined,
+  });
   const providers = backgroundCostGuard.wrapProviders(createProviders(config));
   const asrProvider = createAsrProvider(config);
   // 云端执行器（M2a）：store 启用且 agent_loop route 可用时创建；
@@ -272,7 +292,9 @@ export function createApp(overrides = {}) {
       cloudAnalysisExecutor = createCloudAnalysisExecutor({
         taskStore: cloudAnalysisTaskStore,
         providers,
-        route: config.routes.agent_loop,
+        // 深度分析专用模型通道（2026-11-10）：配置 HOLO_CLOUD_DEEP_ANALYSIS_* 才生效，
+        // 未配置回退 agent_loop——聊天/本地 Agent 等其他 agent_loop 消费者不跟随
+        route: config.routes.cloudDeepAnalysis ?? config.routes.agent_loop,
         insightRoute: config.routes.insight ?? null,
         digestRoute: config.routes.replayDigest ?? null,
         contextPlanRoute: config.routes.personal_context_planning ?? null,
@@ -283,6 +305,11 @@ export function createApp(overrides = {}) {
         aiCallLogger: config.aiCallLogs?.enabled ? adminLogStore : null,
         // 预算端到端修复（报告理解方案）：replay_digest worker 显式预算主体
         backgroundBudget: { guard: backgroundCostGuard, entitlementStore },
+        // 深度报告 C 方案（2026-11-07 设计）：writer/checker 路由注入执行器
+        deepReportRoutes: {
+          writer: config.routes.deep_report_writer ?? null,
+          checker: config.routes.deep_report_checker ?? null,
+        },
         // 个人档案通道总闸与体积上限（snapshot.profileBrief 注入深度分析/回放/规划）
         profileChannelEnabled: config.profileChannel?.enabled,
         profileBriefMaxBytes: config.limits?.profileBriefMaxBytes,
@@ -385,6 +412,16 @@ export function createApp(overrides = {}) {
     contentModeration,
   });
 
+  // 想法脉络核对（2026-11-16 方案 §6 C2）：无状态核对服务；预算挂整理记账类（operationId
+  // UUID 幂等），开关/试点白名单/隐私闸/限流独立配置（thoughtFollowup，默认全关）。
+  const thoughtFollowupService = createThoughtFollowupService({
+    config,
+    providers,
+    adminLogStore,
+    budgetStore: thoughtOrganizeBudgetStore,
+    contentModeration,
+  });
+
   // HoloAI「一个发现」（2026-10-23 实施包 G3/D06+D07）：控制/运行存储。
   // 总开关 config.discovery.enabled（HOLO_DISCOVERY_ENABLED，默认 false）——
   // 未启用时 capabilities 仍返回 enabled=false 供客户端解释，其余端点统一 503。
@@ -392,7 +429,21 @@ export function createApp(overrides = {}) {
   // 与 thought 路由同模式：阶段请求先经 checkIngress 建域，再进控制器）。
   const discoveryControlStore = config.discoveryControlStore
     ?? createDiscoveryControlStore(database.db);
-  const discoveryRunStore = config.discoveryRunStore ?? createDiscoveryRunStore(database.db);
+  const discoveryRunStore = config.discoveryRunStore ?? createDiscoveryRunStore(database.db, {
+    attemptsPerDay: config.discovery.attemptsPerDay,
+  });
+  // 1.1.5 S3/S4：候选异步作业存储。密钥缺失/无效时优雅禁用（异步端点 503、capabilities
+  // features.asyncCandidates=false，客户端回落同步端点）——与云端分析密钥同纪律。
+  let discoveryStageJobStore = config.discoveryStageJobStore ?? null;
+  if (!discoveryStageJobStore && config.discovery.jobEncryptionKey) {
+    try {
+      discoveryStageJobStore = createDiscoveryStageJobStore(database.db, {
+        encryptionKey: config.discovery.jobEncryptionKey,
+      });
+    } catch (error) {
+      console.error("[holo-backend] 发现异步作业密钥无效，异步候选保持禁用:", error?.message ?? error);
+    }
+  }
 
   // 请求耗时日志中间件
   const requestLogger = createRequestLogger(database.db);
@@ -433,8 +484,21 @@ export function createApp(overrides = {}) {
     getSessionId,
     controlStore: discoveryControlStore,
     runStore: discoveryRunStore,
+    stageJobStore: discoveryStageJobStore,
     backgroundCostGuard,
     captureAiCallLogs,
+  });
+  // v4 洞察送达台账（预算墙计数；自迁移表，只存 device_id+时间戳）。
+  const insightDeliveryStore = createInsightDeliveryStore(database.db);
+
+  // v3 选题端点（2026-11-08 方案）：独立灰度闸 config.discovery.topicEnabled，默认关。
+  registerTopicSelectionRoutes(app, {
+    config,
+    providers,
+    database,
+    getDeviceId,
+    entitlementStore,
+    backgroundCostGuard,
   });
 
   const runAdminTestChat = createAdminTestChatRunner({
@@ -894,6 +958,7 @@ export function createApp(overrides = {}) {
 
       const serverPrompt = injectServerPrompt(purpose, request.messages, {
         language: context.req.header("x-holo-language"),
+        intentQuantityVersion: context.req.header("x-holo-intent-quantity"),
         // 个人档案通道：用户亲写档案原文随请求上行，服务端统一注入（详见 serverPromptPolicy）
         profileBrief: request.profileBrief,
         profileChannelEnabled: config.profileChannel?.enabled,
@@ -914,7 +979,10 @@ export function createApp(overrides = {}) {
         // 缓存永远建不起来，4 次重试全部从头算全部作废）。断开后让上游算完并落幂等缓存，
         // 客户端重发同 stepID 直接命中秒回，每个后台窗口都能推进一步。
         // 其余 purpose（含流式 chat）保持断开即止，不为已离开的连接浪费上游算力。
-        clientSignal: isAgentLoop ? undefined : context.req.raw.signal,
+        // 后台萃取类同理（2026-11-27 降本）：断开后算完并落进程内重放缓存，重发同一包直接命中。
+        clientSignal: isAgentLoop || REPLAYABLE_COMPLETION_PURPOSES.has(purpose)
+          ? undefined
+          : context.req.raw.signal,
       };
       const stepIdentity = resolveAgentStepIdentity(isAgentLoop, request);
       const logRequestSummary = isAgentLoop || THOUGHT_CONTENT_PURPOSES.has(purpose)
@@ -974,6 +1042,21 @@ export function createApp(overrides = {}) {
           return streamModerationBlocked({ requestId: logId, quotaType });
         }
         return context.json(moderationRefusalCompletion(), 200);
+      }
+
+      // 「一个发现」v4 洞察（2026-11-20 方案 02-B4 方案 A）：缓冲后校验模式——
+      // 不透传模型原始流（闸门必须在完整输出上跑），对客户端以 SSE 心跳保活，
+      // 收齐 → insightGate → 轻量修复/拒因重试一次 → 单个最终 chunk 输出校验过的
+      // InsightDraft JSON。iOS SSEParser 跳过 ": hb" 注释行，天然兼容。
+      if (purpose === "discovery_insight_v2") {
+        return await handleInsightV2Completion(context, {
+          request, upstreamRequest, provider, route, config,
+          language: context.req.header("x-holo-language"),
+          deviceId, entitlement,
+          insightDeliveryStore,
+          logId, captureAiCallLogs, adminLogStore,
+          quotaReservation, quotaActionLedgerStore,
+        });
       }
 
       if (upstreamRequest.stream) {
@@ -1043,7 +1126,17 @@ export function createApp(overrides = {}) {
         const upstreamComplete = useStream
           ? provider.completeViaStream.bind(provider)
           : provider.complete.bind(provider);
-        const result = deterministicIntentResult ?? (purpose === "insight"
+        const replayable = !deterministicIntentResult && REPLAYABLE_COMPLETION_PURPOSES.has(purpose);
+        const replay = replayable
+          ? await completionReplayCache.run(
+              completionReplayKey({ deviceId, request: upstreamRequest }),
+              () => upstreamComplete(upstreamRequest),
+            )
+          : null;
+        if (replay && replay.source !== "upstream") {
+          context.header("X-Holo-Replay", replay.source);
+        }
+        const result = replay?.result ?? deterministicIntentResult ?? (purpose === "insight"
           ? await completeInsightWithRetry(upstreamComplete, upstreamRequest)
           : await upstreamComplete(upstreamRequest));
         if (purpose === "agent_loop") {
@@ -1109,8 +1202,11 @@ export function createApp(overrides = {}) {
               ? summarizeAgentLoopResponse(result)
               : purpose === "insight"
                 ? summarizeInsightResponse(result)
-                : result,
-            usage: result?.usage ?? null,
+                : replay && replay.source !== "upstream"
+                  ? { status: `replay_${replay.source}` }
+                  : result,
+            // 重放命中没有新的上游计费：不记 usage，避免账单对账重复计算
+            usage: replay && replay.source !== "upstream" ? null : (result?.usage ?? null),
           });
         }
         commitQuota(quotaActionLedgerStore, quotaReservation);
@@ -1436,6 +1532,88 @@ export function createApp(overrides = {}) {
     });
   }
 
+  // 想法组织能力口（2026-11-16 方案 §6 C2 / §2 A13）：只传状态不传正文。按既有设备
+  // 鉴权 + 可信主体解析（backgroundSubject 与后台入口同口径）；试点白名单只认服务端
+  // 解析的主体，客户端自报设备 ID 不算数。错误不回显配置或主体标识。
+  // 旧后端无此路由 404 = 不支持；本路由永远 200（关闭态以版本 0 表达），加 no-store。
+  app.get("/v1/thoughts/organization-capabilities", async (context) => {
+    try {
+      const deviceId = await getDeviceId(context, config);
+      const subject = backgroundSubject(deviceId, entitlementStore.get(deviceId));
+      context.header("Cache-Control", "no-store");
+      return context.json(organizationCapabilities(config, { pilotSubject: subject }));
+    } catch (error) {
+      return createErrorResponse(context, error);
+    }
+  });
+
+  // 想法脉络核对（2026-11-16 方案 §6 C2）：锚点 × ≤4 候选的独立关系判断，无状态端点。
+  // 闸门顺序：功能开关 → 隐私闸（供应商留存未核实不发送，mock 本地链路不设闸）→
+  // 设备鉴权/可信主体 → 试点白名单（非试点与关闭态同一稳定错误码，不回显配置）→
+  // 实际字节数检查（先于 JSON 解析与供应商调用，覆盖无 Content-Length 与分块传输）→
+  // 设备限流 → 后台预算试探 + 预算主体域（供应商调用经 wrapProviders 记账）。
+  // 不经 /v1/ai/chat/completions 兜底；能力失败/隐私闸关闭直接拒绝。
+  app.post("/v1/thoughts/verify-followup", async (context) => {
+    try {
+      if (!config.thoughtFollowup?.enabled) {
+        throw new GatewayError("THOUGHT_FOLLOWUP_DISABLED", "Thought followup is disabled", 503);
+      }
+      const followupRoute = config.routes.thought_followup_v1;
+      const usesMockProvider = followupRoute?.provider === "mock";
+      if (!usesMockProvider && !config.thoughtFollowup.privacyVerified) {
+        throw new GatewayError("PRIVACY_ROUTE_UNVERIFIED", "Privacy route is not verified", 503);
+      }
+      if (!followupRoute) {
+        throw new GatewayError("MODEL_UNAVAILABLE", "thought_followup_v1 route is not configured", 503);
+      }
+
+      const deviceId = await getDeviceId(context, config);
+      const subject = backgroundSubject(deviceId, entitlementStore.get(deviceId));
+      if (!config.thoughtFollowup.pilotSubjects.includes(subject)) {
+        throw new GatewayError("THOUGHT_FOLLOWUP_DISABLED", "Thought followup is disabled", 503);
+      }
+
+      const raw = await context.req.text();
+      if (Buffer.byteLength(raw, "utf8") > FOLLOWUP_LIMITS.requestBodyMaxBytes) {
+        throw new GatewayError(
+          "INPUT_TOO_LARGE",
+          `Request body exceeds ${FOLLOWUP_LIMITS.requestBodyMaxBytes} bytes`,
+          413,
+        );
+      }
+      let body;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        throw new GatewayError("INVALID_JSON", "Request body must be valid JSON", 400);
+      }
+
+      const entitlement = entitlementResolver.resolve(deviceId);
+      const usage = usageStore.consume({
+        deviceId,
+        purpose: "thought_followup",
+        minuteLimit: config.thoughtFollowup.requestLimits.perMinute,
+        dailyLimit: config.thoughtFollowup.requestLimits.perDay,
+      });
+      if (!usage.allowed) {
+        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429, { reason: usage.reason });
+      }
+
+      backgroundCostGuard.checkIngress({ subject, userAgent: context.req.header("user-agent"), body });
+      const result = await backgroundCostGuard.run(subject, () =>
+        thoughtFollowupService.verify({
+          deviceId,
+          subjectId: entitlement.usageSubjectId,
+          body,
+          clientSignal: context.req.raw.signal,
+        }));
+      context.header("Cache-Control", "no-store");
+      return context.json(result);
+    } catch (error) {
+      return createErrorResponse(context, error);
+    }
+  });
+
   // 想法按需洞察（2026-09-24 方案 §5.1「帮我想想」）：用户主动触发、
   // 独立小额预算；隐私闸门与整理/relate 同口径（供应商留存未核实不发送真实数据）
   const THOUGHT_INSIGHT_LIMITS = { requestBodyMaxBytes: 64 * 1024 };
@@ -1550,12 +1728,13 @@ export function createApp(overrides = {}) {
           mimeType: audio.type,
           locale: formData.get("locale")?.toString() ?? null,
         });
-        // 中文数字归一化（"一个"→"1个"）只服务 HoloAI 对话输入（LLM 解析量词/时间更稳）；
-        // 想法/任务是记录原文的场景，保留用户口述原样。未携带 source 的旧客户端维持全量转换。
+        // 新版聊天用用户确认的原文校验数量。旧聊天沿用中文数字归一化。
         const asrSource = formData.get("source")?.toString() ?? null;
+        const preservesQuantityInput = asrSource === "chat" && context.req.header("x-holo-intent-quantity") === "1";
         if (
           config.asr.chineseNumberConversionEnabled &&
           (asrSource === null || asrSource === "chat") &&
+          !preservesQuantityInput &&
           typeof result.text === "string"
         ) {
           result.text = normalizeChineseNumbers(result.text);
@@ -1667,6 +1846,10 @@ export function createApp(overrides = {}) {
       const deviceId = await getDeviceId(context, config);
       const request = await readJson(context);
       const caption = typeof request.text === "string" ? request.text.trim().slice(0, 500) : "";
+      // v4 个人转账/红包：客户端声明能力 + 服务端总闸，两者都满足才放行（老客户端恒降级）
+      const { allowPersonalTransfer } = resolveVisionCapabilities(request, {
+        personalTransferEnabled: config.visionPersonalTransfer.enabled,
+      });
       if (typeof request.image !== "string" || request.image.length === 0) {
         throw new GatewayError("INVALID_REQUEST", "image (base64 JPEG) is required", 400);
       }
@@ -1698,14 +1881,12 @@ export function createApp(overrides = {}) {
         }
       }
 
-      const captionLine = caption
-        ? `\n\n用户随图附言：「${caption}」`
-        : "\n\n用户没有附言。";
+      const captionLine = visionCaptionLine(caption);
       const serverPrompt = buildVisionExtractionMessages([
         {
           type: "text",
           // 图片之后的收尾提醒放在最近位置：货币符号先看原文再输出（外币红线最近一次强提醒）
-          text: "提醒：先核对图中「合计/实付金额」行的货币符号原文，再输出理解单。实付金额本身是外币才 foreign_currency 且 transactions 为空；图中有外币标价但实付人民币的境外账单（如微信境外消费），按人民币实付正常记账。",
+          text: VISION_CLOSING_REMINDER,
         },
         { type: "image_url", image_url: { url: `data:image/jpeg;base64,${request.image}` } },
       ]);
@@ -1765,7 +1946,7 @@ export function createApp(overrides = {}) {
       let understanding;
       let guards;
       try {
-        ({ understanding, guards } = normalizeUnderstanding(extractJsonContent(content)));
+        ({ understanding, guards } = normalizeUnderstanding(extractJsonContent(content), { allowPersonalTransfer }));
       } catch (error) {
         finishLog({ status: "error", error: serializeError(error) });
         throw new GatewayError(
@@ -1920,7 +2101,8 @@ export function createApp(overrides = {}) {
         throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
       }
 
-      const task = store.create({ deviceId, question, taskType });
+      const routedTaskType = resolveRoutedTaskType(config, deviceId, taskType);
+      const task = store.create({ deviceId, question, taskType: routedTaskType });
       context.header("Cache-Control", "no-store");
       return context.json({ taskId: task.id, status: "uploading", expiresAt: task.expiresAt });
     } catch (error) {
@@ -2498,6 +2680,200 @@ function extractUsageFromSseChunk(chunk) {
   return null;
 }
 
+// 「一个发现」v4 洞察：缓冲校验 + SSE 心跳（2026-11-20 方案 02-B4 方案 A）。
+// 闸门权威在服务端（insightGate 六检查 + 拒因重试一次）；对客户端流只发
+// 心跳（SSE 注释行，iOS SSEParser 自动跳过）与一个最终 chunk（校验过的
+// InsightDraft JSON）。stream=false（curl/测试）→ 普通 completion JSON。
+// 心跳间隔 5s：端到端字节流动防 NAT 切断（>20s AI 调用必须流式的红线）。
+async function handleInsightV2Completion(context, deps) {
+  const {
+    request, upstreamRequest, provider, config, language,
+    deviceId, entitlement, insightDeliveryStore,
+    logId, captureAiCallLogs, adminLogStore, quotaReservation, quotaActionLedgerStore,
+  } = deps;
+
+  const finishLog = (status, extra = {}) => {
+    if (!captureAiCallLogs || !logId) return;
+    adminLogStore.finishAiCall(logId, { status, ...extra });
+  };
+  const commit = () => commitQuota(quotaActionLedgerStore, quotaReservation);
+  const release = () => releaseQuota(quotaActionLedgerStore, quotaReservation);
+
+  // 输入包：user message 是 InsightInputPacket JSON（与 portrait_synthesis 同模式）。
+  const lastUser = [...request.messages].reverse().find((message) => message.role === "user");
+  let packet;
+  try {
+    packet = validateInsightPacket(extractModelJson(String(lastUser?.content ?? "")));
+  } catch (error) {
+    release();
+    finishLog("error", { error: serializeError(error) });
+    throw error; // 400 由外层 catch 统一返回
+  }
+
+  // 灰度闸（02-B5）：关闭时返回 noneReason="disabled"（iOS 收到即回落 v3），不调上游。
+  if (config.discovery?.insightV2Enabled !== true) {
+    const draftJSON = buildDraftEnvelope({ selected: null, noneReason: "disabled" });
+    commit();
+    finishLog("success", { response: { text: draftJSON, gate: { disabled: true } } });
+    return insightCompletionResponse(context, draftJSON, upstreamRequest.stream, logId);
+  }
+
+  // 预算墙（2026-11-21 东林拍板）：7 天滚动窗口按「实际送达」计数；撞墙零上游成本。
+  // 免费 1 条/周、Plus 5 条/周（config 可调）；iOS 收到 quota_exhausted 展示升级引导、不回落 v3。
+  const plusActive = entitlement?.isPlusActive === true;
+  // 点名看只对 Plus 生效（2026-11-21 B2）；免费请求带了也丢弃（额度照常由服务端计，不构成越权，但不让它改变选题）。
+  if (!plusActive && packet.focusFeatureIds) {
+    const { focusFeatureIds: _ignored, ...rest } = packet;
+    packet = rest;
+  }
+  const weeklyLimit = plusActive
+    ? (config.discovery?.insightPlusWeekly ?? 5)
+    : (config.discovery?.insightFreeWeekly ?? 1);
+  const usedCount = insightDeliveryStore.countLastWeek(deviceId);
+  // 额度信息（2026-11-21 Plus 分层 B1）：撞墙与送达时随信封回传，iOS 用于显示恢复时刻与已看件数。
+  const tier = plusActive ? "plus" : "free";
+  const quotaInfo = (used) => ({
+    used,
+    limit: weeklyLimit,
+    tier,
+    resetAt: insightDeliveryStore.nextReleaseAt(deviceId, weeklyLimit),
+  });
+  if (weeklyLimit > 0 && usedCount >= weeklyLimit) {
+    const draftJSON = buildDraftEnvelope({ selected: null, noneReason: "quota_exhausted", quota: quotaInfo(usedCount) });
+    commit();
+    finishLog("success", {
+      response: {
+        text: draftJSON,
+        gate: { quota: { used: usedCount, limit: weeklyLimit, tier: plusActive ? "plus" : "free" } },
+      },
+    });
+    return insightCompletionResponse(context, draftJSON, upstreamRequest.stream, logId);
+  }
+
+  const invoke = typeof provider.completeViaStream === "function"
+    ? provider.completeViaStream.bind(provider)
+    : provider.complete.bind(provider);
+  const callUpstream = async (messages) => {
+    const result = await invoke({
+      ...upstreamRequest,
+      messages,
+      stream: false, // 上游缓冲拉取：闸门必须看完整输出
+      responseFormat: upstreamRequest.responseFormat ?? { type: "json_object" },
+    });
+    return { text: result?.choices?.[0]?.message?.content ?? "", usage: result?.usage ?? null };
+  };
+  // 重试时用归一化后的 packet 重建消息（拒因以 retryHint 注入，v3 qwen 教训）。
+  const buildMessages = (retryHint) => injectServerPrompt("discovery_insight_v2", [
+    { role: "user", content: JSON.stringify(retryHint ? { ...packet, retryHint } : packet) },
+  ], { language }).messages;
+
+  const generate = async () => {
+    let lastReason = "not_json";
+    let accepted = null;
+    let retried = false;
+    let lastUsage = null;
+    for (let attempt = 0; attempt < 2 && !accepted; attempt += 1) {
+      if (attempt > 0) retried = true;
+      const { text, usage } = await callUpstream(buildMessages(
+        attempt === 0
+          ? null
+          : `上一次输出被拒，拒因=${lastReason}。请修复后重新输出完整 JSON。`
+      ));
+      lastUsage = usage ?? lastUsage;
+      const parsed = parseModelDraft(text);
+      if (!parsed.ok) { lastReason = parsed.reason; continue; }
+      if (parsed.none) { accepted = { noneReason: parsed.noneReason }; break; }
+      let check = evaluateInsightDraft(parsed.draft, packet);
+      if (!check.ok) {
+        const repaired = repairInsightDraft(parsed.draft, packet);
+        check = evaluateInsightDraft(repaired, packet);
+        if (check.ok) parsed.draft = repaired;
+      }
+      if (!check.ok) { lastReason = check.reason; continue; }
+      accepted = { selected: parsed.draft };
+      // 预算墙计数：闸门放行 = 送达（none/被拒不计数）。
+      insightDeliveryStore.record(deviceId);
+    }
+    const gate = {
+      accepted: !!accepted?.selected,
+      reason: accepted ? null : lastReason,
+      noneReason: accepted?.noneReason ?? (accepted?.selected ? null : "gate_rejected"),
+      criteria: accepted?.selected?.criteria ?? null,
+      retried,
+    };
+    // 送达时 quota 用「含本次」的 used；quotaInfo 调用时 record 已写入，nextReleaseAt 能看到本次这条。
+    const draftJSON = accepted?.selected
+      ? buildDraftEnvelope({ selected: accepted.selected, quota: quotaInfo(usedCount + 1) })
+      : buildDraftEnvelope({ selected: null, noneReason: accepted?.noneReason ?? "gate_rejected" });
+    return { draftJSON, gate, usage: lastUsage };
+  };
+
+  if (!upstreamRequest.stream) {
+    try {
+      const { draftJSON, gate, usage } = await generate();
+      commit();
+      finishLog("success", { response: { text: draftJSON, gate }, usage });
+      return insightCompletionResponse(context, draftJSON, false, logId);
+    } catch (error) {
+      release();
+      finishLog("error", { error: serializeError(error) });
+      throw error;
+    }
+  }
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const heartbeat = setInterval(() => {
+        try { controller.enqueue(encoder.encode(": hb\n\n")); } catch { /* 流已关闭 */ }
+      }, 5000);
+      try {
+        const { draftJSON, gate, usage } = await generate();
+        clearInterval(heartbeat);
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: draftJSON } }] })}\n\n`));
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        commit();
+        finishLog("success", { response: { text: draftJSON, gate }, usage });
+        controller.close();
+      } catch (error) {
+        clearInterval(heartbeat);
+        release();
+        finishLog("error", { error: serializeError(error) });
+        const code = error instanceof GatewayError ? error.code : "UPSTREAM_ERROR";
+        try {
+          controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify({ code, message: publicMessage(code) })}\n\n`));
+          controller.close();
+        } catch { /* 流已关闭（客户端断连）：清理已完成 */ }
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "cache-control": "no-cache",
+      "connection": "keep-alive",
+      "content-type": "text/event-stream; charset=UTF-8",
+      ...(logId ? { "x-holo-request-id": logId } : {}),
+    },
+  });
+}
+
+function insightCompletionResponse(context, draftJSON, stream, requestId) {
+  if (stream) {
+    return new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: draftJSON } }] })}\n\ndata: [DONE]\n\n`,
+      {
+        headers: {
+          "content-type": "text/event-stream; charset=UTF-8",
+          ...(requestId ? { "x-holo-request-id": requestId } : {}),
+        },
+      },
+    );
+  }
+  context.header("Cache-Control", "no-store");
+  if (requestId) context.header("X-Holo-Request-Id", requestId);
+  return context.json({ choices: [{ message: { role: "assistant", content: draftJSON }, finish_reason: "stop" }] });
+}
+
 function streamChat(context, provider, request, options = {}) {
   const stream = new ReadableStream({
     async start(controller) {
@@ -2613,6 +2989,10 @@ function quotaTypeForPurpose(purpose) {
   // 通用个人情境：后台萃取/核验不占会员池（独立限流桶兜量）；
   // 请求准备与方案生成是用户交互路径，归 chat 池（客户端另有每 run 生成次数预算）。
   if (purpose === "personal_context_extraction" || purpose === "personal_context_verification") return null;
+  if (purpose === "understanding_proposal") return null; // 理解引擎提案：后台桶（与个人情境同口径）
+  if (purpose === "portrait_synthesis") return null; // 全局画像与跨模块洞察合成：后台桶
+  // v4 洞察（2026-11-20）：每天一条的后台生成，不占会员池（route 另有 3 次/日兜量）。
+  if (purpose === "discovery_insight_v2") return null;
   if (purpose === "personal_context_request" || purpose === "personal_context_planning") return QUOTA_TYPES.chat;
   // Matter 对账：用户交互路径，归 chat 池（route 另有独立限流桶与 maxTokens，成本独立统计）。
   if (purpose === "matter_reconciliation") return QUOTA_TYPES.chat;
@@ -2655,7 +3035,7 @@ const AGENT_TELEMETRY_EVENT_NAMES = new Set([
   "agent_lease_changed",
 ]);
 
-/** 与 iOS HoloProductEventName 一一对应（2026-10-19 埋点字典 v1 + 2026-10-25 v2）；新增事件先加这里再发 iOS。 */
+/** 与 iOS HoloProductEventName 一一对应（2026-10-19 埋点字典 v1 + 2026-10-25 v2 + 2026-11-07 v2.1 + 2026-11-08 v2.2）；新增事件先加这里再发 iOS。 */
 const PRODUCT_EVENT_NAMES = new Set([
   // v1（2026-10-19）
   "app_first_launch",
@@ -2676,6 +3056,26 @@ const PRODUCT_EVENT_NAMES = new Set([
   "account_created",
   "receipt_booking_started",
   "export_performed",
+  // v2.1（2026-11-07）：第二周留存钩子实验漏斗（推送点开 + 周回顾查看）
+  "notification_opened",
+  "weekly_review_viewed",
+  // v2.2（2026-11-08）：留存漏斗第一环 + 付费转化终点
+  "notification_permission",
+  "paywall_purchase_completed",
+  // v2.3（2026-11-09）：「一个发现」v3 漏斗——iOS 已随 1.1.7 包带上，白名单补登记
+  "discovery_enabled",
+  "discovery_disabled",
+  "discovery_review_opened",
+  "discovery_today_shown",
+  "discovery_today_action",
+  "discovery_pending_action",
+  // v2.4（2026-11-22）：留存分析补盲——上报健康/会话时长/识图漏斗中段/推送送达/通知开关/Widget
+  "analytics_flush_failure",
+  "app_session_end",
+  "receipt_booking_outcome",
+  "push_token_registered",
+  "notification_settings_changed",
+  "widget_engaged",
 ]);
 
 /** 产品埋点事件归一：白名单事件名 + 扁平短字符串参数；隐私契约 = 不收用户内容。 */
@@ -3048,4 +3448,16 @@ function startAgentStepCleanupTimer(store, intervalMs) {
       clearInterval(timer);
     },
   };
+}
+
+/** 深度报告 C 方案灰度（2026-11-07 设计 §六）：开关开且设备在白名单（空=全部）时，
+ * deep_analysis 改写为 deep_report 任务类型（新引擎在 executor 分支执行）；回滚=env 关闸。
+ * 导出供单测锁定矩阵。 */
+export function resolveRoutedTaskType(config, deviceId, taskType) {
+  const gate = config.deepReportEngine;
+  return gate?.enabled
+    && taskType === "deep_analysis"
+    && (!gate.deviceIds || gate.deviceIds.length === 0 || gate.deviceIds.includes(deviceId))
+    ? "deep_report"
+    : taskType;
 }

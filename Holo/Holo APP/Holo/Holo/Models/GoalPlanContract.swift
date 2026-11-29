@@ -23,24 +23,28 @@ enum GoalResultSourceKind: String, Codable, Equatable, Sendable {
     case manual
     case habit
     case ledger
+    case healthKit
 }
 
 /// 财务范围（§6.2）：老目标空值按 wholeLedgerDelta 解释，不静默切账户余额
 enum GoalLedgerScopeKind: String, Codable, Equatable, Sendable {
     case wholeLedgerDelta = "whole_ledger_delta"
     case accountBalance = "account_balance"
+    /// 指定账户净结余增加（2026-11-14 表单暴露账本范围：累积型选具体账本时用）
+    case accountDelta = "account_delta"
 
     var displayName: String {
         switch self {
         case .wholeLedgerDelta: return String(localized: "全账本净结余增加")
         case .accountBalance: return String(localized: "单账户余额")
+        case .accountDelta: return String(localized: "该账本净结余增加")
         }
     }
 }
 
-struct GoalLedgerScopePayload: Codable, Equatable, Sendable {
+struct GoalLedgerScopePayload: Codable, Equatable, Hashable, Sendable {
     var kind: GoalLedgerScopeKind
-    /// kind == .accountBalance 时必填：单一真实资产账户
+    /// kind == .accountBalance / .accountDelta 时必填：单一真实资产账户
     var accountID: UUID?
 }
 
@@ -56,11 +60,32 @@ enum GoalResultComparison: String, Codable, Equatable, Sendable {
     case stayBelow      // 不超过目标值（<=）
     case trendDown      // 向下趋势（减重）
     case trendUp
+
+    static func namedTargetDirection(title: String, unit: String?, healthMetric: GoalHealthMetricKind?) -> Self? {
+        let downward = ["降到", "降至", "降低到", "减到", "减至", "不超过", "低于"]
+        let upward = ["升到", "升至", "提高到", "增加到", "增到", "增至", "至少", "不低于"]
+        if title.contains("不低于") { return .trendUp }
+        if title.contains("不高于") || downward.contains(where: title.contains) { return .trendDown }
+        if upward.contains(where: title.contains) { return .trendUp }
+        let isWeight = healthMetric == .bodyMass || HoloQuantityUnit.isMass(unit)
+        if (isWeight || healthMetric == .bodyFatPercentage)
+            && ["减肥", "减重", "瘦身", "减脂"].contains(where: title.contains) { return .trendDown }
+        if isWeight && ["增重", "增肥"].contains(where: title.contains) { return .trendUp }
+        return nil
+    }
+
+    static func inferredTarget(title: String, unit: String?, healthMetric: GoalHealthMetricKind?,
+                               baseline: Double?, target: Double?) -> Self {
+        if healthMetric == .sleepHours || healthMetric == .sleepAverage { return .reach }
+        if let named = namedTargetDirection(title: title, unit: unit, healthMetric: healthMetric) { return named }
+        if let baseline, let target, target < baseline { return .trendDown }
+        return .trendUp
+    }
 }
 
 struct GoalPlanResultSourceV2: Codable, Equatable, Sendable {
     var sourceType: GoalResultSourceKind
-    /// habit → 数值习惯 id；ledger+accountBalance → 账户 id；manual → nil
+    /// habit → 数值习惯 id；ledger 账户口径（accountBalance/accountDelta）以 ledgerScope.accountID 为准；manual → nil
     var sourceID: UUID?
     var unit: String?
     var aggregation: GoalHabitAggregationKind?
@@ -74,6 +99,11 @@ struct GoalPlanResultSourceV2: Codable, Equatable, Sendable {
     var ledgerScope: GoalLedgerScopePayload?
     /// 用户尚未选定可靠来源（§4.1「待补齐」）
     var isPending: Bool = false
+    var healthMetricKind: GoalHealthMetricKind? = nil
+    /// 手动创建的累计目标从确认来源时起计算，旧共创仍按原回顾窗口。
+    var countsFromBaseline: Bool? = nil
+    /// nil 表示旧计划，true 表示用户在表单中亲自选了方向。
+    var comparisonIsExplicit: Bool? = nil
 
     var resolvedLedgerScope: GoalLedgerScopeKind {
         ledgerScope?.kind ?? .wholeLedgerDelta
@@ -198,6 +228,27 @@ struct GoalPlanIntentV2: Codable, Equatable, Sendable {
     var originalWish: String?
     var successCriteria: String?
     var deadline: Date?
+    /// 第三批 ⑤：从某条想法定成的目标（零 Schema 改动，随 PlanRevision 跨设备同步）
+    var sourceThoughtID: UUID? = nil
+    var sourceThoughtExcerpt: String? = nil
+}
+
+/// 第三批 ⑥：目标达成或主动结束后的回顾卡快照（随 PlanRevision 跨设备同步，供记忆长廊展示）
+struct GoalClosureRecordV1: Codable, Equatable, Sendable, Identifiable {
+    var goalID: UUID
+    var title: String
+    var isEarlyStop: Bool
+    var closedAt: Date
+    var daysElapsed: Int
+    var recordCount: Int
+    var startValueText: String?
+    var endValueText: String?
+    var deltaText: String?
+    var sparklinePoints: [Double]
+    var narrative: String
+    var savedToGallery: Bool
+
+    var id: UUID { goalID }
 }
 
 enum GoalPlanOrigin: String, Codable, Equatable, Sendable {
@@ -220,9 +271,9 @@ struct GoalPlanDecisionBasisV2: Codable, Equatable, Sendable {
 // MARK: - 生效计划 payload
 
 struct GoalPlanPayloadV2: Codable, Equatable, Sendable {
-    static let currentSchemaVersion = 3
+    static let currentSchemaVersion = 4
 
-    var schemaVersion: Int = GoalPlanPayloadV2.currentSchemaVersion
+    var schemaVersion: Int = 3
     var intent: GoalPlanIntentV2
     var resultSource: GoalPlanResultSourceV2?
     var bindings: [GoalPlanBindingV2]
@@ -231,6 +282,7 @@ struct GoalPlanPayloadV2: Codable, Equatable, Sendable {
     var constraints: [GoalConstraintRuleV2] = []
     var review: GoalPlanReviewV2?
     var basis: GoalPlanDecisionBasisV2
+    var closureRecord: GoalClosureRecordV1? = nil
 
     /// 当前仍生效的绑定（未结束、按日期生效）
     func activeBindings(at date: Date) -> [GoalPlanBindingV2] {
@@ -262,13 +314,14 @@ enum GoalPlanPayloadCodec {
     private struct VersionProbe: Decodable { let schemaVersion: Int? }
 
     /// 写入带毫秒的 ISO8601；读取兼容带/不带毫秒（旧串）
-    nonisolated static let fractionalFormatter: ISO8601DateFormatter = {
+    /// ISO8601DateFormatter 线程安全且此常量配置后不再变更，unsafe 仅为绕过未标 Sendable
+    nonisolated(unsafe) static let fractionalFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f
     }()
 
-    nonisolated static let plainFormatter: ISO8601DateFormatter = {
+    nonisolated(unsafe) static let plainFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         return f
@@ -299,7 +352,11 @@ enum GoalPlanPayloadCodec {
 
     static func encode(_ payload: GoalPlanPayloadV2) throws -> String {
         var payload = payload
-        if payload.bindings.contains(where: { $0.requirement != nil }) { payload.schemaVersion = 3 }
+        if payload.resultSource?.sourceType == .healthKit {
+            payload.schemaVersion = 4
+        } else if payload.bindings.contains(where: { $0.requirement != nil }) {
+            payload.schemaVersion = max(payload.schemaVersion, 3)
+        }
         let data = try makeEncoder().encode(payload)
         guard let text = String(data: data, encoding: .utf8) else {
             throw GoalPlanContractError.encodingFailed
@@ -501,7 +558,7 @@ struct HoloAgentGoalScope: Equatable, Sendable {
         ].joined(separator: "|")
     }
 
-    nonisolated static let wireDateFormatter: ISO8601DateFormatter = {
+    nonisolated(unsafe) static let wireDateFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         return f

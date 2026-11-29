@@ -27,6 +27,8 @@ class TodoTask: NSManagedObject {
     @NSManaged var urgencyModeRaw: Int16
     @NSManaged var dueDate: Date?
     @NSManaged var isAllDay: Bool
+    /// 模糊时段 0=精确/未知 1=上午 2=中午 3=下午 4=晚上（枚举桥接见 TaskTimeWindow.swift）
+    @NSManaged var timeWindowRaw: Int16
     /// 计划时间段开始（时间块）：与 plannedEnd 成对出现，两者同时有值或同时为空；不允许跨天
     @NSManaged var plannedStart: Date?
     /// 计划时间段结束
@@ -135,4 +137,58 @@ extension TodoTask {
 
     @objc(removeAttachments:)
     @NSManaged func removeFromAttachments(_ values: Set<TaskAttachment>)
+}
+
+// MARK: - 模糊时段枚举（与 TodoTask.timeWindowRaw 一一对应，放在 Models 层避免数据层逆向依赖 Services）
+
+/// 任务的模糊时段（「周五下午去打球」里的「下午」）。
+/// 冲突判定按整段算（宽松判断），落库值为 TodoTask.timeWindowRaw；0 = 精确钟点或未知。
+/// 方案：docs/todo/plans/2026-11-27-任务日程冲突提示.md §2.2
+nonisolated enum TaskTimeWindow: Int16, CaseIterable, Equatable, Sendable {
+    case unspecified = 0
+    case morning = 1
+    case noon = 2
+    case afternoon = 3
+    case evening = 4
+
+    /// 时段覆盖的钟点范围 [start, end)
+    var hourRange: (start: Int, end: Int)? {
+        switch self {
+        case .unspecified: return nil
+        case .morning: return (8, 12)
+        case .noon: return (11, 14)
+        case .afternoon: return (13, 18)
+        case .evening: return (18, 22)
+        }
+    }
+
+    /// 落库 dueDate 用的代表钟点，与意图解析的时段映射一致（上午 9 / 中午 12 / 下午 15 / 晚上 20）
+    var representativeHour: Int? {
+        switch self {
+        case .unspecified: return nil
+        case .morning: return 9
+        case .noon: return 12
+        case .afternoon: return 15
+        case .evening: return 20
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .unspecified: return ""
+        case .morning: return String(localized: "上午")
+        case .noon: return String(localized: "中午")
+        case .afternoon: return String(localized: "下午")
+        case .evening: return String(localized: "晚上")
+        }
+    }
+
+    /// 指定日期上该时段的区间
+    func interval(on day: Date, calendar: Calendar) -> DateInterval? {
+        guard let range = hourRange else { return nil }
+        let dayStart = calendar.startOfDay(for: day)
+        guard let start = calendar.date(byAdding: .hour, value: range.start, to: dayStart),
+              let end = calendar.date(byAdding: .hour, value: range.end, to: dayStart) else { return nil }
+        return DateInterval(start: start, end: end)
+    }
 }

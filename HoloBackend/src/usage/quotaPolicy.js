@@ -12,7 +12,7 @@ export const QUOTA_TYPES = Object.freeze({
 export const QUOTA_POLICY = Object.freeze({
   free: {
     [QUOTA_TYPES.chat]: { limit: 15, period: "day" },
-    [QUOTA_TYPES.deepAnalysis]: { limit: 2, period: "day" },
+    [QUOTA_TYPES.deepAnalysis]: { limit: 1, period: "day" },
     [QUOTA_TYPES.naturalLanguageFinance]: { limit: 20, period: "day" },
     [QUOTA_TYPES.naturalLanguageTask]: { limit: 20, period: "day" },
     [QUOTA_TYPES.asr]: { limit: 20, period: "day", maxSeconds: 60 },

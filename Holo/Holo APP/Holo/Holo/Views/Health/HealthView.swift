@@ -40,8 +40,11 @@ struct HealthView: View {
     /// 左右滑动切天的实时手势标记：快速轻扫时点击回调需同步读取，防止误触进详情/弹层
     @State private var daySwipeState = DaySwipeGestureState()
     @State private var dayData = HealthDayData()
-    @State private var insightViewModel = HealthInsightViewModel()
-    @State private var selectedEvidenceInsight: GeneratedHealthInsight?
+    /// 所选结束日的按晚结果（方案第三步：主睡眠/额外记录与详情、「今日」同源）
+    @State private var nightRecord: HealthNightSleepRecord?
+    /// 近期作息回顾（周期区，锚定今天不随切日变化）
+    @State private var routineReview: HealthRoutineReview?
+    @State private var showRoutineDetail = false
     /// 日期数据加载代数（R10，2026-10-04 体检）：快速切天时旧请求不得覆盖新日期
     @State private var dateLoadGeneration = 0
 
@@ -54,7 +57,10 @@ struct HealthView: View {
 
     private var snapshot: HealthDashboardSnapshot {
         let stepsAvail: HealthMetricAvailability = dayData.steps > 0 ? .available : .noData
-        let sleepAvail: HealthMetricAvailability = dayData.sleep > 0 ? .available : .noData
+        // 睡眠走按晚口径：主睡眠缺失时如实缺数（「暂无可用睡眠记录」），
+        // 不回退自然日合计，保证首页与详情、「今日」同一晚数字一致（方案第三步）
+        let nightHours = nightRecord?.mainSession?.asleepHours
+        let sleepAvail: HealthMetricAvailability = nightHours != nil ? .available : .noData
         let workoutAvail: HealthMetricAvailability = dayData.workoutMinutes > 0 ? .available : .noData
         let standAvail: HealthMetricAvailability
         if dayData.standHours > 0 {
@@ -67,7 +73,7 @@ struct HealthView: View {
 
         return HealthDashboardSnapshot(
             steps: HealthMetricSnapshot(type: .steps, value: dayData.steps, availability: stepsAvail),
-            sleep: HealthMetricSnapshot(type: .sleep, value: dayData.sleep, availability: sleepAvail),
+            sleep: HealthMetricSnapshot(type: .sleep, value: nightHours ?? 0, availability: sleepAvail),
             workout: HealthMetricSnapshot(type: .workout, value: dayData.workoutMinutes, availability: workoutAvail),
             standOrActivity: HealthDashboardSnapshot.standOrActivitySnapshot(
                 standHours: dayData.standHours,
@@ -119,13 +125,17 @@ struct HealthView: View {
         }
         .task {
             await refreshAll()
-            await insightViewModel.load()
+        }
+        .onChange(of: motionScenePhase) { _, phase in
+            if phase == .active && (shouldShowUnavailableView || shouldShowPermissionView) {
+                Task { await refreshAll() }
+            }
         }
         .onChange(of: selectedDate) {
             Task { await loadDateData(for: selectedDate) }
         }
-        .sheet(item: $selectedEvidenceInsight) { insight in
-            HealthInsightEvidenceSheet(insight: insight, evidence: insightViewModel.snapshot?.evidence ?? [])
+        .sheet(isPresented: $showRoutineDetail) {
+            HealthRoutineReviewDetailSheet(review: routineReview)
         }
     }
 
@@ -147,57 +157,128 @@ struct HealthView: View {
                 canSwipeForward: !Calendar.current.isDateInToday(selectedDate),
                 edgeExclusionWidth: 24
             ) {
-                ScrollView(showsIndicators: false) {
-                    Group {
+                // 方案甲拆段后 .id 不再挂在内容根上（周期段不随日期换身份），
+                // 滚动复位改由锚点 scrollTo 承担，ScrollViewReader 提供锚点滚动
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
                         if isExpandedWidth {
-                            // v2 宽屏双栏：左=今天的数据（三环/指标/体征），右=解读与趋势（洞察/趋势/闭环）
-                            HStack(alignment: .top, spacing: HoloSpacing.md) {
-                                VStack(spacing: HoloSpacing.md) {
-                                    heroCard
-                                    metricSummaryRow
-                                    vitalsEntry
-                                    if shouldShowDataSourceCard {
-                                        dataSourceCard
-                                    }
-                                }
-                                .frame(maxWidth: .infinity)
-                                VStack(spacing: HoloSpacing.md) {
-                                    coreInsightCard
-                                    weeklyTrendCard
-                                    lifestyleInsightCard
-                                    healthFootnote
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
+                            expandedColumns
                         } else {
-                            // 阅读动线（睡眠优先）：今天怎么样(三环) → 各项具体(指标) → Holo 怎么看(洞察)
-                            // → 最近趋势 → 跨域关联 → 身体状态入口；系统信息只在异常时出现
-                            VStack(spacing: HoloSpacing.md) {
-                                heroCard
-                                metricSummaryRow
-                                coreInsightCard
-                                weeklyTrendCard
-                                lifestyleInsightCard
-                                vitalsEntry
-                                if shouldShowDataSourceCard {
-                                    dataSourceCard
-                                }
-                                healthFootnote
-                            }
+                            singleColumnStack
                         }
                     }
-                    // 切天内容方向性滑入：id 随日期切换换身份触发过渡（滚动位置同步重置回顶部）
-                    .id(selectedDate)
-                    .transition(.asymmetric(
-                        insertion: .move(edge: dayContentEdge).combined(with: .opacity),
-                        removal: .opacity
-                    ))
-                    .padding(HoloSpacing.md)
+                    .onChange(of: selectedDate) {
+                        scrollToDateTop(proxy)
+                    }
                 }
             }
         }
         .background(Color.holoToolBackground)
     }
+
+    /// 单列阅读动线（方案甲）：日期段①（今天+趋势）→ 周期段（洞察+闭环，不随日期滑动）
+    /// → 日期段②（身体状态+数据源）→ 页脚
+    private var singleColumnStack: some View {
+        VStack(spacing: HoloSpacing.md) {
+            dateSwipeSection(anchor: healthDateTopAnchorID) {
+                VStack(spacing: HoloSpacing.md) {
+                    todayCard
+                    weeklyTrendCard
+                }
+            }
+
+            periodSection
+
+            dateSwipeSection {
+                VStack(spacing: HoloSpacing.md) {
+                    vitalsEntry
+                    if shouldShowDataSourceCard {
+                        dataSourceCard
+                    }
+                }
+            }
+
+            healthFootnote
+        }
+        .padding(.horizontal, HoloSpacing.page)
+        .padding(.vertical, HoloSpacing.md)
+    }
+
+    /// 宽屏双栏（方案甲）：左栏整体为日期段（今天+体征+数据源，随切天滑动）；
+    /// 右栏上部日期段（趋势）+ 下部周期段（洞察+闭环+页脚，不随日期滑动）
+    private var expandedColumns: some View {
+        HStack(alignment: .top, spacing: HoloSpacing.md) {
+            dateSwipeSection(anchor: healthDateTopAnchorID) {
+                VStack(spacing: HoloSpacing.md) {
+                    todayCard
+                    vitalsEntry
+                    if shouldShowDataSourceCard {
+                        dataSourceCard
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+
+            VStack(spacing: HoloSpacing.md) {
+                dateSwipeSection {
+                    weeklyTrendCard
+                }
+                periodSection
+                healthFootnote
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, HoloSpacing.page)
+        .padding(.vertical, HoloSpacing.md)
+    }
+
+    /// 周期段：近期作息回顾是截至昨天的周期结论，与所选日期无关，
+    /// 不挂 .id 不参与切天过渡（方案甲：切天时只有日期段滑动）
+    private var periodSection: some View {
+        VStack(spacing: HoloSpacing.md) {
+            routineReviewCard
+        }
+    }
+
+    /// 日期段容器：段内容随切天换身份整段方向性滑入。
+    /// 必须包 ZStack(alignment: .top)——.id 换身份过渡期间新旧两份视图同时存在，
+    /// VStack 兄弟会把两份上下堆叠穿帮，ZStack 让它们重叠过渡，段高按 max(旧,新) 平滑变化。
+    /// anchor 非 nil 时在段容器上暴露滚动复位锚点（日期段① 挂顶部锚点）。
+    @ViewBuilder
+    private func dateSwipeSection<Content: View>(
+        anchor: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let section = ZStack(alignment: .top) {
+            content()
+                // 切天内容方向性滑入：id 随日期切换换身份触发过渡
+                .id(selectedDate)
+                .transition(.asymmetric(
+                    insertion: .move(edge: dayContentEdge).combined(with: .opacity),
+                    removal: .opacity
+                ))
+        }
+        if let anchor {
+            section.id(anchor)
+        } else {
+            section
+        }
+    }
+
+    /// 切天滚动复位：三个切天入口（滑动/箭头/日历）都写 selectedDate，
+    /// 统一在此一处复位到日期段① 顶部（与切天同一动画节奏）
+    private func scrollToDateTop(_ proxy: ScrollViewProxy) {
+        if reduceMotion {
+            proxy.scrollTo(healthDateTopAnchorID, anchor: .top)
+        } else {
+            withAnimation(HoloAnimation.standard) {
+                proxy.scrollTo(healthDateTopAnchorID, anchor: .top)
+            }
+        }
+    }
+
+    /// 日期段① 的滚动复位锚点（scrollTo 目标）
+    private let healthDateTopAnchorID = "healthDateTop"
 
     /// 数据源状态卡只在异常（部分连接）时常驻展示；
     /// 正常连接的同步状态已由头部副标题承载，不再打断内容动线。
@@ -206,7 +287,7 @@ struct HealthView: View {
     }
 
     private var healthFootnote: some View {
-        Text("健康数据由 AI 分析，仅供参考")
+        Text("数据来自 Apple Health · 身体分与洞察仅供参考")
             .holoText(.metadata)
             .foregroundColor(.holoToolTextSecondary)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -230,118 +311,228 @@ struct HealthView: View {
         .padding(.top, HoloSpacing.sm)
     }
 
+    /// 顶栏一行（返回/标题/同步）+ 日期行；所有日期状态下高度一致，切天不跳动。
+    /// 数据来源与免责说明由页脚承载，不再占副标题位（「刚刚」写死问题随副标题一并移除）。
     private var headerView: some View {
-        VStack(spacing: HoloSpacing.sm) {
+        VStack(spacing: HoloSpacing.xs) {
             HStack(alignment: .center, spacing: HoloSpacing.md) {
                 backButton
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("健康")
-                        .holoText(.pageTitle)
-                        .foregroundColor(.holoToolText)
-
-                    Text(syncStatusText)
-                        .holoText(.supporting)
-                        .foregroundColor(.holoToolTextSecondary)
-                }
+                Text("健康")
+                    .holoText(.pageTitle)
+                    .foregroundColor(.holoToolText)
 
                 Spacer()
 
                 syncButton
             }
+            .frame(height: 44)
 
             HealthDateNavigator(selectedDate: $selectedDate)
         }
         .padding(.top, HoloSpacing.sm)
-        // 与下方卡片、日期栏统一左右留白，避免返回/同步按钮贴屏幕边缘
-        .padding(.horizontal, HoloSpacing.md)
+        .padding(.bottom, HoloSpacing.sm)
+        // 与下方卡片统一左右留白，避免返回/同步按钮贴屏幕边缘
+        .padding(.horizontal, HoloSpacing.page)
     }
 
+    /// 同步按钮：中性色 44pt 圆钮（与返回钮同款底），刷新时图标旋转。
+    /// 主色橙只留给「今天」芯片，不再同时承担同步/步数多个语义。
     private var syncButton: some View {
         Button {
             Task {
                 await runRefresh()
             }
         } label: {
-            HStack(spacing: 7) {
-                ZStack {
-                    Circle()
-                        .stroke(Color.holoPrimary.opacity(0.18), lineWidth: 2)
-                        .frame(width: 18, height: 18)
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(isRefreshing ? Color.holoToolTextSecondary : Color.holoToolText)
+                .rotationEffect(.degrees(animateSync ? 360 : 0))
+                .animation(animateSync ? HoloAnimation.loadingRotation : nil, value: animateSync)
+                .frame(width: 44, height: 44)
+                .background(Color.holoToolSurface, in: Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(HoloPressStyle())
+        .disabled(isRefreshing)
+        .accessibilityLabel(Text(isRefreshing ? "同步中" : "同步健康数据"))
+        .accessibilityIdentifier("health.sync")
+    }
 
-                    Circle()
-                        .trim(from: 0.12, to: 0.82)
-                        .stroke(
-                            Color.holoPrimary,
-                            style: StrokeStyle(lineWidth: 2, lineCap: .round)
-                        )
-                        .frame(width: 18, height: 18)
-                        .rotationEffect(.degrees(animateSync ? 360 : 0))
-                        .animation(
-                            animateSync ? HoloAnimation.loadingRotation : nil,
-                            value: animateSync
-                        )
+    /// 今天卡（方案 A）：三环 + 判词 + 四项数值合一，一张卡回答「这一天怎么样、差在哪」。
+    /// 取代原「三环卡 + 四宫格」：同一组进度不再画两遍，近 7 天趋势得以进首屏。
+    private var todayCard: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: HoloSpacing.md) {
+                TripleHealthRingView(snapshot: snapshot)
 
-                    Circle()
-                        .fill(Color.holoPrimary)
-                        .frame(width: 4, height: 4)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(snapshot.statusTitle)
+                        .holoText(.body)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.holoToolText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                    // 判词按句分行（达标一句、差距一句）：整段自动换行会把「睡眠」拆到两行
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(snapshot.verdictClauses.enumerated()), id: \.offset) { _, clause in
+                            Text(clause)
+                                .holoText(.supporting)
+                                .foregroundColor(.holoToolTextSecondary)
+                                .lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    if let badge = snapshot.scoringBadgeText {
+                        HStack(spacing: 3) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 9, weight: .bold))
+
+                            Text(badge)
+                        }
+                        .font(.system(.caption2, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.holoToolInset)
+                        .clipShape(Capsule())
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(HoloSpacing.md)
+            .accessibilityElement(children: .combine)
+
+            Rectangle()
+                .fill(Color.holoToolBorder)
+                .frame(height: 0.5)
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 0),
+                    GridItem(.flexible(), spacing: 0)
+                ],
+                spacing: 0
+            ) {
+                ForEach(Array(snapshot.metrics.enumerated()), id: \.element.id) { index, metric in
+                    metricCell(metric, showsTrailingDivider: index % 2 == 0, showsBottomDivider: index < 2)
+                }
+            }
+        }
+        .holoSurface()
+    }
+
+    /// 今天卡四格：整格可点进对应指标详情，右上徽章说达标/差距/缺数据
+    private func metricCell(
+        _ metric: HealthMetricSnapshot,
+        showsTrailingDivider: Bool,
+        showsBottomDivider: Bool
+    ) -> some View {
+        Button {
+            guard !daySwipeState.isSwiping else { return }
+            selectedMetric = metric.type
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Image(systemName: metric.type.icon)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(metric.type.color)
+
+                    Text(metric.title)
+                        .font(.holoTinyLabel)
+                        .foregroundColor(.holoToolTextSecondary)
+
+                    Spacer(minLength: 4)
+
+                    metricBadge(metric)
                 }
 
-                Text(isRefreshing ? String(localized: "同步中") : String(localized: "同步"))
-                    .holoText(.metadata)
-                    .foregroundColor(.holoPrimary)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(metric.valueText)
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .foregroundColor(.holoToolText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+
+                    if metric.availability == .available {
+                        Text(metric.type.unit)
+                            .font(.holoTinyLabel)
+                            .foregroundColor(.holoToolTextSecondary)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundColor(.holoToolTextSecondary.opacity(0.5))
+                }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.holoPrimary.opacity(0.1))
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(Color.holoPrimary.opacity(0.18), lineWidth: 1)
-            )
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(isRefreshing)
-    }
-
-    private var heroCard: some View {
-        HStack(spacing: HoloSpacing.md) {
-            TripleHealthRingView(snapshot: snapshot)
-
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                Text(snapshot.statusTitle)
-                    .holoText(.sectionTitle)
-                    .foregroundColor(.holoToolText)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(snapshot.statusSubtitle)
-                    .holoText(.supporting)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .lineSpacing(2)
-
-                Text(snapshot.ringBadgeText)
-                    .holoText(.metadata)
-                    .foregroundColor(.holoPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.holoPrimary.opacity(0.12))
-                    .clipShape(Capsule())
+        .buttonStyle(HoloPressStyle())
+        .overlay(alignment: .trailing) {
+            if showsTrailingDivider {
+                Rectangle()
+                    .fill(Color.holoToolBorder)
+                    .frame(width: 0.5)
+                    .padding(.vertical, 8)
             }
-
-            Spacer(minLength: 0)
         }
-        .padding(HoloSpacing.md)
-        .background(Color.holoToolSurface)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.xl))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.xl)
-                .stroke(Color.holoToolBorder, lineWidth: 1)
-        )
-        .shadow(color: HoloShadow.card, radius: 6, y: 2)
+        .overlay(alignment: .bottom) {
+            if showsBottomDivider {
+                Rectangle()
+                    .fill(Color.holoToolBorder)
+                    .frame(height: 0.5)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(metric.title))
+        .accessibilityValue(Text(metricCellAccessibilityValue(metric)))
     }
 
-    /// 身体状态窄入口（二期方案 A）：三指标行下方、数据源卡上方。
+    /// 格内徽章：达标 / 差多少 / 缺数据原因（不再显示无解释的「--」）
+    private func metricBadge(_ metric: HealthMetricSnapshot) -> some View {
+        let (text, color): (String, Color) = {
+            if metric.isGoalMet {
+                return (String(localized: "达标"), Color.holoToolSuccess)
+            }
+            if let gap = metric.gapText {
+                return (String(localized: "差 \(gap)"), Color.holoToolWarning)
+            }
+            return (metric.statusText, Color.holoToolTextSecondary)
+        }()
+        return Text(text)
+            .font(.system(.caption2, weight: .medium))
+            .foregroundColor(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.10))
+            .clipShape(Capsule())
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func metricCellAccessibilityValue(_ metric: HealthMetricSnapshot) -> String {
+        var parts = [metric.valueText]
+        if metric.availability == .available {
+            parts.append(metric.type.unit)
+        }
+        if metric.isGoalMet {
+            parts.append(String(localized: "达标"))
+        } else if let gap = metric.gapText {
+            parts.append(String(localized: "差 \(gap)"))
+        } else {
+            parts.append(metric.statusText)
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// 身体状态窄入口：与今天卡共用表面样式，标题与卡片标题同级。
     private var vitalsEntry: some View {
         Button {
             guard !daySwipeState.isSwiping else { return }
@@ -357,7 +548,8 @@ struct HealthView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("身体状态")
-                        .holoText(.metadata)
+                        .holoText(.supporting)
+                        .fontWeight(.semibold)
                         .foregroundColor(.holoToolText)
                     Text("静息心率 · HRV · 呼吸频率")
                         .font(.holoTinyLabel)
@@ -377,74 +569,9 @@ struct HealthView: View {
             }
             .padding(.horizontal, HoloSpacing.md)
             .padding(.vertical, 11)
-            .background(Color.holoToolSurface)
-            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-            .overlay(
-                RoundedRectangle(cornerRadius: HoloRadius.lg)
-                    .stroke(Color.holoToolBorder, lineWidth: 1)
-            )
+            .holoSurface()
         }
         .buttonStyle(.plain)
-    }
-
-    private var metricSummaryRow: some View {
-        LazyVGrid(
-            columns: [
-                GridItem(.flexible(), spacing: HoloSpacing.sm),
-                GridItem(.flexible(), spacing: HoloSpacing.sm)
-            ],
-            spacing: HoloSpacing.sm
-        ) {
-            ForEach(snapshot.metrics) { metric in
-                Button {
-                    guard !daySwipeState.isSwiping else { return }
-                    selectedMetric = metric.type
-                } label: {
-                    metricSummaryChip(metric)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func metricSummaryChip(_ metric: HealthMetricSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Image(systemName: metric.type.icon)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(metric.type.color)
-                Text(metric.title)
-                    .holoText(.metadata)
-                    .foregroundColor(.holoToolTextSecondary)
-                Spacer()
-                // chevron 暗示可点击进入详情
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.holoToolTextSecondary.opacity(0.5))
-            }
-
-            Text(metric.valueText)
-                .font(.system(size: 18, weight: .bold, design: .rounded))
-                .foregroundColor(.holoToolText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-
-            HoloProgress(value: metric.availability == .available ? metric.progress : nil, color: metric.type.color, lineWidth: 5)
-
-            Text(metric.targetText)
-                .font(.holoTinyLabel)
-                .foregroundColor(.holoToolTextSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 104)
-        .background(Color.holoToolSurface)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.lg)
-                .stroke(Color.holoToolBorder, lineWidth: 1)
-        )
     }
 
     private var dataSourceCard: some View {
@@ -487,12 +614,7 @@ struct HealthView: View {
             }
         }
         .padding(HoloSpacing.md)
-        .background(Color.holoToolSurface)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.lg)
-                .stroke(Color.holoToolBorder, lineWidth: 1)
-        )
+        .holoSurface()
         .contentShape(Rectangle())
         .onTapGesture {
             // 部分连接时点按跳转系统设置，引导用户补全健康权限
@@ -509,178 +631,177 @@ struct HealthView: View {
         }
     }
 
-    private var coreInsightCard: some View {
-        let core = displayedCoreInsight
-        let generated = insightViewModel.snapshot?.coreInsight
-        return insightCard(
-            iconText: "✦",
-            title: core.title,
-            detail: core.detail,
-            color: .holoAI
-        )
-        // 无 AI 洞察（规则兜底文案）时整组不挂手势：挂了又在 action 里判空
-        // = 吞点击死区（ConditionalGestureModifiers）；生活闭环区同款口径
-        .contentShapeIf(generated != nil, shape: Rectangle())
-        .onTapGestureIf(generated != nil) {
-            guard !daySwipeState.isSwiping, let generated else { return }
-            selectedEvidenceInsight = generated
-        }
-    }
+    // MARK: - 近期作息回顾（周期区，方案第三步）
 
-    private var lifestyleInsightCard: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.md) {
-            HStack {
-                Text("生活闭环")
+    /// 近 14 天作息回顾卡：首屏只突出一条最重要的变化；无明显变化时给近期事实。
+    /// 点击查看依据（两段窗口、参与晚数、中位数与对应日期）。
+    private var routineReviewCard: some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("近 14 天作息回顾")
                     .holoText(.body)
+                    .fontWeight(.semibold)
                     .foregroundColor(.holoToolText)
+                    .layoutPriority(1)
                 Spacer()
-                Text("\(lifestyleRows.count) 条关联")
+                Text(routineRangeText)
                     .holoText(.metadata)
                     .foregroundColor(.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
 
-            if lifestyleRows.isEmpty {
-                Text(lifestyleEmptyHint)
-                    .font(.holoTinyLabel)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                VStack(spacing: HoloSpacing.sm) {
-                    ForEach(Array(lifestyleRows.enumerated()), id: \.offset) { _, row in
-                        HStack(alignment: .top, spacing: HoloSpacing.sm) {
-                            Text(row.badge)
-                                .holoText(.metadata)
-                                .foregroundColor(.white)
-                                .frame(width: 28, height: 28)
-                                .background(row.color)
-                                .clipShape(Circle())
+            Text(routineHeadlineText)
+                .holoText(.supporting)
+                .foregroundColor(.holoToolText)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title)
-                                    .holoText(.metadata)
-                                    .foregroundColor(.holoToolText)
+            if routineReview != nil {
+                Rectangle()
+                    .fill(Color.holoToolBorder)
+                    .frame(height: 0.5)
 
-                                Text(row.detail)
-                                    .font(.holoTinyLabel)
-                                    .foregroundColor(.holoToolTextSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-
-                            Spacer(minLength: 0)
-                        }
-                        .contentShapeIf(row.generated != nil, shape: Rectangle())
-                        .onTapGestureIf(row.generated != nil) {
-                            guard !daySwipeState.isSwiping, let generated = row.generated else { return }
-                            selectedEvidenceInsight = generated
-                        }
-                    }
+                HStack(spacing: 4) {
+                    Text("查看依据")
+                        .holoText(.metadata)
+                        .foregroundColor(.holoToolTextSecondary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.holoToolTextSecondary.opacity(0.5))
                 }
             }
         }
         .padding(HoloSpacing.md)
-        .background(Color.holoToolSurface)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.lg)
-                .stroke(Color.holoToolBorder, lineWidth: 1)
-        )
-    }
-
-    // MARK: - 洞察数据源（优先 LLM 生成结果，回退现有规则文案）
-
-    private var displayedCoreInsight: (title: String, detail: String) {
-        if let core = insightViewModel.snapshot?.coreInsight {
-            return (core.title, core.summary)
+        .holoSurface()
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard !daySwipeState.isSwiping, routineReview != nil else { return }
+            showRoutineDetail = true
         }
-        let fallback = snapshot.coreInsight
-        return (fallback.title, fallback.detail)
     }
 
-    private var lifestyleRows: [(badge: String, title: String, detail: String, color: Color, generated: GeneratedHealthInsight?)] {
-        if let loops = insightViewModel.snapshot?.lifestyleLoops, !loops.isEmpty {
-            return loops.map {
-                (lifestyleBadge(for: $0.domain), $0.title, $0.summary, lifestyleColor(for: $0.domain), $0)
+    /// 窗口徽标：明确「截至昨天」的日期范围
+    private var routineRangeText: String {
+        guard let review = routineReview else { return "" }
+        let formatter = Self.routineDayFormatter
+        return "\(formatter.string(from: review.recentRange.start))–\(formatter.string(from: review.recentRange.end))"
+    }
+
+    /// 一句话结论：有达标变化突出变化（时长 > 入睡 > 记录结束），否则给近期事实
+    private var routineHeadlineText: String {
+        guard let review = routineReview else {
+            return String(localized: "正在读取近 14 天的睡眠记录。")
+        }
+        if let headline = review.headline {
+            var sentence = routineChangeSentence(headline)
+            if let companion = review.headlineCompanion {
+                sentence += String(localized: "；") + routineChangeSentence(companion)
             }
+            return sentence
         }
-        // P4：无 LLM 跨域循环时不展示硬编码假洞察，返回空（卡片显示诚实占位）。
-        return []
+        // 事实结尾：有什么展示什么，不把缺数据说成变化
+        var facts: [String] = []
+        facts.append(String(localized: "近 14 天有 \(review.recentNightsTotal) 晚记录"))
+        if let onset = review.onsetSummary.typical {
+            facts.append(String(localized: "典型入睡 \(Self.clockText(onset))"))
+        } else if review.onsetSummary.nights > 0 {
+            facts.append(String(localized: "入睡时间分散，暂无典型值"))
+        }
+        if review.recentNightsTotal < 4 {
+            facts.append(String(localized: "更多可比较的记录将用于判断作息变化"))
+        }
+        return facts.joined(separator: " · ")
     }
 
-    /// 生活闭环空态文案：区分「数据不足」与「分析过但暂无关联」，避免生硬的「0 条」体验。
-    private var lifestyleEmptyHint: String {
-        if insightViewModel.snapshot?.status == .insufficientData {
-            return String(localized: "数据积累中。连续记录睡眠、运动、记账、待办，HOLO 会从中发现跨域规律。")
-        }
-        return String(localized: "这 14 天没有发现明显的跨域规律。继续记录，HOLO 会持续观察。")
+    /// 钟点文本（HealthClockMinute → HH:mm）
+    static func clockText(_ clock: HealthClockMinute) -> String {
+        String(format: "%02d:%02d", clock.minutes / 60, clock.minutes % 60)
     }
 
-    private func lifestyleBadge(for domain: HealthInsightDomain) -> String {
-        switch domain {
-        case .health: return String(localized: "健")
-        case .task: return String(localized: "任")
-        case .habit: return String(localized: "习")
-        case .finance: return String(localized: "财")
-        case .thought: return String(localized: "想")
-        case .mixed: return String(localized: "联")
+    /// 单条变化的展示句（方向 + 幅度 + 是否持续）：
+    /// 时长用「多/少」、钟点用「晚/早」，避免把时长说成「晚」
+    private func routineChangeSentence(_ change: HealthRoutineReview.MetricChange) -> String {
+        let name: String
+        switch change.metric {
+        case .duration: name = String(localized: "主睡眠时长")
+        case .onset: name = String(localized: "入睡时间")
+        case .recordEnd: name = String(localized: "记录结束时间")
         }
+        let direction: String
+        if change.metric == .duration {
+            direction = change.deltaMinutes >= 0 ? String(localized: "多") : String(localized: "少")
+        } else {
+            direction = change.deltaMinutes >= 0 ? String(localized: "晚") : String(localized: "早")
+        }
+        let magnitude = Self.routineMinutesFormatter.string(from: abs(change.deltaMinutes) as NSNumber) ?? "0"
+        let sustained = change.sustained ? String(localized: "（近两周持续）") : ""
+        return String(localized: "\(name)比此前\(direction)约 \(magnitude) 分钟\(sustained)")
     }
 
-    private func lifestyleColor(for domain: HealthInsightDomain) -> Color {
-        switch domain {
-        case .health: return .holoChart1
-        case .task: return .holoPrimary
-        case .habit: return .holoSuccess
-        case .finance: return .holoChart8
-        case .thought: return .holoChart7
-        case .mixed: return .holoPurple
+    /// 「MMMd」按 App 语言取模板（沿用既有种子语言做法）
+    private static let routineDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        switch SeedLanguage.current {
+        case .simplifiedChinese: formatter.locale = Locale(identifier: "zh_CN")
+        case .traditionalChinese: formatter.locale = Locale(identifier: "zh_TW")
+        case .english: formatter.locale = Locale(identifier: "en_US")
         }
-    }
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        return formatter
+    }()
 
-    /// 7 天趋势卡：睡眠/步数/运动三指标可切换（默认睡眠），右上「详情」进入对应指标页
+    private static let routineMinutesFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.maximumFractionDigits = 0
+        return formatter
+    }()
+
+    /// 近 7 天趋势卡：指标切换用系统分段控件（§8.8 口径），卡头带「详情」入口
     private var weeklyTrendCard: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            HStack {
-                trendPicker
+            HStack(alignment: .center) {
+                Text("近 7 天 · \(trendMetric.displayName)")
+                    .holoText(.body)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.holoToolText)
+                    .lineLimit(1)
+
                 Spacer()
+
                 Button {
                     guard !daySwipeState.isSwiping else { return }
                     selectedMetric = trendMetric
                 } label: {
-                    Text("详情")
-                        .holoText(.metadata)
-                        .foregroundColor(trendMetric.color)
+                    HStack(spacing: 2) {
+                        Text("详情")
+                            .holoText(.metadata)
+                            .foregroundColor(.holoToolTextSecondary)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.holoToolTextSecondary.opacity(0.5))
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
 
-            HealthTrendChart(data: trendData, type: trendMetric, endingOn: selectedDate)
+            Picker("指标", selection: $trendMetric) {
+                ForEach([HealthMetricType.sleep, .steps, .workout], id: \.self) { metric in
+                    Text(metric.displayName).tag(metric)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HealthTrendChart(data: trendData, type: trendMetric, endingOn: selectedDate, showsTitle: false)
         }
-        .padding(HoloSpacing.md)
+        .padding(.top, 6)
+        .padding(.horizontal, HoloSpacing.md)
+        .padding(.bottom, HoloSpacing.md)
         .holoSurface()
-    }
-
-    private var trendPicker: some View {
-        HStack(spacing: 6) {
-            ForEach([HealthMetricType.sleep, .steps, .workout], id: \.self) { metric in
-                Button {
-                    guard !daySwipeState.isSwiping else { return }
-                    trendMetric = metric
-                } label: {
-                    Text(metric.displayName)
-                        .holoText(.metadata)
-                        .foregroundColor(trendMetric == metric ? metric.color : .holoToolTextSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(trendMetric == metric ? Color.holoToolInset : Color.clear)
-                        .clipShape(Capsule())
-                        .overlay(
-                            // 深色下彩色淡底与卡底难分：选中 chip 嵌套底 + 细描边兜边界
-                            Capsule().strokeBorder(trendMetric == metric ? Color.holoToolBorder : Color.clear, lineWidth: 0.5)
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-        }
+        .daySwipeExcluded()
     }
 
     private var trendData: [DailyHealthData] {
@@ -690,38 +811,6 @@ struct HealthView: View {
         case .workout: return weeklyWorkoutData
         default: return weeklySleepData
         }
-    }
-
-    private func insightCard(iconText: String, title: String, detail: String, color: Color) -> some View {
-        HStack(alignment: .top, spacing: HoloSpacing.md) {
-            Text(iconText)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(.white)
-                .frame(width: 34, height: 34)
-                .background(color)
-                .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title)
-                    .holoText(.body)
-                    .foregroundColor(.holoToolText)
-
-                Text(detail)
-                    .holoText(.supporting)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(HoloSpacing.md)
-        .background(Color.holoToolAI.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.lg)
-                .stroke(Color.holoToolAI.opacity(0.18), lineWidth: 1)
-        )
     }
 
     private var unavailableView: some View {
@@ -742,42 +831,33 @@ struct HealthView: View {
             }
 
             if repository.dataSourceState == .denied {
-                Button("打开系统设置") {
-                    #if canImport(UIKit)
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
+                VStack(spacing: HoloSpacing.sm) {
+                    Button("打开系统设置") {
+                        #if canImport(UIKit)
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                        #else
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
+                            NSWorkspace.shared.open(url)
+                        }
+                        #endif
                     }
-                    #else
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
-                        NSWorkspace.shared.open(url)
+                    .holoText(.body)
+                    .foregroundColor(.holoPrimary)
+
+                    Button("我已开启，重新检查") {
+                        HapticManager.light()
+                        Task { await refreshAll() }
                     }
-                    #endif
+                    .holoText(.supporting)
+                    .foregroundColor(.holoToolTextSecondary)
                 }
-                .holoText(.body)
-                .foregroundColor(.holoPrimary)
             }
         }
         .padding(HoloSpacing.lg)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.holoToolBackground)
-    }
-
-    private var syncStatusText: String {
-        let calendar = Calendar.current
-        let isToday = calendar.isDateInToday(selectedDate)
-
-        switch repository.dataSourceState {
-        case .connected:
-            return isToday ? String(localized: "同步自 Apple Health · 刚刚") : String(localized: "查看历史健康数据")
-        case .partiallyConnected:
-            return isToday ? String(localized: "Apple Health 部分同步") : String(localized: "查看历史健康数据")
-        case .notRequested:
-            return String(localized: "等待 Apple Health 授权")
-        case .denied:
-            return String(localized: "健康权限已关闭")
-        case .unavailable:
-            return String(localized: "健康功能暂不支持 iPad 和 Mac")
-        }
     }
 
     private func requestPermission() {
@@ -787,6 +867,24 @@ struct HealthView: View {
     private func refreshAll() async {
         await repository.refresh()
         await loadDateData(for: selectedDate)
+        await loadRoutineReview()
+    }
+
+    /// 周期区作息回顾：一次取齐 42 天窗口的按晚结果，端上计算，锚定今天
+    private func loadRoutineReview() async {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let windowStart = calendar.date(byAdding: .day, value: -(HealthRoutineReviewAnalyzer.referenceDays + HealthRoutineReviewAnalyzer.recentDays - 1), to: today) ?? today
+        switch await repository.fetchNightSleepRangeStrict(from: windowStart, to: today) {
+        case .value(let records):
+            let nights = records.compactMap { record -> (Date, HealthNightSession)? in
+                guard let main = record.mainSession else { return nil }
+                return (record.endDate, main)
+            }
+            routineReview = HealthRoutineReviewAnalyzer.analyze(nights: nights, today: today)
+        case .noData, .waitingForUnlock, .unavailable:
+            routineReview = nil
+        }
     }
 
     private func loadDateData(for date: Date) async {
@@ -799,11 +897,16 @@ struct HealthView: View {
         let sleep = await repository.fetchChartWeeklyData(for: .sleep, endingOn: date)
         let steps = await repository.fetchChartWeeklyData(for: .steps, endingOn: date)
         let workout = await repository.fetchChartWeeklyData(for: .workout, endingOn: date)
+        let night = await repository.fetchNightSleepStrict(forEndDay: date)
         guard generation == dateLoadGeneration else { return }
         dayData = day
         weeklySleepData = sleep
         weeklyStepsData = steps
         weeklyWorkoutData = workout
+        switch night {
+        case .value(let record): nightRecord = record
+        case .noData, .waitingForUnlock, .unavailable: nightRecord = nil
+        }
     }
 
     /// 左右滑动切天：与日期胶囊共用同一条边界规则（不越过今天）

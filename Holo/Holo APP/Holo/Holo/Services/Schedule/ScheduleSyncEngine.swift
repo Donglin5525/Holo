@@ -170,9 +170,8 @@ final class ScheduleSyncEngine {
     }
 
     /// 事件 url 埋的任务标识：holo-task://<uuid>
-    static func taskId(fromEventURL url: URL?) -> UUID? {
-        guard let url, url.scheme == "holo-task" else { return nil }
-        return UUID(uuidString: url.host ?? url.absoluteString.replacingOccurrences(of: "holo-task://", with: ""))
+    nonisolated static func taskId(fromEventURL url: URL?) -> UUID? {
+        ScheduleItem.holoTaskId(fromEventURL: url)
     }
 
     static func eventURL(for taskId: UUID) -> URL {

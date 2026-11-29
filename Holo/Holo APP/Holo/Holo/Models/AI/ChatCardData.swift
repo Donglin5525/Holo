@@ -148,7 +148,7 @@ nonisolated enum ChatCardData: Equatable {
                     .sorted { $0.offsetMinutes > $1.offsetMinutes }
                 effectiveReminderTitles = (absolute + relative).map(\.displayTitle)
             }
-            return .task(TaskCardData(
+            var card = TaskCardData(
                 title: title,
                 dueDate: userDueDate ?? data["dueDate"],
                 priority: data["priority"],
@@ -177,7 +177,12 @@ nonisolated enum ChatCardData: Equatable {
                 isFailed: data["confirmationStatus"] == "failed",
                 isCancelled: data["confirmationStatus"] == "cancelled",
                 confirmationError: data["errorText"] ?? data["confirmationError"]
-            ))
+            )
+            card.effectiveDueDate = effectiveHasTime ? effectiveDue : nil
+            card.timeWindowRaw = TaskPendingDefaults.effectiveTimeWindow(data: data).rawValue
+            card.conflictDismissed = data[TaskPendingDefaults.conflictDismissedKey] == "1"
+            card.pendingConflictMoveLabel = TaskPendingDefaults.pendingConflictMove(data: data)?.label
+            return .task(card)
 
         case .modifyTaskItems:
             // 目标任务标题由 Coordinator 从「最近关联任务」补全到 targetTaskTitle
@@ -224,7 +229,8 @@ nonisolated enum ChatCardData: Equatable {
             return .habitCheckIn(HabitCheckInCardData(
                 habitName: habitName,
                 streak: data["streak"].flatMap { Int($0) },
-                completed: data["completed"] != "false"
+                completed: data["completed"] != "false",
+                recordedValue: data["recordedValue"]
             ))
 
         case .recordMood:
@@ -307,6 +313,9 @@ nonisolated enum ChatCardData: Equatable {
 
     /// 从 AIExecutionItem 构建卡片数据
     nonisolated static func from(executionItem: AIExecutionItem) -> ChatCardData? {
+        if executionItem.intent == .checkIn || executionItem.intent == .recordWeight {
+            guard executionItem.didExecute else { return nil }
+        }
         return from(intent: executionItem.intent, data: executionItem.renderData, itemID: executionItem.id)
     }
 
@@ -543,15 +552,21 @@ nonisolated struct AnniversaryChatCardData: Equatable {
     /// 类型默认 emoji 图标
     var icon: String { type.defaultEmoji }
 
-    /// 友好日期文本：解析成功展示「M月d日（周几）」，解析失败原样展示
+    /// 友好日期文本：解析成功展示「M月d日（周几）」，解析失败原样展示。
+    /// 输出格式化器静态缓存：本属性在卡片渲染期逐次求值（正文与无障碍标签各一次），
+    /// 历史上每次现建 DateFormatter 是首屏多卡时的隐性主线程开销。
     var displayDate: String? {
         guard let raw = dateText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
         guard let date = NLDateParser.parse(raw) else { return raw }
+        return Self.friendlyDateFormatter.string(from: date)
+    }
+
+    private static let friendlyDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "yyyy年M月d日"
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
 }
 
 // MARK: - 灵活查询卡片数据
@@ -692,6 +707,11 @@ nonisolated struct TaskCardData: Equatable {
     var isCancelled: Bool = false
     /// 失败原因文案
     var confirmationError: String? = nil
+    /// 冲突提示（待确认创建卡）：生效截止时刻、模糊时段、是否已选「都保留」、待一起生效的改期说明
+    var effectiveDueDate: Date? = nil
+    var timeWindowRaw: Int16 = 0
+    var conflictDismissed: Bool = false
+    var pendingConflictMoveLabel: String? = nil
 
     init(
         title: String,
@@ -762,6 +782,7 @@ nonisolated struct HabitCheckInCardData: Equatable {
     let habitName: String
     let streak: Int?
     let completed: Bool
+    let recordedValue: String?
 }
 
 // MARK: - 心情卡片数据

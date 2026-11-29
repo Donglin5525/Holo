@@ -77,10 +77,19 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         /// 目标闭环 §6.3：该目标的统一事实快照（结果 / 执行 / 限制 / 覆盖 / 资金演算），
         /// 确定性数字的唯一来源——后端注入冻结块并入白名单；模型解释，不重算。
         var goalReview: GoalEvaluationSnapshot? = nil
+        /// 报告改版 E 期：苹果健康类目标的结果周序列（仅周标签+数值聚合点，不含原始样本）；
+        /// 后端画趋势图与完成预测用。非健康目标为 nil，不编码该键。
+        var goalResultSeries: GoalResultSeriesWire? = nil
         /// 个人档案通道（2026-11-01 东林拍板「档案=通用指令而非备注」）：
         /// 用户亲写档案原文（≤8KB）随快照上行，后端注入指令级 system 消息——
         /// 报告的称呼/身份视角/健康行动限制由此生效。旧后端忽略；nil 时不编码该键。
         var profileBrief: String? = nil
+        /// 用户在「一个发现」确认过的理解（高信度背景，东林 2026-11-08 拍板接入）。
+        var confirmedKnowledgeBrief: String? = nil
+        /// 追问上云（2026-11-10 东林拍板：追问与深度分析同通道）：父报告结论摘要。
+        /// 由消息库 canonical 重读父报告后压缩上行，云端注入 <parent_report_context>；
+        /// 旧后端忽略；nil 时不编码该键。
+        var parentReportBrief: String? = nil
     }
 
     enum JSONValue: Encodable {
@@ -158,7 +167,8 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         scenario: AnalysisScenario? = nil,
         userQuestion: String? = nil,
         goalScope: HoloAgentGoalScope? = nil,
-        goalReview: GoalEvaluationSnapshot? = nil
+        goalReview: GoalEvaluationSnapshot? = nil,
+        parentReportBrief: String? = nil
     ) async throws -> Data {
         let start = Calendar.current.date(byAdding: .day, value: -historyDays, to: now) ?? now
         let range = HoloAgentTimeRange(label: "云端分析快照窗口", start: start, end: now)
@@ -275,6 +285,14 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
             let raw = HoloProfileService.shared.loadProfile()
             return raw.isEmpty ? nil : raw
         }
+        // 确认理解通道：取用户在「一个发现」确认过的规律（最多 12 条，纯本机拼装，
+        // 与档案通道同模式随快照上行）。
+        let confirmedBrief: String? = await confirmedKnowledgeBrief()
+        let goalResultSeries: GoalResultSeriesWire? = if let goalReview {
+            await GoalHealthResultSeries.weekly(for: goalReview, now: now)
+        } else {
+            nil
+        }
         let snapshot = Snapshot(
             version: 1,
             generatedAt: now,
@@ -287,7 +305,10 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
             personalSituationBrief: situationBrief.isEmpty ? nil : situationBrief,
             goalScope: goalScope,
             goalReview: goalReview,
-            profileBrief: profileBrief
+            goalResultSeries: goalResultSeries,
+            profileBrief: profileBrief,
+            confirmedKnowledgeBrief: confirmedBrief,
+            parentReportBrief: parentReportBrief
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -320,5 +341,20 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
             names.insert("task.daily")
         }
         return names
+    }
+}
+
+extension HoloCloudAnalysisSnapshotBuilder {
+    /// 用户确认过的理解清单（displayText 逐条；无确认返回 nil）。
+    static func confirmedKnowledgeBrief(limit: Int = 12) async -> String? {
+        guard let repository = try? await HoloMemoryRuntime.shared.repository() else { return nil }
+        let resolved = (try? await repository.resolvedKnowledgeAll(now: Date())) ?? []
+        var texts: [String] = []
+        for knowledge in resolved where knowledge.decision == .confirmedValid {
+            texts.append(knowledge.displayText)
+            if texts.count >= limit { break }
+        }
+        guard !texts.isEmpty else { return nil }
+        return texts.joined(separator: "\n")
     }
 }

@@ -18,11 +18,23 @@ struct MemoryGalleryView: View {
     /// 未注入时（旧 sheet/cover 场景）fallback 到 @Environment(\.dismiss)。
     @Environment(\.holoDismiss) private var holoDismiss
     /// 统一关闭入口：优先 holoDismiss，否则 dismiss。
-    private var close: () -> Void { holoDismiss ?? { dismiss() } }
+    /// 关闭=离开长廊会话：清随机漫步本轮已看集合（§5.2）。
+    /// 注意不走 onDisappear——想法深链等临时离开不应清轮次（交互审查 P0）。
+    private var close: () -> Void {
+        let leave = holoDismiss ?? { dismiss() }
+        return {
+            findDateModel.endGallerySession()
+            leave()
+        }
+    }
 
     // MARK: - State
 
     @StateObject private var viewModel = MemoryGalleryViewModel()
+    /// 「找日期」面板（含随机漫步会话）：顶栏按钮与日历页共用同一展示宿主。
+    @StateObject private var findDateModel = MemoryGalleryFindDateModel()
+    /// 「我的积累 · 人生年鉴」发起的「在长廊里看这一天」
+    @ObservedObject private var dayRequest = MemoryGalleryDayRequest.shared
     @State private var selectedTab: MemoryGalleryTab = .calendar
     @State private var hasMountedInsight = false
     @State private var showGrowth = false
@@ -49,32 +61,12 @@ struct MemoryGalleryView: View {
             // 背景独立铺层（与任务/财务等模块同一模式）。
             // 不能写成 .background(Color.ignoresSafeArea())：该写法会把「忽略安全区」
             // 包装住整个内容 VStack，突破骨架层 720 列的布局上限，导致长廊通铺全宽。
-            Color.holoToolBackground.ignoresSafeArea()
+            Color.galleryPaper.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // 顶部导航栏（右侧并入页级 tab，L1 轻头部）
+                // 顶部导航（原型 appnav 1:1：返回｜记忆长廊｜找日期；2026-11-14 东林拍板
+                // 洞察拨动开关撤出长廊、欢迎条与「我的积累」卡按减法设计撤出，归个人页/记忆中心）
                 navigationBar
-
-                // 首访欢迎条：第一次进长廊时讲清「这里会自动汇集你的记录」，
-                // 挂在默认落地的日历 tab（新用户长廊是空的，日历本身看不出用途）
-                if selectedTab == .calendar {
-                    FirstVisitWelcomeBar(
-                        icon: "book.fill",
-                        title: String(localized: "欢迎来到记忆长廊"),
-                        message: String(localized: "你的每条记录都会自动汇到这里，按日、周、月回看生活；右侧「洞察」是 Holo 对你的理解档案。"),
-                        seenKey: OnboardingProgressStore.memoryGalleryWelcomeKey
-                    )
-                    .padding(.horizontal, HoloSpacing.md)
-                    .padding(.top, HoloSpacing.sm)
-                }
-
-                Button { showGrowth = true } label: {
-                    HoloGrowthEntryView(compact: true)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, HoloSpacing.page)
-                .padding(.vertical, HoloSpacing.xs)
-                .holoContentColumn(maxWidth: contentColumnWidth, paintsBackground: false)
 
                 // 主内容区：两 tab 常驻不销毁（切走仅隐藏），
                 // 日历侧的取数与网格状态跨切换存活，消除切回卡顿
@@ -125,6 +117,15 @@ struct MemoryGalleryView: View {
         .onChange(of: deepLinkState.pendingTarget) { _, _ in
             consumeMemoryFocus()
         }
+        .onAppear { consumeDayRequest() }
+        .onChange(of: dayRequest.pendingDay) { _, _ in consumeDayRequest() }
+    }
+
+    /// 消费「在长廊里看这一天」：切回时间线（日历 Tab），交给找日期同一条定位路径
+    private func consumeDayRequest() {
+        guard let day = dayRequest.consume() else { return }
+        selectedTab = .calendar
+        findDateModel.requestJump(to: day)
     }
 
     /// 消费「聚焦新记忆」跳转：切到洞察 Tab，新记忆由列表既有的「新」徽章高亮。
@@ -138,16 +139,16 @@ struct MemoryGalleryView: View {
     // MARK: - Navigation Bar
 
     private var navigationBar: some View {
-        // 标题绝对居中：底层左右各排返回键与视图开关，上层标题对齐屏幕正中，
-        // 不再受两侧元素宽度差影响（此前右侧分段 106pt vs 左侧 44pt 把标题挤偏）
+        // 原型 appnav 1:1（2026-11-14 东林拍板）：返回 | 居中衬线标题 | 「📅 找日期」
+        // 文字按钮（accent 橙、13pt、16pt 图标）；底 1px 细线；拨动开关按减法设计撤出。
         ZStack {
-            HStack {
+            HStack(spacing: 0) {
                 Button {
                     close()
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.holoToolText)
+                        .foregroundColor(Color.galleryInk)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -156,25 +157,57 @@ struct MemoryGalleryView: View {
 
                 Spacer(minLength: 0)
 
-                // 页级视图拨动开关（左＝日历 / 右＝洞察）
-                MemoryViewToggleSwitch(selectedTab: $selectedTab)
+                if selectedTab == .insight {
+                    // 洞察 Tab 只经旧深链可达（聊天/个人页「查看新记忆」）：落进来后给拨动开关作出口，
+                    // 否则进得去出不来；此态下「找日期」对洞察无意义故不显示（对抗审查必改2）。
+                    MemoryViewToggleSwitch(selectedTab: $selectedTab)
+                } else {
+                    HStack(spacing: 2) {
+                        // 随机漫步直达（11-15 东林实报「藏太深」）：顶栏常驻，面板内入口保留
+                        Button {
+                            findDateModel.openWalkDirectly()
+                        } label: {
+                            Image(systemName: "smallcircle.filled.circle")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Color.galleryAccent)
+                                .frame(width: 40, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("随机漫步")
+                        .accessibilityIdentifier("memoryGallery.randomWalkEntry")
+                        Button {
+                            findDateModel.open()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 16, weight: .medium))
+                                Text("找日期")
+                                    .font(.system(size: 13))
+                            }
+                            .foregroundStyle(Color.galleryAccent)
+                            .padding(.horizontal, 5)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("memoryGallery.findDate")
+                    }
+                }
             }
-            .padding(.horizontal, HoloSpacing.sm)
+            .padding(.horizontal, 12)
 
             Text("记忆长廊")
-                .font(.system(size: 20, weight: .semibold, design: .serif))
-                .foregroundColor(.holoToolText)
+                .font(.system(size: 18.4, weight: .bold, design: .serif))
+                .foregroundColor(Color.galleryInk)
                 .allowsHitTesting(false)
         }
-        .frame(maxWidth: .infinity, minHeight: 52, maxHeight: 52)
-        .background(Color.holoToolBackground)
+        .frame(maxWidth: .infinity, minHeight: 53, maxHeight: 53)
+        .background(Color.galleryPaper)
         .overlay(alignment: .bottom) {
-            LinearGradient(
-                colors: [Color.holoToolBorder.opacity(0), Color.holoToolBorder.opacity(0.42), Color.holoToolBorder.opacity(0)],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(height: 0.5)
+            Rectangle()
+                .fill(Color.galleryRule)
+                .frame(height: 1)
         }
     }
 
@@ -212,7 +245,7 @@ struct MemoryGalleryView: View {
     // MARK: - 日历 Tab（日回放 / 周网格 / 月月历）
 
     private var calendarTab: some View {
-        CalendarRootView()
+        CalendarRootView(findDate: findDateModel)
     }
 
     // MARK: - 洞察 Tab
@@ -261,7 +294,7 @@ struct MemoryGalleryView: View {
         // 无报告时不展示，长廊对无报告用户保持零噪音。
         if let reportEntry = viewModel.latestReportEntry {
             VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                sectionHeading(title: String(localized: "它看懂了你"), icon: "sparkles")
+                sectionHeading(title: String(localized: "它看懂了你"), icon: "smallcircle.filled.circle")
                 ReportDoorCard(entry: reportEntry) {
                     DeepLinkState.shared.navigate(to: .ai(voiceInput: false))
                     ChatReportTabRouter.shared.openReportTab()
@@ -272,6 +305,7 @@ struct MemoryGalleryView: View {
 
         // 域记忆（用户可理解的记忆中心）：flat 形态下组头与每张卡均为懒加载行。
         // 上方有报告门卡时间距 lg，直接顶在章节头下时间距 md，与原列布局等价。
+        // （2026-11-22：原活跃热力图 / 人生年鉴按《记忆长廊减法设计》退役出长廊，年鉴移至个人页「我的积累」）
         DomainMemorySection(
             flat: true,
             headerTopSpacing: viewModel.latestReportEntry == nil ? HoloSpacing.md : HoloSpacing.lg
@@ -285,11 +319,6 @@ struct MemoryGalleryView: View {
                 .padding(.horizontal, HoloSpacing.md)
                 .padding(.top, HoloSpacing.lg)
         }
-
-        // 活跃热力图（原明细 tab 资产，随两 tab 收敛迁入洞察）
-        heatmapSection
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.top, HoloSpacing.lg)
 
         // 一起做的计划（LifePlan 台账）：理解档案第三块
         LifePlanGallerySection()
@@ -325,7 +354,7 @@ struct MemoryGalleryView: View {
 
             Spacer(minLength: 0)
 
-            Image(systemName: "sparkles")
+            Image(systemName: "smallcircle.filled.circle")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(.holoPrimary)
                 .frame(width: 34, height: 34)
@@ -352,144 +381,6 @@ struct MemoryGalleryView: View {
         }
         .padding(.bottom, HoloSpacing.md)
         .accessibilityElement(children: .combine)
-    }
-
-    /// 选中日期预览卡片
-    private func selectedDatePreview(date: Date) -> some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            let formatter = DateFormatter()
-            let dateStr: String = {
-                formatter.setLocalizedDateFormatFromTemplate("MMMdEEEE")
-                return formatter.string(from: date)
-            }()
-
-            HStack(spacing: HoloSpacing.xs) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.holoPrimary)
-
-                Text(dateStr)
-                    .holoText(.body)
-                    .foregroundColor(.holoToolText)
-
-                Spacer(minLength: 0)
-
-                Text("当天轨迹")
-                    .font(.holoTinyLabel)
-                    .foregroundColor(.holoTextPlaceholder)
-            }
-
-            if let section = viewModel.timelineSections.first(where: {
-                Calendar.current.isDate($0.date, inSameDayAs: date)
-            }) {
-                let summary = section.nodes.compactMap { node -> DailySummaryData? in
-                    if case .summary(let data) = node.data { return data }
-                    return nil
-                }.first
-
-                if let summary = summary {
-                    selectedDateStats(summary)
-                } else {
-                    Text("当天暂无记录")
-                        .holoText(.supporting)
-                        .foregroundColor(.holoTextPlaceholder)
-                }
-            } else {
-                Text("当天暂无记录")
-                    .holoText(.supporting)
-                    .foregroundColor(.holoTextPlaceholder)
-            }
-        }
-        .padding(HoloSpacing.md)
-        .background(Color.holoToolSurface)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.md)
-                .stroke(Color.holoToolBorder.opacity(0.5), lineWidth: 1)
-        )
-    }
-
-    @ViewBuilder
-    private func selectedDateStats(_ summary: DailySummaryData) -> some View {
-        let stats = selectedDateStatItems(summary)
-
-        if stats.isEmpty {
-            Text("当天暂无记录")
-                .holoText(.supporting)
-                .foregroundColor(.holoTextPlaceholder)
-        } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: HoloSpacing.sm)], spacing: HoloSpacing.sm) {
-                ForEach(stats) { stat in
-                    previewStat(stat)
-                }
-            }
-        }
-    }
-
-    private func previewStat(_ stat: MemoryPreviewStatItem) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Image(systemName: stat.icon)
-                .font(.system(size: 12))
-                .foregroundColor(stat.color)
-
-            Text(stat.value)
-                .holoText(.supporting)
-                .fontWeight(.semibold)
-                .foregroundColor(.holoToolText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-
-            Text(stat.label)
-                .font(.holoTinyLabel)
-                .foregroundColor(.holoToolTextSecondary)
-                .lineLimit(1)
-        }
-        .padding(HoloSpacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(stat.color.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.sm))
-    }
-
-    private func selectedDateStatItems(_ summary: DailySummaryData) -> [MemoryPreviewStatItem] {
-        var stats: [MemoryPreviewStatItem] = []
-
-        if let expense = summary.totalExpense {
-            stats.append(MemoryPreviewStatItem(
-                icon: "yensign.circle",
-                value: formatExpense(expense),
-                label: String(localized: "支出"),
-                color: .holoPrimary
-            ))
-        }
-
-        if summary.habitsTotal > 0 {
-            stats.append(MemoryPreviewStatItem(
-                icon: "figure.run",
-                value: "\(summary.habitsCompleted)/\(summary.habitsTotal)",
-                label: String(localized: "习惯"),
-                color: .holoSuccess
-            ))
-        }
-
-        if summary.tasksCompleted > 0 {
-            stats.append(MemoryPreviewStatItem(
-                icon: "checkmark.circle",
-                value: "\(summary.tasksCompleted)",
-                label: String(localized: "任务"),
-                color: .holoPrimary
-            ))
-        }
-
-        if summary.thoughtCount > 0 {
-            stats.append(MemoryPreviewStatItem(
-                icon: "bubble.left",
-                value: "\(summary.thoughtCount)",
-                label: String(localized: "想法"),
-                color: .holoPurple
-            ))
-        }
-
-        return stats
     }
 
     @ViewBuilder
@@ -560,7 +451,7 @@ struct MemoryGalleryView: View {
             // 无报告时不展示，长廊对无报告用户保持零噪音。
             if let reportEntry = viewModel.latestReportEntry {
                 VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                    sectionHeading(title: String(localized: "它看懂了你"), icon: "sparkles")
+                    sectionHeading(title: String(localized: "它看懂了你"), icon: "smallcircle.filled.circle")
                     ReportDoorCard(entry: reportEntry) {
                         DeepLinkState.shared.navigate(to: .ai(voiceInput: false))
                         ChatReportTabRouter.shared.openReportTab()
@@ -580,35 +471,13 @@ struct MemoryGalleryView: View {
         }
     }
 
-    /// 右栏「行为层」：热力图 + 计划台账 + 精选故事
+    /// 右栏「行为层」：计划台账 + 精选故事
     private var insightActivityColumn: some View {
         VStack(spacing: HoloSpacing.lg) {
-            // 活跃热力图（原明细 tab 资产，随两 tab 收敛迁入洞察）
-            heatmapSection
-
             // 一起做的计划（LifePlan 台账）：理解档案第三块
             LifePlanGallerySection()
 
             featuredStoriesSection
-        }
-    }
-
-    // MARK: - 活跃热力图（洞察 Tab）
-
-    /// 13 周活跃热力图 + 点选日的「当天轨迹」伴生卡
-    private var heatmapSection: some View {
-        VStack(spacing: HoloSpacing.md) {
-            MemoryHeatmapView(
-                data: viewModel.heatmapData,
-                selectedDate: viewModel.selectedHeatmapDate
-            ) { date in
-                viewModel.selectedHeatmapDate = date
-                Task { await viewModel.ensureWeekLoaded(date) }
-            }
-
-            if let selectedDate = viewModel.selectedHeatmapDate {
-                selectedDatePreview(date: selectedDate)
-            }
         }
     }
 
@@ -693,17 +562,6 @@ struct MemoryGalleryView: View {
         formatter.maximumFractionDigits = 0
         return formatter.string(from: value as NSDecimalNumber) ?? "¥0"
     }
-}
-
-// MARK: - Supporting Models
-
-private struct MemoryPreviewStatItem: Identifiable {
-    let icon: String
-    let value: String
-    let label: String
-    let color: Color
-
-    var id: String { label }
 }
 
 // MARK: - Preview
