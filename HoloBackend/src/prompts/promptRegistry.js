@@ -69,6 +69,8 @@ const PROMPT_VERSIONS = {
   // 方向看「已收款」卡在哪侧；②规则 9 补例外：聊天记录含转账/红包卡不归 unrelated
   // （线上 9 测 1 次被聊天记录规则抢跑误拒、1 次双卡重复计账）；③新增聊天双卡少样本。
   vision_extraction: 6,
+  // 全能截图捕捉（2026-11-30 记账 + 任务待办 + 想法灵感 Schema v5）
+  vision_capture: 1,
   // Matter「进行中的事」对账（2026-09-11 完整实施方案 §12）：typed proposal 契约首版
   // v2（2026-09-23 Matter 计划修订）：新增 addTask 提案类型——用户表达计划外新步骤时
   // 建议加入计划（title ≤20字动作短语，一次最多 2 条，planTaskTitles 去重），恒需用户确认。

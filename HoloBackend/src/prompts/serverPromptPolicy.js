@@ -57,6 +57,7 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   personal_context_request: "personal_context_request",
   personal_context_planning: "personal_context_planning",
   vision_extraction: "vision_extraction",
+  vision_capture: "vision_capture",
   matter_reconciliation: "matter_reconciliation",
   goal_workshop: "goal_workshop",
   matter_execution_plan: "matter_execution_plan",
@@ -255,9 +256,18 @@ export function promptTypeForPurpose(purpose) {
  * 与评测配置保持一致；purpose 注册表契约（缺配置即 PROMPT_NOT_FOUND）不变。
  */
 export function buildVisionExtractionMessages(userContentParts) {
-  const promptType = PURPOSE_PROMPT_TYPES.vision_extraction;
+  return buildVisionMessagesForPurpose("vision_extraction", userContentParts);
+}
+
+/** 全能截图捕捉（记账+任务+想法）：与 vision_extraction 同口径放用户消息位，不注入 persona preamble。 */
+export function buildVisionCaptureMessages(userContentParts) {
+  return buildVisionMessagesForPurpose("vision_capture", userContentParts);
+}
+
+function buildVisionMessagesForPurpose(purpose, userContentParts) {
+  const promptType = PURPOSE_PROMPT_TYPES[purpose];
   if (!promptType) {
-    throw new GatewayError("PROMPT_NOT_FOUND", "No server prompt is configured for vision_extraction", 503);
+    throw new GatewayError("PROMPT_NOT_FOUND", `No server prompt is configured for ${purpose}`, 503);
   }
   const prompt = getPrompt(promptType);
   if (!prompt?.content) {

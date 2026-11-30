@@ -27,7 +27,11 @@ import { createAppleTokenStore } from "./auth/appleTokenStore.js";
 import { createHoloSessionService } from "./auth/holoSession.js";
 import { createDeviceSessionService } from "./auth/deviceSession.js";
 import { requireInternalDiagnostics } from "./auth/internalDiagnosticsAuth.js";
-import { injectServerPrompt, buildVisionExtractionMessages } from "./prompts/serverPromptPolicy.js";
+import {
+  injectServerPrompt,
+  buildVisionExtractionMessages,
+  buildVisionCaptureMessages,
+} from "./prompts/serverPromptPolicy.js";
 import { buildDeterministicIntentCompletion } from "./intentResponseStabilizer.js";
 import { createEntitlementStore } from "./subscription/entitlementStore.js";
 import { createAcceptanceStore } from "./subscription/acceptanceStore.js";
@@ -76,6 +80,7 @@ import { RELATE_LIMITS } from "./thoughts/semanticRelateSchema.js";
 import { BRIEF_LIMITS } from "./thoughts/categoryBriefSchema.js";
 import { ORGANIZE_LIMITS } from "./thoughts/organizeSchema.js";
 import { extractJsonContent, normalizeUnderstanding, resolveVisionCapabilities } from "./vision/understandingContract.js";
+import { normalizeCapture, resolveCaptureEnabledDomains } from "./vision/captureContract.js";
 import { VISION_CLOSING_REMINDER, visionCaptionLine } from "./vision/visionPromptParts.js";
 
 const CLIENT_ROUTING_FIELDS = ["baseURL", "baseUrl", "apiKey", "provider", "model"];
@@ -1861,14 +1866,8 @@ export function createApp(overrides = {}) {
   // 图片以 base64 数组随 JSON 提交，解码校验 JPEG 魔数后写文件系统（见 feedbackStore）。
   const FEEDBACK_CATEGORIES = new Set(["suggestion", "issue", "other"]);
   const FEEDBACK_CONTACT_TYPES = new Set(["wechat", "qq", "email", "phone"]);
-  // ===== 截图识别记账（docs/plans/2026-09-09-screenshot-receipt-billing-plan.md §5）=====
-  // 独立视觉端点：不放开 /v1/ai/chat/completions 的纯文本校验（30 个 purpose 共用的门），
-  // 校验/限流/日志/「图片即弃」全部在本端点闭环。
-  // 隐私契约：图片只在内存中转传视觉模型，识别完即弃——不落盘（与 feedback 相反），
-  // vision_extraction 在 adminLogStore metadata_only 强制清单，日志只有元数据。
-  // 额度契约（2026-09-09 拍板 3）：不占会员池，独立限流桶 20/天兜量；
-  // 上线后测算真实成本再定额度策略（vision-extraction-cost-review-pending）。
-  app.post("/v1/ai/vision/extract", async (context) => {
+  // ===== 截图识别记账 & 全能截图捕捉（图片内存转传、识别完即弃、metadata_only 日志）=====
+  async function handleVisionRoute(context, { purpose, buildPromptMessages, handleOutput }) {
     let logId = null;
     let logFinished = false;
     const finishLog = (payload) => {
@@ -1878,9 +1877,9 @@ export function createApp(overrides = {}) {
       }
     };
     try {
-      const route = config.routes.vision_extraction;
+      const route = config.routes[purpose];
       if (!route) {
-        throw new GatewayError("SERVICE_DISABLED", "Vision extraction is not configured", 503);
+        throw new GatewayError("SERVICE_DISABLED", `${purpose} is not configured`, 503);
       }
       const provider = providers.get(route.provider);
       if (!provider) {
@@ -1890,10 +1889,7 @@ export function createApp(overrides = {}) {
       const deviceId = await getDeviceId(context, config);
       const request = await readJson(context);
       const caption = typeof request.text === "string" ? request.text.trim().slice(0, 500) : "";
-      // v4 个人转账/红包：客户端声明能力 + 服务端总闸，两者都满足才放行（老客户端恒降级）
-      const { allowPersonalTransfer } = resolveVisionCapabilities(request, {
-        personalTransferEnabled: config.visionPersonalTransfer.enabled,
-      });
+
       if (typeof request.image !== "string" || request.image.length === 0) {
         throw new GatewayError("INVALID_REQUEST", "image (base64 JPEG) is required", 400);
       }
@@ -1908,7 +1904,7 @@ export function createApp(overrides = {}) {
       const requestLimits = resolveChatRequestLimits(config, route);
       const usage = usageStore.consume({
         deviceId,
-        purpose: "vision_extraction",
+        purpose,
         minuteLimit: requestLimits.perMinute,
         dailyLimit: requestLimits.perDay,
       });
@@ -1916,8 +1912,7 @@ export function createApp(overrides = {}) {
         throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
       }
 
-      // 随图文字过文本审核；图片本体不审核（moderation 只支持文本），
-      // 由理解单图型护栏 + 客户端确认卡人工闸门兜底（方案 §5.1 已披露）。
+      // 随图文字过文本审核；图片本体不审核（moderation 只支持文本），由理解单护栏兜底。
       if (caption) {
         const moderationResult = await contentModeration.moderate(caption);
         if (!moderationResult.passed) {
@@ -1925,32 +1920,19 @@ export function createApp(overrides = {}) {
         }
       }
 
-      const captionLine = visionCaptionLine(caption);
-      const serverPrompt = buildVisionExtractionMessages([
-        {
-          type: "text",
-          // 图片之后的收尾提醒放在最近位置：货币符号先看原文再输出（外币红线最近一次强提醒）
-          text: VISION_CLOSING_REMINDER,
-        },
-        { type: "image_url", image_url: { url: `data:image/jpeg;base64,${request.image}` } },
-      ]);
-      // 附言并入提示词文本（prompt 在 user 位，见 buildVisionExtractionMessages 注释）
-      serverPrompt.messages[0].content[0].text += captionLine;
-
+      const serverPrompt = buildPromptMessages({ request, caption });
       logId = captureAiCallLogs
         ? adminLogStore.startAiCall({
             deviceId,
-            purpose: "vision_extraction",
+            purpose,
             sessionId: getSessionId(context),
             provider: route.provider,
             model: route.model,
             promptType: serverPrompt.promptType,
             promptVersion: serverPrompt.promptVersion,
             stream: false,
-            // metadata_only purpose：只允许白名单元数据（图片字节数在 imageBytes，
-            // 但白名单没有该键会被剥掉——内容任何情况下不进日志）。
             request: {
-              stage: "vision_extraction",
+              stage: purpose,
               messageCount: 1,
               messageRoles: ["user"],
               contentLength: caption.length,
@@ -1965,68 +1947,145 @@ export function createApp(overrides = {}) {
       let result;
       try {
         result = await provider.complete({
-          purpose: "vision_extraction",
+          purpose,
           messages: serverPrompt.messages,
           stream: false,
           model: route.model,
           temperature: route.temperature,
           maxTokens: route.maxTokens,
-          // 2026-09-20 性能根治：此处此前漏传 reasoningEffort，env 配的
-          // HOLO_VISION_EXTRACTION_REASONING_EFFORT=none 从未到达供应商，
-          // 推理模型全速思考（生产实锤单次 reasoning 985-3177 token，耗时 15-26s；
-          // 上游 A/B 实测 none 生效：思考归零、答案正确）。
           reasoningEffort: route.reasoningEffort,
           clientSignal: context.req.raw.signal,
         });
       } catch (error) {
-        // 2026-09-23 一致性收口：上游瞬断（fetch 网络抖动等非 GatewayError）原样
-        // 变成 500，iOS 端只对 502/503/504 自动重试一次——生产实锤 11:31 一次上游
-        // 瞬断直接以失败告终且未触发重试。归一成 502 让既有重试接住。
         if (error instanceof GatewayError) throw error;
         throw new GatewayError("UPSTREAM_ERROR", error?.message ?? "vision upstream failed", 502);
       }
       const content = result?.choices?.[0]?.message?.content ?? "";
-
-      let understanding;
-      let guards;
-      try {
-        ({ understanding, guards } = normalizeUnderstanding(extractJsonContent(content), { allowPersonalTransfer }));
-      } catch (error) {
-        finishLog({ status: "error", error: serializeError(error) });
-        throw new GatewayError(
-          "UPSTREAM_INVALID_RESPONSE",
-          "Vision model returned unparseable output",
-          502,
-        );
-      }
-      finishLog({
-        status: "success",
-        response: {
-          stage: "vision_extraction",
-          outcome: understanding.imageType,
-          imageType: understanding.imageType,
-          confidence: understanding.confidence,
-          paymentStatus: understanding.paymentStatus,
-          transactionCount: understanding.transactions.length,
-        },
-        usage: result?.usage ?? null,
-      });
-      // v2 自动化总闸（2026-09-14 完整方案 §26.2）：不含用户数据；
-      // 客户端缺失该字段时一律按 false 处理（只能复核，不能自动写）。
-      return context.json({
-        ok: true,
-        understanding,
-        guards,
-        automationPolicy: {
-          autoCommitAllowed: config.visionAutomation.autoCommitAllowed,
-          policyVersion: config.visionAutomation.policyVersion,
-        },
-      });
+      return handleOutput({ content, request, result, finishLog });
     } catch (error) {
       finishLog({ status: "error", error: serializeError(error) });
       return createErrorResponse(context, error);
     }
-  });
+  }
+
+  app.post("/v1/ai/vision/extract", (context) =>
+    handleVisionRoute(context, {
+      purpose: "vision_extraction",
+      buildPromptMessages: ({ request, caption }) => {
+        const captionLine = visionCaptionLine(caption);
+        const serverPrompt = buildVisionExtractionMessages([
+          { type: "text", text: VISION_CLOSING_REMINDER },
+          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${request.image}` } },
+        ]);
+        serverPrompt.messages[0].content[0].text += captionLine;
+        return serverPrompt;
+      },
+      handleOutput: ({ content, request, result, finishLog }) => {
+        // v4 个人转账/红包：客户端声明能力 + 服务端总闸，两者都满足才放行（老客户端恒降级）
+        const { allowPersonalTransfer } = resolveVisionCapabilities(request, {
+          personalTransferEnabled: config.visionPersonalTransfer.enabled,
+        });
+        let understanding;
+        let guards;
+        try {
+          ({ understanding, guards } = normalizeUnderstanding(extractJsonContent(content), { allowPersonalTransfer }));
+        } catch (error) {
+          finishLog({ status: "error", error: serializeError(error) });
+          throw new GatewayError(
+            "UPSTREAM_INVALID_RESPONSE",
+            "Vision model returned unparseable output",
+            502,
+          );
+        }
+        finishLog({
+          status: "success",
+          response: {
+            stage: "vision_extraction",
+            outcome: understanding.imageType,
+            imageType: understanding.imageType,
+            confidence: understanding.confidence,
+            paymentStatus: understanding.paymentStatus,
+            transactionCount: understanding.transactions.length,
+          },
+          usage: result?.usage ?? null,
+        });
+        // v2 自动化总闸（2026-09-14 完整方案 §26.2）：不含用户数据；
+        // 客户端缺失该字段时一律按 false 处理（只能复核，不能自动写）。
+        return context.json({
+          ok: true,
+          understanding,
+          guards,
+          automationPolicy: {
+            autoCommitAllowed: config.visionAutomation.autoCommitAllowed,
+            policyVersion: config.visionAutomation.policyVersion,
+          },
+        });
+      },
+    }),
+  );
+
+  // 全能截图捕捉端点（2026-11-30：记账 + 任务待办 + 想法灵感 Schema v5）
+  // 响应形状真源：captureContract.js + 本返回体；与 iOS HoloVisionCaptureService / VisionCaptureContractTests 对齐。
+  app.post("/v1/ai/vision/capture", (context) =>
+    handleVisionRoute(context, {
+      purpose: "vision_capture",
+      buildPromptMessages: ({ request, caption }) => {
+        const captionLine = visionCaptionLine(caption);
+        const enabledDomains = resolveCaptureEnabledDomains(request);
+        const domainLine = `\n\n本次启用识别范围：${enabledDomains.join("、")}。`;
+        const serverPrompt = buildVisionCaptureMessages([
+          { type: "text", text: VISION_CLOSING_REMINDER },
+          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${request.image}` } },
+        ]);
+        serverPrompt.messages[0].content[0].text += domainLine + captionLine;
+        return serverPrompt;
+      },
+      handleOutput: ({ content, request, result, finishLog }) => {
+        const { allowPersonalTransfer } = resolveVisionCapabilities(request, {
+          personalTransferEnabled: config.visionPersonalTransfer.enabled,
+        });
+        const enabledDomains = resolveCaptureEnabledDomains(request);
+        let capture;
+        let guards;
+        try {
+          ({ capture, guards } = normalizeCapture(extractJsonContent(content), {
+            allowPersonalTransfer,
+            enabledDomains,
+          }));
+        } catch (error) {
+          finishLog({ status: "error", error: serializeError(error) });
+          throw new GatewayError(
+            "UPSTREAM_INVALID_RESPONSE",
+            "Vision capture model returned unparseable output",
+            502,
+          );
+        }
+        finishLog({
+          status: "success",
+          response: {
+            stage: "vision_capture",
+            outcome: capture.captureIntent,
+            captureIntent: capture.captureIntent,
+            imageType: capture.imageType,
+            confidence: capture.confidence,
+            transactionCount: capture.billing.transactions.length,
+            taskCount: capture.tasks.length,
+            hasThought: capture.thought !== null,
+          },
+          usage: result?.usage ?? null,
+        });
+        return context.json({
+          ok: true,
+          capture,
+          guards,
+          automationPolicy: {
+            autoCommitAllowed: config.visionAutomation.autoCommitAllowed,
+            policyVersion: config.visionAutomation.policyVersion,
+          },
+        });
+      },
+    }),
+  );
 
   app.post("/v1/feedback", async (context) => {
     try {
@@ -3061,7 +3120,7 @@ function quotaTypeForPurpose(purpose) {
   if (purpose === "goal_workshop") return null;
   // 截图识别（2026-09-09 拍板 3）：视觉抽取先不占会员池，独立限流桶 20/天兜量；
   // 上线后测算真实成本再定额度策略（遗留提醒已立项）。
-  if (purpose === "vision_extraction") return null;
+  if (purpose === "vision_extraction" || purpose === "vision_capture") return null;
   // 「一个发现」两阶段（2026-10-23 实施包 §4.2）：后台自动批次，不占 chat/deepAnalysis
   // 等会员次数池（T21）；批次预算由 discovery_runs 的上海日键 UNIQUE 约束 + 后台金额预算控制。
   if (purpose === "discovery_candidate_v1" || purpose === "discovery_verify_v1") return null;

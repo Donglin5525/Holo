@@ -596,6 +596,19 @@ const DEFAULT_CONFIG = {
         perDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 20),
       },
     },
+    // 全能截图捕捉（2026-11-30）：账单 + 任务待办 + 想法灵感统一端点；
+    // 严格沿用 deepseek-flash + reasoningEffort=none 降延迟与成本红线。
+    vision_capture: {
+      provider: process.env.HOLO_VISION_CAPTURE_PROVIDER ?? process.env.HOLO_VISION_EXTRACTION_PROVIDER ?? "deepseek-vision",
+      model: process.env.HOLO_VISION_CAPTURE_MODEL ?? process.env.HOLO_VISION_EXTRACTION_MODEL ?? "deepseek-flash",
+      temperature: Number(process.env.HOLO_VISION_CAPTURE_TEMPERATURE ?? 0),
+      maxTokens: Number(process.env.HOLO_VISION_CAPTURE_MAX_TOKENS ?? 4000),
+      reasoningEffort: process.env.HOLO_VISION_CAPTURE_REASONING_EFFORT ?? "none",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_MINUTE ?? process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 5),
+        perDay: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_DAY ?? process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 20),
+      },
+    },
     // 深度报告 C 方案（2026-11-07 设计）：writer/checker 与 agent_loop 同档；
     // writer 单次输出约 1-2 千字、实测 20-60s，默认超时放宽到 120s（provider 支持按调用覆盖）
     // maxTokens 8192（2026-11-21）：11-20 切 deepseek-flash 后 reasoning 思维链变长，
