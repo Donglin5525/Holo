@@ -31,8 +31,12 @@ struct TaskExperienceView: View {
         HoloAdaptiveLayout.isExpandedWidth(contentWidth)
     }
 
-    @State private var showCreationSheet = false
-    @State private var creationContext: TaskCreationContext = TaskCreationContext()
+    private struct CreationPresentation: Identifiable {
+        let id = UUID()
+        let context: TaskCreationContext
+    }
+
+    @State private var creationPresentation: CreationPresentation?
     @State private var showRulesSheet = false
     @State private var showAddListSheet = false
     @State private var showSearchView = false
@@ -110,7 +114,7 @@ struct TaskExperienceView: View {
         }
         // 外层 FAB 转发：按当前视图组装创建上下文（§7.1——日历预填选中日计划且不预填截止）
         .onReceive(NotificationCenter.default.publisher(for: .taskExperienceRequestCreation)) { _ in
-            guard !showCreationSheet else { return }
+            guard creationPresentation == nil else { return }
             if session.viewMode == .calendar && !model.scope.isHistorical {
                 openCreationForSelectedDay()
             } else {
@@ -131,7 +135,7 @@ struct TaskExperienceView: View {
             consumeDeepLink()
             // 冒烟/UITest 通道：带参启动落页即弹新建页（模拟器无头走查用，见 docs 踩坑录）
             if ProcessInfo.processInfo.arguments.contains("-holo-smoke-open-creation") {
-                showCreationSheet = true
+                openCreation()
             }
         }
         .onChange(of: deepLinkState.pendingTarget) { _, _ in
@@ -218,9 +222,9 @@ struct TaskExperienceView: View {
         .sheet(isPresented: $showAddListSheet) {
             AddListSheet(repository: repository, folder: nil)
         }
-        .sheet(isPresented: $showCreationSheet) {
+        .sheet(item: $creationPresentation) { presentation in
             // 创建回执走 .taskExperienceCreated 统一通知（含底部+/统计页入口）
-            TaskCreationSheet(repository: repository, context: creationContext)
+            TaskCreationSheet(repository: repository, context: presentation.context)
         }
         .sheet(isPresented: $showRulesSheet) {
             TaskQuadrantRulesSheet()
@@ -983,8 +987,7 @@ struct TaskExperienceView: View {
         }
         context.plannedStart = plannedStart
         context.plannedEnd = plannedEnd
-        creationContext = context
-        showCreationSheet = true
+        creationPresentation = CreationPresentation(context: context)
     }
 
     /// 日历选中日新增：计划=当天默认规则（其他日 09:00–10:00）；不预填截止
