@@ -83215,6 +83215,22 @@
         }
       }
     },
+    "每周起始日" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start of Week"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每週起始日"
+          }
+        }
+      }
+    },
     "每周记录天数" : {
       "localizations" : {
         "en" : {

@@ -24,6 +24,7 @@ struct HabitModuleOptionsSheet: View {
     var onOpenSettings: (UUID) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var statsSettings = HabitStatsDisplaySettings.shared
 
     @State private var path: [Page] = []
 
@@ -61,6 +62,12 @@ struct HabitModuleOptionsSheet: View {
                               identifier: "habit.options.reviewVisibility") {
                         navigate(.reviewVisibility)
                     }
+                    optionRow(icon: "calendar",
+                              title: String(localized: "每周起始日"),
+                              subtitle: statsSettings.weekStartDay.displayTitle,
+                              identifier: "habit.options.weekStart") {
+                        navigate(.weekStart)
+                    }
                     optionRow(icon: "checkmark.circle",
                               title: String(localized: "今日看板展示"),
                               subtitle: String(localized: "单独控制首页看板的展示"),
@@ -93,6 +100,7 @@ struct HabitModuleOptionsSheet: View {
                 case .sort: SortPage(model: model)
                 case .folders: HabitFolderManagementPage(model: model)
                 case .reviewVisibility: VisibilityPage(model: model, kind: .review)
+                case .weekStart: weekStartPage
                 case .dashboardVisibility: VisibilityPage(model: model, kind: .dashboard)
                 case .reminders: HabitReminderDetailView()
                 case .data: DataManagementPage()
@@ -119,7 +127,29 @@ struct HabitModuleOptionsSheet: View {
     }
 
     enum Page: Hashable {
-        case lifecycle, folders, sort, reviewVisibility, dashboardVisibility, reminders, data
+        case lifecycle, folders, sort, reviewVisibility, weekStart, dashboardVisibility, reminders, data
+    }
+
+    private var weekStartPage: some View {
+        let weekdays: [Weekday] = [.monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday]
+        return List {
+            ForEach(weekdays, id: \.self) { day in
+                Button {
+                    statsSettings.setWeekStartDay(day)
+                } label: {
+                    HStack {
+                        Text(day.displayTitle)
+                        Spacer()
+                        if statsSettings.weekStartDay == day {
+                            Image(systemName: "checkmark").accessibilityHidden(true)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(statsSettings.weekStartDay == day ? .isSelected : [])
+            }
+        }
+        .navigationTitle(String(localized: "每周起始日"))
     }
 
     private func navigate(_ page: Page) {

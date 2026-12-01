@@ -119,6 +119,7 @@ struct HabitTodayRecordSheet: View {
                             recentNumericSnapshot: recentNumericSnapshot,
                             projectionNow: model.projectionNow,
                             habitToday: habitToday,
+                            calendar: model.weekCalendar,
                             dayNotes: dayNotes,
                             dayTimes: dayTimes,
                             onOpenReview: {
@@ -958,7 +959,8 @@ struct HabitTodayRecordSheet: View {
             records: HabitRepository.shared.allRecordFacts(),
             pauseWindowsByHabit: HabitRepository.shared.pauseWindowsByIds([habitId]),
             dayEndMinutesByHabit: [habitId: habit.dayEndMinutes],
-            now: model.projectionNow
+            now: model.projectionNow,
+            calendar: model.weekCalendar
         )
 
         let calendar = Calendar.current

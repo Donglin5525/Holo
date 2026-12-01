@@ -68,7 +68,7 @@ final class HabitReminderScheduler: RollingNotificationScheduler {
         super.init(
             identifierPrefix: "holo-habit-reminder-",
             loggerCategory: "HabitReminder",
-            dataChangeNotifications: [.habitDataDidChange]
+            dataChangeNotifications: [.habitDataDidChange, .habitWeekStartDidChange]
         )
     }
 
@@ -77,7 +77,7 @@ final class HabitReminderScheduler: RollingNotificationScheduler {
         let habits = repo.getActiveHabits().filter { $0.isCheckInType }
         guard !habits.isEmpty else { return [] }
 
-        let calendar = Calendar.current
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let fallback = reminderTime
         let weekDays: [Date] = (0..<Self.rollingDays).compactMap {
             calendar.date(byAdding: .day, value: $0, to: calendar.startOfDay(for: now))
@@ -95,7 +95,9 @@ final class HabitReminderScheduler: RollingNotificationScheduler {
                 let completed = periodCounts[period.start]
                     ?? repo.countDistinctCompletionDays(for: habit, from: period.start, to: period.end)
                 periodCounts[period.start] = completed
-                let daysRemaining = calendar.dateComponents([.day], from: day, to: period.end).day ?? 0
+                let daysRemaining = component == .weekOfYear
+                    ? 7 - HabitStatsDisplaySettings.weekdayColumn(for: day, calendar: calendar)
+                    : calendar.dateComponents([.day], from: day, to: period.end).day ?? 0
                 if Self.shouldRemindPeriodic(target: max(habit.targetCountValue ?? 1, 1), completedInPeriod: completed, daysRemainingInPeriod: daysRemaining) {
                     eligible.insert(offset)
                 }

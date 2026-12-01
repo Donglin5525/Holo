@@ -116,6 +116,8 @@ final class HabitModuleViewModel: ObservableObject {
         HabitStatsDisplaySettings.shared.effectiveStatsVisibleIds()
     }
 
+    var weekCalendar: Calendar { HabitStatsDisplaySettings.shared.weekCalendar }
+
     let coordinator: HabitActionCoordinator
     private let repository: HabitRepository
     private var cancellables: Set<AnyCancellable> = []
@@ -162,6 +164,12 @@ final class HabitModuleViewModel: ObservableObject {
     }
 
     private func bindDataChangeNotifications() {
+        HabitStatsDisplaySettings.shared.$weekStartDay
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &cancellables)
+
         // 模块根容器观察：页面尚未创建时也不丢刷新；本 ViewModel 自身打卡触发的通知在
         // 进入 debounce 前直接过滤，彻底消灭动画播到第 150ms 时的第二次全库重算。
         NotificationCenter.default.publisher(for: .habitDataDidChange)
@@ -196,7 +204,7 @@ final class HabitModuleViewModel: ObservableObject {
         guard repository.isReady else { return }
         fullRefreshCount += 1
         projectionNow = Date()
-        let calendar = Calendar.current
+        let calendar = weekCalendar
 
         let facts: [HabitRecordFact]
         do {

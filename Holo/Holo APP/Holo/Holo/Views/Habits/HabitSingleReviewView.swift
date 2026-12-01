@@ -81,6 +81,10 @@ struct HabitSingleReviewView: View {
         .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in
             rebuild()
         }
+        .onChange(of: model.weekCalendar.firstWeekday) { _, _ in
+            selectedBar = nil
+            rebuild()
+        }
         .sheet(item: $sourceRoute) { route in HabitSourceDetailView(route: route) }
         .sheet(isPresented: $rangeSheetShown) { rangeSheet }
         .sheet(item: $editingRecord) { target in
@@ -572,7 +576,7 @@ struct HabitSingleReviewView: View {
                 .fontWeight(.semibold)
                 .foregroundColor(.holoToolText)
                 .padding(.top, 10)
-            HabitTrendBarChart(trend: trend, color: Color(hex: info.colorHex), unit: info.unit,
+            HabitTrendBarChart(trend: trend, color: Color(hex: info.colorHex), calendar: model.weekCalendar, unit: info.unit,
                                weeklyTarget: weeklyTarget(info: info)) { bar in
                 selectBar(bar)
             }
@@ -644,7 +648,8 @@ struct HabitSingleReviewView: View {
                 month: selectedRange.calendarDisplayMonth(fallback: calendarMonth),
                 snapshot: snapshot,
                 selectedDay: selectedDay,
-                today: model.projectionNow
+                today: model.projectionNow,
+                calendar: model.weekCalendar
             ) { day in
                 selectDay(day)
             }
@@ -721,7 +726,7 @@ struct HabitSingleReviewView: View {
     private func numericTrendView(_ snapshot: HabitRangeSnapshot) -> some View {
         if snapshot.info.kind == .count {
             if let trend {
-                HabitTrendBarChart(trend: trend, color: Color(hex: snapshot.info.colorHex),
+                HabitTrendBarChart(trend: trend, color: Color(hex: snapshot.info.colorHex), calendar: model.weekCalendar,
                                    unit: snapshot.info.unit) { bar in
                     selectBar(bar)
                 }
@@ -1119,7 +1124,8 @@ struct HabitSingleReviewView: View {
             records: HabitRepository.shared.allRecordFacts(),
             pauseWindowsByHabit: HabitRepository.shared.pauseWindowsByIds([habitId]),
             dayEndMinutesByHabit: [habitId: habit.dayEndMinutes],
-            now: model.projectionNow
+            now: model.projectionNow,
+            calendar: model.weekCalendar
         )
         return HabitPresentationProjector.retroactiveMode(habit: habit, day: day, data: data)
     }
@@ -1166,7 +1172,8 @@ struct HabitSingleReviewView: View {
             records: HabitRepository.shared.allRecordFacts(),
             pauseWindowsByHabit: HabitRepository.shared.pauseWindowsByIds([habitId]),
             dayEndMinutesByHabit: [habitId: habit.dayEndMinutes],
-            now: model.projectionNow
+            now: model.projectionNow,
+            calendar: model.weekCalendar
         )
         let snap = HabitReviewProjector.rangeSnapshot(info: info, range: selectedRange, data: data)
         snapshot = snap
@@ -1288,6 +1295,7 @@ private struct SnapshotIconBox: View {
 struct HabitTrendBarChart: View {
     let trend: HabitTrend
     let color: Color
+    let calendar: Calendar
     var unit: String = ""
     /// 每周目标天数（打卡型；真源是习惯自己的周期目标，由调用方换算成周口径）
     var weeklyTarget: Double? = nil
@@ -1420,7 +1428,7 @@ struct HabitTrendBarChart: View {
             },
             defaultSelectsLastBucket: true,
             slotTicks: trend.granularity == .day
-                ? mondayTickIndices
+                ? weekStartTickIndices
                 : (trend.granularity == .month ? Array(trend.bars.indices) : nil),
             rules: targetRules,
             onInspect: { bucket in
@@ -1431,13 +1439,12 @@ struct HabitTrendBarChart: View {
         )
     }
 
-    /// 按天粒度的刻度统一放每周一（与回顾日历周一首列同语言）；最后一天若不是周一也补一枚，
+    /// 按天粒度的刻度放在选定的周首；最后一天也补一枚，
     /// 柱子永远对准自己的日期（2026-11-03 判读实锤：等分索引刻度会把「11/2」读成「11/1」）
-    private var mondayTickIndices: [Int] {
-        let calendar = Calendar.current
+    private var weekStartTickIndices: [Int] {
         var result: [Int] = []
         for (index, bar) in trend.bars.enumerated()
-        where calendar.component(.weekday, from: bar.start) == 2 {
+        where calendar.component(.weekday, from: bar.start) == calendar.firstWeekday {
             result.append(index)
         }
         if let last = trend.bars.indices.last, result.last != last {
@@ -1533,9 +1540,8 @@ struct ReviewCalendarGrid: View {
     let snapshot: HabitRangeSnapshot
     let selectedDay: Date?
     let today: Date
+    let calendar: Calendar
     var onSelectDay: (Date) -> Void
-
-    private var calendar: Calendar { .current }
 
     private var monthStart: Date {
         calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month
@@ -1546,15 +1552,13 @@ struct ReviewCalendarGrid: View {
         return range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: monthStart) }
     }
 
-    /// 周一首列的偏移
     private var leadingBlanks: Int {
-        let weekday = calendar.component(.weekday, from: monthStart)
-        return (weekday + 5) % 7
+        HabitStatsDisplaySettings.weekdayColumn(for: monthStart, calendar: calendar)
     }
 
     private var weekdaySymbols: [String] {
         let all = calendar.shortWeekdaySymbols
-        return Array(all[1...]) + [all[0]]
+        return HabitStatsDisplaySettings.orderedWeekdays(in: calendar).map { all[$0.rawValue - 1] }
     }
 
     var body: some View {

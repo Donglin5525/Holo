@@ -32,8 +32,7 @@ struct HabitTodayVizCard: View {
     @State private var selectedDay: Date
     @State private var selectedBarId: String? = nil
 
-    private let calendar = Calendar.current
-    private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
+    private let calendar: Calendar
 
     init(
         row: HabitRowSnapshot,
@@ -42,6 +41,7 @@ struct HabitTodayVizCard: View {
         recentNumericSnapshot: HabitRangeSnapshot?,
         projectionNow: Date,
         habitToday: Date,
+        calendar: Calendar,
         dayNotes: [Date: String],
         dayTimes: [Date: String],
         onOpenReview: @escaping () -> Void,
@@ -53,6 +53,7 @@ struct HabitTodayVizCard: View {
         self.recentNumericSnapshot = recentNumericSnapshot
         self.projectionNow = projectionNow
         self.habitToday = habitToday
+        self.calendar = calendar
         self.dayNotes = dayNotes
         self.dayTimes = dayTimes
         self.onOpenReview = onOpenReview
@@ -175,14 +176,14 @@ struct HabitTodayVizCard: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: 1. 本月交互式日历（周一优先）
+    // MARK: 1. 本月交互式日历
 
     private var monthCalendarSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             // 星期标题
             HStack(spacing: 0) {
-                ForEach(weekdays, id: \.self) { label in
-                    Text(label)
+                ForEach(HabitStatsDisplaySettings.orderedWeekdays(in: calendar), id: \.self) { day in
+                    Text(day.shortDisplayTitle)
                         .font(.system(size: 11))
                         .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
                         .frame(maxWidth: .infinity)
@@ -223,9 +224,7 @@ struct HabitTodayVizCard: View {
               let dayRange = calendar.range(of: .day, in: .month, for: monthStart) else {
             return []
         }
-        // Swift weekday: 1=Sun, 2=Mon... -> Monday-first offset (0..6)
-        let firstWeekday = calendar.component(.weekday, from: monthStart)
-        let leadingEmpty = (firstWeekday + 5) % 7
+        let leadingEmpty = HabitStatsDisplaySettings.weekdayColumn(for: monthStart, calendar: calendar)
 
         var slots: [CalendarCellSlot] = (0..<leadingEmpty).map {
             CalendarCellSlot(id: "empty-\($0)", date: nil)

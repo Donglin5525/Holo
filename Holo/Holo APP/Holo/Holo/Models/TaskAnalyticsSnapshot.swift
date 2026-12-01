@@ -141,7 +141,7 @@ nonisolated struct TaskAnalyticsSnapshot: Equatable, Sendable {
     let buckets: [TaskAnalyticsBucketStat]
     let listBreakdown: [TaskListBreakdownStat]
     let attention: TaskCurrentAttention
-    /// 完成节奏热力网格：固定近 12 个自然周（84 天，自本周周一起算），不随档位（P2）
+    /// 完成节奏热力网格：近 12 个自然周（84 天），使用统计设置的周起始日，不随档位（P2）
     let heatDays: [TaskDailyCompletionCount]
     /// 本期完成时刻分布：24 桶（0–23 时计数）
     let hourlyCompletedCounts: [Int]

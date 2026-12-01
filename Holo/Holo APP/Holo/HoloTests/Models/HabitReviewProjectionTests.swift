@@ -16,6 +16,7 @@ final class HabitReviewProjectionTests: XCTestCase {
     private var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        c.firstWeekday = Weekday.monday.rawValue
         return c
     }
 
@@ -374,6 +375,24 @@ final class HabitReviewProjectionTests: XCTestCase {
         XCTAssertEqual(trend?.bars[0].days, 7)   // 完整周 7 天全在范围内（9/25–10/7 跨月自定义）
         XCTAssertEqual(trend?.bars[0].recordedDays, 2)
         XCTAssertEqual(trend?.bars[0].fraction ?? -1, 2.0 / 7.0, accuracy: 0.001)
+    }
+
+    func test_周日起算_周日记录进入新周且未完成周不显示() throws {
+        let id = UUID()
+        var sundayCalendar = calendar
+        sundayCalendar.firstWeekday = Weekday.sunday.rawValue
+        let data = HabitPresentationProjector.buildData(
+            records: [fact(id, day(2026, 10, 3)), fact(id, day(2026, 10, 4))],
+            pauseWindowsByHabit: [:], now: now, calendar: sundayCalendar)
+        let snapshot = HabitReviewProjector.rangeSnapshot(
+            info: info(id), range: .custom(start: day(2026, 9, 26), end: day(2026, 10, 7)), data: data)
+        let trend = try XCTUnwrap(HabitReviewProjector.checkInTrend(snapshot: snapshot, data: data))
+        let bar = try XCTUnwrap(trend.bars.first)
+        XCTAssertEqual(trend.bars.count, 1)
+        XCTAssertEqual(bar.start, day(2026, 9, 27, hour: 0))
+        XCTAssertEqual(bar.end, day(2026, 10, 4, hour: 0))
+        XCTAssertEqual(bar.recordedDays, 1)
+        XCTAssertEqual(bar.days, 7)
     }
 
     func test_周走势_创建前与暂停日不计入分母() {

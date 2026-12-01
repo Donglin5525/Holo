@@ -47,6 +47,44 @@ final class TaskAnalyticsPeriodResolverTests: XCTestCase {
         XCTAssertEqual(year.endExclusive, makeDate(2027, 1, 1))
     }
 
+    func test_一周可从任意一天跨年开始() {
+        let anchor = makeDate(2027, 1, 2, 12)
+        for firstWeekday in 1...7 {
+            let calendar = TaskAnalyticsPeriod.makeCalendar(timeZone: self.calendar.timeZone, firstWeekday: firstWeekday)
+            let period = TaskAnalyticsPeriod.week(anchorDay: anchor)
+            let bounds = TaskAnalyticsPeriodResolver.bounds(of: period, asOf: anchor, calendar: calendar)
+            let next = TaskAnalyticsPeriodResolver.next(of: period, calendar: calendar)
+            let nextBounds = TaskAnalyticsPeriodResolver.bounds(of: next, asOf: anchor, calendar: calendar)
+
+            XCTAssertEqual(calendar.component(.weekday, from: bounds.start), firstWeekday)
+            XCTAssertEqual(calendar.dateComponents([.day], from: bounds.start, to: bounds.endExclusive).day, 7)
+            XCTAssertLessThanOrEqual(bounds.start, anchor)
+            XCTAssertLessThan(anchor, bounds.endExclusive)
+            XCTAssertEqual(bounds.endExclusive, nextBounds.start)
+            XCTAssertFalse(TaskAnalyticsPeriodResolver.nextAllowed(period, asOf: anchor, calendar: calendar))
+        }
+    }
+
+    func test_周日午夜切夏令时_周界与对比仍按自然日计算() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        let calendar = TaskAnalyticsPeriod.makeCalendar(timeZone: zone, firstWeekday: 1)
+        let monday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 7)))
+        let reference = monday.addingTimeInterval(30 * 60)
+        let nextSunday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 13)))
+        let previousMonday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 8, day: 31, minute: 30)))
+        let bounds = TaskAnalyticsPeriodResolver.bounds(of: .week(anchorDay: reference), asOf: reference, calendar: calendar)
+        let buckets = TaskAnalyticsPeriodResolver.buckets(of: bounds, asOf: reference, calendar: calendar)
+        let window = TaskAnalyticsPeriodResolver.compareWindow(current: bounds, asOf: reference, calendar: calendar)
+        let previous = TaskAnalyticsPeriodResolver.previous(of: bounds.period, calendar: calendar)
+
+        XCTAssertEqual(calendar.component(.hour, from: bounds.start), 1)
+        XCTAssertEqual(bounds.endExclusive, nextSunday)
+        XCTAssertEqual(buckets.count, 7)
+        XCTAssertEqual(buckets.first?.endExclusive, monday)
+        XCTAssertEqual(window.previousEnd, previousMonday)
+        XCTAssertEqual(TaskAnalyticsPeriodResolver.position(of: previous, asOf: reference, calendar: calendar), .previous)
+    }
+
     func test_自定义_含首尾自然日() {
         let bounds = TaskAnalyticsPeriodResolver.bounds(
             of: .custom(startDay: makeDate(2026, 9, 20), endDay: makeDate(2026, 9, 25)),

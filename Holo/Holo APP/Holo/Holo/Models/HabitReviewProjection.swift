@@ -686,7 +686,7 @@ extension HabitReviewProjector {
         return (start, max(calendar.dateComponents([.day], from: start, to: end).day ?? 1, 1))
     }
 
-    /// [from, to) 内完整的自然日 / 周（周一起）/ 月，最多取最近 cap 个。
+    /// [from, to) 内完整的自然日 / 周 / 月，最多取最近 cap 个。周首由日历决定。
     /// 先定位最后一个周期起点、再倒推 cap 个起生成——夹具/同步副本可能带公元起的创建日，
     /// 从头逐周期迭代十万次会卡死主线程（2026-10-13「点全部闪退」同族，矩阵测试实锤 8s/2.4 万桶）
     static func completePeriods(_ granularity: HabitTrendGranularity, from: Date, to: Date,
@@ -695,19 +695,20 @@ extension HabitReviewProjector {
         func step(_ date: Date, _ count: Int) -> Date? {
             switch granularity {
             case .day: return calendar.date(byAdding: .day, value: count, to: date)
-            case .week: return calendar.date(byAdding: .day, value: 7 * count, to: date)
+            case .week:
+                return calendar.date(byAdding: .weekOfYear, value: count, to: date)
+                    .flatMap { calendar.dateInterval(of: .weekOfYear, for: $0)?.start }
             case .month: return calendar.date(byAdding: .month, value: count, to: date)
             }
         }
-        /// 某时刻所在周期的起点（day=当天；week=所在周周一；month=所在月 1 日）
+        /// 某时刻所在周期的起点（day=当天；week=所在周首；month=所在月 1 日）
         func periodStart(of moment: Date) -> Date {
             let day = calendar.startOfDay(for: moment)
             switch granularity {
             case .day:
                 return day
             case .week:
-                let offset = (calendar.component(.weekday, from: day) + 5) % 7
-                return calendar.date(byAdding: .day, value: -offset, to: day) ?? day
+                return calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? day
             case .month:
                 return calendar.date(from: calendar.dateComponents([.year, .month], from: day)) ?? day
             }
@@ -730,8 +731,7 @@ extension HabitReviewProjector {
         var cursor = first
         while cursor <= last, let end = step(cursor, 1) {
             periods.append((cursor, end))
-            guard let next = step(cursor, 1) else { break }
-            cursor = next
+            cursor = end
         }
         return periods
     }
@@ -750,7 +750,7 @@ extension HabitReviewProjector {
                 if info.isRecorded { recorded += 1 }
             }
             if let value = info.dailyValue { total = (total ?? 0) + value }
-            day = calendar.date(byAdding: .day, value: 1, to: day) ?? end
+            day = calendar.dateInterval(of: .day, for: day)?.end ?? end
         }
         return HabitTrendBar(start: start, end: end, days: days, recordedDays: recorded, total: total,
                              isFuture: snapshot.day(start, today: data.now, calendar: calendar).isFuture)

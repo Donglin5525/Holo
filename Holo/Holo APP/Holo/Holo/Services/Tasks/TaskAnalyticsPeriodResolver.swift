@@ -4,7 +4,7 @@
 //
 //  统计周期纯规则解析（方案 §7.2/§7.6/§7.7）：周/月/年/自定义的边界、
 //  前后切换、未结束周期的同等已过对比窗口、趋势桶粒度。
-//  日历显式 Gregorian + 周一起始 + 设备时区；一切日期推进走日历，禁止 86400 乘法。
+//  日历使用 Gregorian、可配置周起始日和设备时区；日期推进走日历。
 //
 
 import Foundation
@@ -12,7 +12,7 @@ import Foundation
 // MARK: - 周期定义
 
 nonisolated enum TaskAnalyticsPeriod: Equatable, Sendable {
-    /// 周（锚定周内任一天；周一起始）
+    /// 周（锚定周内任一天，边界由日历的周起始日决定）
     case week(anchorDay: Date)
     /// 月（锚定月内任一天）
     case month(anchorDay: Date)
@@ -21,11 +21,10 @@ nonisolated enum TaskAnalyticsPeriod: Equatable, Sendable {
     /// 自定义（含首尾自然日）
     case custom(startDay: Date, endDay: Date)
 
-    /// 统计日历：Gregorian、周一为一周之始、首周最少 4 天、设备时区（方案 §7.2）。
-    /// 不依赖地区默认周起始日恰好为周一。
-    static func makeCalendar(timeZone: TimeZone = .current) -> Calendar {
+    /// 周起始日沿用 Foundation 编号（周日为 1，周一为 2），默认周一。
+    static func makeCalendar(timeZone: TimeZone = .current, firstWeekday: Int = 2) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.firstWeekday = 2
+        calendar.firstWeekday = firstWeekday
         calendar.minimumDaysInFirstWeek = 4
         calendar.timeZone = timeZone
         return calendar
@@ -67,9 +66,9 @@ nonisolated enum TaskAnalyticsPeriodResolver {
         let endExclusive: Date
         switch period {
         case .week(let anchorDay):
-            let comps = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: anchorDay)
-            start = calendar.date(from: comps)!
-            endExclusive = calendar.date(byAdding: .weekOfYear, value: 1, to: start)!
+            let week = calendar.dateInterval(of: .weekOfYear, for: anchorDay)!
+            start = week.start
+            endExclusive = week.end
         case .month(let anchorDay):
             let comps = calendar.dateComponents([.year, .month], from: anchorDay)
             start = calendar.date(from: comps)!
@@ -173,10 +172,10 @@ nonisolated enum TaskAnalyticsPeriodResolver {
         }
         switch period {
         case .week(let anchorDay):
-            // 两个周一之差整除 7 得期数，跨年不漂移
+            // 两个周起始日的自然日差整除 7，跨年不漂移
             let weekStart = bounds(of: .week(anchorDay: anchorDay), asOf: asOf, calendar: calendar).start
             let currentWeekStart = bounds(of: .week(anchorDay: asOf), asOf: asOf, calendar: calendar).start
-            let weeks = (calendar.dateComponents([.day], from: weekStart, to: currentWeekStart).day ?? 0) / 7
+            let weeks = dayDistance(from: weekStart, to: currentWeekStart, calendar: calendar) / 7
             return fromOffset(weeks)
         case .month(let anchorDay):
             let comps = calendar.dateComponents([.year, .month], from: anchorDay)
@@ -215,7 +214,7 @@ nonisolated enum TaskAnalyticsPeriodResolver {
             // 从当前起点到 asOf 的完整自然日数 + 日内时刻，平移到上期起点；
             // 整段未来周期（start > asOf）已过天数为负 → 钳 0，上期窗口退化为起点当天，
             // 恒保证 previousStart <= previousEnd（聚合层要拿它构造半开区间）
-            let elapsedDays = max(calendar.dateComponents([.day], from: current.start, to: currentEnd).day ?? 0, 0)
+            let elapsedDays = max(dayDistance(from: current.start, to: currentEnd, calendar: calendar), 0)
             let shifted = calendar.date(byAdding: .day, value: elapsedDays, to: prevBounds.start)!
             var comps = calendar.dateComponents([.hour, .minute, .second], from: currentEnd)
             comps.nanosecond = nil
@@ -242,6 +241,16 @@ nonisolated enum TaskAnalyticsPeriodResolver {
             previousEnd: previousEnd,
             truncatedToPreviousEnd: truncated
         )
+    }
+
+    /// 先取当地年月日，再用无夏令时的日历计算日期差。
+    private static func dayDistance(from start: Date, to end: Date, calendar: Calendar) -> Int {
+        var utc = calendar
+        utc.timeZone = .gmt
+        let fields: Set<Calendar.Component> = [.era, .year, .month, .day]
+        let first = utc.date(from: calendar.dateComponents(fields, from: start))!
+        let last = utc.date(from: calendar.dateComponents(fields, from: end))!
+        return utc.dateComponents([.day], from: first, to: last).day ?? 0
     }
 
     // MARK: - 趋势桶（方案 §7.7）
@@ -282,14 +291,13 @@ nonisolated enum TaskAnalyticsPeriodResolver {
         calendar: Calendar
     ) -> [Bucket] {
         let granularity = bucketGranularity(of: bounds, calendar: calendar)
-        let todayStart = calendar.startOfDay(for: asOf)
-        let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart)!
+        let tomorrowStart = calendar.dateInterval(of: .day, for: asOf)!.end
         var result: [Bucket] = []
         var cursor = bounds.start
         while cursor < bounds.endExclusive {
             let next: Date
             if granularity == .day {
-                next = calendar.date(byAdding: .day, value: 1, to: cursor)!
+                next = calendar.dateInterval(of: .day, for: cursor)!.end
             } else {
                 // 月桶对齐自然月边界：从当前月首 +1 月（首尾桶与范围相交裁剪，§7.7）
                 let monthStart = calendar.date(

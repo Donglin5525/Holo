@@ -9,25 +9,35 @@
 import Foundation
 import Combine
 
+extension Notification.Name {
+    static let habitWeekStartDidChange = Notification.Name("habitWeekStartDidChange")
+}
+
 @MainActor
 final class HabitStatsDisplaySettings: ObservableObject {
 
     // MARK: - Singleton
 
-    static let shared = HabitStatsDisplaySettings()
+    static let shared = HabitStatsDisplaySettings(weekStartDefaults: sharedWeekDefaults)
 
     // MARK: - Published Properties
 
     @Published private(set) var visibleHabitIds: [UUID]
     @Published private(set) var orderedHabitIds: [UUID]
     @Published private(set) var dashboardVisibleHabitIds: [UUID]
+    @Published private(set) var weekStartDay: Weekday
 
     // MARK: - Properties
 
     private let userDefaults: UserDefaults
+    private let weekStartDefaults: UserDefaults
     private let visibleKey = "habit.stats.visible.ids"
     private let orderKey = "habit.stats.order.ids"
     private let dashboardVisibleKey = "habit.dashboard.visible.ids"
+    private nonisolated static let weekStartKey = "habit.stats.weekStartDay"
+    private nonisolated static var sharedWeekDefaults: UserDefaults {
+        UserDefaults(suiteName: CoreDataStack.appGroupIdentifier) ?? .standard
+    }
     /// 2026-10 重构：旧键空数组语义是「显示全部」，无法表达「全部关闭」。
     /// 用户主动保存过展示设置后写入配置标记，此后空数组 = 全部关闭。
     /// 无标记的存量用户完全走旧逻辑，零迁移。
@@ -36,14 +46,53 @@ final class HabitStatsDisplaySettings: ObservableObject {
 
     // MARK: - Initialization
 
-    init(userDefaults: UserDefaults = .standard) {
+    init(userDefaults: UserDefaults = .standard, weekStartDefaults: UserDefaults? = nil) {
+        let weekStartDefaults = weekStartDefaults ?? userDefaults
         self.userDefaults = userDefaults
+        self.weekStartDefaults = weekStartDefaults
         self.visibleHabitIds = Self.loadUUIDs(forKey: visibleKey, from: userDefaults)
         self.orderedHabitIds = Self.loadUUIDs(forKey: orderKey, from: userDefaults)
         self.dashboardVisibleHabitIds = Self.loadUUIDs(forKey: dashboardVisibleKey, from: userDefaults)
+        self.weekStartDay = Self.storedWeekStartDay(in: weekStartDefaults)
     }
 
     // MARK: - Public Methods
+
+    var weekCalendar: Calendar { Self.weekCalendar(in: weekStartDefaults) }
+
+    /// 后台快照只读已保存的配置，不跨队列访问界面观察对象。
+    nonisolated static func storedWeekCalendar() -> Calendar {
+        weekCalendar(in: sharedWeekDefaults)
+    }
+
+    private nonisolated static func weekCalendar(in userDefaults: UserDefaults) -> Calendar {
+        var calendar = Calendar.current
+        calendar.firstWeekday = storedWeekStartDay(in: userDefaults).rawValue
+        return calendar
+    }
+
+    private nonisolated static func storedWeekStartDay(in userDefaults: UserDefaults) -> Weekday {
+        Weekday(rawValue: userDefaults.integer(forKey: weekStartKey)) ?? .monday
+    }
+
+    func setWeekStartDay(_ day: Weekday) {
+        guard weekStartDay != day else { return }
+        weekStartDefaults.set(day.rawValue, forKey: Self.weekStartKey)
+        weekStartDay = day
+        if self === Self.shared {
+            NotificationCenter.default.post(name: .habitWeekStartDidChange, object: self)
+        }
+    }
+
+    static func orderedWeekdays(in calendar: Calendar) -> [Weekday] {
+        let days = Weekday.allCases
+        let startIndex = calendar.firstWeekday - 1
+        return Array(days.dropFirst(startIndex) + days.prefix(startIndex))
+    }
+
+    static func weekdayColumn(for date: Date, calendar: Calendar) -> Int {
+        (calendar.component(.weekday, from: date) - calendar.firstWeekday + 7) % 7
+    }
 
     func setVisibleHabitIds(_ ids: [UUID]) {
         visibleHabitIds = ids

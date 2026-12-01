@@ -454,7 +454,7 @@ enum HoloTodaySnapshotBuilder {
         let projection = HabitPresentationProjector.buildData(records: habitRepo.allRecordFacts(),
             pauseWindowsByHabit: habitRepo.pauseWindowsByIds(activeHabits.map(\.id)),
             dayEndMinutesByHabit: Dictionary(activeHabits.map { ($0.id, $0.dayEndMinutes) }, uniquingKeysWith: { first, _ in first }),
-            now: referenceTime)
+            now: referenceTime, calendar: HabitStatsDisplaySettings.shared.weekCalendar)
         var habitRows: [HoloTodayHabitRow] = []
         var habitCompleted = 0
         var habitTotal = 0

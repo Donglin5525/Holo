@@ -47,17 +47,19 @@ final class HoloWidgetSnapshotService {
             }
         )
 
-        observers.append(
-            NotificationCenter.default.addObserver(
-                forName: .habitDataDidChange,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor in
-                    self?.scheduleRefresh(.habit)
+        for name in [Notification.Name.habitDataDidChange, .habitWeekStartDidChange] {
+            observers.append(
+                NotificationCenter.default.addObserver(
+                    forName: name,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.scheduleRefresh(.habit)
+                    }
                 }
-            }
-        )
+            )
+        }
 
         observers.append(
             NotificationCenter.default.addObserver(

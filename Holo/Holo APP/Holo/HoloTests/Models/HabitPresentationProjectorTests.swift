@@ -91,7 +91,8 @@ final class HabitPresentationProjectorTests: XCTestCase {
     private func buildData(for habits: [Habit], repo: HabitRepository) -> HabitProjectionData {
         let facts = repo.allRecordFacts()
         let windows = repo.pauseWindowsByIds(habits.map(\.id))
-        return HabitPresentationProjector.buildData(records: facts, pauseWindowsByHabit: windows, now: Date())
+        return HabitPresentationProjector.buildData(records: facts, pauseWindowsByHabit: windows,
+            now: Date(), calendar: HabitStatsDisplaySettings.shared.weekCalendar)
     }
 
     func test_长廊批量成就与仓库连续口径一致_含今日撤回() throws {
@@ -183,6 +184,31 @@ final class HabitPresentationProjectorTests: XCTestCase {
     }
 
     // MARK: - 打卡连续与 repository 原口径对齐
+
+    func test_周频目标按选定周首归入周日打卡() throws {
+        let (_, context) = try makeRepo()
+        let habit = try makeHabit(in: context, frequency: .weekly, targetCount: 2)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let sunday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 4, hour: 12)))
+        let monday = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: sunday))
+        habit.createdAt = try XCTUnwrap(calendar.date(byAdding: .day, value: -7, to: sunday))
+        let records = [sunday, monday].map {
+            HabitRecordFact(id: UUID(), habitId: habit.id, date: $0, isCompleted: true, value: nil, isRetroactive: false)
+        }
+
+        for weekStart in [Weekday.monday, .sunday] {
+            calendar.firstWeekday = weekStart.rawValue
+            let data = HabitPresentationProjector.buildData(
+                records: records, pauseWindowsByHabit: [:], now: monday, calendar: calendar)
+            let row = HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .active, data: data)
+            XCTAssertEqual(row.today.isTargetMet, weekStart == .sunday)
+            let period = try XCTUnwrap(HabitRepository.periodInterval(
+                periodComponent: .weekOfYear, containing: monday, calendar: calendar))
+            XCTAssertEqual(calendar.component(.weekday, from: period.start), weekStart.rawValue)
+            XCTAssertEqual(sunday >= period.start, weekStart == .sunday)
+        }
+    }
 
     func test_打卡每日连续与repository一致() throws {
         let (repo, context) = try makeRepo()
@@ -293,9 +319,11 @@ final class HabitPresentationProjectorTests: XCTestCase {
                                   frequency: .weekly, targetValue: 3, createdAtDaysAgo: 30)
         // 本周只记 1 次（未达标），上周记 3 次（达标）——上周日期按日历精确计算
         try makeRecord(in: context, habit: habit, daysAgo: 0, value: 1)
-        let calendar = Calendar.current
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let today = calendar.startOfDay(for: Date())
-        let lastWeekStart = calendar.date(byAdding: .day, value: -7, to: calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: today))!)!
+        let currentWeek = try XCTUnwrap(calendar.dateInterval(of: .weekOfYear, for: today))
+        let lastWeekStart = try XCTUnwrap(calendar.dateInterval(
+            of: .weekOfYear, for: currentWeek.start.addingTimeInterval(-1))?.start)
         for offset in 0..<3 {
             let day = calendar.date(byAdding: .day, value: offset, to: lastWeekStart)!
             // 直接补写上周记录
@@ -376,24 +404,30 @@ final class HabitPresentationProjectorTests: XCTestCase {
     }
 
     func test_行痕迹为当月且携带五态标记() throws {
-        let (repo, context) = try makeRepo()
-        // 10 天前创建 → 本月内创建日之前的日子是创建前空位（若创建日跨月则本月无空位）
+        let (_, context) = try makeRepo()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 12)))
+        let dayStart = calendar.startOfDay(for: now)
         let habit = try makeHabit(in: context, type: .checkIn, createdAtDaysAgo: 10)
-        try makeRecord(in: context, habit: habit, daysAgo: 0, completed: true)
-        try makeRecord(in: context, habit: habit, daysAgo: 2, completed: true, retroactive: true)
-        try context.save()
+        habit.createdAt = try XCTUnwrap(calendar.date(byAdding: .day, value: -10, to: dayStart))
+        let twoDaysAgo = try XCTUnwrap(calendar.date(byAdding: .day, value: -2, to: dayStart))
+        let records = [
+            HabitRecordFact(id: UUID(), habitId: habit.id, date: now,
+                            isCompleted: true, value: nil, isRetroactive: false),
+            HabitRecordFact(id: UUID(), habitId: habit.id, date: twoDaysAgo,
+                            isCompleted: true, value: nil, isRetroactive: true)
+        ]
         // 暂停窗口：5 天前 → 昨天（覆盖昨天，今天不暂停）
-        let calendar = Calendar.current
-        let dayStart = calendar.startOfDay(for: Date())
-        let fiveDaysAgo = calendar.date(byAdding: .day, value: -5, to: dayStart)!
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: dayStart)!
+        let fiveDaysAgo = try XCTUnwrap(calendar.date(byAdding: .day, value: -5, to: dayStart))
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: dayStart))
         habit.pauseWindows = [HabitPauseWindow(startDate: fiveDaysAgo, endDate: yesterday)]
-        try context.save()
 
-        let data = buildData(for: [habit], repo: repo)
+        let data = HabitPresentationProjector.buildData(
+            records: records, pauseWindowsByHabit: [habit.id: habit.pauseWindows], now: now, calendar: calendar)
         let snapshot = HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .active, data: data)
 
-        XCTAssertEqual(snapshot.trail.count, monthDayCount(Date(), calendar), "缝线痕迹是当月全部天数")
+        XCTAssertEqual(snapshot.trail.count, monthDayCount(now, calendar), "缝线痕迹是当月全部天数")
         let today = snapshot.trail.first { $0.isToday }
         XCTAssertNotNil(today, "今天带指针")
         XCTAssertTrue(today?.isRecorded == true, "今天已打卡")
@@ -414,7 +448,7 @@ final class HabitPresentationProjectorTests: XCTestCase {
         XCTAssertTrue(beforeCreation.allSatisfy { !$0.isRecorded && !$0.isPaused && !$0.isFuture }, "创建前不可能有记录、也谈不上暂停或未来")
         let futureDays = snapshot.trail.filter(\.isFuture)
         XCTAssertEqual(futureDays.count,
-                       monthDayCount(Date(), calendar) - calendar.component(.day, from: dayStart),
+                       monthDayCount(now, calendar) - calendar.component(.day, from: dayStart),
                        "今天之后的月末日子全带未来标记")
         XCTAssertTrue(futureDays.allSatisfy { !$0.isRecorded && !$0.isRetroactive && !$0.isPaused }, "未来日子无记录无暂停")
     }

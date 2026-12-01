@@ -18,10 +18,36 @@ final class HabitStatsDisplaySettingsTests: XCTestCase {
         UserDefaults(suiteName: "com.holo.tests.\(label).\(UUID().uuidString)")!
     }
 
-    private func makeSettings(_ defaults: UserDefaults) -> HabitStatsDisplaySettings {
-        let settings = HabitStatsDisplaySettings(userDefaults: defaults)
+    private func makeSettings(_ defaults: UserDefaults, weekStartDefaults: UserDefaults? = nil) -> HabitStatsDisplaySettings {
+        let settings = HabitStatsDisplaySettings(userDefaults: defaults, weekStartDefaults: weekStartDefaults)
         Self.retainedSettings.append(settings)
         return settings
+    }
+
+    // MARK: - Week Start
+
+    func testWeekStartDefaultsToMondayAndRoundTripsEveryWeekday() {
+        let defaults = makeDefaults("weekStart")
+        let settings = makeSettings(defaults)
+        XCTAssertEqual(settings.weekStartDay, .monday)
+        for day in Weekday.allCases {
+            settings.setWeekStartDay(day)
+            let reopened = makeSettings(defaults)
+            XCTAssertEqual(reopened.weekStartDay, day)
+            XCTAssertEqual(reopened.weekCalendar.firstWeekday, day.rawValue)
+            XCTAssertEqual(HabitStatsDisplaySettings.orderedWeekdays(in: reopened.weekCalendar).first, day)
+        }
+    }
+
+    func testWeekCalendarReadsSharedPreferenceAcrossInstances() {
+        let weekDefaults = makeDefaults("sharedWeekStart")
+        let app = makeSettings(makeDefaults("app"), weekStartDefaults: weekDefaults)
+        let widget = makeSettings(makeDefaults("widget"), weekStartDefaults: weekDefaults)
+
+        app.setWeekStartDay(.sunday)
+
+        XCTAssertEqual(widget.weekCalendar.firstWeekday, Weekday.sunday.rawValue)
+        XCTAssertEqual(makeSettings(makeDefaults("reopen"), weekStartDefaults: weekDefaults).weekStartDay, .sunday)
     }
 
     // MARK: - Visible Habit IDs

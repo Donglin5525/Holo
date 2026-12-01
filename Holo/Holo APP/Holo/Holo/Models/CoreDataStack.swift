@@ -719,7 +719,7 @@ nonisolated class CoreDataStack: @unchecked Sendable {
     // MARK: - Store 位置（App Group 共享区）
 
     /// App Group 标识（与小组件等扩展共享的数据区，须与 entitlements 一致）
-    private static let appGroupIdentifier = "group.com.tangyuxuan.holo-app"
+    static let appGroupIdentifier = "group.com.tangyuxuan.holo-app"
 
     /// 数据库应处的位置：App Group 共享区（小组件等扩展进程可直接读写）
     nonisolated static var sharedStoreURL: URL {

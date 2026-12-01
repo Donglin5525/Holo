@@ -664,7 +664,8 @@ enum HabitPresentationProjector {
             if partialFrozenProrates {
                 let frozenDays = pausedDayCount(windows, from: checkStart, to: periodEnd, data: data)
                 if frozenDays > 0 {
-                    let periodDays = calendar.dateComponents([.day], from: checkStart, to: periodEnd).day ?? 0
+                    let periodDays = component == .weekOfYear ? HabitFrequency.weekly.periodDays
+                        : calendar.dateComponents([.day], from: checkStart, to: periodEnd).day ?? 0
                     if periodDays > 0 {
                         effectiveTarget = max(1, Int((Double(target) * Double(periodDays - frozenDays) / Double(periodDays)).rounded(.up)))
                     } else {
@@ -945,7 +946,7 @@ enum HabitPresentationProjector {
 
     static func periodStart(for date: Date, component: Calendar.Component, calendar: Calendar) -> Date? {
         if component == .weekOfYear {
-            return calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date))
+            return calendar.dateInterval(of: .weekOfYear, for: date)?.start
         }
         if component == .month {
             return calendar.date(from: calendar.dateComponents([.year, .month], from: date))
@@ -954,11 +955,17 @@ enum HabitPresentationProjector {
     }
 
     private static func nextPeriod(_ start: Date, component: Calendar.Component, calendar: Calendar) -> Date? {
-        calendar.date(byAdding: component, value: 1, to: start)
+        if component == .weekOfYear {
+            return calendar.dateInterval(of: .weekOfYear, for: start)?.end
+        }
+        return calendar.date(byAdding: component, value: 1, to: start)
     }
 
     private static func previousPeriod(_ start: Date, component: Calendar.Component, calendar: Calendar) -> Date? {
-        calendar.date(byAdding: component, value: -1, to: start)
+        if component == .weekOfYear {
+            return calendar.dateInterval(of: .weekOfYear, for: start.addingTimeInterval(-1))?.start
+        }
+        return calendar.date(byAdding: component, value: -1, to: start)
     }
 
     /// 当日数值聚合值（计数 SUM / 测量 LATEST，复用既有聚合器口径）

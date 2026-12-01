@@ -430,7 +430,7 @@ struct HabitTileView: View {
 
     /// weekPattern 下标 → 该日 Date（下标 0 = 本周第一天）
     private func weekDayDate(_ day: Int) -> Date {
-        let calendar = Calendar.current
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let weekStart = calendar.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
         return calendar.date(byAdding: .day, value: day, to: weekStart) ?? Date()
     }
