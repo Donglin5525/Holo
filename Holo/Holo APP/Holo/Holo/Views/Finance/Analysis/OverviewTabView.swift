@@ -203,7 +203,7 @@ struct OverviewTabView: View {
         guard state.isYearView, previous > 0 else { return nil }
         let percentage = Double(truncating: ((current - previous) / previous * 100) as NSDecimalNumber)
         let arrow = percentage >= 0 ? "▲" : "▼"
-        let color: Color = (percentage >= 0) == increaseIsNegative ? .holoChartInflow : .holoChartOutflow
+        let color: Color = .holoTrend(forChange: percentage)
         return ("\(arrow) \(String(format: "%.1f", abs(percentage)))%", color)
     }
 
@@ -212,7 +212,7 @@ struct OverviewTabView: View {
         guard state.isYearView else { return nil }
         let current = state.periodSummary.netIncome
         let previous = state.previousPeriodSummary.netIncome
-        let color: Color = current >= previous ? .holoChartInflow : .holoChartOutflow
+        let color: Color = .holoTrend(forChange: Double(truncating: (current - previous) as NSDecimalNumber))
         let diff = current - previous
         let amount = NumberFormatter.compactCurrency(abs(diff))
         return (String(localized: "较\(yearLabels.previous) \(diff >= 0 ? "+" : "-")\(amount)"), color)
@@ -252,7 +252,7 @@ struct PeriodSummaryItem: View {
                 .opacity(subtitle.isEmpty ? 0 : 1)
 
             Text(badge?.text ?? " ")
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(badge?.color ?? .clear)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -310,7 +310,7 @@ struct YearOverYearSummaryCard: View {
                 if previousAmount > 0 {
                     let percentage = Double(truncating: ((currentAmount - previousAmount) / previousAmount * 100) as NSDecimalNumber)
                     let arrow = percentage >= 0 ? "▲" : "▼"
-                    let color: Color = (percentage >= 0) == upIsBad ? .holoChartOutflow : .holoChartInflow
+                    let color: Color = .holoTrend(forChange: percentage)
                     Text("\(arrow) \(String(format: "%.1f", abs(percentage)))%")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(color)

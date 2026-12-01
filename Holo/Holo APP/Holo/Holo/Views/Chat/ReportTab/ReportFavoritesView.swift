@@ -99,37 +99,12 @@ struct ReportFavoritesView: View {
     // MARK: - 导航
 
     private var navBar: some View {
-        HStack {
-            Button {
-                dismiss()
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("报告")
-                        .font(.system(size: 12.5))
-                }
-                .foregroundColor(.holoTextSecondary)
-                .frame(height: 32)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "返回报告"))
-
-            Spacer()
-
-            Text("我的收藏")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(.holoTextPrimary)
-
-            Spacer()
-
-            Color.clear
-                .frame(width: 48, height: 32)
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
-        .background(Color.holoBackground)
+        HoloPageHeader(
+            title: String(localized: "我的收藏"),
+            style: .compact,
+            onBack: { dismiss() },
+            backAccessibilityLabel: String(localized: "返回报告")
+        ) { EmptyView() }
     }
 
     // MARK: - 列表

@@ -31,8 +31,12 @@ struct TaskExperienceView: View {
         HoloAdaptiveLayout.isExpandedWidth(contentWidth)
     }
 
-    @State private var showCreationSheet = false
-    @State private var creationContext: TaskCreationContext = TaskCreationContext()
+    private struct CreationPresentation: Identifiable {
+        let id = UUID()
+        let context: TaskCreationContext
+    }
+
+    @State private var creationPresentation: CreationPresentation?
     @State private var showRulesSheet = false
     @State private var showAddListSheet = false
     @State private var showSearchView = false
@@ -110,7 +114,7 @@ struct TaskExperienceView: View {
         }
         // 外层 FAB 转发：按当前视图组装创建上下文（§7.1——日历预填选中日计划且不预填截止）
         .onReceive(NotificationCenter.default.publisher(for: .taskExperienceRequestCreation)) { _ in
-            guard !showCreationSheet else { return }
+            guard creationPresentation == nil else { return }
             if session.viewMode == .calendar && !model.scope.isHistorical {
                 openCreationForSelectedDay()
             } else {
@@ -131,7 +135,7 @@ struct TaskExperienceView: View {
             consumeDeepLink()
             // 冒烟/UITest 通道：带参启动落页即弹新建页（模拟器无头走查用，见 docs 踩坑录）
             if ProcessInfo.processInfo.arguments.contains("-holo-smoke-open-creation") {
-                showCreationSheet = true
+                openCreation()
             }
         }
         .onChange(of: deepLinkState.pendingTarget) { _, _ in
@@ -197,7 +201,8 @@ struct TaskExperienceView: View {
         }
     }
 
-    private var masterColumn: some View {
+    /// 纸页底（与刊头、四象限格底同色，格缝发丝线下不露异色）；单独成属性，避免 masterColumn 修饰链过长拖垮类型检查
+    private var masterColumnStack: some View {
         VStack(spacing: 0) {
             headerView
             if model.loadFailed {
@@ -205,6 +210,11 @@ struct TaskExperienceView: View {
             }
             viewLayersStack
         }
+        .background(Color.holoToolBackground)
+    }
+
+    private var masterColumn: some View {
+        masterColumnStack
         // 待确认侧栏浮层盖全屏（含顶栏；原型 inset:0 遮罩），首次打开时懒挂载
         .overlay {
             sidebarOverlay
@@ -218,9 +228,9 @@ struct TaskExperienceView: View {
         .sheet(isPresented: $showAddListSheet) {
             AddListSheet(repository: repository, folder: nil)
         }
-        .sheet(isPresented: $showCreationSheet) {
+        .sheet(item: $creationPresentation) { presentation in
             // 创建回执走 .taskExperienceCreated 统一通知（含底部+/统计页入口）
-            TaskCreationSheet(repository: repository, context: creationContext)
+            TaskCreationSheet(repository: repository, context: presentation.context)
         }
         .sheet(isPresented: $showRulesSheet) {
             TaskQuadrantRulesSheet()
@@ -444,94 +454,40 @@ struct TaskExperienceView: View {
     // MARK: - 头部（返回 + 标题 + 搜索/更多 + 三段切换 + 范围）
 
     private var headerView: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button {
-                    onBack()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.holoTextSecondary)
-                        .frame(width: 34, height: 34)
-                        .background(Circle().fill(Color.holoNestedCardBackground))
-                }
-                .accessibilityLabel(Text("返回"))
-                Spacer()
-                HStack(spacing: 8) {
-                    Button {
-                        showSearchView = true
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.holoTextSecondary)
-                            .frame(width: 34, height: 34)
-                            .background(Circle().fill(Color.holoNestedCardBackground))
-                    }
-                    .accessibilityLabel(String(localized: "搜索任务"))
-                    moreMenu
-                }
-            }
-            .frame(maxWidth: .infinity)
-            // 标题绝对居中（左右按钮数不对称 1:2，overlay 置中不受挤占）
-            .overlay {
-                Text("任务")
-                    .font(.holoHeading)
-                    .foregroundColor(.holoTextPrimary)
-                    .allowsHitTesting(false)
-            }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.vertical, HoloSpacing.sm)
-
-            // 范围行（2026-11-05 二轮拍板）：整行点击拉出左侧侧栏（顶部即范围筛选）；
-            // 行内追加浅橙「待确认 N」badge（0 件不显示）
-            Button {
+        // 2026-11-30 风格统一：刊头式大标题（日期小字 + 衬线标题 + 细线），
+        // 标题=范围（四象限显示「任务」），点标题或范围行拉出左侧侧栏（顶部即范围筛选）
+        TaskExperienceHeader(
+            title: effectiveViewMode == .matrix ? String(localized: "任务") : model.scopeTitle,
+            showsTitleChevron: effectiveViewMode != .matrix,
+            scopeLabel: effectiveViewMode == .matrix ? model.scopeTitle : nil,
+            countText: headerCountText,
+            pendingCount: model.unclassifiedCount,
+            trailingHint: effectiveViewMode == .calendar && !model.scope.isHistorical
+                ? String(localized: "按计划与截止显示") : nil,
+            accessibilityScopeTitle: model.scopeTitle,
+            onBack: onBack,
+            onToggleScope: {
                 withAnimation(TaskQuadrantMetrics.sidebarAnimation) {
                     showsTaskSidebar.toggle()
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(model.scopeTitle)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                    if !model.scope.isHistorical {
-                        HoloCountBadge(count: model.conservedTotal)
-                    }
-                    if model.unclassifiedCount > 0 {
-                        Text(String(localized: "待确认 \(model.unclassifiedCount)"))
-                            .font(.system(size: 11, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundColor(TaskQuadrantPalette.handleText)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(
-                                Capsule().fill(TaskQuadrantPalette.accent.opacity(0.12))
-                            )
-                    }
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .foregroundColor(.holoTextSecondary)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "查看范围，当前\(model.scopeTitle)"))
-            .accessibilityIdentifier("tasks.scope")
-            .overlay(alignment: .trailing) {
-                // 日历视图右侧轻解释（§9.2 范围行）
-                if effectiveViewMode == .calendar && !model.scope.isHistorical {
-                    Text("按计划与截止显示")
-                        .font(.system(size: 12))
-                        .foregroundColor(.holoTextPlaceholder)
-                        .allowsHitTesting(false)
-                        .padding(.trailing, HoloSpacing.page)
+        ) {
+            HStack(spacing: 0) {
+                HoloIconButton(systemName: "magnifyingglass", title: "搜索任务", showsSurface: true) {
+                    showSearchView = true
                 }
+                moreMenu
             }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.bottom, HoloSpacing.xs)
         }
-        .background(Color.holoBackground)
+    }
+
+    /// 范围行计数：四象限紧跟范围名写数字；列表/日历标题已是范围名，只写「共 N 件」
+    private var headerCountText: String? {
+        guard !model.scope.isHistorical else { return nil }
+        if effectiveViewMode == .matrix {
+            return "\(model.conservedTotal)"
+        }
+        return String(localized: "共 \(model.conservedTotal) 件")
     }
 
     /// 切走四象限视图或换范围时收起待确认侧栏（浮岛属于矩阵页）
@@ -585,10 +541,11 @@ struct TaskExperienceView: View {
             #endif
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(.holoTextSecondary)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.holoNestedCardBackground))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.holoToolText)
+                .frame(width: 44, height: 44)
+                .background(Color.holoToolSurface, in: Circle())
+                .contentShape(Rectangle())
         }
     }
 
@@ -650,7 +607,7 @@ struct TaskExperienceView: View {
             } else {
                 Text("按清单查看任务，包含未安排与待判断重要性的任务。")
                     .font(.system(size: 12))
-                    .foregroundColor(.holoTextSecondary)
+                    .foregroundColor(.holoToolTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, HoloSpacing.xs)
 
@@ -672,40 +629,41 @@ struct TaskExperienceView: View {
         }
     }
 
+    /// 分组头（纸页化）：11pt 字距小标题 + 计数，下方一条强发丝线
     private func listGroupHeader(_ group: TaskExperienceViewModel.TaskListGroup) -> some View {
-        HStack(spacing: 7) {
-            Text(group.title)
-                .font(.system(size: 12.5, weight: .bold))
-                .foregroundColor(.holoTextSecondary)
-            // 计数不含正在划掉的那条（行留在原位划完再移出，数字先减）
-            HoloCountBadge(count: group.members.filter { !model.isCompletionInFlight($0.id) }.count)
-            Spacer()
+        // 计数不含正在划掉的那条（行留在原位划完再移出，数字先减）
+        let count = group.members.filter { !model.isCompletionInFlight($0.id) }.count
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(verbatim: "\(group.title) · \(count)")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.6)
+                .monospacedDigit()
+                .foregroundColor(.holoToolTextSecondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Rectangle()
+                .fill(Color.holoToolText.opacity(0.22))
+                .frame(height: 0.5)
+                .accessibilityHidden(true)
         }
         .padding(.top, HoloSpacing.md)
-        .padding(.bottom, HoloSpacing.xs)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
-    /// 行组容器：极淡底色分组，行透明+行间细线（沿用视觉改版范式）
+    /// 行组容器（纸页化）：无底色无卡片，行间 0.5pt 通栏发丝线
     private func rowsContainer(_ members: [TaskRecordSnapshot], isHistory: Bool = false) -> some View {
         VStack(spacing: 0) {
             ForEach(members) { member in
                 row(member, isHistoryRow: isHistory)
                 if member.id != members.last?.id {
-                    Rectangle()
-                        .fill(Color.holoDivider.opacity(0.5))
-                        .frame(height: 0.5)
-                        .padding(.leading, TaskExperienceRowLayout.textInset)
+                    HoloHairlineDivider()
                 }
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: HoloRadius.lg, style: .continuous)
-                .fill(Color.primary.opacity(0.03))
-        )
         // 划完线落库后行淡出收起，不是整行瞬间消失
         .animation(reduceMotion ? nil : HoloAnimation.smooth, value: members.map(\.id))
-        .padding(.bottom, HoloSpacing.md)
+        .padding(.bottom, HoloSpacing.sm)
     }
 
     // MARK: - 历史范围内容（已完成/归档连续列表，§3.4 末段）
@@ -751,6 +709,7 @@ struct TaskExperienceView: View {
             isCompleted: member.completed,
             isHistoryRow: isHistoryRow,
             isInTodayPlan: model.todayEntryIDs.contains(member.id),
+            horizontalInset: 0,
             onToggleCompletion: { toggleCompletion(member) },
             onOpenDetail: { detailSelection = member.id },
             onClassify: { classificationTarget = member },
@@ -983,8 +942,7 @@ struct TaskExperienceView: View {
         }
         context.plannedStart = plannedStart
         context.plannedEnd = plannedEnd
-        creationContext = context
-        showCreationSheet = true
+        creationPresentation = CreationPresentation(context: context)
     }
 
     /// 日历选中日新增：计划=当天默认规则（其他日 09:00–10:00）；不预填截止

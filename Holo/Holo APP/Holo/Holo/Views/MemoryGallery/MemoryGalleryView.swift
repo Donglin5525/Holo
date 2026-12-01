@@ -139,75 +139,40 @@ struct MemoryGalleryView: View {
     // MARK: - Navigation Bar
 
     private var navigationBar: some View {
-        // 原型 appnav 1:1（2026-11-14 东林拍板）：返回 | 居中衬线标题 | 「📅 找日期」
-        // 文字按钮（accent 橙、13pt、16pt 图标）；底 1px 细线；拨动开关按减法设计撤出。
-        ZStack {
-            HStack(spacing: 0) {
-                Button {
-                    close()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(Color.galleryInk)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "返回"))
-
-                Spacer(minLength: 0)
-
-                if selectedTab == .insight {
-                    // 洞察 Tab 只经旧深链可达（聊天/个人页「查看新记忆」）：落进来后给拨动开关作出口，
-                    // 否则进得去出不来；此态下「找日期」对洞察无意义故不显示（对抗审查必改2）。
-                    MemoryViewToggleSwitch(selectedTab: $selectedTab)
-                } else {
-                    HStack(spacing: 2) {
-                        // 随机漫步直达（11-15 东林实报「藏太深」）：顶栏常驻，面板内入口保留
-                        Button {
-                            findDateModel.openWalkDirectly()
-                        } label: {
-                            Image(systemName: "smallcircle.filled.circle")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Color.galleryAccent)
-                                .frame(width: 40, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("随机漫步")
-                        .accessibilityIdentifier("memoryGallery.randomWalkEntry")
-                        Button {
-                            findDateModel.open()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "calendar")
-                                    .font(.system(size: 16, weight: .medium))
-                                Text("找日期")
-                                    .font(.system(size: 13))
-                            }
-                            .foregroundStyle(Color.galleryAccent)
-                            .padding(.horizontal, 5)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("memoryGallery.findDate")
+        // 统一页面头（compact）：返回｜居中「记忆长廊」｜随机漫步 + 找日期；
+        // 洞察 Tab 只经旧深链可达：落进来后给拨动开关作出口，此态下「找日期」对洞察无意义故不显示。
+        HoloPageHeader(
+            title: String(localized: "记忆长廊"),
+            style: .compact,
+            onBack: { close() }
+        ) {
+            if selectedTab == .insight {
+                MemoryViewToggleSwitch(selectedTab: $selectedTab)
+            } else {
+                HStack(spacing: 2) {
+                    // 随机漫步直达（11-15 东林实报「藏太深」）：顶栏常驻，面板内入口保留
+                    HoloIconButton(systemName: "smallcircle.filled.circle", title: "随机漫步", showsSurface: true) {
+                        findDateModel.openWalkDirectly()
                     }
+                    .accessibilityIdentifier("memoryGallery.randomWalkEntry")
+                    Button {
+                        findDateModel.open()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 16, weight: .medium))
+                            Text("找日期")
+                                .font(.system(size: 13))
+                        }
+                        .foregroundStyle(Color.galleryAccent)
+                        .padding(.horizontal, 5)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("memoryGallery.findDate")
                 }
             }
-            .padding(.horizontal, 12)
-
-            Text("记忆长廊")
-                .font(.system(size: 18.4, weight: .bold, design: .serif))
-                .foregroundColor(Color.galleryInk)
-                .allowsHitTesting(false)
-        }
-        .frame(maxWidth: .infinity, minHeight: 53, maxHeight: 53)
-        .background(Color.galleryPaper)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.galleryRule)
-                .frame(height: 1)
         }
     }
 

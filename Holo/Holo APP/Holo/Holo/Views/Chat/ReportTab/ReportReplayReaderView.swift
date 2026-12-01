@@ -31,33 +31,6 @@ struct ReportReplayReaderView: View {
     }
 
     private var topBar: some View {
-        HStack {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.holoTextPrimary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.holoTextSecondary.opacity(0.1), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "返回"))
-
-            Spacer()
-
-            Text("周期回放")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(.holoTextPrimary)
-
-            Spacer()
-
-            // 与左侧按钮对称的占位，保证标题真正居中
-            Color.clear
-                .frame(width: 32, height: 32)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial)
+        HoloPageHeader(title: String(localized: "周期回放"), style: .compact, onBack: { dismiss() })
     }
 }

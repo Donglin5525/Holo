@@ -117,12 +117,17 @@ struct TrendChartView: View {
                 Text("这个期间还没有收支记录")
                     .font(.holoCaption)
                     .foregroundStyle(Color.holoToolTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("记一笔，下次打开就能看到收支走势。")
                     .font(.caption)
                     .foregroundStyle(Color.holoToolTextSecondary.opacity(0.8))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: compactMode ? 84 : 120)
+            // 最小高度保留原版式，大字号下可向下撑开，不再用「…」截断
+            .frame(minHeight: compactMode ? 84 : 120)
         }
     }
 

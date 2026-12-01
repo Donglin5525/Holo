@@ -224,88 +224,57 @@ struct HabitModuleContainer: View {
     // MARK: 头部（按当前页面切换标题与动作）
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                if isSingleReviewShown {
-                    Button {
-                        model.reviewRoute = .overview
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.holoToolText)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoloPressStyle())
-                    .holoHover()
-                    .accessibilityIdentifier("habit.single.back")
-                    .accessibilityLabel(Text(String(localized: "返回回顾整体")))
-                } else {
-                    Button {
-                        close()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.holoToolText)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoloPressStyle())
-                    .holoHover()
-                    .accessibilityIdentifier("habit.back")
-                }
+        HoloPageHeader(
+            title: headerTitle,
+            kicker: isSingleReviewShown ? nil : HoloPageHeaderKicker.date(model.projectionNow),
+            onBack: headerBackAction,
+            backAccessibilityId: isSingleReviewShown ? "habit.single.back" : "habit.back",
+            backAccessibilityLabel: isSingleReviewShown ? String(localized: "返回回顾整体") : String(localized: "返回"),
+            titleAccessibilityId: "habit.title"
+        ) {
+            headerTrailing
+        }
+        .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: headerTitle)
+    }
 
-                Spacer()
+    private func headerBackAction() {
+        if isSingleReviewShown {
+            model.reviewRoute = .overview
+        } else {
+            close()
+        }
+    }
 
-                if isSingleReviewShown {
-                    Button {
-                        if case .single(let id) = model.reviewRoute {
-                            openSettingsAfterSheetDismiss(id)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.holoToolText)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoloPressStyle())
-                    .holoHover()
-                    .accessibilityLabel(Text(String(localized: "习惯设置")))
-                } else if model.selectedTab == .today {
-                    Button {
-                        addHabitDraft = HabitPrefillDraft()
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.holoToolOnAction)
-                            .frame(width: 38, height: 38)
-                            .background(Circle().fill(Color.holoToolAction))
-                    }
-                    .frame(width: 44, height: 44)
-                    .buttonStyle(HoloPressStyle())
-                    .holoHover()
-                    .accessibilityIdentifier("habit.add")
-                    .accessibilityLabel(Text(String(localized: "新增习惯")))
-
-                    moreButton
-                } else {
-                    // 回顾页没有新增/打卡主动作（V2 §4）
-                    moreButton
+    @ViewBuilder
+    private var headerTrailing: some View {
+        if isSingleReviewShown {
+            HoloIconButton(systemName: "ellipsis", title: "习惯设置", showsSurface: true) {
+                if case .single(let id) = model.reviewRoute {
+                    openSettingsAfterSheetDismiss(id)
                 }
             }
+            .holoHover()
+        } else if model.selectedTab == .today {
+            Button {
+                addHabitDraft = HabitPrefillDraft()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.holoToolOnAction)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color.holoToolAction))
+            }
+            .frame(width: 44, height: 44)
+            .buttonStyle(HoloPressStyle())
+            .holoHover()
+            .accessibilityIdentifier("habit.add")
+            .accessibilityLabel(Text(String(localized: "新增习惯")))
 
-            Text(headerTitle)
-                .font(.system(size: 24, weight: .bold))
-                .foregroundColor(.holoToolText)
-                .contentTransition(.opacity)
-                .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: headerTitle)
-                .accessibilityIdentifier("habit.title")
+            moreButton
+        } else {
+            // 回顾页没有新增/打卡主动作（V2 §4）
+            moreButton
         }
-        .padding(.horizontal, HoloSpacing.md)
-        .padding(.top, -6)
-        .padding(.bottom, HoloSpacing.xs)
-        .background(Color.holoToolBackground)
     }
 
     private var headerTitle: String {
@@ -314,45 +283,25 @@ struct HabitModuleContainer: View {
     }
 
     private var moreButton: some View {
-        Button {
+        HoloIconButton(systemName: "ellipsis", title: "更多选项", showsSurface: true) {
             optionsInitialPage = nil
             showOptionsSheet = true
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.holoToolText)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(HoloPressStyle())
         .holoHover()
         .accessibilityIdentifier("habit.more")
-        .accessibilityLabel(Text(String(localized: "更多选项")))
     }
 
     // MARK: 底部导航
 
     private var tabBar: some View {
-        GeometryReader { geo in
-            let bottomInset = max(geo.safeAreaInsets.bottom, 20)
-            HStack(spacing: 0) {
-                ForEach(HabitModuleViewModel.Tab.allCases, id: \.self) { tab in
-                    tabButton(tab)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .padding(.bottom, bottomInset)
-            .background(
-                Color.holoToolSurface
-                    .shadow(color: HoloShadow.card, radius: 10, x: 0, y: -2)
-                    .ignoresSafeArea(edges: .bottom)
-            )
-        }
-        .frame(height: 88)
-        .frame(maxWidth: .infinity)
-        .background(Color.holoToolSurface.ignoresSafeArea(edges: .bottom))
-        .zIndex(40)
+        HoloModuleTabBar(
+            items: HabitModuleViewModel.Tab.allCases.map {
+                HoloModuleTabItem(id: $0, icon: $0.icon, title: $0.displayName,
+                                  accessibilityId: "habit.tab.\($0.rawValue)")
+            },
+            selection: $model.selectedTab,
+            reduceMotion: reduceMotion
+        )
     }
 
     private var topTabBar: some View {
@@ -389,33 +338,6 @@ struct HabitModuleContainer: View {
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.vertical, HoloSpacing.sm)
         .background(Color.holoToolBackground)
-    }
-
-    private func tabButton(_ tab: HabitModuleViewModel.Tab) -> some View {
-        let isSelected = model.selectedTab == tab
-        return Button {
-            withAnimation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion)) {
-                model.selectedTab = tab
-            }
-        } label: {
-            VStack(spacing: 4) {
-                Circle()
-                    .fill(Color.holoPrimary)
-                    .frame(width: 4, height: 4)
-                    .scaleEffect(isSelected ? 1 : 0.01)
-                    .opacity(isSelected ? 1 : 0)
-                Image(systemName: tab.icon)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-                Text(tab.displayName)
-                    .font(.holoTinyLabel)
-                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HoloPressStyle())
-        .accessibilityIdentifier("habit.tab.\(tab.rawValue)")
     }
 
     // MARK: 弹层交接

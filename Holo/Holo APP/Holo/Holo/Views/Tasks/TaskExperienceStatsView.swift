@@ -67,7 +67,7 @@ struct TaskExperienceStatsView: View {
                             listBreakdownCard(analytics)
                             matterCard(analytics)
                         }
-                        todayPlanCard()
+                        todayPlanCard(startingOn: analytics.start)
                         attentionCard(analytics)
                         footnotes(analytics)
                     } else if model.isLoading {
@@ -93,6 +93,10 @@ struct TaskExperienceStatsView: View {
             selectedListSegmentID = nil
             selectedHeatDay = nil
         }
+        .onChange(of: model.weekStartDay) { _, _ in
+            selectedListSegmentID = nil
+            selectedHeatDay = nil
+        }
         .sheet(item: $drilldown) { kind in
             TaskStatsDrilldownSheet(model: model, kind: kind, repository: repository)
         }
@@ -115,33 +119,7 @@ struct TaskExperienceStatsView: View {
     // MARK: - 头部
 
     private var headerView: some View {
-        HStack {
-            Button {
-                onBack()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.holoNestedCardBackground))
-                    .contentShape(Circle())
-            }
-            .accessibilityLabel(Text("返回"))
-            Spacer()
-            VStack(spacing: 1) {
-                Text("统计")
-                    .font(.holoHeading)
-                    .foregroundColor(.holoTextPrimary)
-                Text("全部任务")
-                    .font(.holoTinyLabel)
-                    .foregroundColor(.holoTextSecondary)
-            }
-            Spacer()
-            Color.clear.frame(width: 34, height: 34)
-        }
-        .padding(.horizontal, HoloSpacing.page)
-        .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoBackground)
+        HoloPageHeader(title: String(localized: "统计"), style: .compact, onBack: onBack)
     }
 
     // MARK: - 期间条（档位 + 箭头 + 完整日期）
@@ -160,6 +138,10 @@ struct TaskExperienceStatsView: View {
                                 Text(kind.title)
                             }
                         }
+                    }
+                    if model.kind == .week {
+                        Divider()
+                        weekStartMenu
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -200,6 +182,23 @@ struct TaskExperienceStatsView: View {
         .padding(HoloSpacing.md)
         .background(Color.holoCardBackground)
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
+    }
+
+    private var weekStartMenu: some View {
+        let weekdays: [Weekday] = [.monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday]
+        return Menu {
+            Picker("每周起始日", selection: Binding(
+                get: { model.weekStartDay },
+                set: { model.setWeekStartDay($0) }
+            )) {
+                ForEach(weekdays, id: \.self) { day in
+                    Text(day.displayTitle).tag(day)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("每周起始日", systemImage: "calendar")
+        }
     }
 
     private enum PeriodDirection {
@@ -487,7 +486,7 @@ struct TaskExperienceStatsView: View {
 
             CalendarHeatmapGridView(
                 days: heatDays(analytics),
-                weekdayLabels: [String(localized: "一"), "", String(localized: "三"), "", String(localized: "五"), "", ""],
+                weekdayLabels: heatWeekdayLabels(analytics),
                 showsMonthAxis: true,
                 palette: .mist,
                 style: .dots,
@@ -533,6 +532,13 @@ struct TaskExperienceStatsView: View {
                 count: day.completedCount,
                 isFuture: day.start > todayStart
             )
+        }
+    }
+
+    private func heatWeekdayLabels(_ analytics: TaskAnalyticsSnapshot) -> [String] {
+        guard let start = analytics.heatDays.first?.start else { return [] }
+        return weekLabels(startingOn: start).enumerated().map { index, label in
+            [0, 2, 4].contains(index) ? label : ""
         }
     }
 
@@ -716,7 +722,7 @@ struct TaskExperienceStatsView: View {
     // MARK: - Today 计划达成（P2：仅周档，逐日计划 vs 完成）
 
     @ViewBuilder
-    private func todayPlanCard() -> some View {
+    private func todayPlanCard(startingOn date: Date) -> some View {
         if let week = model.todayPlanWeek, week.plannedTotal > 0 {
             VStack(spacing: HoloSpacing.md) {
                 Text("Today 计划达成")
@@ -730,9 +736,10 @@ struct TaskExperienceStatsView: View {
                     .foregroundColor(.holoTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
+                let labels = weekLabels(startingOn: date)
                 HStack(spacing: 6) {
-                    ForEach(Array(week.days.enumerated()), id: \.offset) { index, day in
-                        todayPlanDayCell(weekdayIndex: index, day: day)
+                    ForEach(Array(zip(labels, week.days).enumerated()), id: \.offset) { _, entry in
+                        todayPlanDayCell(weekdayLabel: entry.0, day: entry.1)
                     }
                 }
             }
@@ -742,9 +749,9 @@ struct TaskExperienceStatsView: View {
         }
     }
 
-    private func todayPlanDayCell(weekdayIndex: Int, day: TaskStatsViewModel.TodayPlanDay?) -> some View {
+    private func todayPlanDayCell(weekdayLabel: String, day: TaskStatsViewModel.TodayPlanDay?) -> some View {
         VStack(spacing: 4) {
-            Text(todayWeekdayLabel(weekdayIndex))
+            Text(weekdayLabel)
                 .font(.holoTinyLabel)
                 .foregroundColor(.holoTextPlaceholder)
             if let day {
@@ -764,13 +771,10 @@ struct TaskExperienceStatsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func todayWeekdayLabel(_ index: Int) -> String {
-        let labels = [
-            String(localized: "一"), String(localized: "二"), String(localized: "三"),
-            String(localized: "四"), String(localized: "五"), String(localized: "六"),
-            String(localized: "日")
-        ]
-        return labels.indices.contains(index) ? labels[index] : ""
+    private func weekLabels(startingOn date: Date) -> [String] {
+        let weekdays = Weekday.allCases
+        let firstIndex = model.calendar.component(.weekday, from: date) - 1
+        return (weekdays.dropFirst(firstIndex) + weekdays.prefix(firstIndex)).map(\.shortDisplayTitle)
     }
 
     // MARK: - 观察 + 当前待处理（截至现在，§7.9）

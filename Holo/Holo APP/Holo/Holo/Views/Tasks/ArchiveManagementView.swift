@@ -154,31 +154,7 @@ struct ArchiveManagementView: View {
     // MARK: - 顶部导航栏
 
     private var headerView: some View {
-        HStack {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.holoTextPrimary)
-                    .frame(width: 44, height: 44)
-            }
-
-            Spacer()
-
-            Text("归档管理")
-                .font(.holoHeading)
-                .foregroundColor(.holoTextPrimary)
-
-            Spacer()
-
-            // 占位，保持标题居中
-            Color.clear
-                .frame(width: 44, height: 44)
-        }
-        .padding(.horizontal, HoloSpacing.md)
-        .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoBackground)
+        HoloPageHeader(title: String(localized: "归档管理"), style: .compact, onBack: { dismiss() })
     }
 
     // MARK: - 标签页选择器

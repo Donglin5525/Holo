@@ -19,6 +19,10 @@ struct UserProfileEditorView: View {
     @AppStorage(UserDisplayNameSettings.displayNameKey)
     private var displayName = UserDisplayNameSettings.fallbackDisplayName
 
+    /// true = 在外层导航栈内被推入（弹层里「进入页面」，不再叠第二个抽屉）；
+    /// false = 自带 NavigationStack 的弹层
+    var isPushed = false
+
     @State private var nicknameDraft = ""
     @State private var didInitializeNickname = false
     @State private var selectedPhotoItem: PhotosPickerItem?
@@ -61,26 +65,12 @@ struct UserProfileEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: HoloSpacing.xl) {
-                    avatarEditor
-                    nicknameEditor
-                    privacyNote
-                }
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.vertical, HoloSpacing.xl)
-                .holoContentColumn(paintsBackground: false)
-            }
-            .background(Color.holoBackground)
-            .navigationTitle("个人资料")
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { requestClose() }
-                }
+        // 推入模式复用外层导航栈；弹层模式自带 NavigationStack
+        Group {
+            if isPushed {
+                editorContent
+            } else {
+                NavigationStack { editorContent }
             }
         }
         .onAppear {
@@ -174,6 +164,39 @@ struct UserProfileEditorView: View {
         .interactiveDismissDisabled(isProcessing || hasUnsavedNickname)
         .sheetDismissGuard { requestClose() }
         .unsavedChangesAlert(isPresented: $showDiscardNicknameAlert, onConfirmDismiss: { dismiss() })
+    }
+
+    private var editorContent: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: HoloSpacing.xl) {
+                avatarEditor
+                nicknameEditor
+                privacyNote
+            }
+            .padding(.horizontal, HoloSpacing.lg)
+            .padding(.vertical, HoloSpacing.xl)
+            .holoContentColumn(paintsBackground: false)
+        }
+        .background(Color.holoBackground)
+        .navigationTitle("个人资料")
+        #if canImport(UIKit)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            if isPushed {
+                // 推入页的返回同样走 requestClose：有未保存昵称先确认再退出
+                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                    HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) { requestClose() }
+                        .accessibilityIdentifier("page.back")
+                }
+            } else {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { requestClose() }
+                }
+            }
+        }
+        // 返回由上面的返回钮接管（系统返回键隐藏，边缘右滑返回不受影响）
+        .navigationBarBackButtonHidden(isPushed)
     }
 
     private var avatarEditor: some View {

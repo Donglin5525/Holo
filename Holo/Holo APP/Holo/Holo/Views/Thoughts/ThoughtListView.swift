@@ -1063,62 +1063,48 @@ struct ThoughtListView: View {
             // 返回与其他根模块（财务/习惯/任务/长廊）同位最左；左缘右滑沿用全 App 返回手势。
             // 2026-10-22 挑刺修复：原 spacing:0 三钮零间距拥挤，且侧栏钮与标题重复同一动作——
             // 侧栏入口收敛进标题（图标表意），按钮热区统一 HoloIconButton 44pt。
-            HStack(spacing: HoloSpacing.xs) {
-                HoloIconButton(systemName: "chevron.left",
-                               title: "返回 Holo",
-                               showsSurface: true) {
-                    onBack()
-                }
-
-                Button {
-                    onOpenSidebar()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "sidebar.leading")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.holoToolTextSecondary)
-                        Text(sidebarScopeTitle)
-                            .font(ThoughtLayout.title)
-                            .foregroundColor(.holoToolText)
-                            .lineLimit(1)
+            HoloPageHeader(
+                title: sidebarScopeTitle,
+                style: .large,
+                kicker: HoloPageHeaderKicker.date(Date()),
+                onBack: { onBack() },
+                backAccessibilityLabel: String(localized: "返回 Holo")
+            ) {
+                HStack(spacing: HoloSpacing.xs) {
+                    HoloIconButton(systemName: "sidebar.leading",
+                                   title: "打开导航侧栏",
+                                   showsSurface: true) {
+                        onOpenSidebar()
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "打开导航侧栏，当前范围：\(sidebarScopeTitle)"))
+                    .accessibilityLabel(String(localized: "打开导航侧栏，当前范围：\(sidebarScopeTitle)"))
 
-                Spacer()
-
-                if isWideLayout {
-                    Button {
-                        showAddThought = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text("新建")
-                                .font(ThoughtLayout.secondary.weight(.semibold))
+                    if isWideLayout {
+                        Button {
+                            showAddThought = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("新建")
+                                    .font(ThoughtLayout.secondary.weight(.semibold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .frame(height: 34)
+                            .background(Capsule().fill(Color.holoPrimary))
                         }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .frame(height: 34)
-                        .background(Capsule().fill(Color.holoPrimary))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "新增想法"))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "新增想法"))
-                }
 
-                HoloIconButton(systemName: "gearshape",
-                               title: "想法设置",
-                               showsSurface: true) {
-                    showThoughtSettings = true
+                    HoloIconButton(systemName: "gearshape",
+                                   title: "想法设置",
+                                   showsSurface: true) {
+                        showThoughtSettings = true
+                    }
+                    .accessibilityIdentifier("thoughts.settings.open")
                 }
-                .accessibilityIdentifier("thoughts.settings.open")
             }
-            .padding(.horizontal, ThoughtLayout.pageInset)
-            .padding(.vertical, HoloSpacing.sm)
-            .background(Color.holoToolBackground)
         } else {
             legacyHeaderView
         }

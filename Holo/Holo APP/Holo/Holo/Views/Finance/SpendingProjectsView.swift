@@ -33,6 +33,13 @@ struct SpendingProjectsView: View {
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+            HoloPageHeader(title: String(localized: "固定支出"), style: .compact, onBack: onBack) {
+                FinanceHeaderAddButton(
+                    accessibilityLabelText: String(localized: "添加固定支出"),
+                    accessibilityId: "finance.addSpendingProject"
+                ) { showAdd = true }
+            }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     Picker("固定支出分类", selection: $selectedSegment) {
@@ -54,29 +61,11 @@ struct SpendingProjectsView: View {
                 // 底部避让：财务底栏实测高 122pt，保证最后一行可完整滚出
                 .padding(.bottom, 120)
             }
-            .background(Color.holoToolBackground)
-            .navigationTitle("固定支出")
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.holoToolBackground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                    Button(action: onBack) {
-                        Image(systemName: "chevron.left")
-                            .holoIconSize(.md, weight: .semibold)
-                            .foregroundStyle(Color.holoToolText)
-                    }
-                }
-                ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                    Button { showAdd = true } label: {
-                        Image(systemName: "plus")
-                            .holoIconSize(.md, weight: .medium)
-                            .foregroundStyle(Color.holoToolText)
-                    }
-                }
             }
+            .background(Color.holoToolBackground)
+            #if canImport(UIKit)
+            .toolbar(.hidden, for: .navigationBar)
+            #endif
             .sheet(isPresented: $showAdd) {
                 AddSpendingProjectSheet(
                     initialMode: selectedSegment == .asset ? .asset : .subscription

@@ -65,10 +65,10 @@ struct FinanceSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HoloPageHeader(title: String(localized: "搜索"), style: .compact, onBack: { dismiss() })
+
             // 搜索栏
             searchBar
-
-            Divider()
 
             // 内容区域
             ScrollView {
@@ -125,16 +125,6 @@ struct FinanceSearchView: View {
 
     private var searchBar: some View {
         HStack(spacing: HoloSpacing.sm) {
-            // 取消按钮
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.holoTextPrimary)
-                    .frame(width: 36, height: 36)
-            }
-
             // 搜索输入框（精确结果模式=只读结果视图：灰化+锁定图标，明示不可编辑）
             HStack(spacing: 8) {
                 Image(systemName: isExactResultMode ? "lock" : "magnifyingglass")

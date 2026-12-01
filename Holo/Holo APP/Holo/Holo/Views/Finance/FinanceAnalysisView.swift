@@ -143,19 +143,10 @@ struct FinanceAnalysisView: View {
 
     private var headerView: some View {
         HStack(spacing: HoloSpacing.sm) {
-            Button {
+            HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
                 onBack()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .holoIconSize(.sm, weight: .semibold)
-                    .foregroundColor(.holoToolText)
-                    .frame(width: 34, height: 34)
-                    .background(Color.holoToolSurface)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "返回"))
+            .accessibilityIdentifier("page.back")
 
             Spacer(minLength: 4)
 
@@ -168,9 +159,9 @@ struct FinanceAnalysisView: View {
             Spacer(minLength: 4)
 
             // 占位保持日期胶囊严格居中
-            Color.clear.frame(width: 34, height: 34)
+            Color.clear.frame(width: 44, height: 44)
         }
-        .padding(.horizontal, HoloSpacing.md)
+        .padding(.horizontal, HoloSpacing.sm)
         .padding(.top, 4)
         .padding(.bottom, HoloSpacing.xs)
     }

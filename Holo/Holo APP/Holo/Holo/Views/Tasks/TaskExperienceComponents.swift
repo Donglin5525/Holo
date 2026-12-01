@@ -28,8 +28,12 @@ struct TaskRowActionHandlers {
 
 enum TaskExperienceRowLayout {
     static let horizontalInset: CGFloat = 14
-    static let gap: CGFloat = 14
+    /// 勾选圈靠左贴在 44pt 热区内，文字紧随（纸页化：圈与标题间视觉距约 26pt）
+    static let gap: CGFloat = 4
     static let actionSide: CGFloat = 44
+    /// 勾选圈直径与描边（纸页化：墨色细线圈）
+    static let ringDiameter: CGFloat = 22
+    static let ringLineWidth: CGFloat = 1.2
     static let textInset: CGFloat = horizontalInset + actionSide + gap
 }
 
@@ -43,6 +47,8 @@ struct TaskExperienceRow: View {
 
     /// 是否已加入今日安排（长按菜单文案与动作状态化）
     var isInTodayPlan: Bool = false
+    /// 行左右内边距：纸页列表（通栏发丝线、无卡）传 0，与分组头对齐
+    var horizontalInset: CGFloat = TaskExperienceRowLayout.horizontalInset
 
     let onToggleCompletion: () -> Void
     let onOpenDetail: () -> Void
@@ -73,7 +79,7 @@ struct TaskExperienceRow: View {
         HStack(alignment: .top, spacing: TaskExperienceRowLayout.gap) {
             // 进度环：点=完成/撤回整卡；弧=子任务进度（无子任务是细空环）
             Button(action: onToggleCompletion) {
-                progressRing.frame(width: TaskExperienceRowLayout.actionSide, height: TaskExperienceRowLayout.actionSide, alignment: .top)
+                progressRing.frame(width: TaskExperienceRowLayout.actionSide, height: TaskExperienceRowLayout.actionSide, alignment: .topLeading)
                     .contentShape(Rectangle())
             }
                 .buttonStyle(.plain)
@@ -90,13 +96,13 @@ struct TaskExperienceRow: View {
                     }
                     withAnimation(HoloAnimation.snappy) { isExpanded.toggle() }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         // 完成即划掉：墨线从左往右划过标题，划完文字淡为完成色（审美七项 P2）
                         HoloInkStrikeText(
                             text: member.title,
                             isStruck: isCompleting || isCompleted,
-                            font: .system(.body).weight(.semibold),
-                            activeColor: .holoTextPrimary,
+                            font: .system(.body),
+                            activeColor: .holoToolText,
                             doneColor: .holoToolTextSecondary,
                             strikeColor: .holoToolText.opacity(0.75)
                         )
@@ -107,7 +113,7 @@ struct TaskExperienceRow: View {
                         // 唯一辅助信息：历史行报完成时间；进行中报截止（今天橙/逾期红）
                         if let auxiliary = auxiliaryText {
                             Text(auxiliary.text)
-                                .holoText(.metadata)
+                                .font(.caption)
                                 .foregroundColor(auxiliary.color)
                         }
 
@@ -136,8 +142,8 @@ struct TaskExperienceRow: View {
                 .accessibilityLabel(isExpanded ? String(localized: "收起子任务") : String(localized: "展开子任务"))
             }
         }
-        .padding(.horizontal, TaskExperienceRowLayout.horizontalInset)
-        .padding(.vertical, 14)
+        .padding(.horizontal, horizontalInset)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .contextMenu { rowActions }
         .opacity(isCompleting ? 0.55 : 1)
@@ -150,24 +156,24 @@ struct TaskExperienceRow: View {
         let fraction = items.isEmpty ? 0 : Double(items.filter(\.isChecked).count) / Double(items.count)
         return ZStack {
             Circle()
-                .stroke(Color.holoToolTextSecondary.opacity(0.24), lineWidth: 1.2)
+                .strokeBorder(Color.holoToolText.opacity(0.85), lineWidth: TaskExperienceRowLayout.ringLineWidth)
             if !items.isEmpty {
                 // 至少留一粒起点弧：0 完成也能看出「这行有进度系统」
                 Circle()
                     .trim(from: 0, to: max(fraction, 0.05))
-                    .stroke(Color.holoTextPrimary,
-                            style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
+                    .stroke(Color.holoToolText,
+                            style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(HoloAnimation.snappy, value: fraction)
             }
             if isCompleting || isCompleted {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(.holoTextPrimary)
+                    .foregroundColor(.holoToolText)
             }
         }
-        .frame(width: 26, height: 26)
-        .padding(.top, 1)
+        .frame(width: TaskExperienceRowLayout.ringDiameter, height: TaskExperienceRowLayout.ringDiameter)
+        .padding(.top, 11)
         .contentShape(Circle())
     }
 
@@ -266,8 +272,9 @@ struct TaskExperienceRow: View {
         if isOverdueRow {
             return (natural + String(localized: " · 已逾期"), .holoToolError)
         }
+        // 今天到期用墨色（不再用品牌橙：一页的橙只留给主操作钮）
         if calendar.isDateInToday(due) {
-            return (natural, .holoPrimary)
+            return (natural, .holoToolText)
         }
         return (natural, .holoToolTextSecondary)
     }

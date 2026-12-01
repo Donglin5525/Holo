@@ -21,33 +21,7 @@ struct FinanceSettingsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-            // 顶部栏
-            HStack {
-                Button {
-                    onBack()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.holoToolText)
-                        .frame(width: 36, height: 36)
-                        .background(Color.holoToolSurface)
-                        .clipShape(Circle())
-                        .shadow(color: Color.black.opacity(0.05), radius: 4, x: 0, y: 2)
-                }
-
-                Spacer()
-
-                Text("设置")
-                    .holoText(.pageTitle)
-                    .foregroundColor(.holoToolText)
-
-                Spacer()
-
-                Color.clear.frame(width: 36, height: 36)
-            }
-            .padding(.horizontal, HoloSpacing.lg)
-            .padding(.top, 0)
-            .padding(.bottom, HoloSpacing.md)
+            HoloPageHeader(title: String(localized: "设置"), style: .compact, onBack: onBack)
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: HoloSpacing.xl) {
@@ -80,6 +54,9 @@ struct FinanceSettingsView: View {
             }
         }
         .background(Color.holoToolBackground)
+        #if canImport(UIKit)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         }
         .sheet(isPresented: $showStrictModeIntro) { strictModeIntroSheet }
     }
@@ -169,14 +146,14 @@ private extension FinanceSettingsView {
 
     var automationSection: some View {
         // 直呼功能名不包「自动化」抽象分组：设置页里它是高频入口而非低频概念
-        HoloSettingsSection(title: "图片自动记账") {
+        HoloSettingsSection(title: "截图捕捉") {
             NavigationLink {
-                ReceiptBookingSettingsView()
+                ReceiptBookingSettingsView(showsCloseButton: false)
             } label: {
                 HoloSettingsRow(
-                    icon: "photo.badge.checkmark",
-                    title: "图片自动记账",
-                    subtitle: "操作按钮一按，自动识别账户与项目"
+                    icon: "viewfinder.circle",
+                    title: "截图捕捉",
+                    subtitle: "按一下操作按钮或敲背，自动记账、记待办与存想法"
                 ) {
                     HStack(spacing: HoloSpacing.sm) {
                         // 待复核角标（§11）：存在待复核项时显示数量
@@ -191,6 +168,7 @@ private extension FinanceSettingsView {
         }
         .onAppear {
             receiptDraftCount = ReceiptBookingResultStore.shared.loadDrafts().count
+                + ScreenshotCaptureResultStore.shared.loadDraftsSync().count
         }
     }
 }

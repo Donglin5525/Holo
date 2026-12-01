@@ -64,32 +64,7 @@ struct TaskStatsView: View {
     // MARK: - 顶部导航栏
 
     private var headerView: some View {
-        HStack {
-            // 返回按钮
-            Button {
-                onBack()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.holoTextPrimary)
-                    .frame(width: 44, height: 44)
-            }
-
-            Spacer()
-
-            // 标题
-            Text("统计")
-                .font(.holoHeading)
-                .foregroundColor(.holoTextPrimary)
-
-            Spacer()
-
-            // 占位
-            Color.clear.frame(width: 44, height: 44)
-        }
-        .padding(.horizontal, HoloSpacing.md)
-        .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoBackground)
+        HoloPageHeader(title: String(localized: "统计"), style: .compact, onBack: onBack)
     }
 
     // MARK: - 周期选择器

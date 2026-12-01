@@ -181,6 +181,8 @@ struct FinanceView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isExpandedWidth, evidenceReviewDeepLink == nil {
                 financeTabBarOnly
+                    // 底部导航最多到 xxxLarge（系统 TabBar 同口径），否则「固定支出」被截成「固…」
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -291,50 +293,29 @@ struct FinanceView: View {
     /// 底部导航栏：吸底全宽，5 个平等 Tab（账户/账本/统计/固定支出/设置）
     /// 骨架层（ContentView）已限宽 720：iPad 上整条栏跟随内容列宽，iPhone 撑满
     private var financeTabBarOnly: some View {
-        GeometryReader { geo in
-            let bottomInset = max(geo.safeAreaInsets.bottom, 20)
-            HStack(spacing: 0) {
-                ForEach(FinanceTab.allCases, id: \.self) { tab in
-                    financeTabButton(tab)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .padding(.bottom, bottomInset)
-            .background(
-                Color.holoToolSurface
-                    .shadow(color: HoloShadow.card, radius: 10, x: 0, y: -2)
-                    .ignoresSafeArea(edges: .bottom)
-            )
-        }
-        .frame(height: 88)
-        .frame(maxWidth: .infinity)
-        .background(Color.holoToolSurface.ignoresSafeArea(edges: .bottom))
-        .zIndex(40)
+        HoloModuleTabBar(
+            items: FinanceTab.allCases.map {
+                HoloModuleTabItem(id: $0, icon: $0.icon, title: $0.displayName,
+                                  accessibilityId: "finance.bottomTab.\($0.rawValue)")
+            },
+            selection: $selectedTab,
+            reduceMotion: reduceMotion
+        )
     }
 
     /// 悬浮新增按钮：账本页=记一笔；账户页=添加账户（此前账户页的 FAB 也弹记一笔，
     /// 「添加账户」却藏在导航栏小「+」里，2026-10-21 拍板按页签分语义）
     private var addTransactionFAB: some View {
-        Button {
+        HoloModuleFAB(
+            accessibilityId: selectedTab == .accounts ? "finance.fab.addAccount" : "finance.fab.addTransaction",
+            accessibilityLabel: selectedTab == .accounts ? "添加账户" : "记一笔"
+        ) {
             if selectedTab == .accounts {
                 showAddAccount = true
             } else {
                 showAddTransaction = true
             }
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 52, height: 52)
-                .background(Color.holoPrimary)
-                .clipShape(Circle())
-                .shadow(color: Color.holoPrimary.opacity(0.4), radius: 10, x: 0, y: 4)
         }
-        .buttonStyle(HoloPressStyle())
-        .holoHover()
-        .accessibilityIdentifier(selectedTab == .accounts ? "finance.fab.addAccount" : "finance.fab.addTransaction")
-        .accessibilityLabel(selectedTab == .accounts ? Text("添加账户") : Text("记一笔"))
         .padding(.trailing, 20)
         // 吸底 Tab 栏在位时抬高避开（88pt）；顶部切换条形态（v2 expanded）贴底即可
         .padding(.bottom, isExpandedWidth ? 24 : 104)
@@ -377,38 +358,6 @@ struct FinanceView: View {
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.vertical, HoloSpacing.sm)
         .background(Color.holoToolBackground)
-    }
-
-    /// 单个 Tab 按钮
-    private func financeTabButton(_ tab: FinanceTab) -> some View {
-        let isSelected = selectedTab == tab
-        return Button {
-            withAnimation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion)) {
-                selectedTab = tab
-            }
-        } label: {
-            VStack(spacing: 4) {
-                Circle()
-                    .fill(Color.holoPrimary)
-                    .frame(width: 4, height: 4)
-                    .scaleEffect(isSelected ? 1 : 0.01)
-                    .opacity(isSelected ? 1 : 0)
-
-                Image(systemName: tab.icon)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-
-                Text(tab.displayName)
-                    .font(.holoTinyLabel)
-                    .fontWeight(isSelected ? .bold : .medium)
-                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HoloPressStyle())
-        // UI 测试定位用 identifier（rawValue 不随语言变化）
-        .accessibilityIdentifier("finance.bottomTab.\(tab.rawValue)")
     }
 }
 

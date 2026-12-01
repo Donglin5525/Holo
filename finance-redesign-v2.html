@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>财务账本首页 · A+C 融合版</title>
+<link rel="stylesheet" href="docs/design/2026-11-28-探索五轮/_base.css">
+<style>
+:root{--teal:#4F8A8B;--up:#B84A3E;--down:#4E8C64}
+.phone.dark{--paper:#141311;--ink:#ECE7DD;--ink-deep:#F5F1E8;--ink-mid:#A39C90;--ink-soft:#7D776C;--rule:rgba(236,231,221,.14);--rule-strong:rgba(236,231,221,.32);--vermilion:#F08A5B;--paper-warm:#1D1B18;--up:#E57A6E;--down:#7DBF92}
+.row{flex-wrap:wrap}
+.dir{margin-top:44px}
+.pick{font-size:13px;margin-top:8px;max-width:940px;line-height:1.85}
+.pick b{font-family:var(--serif)}
+.box{background:#fff;border:.5px solid var(--rule-strong);border-radius:6px;padding:16px 20px;margin-top:14px;max-width:980px;font-size:13.5px;line-height:1.85}
+.box b{font-family:var(--serif)}
+.box ul,.box ol{padding-left:20px}
+/* 通用手机内件 */
+.nb{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;position:relative}
+.nb .bt{width:34px;height:34px;border-radius:50%;background:var(--paper-warm);display:flex;align-items:center;justify-content:center}
+.nb .bt svg{width:17px;height:17px;stroke-width:1.7}
+.nb .ct{position:absolute;left:50%;transform:translateX(-50%);font-size:16px;font-weight:600}
+.nb .rt{display:flex;gap:8px}
+.up{color:var(--up)}.dn{color:var(--down)}
+.mono{font-variant-numeric:tabular-nums}
+/* 读数 */
+.ro{padding:6px 22px 0;display:flex;justify-content:space-between;align-items:flex-end}
+.ro .lb{font-size:11.5px;color:var(--ink-mid)}
+.ro .nu{font-family:var(--serif);font-weight:700;font-size:35px;line-height:1.1;letter-spacing:-.4px;margin-top:3px}
+.ro .nu small{font-size:17px;font-weight:400;color:var(--ink-mid);letter-spacing:0}
+.ro .dl{text-align:right;padding-bottom:5px}
+.ro .dl b{display:block;font-size:14px;font-weight:600}
+.ro .dl span{font-size:10.5px;color:var(--ink-soft)}
+/* 预算 */
+.bg{padding:12px 22px 0}
+.bg .cp{display:flex;justify-content:space-between;font-size:11px;color:var(--ink-mid)}
+.bg .cp b{color:var(--ink);font-weight:500}
+.bg .tr{height:3px;border-radius:2px;background:var(--rule);margin-top:6px;position:relative}
+.bg .tr i{position:absolute;left:0;top:0;bottom:0;border-radius:2px}
+.bg .tr u{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--ink-mid)}
+/* 周条 */
+.wk{display:grid;grid-template-columns:repeat(7,1fr);padding:0 14px;margin-top:14px}
+.wk .c{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10px;color:var(--ink-soft)}
+.wk .d{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--ink)}
+.wk .d.s{background:var(--ink-deep);color:var(--paper);font-weight:600}
+.wk .d.t{color:var(--vermilion);font-weight:700}
+.wk .d.f{color:var(--stone)}
+.wk .b{height:18px;display:flex;align-items:flex-end}
+.wk .b i{width:6px;border-radius:2px 2px 0 0;background:var(--ink);opacity:.55}
+.wk .b i.o{background:var(--up);opacity:.85}
+.hd{height:22px;display:flex;align-items:center;justify-content:center}
+.hd i{width:34px;height:4px;border-radius:2px;background:var(--ink-soft);opacity:.35}
+/* 月历 */
+.mh{display:flex;justify-content:space-between;align-items:center;padding:6px 22px 0;font-size:13px;font-weight:600}
+.mh .sg{display:flex;gap:2px;font-size:11px;font-weight:400;color:var(--ink-soft);background:var(--paper-warm);border-radius:8px;padding:2px}
+.mh .sg span{padding:3px 9px;border-radius:6px}
+.mh .sg .on{background:var(--paper);color:var(--ink-deep);font-weight:600;box-shadow:0 .5px 2px rgba(0,0,0,.12)}
+.mg{display:grid;grid-template-columns:repeat(7,1fr);padding:2px 14px 0}
+.mg .w{font-size:10px;color:var(--ink-soft);text-align:center;padding:6px 0 3px}
+.mg .c{height:43px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:4px;gap:3px;font-size:15px}
+.mg .c .n{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.mg .c.e{color:var(--stone)} .mg .c.f{color:var(--stone)}
+.mg .c.s .n{background:var(--ink-deep);color:var(--paper);font-weight:600}
+.mg .c.t .n{color:var(--vermilion);font-weight:700}
+.mg .c.s.t .n{color:var(--paper)}
+.mg .c .b{height:12px;display:flex;align-items:flex-end}
+.mg .c .b i{width:6px;border-radius:2px 2px 0 0;background:var(--ink);opacity:.5}
+.mg .c .b i.o{background:var(--up);opacity:.85}
+.mg .c .a{font-size:10px;color:var(--ink-soft);line-height:1;font-variant-numeric:tabular-nums}
+.mg.am .c{height:46px}
+/* 流水 */
+.dh{display:flex;justify-content:space-between;align-items:baseline;padding:11px 22px 6px;font-size:12px;color:var(--ink-mid);border-bottom:.5px solid var(--rule-strong);margin:0 0}
+.dh b{color:var(--ink);font-weight:600;font-size:13px}
+.dh .bar{flex:1;margin:0 10px;height:3px;background:var(--rule);border-radius:2px;position:relative;align-self:center}
+.dh .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--ink);opacity:.5}
+.rw{display:flex;align-items:center;gap:12px;padding:11px 22px;border-bottom:.5px solid var(--rule)}
+.rw .dt{width:8px;height:8px;border-radius:50%;flex:none}
+.rw .tt{flex:1;min-width:0}
+.rw .tt b{display:block;font-weight:500;font-size:15px;line-height:1.3}
+.rw .tt em{font-style:normal;font-size:11px;color:var(--ink-soft)}
+.rw .am{font-size:15px;font-variant-numeric:tabular-nums}
+.rw .am.in{color:var(--down)}
+.fadeb{-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent);overflow:hidden}
+.mg .c .a.key{font-size:10px;color:var(--ink-deep);font-weight:600}
+/* B 图 */
+.ut{display:flex;gap:20px;padding:4px 22px 0;font-size:13px;color:var(--ink-soft)}
+.ut .on{color:var(--ink-deep);font-weight:600;border-bottom:1.5px solid var(--ink-deep);padding-bottom:5px}
+/* C 账簿 */
+.sc{position:absolute;right:6px;top:250px;display:flex;flex-direction:column;gap:7px;font-size:9px;color:var(--ink-soft);text-align:center;z-index:3}
+.sh2{position:absolute;left:0;right:0;bottom:56px;background:var(--paper);border-radius:18px 18px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.14);z-index:6;padding-bottom:8px}
+.sh2 .gr{width:34px;height:4px;border-radius:2px;background:var(--ink-soft);opacity:.35;margin:8px auto 2px}
+.scrim{position:absolute;inset:0;background:rgba(20,18,14,.28);z-index:5}
+.tbl{position:absolute;left:0;right:0;bottom:0;height:56px;border-top:.5px solid var(--rule);display:flex;justify-content:space-around;align-items:flex-start;padding-top:9px;background:var(--paper);font-size:10px;color:var(--ink-soft);z-index:4}
+.tbl span{display:flex;flex-direction:column;align-items:center;gap:3px}
+.tbl .on{color:var(--ink-deep);font-weight:600}
+.tbl .ic{width:21px;height:21px}
+.fb{position:absolute;right:18px;bottom:68px;width:48px;height:48px;border-radius:50%;background:var(--vermilion);color:#fff;display:flex;align-items:center;justify-content:center;z-index:4}
+.fb svg{width:21px;height:21px;stroke-width:1.9}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M9 3.5v4M15 3.5v4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+<symbol id="i-card" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M3.5 10.5h17"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M6 4.5h10a2 2 0 012 2V19.5H8a2 2 0 01-2-2z"/><path d="M9 9h6M9 12.5h4"/></symbol>
+<symbol id="i-bars" viewBox="0 0 24 24"><path d="M6 19V11M12 19V5M18 19v-6"/></symbol>
+<symbol id="i-repeat" viewBox="0 0 24 24"><path d="M5 10V8.5a2 2 0 012-2h11M15.5 3.5l3 3-3 3M19 14v1.5a2 2 0 01-2 2H6M8.5 20.5l-3-3 3-3"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 5v14M7 5L4 8M7 5l3 3M17 19V5M17 19l-3-3M17 19l3-3"/></symbol>
+<symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8.5a2 2 0 012-2h2l1.5-2h5l1.5 2h2a2 2 0 012 2V17a2 2 0 01-2 2H6a2 2 0 01-2-2z"/><circle cx="12" cy="12.5" r="3.2"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></symbol></defs></svg>
+<div class="wrap">
+<div class="head"><div class="kicker">HOLO · 2026-11-30 · 财务账本首页 · 第二版</div><h1>账本首页：A + C 融合版</h1>
+<p class="lead">按你的选择：A（周条 + 小柱 + 下拉月历）加 C（日期头右侧比例线、整月按天往下排）。你担心金额放进月历会密，我给了三种放法，一起摆出来让你比。</p></div>
+
+<section class="sec"><div class="sec-h"><h2><i>01</i>主页面</h2><small>默认态 · 稀疏态 · 深色</small></div>
+<div class="row" id="rA"></div>
+<div class="box"><b>相对上一版（20 分那版）改了什么：</b><ul>
+<li><b>流水占下半屏以上</b>，日历默认只是一条周条，不再霸屏。</li>
+<li><b>金额不再是满格数字</b>：周条和月历里默认是小柱，数字只在你要的时候出现。</li>
+<li><b>读数区三层干净分开</b>：左边「标签 + 大数」，右边单独一列涨跌（▼13.9% 绿 / ▲ 红 + 灰字「较上月同期」），再下面一条预算细线（用量分档上色：绿 &lt; 80% &lt; 朱砂 &lt; 100% &lt; 红）。</li>
+<li><b>日期头右侧的比例线</b>：每天一条细线，长度＝当日支出，翻账本时一眼看出哪天花得多。</li></ul></div></section>
+
+<section class="sec"><div class="sec-h"><h2><i>02</i>下拉月历：金额怎么放才不密</h2><small>三种放法，你挑</small></div>
+<div class="row" id="rB"></div>
+<div class="box"><b>我的建议选乙「重点」。</b>金额放全了（丙）是最容易密的：30 个数字，即使淡灰小字，也像表格。乙只让「花得多的几天」写数字，其余是小柱，信息量足够，也有重点。甲最干净，但看不到金额。<br>
+<b>三种都在月历右上角做成切换</b>，用户自己能换，默认用乙，你也可以默认用甲。</div></section>
+
+<section class="sec"><div class="sec-h"><h2><i>03</i>我替你定的涨跌色</h2></div>
+<div class="box"><ul>
+<li><b>红涨绿跌，只用在「变化」上</b>：读数右侧的环比、统计页的同比徽标、净收入同比。方向同时写成 ▲ / ▼ 和百分数，颜色只是加强。</li>
+<li><b>收入金额不再用绿色</b>，改成墨色加「+」号。原因：你定了「绿＝跌」，如果收入也是绿，就会出现「收入入账是绿、支出下降也是绿」的歧义。绿色在账本页只表示「下降」。</li>
+<li><b>预算细线的颜色是另一个语义</b>（用了多少），不是涨跌，所以沿用「绿 → 朱砂 → 红」的用量色阶。</li>
+<li><b>红柱＝单日 ≥ ¥1,000</b>，同样是「多」，用红；这是我加的，你不喜欢可以改成纯墨色。</li></ul></div></section>
+
+<section class="sec"><div class="sec-h"><h2><i>04</i>下一步</h2></div>
+<div class="box">你看完这版后：① 选月历金额放法（甲 / 乙 / 丙，默认哪个）；② 同意涨跌色的上面几条；确认后我再改成真代码，并造一份测试数据真机实拍给你，再提交。<br>
+<b>要同步改的规格：</b>实施包 P2（周条 / 月历手柄「保留」，月历格改成小柱 / 重点金额）；P0 页面骨架（页面头按 E1）。</div></section>
+</div>
+<script>
+const IC=n=>`<svg class="ic"><use href="#i-${n}"/></svg>`;
+const D=[1100,476,4954.29,122,0,837,219,356,313,0,40,500,455,765,100,559,1500,0,0,235,1100,367,56,1300,15,122,1200,531];/* 11/1–11/28 */
+const TOT=D.reduce((a,b)=>a+b,0);
+const BUD=20000, DAILY=BUD/30;
+const m0=n=>Math.round(n).toLocaleString('en-US');
+const k=n=>n>=1000?(n/1000).toFixed(1).replace(/\.0$/,'')+'k':Math.round(n);
+const MAXB=1500;
+const bh=(v,h)=>v<=0?0:Math.round(h*(0.22+0.78*Math.sqrt(Math.min(v,MAXB)/MAXB)));
+const bar=(v,h)=>v<=0?'':`<i class="${v>DAILY*1.5?'o':''}" style="height:${bh(v,h)}px"></i>`;
+const phone=(inner,o={})=>`<div class="phone${o.dark?' dark':''}"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="scr">${inner}${o.tab===false?'':TBL()}${o.fab===false?'':`<div class="fb">${IC('plus')}</div>`}</div></div>`;
+const TBL=()=>`<div class="tbl">${[['card','账户'],['book','账本'],['bars','统计'],['repeat','固定支出'],['gear','设置']].map(([i,n])=>`<span class="${n==='账本'?'on':''}">${IC(i)}${n}</span>`).join('')}</div>`;
+const nav=(t='账本')=>`<div class="nb"><span class="bt">${IC('back')}</span><span class="ct">${t}</span><div class="rt"><span class="bt">${IC('cam')}</span><span class="bt">${IC('search')}</span></div></div>`;
+const readout=(o={})=>`<div class="ro"><div><div class="lb">本月支出 · 11 月 ▾</div><div class="nu mono">¥${m0(o.tot??TOT)}<small>.${o.dec??'29'}</small></div></div><div class="dl"><b class="dn mono">▼ 13.9%</b><span>较上月同期</span></div></div>`;
+const budget=(pct=86,tickDay=28)=>`<div class="bg"><div class="cp"><span>预算 <b class="mono">¥20,000</b></span><span><b class="mono">已用 ${pct}%</b> · 还剩 <b class="mono">¥${m0(BUD-TOT)}</b></span></div><div class="tr"><i style="width:${pct}%;background:${pct>=100?'var(--up)':pct>=80?'var(--vermilion)':'var(--down)'}"></i><u style="left:${tickDay/30*100}%"></u></div></div>`;
+const rows=(a)=>a.map(([t,m,v,c,inc])=>`<div class="rw"><i class="dt" style="background:var(--${c})"></i><div class="tt"><b>${t}</b><em>${m}</em></div><span class="am ${inc?'in':''}">${inc?'+':''}${v}</span></div>`).join('');
+const TX28=[['午餐 麻辣烫','餐饮 · 微信','38.00','moss'],['数字人项目咖啡','人情 · 请客 · 支付宝','47.00','plum'],['房租 12 月','居住 · 银行卡','446.00','slate']];
+const dayh=(l,r,pct)=>`<div class="dh"><b>${l}</b>${pct!=null?`<span class="bar"><i style="width:${pct}%"></i></span>`:''}<span class="mono">${r}</span></div>`;
+/* A+C 融合 */
+const dow=['一','二','三','四','五','六','日'];
+const KEY=1000;
+function wkStrip(sel=28){const days=[23,24,25,26,27,28,29];return `<div class="wk">${days.map((d,i)=>{const v=d<=28?D[d-1]:0;return `<div class="c">${dow[i]}<div class="d ${d===sel?'s':''} ${d===28&&d!==sel?'t':''} ${d>28?'f':''}">${d}</div><div class="b">${bar(v,18)}</div></div>`}).join('')}</div>`}
+function monthGrid(mode,sel=28){let h='';dow.forEach(d=>h+=`<div class="w">${d}</div>`);for(let i=0;i<6;i++)h+='<div></div>';
+ for(let d=1;d<=30;d++){const v=d<=28?D[d-1]:0;const fut=d>28;let sub='';
+  if(!fut){
+   if(mode==='all') sub=`<div class="a">${v>0?k(v):'&nbsp;'}</div>`;
+   else if(mode==='key') sub=v>=KEY?`<div class="a key">${k(v)}</div>`:`<div class="b">${bar(v,12)}</div>`;
+   else sub=`<div class="b">${bar(v,12)}</div>`;
+  }
+  h+=`<div class="c ${fut?'f':''} ${d===sel?'s':''} ${d===28&&d!==sel?'t':''}"><div class="n">${d}</div>${sub||'<div class="b"></div>'}</div>`}
+ return `<div class="mg ${mode==='all'?'am':''}">${h}</div>`}
+const mhead=(mode)=>`<div class="mh"><span>2026 年 11 月</span><div class="sg"><span class="${mode==='bar'?'on':''}">走势</span><span class="${mode==='key'?'on':''}">重点</span><span class="${mode==='all'?'on':''}">全部</span></div></div>`;
+const LIST=()=>dayh('28 日 · 周六','−¥531.00',35)+rows(TX28)+dayh('27 日 · 周五','−¥1,200.00',80)+rows([['装修尾款','居住 · 支付宝','1,200.00','slate']]);
+function A(o={}){
+ const sp=o.sparse;
+ const ro=sp?readout({tot:82,dec:'40'}).replace('▼ 13.9%','—').replace('较上月同期','上月同期无记录'):readout();
+ if(o.open){
+  return phone(`${nav()}${ro}${budget()}${mhead(o.mode)}${monthGrid(o.mode)}<div class="hd"><i></i></div><div class="fadeb" style="height:${o.mode==='all'?70:96}px">${dayh('28 日 · 周六','−¥531.00',35)}${rows(TX28)}</div>`,{dark:o.dark});
+ }
+ if(sp){
+  return phone(`${nav()}${ro}${budget(0)}<div class="wk">${[23,24,25,26,27,28,29].map((d,i)=>`<div class="c">${dow[i]}<div class="d ${d===28?'s':''} ${d>28?'f':''}">${d}</div><div class="b">${d===26?'<i style="height:6px"></i>':d===27?'<i style="height:8px"></i>':d===28?'<i style="height:6px"></i>':''}</div></div>`).join('')}</div><div class="hd"><i></i></div>${dayh('28 日 · 周六','−¥19.40',30)}${rows([['微信支付','待归类 · 微信','19.40','stone']])}${dayh('27 日 · 周五','−¥38.00',55)}${rows([['午餐 麻辣烫','餐饮 · 微信','38.00','moss']])}<p style="font-family:var(--serif);font-size:13.5px;color:var(--ink-soft);padding:20px 22px 0;line-height:1.8">本月只记了 3 笔。记满一周，这里会长出走势。</p>`);
+ }
+ return phone(`${nav()}${ro}${budget()}${wkStrip()}<div class="hd"><i></i></div><div class="fadeb" style="height:330px">${LIST()}${dayh('26 日 · 周四','−¥122.00',12)}${rows([['地铁月卡','交通 · 支付宝','122.00','plum']])}</div>`,{dark:o.dark});
+}
+const col=(t,tag,p,cap)=>`<div class="col"><div class="col-h"><span>${t}</span><span class="tag new">${tag}</span></div>${p}<div class="cap">${cap}</div></div>`;
+const put=(id,a)=>document.getElementById(id).innerHTML=a.join('');
+put('rA',[
+ col('① 默认（A + C）','收起',A(),'<b>周条给小柱，下面像翻账本：</b>每个日期头右边是当日合计 + 一条比例细线（C），往下滚是整个月；流水占下半屏。'),
+ col('② 稀疏态','只记了 3 笔',A({sparse:1}),'<b>稀疏：</b>一句话说明，不画空柱。'),
+ col('③ 深色','深色',A({dark:1}),'<b>深色：</b>同一套令牌，墨色翻成暖白，涨跌色提亮。')]);
+put('rB',[
+ col('下拉月历 · 甲「走势」','纯小柱',A({open:1,mode:'bar'}),'<b>最干净：</b>只有日期和小柱，看趋势，不写金额。'),
+ col('下拉月历 · 乙「重点」（推荐）','只写花得多的',A({open:1,mode:'key'}),'<b>平时是小柱，只有单日 ≥ ¥1,000 才写数字：</b>你一眼看到「哪几天是大头、各多少」，不会 30 个数字挤一屏。'),
+ col('下拉月历 · 丙「全部」','每天写金额',A({open:1,mode:'all'}),'<b>每天都写数字：</b>已经做到最轻（10pt 淡灰、无底色、行高加大），但 30 个数字仍然是最密的一种。')]);
+</script></body></html>

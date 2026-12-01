@@ -191,6 +191,9 @@ struct TransactionRowView: View {
     var showsDate: Bool = false
     /// iPad 双栏选中态（右栏详情联动左栏高亮）
     var isSelected: Bool = false
+    /// 账本首页流水行（2026-11-30 财务首页 v2）：分类图标 + 15pt 标题 + 11pt 副标题 +
+    /// 15pt 等宽金额；收入绿色加「+」号，支出墨色。其他页面不传，保持原样
+    var ledgerStyle: Bool = false
     /// 父列表已批量预取退款总额时直接传入（nil = 行内自行按需查询；.some(amount) = 已预取，跳过逐行 .task 查库）
     var preloadedRefundTotal: Decimal?? = nil
     let onTap: () -> Void
@@ -275,14 +278,13 @@ struct TransactionRowView: View {
         Button(action: onTap) {
             // 列表行风格：左侧分类信息，右侧金额严格对齐
             HStack(alignment: .top, spacing: isCompact ? 10 : HoloSpacing.md) {
-                // 分类图标
+                // 分类图标（账本流水行同样保留，只缩小一档）
                 categoryIcon
 
                 VStack(alignment: .leading, spacing: 4) {
                     // 主标题 + 分期标签
                     HStack(spacing: 4) {
-                        Text(categoryPresentation.title)
-                            .holoText(.body)
+                        titleText
                             .foregroundColor(.holoToolText)
                             .lineLimit(1)
                             .layoutPriority(1)
@@ -330,7 +332,7 @@ struct TransactionRowView: View {
                         // 副标题：有备注显示备注，无备注不显示副标题
                         if hasRemark, let remark = transaction.remark {
                             Text(remark)
-                                .font(.holoLabel)
+                                .font(subtitleFont)
                                 .foregroundColor(.holoToolTextSecondary)
                                 .lineLimit(1)
                         }
@@ -338,7 +340,7 @@ struct TransactionRowView: View {
                         // 挂靠的财务项目（如东京旅行）
                         if let tag = FinanceProjectTagCache.lookup(transaction.financeProjectId) {
                             Text("\(tag.icon) \(tag.name)")
-                                .font(.holoLabel)
+                                .font(subtitleFont)
                                 .foregroundColor(.holoToolTextSecondary.opacity(0.7))
                                 .lineLimit(1)
                         }
@@ -349,10 +351,8 @@ struct TransactionRowView: View {
 
                 // 金额：右侧对齐，空间不足时自动缩放
                 VStack(alignment: .trailing, spacing: HoloSpacing.xs) {
-                    Text(transaction.formattedAmount)
-                        .holoText(.body)
+                    amountText
                         .monospacedDigit()
-                        .foregroundColor(transaction.transactionType == .expense ? .holoToolText : .holoSuccess)
                         .minimumScaleFactor(0.7)
                         .lineLimit(1)
                     if let accountName {
@@ -386,12 +386,46 @@ struct TransactionRowView: View {
         }
     }
     
+    /// 分类色（图标底色 / 账本色点共用）
+    private var categoryColor: Color {
+        let cat = transaction.category
+        return (cat?.isDeleted ?? false) ? .holoPrimary : (cat?.swiftUIColor ?? .holoPrimary)
+    }
+
     /// 分类图标
     private var categoryIcon: some View {
-        let cat = transaction.category
-        let color: Color = (cat?.isDeleted ?? false) ? .holoPrimary : (cat?.swiftUIColor ?? .holoPrimary)
-        let iconName = cat?.icon ?? "questionmark.folder.fill"
-        return CategoryIconBadge(iconName: iconName, color: color, diameter: isCompact ? 40 : 48)
+        let iconName = transaction.category?.icon ?? "questionmark.folder.fill"
+        return CategoryIconBadge(iconName: iconName, color: categoryColor, diameter: (isCompact || ledgerStyle) ? 40 : 48)
+    }
+
+    @ViewBuilder
+    private var titleText: some View {
+        if ledgerStyle {
+            Text(categoryPresentation.title)
+                .font(.system(size: 15, weight: .medium))
+        } else {
+            Text(categoryPresentation.title)
+                .holoText(.body)
+        }
+    }
+
+    private var subtitleFont: Font {
+        ledgerStyle ? .system(size: 11) : .holoLabel
+    }
+
+    /// 金额：账本流水行收入写绿色「+¥X」，与支出一眼区分
+    @ViewBuilder
+    private var amountText: some View {
+        if ledgerStyle {
+            let isIncome = transaction.transactionType == .income
+            Text(verbatim: isIncome ? "+\(transaction.formattedAmount)" : transaction.formattedAmount)
+                .font(.system(size: 15))
+                .foregroundColor(isIncome ? .holoSuccess : .holoToolText)
+        } else {
+            Text(transaction.formattedAmount)
+                .holoText(.body)
+                .foregroundColor(transaction.transactionType == .expense ? .holoToolText : .holoSuccess)
+        }
     }
 
     /// 行级格式化器缓存：本视图在列表/搜索结果里每行每渲染周期都会调到，
@@ -417,59 +451,31 @@ struct TransactionRowView: View {
     }
 }
 
-// MARK: - Empty State View
-
-/// 空状态视图
-/// isFirstRecord=true：全库还没有任何已发生交易（真·第一笔），显示激活引导副文案 + CTA；
-/// false：只是选中那天没记录——老用户不需要被教怎么记账，只留一句陈述。
-/// ctaTitle+ctaAction 同时提供且为首笔时显示行动按钮，空态从陈述句变成一键直达的起点（激活方案 §3.2）。
-struct EmptyStateView: View {
-    var isFirstRecord: Bool = true
-    var ctaTitle: String? = nil
-    var ctaAction: (() -> Void)? = nil
-
-    var body: some View {
-        VStack(spacing: HoloSpacing.md) {
-            Image(systemName: "wallet.pass")
-                .font(.system(size: 64, weight: .light))
-                // 深色下空态图标隐身：透明度从 0.3 提到 0.5 保住幽灵层级
-                .foregroundColor(.holoToolTextSecondary.opacity(0.5))
-
-            Text(isFirstRecord ? String(localized: "暂无交易记录") : String(localized: "这一天还没有记录"))
-                .holoText(.body)
-                .foregroundColor(.holoToolTextSecondary)
-
-            if isFirstRecord {
-                Text(String(localized: "说一句话或手动记一笔，都可以开始"))
-                    .holoText(.supporting)
-                    .foregroundColor(.holoToolTextSecondary.opacity(0.7))
-                    .multilineTextAlignment(.center)
-
-                if let ctaTitle, let ctaAction {
-                    // 右下 FAB 已是本屏唯一橙主行动；空态引导钮退为灰描边次级（2026-10-12 橙纪律）
-                    Button(action: ctaAction) {
-                        Label(ctaTitle, systemImage: "plus.circle")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.holoToolTextSecondary)
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 11)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.holoToolBorder, lineWidth: 1)
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoloPressStyle())
-                    .padding(.top, 4)
-                    .accessibilityIdentifier("financeEmptyCta")
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Preview
 
 #Preview {
     FinanceView()
+}
+
+// MARK: - 页面头主操作（新增）圆钮
+
+/// 与习惯页一致的朱砂色 38pt 圆钮（44pt 热区），用于 HoloPageHeader 右侧主操作
+struct FinanceHeaderAddButton: View {
+    let accessibilityLabelText: String
+    let accessibilityId: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.holoToolOnAction)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(Color.holoToolAction))
+        }
+        .frame(width: 44, height: 44)
+        .buttonStyle(HoloPressStyle())
+        .accessibilityLabel(accessibilityLabelText)
+        .accessibilityIdentifier(accessibilityId)
+    }
 }

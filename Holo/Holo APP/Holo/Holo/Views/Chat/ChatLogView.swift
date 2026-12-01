@@ -25,33 +25,7 @@ struct ChatLogView: View {
             Color.holoBackground.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // 自定义导航栏
-                HStack {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.holoTextSecondary)
-                            .frame(width: 32, height: 32)
-                            .background(Color.holoTextSecondary.opacity(0.1))
-                            .cornerRadius(16)
-                    }
-
-                    Spacer()
-
-                    Text("查看日志")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.holoTextPrimary)
-
-                    Spacer()
-
-                    Color.clear
-                        .frame(width: 32, height: 32)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
+                HoloPageHeader(title: String(localized: "查看日志"), style: .compact, onBack: { dismiss() })
 
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 24) {

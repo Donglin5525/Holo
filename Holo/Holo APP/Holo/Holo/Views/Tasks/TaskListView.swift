@@ -404,51 +404,16 @@ struct TaskListView: View {
     // MARK: - 顶部导航栏
 
     private var headerView: some View {
-        ZStack {
-            // 居中标题
-            Text("任务")
-                .font(.holoHeading)
-                .foregroundColor(.holoTextPrimary)
-
-            HStack {
-                // 返回按钮
-                Button {
-                    onBack()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.holoTextPrimary)
-                        .frame(width: 44, height: 44)
+        HoloPageHeader(title: String(localized: "任务"), style: .compact, onBack: onBack) {
+            HStack(spacing: 0) {
+                HoloIconButton(systemName: "magnifyingglass", title: "搜索", showsSurface: true) {
+                    showSearchView = true
                 }
-
-                Spacer()
-
-                // 右侧按钮组（今日进度已升级进 Hero 仪表区）
-                HStack(spacing: 0) {
-                    Button {
-                        showSearchView = true
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.holoTextSecondary)
-                            .frame(width: 32, height: 44)
-                    }
-
-                    Button {
-                        showNotificationSettings = true
-                    } label: {
-                        Image(systemName: "bell")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.holoTextSecondary)
-                            .frame(width: 32, height: 44)
-                    }
+                HoloIconButton(systemName: "bell", title: "通知设置", showsSurface: true) {
+                    showNotificationSettings = true
                 }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, HoloSpacing.md)
-        .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoBackground)
     }
 
     // MARK: - 时间分组任务流（非完成 tab）

@@ -78,6 +78,23 @@ struct AccountListView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                HoloPageHeader(
+                    title: pageMode == .accounts ? String(localized: "账户") : String(localized: "项目"),
+                    style: .compact,
+                    onBack: onBack
+                ) {
+                    FinanceHeaderAddButton(
+                        accessibilityLabelText: pageMode == .accounts ? "添加账户" : "新建项目",
+                        accessibilityId: pageMode == .accounts ? "finance.addAccount" : "finance.addProject"
+                    ) {
+                        if pageMode == .accounts {
+                            showAddAccount = true
+                        } else {
+                            showAddProject = true
+                        }
+                    }
+                }
+
                 pageSwitcher
 
                 ScrollView(showsIndicators: false) {
@@ -98,47 +115,9 @@ struct AccountListView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 88)
             }
-            .navigationTitle(pageMode == .accounts ? "账户" : "项目")
             #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             #endif
-            #if canImport(UIKit)
-            .toolbarBackground(Color.holoBackground, for: .navigationBar)
-            #else
-            // macOS：导航栏背景恒等
-            #endif
-            #if canImport(UIKit)
-            .toolbarBackground(.visible, for: .navigationBar)
-            #else
-            // macOS：导航栏背景恒等
-            #endif
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                    Button {
-                        onBack()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.holoTextPrimary)
-                    }
-                }
-                ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                    Button {
-                        if pageMode == .accounts {
-                            showAddAccount = true
-                        } else {
-                            showAddProject = true
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.holoPrimary)
-                    }
-                    // 添加入口的无障碍标签供读屏与 UI 测试定位
-                    .accessibilityLabel(pageMode == .accounts ? "添加账户" : "新建项目")
-                    .accessibilityIdentifier(pageMode == .accounts ? "finance.addAccount" : "finance.addProject")
-                }
-            }
             .navigationDestination(isPresented: $showDetail) {
                 if let account = detailAccount {
                     AccountDetailView(account: account)

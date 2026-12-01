@@ -161,34 +161,23 @@ struct HealthDetailView: View {
     }
 
     private var detailHeader: some View {
-        VStack(spacing: HoloSpacing.sm) {
-            HStack(alignment: .top, spacing: HoloSpacing.md) {
-                backButton
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: HoloSpacing.sm) {
-                        detailHeaderText
-                            .fixedSize(horizontal: true, vertical: false)
-
-                        Spacer(minLength: HoloSpacing.sm)
-
-                        if type != .sleep { detailStatusBadge }
-                    }
-
-                    VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                        detailHeaderText
-                        if type != .sleep { detailStatusBadge }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1)
+        VStack(spacing: 0) {
+            HoloPageHeader(title: type.displayName, style: .compact, onBack: { dismiss() }) {
+                if type != .sleep { detailStatusBadge }
             }
 
+            Text(detailSubtitleText)
+                .holoText(.supporting)
+                .foregroundColor(.holoToolTextSecondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, HoloSpacing.sm)
+
             HealthDateNavigator(selectedDate: $selectedDate)
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.vertical, HoloSpacing.sm)
         }
-        .padding(.horizontal, HoloSpacing.page)
-        .padding(.top, HoloSpacing.sm)
-        .padding(.bottom, HoloSpacing.sm)
     }
 
     private var detailHeaderText: some View {

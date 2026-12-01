@@ -12,6 +12,9 @@ struct HoloProfileEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var profileService = HoloProfileService.shared
+    /// true = 在外层导航栈内被推入（弹层里「进入页面」）：左上是返回而非关闭 X。
+    /// 本页从不自带 NavigationStack——弹层场景由调用方包栈。
+    var isPushed = false
     @State private var editedContent: String = ""
     @State private var showResetConfirmation = false
     @State private var errorMessage: String?
@@ -89,13 +92,22 @@ struct HoloProfileEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                Button {
-                    requestClose()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.holoToolTextSecondary)
+            if isPushed {
+                // 推入页的返回同样走 requestClose：有未保存修改先确认再退出
+                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                    HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) { requestClose() }
+                        .accessibilityIdentifier("page.back")
+                }
+            } else {
+                ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
+                    Button {
+                        requestClose()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+                    }
+                    .accessibilityIdentifier("page.close")
                 }
             }
 
@@ -112,6 +124,8 @@ struct HoloProfileEditorView: View {
                 }
             }
         }
+        // 返回由上面的返回钮接管（系统返回键隐藏，边缘右滑返回不受影响）
+        .navigationBarBackButtonHidden(isPushed)
         // 有改动时关闭需确认（保存并关闭 / 放弃修改 / 取消）。
         // 用 .alert 而非 confirmationDialog：聚焦 TextEditor 时弹 actionSheet 有失焦竞态。
         .alert("未保存的修改", isPresented: $showCloseConfirmation) {

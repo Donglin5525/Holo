@@ -97,7 +97,10 @@ struct HealthView: View {
                     topBackBar
                     unavailableView
                 } else {
+                    // 健康首页是密集仪表盘（环/指标格/芯片都按固定框排版），放大上限收在 xxxLarge 档，
+                    // 再大会出现标题吃掉日期行、指标格挤出屏等溢出（2026-11-30 巡检实拍）
                     healthContent
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
             }
             .navigationDestination(item: $selectedMetric) { metric in
@@ -315,25 +318,19 @@ struct HealthView: View {
     /// 数据来源与免责说明由页脚承载，不再占副标题位（「刚刚」写死问题随副标题一并移除）。
     private var headerView: some View {
         VStack(spacing: HoloSpacing.xs) {
-            HStack(alignment: .center, spacing: HoloSpacing.md) {
-                backButton
-
-                Text("健康")
-                    .holoText(.pageTitle)
-                    .foregroundColor(.holoToolText)
-
-                Spacer()
-
+            HoloPageHeader(
+                title: "健康",
+                style: .large,
+                kicker: HoloPageHeaderKicker.date(selectedDate),
+                onBack: { close() }
+            ) {
                 syncButton
             }
-            .frame(height: 44)
 
             HealthDateNavigator(selectedDate: $selectedDate)
+                .padding(.horizontal, HoloSpacing.page)
         }
-        .padding(.top, HoloSpacing.sm)
         .padding(.bottom, HoloSpacing.sm)
-        // 与下方卡片统一左右留白，避免返回/同步按钮贴屏幕边缘
-        .padding(.horizontal, HoloSpacing.page)
     }
 
     /// 同步按钮：中性色 44pt 圆钮（与返回钮同款底），刷新时图标旋转。
@@ -443,6 +440,9 @@ struct HealthView: View {
                     Text(metric.title)
                         .font(.holoTinyLabel)
                         .foregroundColor(.holoToolTextSecondary)
+                        // 标题单行不拆字：大字号下徽标让位（徽标可缩），不再把「睡眠」竖着排成两行
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
 
@@ -514,7 +514,7 @@ struct HealthView: View {
             .background(color.opacity(0.10))
             .clipShape(Capsule())
             .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            .minimumScaleFactor(0.7)
     }
 
     private func metricCellAccessibilityValue(_ metric: HealthMetricSnapshot) -> String {

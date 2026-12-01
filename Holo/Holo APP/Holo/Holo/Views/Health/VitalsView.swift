@@ -57,26 +57,16 @@ struct VitalsView: View {
     // MARK: - 头部（对齐 HealthDetailView 模式）
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            HStack(alignment: .top, spacing: HoloSpacing.md) {
-                HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
-                    dismiss()
-                }
+        VStack(spacing: 0) {
+            HoloPageHeader(title: "身体状态", style: .compact, onBack: { dismiss() })
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("身体状态")
-                        .holoText(.pageTitle)
-                        .foregroundColor(.holoToolText)
-                    Text("与你自己的 30 天基线比较")
-                        .holoText(.supporting)
-                        .foregroundColor(.holoToolTextSecondary)
-                }
-                Spacer()
-            }
+            Text("与你自己的 30 天基线比较")
+                .holoText(.supporting)
+                .foregroundColor(.holoToolTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.vertical, HoloSpacing.sm)
         }
-        .padding(.horizontal, HoloSpacing.page)
-        .padding(.top, HoloSpacing.sm)
-        .padding(.bottom, HoloSpacing.sm)
     }
 
     // MARK: - 三项体征

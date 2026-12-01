@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UI 细节整治 · 原型（页面头 / 找日期日历）</title>
+<style>
+  :root{--orange:#F46D38;--ink:#26241F;--ink2:#77746C;--ink3:#A9A59C;--bg:#FDFBF8;--card:#fff;--line:#E9E7E1;--page:#EFEDE8;--tint1:#FBE9DF;--tint2:#F8CDB4;--tint3:#F4A57C;--blue:#1AA3E8}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:var(--page);color:var(--ink);font-family:-apple-system,"PingFang SC",sans-serif;padding:40px}
+  h1{font-size:26px;margin-bottom:6px} .sub{color:var(--ink2);font-size:14px;line-height:1.7;max-width:900px;margin-bottom:30px}
+  h2{font-size:18px;margin:44px 0 6px} .hint{font-size:13px;color:var(--ink2);margin-bottom:18px;line-height:1.7;max-width:900px}
+  .row{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start}
+  .col{width:340px} .col h3{font-size:14px;margin-bottom:8px;display:flex;gap:8px;align-items:center}
+  .tag{font-size:11px;padding:2px 9px;border-radius:999px;color:#fff} .bad{background:#D9483B} .good{background:#2E9E5B} .alt{background:#8A8578}
+  .screen{background:var(--bg);border-radius:26px;border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.08);overflow:hidden;position:relative}
+  .pts{margin-top:12px;font-size:12.5px;color:var(--ink2);line-height:1.85;list-style:none}
+  .pts li:before{content:"•";color:var(--orange);margin-right:6px}
+  .hdr{padding:0 16px}
+  .hdr .bar{display:flex;align-items:center;justify-content:space-between;height:44px}
+  .hdr .bar .l{font-size:24px;width:44px}
+  .hdr .acts{display:flex;gap:6px;align-items:center}
+  .plus{width:38px;height:38px;border-radius:50%;background:var(--orange);color:#fff;font-size:22px;display:flex;align-items:center;justify-content:center}
+  .dots{width:44px;text-align:center;font-size:18px}
+  .meta{font-size:13px;color:var(--ink2);display:flex;justify-content:space-between;align-items:center;padding:0 16px;margin-top:8px}
+  .chip{background:#F4EFEA;border-radius:14px;padding:6px 12px;font-size:12px}
+  .hab{margin:18px 16px 0;border:1px solid #BFE3F3;background:#EAF6FB;border-radius:18px;padding:16px;display:flex;align-items:center;gap:12px;font-size:14px}
+  .hab i{width:44px;height:44px;border-radius:12px;background:#D6EDF8;display:inline-block}
+  .hab b{margin-left:auto;background:#CFE9F7;color:var(--blue);padding:10px 18px;border-radius:20px}
+  .before .t{font-size:24px;font-weight:700;margin-top:-12px;padding-bottom:4px}
+  .after .t{font-size:28px;font-weight:700;margin-top:6px;line-height:1.2}
+  .spec{background:#fff;border:1px dashed var(--line);border-radius:10px;padding:8px 10px;font-size:11.5px;color:var(--ink2);margin:10px 16px 0;line-height:1.7}
+  .cal{background:#fff;border-radius:22px;padding:14px 12px 10px;margin:12px}
+  .cal .mh{text-align:center;font-weight:700;font-size:15px;margin-bottom:10px}
+  .seg{display:flex;background:#EDEBE6;border-radius:12px;padding:3px;font-size:12px;margin-bottom:10px}
+  .seg span{flex:1;text-align:center;padding:6px;border-radius:10px;color:var(--ink2)} .seg .on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+  .wk,.grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+  .wk{font-size:11px;color:var(--ink3);margin-bottom:6px}
+  .grid{row-gap:4px}
+  .old{min-height:62px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11.5px}
+  .old i{width:30px;height:30px;border-radius:7px;background:#FBF4EC;display:block}
+  .old s{font-size:8.5px;color:var(--ink3);text-decoration:none;height:10px}
+  .c{height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px;border-radius:12px;margin:0 2px;color:var(--ink)}
+  .c.e{color:#C4C0B6}
+  .c.h1{background:var(--tint1)} .c.h2{background:var(--tint2)} .c.h3{background:var(--tint3);color:#fff;font-weight:600}
+  .c small{font-size:10px;line-height:1;margin-top:2px;opacity:.75}
+  .c.photo{background:linear-gradient(135deg,#9DB7C9,#D8B99A);color:#fff;font-weight:600}
+  .today-row{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--ink2);margin-top:8px}
+  .today-row .tn{background:var(--orange);color:#fff;border-radius:10px;padding:1px 8px;font-weight:700}
+  .today-row .sl{box-shadow:inset 0 0 0 1.5px var(--ink);border-radius:10px;padding:1px 8px;color:var(--ink);font-weight:600}
+  .legend{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:10.5px;color:var(--ink3);padding:8px 6px 2px}
+  .legend i{width:12px;height:12px;border-radius:4px;display:inline-block}
+  .notice{margin:0 0 10px;background:#FFF6EC;border-radius:12px;padding:9px 12px;font-size:12px;color:#8A5A2B;line-height:1.5}
+  table{border-collapse:collapse;background:#fff;font-size:12.5px;max-width:980px}
+  td,th{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top;line-height:1.6} th{background:#F6F4EF}
+  .navA{display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 12px 0 16px;border-bottom:.5px solid #D9D5CC;position:relative}
+  .navA.noline{border-bottom:0}
+  .navA .l{font-size:24px;width:44px}
+  .navA .ttl{position:absolute;left:50%;transform:translateX(-50%);font-size:17px;font-weight:600}
+  .plus.s{width:32px;height:32px;font-size:20px}
+  .rule{height:.5px;background:#D9D5CC}
+  .bigB{padding:14px 16px 6px} .t28{font-size:28px;font-weight:700;line-height:1.2} .bigB .sb{font-size:13px;color:var(--ink2);margin-top:6px}
+  .navC{display:flex;align-items:center;height:52px;padding:0 12px 0 16px;border-bottom:.5px solid #D9D5CC}
+  .navC .l{font-size:24px;width:32px} .navC .t28{flex:1;margin-left:4px}
+  .paperbg{background:#FAF7F0}
+  .edBar{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 14px 0 16px;position:relative}
+  .edBar .back{width:36px;height:36px;border-radius:50%;background:#EFEAE0;display:flex;align-items:center;justify-content:center;font-size:20px;padding-bottom:2px}
+  .edBar.frost{background:rgba(250,247,240,.85);border-bottom:.5px solid #D9D5CC}
+  .edBar .mini{position:absolute;left:50%;transform:translateX(-50%);font-family:"Songti SC",serif;font-size:17px;font-weight:700}
+  .edHead{padding:10px 20px 0}
+  .kick{font-size:11px;letter-spacing:1.5px;color:#9A9488}
+  .serif{font-family:"Songti SC","Noto Serif SC",serif;font-size:36px;font-weight:700;line-height:1.15;margin-top:6px;letter-spacing:1px}
+  .edRule{height:1px;background:#DAD4C8;margin-top:12px;position:relative}
+  .edRule i{position:absolute;left:0;top:-.5px;width:36px;height:2px;background:var(--orange)}
+  .edSub{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--ink2);margin-top:10px}
+  .edSub b{color:var(--ink);font-family:"Songti SC",serif;font-size:15px}
+  .edSub .link{color:var(--ink);font-size:13px;border-bottom:1px solid #BDB6A8;padding-bottom:1px}
+  .e2{display:flex;justify-content:space-between;align-items:flex-end}
+  .prog{text-align:right;line-height:1}
+  .prog .big{font-family:"Songti SC",serif;font-size:36px;font-weight:700;color:var(--orange)}
+  .prog .of{font-family:"Songti SC",serif;font-size:16px;color:var(--ink3);margin-left:3px}
+  .prog em{display:block;font-style:normal;font-size:10.5px;color:var(--ink3);margin-top:4px;letter-spacing:1px}
+  .cap{font-size:11px;color:var(--ink3);padding:12px 20px}
+</style>
+</head>
+<body>
+<h1>UI 细节整治 · 原型确认稿</h1>
+<p class="sub">用户反馈「UI 不美观」。本稿先确认两个点名问题的改法（页面头、找日期日历），再列出统一组件与巡检范围。确认后才进入实现。</p>
+
+<h2>① 页面头：换成「刊头」气质，与记忆长廊「十一月 2026」同一套语言</h2>
+<p class="hint">上一轮只是在调间距和分割线，没有解决「好不好看」。这次回到设计规范本身：Holo 已经定了「人文刊物」方向——宋体只用在页面主标题、日期标题；细线（HoloHairlineDivider）是标准分层手段；朱砂橙一页只点一处；已有刊头组件 HoloIssueKicker。习惯页是少数没用上这套语言的页面。下面三种都按这个方向做。</p>
+<div class="row">
+  <div class="col">
+    <h3>现状 <span class="tag bad">有问题</span></h3>
+    <div class="screen before">
+      <div style="height:30px"></div>
+      <div class="hdr"><div class="bar"><span class="l">‹</span><div class="acts"><div class="plus">+</div><div class="dots">···</div></div></div>
+      <div class="t">习惯</div></div>
+      <div class="meta"><span>11月30日 星期一 · 今天已记录 0 项</span><span class="chip">补录</span></div>
+      <div class="hab"><i></i>体重<b>打卡</b></div>
+      <div style="height:200px"></div>
+    </div>
+  </div>
+  <div class="col">
+    <h3>方案 E1：刊头式 <span class="tag good">推荐</span></h3>
+    <div class="screen paperbg">
+      <div style="height:30px"></div>
+      <div class="edBar"><span class="back">‹</span><div class="acts"><div class="plus s">+</div><div class="dots">···</div></div></div>
+      <div class="edHead">
+        <div class="kick">11 月 30 日 · 星期一 · 第 49 周</div>
+        <div class="serif">习惯</div>
+        <div class="edRule"><i></i></div>
+        <div class="edSub"><span>今天已记录 <b>0</b> 项</span><span class="link">补录</span></div>
+      </div>
+      <div class="hab" style="margin-top:14px"><i></i>体重<b>打卡</b></div>
+      <div style="height:190px"></div>
+    </div>
+    <ul class="pts"><li>返回键做成 36pt 柔和圆钮（暖灰底），不再是孤零零一个箭头，和右侧 ＋ 形成对称</li><li>返回行与标题之间用「小字日期刊头」隔开，天然分层，不需要硬分割线</li><li>标题宋体 34pt；下方细线只在最左一小段染朱砂，其余是暖灰，与记忆长廊同款</li><li>「补录」降为文字链接，不抢视线</li></ul>
+  </div>
+  <div class="col">
+    <h3>方案 E2：刊头＋今日进度数字 <span class="tag alt">备选</span></h3>
+    <div class="screen paperbg">
+      <div style="height:30px"></div>
+      <div class="edBar"><span class="back">‹</span><div class="acts"><div class="plus s">+</div><div class="dots">···</div></div></div>
+      <div class="edHead">
+        <div class="kick">11 月 30 日 · 星期一</div>
+        <div class="e2"><div class="serif">习惯</div><div class="prog"><span class="big">0</span><span class="of">/ 1</span><em>今日</em></div></div>
+        <div class="edRule"><i></i></div>
+        <div class="edSub"><span>体重 · 等你打卡</span><span class="link">补录</span></div>
+      </div>
+      <div class="hab" style="margin-top:14px"><i></i>体重<b>打卡</b></div>
+      <div style="height:190px"></div>
+    </div>
+    <ul class="pts"><li>标题右侧放今日进度大数字（宋体数字），一眼看到完成情况</li><li>更有「杂志」感；信息多一点，适合习惯这种有进度的页面，其他页面用不上</li></ul>
+  </div>
+  <div class="col">
+    <h3>方案 E3：大标题随滚动收起 <span class="tag alt">备选</span></h3>
+    <div class="screen paperbg" style="height:250px">
+      <div style="height:30px"></div>
+      <div class="edBar"><span class="back">‹</span><div class="acts"><div class="plus s">+</div><div class="dots">···</div></div></div>
+      <div class="edHead"><div class="kick">11 月 30 日 · 星期一</div><div class="serif">习惯</div><div class="edRule"><i></i></div></div>
+      <div class="cap">未滚动：刊头完整显示</div>
+    </div>
+    <div class="screen paperbg" style="height:200px;margin-top:14px">
+      <div style="height:30px"></div>
+      <div class="edBar frost"><span class="back">‹</span><span class="mini">习惯</span><div class="acts"><div class="plus s">+</div><div class="dots">···</div></div></div>
+      <div class="hab" style="margin-top:14px"><i></i>体重<b>打卡</b></div>
+      <div class="cap">滚动后：标题收进导航栏，毛玻璃底，下沿细线浮现</div>
+    </div>
+    <ul class="pts"><li>两种状态都有层次，滚动时头部不占内容高度</li><li>实现成本最高（要接滚动偏移），建议作为 E1 的第二阶段增强</li></ul>
+  </div>
+</div>
+<div class="spec" style="margin:14px 0 0;max-width:980px">统一组件 HoloPageHeader(kicker:, title:, trailing:, subtitle:) —— 其他模块（任务、记账、健康、想法）按同一骨架接入，kicker 内容各自决定；设置类、二级详情页用简化版（只有返回＋居中小标题＋细线）。标题过长自动缩到 28pt 再换行；最大字体下刊头 kicker 隐藏，保标题。</div>
+
+<h2>② 找日期日历：空状态不再「糊成一坨」</h2>
+<p class="hint">根因：没有照片的格子画成与卡片几乎同色的 30pt 方块，30 个空方块连成一片；「1 条」只有 8.5pt。改法：<b>空日子只留一个淡数字，不画方块</b>；有记录的日子才上色，按条数分 3 档深浅（像热力图）；数量字号提到 10pt 且只在有记录时出现。当月一张图片都没有时，自动切到「日期」模式并提示一句。</p>
+<div class="row">
+  <div class="col">
+    <h3>现状 <span class="tag bad">有问题</span></h3>
+    <div class="screen"><div class="cal">
+      <div class="mh">2026 年 11 月</div>
+      <div class="seg"><span class="on">图片</span><span>日期</span></div>
+      <div class="wk"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="grid">
+        <div></div><div></div><div></div><div></div><div></div><div></div><div class="old">1<i></i><s></s></div>
+        <div class="old">2<i></i><s></s></div><div class="old">3<i></i><s></s></div><div class="old">4<i></i><s></s></div><div class="old">5<i></i><s></s></div><div class="old">6<i></i><s>1 条</s></div><div class="old">7<i></i><s></s></div><div class="old">8<i></i><s></s></div>
+        <div class="old">9<i></i><s></s></div><div class="old">10<i></i><s></s></div><div class="old">11<i></i><s></s></div><div class="old">12<i></i><s></s></div><div class="old">13<i></i><s></s></div><div class="old">14<i></i><s></s></div><div class="old">15<i></i><s></s></div>
+      </div></div></div>
+  </div>
+  <div class="col">
+    <h3>方案 A：热度色块 <span class="tag good">推荐</span></h3>
+    <div class="screen"><div class="cal">
+      <div class="mh">2026 年 11 月</div>
+      <div class="seg"><span>图片</span><span class="on">日期</span></div>
+      <div class="notice">本月还没有照片，已按记录多少显示。拍照记录后，这里会变成照片日历。</div>
+      <div class="wk"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="grid">
+        <div></div><div></div><div></div><div></div><div></div><div></div><div class="c e">1</div>
+        <div class="c e">2</div><div class="c h1">3<small>1</small></div><div class="c e">4</div><div class="c h2">5<small>3</small></div><div class="c h1">6<small>1</small></div><div class="c e">7</div><div class="c h3">8<small>7</small></div>
+        <div class="c e">9</div><div class="c e">10</div><div class="c h1">11<small>2</small></div><div class="c e">12</div><div class="c e">13</div><div class="c photo">14</div><div class="c e">15</div>
+      </div>
+      <div class="legend">少 <i style="background:var(--tint1)"></i><i style="background:var(--tint2)"></i><i style="background:var(--tint3)"></i> 多　<i style="background:linear-gradient(135deg,#9DB7C9,#D8B99A)"></i> 有照片</div>
+      <div class="today-row"><span class="tn">30</span>今天　<span class="sl">选中</span></div>
+    </div></div>
+    <ul class="pts"><li>空日子：仅淡灰数字，无方块</li><li>有记录：色块深浅＝条数，数字在块内</li><li>有照片：缩略图铺满格子，数字叠在上面</li></ul>
+  </div>
+  <div class="col">
+    <h3>方案 B：保留图片网格，仅空态收敛 <span class="tag alt">备选</span></h3>
+    <div class="screen"><div class="cal">
+      <div class="mh">2026 年 11 月</div>
+      <div class="seg"><span class="on">图片</span><span>日期</span></div>
+      <div class="wk"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="grid">
+        <div></div><div></div><div></div><div></div><div></div><div></div><div class="c e">1</div>
+        <div class="c e">2</div><div class="c e">3</div><div class="c e">4</div><div class="c e">5</div><div class="c h1">6<small>1</small></div><div class="c e">7</div><div class="c e">8</div>
+        <div class="c e">9</div><div class="c e">10</div><div class="c photo">11</div><div class="c e">12</div><div class="c e">13</div><div class="c e">14</div><div class="c e">15</div>
+      </div></div></div>
+    <ul class="pts"><li>去掉空方块并放大数量字，但没有「热度」层次</li><li>改动最小；记录少的月份仍显得空</li></ul>
+  </div>
+</div>
+<div class="spec" style="margin:14px 0 0;max-width:980px">今天：数字加橙色胶囊（保留）；选中：墨色 1.5pt 描边（保留）；所有数字 ≥ 13pt、条数 ≥ 10pt，浅色/深色模式都过对比度检查。</div>
+
+<h2>③ 统一组件与巡检范围</h2>
+<table>
+  <tr><th>块</th><th>内容</th><th>怎么验收</th></tr>
+  <tr><td><b>组件</b></td><td>① HoloPageHeader（返回/大标题/操作区）<br>② 日历类格子空态规范（找日期、习惯月历、任务/记账日历）<br>③ 最小字号档（正文≥13、注释≥11）</td><td>主模块全接入；46 处手写返回键迁移清单清零或登记例外</td></tr>
+  <tr><td><b>闸门</b></td><td>质量闸门加检查：新代码禁负 padding 与 &lt;11pt 字号（存量 356 处逐批清）</td><td>脚本能拦截新增违规</td></tr>
+  <tr><td><b>巡检</b></td><td>各模块（记账、习惯、任务、健康、想法、对话、记忆长廊、我的、设置、订阅页）× 四态：空数据 / 满数据 / 最大字体 / 深色</td><td>模拟器实拍对照表，问题分「一眼可见 / 次要」两档，一眼可见的全部修完</td></tr>
+  <tr><td><b>顺序</b></td><td>先两个点名问题 → 组件落地 → 全模块巡检修复 → 汇总截图给你验收</td><td>每个阶段在作战板更新</td></tr>
+</table>
+</body>
+</html>

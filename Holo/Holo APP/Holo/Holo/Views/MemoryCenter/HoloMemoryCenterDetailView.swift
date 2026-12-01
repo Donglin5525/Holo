@@ -171,24 +171,7 @@ struct HoloMemoryCenterDetailView: View {
     }
 
     private var navBar: some View {
-        HStack(spacing: HoloSpacing.sm) {
-            Button(action: { dismiss() }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.holoToolText)
-                    .frame(width: 34, height: 34)
-                    .background(Color.holoToolSurface, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
-            }
-            .accessibilityLabel("返回")
-            Text("这条记忆")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.holoToolText)
-                .padding(.leading, 4)
-            Spacer()
-        }
-        .padding(.horizontal, HoloSpacing.md)
-        .frame(height: 50)
+        HoloPageHeader(title: "这条记忆", style: .compact, onBack: { dismiss() })
     }
 
     @ViewBuilder
@@ -597,14 +580,14 @@ struct HoloMemoryCenterDetailView: View {
                 Button {
                     viewModel.showInaccurateSheet = true
                 } label: {
-                    Text("不对")
+                    Text(HoloMemoryActionCopy.inaccurate)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.holoToolText)
                         .frame(width: 76, height: 46)
                         .background(Color.holoToolSurface, in: RoundedRectangle(cornerRadius: HoloRadius.md))
                         .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
                 }
-                .accessibilityLabel("不对")
+                .accessibilityLabel(HoloMemoryActionCopy.inaccurate)
             }
 
             if hasOverflowActions(projection) {
