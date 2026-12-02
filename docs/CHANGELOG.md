@@ -13,6 +13,11 @@
 ## [Unreleased]
 
 ### Features
+- **iOS + 后端**: AI 全局数据链路止血修复、低成本盲区补齐与习惯快照瘦身 62%（2026-12-03，后端同步发版）
+  - 数据口径与合规止血：`HoloCrossDomainTool` 财务按日对齐由均值改为求和并补齐 `type` 字段默认排除收入；`UserContextBuilder` 修复 7 天比 14 天周环比、今日退款冲减支出与主线程全表扫 `Thought`；`FlexibleQueryExecutor` 补齐账户名过滤并统一排除对账调整/退款/未来定时单；`HoloCloudAnalysisService` 叠加全局 `HoloAIDataProcessingConsent` 双闸门校验；`HoloFinanceDataSource` 托管对象投影收口到 `MainActor` 消除跨线程读库隐患；`HoloLifeFeatureDataSource` 习惯记录改按时间倒序截断；后端 `cloudAnalysisExecutor.js` 改为按快照本地时区偏移格式化窗口日期，修复 UTC+8 零点错位 1 天
+  - 高价值数据盲区按需补齐（空集不发、日常高频聊天 0 Token 增量、不含历史图片）：`project.items`（固定支出/订阅/大件摊销）、`schedule.events`（系统日历，限近 30 天 + 未来 14 天 / 上限 200 条）、`matter` 只读工具与 `matter.active`（活跃「进行中的事」及未闭环项）、`health.vitals`（`HealthRepository` 4 路并发范围按日聚合体重/体脂/静息心率/HRV，同时去除 `HoloHealthTool` 一处 `metricKind!` 强解包）
+  - 习惯快照瘦身：`HoloAgentRuntimeShared` 休眠习惯不再发射每日 0 行，`HoloCloudAnalysisSnapshotBuilder` 云端快照剔除 `habit.daily` 未打卡零行；`iPhone 17 Pro` 13,140 笔真实交易实测 180 天快照体积由 1,002.7 KB 降至 380.6 KB（瘦身 62%，消除 8,101 行撞穿 2,000 行截断问题）
+  - 验证：`HoloBackend` 全量 904/904（含 `cloud-analysis-executor.test.js` 77/77）全绿；iOS `FlexibleQueryResultConsistencyTests`、`HoloCrossDomainToolTests`、`HoloToolRegistryTests` 全部真绿
 - **iOS**: 弹窗套弹窗首期整治（个人页 + 今日看板）与首页日晷/月相表盘及外观缩略图完善（2026-12-02，纯客户端免后端发版）
   - 个人页与今日看板去双层抽屉：`PersonalView` 的设置、编辑头像与昵称、个人档案、记忆确认队列统一改为导航栈推入（`isPushed`），不再在弹层上叠第二层抽屉；`DailyKanbanView` / `TodayReadOnlySection` 接入统一紧凑页头 `HoloPageHeader`，并改为收起看板后通过深链整页进入对应模块；补充 `PersonalEdgeSwipeUITests` 推入回归用例与 `BuildScripts/nested_sheet_scan.py` 全仓扫描工具
   - 首页日晷/月相表盘与设置外观月相缩略图重画：新增恒定明暗月相色令牌（`holoMoonShadowBase/Edge/Lit*`），24 小时日晷指针与真实球面晨昏月相切面路径（`DailyKanbanEntryButton.lunarLitPath`）同步复用到设置页外观缩略图，避免深色模式下月轮明暗反转；同步补齐星象微点缓慢巡游动效

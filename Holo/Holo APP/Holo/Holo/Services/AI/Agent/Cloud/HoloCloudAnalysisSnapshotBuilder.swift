@@ -90,6 +90,9 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         /// 由消息库 canonical 重读父报告后压缩上行，云端注入 <parent_report_context>；
         /// 旧后端忽略；nil 时不编码该键。
         var parentReportBrief: String? = nil
+        /// 言行偏差校准（切入点 1）：近 90 天目标停滞度 vs 实际资金/任务/想法分布；
+        /// 仅 priorityDrift / crossDomain 场景装载；旧后端忽略。
+        var priorityCalibrationSummary: PriorityCalibrationSnapshot? = nil
     }
 
     enum JSONValue: Encodable {
@@ -125,6 +128,9 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
             HoloAgentDynamicCatalogs.anniversary,
             HoloAgentDynamicCatalogs.insight,
             HoloAgentDynamicCatalogs.profile,
+            HoloAgentDynamicCatalogs.project,
+            HoloAgentDynamicCatalogs.schedule,
+            HoloAgentDynamicCatalogs.matter,
             HoloHealthTool.dynamicCatalog,
         ]
     }
@@ -185,7 +191,12 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         for catalog in snapshotCatalogs {
             for schema in catalog.datasets {
                 if let goalDatasetFilter, !goalDatasetFilter.contains(schema.name) { continue }
-                let rows = await source.rows(source: schema.name, timeRange: range)
+                var rows = await source.rows(source: schema.name, timeRange: range)
+                // habit.daily 在云端快照中剔除 value == 0 的未打卡零行（后端按时间窗口天数算完成率与日均），
+                // 避免 50+ 习惯 × 180 天产生近万条零行撑爆 2000 行截断线，同时大幅缩减快照体积。
+                if schema.name == "habit.daily" {
+                    rows = rows.filter { ($0.fields["value"]?.numberValue ?? 0) > 0 }
+                }
                 guard !rows.isEmpty else { continue }
                 let sorted = rows.sorted { $0.occurredAt > $1.occurredAt }
                 let limited = Array(sorted.prefix(maxRows))
@@ -293,6 +304,16 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         } else {
             nil
         }
+        let priorityCalibrationSummary: PriorityCalibrationSnapshot? = if goalReview == nil,
+            scenario == .priorityDrift || scenario == .crossDomain {
+            await PriorityCalibrationSnapshotBuilder.build(
+                now: now,
+                windowDays: scenario?.defaultRangeDays ?? 90,
+                datasets: datasets
+            )
+        } else {
+            nil
+        }
         let snapshot = Snapshot(
             version: 1,
             generatedAt: now,
@@ -308,7 +329,8 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
             goalResultSeries: goalResultSeries,
             profileBrief: profileBrief,
             confirmedKnowledgeBrief: confirmedBrief,
-            parentReportBrief: parentReportBrief
+            parentReportBrief: parentReportBrief,
+            priorityCalibrationSummary: priorityCalibrationSummary
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

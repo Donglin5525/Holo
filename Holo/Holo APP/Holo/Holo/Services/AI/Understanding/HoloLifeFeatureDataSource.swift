@@ -151,10 +151,11 @@ enum HoloLifeFeatureDataSource {
 
             let recordsReq = HabitRecord.fetchRequest()
             recordsReq.predicate = NSPredicate(format: "date >= %@", windowStart as NSDate)
-            recordsReq.sortDescriptors = [NSSortDescriptor(key: "date", ascending: true)]
+            // 按时间倒序取最新 2500 条，避免重度用户截断掉最近几天的记录
+            recordsReq.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
             recordsReq.fetchLimit = 2500
 
-            for record in (try? context.fetch(recordsReq)) ?? [] {
+            for record in ((try? context.fetch(recordsReq)) ?? []).reversed() {
                 guard let habit = habitByID[record.habitId] else { continue }
                 let name = habit.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty else { continue }

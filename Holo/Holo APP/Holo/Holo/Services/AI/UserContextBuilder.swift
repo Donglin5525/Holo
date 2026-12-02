@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import CoreData
 import os.log
 
 @MainActor
@@ -149,12 +150,14 @@ final class UserContextBuilder {
             var recentList: [String] = []
 
             for t in todayTransactions {
-                if t.type == "expense" {
-                    todayExpense += t.amount as Decimal
+                if t.statisticsType == .expense {
+                    todayExpense += t.statisticsAmount
                 } else {
-                    todayIncome += t.amount as Decimal
+                    todayIncome += t.statisticsAmount
                 }
-                recentList.append("\(t.note ?? t.category?.name ?? "未分类") ¥\(t.amount)")
+                if !t.isRefund {
+                    recentList.append("\(t.note ?? t.category?.name ?? "未分类") ¥\(t.amount)")
+                }
             }
 
             return TransactionSummary(
@@ -390,20 +393,24 @@ final class UserContextBuilder {
 
     private func buildThoughtSummary() -> ThoughtSummary {
         do {
-            let repo = ThoughtRepository()
-            // fetchAll 同时服务 UI 与 AI，AI 侧取数后过滤「不参与 AI」标签的想法（连条数都不给 AI）
-            let thoughts = ThoughtAIAudience.aiVisibleOnly(try repo.fetchAll(limit: 5))
+            let context = CoreDataStack.shared.viewContext
+            // 直接按 AI 可见谓词在库内过滤，避免全表拉取实体且避免「先 limit:5 再过滤」导致误判为空
+            let aiPredicate = ThoughtAIAudience.aiVisible(
+                NSPredicate(format: "deletedAt == nil AND isSoftDeleted == NO AND isArchived == NO")
+            )
+            let recentRequest = Thought.fetchRequest()
+            recentRequest.predicate = aiPredicate
+            recentRequest.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
+            recentRequest.fetchLimit = 5
+            let recent = try context.fetch(recentRequest)
+            let recentList = recent.prefix(3).map { String($0.content.prefix(30)) }
 
-            var recentList: [String] = []
-            for thought in thoughts {
-                let prefix = String(thought.content.prefix(30))
-                recentList.append(prefix)
-            }
-
-            let allThoughts = ThoughtAIAudience.aiVisibleOnly(try repo.fetchAll())
+            let countRequest = Thought.fetchRequest()
+            countRequest.predicate = aiPredicate
+            let totalCount = try context.count(for: countRequest)
             return ThoughtSummary(
                 recentThoughts: recentList,
-                totalThoughts: allThoughts.count
+                totalThoughts: totalCount
             )
         } catch {
             logger.warning("构建观点摘要失败：\(error.localizedDescription)")
@@ -436,7 +443,7 @@ final class UserContextBuilder {
         let today = calendar.startOfDay(for: Date())
 
         guard let weekAgo = calendar.date(byAdding: .day, value: -7, to: today),
-              let twoWeeksAgo = calendar.date(byAdding: .day, value: -14, to: weekAgo) else {
+              let twoWeeksAgo = calendar.date(byAdding: .day, value: -7, to: weekAgo) else {
             return nil
         }
 
@@ -480,10 +487,10 @@ final class UserContextBuilder {
             let repo = FinanceRepository.shared
             let transactions = try await repo.getStatisticsTransactions(from: start, to: end)
             var total: Decimal = 0
-            for t in transactions where t.type == "expense" {
-                total += t.amount as Decimal
+            for t in transactions where t.statisticsType == .expense {
+                total += t.statisticsAmount
             }
-            return total
+            return max(total, 0)
         } catch {
             logger.warning("计算周期支出失败：\(error.localizedDescription)")
             return 0

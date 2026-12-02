@@ -104,37 +104,40 @@ final class FlexibleQueryExecutor {
             predicates.append(NSPredicate(format: "date < %@", endOfDay as NSDate))
         }
 
-        // amount 粗筛
-        if let amountGT = plan.filters.amountGreaterThan {
-            predicates.append(NSPredicate(format: "amount > %@", NSDecimalNumber(decimal: amountGT)))
-        }
-        if let amountGTE = plan.filters.amountGreaterThanOrEqual {
-            predicates.append(NSPredicate(format: "amount >= %@", NSDecimalNumber(decimal: amountGTE)))
-        }
-        if let amountLT = plan.filters.amountLessThan {
-            predicates.append(NSPredicate(format: "amount < %@", NSDecimalNumber(decimal: amountLT)))
-        }
-        if let amountLTE = plan.filters.amountLessThanOrEqual {
-            predicates.append(NSPredicate(format: "amount <= %@", NSDecimalNumber(decimal: amountLTE)))
-        }
-        if let amountEQ = plan.filters.amountEqual {
-            predicates.append(NSPredicate(format: "amount == %@", NSDecimalNumber(decimal: amountEQ)))
-        }
-
+        // 金额过滤在统计净额计算后执行（避免退款冲减前误筛）
         predicates.append(NSPredicate(format: "deletedAt == nil"))
+        // 统一财务统计口径：排除对账调整与未来尚未发生的定时记录
+        predicates.append(FinanceTransactionOccurrencePolicy.occurredPredicate())
+        predicates.append(NSPredicate(format: "isReconciliationAdjustment == NO"))
         request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
 
         // 按日期降序预排序（后续会再排序）
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
-        let transactions = try context.fetch(request)
+        request.relationshipKeyPathsForPrefetching = ["category", "account"]
+        let transactions = DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
+
+        // 退款净额映射：与 FinanceRepository / HoloFinanceDataSource 同一口径
+        let refundedTotals = buildRefundedTotalsCache(context: context)
 
         // 批量加载分类名和父分类名缓存
         let categoryCache = buildCategoryCache(context: context)
         // 财务项目名缓存（挂靠项目的交易可按项目名检索）
         let projectCache = buildProjectNameCache(context: context)
 
-        // DTO 映射 + 关键词过滤
+        // DTO 映射 + 统计净额过滤 + 关键词/账户/分类过滤
         let dtos = transactions.compactMap { tx -> FlexibleTransactionDTO? in
+            if tx.isRefund { return nil }
+            let refunded = tx.transactionType == .expense ? (refundedTotals[tx.id] ?? 0) : 0
+            if tx.transactionType == .expense,
+               !RefundNetting.isStillConsumption(gross: tx.amountAsDecimal, refunded: refunded) {
+                return nil
+            }
+            let effectiveAmount = tx.transactionType == .expense
+                ? tx.netExpenseAmount(refunded: refunded)
+                : tx.amountAsDecimal
+            if !matchesAmountFilters(effectiveAmount, filters: plan.filters) {
+                return nil
+            }
             let categoryObj = tx.category
             let catName = categoryObj?.name
             var parentCatName: String? = nil
@@ -145,7 +148,7 @@ final class FlexibleQueryExecutor {
 
             return FlexibleTransactionDTO(
                 id: tx.id,
-                amount: tx.amount as Decimal,
+                amount: effectiveAmount,
                 type: tx.type,
                 date: tx.date,
                 note: tx.note,
@@ -155,6 +158,7 @@ final class FlexibleQueryExecutor {
                 parentCategoryName: parentCatName,
                 aiCandidate: tx.aiCandidate,
                 accountId: tx.account?.id,
+                accountName: tx.account?.name,
                 projectName: projectName
             )
         }
@@ -187,9 +191,35 @@ final class FlexibleQueryExecutor {
         return cache
     }
 
+    /// 退款累计映射（后台 context 直接查，与 FinanceRepository.refundedTotalsByOriginal 同口径）
+    private static func buildRefundedTotalsCache(context: NSManagedObjectContext) -> [UUID: Decimal] {
+        let request: NSFetchRequest<Transaction> = Transaction.fetchRequest()
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "refundOfTransactionId != nil"),
+            NSPredicate(format: "deletedAt == nil"),
+            FinanceTransactionOccurrencePolicy.occurredPredicate()
+        ])
+        guard let refunds = try? context.fetch(request) else { return [:] }
+        var totals: [UUID: Decimal] = [:]
+        for refund in DuplicateRowFilter.deduplicatingCopies(refunds) {
+            guard let originalId = refund.refundOfTransactionId else { continue }
+            totals[originalId, default: 0] += refund.amountAsDecimal
+        }
+        return totals
+    }
+
+    private static func matchesAmountFilters(_ amount: Decimal, filters: FinanceQueryFilters) -> Bool {
+        if let gt = filters.amountGreaterThan, !(amount > gt) { return false }
+        if let gte = filters.amountGreaterThanOrEqual, !(amount >= gte) { return false }
+        if let lt = filters.amountLessThan, !(amount < lt) { return false }
+        if let lte = filters.amountLessThanOrEqual, !(amount <= lte) { return false }
+        if let eq = filters.amountEqual, amount != eq { return false }
+        return true
+    }
+
     // MARK: - Keyword Filter
 
-    private static func applyKeywordFilter(
+    static func applyKeywordFilter(
         dtos: [FlexibleTransactionDTO],
         filters: FinanceQueryFilters
     ) -> [FlexibleTransactionDTO] {
@@ -208,9 +238,19 @@ final class FlexibleQueryExecutor {
                 }
             }
 
-            // 账户名过滤
+            // 账户名过滤（精确或包含匹配，不区分大小写）
             if !accountNames.isEmpty {
-                // 账户名匹配需要在 DTO 中有账户名，MVP 先跳过
+                guard let dtoAccount = dto.accountName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !dtoAccount.isEmpty else {
+                    return false
+                }
+                let matched = accountNames.contains { target in
+                    let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return false }
+                    return dtoAccount.localizedCaseInsensitiveContains(trimmed)
+                        || trimmed.localizedCaseInsensitiveContains(dtoAccount)
+                }
+                if !matched { return false }
             }
 
             // 项目名精确匹配
@@ -485,5 +525,36 @@ struct FlexibleTransactionDTO: Sendable {
     let parentCategoryName: String?
     let aiCandidate: String?
     let accountId: UUID?
+    let accountName: String?
     let projectName: String?
+
+    init(
+        id: UUID,
+        amount: Decimal,
+        type: String,
+        date: Date,
+        note: String?,
+        remark: String?,
+        tags: [String],
+        categoryName: String?,
+        parentCategoryName: String?,
+        aiCandidate: String?,
+        accountId: UUID?,
+        accountName: String? = nil,
+        projectName: String?
+    ) {
+        self.id = id
+        self.amount = amount
+        self.type = type
+        self.date = date
+        self.note = note
+        self.remark = remark
+        self.tags = tags
+        self.categoryName = categoryName
+        self.parentCategoryName = parentCategoryName
+        self.aiCandidate = aiCandidate
+        self.accountId = accountId
+        self.accountName = accountName
+        self.projectName = projectName
+    }
 }

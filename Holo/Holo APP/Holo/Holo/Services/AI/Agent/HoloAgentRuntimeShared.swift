@@ -51,6 +51,11 @@ struct HoloDefaultCrossDomainDataSource: HoloCrossDomainDataSource, HoloDynamicR
                 .filter { $0.value > 0 }
                 .map { HoloHealthTool.scalarDailyQueryRow($0, source: "health.distance", label: "步行距离") }
         }
+        if source == "health.vitals" {
+            return await HoloDefaultHealthDataSource()
+                .vitalsRecords(timeRange: timeRange)
+                .map { HoloHealthTool.vitalsQueryRow($0) }
+        }
         if let kind = healthKind {
             return await HoloDefaultHealthDataSource()
                 .dailyRecords(for: kind, timeRange: timeRange)
@@ -69,6 +74,8 @@ struct HoloDefaultCrossDomainDataSource: HoloCrossDomainDataSource, HoloDynamicR
             let anchorDay = calendar.date(byAdding: .day, value: -1, to: exclusiveEnd)
                 ?? calendar.startOfDay(for: Date())
             return habits.flatMap { habit -> [HoloQueryRow] in
+                // 整窗内一次记录都没有的休眠习惯不发射每日 0 行，避免重度多习惯用户撑爆 2000 行截断线
+                guard habit.dailyCounts.contains(where: { $0.count > 0 }) else { return [] }
                 let unitText = habit.unit?.isEmpty == false ? habit.unit! : "次"
                 // 行级携带判定口径：goal（每日目标/上限）+ type（check/count/measure）+ unit，
                 // AI 统计完成天数靠 value≥goal（负向 ≤goal），而不是数行数
@@ -205,6 +212,82 @@ struct HoloDefaultCrossDomainDataSource: HoloCrossDomainDataSource, HoloDynamicR
                 )
             }
         }
+        if source == "project.items" {
+            let snapshot = await HoloDefaultProjectDataSource().snapshot()
+            return snapshot.projects.map { item in
+                let occurredAt = item.nextOccurrenceDate ?? item.startDate
+                var fields: [String: HoloQueryValue] = [
+                    "date": .date(occurredAt),
+                    "name": .text(item.name),
+                    "kind": .text(item.kind),
+                    "amount": .number(item.amount),
+                    "isPaused": .boolean(item.isPaused)
+                ]
+                if let freq = item.frequency, !freq.isEmpty { fields["frequency"] = .text(freq) }
+                if let monthly = item.monthlyCommitment { fields["monthlyCommitment"] = .number(monthly) }
+                if let daily = item.dailyCost { fields["dailyCost"] = .number(daily) }
+                let detail = item.monthlyCommitment.map { String(format: "月均 ¥%.0f", $0) }
+                    ?? item.dailyCost.map { String(format: "日均 ¥%.1f", $0) }
+                    ?? String(format: "¥%.0f", item.amount)
+                return HoloQueryRow(
+                    id: "project-\(item.id.uuidString)",
+                    occurredAt: occurredAt,
+                    fields: fields,
+                    excerpt: "\(item.name)（\(detail)\(item.isPaused ? "·已暂停" : "")）"
+                )
+            }
+        }
+        if source == "schedule.events" {
+            // 成本护栏：日程只拉近 30 天 + 未来 14 天（共 44 天），上限 200 条；未授权返回空
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: Date())
+            let windowStart = calendar.date(byAdding: .day, value: -30, to: today) ?? today
+            guard let events = await HoloDefaultScheduleDataSource().events(from: windowStart, days: 44),
+                  !events.isEmpty else {
+                return []
+            }
+            let sorted = events.sorted { $0.start > $1.start }.prefix(200)
+            return sorted.enumerated().map { index, event in
+                HoloQueryRow(
+                    id: "schedule-\(Int(event.start.timeIntervalSince1970))-\(index)",
+                    occurredAt: event.start,
+                    fields: [
+                        "date": .date(event.start),
+                        "title": .text(event.title),
+                        "durationMinutes": .number(Double(event.durationMinutes)),
+                        "isAllDay": .boolean(event.isAllDay),
+                        "calendar": .text(event.calendarTitle)
+                    ],
+                    excerpt: "\(event.title)（\(event.isAllDay ? "全天" : "\(event.durationMinutes) 分钟")）"
+                )
+            }
+        }
+        if source == "matter.active" {
+            let snapshot = await HoloDefaultMatterDataSource().activeSnapshot(limit: 30)
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: Date())
+            return snapshot.activeMatters.map { item in
+                let anchorDate = item.targetDate ?? item.updatedAt
+                var fields: [String: HoloQueryValue] = [
+                    "date": .date(anchorDate),
+                    "title": .text(item.title),
+                    "openLoopCount": .number(Double(item.openLoopCount)),
+                    "waitingCount": .number(Double(item.waitingLoopCount))
+                ]
+                if let phase = item.phase, !phase.isEmpty { fields["phase"] = .text(phase) }
+                if let typeLabel = item.typeLabel, !typeLabel.isEmpty { fields["typeLabel"] = .text(typeLabel) }
+                if let targetDate = item.targetDate {
+                    let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: targetDate)).day ?? 0
+                    fields["daysUntilTarget"] = .number(Double(days))
+                }
+                return HoloQueryRow(
+                    id: "matter-\(item.id.uuidString)",
+                    occurredAt: anchorDate,
+                    fields: fields,
+                    excerpt: "\(item.title)（未闭环 \(item.openLoopCount) 项，等待 \(item.waitingLoopCount) 项）"
+                )
+            }
+        }
         return []
     }
 
@@ -331,10 +414,12 @@ extension HoloLocalAgentRuntime {
             // 用户可见能力同样属于发布契约，不再以“增强非必需”规避覆盖校验。
             HoloFeedbackTool(dataSource: HoloDefaultFeedbackDataSource()),
             HoloThoughtReferenceTool(dataSource: HoloDefaultThoughtReferenceDataSource()),
-            HoloProjectTool(dataSource: HoloDefaultProjectDataSource()),
+            HoloDynamicToolDecorator(base: HoloProjectTool(dataSource: HoloDefaultProjectDataSource()), catalog: HoloAgentDynamicCatalogs.project, dataSource: dynamicDataSource),
             HoloCrossDomainTool(dataSource: dynamicDataSource),
             // 系统日历日程（一期只读；未开启/未授权时返回空态语义）
-            HoloScheduleTool(dataSource: HoloDefaultScheduleDataSource()),
+            HoloDynamicToolDecorator(base: HoloScheduleTool(dataSource: HoloDefaultScheduleDataSource()), catalog: HoloAgentDynamicCatalogs.schedule, dataSource: dynamicDataSource),
+            // 进行中的事（只读活跃事项摘要）
+            HoloDynamicToolDecorator(base: HoloMatterTool(dataSource: HoloDefaultMatterDataSource()), catalog: HoloAgentDynamicCatalogs.matter, dataSource: dynamicDataSource),
             // 数据探查工具：让模型在写 dynamicPlan 前先看到用户实际有哪些数据（习惯名/类型等），
             // 避免盲猜数据归属（如把体重猜到 profile）。
             HoloDiscoverTool()

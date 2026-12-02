@@ -334,13 +334,39 @@ nonisolated enum HoloAgentDynamicCatalogs {
         field("daysUntil", .number, "天", groupable: false, aggregatable: true, "距离下次发生的天数（负数=已过去）", label: "距离天数"),
         field("repeatYearly", .text, nil, groupable: false, "是否每年重复（true/false）", label: "每年重复")
     ], sensitivity: .normal, maximumRangeDays: 366)
+    static let project = schema("project.items", domain: "project", description: "固定支出/订阅与一次性大件摊销清单（按项目维度汇总，非散交易）", label: "消费项目", fields: [
+        field("date", .date, nil, "起始或下次扣款日期", label: "日期"),
+        field("name", .text, nil, groupable: false, "项目名称", label: "名称"),
+        field("kind", .text, nil, "recurring=周期订阅 / oneOff=一次性大件", label: "类型"),
+        field("amount", .number, "元", groupable: false, aggregatable: true, "原始金额", label: "金额"),
+        field("frequency", .text, nil, "周期（monthly/yearly 等）", label: "周期"),
+        field("monthlyCommitment", .number, "元", groupable: false, aggregatable: true, "月均固定承诺（仅周期项）", label: "月均承诺"),
+        field("dailyCost", .number, "元", groupable: false, aggregatable: true, "日均摊销成本（仅大件）", label: "日均成本"),
+        field("isPaused", .boolean, nil, "是否暂停", label: "暂停")
+    ], sensitivity: .normal, maximumRangeDays: 366)
+    static let schedule = schema("schedule.events", domain: "schedule", description: "系统日历日程（仅近 30 天至未来 14 天摘要，未授权时为空）", label: "日历日程", fields: [
+        field("date", .date, nil, "开始时间", label: "开始时间"),
+        field("title", .text, nil, groupable: false, "日程标题", label: "标题"),
+        field("durationMinutes", .number, "分钟", groupable: false, aggregatable: true, "日程时长（分钟）", label: "时长"),
+        field("isAllDay", .boolean, nil, "是否全天日程", label: "全天"),
+        field("calendar", .text, nil, "所属日历", label: "日历")
+    ], sensitivity: .sensitive, maximumRangeDays: 60)
+    static let matter = schema("matter.active", domain: "matter", description: "进行中的事（仅活跃推进中的多步事项摘要及未闭环项计数，不含已归档全文）", label: "进行中的事", fields: [
+        field("date", .date, nil, "目标日期或最近更新时间", label: "日期"),
+        field("title", .text, nil, groupable: false, "事项名称", label: "标题"),
+        field("phase", .text, nil, "当前阶段", label: "阶段"),
+        field("typeLabel", .text, nil, "事项类型", label: "类型"),
+        field("openLoopCount", .number, "条", groupable: false, aggregatable: true, "当前未闭环待办数", label: "未闭环数"),
+        field("waitingCount", .number, "条", groupable: false, aggregatable: true, "当前等待他人/外部推进数", label: "等待数"),
+        field("daysUntilTarget", .number, "天", groupable: false, aggregatable: true, "距目标日天数（无目标日缺失）", label: "距目标日")
+    ], sensitivity: .sensitive, maximumRangeDays: 366)
 }
 
 nonisolated struct HoloCrossDomainTool: HoloDataTool {
     static let habitSchema = HoloDataSetSchema(
         name: "habit.daily",
         domain: "habit",
-        description: "习惯每日完成情况。判定口径（必须遵守）：统计坚持天数/完成天数时只能数 value 达到 goal 的天数；count(rows) 只是有记录的天数，绝不等于完成天数，不能据此说满勤/全勤；value=0 表示当天没做（不是数据缺失）；type=measure（测量型）没记录的天不出现在数据里，只能算没测量，不能算完成也不能算缺席。date 是该习惯口径下的归属日：带 dayCutoff 的习惯由用户自定了每日结算时间，结算前的凌晨打卡已归入前一天，不要按打卡时刻重新切天、也不要把它说成「第二天才做」",
+        description: "习惯每日完成情况。判定口径（必须遵守）：统计坚持天数/完成天数时只能数 value 达到 goal 的天数；count(rows) 只是有记录的天数，绝不等于完成天数，不能据此说满勤/全勤；未出现的日期或 value=0 表示当天未打卡（不是数据缺失）；type=measure（测量型）没记录的天不出现在数据里，只能算没测量，不能算完成也不能算缺席。date 是该习惯口径下的归属日：带 dayCutoff 的习惯由用户自定了每日结算时间，结算前的凌晨打卡已归入前一天，不要按打卡时刻重新切天、也不要把它说成「第二天才做」",
         label: "习惯每日记录",
         timeField: "date",
         fields: [
@@ -410,6 +436,7 @@ nonisolated struct HoloCrossDomainTool: HoloDataTool {
         fields: [
             HoloDataField(name: "date", type: .date, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "交易日期", label: "日期"),
             HoloDataField(name: "amount", type: .number, unit: "元", filterable: true, groupable: false, aggregatable: true, description: "交易金额", label: "金额"),
+            HoloDataField(name: "type", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "交易类型（expense=支出 / income=收入）", label: "类型"),
             HoloDataField(name: "category", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "分类", label: "分类"),
             HoloDataField(name: "account", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "账户", label: "账户"),
             HoloDataField(name: "project", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "所属财务项目（如东京旅行），未挂项目的交易无此字段", label: "项目"),
@@ -496,10 +523,14 @@ nonisolated struct HoloCrossDomainTool: HoloDataTool {
         plan.timeRange = historicalRange.effectiveRange
         let left = await dataSource.rows(source: plan.leftSource, timeRange: plan.timeRange)
         let right = await dataSource.rows(source: plan.rightSource, timeRange: plan.timeRange)
+        let leftRows = Self.filterCrossDomainRows(left, source: plan.leftSource, filters: plan.leftFilters)
+        let rightRows = Self.filterCrossDomainRows(right, source: plan.rightSource, filters: plan.rightFilters)
         let pairs = Self.align(
-            left: left.filter { HoloDynamicQueryEngine.rowMatches($0, filters: plan.leftFilters) },
+            left: leftRows,
+            leftSource: plan.leftSource,
             leftField: plan.leftField,
-            right: right.filter { HoloDynamicQueryEngine.rowMatches($0, filters: plan.rightFilters) },
+            right: rightRows,
+            rightSource: plan.rightSource,
             rightField: plan.rightField
         )
         guard pairs.count >= plan.minimumAlignedDays else {
@@ -548,18 +579,63 @@ nonisolated struct HoloCrossDomainTool: HoloDataTool {
     private struct Pair { var left: Double; var right: Double; var leftID: String; var rightID: String }
     private struct Calculation { var value: Double?; var baseline: Double?; var unit: String; var formula: String; var excerpt: String }
 
-    private static func align(left: [HoloQueryRow], leftField: String, right: [HoloQueryRow], rightField: String, calendar: Calendar = .current) -> [Pair] {
-        func daily(_ rows: [HoloQueryRow], field: String) -> [Date: (Double, String)] {
+    /// 累计量数据集同日多行必须求和（如多笔消费、多次训练、多条打卡）；状态/均值类按日取均值。
+    static func usesDailySum(for source: String) -> Bool {
+        switch source {
+        case "finance.transactions",
+             "health.steps",
+             "health.activity",
+             "health.stand",
+             "health.workouts",
+             "habit.daily",
+             "task.daily",
+             "thought.daily":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 财务跨域分析未显式指定 type 时默认排除 income（保留 expense 与无 type 的历史兼容行），
+    /// 避免工资/收入污染消费关联，同时兼容未填充 type 的单测行。
+    private static func filterCrossDomainRows(
+        _ rows: [HoloQueryRow],
+        source: String,
+        filters: [HoloDynamicFilter]
+    ) -> [HoloQueryRow] {
+        let enforceExpenseOnly = source == "finance.transactions" && !filters.contains(where: { $0.field == "type" })
+        return rows.filter { row in
+            if enforceExpenseOnly, let rowType = row.fields["type"]?.textValue, rowType != "expense" {
+                return false
+            }
+            return HoloDynamicQueryEngine.rowMatches(row, filters: filters)
+        }
+    }
+
+    private static func align(
+        left: [HoloQueryRow],
+        leftSource: String,
+        leftField: String,
+        right: [HoloQueryRow],
+        rightSource: String,
+        rightField: String,
+        calendar: Calendar = .current
+    ) -> [Pair] {
+        func daily(_ rows: [HoloQueryRow], source: String, field: String) -> [Date: (Double, String)] {
             var buckets: [Date: [(Double, String)]] = [:]
             for row in rows {
                 guard let value = row.fields[field]?.numberValue else { continue }
                 buckets[calendar.startOfDay(for: row.occurredAt), default: []].append((value, row.id))
             }
+            let shouldSum = Self.usesDailySum(for: source)
             return buckets.mapValues { values in
-                (values.map(\.0).reduce(0, +) / Double(values.count), values.map(\.1).joined(separator: ","))
+                let total = values.map(\.0).reduce(0, +)
+                let aggregated = shouldSum ? total : (total / Double(values.count))
+                return (aggregated, values.map(\.1).joined(separator: ","))
             }
         }
-        let lhs = daily(left, field: leftField), rhs = daily(right, field: rightField)
+        let lhs = daily(left, source: leftSource, field: leftField)
+        let rhs = daily(right, source: rightSource, field: rightField)
         return Set(lhs.keys).intersection(rhs.keys).sorted().compactMap { day in
             guard let l = lhs[day], let r = rhs[day] else { return nil }
             return Pair(left: l.0, right: r.0, leftID: l.1, rightID: r.1)

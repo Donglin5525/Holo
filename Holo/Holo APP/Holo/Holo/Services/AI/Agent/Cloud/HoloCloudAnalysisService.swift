@@ -105,7 +105,10 @@ final class HoloCloudAnalysisService {
         return UserDefaults.standard.bool(forKey: legacyConsentDefaultsKey) ? 1 : 0
     }
 
-    static var privacyConsented: Bool { consentVersion >= 2 }
+    /// 双闸门：必须同时满足全局 AI 数据处理同意与云端分析 v2 同意，防止关闭全局授权后仍上云。
+    static var privacyConsented: Bool {
+        HoloAIDataProcessingConsent.shared.isGranted && consentVersion >= 2
+    }
 
     static func markPrivacyConsented() {
         UserDefaults.standard.set(2, forKey: consentVersionDefaultsKey)

@@ -1130,6 +1130,119 @@ class HealthRepository: ObservableObject {
         case mean
     }
 
+    /// 供 AI 日聚合快照使用的身体与体征日摘要（体重/体脂/静息心率/HRV）。
+    /// 4 路并发范围查询 + 内存按自然日聚合，仅返回至少有一项指标非空的日期。
+    struct DailyBodyAndVitals: Sendable {
+        let date: Date
+        let weightKg: Double?
+        let bodyFatPercent: Double?
+        let restingHeartRate: Double?
+        let hrvMs: Double?
+    }
+
+    func fetchDailyBodyAndVitalsRange(from start: Date, to end: Date) async -> [DailyBodyAndVitals] {
+        guard !useMockData, HKHealthStore.isHealthDataAvailable() else { return [] }
+        let calendar = Calendar.current
+        let startDay = calendar.startOfDay(for: start)
+        let endDay = calendar.startOfDay(for: end)
+        guard startDay <= endDay,
+              let exclusiveEnd = calendar.date(byAdding: .day, value: 1, to: endDay) else {
+            return []
+        }
+
+        async let weights = fetchDailyDiscreteQuantityMap(
+            identifier: .bodyMass,
+            unit: .gramUnit(with: .kilo),
+            from: startDay,
+            to: exclusiveEnd,
+            pick: .latest
+        )
+        async let bodyFats = fetchDailyDiscreteQuantityMap(
+            identifier: .bodyFatPercentage,
+            unit: .percent(),
+            from: startDay,
+            to: exclusiveEnd,
+            pick: .latest,
+            multiplier: 100
+        )
+        async let restingHRs = fetchDailyDiscreteQuantityMap(
+            identifier: .restingHeartRate,
+            unit: HKUnit.count().unitDivided(by: .minute()),
+            from: startDay,
+            to: exclusiveEnd,
+            pick: .latest
+        )
+        async let hrvs = fetchDailyDiscreteQuantityMap(
+            identifier: .heartRateVariabilitySDNN,
+            unit: HKUnit.secondUnit(with: .milli),
+            from: startDay,
+            to: exclusiveEnd,
+            pick: .mean
+        )
+
+        let (weightMap, fatMap, rhrMap, hrvMap) = await (weights, bodyFats, restingHRs, hrvs)
+        let allDays = Set(weightMap.keys)
+            .union(fatMap.keys)
+            .union(rhrMap.keys)
+            .union(hrvMap.keys)
+            .sorted()
+
+        return allDays.map { day in
+            DailyBodyAndVitals(
+                date: day,
+                weightKg: weightMap[day],
+                bodyFatPercent: fatMap[day],
+                restingHeartRate: rhrMap[day],
+                hrvMs: hrvMap[day]
+            )
+        }
+    }
+
+    private func fetchDailyDiscreteQuantityMap(
+        identifier: HKQuantityTypeIdentifier,
+        unit: HKUnit,
+        from start: Date,
+        to exclusiveEnd: Date,
+        pick: VitalsAggregation,
+        multiplier: Double = 1
+    ) async -> [Date: Double] {
+        guard let quantityType = HKQuantityType.quantityType(forIdentifier: identifier) else { return [:] }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: exclusiveEnd, options: .strictStartDate)
+        let calendar = Calendar.current
+
+        return await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: quantityType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]
+            ) { _, samples, _ in
+                guard let quantitySamples = samples as? [HKQuantitySample], !quantitySamples.isEmpty else {
+                    continuation.resume(returning: [:])
+                    return
+                }
+                var buckets: [Date: [Double]] = [:]
+                for sample in quantitySamples {
+                    let day = calendar.startOfDay(for: sample.endDate)
+                    let value = sample.quantity.doubleValue(for: unit) * multiplier
+                    guard value.isFinite, value > 0 else { continue }
+                    buckets[day, default: []].append(value)
+                }
+                let aggregated = buckets.compactMapValues { values -> Double? in
+                    guard !values.isEmpty else { return nil }
+                    switch pick {
+                    case .latest:
+                        return values.first
+                    case .mean:
+                        return values.reduce(0, +) / Double(values.count)
+                    }
+                }
+                continuation.resume(returning: aggregated)
+            }
+            healthStore.execute(query)
+        }
+    }
+
     /// 离散体征样本的单日聚合（best-effort：无样本回落 nil）。
     private func fetchDiscreteVitalSample(
         _ kind: VitalsKind,
