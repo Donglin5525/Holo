@@ -13,6 +13,16 @@
 ## [Unreleased]
 
 ### Features
+- **iOS**: 新建/编辑习惯弹层「纸笺题头」方向 A 重设计（2026-12-02，纯客户端免后端发版）
+  - 纸本无卡重构（`AddHabitSheet`）：彻底去除旧版 5 张白卡套娃、双层裸阴影与泛橙边框，改为纸底 + 0.5pt 发丝细线分层与一页一橙（仅底部主按钮与输入光标用朱砂橙，其余选中态收敛至暖墨色）
+  - 身份主舞台与原地抽屉：左侧 48pt 圆形图标徽章 + 右侧 21pt 无框大号标题输入，点圆章原地滑出 8 个常用图标与 6 个暖化色点（「全部图标 ›」继续接统一图标选择器）
+  - 精简记录方式与收起低频配置：极简下划线切换「打卡 / 累计 / 测量」，累计态以一行暖墨分段器「输数量 / 直接 +1」替代两张大图标选择卡；描述、分组、频率、设定目标、打卡提醒、坏习惯、每日结算时间、关联目标全部收进统一细线样式的「更多设置」折叠区，并支持 `360pt` / `500pt` / `.large` 三档自适应高度（顺手补齐 `hasUnsavedChanges` 对坏习惯开关的检测并消除 2 处裸 `.shadow(` 存量）
+  - 原型与验证：`docs/design/2026-12-02-新建习惯弹层-三方向原型.html`；`aesthetic_guard.py` 0 新增违例、`holo_build.py build` 真绿、无头模拟器多态实拍验收通过
+- **iOS**: 小组件系统纸本重构、新增负一屏「今日全览」大卡（方案 A）与 iOS 18 控制中心 3 个快捷按钮（2026-12-02，纯客户端免后端发版）
+  - 负一屏大号小组件「今日全览」（`HoloDailyKanbanWidget`，`systemLarge`）：四段式纸本无卡布局——报头（日期 + 今日推进计数）→ 三栏生活指标（本月支出 / 今日习惯 / 步数睡眠，未授权健康自动无缝回退最近纪念日或主目标，不露“未授权”占位）→ 行动区（前 3 条高优待办就地勾选 + 待打卡习惯胶囊就地打卡）→ 底部三联快捷条（记一笔 / 写想法 / 问 Holo）；长按编辑支持「隐藏支出金额」脱敏为 `¥****`
+  - iOS 18 控制中心与锁屏底栏快捷按钮（`HoloControlWidgets`）：注册「语音问 Holo」「快捷记一笔」「闪念速记」3 个 `ControlWidget`，对免费用户开放
+  - 存量 8 个小组件纸本统一与体验收口：`HoloWidgetChrome` 全面对齐纸本高审美色板（米白 `#FDFCF8` / 炭黑 `#0E0E10`、0.5pt 细线、一卡一橙、等宽数字、关闭系统双层边距 `.contentMarginsDisabled()`，去除旧版大光晕、有机斑点、半透明白卡套卡、圆体数字与装饰 emoji）；快捷控制台新增 S 尺寸 2×2 四宫格并对免费用户开放；本月收支接通长按「隐藏具体金额」开关；待办升级新四象限紧急分排序与 `逾期`/`P1`/`P2` 标签；习惯与待办打卡热区扩至 34pt 并接入跨天自动重算保鲜（根治跨天未开 App 桌面停在昨天）；空数据落体面空态不再回落假示例；目标 L 尺寸尊重长按指定目标；纪念日 M 尺寸修复单条稀疏态右侧留白并补齐锁屏跳转 `holo://anniversaries`；非 Plus 锁定态新增 `holo://plus` 直达订阅页，`DeepLinkState` 放行免费快捷入口
+  - 原型与验证：`docs/design/2026-12-02-小组件系统重构与负一屏大卡原型.html`；`pbxproj_surgery.py` 四连全过、`holo_build.py build` 真绿、`aesthetic_guard.py` 0 新增违例、`HoloWidgetModelsStandaloneTests` 全绿
 - **iOS**: 任务日程冲突提示与本地改期建议（P0+P1+P2 全链路落地，纯客户端本地规则、不调 AI、免后端发版）
   - 宽松判定与模糊时段：`TodoTask` 新增增量字段 `timeWindowRaw`（0 精确/1 上午/2 中午/3 下午/4 晚上，已在 `CoreDataStoreUpgrade` 登记升级簿；发版前需同步部署到 CloudKit 生产 Schema）；对话单任务自动从原话识别模糊时段，手改时间自动清回精确钟点；`ScheduleItem` 新增 `holoTaskId`（解析 `holo-task://`）剔除任务镜像日程避免自撞
   - 纯本地改期引擎（`Services/Tasks/Conflict/`）：按「优先挪模糊时段、绝不挪系统日历、绝不顺手挪已有重复任务」选目标，按「当天冲突后 → 次日同时段 → 当天冲突前」在 08:00–22:00 且 ≥ 当前+1 小时内找空档；`TaskConflictDismissalStore` 本地记忆「都保留」任务对与时间签名，任一方改时间后自动重新判断
@@ -362,6 +372,11 @@
 - **iOS**: 修复首页底部导航高亮残留——进入「记忆长廊」再退回首页，底部导航的「记忆长廊」一直保持选中态不消失。「个人」走 sheet 在 `onDismiss` 兜底复位，而「记忆长廊」走常驻导航栈，退回时无清理逻辑；改为在 `onChange(of: activeScreen)` 统一入口里「回到首页（activeScreen == nil）即复位 selectedTab」，覆盖所有常驻模块，不只是记忆长廊
 
 ### Improvements
+- **iOS**: 个人页与今日看板不再「弹窗套弹窗」（2026-11-30，纯客户端免后端发版）
+  - 个人页里的「编辑头像与昵称 / 个人档案 / 设置 / 记忆确认队列」从再弹一个弹窗改为在个人页内进入下一页：左上是返回而不是关闭；有未保存修改时返回同样先确认。三个页面新增推入形态（`isPushed`，沿用外观选择器的双态惯例），以弹窗方式打开时行为不变
+  - 今日看板里「查看全部任务 / 全部习惯 / 今日支出 / 习惯行」改为收起看板、整页进入对应模块（走首页既有的模块深链，与看板「记账」按钮同一条路），不再把整个模块当弹窗叠在看板上——那会让模块里每个弹窗都多叠一层
+  - 验证：`holo_build.py build` 真绿；全新空模拟器上 `PersonalEdgeSwipeUITests.test_personal_pageEntries_openAsPushedPages_notStackedSheets`（新增）与 `GoalClosedLoopSmokeUITests.testReadOnlyNoGoalTodayOpensTaskModule`（补「看板应收起」断言）真绿
+  - 同批发现：`test_personal_memorySettings_edgeSwipeBack_popsToRoot` 自 10-25 记忆管理页默认开启起就已过时（等的是旧版记忆页文案），未在本次处理
 - **iOS**: 全 App 120Hz ProMotion 高刷启用、冷启动主线程风暴治理与习惯/HoloAI/列表滑动掉帧根治（2026-11-28，纯客户端免后端发版，零 Schema 改动）
   - 120Hz 高刷对齐：`Info.plist` 补齐 `CADisableMinimumFrameDurationOnPhone = true`；移除 `DailyKanbanEntryButton`（20fps）与 `MemoryWarmLightTransition`（60fps）的 `TimelineView` 帧率上限并补齐隐藏脏标记；`ChatScrollController` `CADisplayLink` 对齐 60–120Hz
   - 冷启动与 CloudKit 同步主线程风暴根治（iPhone 17 Pro 真机 `xctrace` 实证）：修复 `HoloApp` 冷启动 `.task` 与 `.onAppear → handleScenePhaseChange(.active)` 双倍重跑，非首屏通知排期/小组件快照/记忆观测/标签维护延后 2.5–4.0s 错峰并波次间 `Task.yield()`；`ThoughtSemanticChangeFeed` 将全量对账与 `ThoughtTopicVerifier.evaluationVersion` 移至后台 `newBackgroundContext()` 且每轮只算 1 次（消除每条想法主线程重扫 `Topic` 表 60ms+ 阻塞），远端变更 `handleRemoteChange` 加 2.0s 防抖

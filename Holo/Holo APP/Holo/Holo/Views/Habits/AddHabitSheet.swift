@@ -2,10 +2,10 @@
 //  AddHabitSheet.swift
 //  Holo
 //
-//  新建/编辑习惯弹层（2026-10-18 减法改版）
-//  壳走 HoloSheetScaffold；首屏只做「名字 + 记录方式」两个决定，
-//  图标颜色走外观行快捷点 + 图标选择器，其余配置收进「更多设置」折叠区。
-//  生命周期操作（暂停/归档/删除）已移交今天页长按菜单与概览弹层菜单。
+//  新建/编辑习惯弹层（2026-12-02 方向 A「纸笺题头」重设计）：
+//  遵循 Holo 反 AI 味减法红线——默认无卡、0.5pt 发丝线分层、一页一橙（仅底部主按钮用朱砂橙）。
+//  首屏只保留「图标圆章 + 大号无框名字」与「下划线记录方式切换」，点图标原地滑出常用图标与色点；
+//  描述、分组、频率、目标、提醒、坏习惯、每日结算时间与关联目标统一收进细线「更多设置」折叠区。
 //
 
 import SwiftUI
@@ -18,12 +18,12 @@ struct HabitPrefillDraft: Identifiable {
     let id = UUID()
     var name: String = ""
     var icon: String = "checkmark.circle"
-    var color: String = "#13A4EC"
+    var color: String = "#3B76C9"
     var goalId: UUID? = nil
     var folderID: UUID? = nil
 }
 
-/// 新建习惯表单
+/// 新建 / 编辑习惯表单
 struct AddHabitSheet: View {
 
     private let logger = Logger(subsystem: "com.holo.app", category: "AddHabitSheet")
@@ -46,7 +46,8 @@ struct AddHabitSheet: View {
     /// 新建预填草稿（与编辑模式互斥：编辑优先）
     var prefill: HabitPrefillDraft? = nil
 
-    // 表单状态
+    // MARK: - 表单状态
+
     @State private var name: String = ""
     /// 习惯描述草稿（上限 Habit.descriptionLimit，输入时截断）
     @State private var habitDescription: String = ""
@@ -71,20 +72,22 @@ struct AddHabitSheet: View {
     // 每日结算时间（整点；0 = 凌晨 0 点按自然日；结算前的打卡算前一天）
     @State private var dayEndHour: Int = 0
 
+    // 抽屉 / 弹层交互状态
+    @State private var expandedPalette: Bool = false
+    @State private var expandedMoreSettings: Bool = false
+    @State private var selectedDetent: PresentationDetent = .height(360)
     @State private var showIconPicker: Bool = false
+    @State private var showGoalPicker: Bool = false
     @State private var isSaving: Bool = false
     @FocusState private var isNameFocused: Bool
 
-    // 目标三态（方案 §8.2/§12.4）：目标关闭 = 编辑模式提交 clear，不能被误解释为「不更新」
+    // 目标三态：目标关闭 = 编辑模式提交 clear，不能被误解释为「不更新」
     @State private var targetEnabled: Bool = false
     // 关联目标（真实 Goal 关系，非名称字符串）
     @State private var goalSelection: Goal? = nil
     @State private var initialGoalId: UUID? = nil
-    @State private var showGoalPicker: Bool = false
-    // 「更多设置」单一折叠区（频率/目标/提醒/关联）
-    @State private var expandedMoreSettings = false
 
-    // 保存失败：表单内错误 + 保留草稿重试（方案 §8.3/§11.4）
+    // 保存失败：表单内错误 + 保留草稿重试
     @State private var saveErrorMessage: String? = nil
     /// 新增时「基础习惯已创建但目标关联失败」的续接草稿 ID（重试只补关联，不再新建）
     @State private var pendingGoalLinkHabitId: UUID? = nil
@@ -105,6 +108,29 @@ struct AddHabitSheet: View {
         return Calendar.current.date(from: comps) ?? Date()
     }()
 
+    /// 原地色板抽屉快捷图标（8 个精选常用图标；完整图标库走「全部图标 ›」）
+    private static let quickIcons: [String] = [
+        "checkmark.circle",
+        "sun.max",
+        "drop",
+        "book",
+        "figure.run",
+        "moon.stars",
+        "cup.and.saucer",
+        "heart"
+    ]
+
+    /// 原地色板抽屉快捷色（6 色暖化纸感色板；全量 12 色在完整图标选择器底部）
+    private static let quickColors: [String] = [
+        "#3B76C9", "#D9662C", "#2FA360", "#8063CE", "#A87B0F", "#B84A3E"
+    ]
+
+    /// 数值档常用单位
+    private static let commonUnitChips = ["次", "杯", "分钟", "kg"]
+
+    /// 可选的结算整点：0（自然日）～12 点
+    private static let dayEndHourOptions = Array(0...12)
+
     // MARK: - Body
 
     var body: some View {
@@ -117,65 +143,59 @@ struct AddHabitSheet: View {
                     dismiss()
                 }
             },
-            primaryTitle: String(localized: "保存"),
+            primaryTitle: isEditing ? String(localized: "保存修改") : String(localized: "创建习惯"),
             primaryAction: { saveHabit() },
-            primaryDisabled: !canSave || isSaving
+            primaryDisabled: !canSave || isSaving,
+            footerBackground: .holoToolBackground,
+            footerShowsDivider: false
         ) {
-            ScrollView {
-                VStack(spacing: 16) {
-                    // 录入：名字（必填）+ 描述（选填）同一张卡
-                    inputSection
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // 1. 纸笺题头：图标圆章 + 大号无框名字
+                    identityHeader
 
-                    // 记录方式：第二个必要决定（打卡/计数/测量，方案 §8.1）
-                    methodSection
-                    folderField
-
-                    // 外观：图标 + 快捷色点
-                    appearanceSection
-
-                    // 更多设置：频率/目标/提醒/关联目标
-                    moreSettingsSection
-
-                    // 编辑模式且类型有改动：预告历史记录的转换方式（复用既有幂等桥接）
-                    // 2026-11-21 原型：中性灰底灰字 + 橙图标锚点，橙色不再整条铺开
-                    if let conversionText {
-                        HStack(alignment: .top, spacing: 6) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 12))
-                                .foregroundColor(.holoPrimary)
-                            Text(conversionText)
-                                .holoText(.metadata)
-                                .foregroundColor(.holoToolText)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.holoToolInset)
-                        )
+                    // 2. 原地滑出的图标与色点抽屉（点图标圆章切换）
+                    if expandedPalette {
+                        inlinePaletteDrawer
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
-                    // 保存失败：表单内显示原因与重试，输入不清空不关闭（方案 §8.3）
+                    // 3. 记录方式：下划线标签切换（打卡 / 累计 / 测量）
+                    methodTabBar
+
+                    // 4. 数值/累计动态行（仅选中时出现）
+                    if selectedType == .numeric {
+                        unitChipsRow
+                            .transition(.opacity)
+                    }
+                    if usesCumulativeMode {
+                        quantityActionRow
+                            .transition(.opacity)
+                    }
+
+                    // 编辑态切换记录方式的轻量预告
+                    if let conversionText {
+                        conversionBanner(conversionText)
+                    }
+
+                    // 5. 更多设置（默认收起，统一纸本细线列表）
+                    moreSettingsRow
+
+                    if expandedMoreSettings {
+                        moreSettingsContent
+                            .transition(.opacity)
+                    }
+
+                    // 保存失败：表单内显示原因，保留草稿可重试
                     if let saveErrorMessage {
-                        HStack(alignment: .top, spacing: 6) {
-                            Image(systemName: "exclamationmark.circle")
-                                .font(.system(size: 13))
-                            Text(saveErrorMessage)
-                        }
-                        .font(.holoCaption)
-                        .foregroundColor(.holoToolError)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: HoloRadius.sm)
-                                .fill(Color.holoError.opacity(0.08))
-                        )
+                        errorBanner(saveErrorMessage)
                     }
                 }
-                .padding(.horizontal, HoloSpacing.page)
-                .padding(.top, HoloSpacing.md)
+                .padding(.horizontal, 22)
+                .padding(.top, 10)
                 .padding(.bottom, 24)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
             loadEditingData()
@@ -194,8 +214,8 @@ struct AddHabitSheet: View {
                 goalSelection = goal
             }
         }
-        // 内容收拢后不长占整屏：默认 680 档、可拖到全屏（§8.3 定高优先）
-        .presentationDetents([.height(680), .large])
+        .presentationDetents([.height(360), .height(500), .large], selection: $selectedDetent)
+        .presentationBackground(Color.holoToolBackground)
         .swipeBackToDismiss {
             if hasUnsavedChanges {
                 showDismissAlert = true
@@ -206,17 +226,766 @@ struct AddHabitSheet: View {
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
-        // 无改动时保留系统下拉关闭；有改动时拦下并走「放弃修改？」确认
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { showDismissAlert = true }
     }
 
+    // MARK: - 1. 纸笺题头（图标圆章 + 大号无框名字）
+
+    private var identityHeader: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Button {
+                isNameFocused = false
+                withAnimation(allowsMotion ? HoloAnimation.standard : nil) {
+                    expandedPalette.toggle()
+                }
+                syncDetent()
+            } label: {
+                ZStack(alignment: .bottomTrailing) {
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: selectedColor).opacity(colorScheme == .dark ? 0.22 : 0.13))
+                        if EmojiCatalog.isEmojiIcon(selectedIcon) {
+                            Text(selectedIcon)
+                                .font(.system(size: 22))
+                        } else {
+                            HabitPreviewIcon(icon: selectedIcon).iconImage(size: 21)
+                                .foregroundStyle(Color(hex: selectedColor))
+                        }
+                    }
+                    .frame(width: 48, height: 48)
+
+                    Image(systemName: expandedPalette ? "checkmark" : "pencil")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(Color.holoToolBackground))
+                        .overlay(Circle().strokeBorder(Color.holoToolBorder, lineWidth: 0.75))
+                        .offset(x: 2, y: 2)
+                }
+                .frame(width: 52, height: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HoloPressStyle())
+            .accessibilityLabel(Text(String(localized: "图标与颜色")))
+            .accessibilityIdentifier("habit.edit.iconBadge")
+
+            VStack(alignment: .leading, spacing: 3) {
+                TextField(String(localized: "习惯名称，如早起、喝水"), text: $name)
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                    .tint(Color.holoToolAction)
+                    .focused($isNameFocused)
+                    .submitLabel(.done)
+                    .accessibilityIdentifier("habit.edit.name")
+                    .onAppear {
+                        if editingHabit == nil && name.isEmpty {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                isNameFocused = true
+                            }
+                        }
+                    }
+
+                if name.isEmpty && !expandedPalette {
+                    Text(String(localized: "点左侧图标可换样式与颜色"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.8))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 10)
+    }
+
+    // MARK: - 2. 原地滑出的图标与颜色抽屉
+
+    private var inlinePaletteDrawer: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HoloHairlineDivider()
+
+            // 常用图标横条
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Self.quickIcons, id: \.self) { iconName in
+                        let isSelected = selectedIcon == iconName
+                        Button {
+                            selectedIcon = iconName
+                            HapticManager.selection()
+                        } label: {
+                            HabitPreviewIcon(icon: iconName).iconImage(size: 17)
+                                .foregroundStyle(isSelected ? Color(hex: selectedColor) : Color.holoToolTextSecondary)
+                                .frame(width: 36, height: 36)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(isSelected ? Color.holoToolInset : Color.clear)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(isSelected ? Color.holoToolBorder : Color.clear, lineWidth: 0.75)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(iconName))
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            // 6 色快捷色点 + 全部图标入口
+            HStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    ForEach(Self.quickColors, id: \.self) { hex in
+                        HabitQuickColorDot(color: hex, isSelected: selectedColor == hex, dotSize: 22, hitSize: 32) {
+                            selectedColor = hex
+                            HapticManager.selection()
+                        }
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                Button {
+                    showIconPicker = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(String(localized: "全部图标"))
+                            .font(.system(size: 12.5, weight: .medium))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .frame(minHeight: 34)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("habit.edit.allIcons")
+            }
+
+            HoloHairlineDivider()
+        }
+        .padding(.bottom, 6)
+    }
+
+    // MARK: - 3. 记录方式（极简下划线标签）
+
+    private var methodTabBar: some View {
+        HStack(spacing: 24) {
+            methodTabButton(title: String(localized: "打卡"), tag: 0)
+            methodTabButton(title: String(localized: "累计"), tag: 1)
+            methodTabButton(title: String(localized: "测量"), tag: 2)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 10)
+        .overlay(alignment: .bottom) {
+            HoloHairlineDivider()
+        }
+        .accessibilityIdentifier("habit.edit.method")
+    }
+
+    private func methodTabButton(title: String, tag: Int) -> some View {
+        let isSelected = recordMethodIndex.wrappedValue == tag
+        return Button {
+            recordMethodIndex.wrappedValue = tag
+            HapticManager.selection()
+            syncDetent()
+        } label: {
+            Text(title)
+                .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.holoToolText : Color.holoToolTextSecondary)
+                .padding(.vertical, 11)
+                .overlay(alignment: .bottom) {
+                    if isSelected {
+                        Rectangle()
+                            .fill(Color.holoToolText)
+                            .frame(height: 2)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("habit.edit.method.\(tag)")
+    }
+
+    /// 三档与存储类型的映射
+    private var recordMethodIndex: Binding<Int> {
+        Binding(
+            get: {
+                if selectedType == .checkIn { return 0 }
+                return selectedAggregationType == .sum ? 1 : 2
+            },
+            set: { index in
+                withAnimation(allowsMotion ? HoloAnimation.standard : nil) {
+                    switch index {
+                    case 0:
+                        selectedType = .checkIn
+                        selectedAggregationType = .sum
+                    case 1:
+                        selectedType = .numeric
+                        selectedAggregationType = .sum
+                    default:
+                        selectedType = .numeric
+                        selectedAggregationType = .latest
+                    }
+                }
+            }
+        )
+    }
+
+    private var usesCumulativeMode: Bool {
+        selectedType == .numeric && selectedAggregationType == .sum
+    }
+
+    // MARK: - 4. 数值/累计动态行（无卡细线 + 暖墨选中）
+
+    private var unitChipsRow: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    Text(String(localized: "单位"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .padding(.trailing, 4)
+
+                    ForEach(Self.commonUnitChips, id: \.self) { candidate in
+                        unitChip(candidate)
+                    }
+
+                    unitCustomField
+                }
+                .padding(.vertical, 12)
+            }
+            HoloHairlineDivider()
+        }
+    }
+
+    private func unitChip(_ candidate: String) -> some View {
+        let isSelected = unit == candidate
+        return Button {
+            unit = isSelected ? "" : candidate
+            HapticManager.selection()
+        } label: {
+            Text(candidate)
+                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolTextSecondary)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 30)
+                .background(
+                    Capsule().fill(isSelected ? Color.holoToolText : Color.clear)
+                )
+                .overlay(
+                    Capsule().strokeBorder(isSelected ? Color.holoToolText : Color.holoToolBorder, lineWidth: 0.75)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("habit.edit.unit.\(candidate)")
+        .accessibilityLabel(Text(String(localized: "单位 \(candidate)")))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var unitCustomField: some View {
+        let isCustom = !unit.isEmpty && !Self.commonUnitChips.contains(unit)
+        return TextField(String(localized: "自定义"), text: Binding(
+            get: { Self.commonUnitChips.contains(unit) ? "" : unit },
+            set: { unit = $0 }
+        ))
+        .font(.system(size: 13, weight: isCustom ? .medium : .regular))
+        .foregroundStyle(Color.holoToolText)
+        .tint(Color.holoToolAction)
+        .multilineTextAlignment(.center)
+        .frame(width: 64)
+        .padding(.horizontal, 8)
+        .frame(minHeight: 30)
+        .background(
+            Capsule().fill(isCustom ? Color.holoToolInset : Color.clear)
+        )
+        .overlay(
+            Capsule().strokeBorder(isCustom ? Color.holoToolText : Color.holoToolBorder, lineWidth: 0.75)
+        )
+        .accessibilityIdentifier("habit.edit.unit")
+    }
+
+    private var quantityActionRow: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(String(localized: "列表点按时"))
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.holoToolText)
+                Spacer()
+                InkSegmentControl(
+                    options: [
+                        (label: String(localized: "输数量"), value: true),
+                        (label: String(localized: "直接 +1"), value: false)
+                    ],
+                    selection: $prefersQuantityInput
+                )
+            }
+            .frame(minHeight: 48)
+            HoloHairlineDivider()
+        }
+    }
+
+    // MARK: - 5. 更多设置（纸本细线折叠区）
+
+    private var moreSettingsRow: some View {
+        VStack(spacing: 0) {
+            Button {
+                isNameFocused = false
+                withAnimation(allowsMotion ? HoloAnimation.standard : nil) {
+                    expandedMoreSettings.toggle()
+                }
+                syncDetent()
+            } label: {
+                HStack(spacing: 8) {
+                    Text(String(localized: "更多设置"))
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(Color.holoToolText)
+                    Spacer(minLength: 8)
+                    Text(moreSettingsSummary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .rotationEffect(.degrees(expandedMoreSettings ? 180 : 0))
+                }
+                .frame(minHeight: 50)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("habit.edit.moreSettings")
+
+            HoloHairlineDivider()
+        }
+        .padding(.top, 2)
+    }
+
+    private var moreSettingsContent: some View {
+        VStack(spacing: 0) {
+            // 描述（一句话动机）
+            descriptionRow
+            HoloHairlineDivider()
+
+            // 分组（文件夹）
+            folderRow
+            HoloHairlineDivider()
+
+            // 频率
+            frequencyRow
+            HoloHairlineDivider()
+
+            // 设定目标
+            targetRow
+            HoloHairlineDivider()
+
+            // 打卡提醒（仅打卡型）
+            if selectedType == .checkIn {
+                reminderRow
+                HoloHairlineDivider()
+            }
+
+            // 坏习惯
+            badHabitRow
+            HoloHairlineDivider()
+
+            // 每日结算时间
+            dayEndRow
+            HoloHairlineDivider()
+
+            // 关联目标（末行无底线）
+            goalLinkRow
+        }
+    }
+
+    // MARK: - 更多设置 · 子行
+
+    private var descriptionRow: some View {
+        HStack(spacing: 10) {
+            TextField(String(localized: "一句话，为什么开始（选填）"), text: $habitDescription)
+                .font(.system(size: 14.5))
+                .foregroundStyle(Color.holoToolText)
+                .tint(Color.holoToolAction)
+                .onChange(of: habitDescription) { _, newValue in
+                    if newValue.count > Habit.descriptionLimit {
+                        habitDescription = String(newValue.prefix(Habit.descriptionLimit))
+                    }
+                }
+                .accessibilityIdentifier("habit.edit.description")
+
+            Text(verbatim: "\(habitDescription.count)/\(Habit.descriptionLimit)")
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 48)
+    }
+
+    private var folderRow: some View {
+        HStack {
+            Text(String(localized: "分组"))
+                .font(.system(size: 14.5))
+                .foregroundStyle(Color.holoToolText)
+            Spacer()
+            Picker(String(localized: "分组"), selection: $selectedFolderID) {
+                Text(String(localized: "未分组")).tag(UUID?.none)
+                ForEach(folders) { folder in
+                    Text(folder.name).tag(Optional(folder.id))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .tint(selectedFolderID == nil ? Color.holoToolTextSecondary : Color.holoToolText)
+            .accessibilityIdentifier("habit.edit.folder")
+        }
+        .frame(minHeight: 48)
+    }
+
+    private var frequencyRow: some View {
+        HStack {
+            Text(String(localized: "频率"))
+                .font(.system(size: 14.5))
+                .foregroundStyle(Color.holoToolText)
+            Spacer()
+            InkSegmentControl(
+                options: HabitFrequency.allCases.map { ($0.displayName, $0) },
+                selection: $selectedFrequency
+            )
+        }
+        .frame(minHeight: 48)
+    }
+
+    private var targetRow: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(String(localized: "设定目标"))
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.holoToolText)
+                Spacer()
+                Toggle("", isOn: $targetEnabled)
+                    .labelsHidden()
+                    .tint(Color.holoToolText)
+                    .scaleEffect(0.86, anchor: .trailing)
+                    .accessibilityLabel(Text(String(localized: "设定目标")))
+                    .accessibilityIdentifier("habit.edit.targetToggle")
+            }
+            .frame(minHeight: 48)
+
+            if !targetEnabled {
+                if let habit = editingHabit,
+                   habit.targetValueDouble != nil || habit.targetCountValue != nil {
+                    Text(String(localized: "保存后将清除现有目标"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 10)
+                }
+            } else if selectedType == .checkIn {
+                HStack(spacing: 8) {
+                    Text(String(localized: "目标次数"))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer()
+                    TextField("1", text: $targetCount)
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(Color.holoToolText)
+                        .tint(Color.holoToolAction)
+                        #if canImport(UIKit)
+                        .keyboardType(.numberPad)
+                        #endif
+                        .frame(width: 72)
+                        .padding(.vertical, 4)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(Color.holoToolBorder).frame(height: 1)
+                        }
+                    Text(String(localized: "次 / \(selectedFrequency.displayName)"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+                .padding(.bottom, 12)
+            } else {
+                HStack(spacing: 8) {
+                    Text(String(localized: "目标值"))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer()
+                    TextField("0", text: $targetValue)
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(Color.holoToolText)
+                        .tint(Color.holoToolAction)
+                        #if canImport(UIKit)
+                        .keyboardType(.decimalPad)
+                        #endif
+                        .frame(width: 80)
+                        .padding(.vertical, 4)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(Color.holoToolBorder).frame(height: 1)
+                        }
+                    if !unit.isEmpty {
+                        Text(unit)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    }
+                }
+                .padding(.bottom, 12)
+            }
+        }
+        .animation(allowsMotion ? HoloAnimation.standard : nil, value: targetEnabled)
+    }
+
+    private var reminderRow: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(String(localized: "打卡提醒"))
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.holoToolText)
+                Spacer()
+                Picker(String(localized: "打卡提醒"), selection: $reminderMode) {
+                    Text(String(localized: "跟随汇总")).tag(HabitReminderMode.follow)
+                    Text(String(localized: "单独时间")).tag(HabitReminderMode.solo)
+                    Text(String(localized: "不提醒")).tag(HabitReminderMode.none)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(reminderMode == .follow ? Color.holoToolTextSecondary : Color.holoToolText)
+                .accessibilityIdentifier("habit.edit.reminder")
+            }
+            .frame(minHeight: 48)
+
+            if reminderMode == .solo {
+                HStack {
+                    Text(String(localized: "提醒时间"))
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer()
+                    DatePicker("", selection: $reminderTime, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .tint(Color.holoToolAction)
+                }
+                .padding(.bottom, 10)
+            }
+        }
+        .animation(allowsMotion ? HoloAnimation.standard : nil, value: reminderMode)
+    }
+
+    private var badHabitRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(String(localized: "想减少的坏习惯"))
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.holoToolText)
+                Spacer()
+                Toggle("", isOn: $isBadHabit)
+                    .labelsHidden()
+                    .tint(Color.holoError)
+                    .scaleEffect(0.86, anchor: .trailing)
+                    .accessibilityLabel(Text(String(localized: "这是坏习惯")))
+            }
+            .frame(minHeight: 48)
+
+            if isBadHabit {
+                Text(String(localized: "记录发生次数，超过目标会提醒你控制"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .padding(.bottom, 10)
+            }
+        }
+        .animation(allowsMotion ? HoloAnimation.standard : nil, value: isBadHabit)
+    }
+
+    private var dayEndRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(String(localized: "每日结算时间"))
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Color.holoToolText)
+                Spacer(minLength: 8)
+                Picker("", selection: $dayEndHour) {
+                    ForEach(Self.dayEndHourOptions, id: \.self) { hour in
+                        Text(hour == 0 ? String(localized: "0:00 自然日") : Self.dayEndText(hour))
+                            .tag(hour)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(dayEndHour == 0 ? Color.holoToolTextSecondary : Color.holoToolText)
+                .lineLimit(1)
+                .accessibilityIdentifier("habit.edit.dayEnd")
+            }
+            .frame(minHeight: 48)
+
+            if dayEndHour != 0 {
+                Text(String(localized: "\(Self.dayEndText(dayEndHour)) 前的记录算前一天"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private var goalLinkRow: some View {
+        HStack(spacing: 8) {
+            Button {
+                showGoalPicker = true
+            } label: {
+                HStack(spacing: 8) {
+                    Text(String(localized: "关联目标"))
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(Color.holoToolText)
+                    Spacer(minLength: 8)
+                    Text(goalSelection?.title ?? String(localized: "暂不关联"))
+                        .font(.system(size: 14))
+                        .foregroundStyle(goalSelection != nil ? Color.holoToolText : Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("habit.edit.goal")
+
+            if goalSelection != nil {
+                Button {
+                    goalSelection = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .frame(width: 28, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(String(localized: "清除关联目标")))
+            }
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.holoToolTextSecondary.opacity(0.65))
+        }
+    }
+
+    // MARK: - 提示条（编辑转换预告 / 保存错误）
+
+    private func conversionBanner(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12.5))
+            .foregroundStyle(Color.holoToolTextSecondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.holoToolInset)
+            )
+            .padding(.top, 12)
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 13))
+            .foregroundStyle(Color.holoToolError)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.holoError.opacity(0.08))
+            )
+            .padding(.top, 12)
+    }
+
+    // MARK: - 摘要与辅助文案
+
+    private var moreSettingsSummary: String {
+        var parts: [String] = [selectedFrequency.displayName]
+        if targetEnabled {
+            if selectedType == .checkIn, let tc = Int(targetCount), tc > 0 {
+                parts.append(String(localized: "目标 \(tc) 次"))
+            } else if selectedType == .numeric, !targetValue.isEmpty {
+                parts.append(String(localized: "目标 \(targetValue)\(unit.isEmpty ? "" : " \(unit)")"))
+            } else {
+                parts.append(String(localized: "目标未设"))
+            }
+        }
+        if selectedType == .checkIn {
+            switch reminderMode {
+            case .follow: parts.append(String(localized: "跟随汇总"))
+            case .solo:
+                let cal = Calendar.current
+                let h = cal.component(.hour, from: reminderTime)
+                let m = cal.component(.minute, from: reminderTime)
+                parts.append(String(format: "%02d:%02d", h, m))
+            case .none: parts.append(String(localized: "不提醒"))
+            }
+        }
+        if isBadHabit {
+            parts.append(String(localized: "坏习惯"))
+        }
+        if dayEndHour != 0 {
+            parts.append(String(localized: "\(Self.dayEndText(dayEndHour)) 结算"))
+        }
+        if goalSelection != nil {
+            parts.append(String(localized: "已关联目标"))
+        }
+        if selectedFolderID != nil, let folder = folders.first(where: { $0.id == selectedFolderID }) {
+            parts.append(folder.name)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func dayEndText(_ hour: Int) -> String {
+        HabitDayAttribution.displayText(hour: hour, minute: 0)
+    }
+
+    private func originalQuantityPreference(_ habit: Habit) -> Bool {
+        habit.prefersQuantityInput?.boolValue ?? (habit.isCheckInType || habit.configuredAggregationType == .latest)
+    }
+
+    private var conversionText: String? {
+        guard let habit = editingHabit else { return nil }
+        if usesCumulativeMode {
+            let startDay: Date?
+            if habit.isNumericType, habit.configuredAggregationType == .latest, hasMeasurements {
+                startDay = habit.nextCumulativeDay(dayEndMinutes: dayEndHour * 60)
+            } else {
+                startDay = habit.cumulativeStartDay
+            }
+            if let startDay, startDay > habit.currentDay() {
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "zh_CN")
+                formatter.dateFormat = "M月d日"
+                let dateText = formatter.string(from: startDay)
+                return String(localized: "\(dateText) 起开始累计，之前仍按测量显示")
+            }
+        }
+        if selectedType != habit.habitType || selectedAggregationType != habit.configuredAggregationType {
+            return String(localized: "保存后会按新的记录方式显示，历史记录保留。")
+        }
+        return nil
+    }
+
+    private func syncDetent() {
+        if expandedMoreSettings || (expandedPalette && selectedType == .numeric) {
+            selectedDetent = .large
+        } else if expandedPalette || selectedType == .numeric {
+            selectedDetent = .height(500)
+        } else {
+            selectedDetent = .height(360)
+        }
+    }
+
     // MARK: - 未保存修改检测
 
-    /// 是否有未保存的修改
     private var hasUnsavedChanges: Bool {
         if let habit = editingHabit {
-            // 编辑模式：比较与原始习惯的差异
             var changed = name != habit.name
                 || Habit.normalizedDescription(habitDescription) != habit.habitDescription
                 || selectedIcon != habit.icon
@@ -225,11 +994,11 @@ struct AddHabitSheet: View {
                 || selectedAggregationType != habit.configuredAggregationType
                 || selectedFrequency.rawValue != habit.frequency
                 || selectedFolderID != habit.folderID
+                || isBadHabit != habit.isBadHabit
                 || (selectedType == .numeric && unit != (habit.unit ?? ""))
                 || (usesCumulativeMode && prefersQuantityInput != originalQuantityPreference(habit))
                 || dayEndHour != Int(habit.dayEndHour)
 
-            // 打卡型：提醒模式/时间改动也算未保存修改
             if selectedType == .checkIn {
                 let calendar = Calendar.current
                 changed = changed
@@ -237,7 +1006,6 @@ struct AddHabitSheet: View {
                     || calendar.component(.hour, from: reminderTime) != Int(habit.reminderHour)
                     || calendar.component(.minute, from: reminderTime) != Int(habit.reminderMinute)
             }
-            // 目标三态与关联目标改动
             let originalTargetExists = habit.targetValueDouble != nil || habit.targetCountValue != nil
             changed = changed
                 || targetEnabled != originalTargetExists
@@ -249,19 +1017,28 @@ struct AddHabitSheet: View {
             }
             return changed
         } else {
-            // 新增模式：检查是否输入了内容
             return !name.trimmingCharacters(in: .whitespaces).isEmpty
                 || Habit.normalizedDescription(habitDescription) != nil
         }
     }
 
-    // MARK: - 是否可保存
-
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    // MARK: - 初始数据加载
+    // MARK: - 数据加载与文件夹刷新
+
+    private func reloadFolders() {
+        guard !repository.shouldDeferSetup() else { return }
+        do {
+            folders = try repository.fetchFolderSummaries()
+            if let selectedFolderID, !folders.contains(where: { $0.id == selectedFolderID }) {
+                self.selectedFolderID = nil
+            }
+        } catch {
+            logger.error("加载习惯文件夹失败: \(error)")
+        }
+    }
 
     private func loadEditingData() {
         if let habit = editingHabit {
@@ -296,11 +1073,10 @@ struct AddHabitSheet: View {
             }
             dayEndHour = Int(habit.dayEndHour)
 
-            // 目标三态初始值（数值型 targetValue 优先，历史 targetCount 兜底展示）
             targetEnabled = habit.targetValueDouble != nil || habit.targetCountValue != nil
             initialGoalId = habit.goal?.id
             goalSelection = habit.goal
-            // 「更多设置」新建/编辑统一默认收起，现值由折叠头摘要呈现
+            syncDetent()
         } else if let draft = prefill {
             name = draft.name
             selectedIcon = draft.icon
@@ -308,650 +1084,6 @@ struct AddHabitSheet: View {
             selectedFolderID = draft.folderID
             if let goalId = draft.goalId {
                 goalSelection = GoalRepository.shared.findGoal(by: goalId)
-            }
-        }
-    }
-
-    // MARK: - 名称输入 + 活预览磁贴
-
-    /// 录入卡：名字（唯一必填）+ 描述同一张卡、分隔线隔开——输入即所见，
-    /// 不再放预览磁贴复读同一段文字（2026-11-03 东林真机「没对齐没美感」判读 TOP1）
-    private var inputSection: some View {
-        VStack(spacing: 0) {
-            TextField(String(localized: "起个名字，如：早起、喝水"), text: $name)
-                .holoText(.body)
-                .foregroundColor(.holoToolText)
-                .tint(Color.holoToolAction)
-                .focused($isNameFocused)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 50, alignment: .leading)
-                .onAppear {
-                    if editingHabit == nil && name.isEmpty {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            isNameFocused = true
-                        }
-                    }
-                }
-
-            Rectangle()
-                .fill(Color.holoToolBorder.opacity(0.5))
-                .frame(height: 0.5)
-                .padding(.horizontal, 16)
-
-            HStack(spacing: 10) {
-                // 习惯描述：满 Habit.descriptionLimit 个字就输不进去（Emoji、空格、英文都算 1 个字）。
-                // 上限按最窄展示位算出：375pt 宽 iPhone 今天页大卡描述行 13pt 下可用 241pt，
-                // 16 字（含至多 5 个 Emoji）一行放下；系统字号调大时换行，任何位置不截成「…」
-                TextField(String(localized: "一句话，为什么开始（选填）"), text: $habitDescription)
-                    .holoText(.supporting)
-                    .foregroundColor(.holoToolText)
-                    .tint(Color.holoToolAction)
-                    .onChange(of: habitDescription) { _, newValue in
-                        if newValue.count > Habit.descriptionLimit {
-                            habitDescription = String(newValue.prefix(Habit.descriptionLimit))
-                        }
-                    }
-                    .accessibilityIdentifier("habit.edit.description")
-                Text(verbatim: "\(habitDescription.count)/\(Habit.descriptionLimit)")
-                    .holoText(.metadata)
-                    .monospacedDigit()
-                    .foregroundColor(.holoToolTextSecondary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 46, alignment: .leading)
-        }
-        .editorCardBackground()
-    }
-
-    // MARK: - 记录方式（分段控件灰轨白块 §8.8.3；「想减少」= 记录方向的第四分支，同卡）
-
-    private var usesCumulativeMode: Bool {
-        selectedType == .numeric && selectedAggregationType == .sum
-    }
-
-    private func originalQuantityPreference(_ habit: Habit) -> Bool {
-        habit.prefersQuantityInput?.boolValue ?? (habit.isCheckInType || habit.configuredAggregationType == .latest)
-    }
-
-    private var conversionText: String? {
-        guard let habit = editingHabit else { return nil }
-        if usesCumulativeMode {
-            let startDay: Date?
-            if habit.isNumericType, habit.configuredAggregationType == .latest, hasMeasurements {
-                startDay = habit.nextCumulativeDay(dayEndMinutes: dayEndHour * 60)
-            } else {
-                startDay = habit.cumulativeStartDay
-            }
-            if let startDay, startDay > habit.currentDay() {
-                let formatter = DateFormatter()
-                formatter.locale = Locale(identifier: "zh_CN")
-                formatter.dateFormat = "M月d日"
-                let dateText = formatter.string(from: startDay)
-                return String(localized: "\(dateText) 起开始累计，之前仍按测量显示")
-            }
-        }
-        if selectedType != habit.habitType || selectedAggregationType != habit.configuredAggregationType {
-            return String(localized: "保存后会按新的记录方式显示。")
-        }
-        return nil
-    }
-
-    /// 三档与存储类型的映射（selection 双字段）
-    private var recordMethodIndex: Binding<Int> {
-        Binding(
-            get: {
-                if selectedType == .checkIn { return 0 }
-                return selectedAggregationType == .sum ? 1 : 2
-            },
-            set: { index in
-                withAnimation(allowsMotion ? HoloAnimation.standard : nil) {
-                    switch index {
-                    case 0: selectedType = .checkIn; selectedAggregationType = .sum
-                    case 1: selectedType = .numeric; selectedAggregationType = .sum
-                    default: selectedType = .numeric; selectedAggregationType = .latest
-                    }
-                }
-            }
-        )
-    }
-
-    // MARK: - 记录方式（2026-11-21 重设计原型 1:1：卡内小标题 + 分段控件；
-    //  单位走快捷 chips，列表快捷操作走两张选择卡，不再放常驻说明文案）
-
-    private var methodSection: some View {
-        VStack(spacing: 0) {
-            Text(String(localized: "记录方式"))
-                .holoText(.metadata)
-                .foregroundColor(.holoToolTextSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-
-            Picker(String(localized: "记录方式"), selection: recordMethodIndex) {
-                Text(String(localized: "打卡")).tag(0)
-                Text(String(localized: "累计")).tag(1)
-                Text(String(localized: "测量")).tag(2)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
-            .accessibilityIdentifier("habit.edit.method")
-
-            if selectedType == .numeric {
-                unitChipsRow
-            }
-
-            if usesCumulativeMode {
-                quantityActionRow
-            }
-
-            Rectangle()
-                .fill(Color.holoToolBorder.opacity(0.5))
-                .frame(height: 0.5)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-
-            badHabitRow
-        }
-        .editorCardBackground()
-        .animation(allowsMotion ? HoloAnimation.standard : nil, value: selectedType)
-        .animation(allowsMotion ? HoloAnimation.standard : nil, value: usesCumulativeMode)
-    }
-
-    /// 数值档单位：常用单位点一下即选，少数单位填自定义框（免弹键盘选词）
-    private static let commonUnitChips = ["个", "杯", "分钟", "kg"]
-
-    private var unitChipsRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "单位"))
-                .holoText(.metadata)
-                .foregroundColor(.holoToolTextSecondary)
-            HStack(spacing: 8) {
-                ForEach(Self.commonUnitChips, id: \.self) { candidate in
-                    unitChip(candidate)
-                }
-                unitCustomField
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-    }
-
-    private func unitChip(_ candidate: String) -> some View {
-        let isSelected = unit == candidate
-        return Button {
-            unit = candidate
-        } label: {
-            Text(candidate)
-                .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
-                .foregroundColor(isSelected ? Color.holoToolAction : Color.holoToolText)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 34)
-                .background(
-                    Capsule().fill(isSelected ? Color.holoToolAction.opacity(0.09) : Color.holoToolInset)
-                )
-                .overlay(
-                    Capsule().strokeBorder(isSelected ? Color.holoToolAction : Color.holoToolBorder, lineWidth: 1)
-                )
-        }
-        .buttonStyle(HoloPressStyle())
-        .accessibilityIdentifier("habit.edit.unit.\(candidate)")
-        .accessibilityLabel(Text(String(localized: "单位 \(candidate)")))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    /// 自定义单位输入：编辑回填 chips 之外的单位（如「页」）时高亮为选中态；
-    /// 已选快捷单位时框内不复读该值（同屏不出现两个「个」），显示占位等待输入
-    private var unitCustomField: some View {
-        let isCustom = !unit.isEmpty && !Self.commonUnitChips.contains(unit)
-        return TextField(String(localized: "自定义"), text: Binding(
-            get: { Self.commonUnitChips.contains(unit) ? "" : unit },
-            set: { unit = $0 }
-        ))
-            .font(.system(size: 15))
-            .foregroundColor(.holoToolText)
-            .multilineTextAlignment(.center)
-            .frame(width: 72)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 34)
-            .background(
-                Capsule().fill(isCustom ? Color.holoToolAction.opacity(0.09) : Color.holoToolInset)
-            )
-            .overlay(
-                Capsule().strokeBorder(isCustom ? Color.holoToolAction : Color.holoToolBorder, lineWidth: 1)
-            )
-            .accessibilityIdentifier("habit.edit.unit")
-    }
-
-    /// 累计档的列表快捷操作：输入数量 / 快捷 +1（两张并排选择卡）
-    private var quantityActionRow: some View {
-        HStack(spacing: 10) {
-            quantityActionCard(
-                title: String(localized: "输入数量"),
-                icon: "keyboard",
-                isSelected: prefersQuantityInput
-            ) { prefersQuantityInput = true }
-            quantityActionCard(
-                title: String(localized: "快捷 +1"),
-                icon: "plus",
-                isSelected: !prefersQuantityInput
-            ) { prefersQuantityInput = false }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-    }
-
-    private func quantityActionCard(title: String, icon: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(isSelected ? Color.holoToolAction : Color.holoToolInset)
-                    Image(systemName: icon)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(isSelected ? Color.holoToolOnAction : Color.holoToolTextSecondary)
-                }
-                .frame(width: 36, height: 36)
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(Color.holoToolText)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? Color.holoToolAction.opacity(0.09) : Color.holoToolSurface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isSelected ? Color.holoToolAction : Color.holoToolBorder, lineWidth: 1)
-            )
-        }
-        .buttonStyle(HoloPressStyle())
-        .accessibilityIdentifier("habit.edit.quantity.\(title)")
-        .accessibilityLabel(Text(title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var folderField: some View {
-        Picker(String(localized: "文件夹"), selection: $selectedFolderID) {
-            Text(String(localized: "未分组")).tag(UUID?.none)
-            ForEach(folders) { folder in
-                Text(folder.name).tag(Optional(folder.id))
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .padding(.horizontal, 16)
-        .editorCardBackground()
-        .accessibilityIdentifier("habit.edit.folder")
-    }
-
-    private func reloadFolders() {
-        guard !repository.shouldDeferSetup() else { return }
-        do {
-            folders = try repository.fetchFolderSummaries()
-            if let selectedFolderID, !folders.contains(where: { $0.id == selectedFolderID }) {
-                self.selectedFolderID = nil
-            }
-        } catch {
-            logger.error("加载习惯文件夹失败: \(error)")
-        }
-    }
-
-    private var badHabitRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(String(localized: "这是坏习惯"))
-                    .holoText(.body)
-                    .foregroundColor(.holoToolText)
-                Spacer()
-                Toggle("", isOn: $isBadHabit)
-                    .labelsHidden()
-                    .tint(Color.holoError)
-                    .scaleEffect(0.88)
-                    .accessibilityLabel(Text(String(localized: "这是坏习惯")))
-            }
-            .frame(minHeight: 44)
-            if isBadHabit {
-                Text(String(localized: "记录坏习惯发生的次数，超过目标会提醒你控制"))
-                    .holoText(.metadata)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .padding(.bottom, 8)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 2)
-        .padding(.bottom, isBadHabit ? 0 : 10)
-        .animation(allowsMotion ? HoloAnimation.standard : nil, value: isBadHabit)
-    }
-
-    // MARK: - 外观卡（行 1 图标入口；行 2 色点均分整行 → 每点热区约 56pt）
-
-    /// 外观行快捷色（色板前 5 色；全量 12 色在图标选择器底部）
-    private static let quickColors: [String] = ["#3B76C9", "#D9662C", "#2FA360", "#8063CE", "#A87B0F"]
-
-    private var appearanceSection: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button {
-                    showIconPicker = true
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(Color(hex: selectedColor).opacity(colorScheme == .dark ? 0.20 : 0.12))
-                        if EmojiCatalog.isEmojiIcon(selectedIcon) {
-                            Text(selectedIcon)
-                                .font(.system(size: 18))
-                        } else {
-                            HabitPreviewIcon(icon: selectedIcon).iconImage(size: 20)
-                                .foregroundColor(Color(hex: selectedColor))
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(String(localized: "图标与颜色")))
-
-                Button {
-                    showIconPicker = true
-                } label: {
-                    Text(String(localized: "图标与颜色"))
-                        .holoText(.body)
-                        .foregroundColor(.holoToolText)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.holoToolTextSecondary)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
-
-            Rectangle()
-                .fill(Color.holoToolBorder.opacity(0.5))
-                .frame(height: 0.5)
-                .padding(.horizontal, 16)
-
-            // 五色点均分行宽：每点热区 ≈ 行宽/5 ≈ 56pt（≥44 规范）
-            HStack(spacing: 0) {
-                ForEach(Self.quickColors, id: \.self) { color in
-                    HabitQuickColorDot(color: color, isSelected: selectedColor == color) {
-                        selectedColor = color
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.vertical, 8)
-        }
-        .editorCardBackground()
-    }
-
-    // MARK: - 「更多设置」单一折叠区（频率 · 目标 · 提醒 · 关联）
-
-    private var moreSettingsSection: some View {
-        VStack(spacing: 0) {
-            Button {
-                withAnimation(allowsMotion ? HoloAnimation.standard : nil) {
-                    expandedMoreSettings.toggle()
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(String(localized: "更多设置"))
-                        .holoText(.body)
-                        .foregroundColor(.holoToolText)
-                    Spacer(minLength: 8)
-                    Text(moreSettingsSummary)
-                        .font(.system(size: 13))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(1)
-                    Image(systemName: expandedMoreSettings ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.holoToolTextSecondary)
-                }
-                .padding(.horizontal, 12)
-                .frame(minHeight: 46)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if expandedMoreSettings {
-                VStack(alignment: .leading, spacing: 16) {
-                    frequencySection
-                    targetSection
-                    if selectedType == .checkIn {
-                        reminderSection
-                    }
-                    dayEndSection
-                    goalLinkSection
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-            }
-        }
-        .background(Color.holoToolSurface)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous))
-    }
-
-    /// 折叠头摘要：频率 · 目标 · 提醒/结算/关联
-    private var moreSettingsSummary: String {
-        var parts: [String] = [selectedFrequency.displayName]
-        if targetEnabled {
-            if selectedType == .checkIn, let tc = Int(targetCount), tc > 0 {
-                parts.append(String(localized: "目标 \(tc) 次"))
-            } else if selectedType == .numeric, !targetValue.isEmpty {
-                parts.append(String(localized: "目标 \(targetValue)\(unit.isEmpty ? "" : " \(unit)")"))
-            } else {
-                // 开关开着但当前类型没填值（如刚切换记录方式）：如实标注，不再无声消失
-                parts.append(String(localized: "目标未设"))
-            }
-        } else {
-            parts.append(String(localized: "无目标"))
-        }
-        if selectedType == .checkIn {
-            parts.append(reminderMode.displayName)
-        }
-        if dayEndHour != 0 {
-            parts.append(String(localized: "\(Self.dayEndText(dayEndHour)) 结算"))
-        }
-        if goalSelection != nil {
-            parts.append(String(localized: "已关联目标"))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    // MARK: - 每日结算时间
-
-    /// 可选的结算整点：0（自然日）～12 点。下午以后结算没有生活场景，不开放
-    private static let dayEndHourOptions = Array(0...12)
-
-    private static func dayEndText(_ hour: Int) -> String {
-        HabitDayAttribution.displayText(hour: hour, minute: 0)
-    }
-
-    private var dayEndSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("每日结算时间")
-                .holoText(.metadata)
-                .foregroundColor(.holoToolTextSecondary)
-
-            HStack(spacing: 10) {
-                Image(systemName: "moon.zzz")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(dayEndHour == 0 ? .holoToolTextSecondary : .holoPrimary)
-
-                Text(dayEndHour == 0
-                     ? String(localized: "凌晨 0 点，按自然日")
-                     : String(localized: "\(Self.dayEndText(dayEndHour)) 前的记录算前一天"))
-                    .font(.holoCaption)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .layoutPriority(-1)
-
-                Spacer(minLength: 8)
-
-                Picker("", selection: $dayEndHour) {
-                    ForEach(Self.dayEndHourOptions, id: \.self) { hour in
-                        // 0:00 不带「（默认）」后缀：左侧说明行已表达自然日语义，
-                        // 后缀曾让菜单文案折行撑爆单行容器（2026-11-03 东林真机红框实锤）
-                        Text(Self.dayEndText(hour)).tag(hour)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .tint(.holoToolText)
-                .frame(minWidth: 52, alignment: .trailing)
-                .lineLimit(1)
-                .accessibilityIdentifier("habit.edit.dayEnd")
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
-                    .fill(Color.holoToolInset)
-            )
-        }
-    }
-
-    // MARK: - 关联目标（真实 Goal 关系，方案 §6.3/§8.2）
-
-    private var goalLinkSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("关联目标（可选）")
-                .holoText(.metadata)
-                .foregroundColor(.holoToolTextSecondary)
-
-            Button {
-                showGoalPicker = true
-            } label: {
-                HStack {
-                    Image(systemName: "target")
-                        .font(.system(size: 13))
-                        .foregroundColor(goalSelection != nil ? .holoPrimary : .holoToolTextSecondary)
-                    Text(goalSelection?.title ?? String(localized: "暂不关联"))
-                        .font(.holoBody)
-                        .foregroundColor(goalSelection != nil ? .holoToolText : .holoToolTextSecondary)
-                    Spacer()
-                    if goalSelection != nil {
-                        Button {
-                            goalSelection = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(.holoToolTextSecondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.holoToolTextSecondary.opacity(0.6))
-                }
-                .frame(minHeight: 40)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("habit.edit.goal")
-        }
-    }
-
-    // MARK: - 打卡提醒选择（打卡型）
-
-    private var reminderSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("打卡提醒")
-                .holoText(.metadata)
-                .foregroundColor(.holoToolTextSecondary)
-
-            HabitReminderModePicker(mode: $reminderMode, time: $reminderTime)
-        }
-    }
-
-    // MARK: - 频率选择
-
-    private var frequencySection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("频率")
-                .holoText(.metadata)
-                .foregroundColor(.holoToolTextSecondary)
-
-            Picker(String(localized: "频率"), selection: $selectedFrequency) {
-                ForEach(HabitFrequency.allCases) { freq in
-                    Text(freq.displayName).tag(freq)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-        }
-    }
-
-    // MARK: - 目标设置
-
-    private var targetSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("目标（可选）")
-                    .font(.holoLabel)
-                    .foregroundColor(.holoToolTextSecondary)
-                Spacer()
-                // 目标开关：关闭 = 编辑模式提交 clear（两个兼容字段一并清除，方案 §9.2）
-                Toggle("", isOn: $targetEnabled)
-                    .labelsHidden()
-                    .tint(Color.holoToolAction)
-                    .frame(width: 46)
-                    .accessibilityIdentifier("habit.edit.targetToggle")
-            }
-
-            if !targetEnabled {
-                // 编辑已有目标的习惯且开关被关：明示保存后果
-                if let habit = editingHabit,
-                   habit.targetValueDouble != nil || habit.targetCountValue != nil {
-                    Text(String(localized: "保存后将清除现有目标"))
-                        .font(.holoCaption)
-                        .foregroundColor(.holoToolTextSecondary.opacity(0.8))
-                }
-            } else if selectedType == .checkIn {
-                HStack(spacing: 8) {
-                    TextField("目标次数", text: $targetCount)
-                        .font(.holoBody)
-                        #if canImport(UIKit)
-                        .keyboardType(.numberPad)
-                        #endif
-                        .foregroundColor(.holoToolText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(Color.holoToolSurface)
-                        .cornerRadius(HoloRadius.sm)
-
-                    Text("次/\(selectedFrequency.displayName)")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoToolTextSecondary)
-                }
-            } else {
-                HStack(spacing: 8) {
-                    TextField("目标值", text: $targetValue)
-                        .font(.holoBody)
-                        #if canImport(UIKit)
-                        .keyboardType(.decimalPad)
-                        #endif
-                        .foregroundColor(.holoToolText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(Color.holoToolSurface)
-                        .cornerRadius(HoloRadius.sm)
-
-                    if !unit.isEmpty {
-                        Text(unit)
-                            .font(.holoCaption)
-                            .foregroundColor(.holoToolTextSecondary)
-                    }
-                }
             }
         }
     }
@@ -970,7 +1102,6 @@ struct AddHabitSheet: View {
         let u = trimmedUnit.isEmpty ? nil : trimmedUnit
         let badHabit = isBadHabit
         let calendar = Calendar.current
-        // 打卡提醒仅打卡型有意义；数值型不参与提醒（方案 §6.3）
         let isCheckIn = selectedType == .checkIn
         let reminderTimeComponents = (
             hour: calendar.component(.hour, from: reminderTime),
@@ -978,7 +1109,6 @@ struct AddHabitSheet: View {
         )
         let dayEndTimeComponents = (hour: dayEndHour, minute: 0)
 
-        // 编辑模式：三态字段一次用户意图完整提交（方案 §8.3/§12.4）
         if let habit = editingHabit {
             var payload = HabitEditPayload(
                 name: trimmedName, icon: selectedIcon, color: selectedColor,
@@ -988,13 +1118,10 @@ struct AddHabitSheet: View {
                 reminderTime: reminderTimeComponents,
                 dayEndTime: dayEndTimeComponents
             )
-            // 目标三态：关闭 = clear（两个兼容字段一并清除）；开启有值 = set；开启无值按无效拦截
             if !targetEnabled {
                 payload.targetCount = .clear
                 payload.targetValue = .clear
             } else if selectedType == .checkIn {
-                // 与数值型分支同口径：开关开着但次数无效时拦截报错，
-                // 而不是静默 clear 掉既有目标（丢目标会连锁改变达标口径）
                 if let tc, tc > 0 {
                     payload.targetCount = .set(tc)
                 } else if habit.targetCountValue != nil {
@@ -1019,7 +1146,6 @@ struct AddHabitSheet: View {
                 payload.prefersQuantityInput = .set(prefersQuantityInput)
             }
             payload.habitDescription = Habit.normalizedDescription(habitDescription).map { .set($0) } ?? .clear
-            // 目标关系三态
             switch (initialGoalId, goalSelection?.id) {
             case (.none, .none): payload.goalId = .keep
             case (.some(let origin), .some(let now)) where origin == now: payload.goalId = .keep
@@ -1033,7 +1159,6 @@ struct AddHabitSheet: View {
                 dismiss()
                 HapticManager.success()
             } catch {
-                // 失败：保留草稿、显示原因、可重试（不关闭不清理）
                 logger.error("编辑保存失败: \(error)")
                 saveErrorMessage = String(localized: "这次没有保存成功，内容还在，可以重试")
                 isSaving = false
@@ -1041,10 +1166,8 @@ struct AddHabitSheet: View {
             return
         }
 
-        // 新增模式
         do {
             if let pendingId = pendingGoalLinkHabitId {
-                // 续接：基础习惯已创建，仅补目标关联（同一草稿 ID，不重复新建）
                 try linkGoal(habitId: pendingId)
                 pendingGoalLinkHabitId = nil
             } else {
@@ -1066,7 +1189,6 @@ struct AddHabitSheet: View {
                     folderID: selectedFolderID,
                     prefersQuantityInput: usesCumulativeMode ? prefersQuantityInput : nil
                 )
-                // 目标关联失败不回滚基础习惯：保留同一草稿 ID 只补关联（方案 §8.3）
                 if goalSelection != nil {
                     do {
                         try linkGoal(habitId: habit.id)
@@ -1088,7 +1210,6 @@ struct AddHabitSheet: View {
         }
     }
 
-    /// 用 GoalRepository 既有通道建立习惯→目标关系
     private func linkGoal(habitId: UUID) throws {
         guard let goal = goalSelection else { return }
         guard let habit = repository.findHabit(by: habitId) else {
@@ -1098,9 +1219,52 @@ struct AddHabitSheet: View {
     }
 }
 
+// MARK: - 极简暖墨分段器（去泛橙、去白卡阴影）
+
+private struct InkSegmentControl<OptionValue: Equatable>: View {
+    let options: [(label: String, value: OptionValue)]
+    @Binding var selection: OptionValue
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(HoloMotionRollout.interactionKey) private var motionEnabled = true
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                let isSelected = option.value == selection
+                Button {
+                    if motionEnabled && !reduceMotion {
+                        withAnimation(HoloAnimation.quick) { selection = option.value }
+                    } else {
+                        selection = option.value
+                    }
+                    HapticManager.selection()
+                } label: {
+                    Text(option.label)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolTextSecondary)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                .fill(isSelected ? Color.holoToolText : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.holoToolInset)
+        )
+    }
+}
+
 // MARK: - 图标渲染适配器
 
-/// 让表单里的图标字符串复用 HabitIconRenderable 的三分支渲染（emoji/自定义资产/SF Symbol）
 private struct HabitPreviewIcon: HabitIconRenderable {
     let icon: String
     var isCustomIcon: Bool {
@@ -1108,28 +1272,13 @@ private struct HabitPreviewIcon: HabitIconRenderable {
     }
 }
 
-/// 编辑页统一卡片外观：16 圆角、ToolSurface 底、0.5 描边（全页一档，无杂值）
-private extension View {
-    func editorCardBackground() -> some View {
-        self.background(
-            RoundedRectangle(cornerRadius: HoloRadius.lg, style: .continuous)
-                .fill(Color.holoToolSurface)
-                // 2026-11-21 原型：双层 4% 微投影让白卡从米白底上浮起来（暗色下自然隐去）
-                .shadow(color: .black.opacity(0.04), radius: 2, y: 1)
-                .shadow(color: .black.opacity(0.04), radius: 5, y: 3)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.lg, style: .continuous)
-                .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
-        )
-    }
-}
-
-// MARK: - 色点（编辑卡与图标选择器 footer 共用）
+// MARK: - 色点（原地抽屉与图标选择器 footer 共用）
 
 private struct HabitQuickColorDot: View {
     let color: String
     let isSelected: Bool
+    var dotSize: CGFloat = 24
+    var hitSize: CGFloat = 44
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1147,14 +1296,13 @@ private struct HabitQuickColorDot: View {
             ZStack {
                 Circle()
                     .fill(Color(hex: color))
-                    .frame(width: 24, height: 24)
+                    .frame(width: dotSize, height: dotSize)
                     .scaleEffect(isSelected ? 1.1 : 1)
-                // 选中外环：2pt 全不透明深灰（0.55 透明度在浅色卡上判读实锤不可见）
                 Circle()
-                    .stroke(Color.holoToolText.opacity(isSelected ? 1.0 : 0), lineWidth: 2)
-                    .frame(width: 29, height: 29)
+                    .stroke(Color.holoToolText.opacity(isSelected ? 1.0 : 0), lineWidth: 1.75)
+                    .frame(width: dotSize + 6, height: dotSize + 6)
             }
-            .frame(width: 44, height: 44)   // 热区 44pt（规范底线；编辑卡内由外层均分加宽到 ~56pt）
+            .frame(width: hitSize, height: hitSize)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1165,7 +1313,6 @@ private struct HabitQuickColorDot: View {
 
 // MARK: - 选择器底部色点行
 
-/// 统一图标选择弹层的常驻 footer：全量 12 色点，兜住外观行只摆 5 色的覆盖缺口（换色不关弹层）
 private struct HabitIconColorFooter: View {
     @Binding var selectedColor: String
 
@@ -1173,7 +1320,7 @@ private struct HabitIconColorFooter: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(localized: "颜色"))
                 .font(.system(size: 13))
-                .foregroundColor(.holoToolTextSecondary)
+                .foregroundStyle(Color.holoToolTextSecondary)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
@@ -1191,9 +1338,7 @@ private struct HabitIconColorFooter: View {
         .padding(.bottom, HoloSpacing.sm)
         .background(Color.holoToolBackground)
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.holoToolBorder.opacity(0.5))
-                .frame(height: 0.5)
+            HoloHairlineDivider()
         }
     }
 }
