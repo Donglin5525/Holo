@@ -4,7 +4,11 @@ import { randomBytes } from "node:crypto";
 
 import { createDatabase } from "../src/db/database.js";
 import { createCloudAnalysisTaskStore } from "../src/agent/cloudAnalysisTaskStore.js";
-import { createCloudAnalysisExecutor } from "../src/agent/cloudAnalysisExecutor.js";
+import {
+  createCloudAnalysisExecutor,
+  extractSnapshotTimezoneOffsetMinutes,
+  formatLocalDay,
+} from "../src/agent/cloudAnalysisExecutor.js";
 import { createCloudAnalysisQueryEngine } from "../src/agent/cloudAnalysisQueryEngine.js";
 import { insightMaxTokensFor } from "../src/config.js";
 
@@ -2531,4 +2535,21 @@ test("追问上下文：快照带 parentReportBrief → system 注入父报告�
   assert.equal(await noBrief.executor.run(task2.id), "completed");
   const sys2 = noBriefProvider.calls[0].messages.find((m) => m.role === "system").content;
   assert.ok(!sys2.includes("<parent_report_context>"), "旧快照无字段不得注入空块");
+});
+
+test("本地时区日期格式化：UTC+8 零点不再因 toISOString 错位为前一天", () => {
+  const snapshot = {
+    version: 1,
+    generatedAt: "2026-11-15T12:00:00+08:00",
+    datasets: {
+      "finance.transactions": {
+        coveredFrom: "2026-11-01T00:00:00+08:00",
+        rows: [{ occurredAt: "2026-11-01T00:00:00+08:00", amount: 50 }],
+      },
+    },
+  };
+  const offset = extractSnapshotTimezoneOffsetMinutes(snapshot);
+  assert.equal(offset, 480);
+  const nov1LocalMidnightMs = Date.parse("2026-11-01T00:00:00+08:00");
+  assert.equal(formatLocalDay(nov1LocalMidnightMs, offset), "2026-11-01");
 });

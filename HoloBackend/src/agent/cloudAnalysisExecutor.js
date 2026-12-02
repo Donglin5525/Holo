@@ -61,9 +61,55 @@ function windowCoverageShortfalls(snapshot, answerTask) {
   return out;
 }
 
-function windowCoverageNotice(shortfalls, range) {
+/** 从 ISO8601 字符串解析时区偏移（分钟），如 "+08:00" → 480，"-05:00" → -300，"Z" → 0；解析失败返回 null。 */
+export function parseIsoTimezoneOffsetMinutes(isoText) {
+  if (typeof isoText !== "string") return null;
+  const trimmed = isoText.trim();
+  if (!trimmed) return null;
+  if (trimmed.endsWith("Z") || trimmed.endsWith("z")) return 0;
+  const match = trimmed.match(/([+-])(\d{2}):?(\d{2})$/);
+  if (!match) return null;
+  const sign = match[1] === "-" ? -1 : 1;
+  const hours = Number(match[2]);
+  const minutes = Number(match[3]);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  return sign * (hours * 60 + minutes);
+}
+
+/** 从快照样本（coveredFrom / rows[].occurredAt / generatedAt）提取用户本地时区偏移，避免 UTC 日期错位 1 天。 */
+export function extractSnapshotTimezoneOffsetMinutes(snapshot) {
+  const datasets = snapshot?.datasets;
+  if (datasets && typeof datasets === "object") {
+    for (const dataset of Object.values(datasets)) {
+      const fromCovered = parseIsoTimezoneOffsetMinutes(dataset?.coveredFrom);
+      if (fromCovered != null && fromCovered !== 0) return fromCovered;
+      if (Array.isArray(dataset?.rows)) {
+        for (const row of dataset.rows.slice(0, 3)) {
+          const fromRow = parseIsoTimezoneOffsetMinutes(row?.occurredAt);
+          if (fromRow != null && fromRow !== 0) return fromRow;
+        }
+      }
+    }
+  }
+  const fromGenerated = parseIsoTimezoneOffsetMinutes(snapshot?.generatedAt);
+  return fromGenerated ?? 0;
+}
+
+/** 按指定时区偏移（分钟）将毫秒时间戳格式化为 YYYY-MM-DD。 */
+export function formatLocalDay(ms, offsetMinutes = 0) {
+  const shifted = new Date(ms + offsetMinutes * 60_000);
+  return shifted.toISOString().slice(0, 10);
+}
+
+/** 按指定时区偏移（分钟）将毫秒时间戳格式化为 YYYY-MM-DD HH:MM。 */
+export function formatLocalDateTime(ms, offsetMinutes = 0) {
+  const shifted = new Date(ms + offsetMinutes * 60_000);
+  return shifted.toISOString().slice(0, 16).replace("T", " ");
+}
+
+function windowCoverageNotice(shortfalls, range, offsetMinutes = 0) {
   if (shortfalls.length === 0 || !range) return "";
-  const fmtDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const fmtDay = (ms) => formatLocalDay(ms, offsetMinutes);
   const list = shortfalls
     .map((s) => `${s.dataset}（自 ${fmtDay(s.coveredFromMs)} 起，缺口约 ${s.shortfallDays} 天）`)
     .join("、");
@@ -73,6 +119,7 @@ function windowCoverageNotice(shortfalls, range) {
 function snapshotCoverage(snapshot, answerTask = null) {
   const datasets = snapshot?.datasets;
   if (!datasets || typeof datasets !== "object") return null;
+  const offsetMinutes = extractSnapshotTimezoneOffsetMinutes(snapshot);
   const shortfalls = windowCoverageShortfalls(snapshot, answerTask);
   const shortfallByDataset = new Map(shortfalls.map((s) => [s.dataset, s]));
   const coverage = {};
@@ -85,9 +132,9 @@ function snapshotCoverage(snapshot, answerTask = null) {
       providedRows: provided,
       truncated: provided < total,
       coveredFrom: typeof dataset?.coveredFrom === "string" ? dataset.coveredFrom : null,
-      // 口径缺口（2026-11-09 通用化）：问句窗口起点 vs 数据实际覆盖起点
+      // 口径缺口（2026-11-09 通用化）：问句窗口起点 vs 数据实际覆盖起点（按快照本地时区格式化）
       questionStart: answerTask?.primaryTimeRange
-        ? new Date(answerTask.primaryTimeRange.startMs).toISOString().slice(0, 10)
+        ? formatLocalDay(answerTask.primaryTimeRange.startMs, offsetMinutes)
         : null,
       windowShortfallDays: shortfall ? shortfall.shortfallDays : null,
     };
@@ -137,8 +184,8 @@ function normalizeAnswerTask(snapshot, fallbackQuestion) {
  * 由代码声明，模型不得改写。旧客户端无 answerTask 时退化为最小任务（仅问题+
  * 快照截止），行为与旧版一致。taskType（deep_analysis 等）由代码声明，
  * 供 v23 契约的「深度分析展开豁免」做确定性识别，不靠模型从问句猜。 */
-function buildFrozenTaskBlock(task, availableSources, taskType) {
-  const fmt = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+function buildFrozenTaskBlock(task, availableSources, taskType, offsetMinutes = 0) {
+  const fmt = (ms) => formatLocalDateTime(ms, offsetMinutes);
   const lines = [
     "【本轮冻结任务（系统生成，范围不得改写）】",
     `用户问题（原话）：${task.userQuestion}`,
@@ -1398,15 +1445,16 @@ export function createCloudAnalysisExecutor({
         ? `\n<parent_report_context>\n${snapshot.parentReportBrief}\n</parent_report_context>\n`
         : "";
       // 口径对账开局通知：问句窗口超出数据实际覆盖时，冻结窗之后紧跟事实说明
+      const snapshotTzOffset = extractSnapshotTimezoneOffsetMinutes(snapshot);
       const coverageShortfalls = windowCoverageShortfalls(snapshot, answerTask);
-      const coverageNoticeBlock = windowCoverageNotice(coverageShortfalls, answerTask?.primaryTimeRange);
+      const coverageNoticeBlock = windowCoverageNotice(coverageShortfalls, answerTask?.primaryTimeRange, snapshotTzOffset);
       messages.push({
         role: "system",
         content: [
           agentMessages.main,
           // 个人档案通道：紧跟主 system（任务指令），先于工具目录与冻结任务块
           agentMessages.profile,
-          `${buildCloudToolCatalog(snapshot)}${financeLedgerBlock}${checkupBlock}${parentReportBlock}\n\n${buildFrozenTaskBlock(answerTask, datasetNames, task.task_type)}${coverageNoticeBlock}${goalBlock ? `\n\n${goalBlock}` : ""}`,
+          `${buildCloudToolCatalog(snapshot)}${financeLedgerBlock}${checkupBlock}${parentReportBlock}\n\n${buildFrozenTaskBlock(answerTask, datasetNames, task.task_type, snapshotTzOffset)}${coverageNoticeBlock}${goalBlock ? `\n\n${goalBlock}` : ""}`,
         ].filter(Boolean).join("\n\n"),
       });
       messages.push({ role: "user", content: task.question });
