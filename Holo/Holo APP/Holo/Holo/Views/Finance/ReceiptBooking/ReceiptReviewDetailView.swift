@@ -597,6 +597,20 @@ struct ReceiptReviewDetailView: View {
         }
     }
 
+    /// 确认页名称预填顺序（2026-12-02 用户实报）：
+    /// 转账/红包用该笔对方名 > 单笔商品名/备注（避免顶层工商公司全称覆盖商品） > 整单商户名。
+    static func preferredNote(itemNote: String?, merchant: String?, transferCounterparty: String?) -> String {
+        if let counterparty = transferCounterparty?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !counterparty.isEmpty {
+            return counterparty
+        }
+        if let note = itemNote?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !note.isEmpty {
+            return note
+        }
+        return merchant?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
     // MARK: - 数据
 
     private func load() {
@@ -620,14 +634,12 @@ struct ReceiptReviewDetailView: View {
                     state.date = parsed
                 }
             }
-            // 名称预填：转账/红包用该笔自己的对方名（一图多笔各笔对方不同），
-            // 其余商户名优先（它就是这笔账在账本里的名字），无商户回退 AI 备注原文
-            let merchant = draft.merchant?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if let counterparty = item.transferCounterparty, !counterparty.isEmpty {
-                state.note = counterparty
-            } else {
-                state.note = merchant.isEmpty ? (item.note ?? "") : merchant
-            }
+            // 名称预填：转账/红包用该笔自己的对方名；其余单笔商品名优先，无则回落整单商户名
+            state.note = Self.preferredNote(
+                itemNote: item.note,
+                merchant: draft.merchant,
+                transferCounterparty: item.transferCounterparty
+            )
             // 账户建议（§25.2）：固定账户仍有效则整单预填；否则按该笔自己的渠道解析；再落默认
             if state.selectedAccountID == nil {
                 var suggested: UUID?

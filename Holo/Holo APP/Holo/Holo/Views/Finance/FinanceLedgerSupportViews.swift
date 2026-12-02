@@ -10,15 +10,69 @@ import SwiftUI
 
 // MARK: - 行长按菜单
 
+/// 退款笔长按菜单顶部的「关联原消费」摘要（2026-12-02 用户反馈：从退款反查原消费）。
+/// 纯值快照：原消费对象不进菜单闭包，菜单弹出时原记录可能已被其他设备删除。
+struct FinanceRefundOriginSummary: Equatable {
+    let transactionID: UUID
+    let date: Date
+    /// 名称（备注 > 分类名），空则显示「未命名」
+    let name: String
+    let amount: Decimal
+}
+
+/// 退款笔关联原消费的解析态：区分「原消费存活（可跳）」与「原消费已删除（置灰明示）」
+enum FinanceRefundOriginState: Equatable {
+    case linked(FinanceRefundOriginSummary)
+    case deleted
+
+    @MainActor
+    static func resolve(for refund: Transaction, repository: FinanceRepository = .shared) -> FinanceRefundOriginState? {
+        guard refund.isRefund, let originalID = refund.refundOfTransactionId else { return nil }
+        guard let original = repository.findTransaction(by: originalID) else { return .deleted }
+        let rawName = original.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = (rawName?.isEmpty == false ? rawName : nil)
+            ?? original.category?.name
+            ?? String(localized: "原消费")
+        return .linked(FinanceRefundOriginSummary(
+            transactionID: original.id,
+            date: original.date,
+            name: name,
+            amount: original.amountAsDecimal
+        ))
+    }
+}
+
 private struct FinanceLedgerRowMenu: ViewModifier {
     let canRecordRefund: Bool
+    let refundOrigin: FinanceRefundOriginState?
     let onEdit: () -> Void
     let onCopy: () -> Void
     let onRecordRefund: () -> Void
+    let onShowRefundOrigin: (FinanceRefundOriginSummary) -> Void
     let onDelete: () -> Void
 
     func body(content: Content) -> some View {
         content.contextMenu {
+            if let refundOrigin {
+                // 关联原消费置顶：不点任何按钮就能先看清「这笔退款退的是哪笔」
+                switch refundOrigin {
+                case .linked(let summary):
+                    Section(header: Text("关联原消费 · \(FinanceRefundOriginSummary.dateText(summary.date))")) {
+                        Button {
+                            onShowRefundOrigin(summary)
+                        } label: {
+                            Label("查看原消费（\(summary.name) · ¥\(summary.amount.formattedAsCurrency())）", systemImage: "arrow.right.circle")
+                        }
+                    }
+                case .deleted:
+                    Section {
+                        Button {} label: {
+                            Label("原消费已删除", systemImage: "exclamationmark.circle")
+                        }
+                        .disabled(true)
+                    }
+                }
+            }
             Button(action: onEdit) {
                 Label("编辑", systemImage: "pencil")
             }
@@ -41,21 +95,35 @@ private struct FinanceLedgerRowMenu: ViewModifier {
 }
 
 extension View {
-    /// 账本交易行的长按菜单：编辑 / 复制 / 记退款（可选）/ 删除
+    /// 账本交易行的长按菜单：关联原消费（退款笔）/ 编辑 / 复制 / 记退款（可选）/ 删除
     func financeLedgerRowMenu(
         canRecordRefund: Bool,
+        refundOrigin: FinanceRefundOriginState? = nil,
         onEdit: @escaping () -> Void,
         onCopy: @escaping () -> Void,
         onRecordRefund: @escaping () -> Void,
+        onShowRefundOrigin: @escaping (FinanceRefundOriginSummary) -> Void = { _ in },
         onDelete: @escaping () -> Void
     ) -> some View {
         modifier(FinanceLedgerRowMenu(
             canRecordRefund: canRecordRefund,
+            refundOrigin: refundOrigin,
             onEdit: onEdit,
             onCopy: onCopy,
             onRecordRefund: onRecordRefund,
+            onShowRefundOrigin: onShowRefundOrigin,
             onDelete: onDelete
         ))
+    }
+}
+
+extension FinanceRefundOriginSummary {
+    /// 菜单里的日期短格式（「8月3日 周一」）
+    static func dateText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("MMMdEEE")
+        return formatter.string(from: date)
     }
 }
 

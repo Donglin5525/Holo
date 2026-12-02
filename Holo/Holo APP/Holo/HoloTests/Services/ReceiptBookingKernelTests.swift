@@ -200,6 +200,150 @@ final class ReceiptBookingKernelTests: XCTestCase {
         XCTAssertEqual(decision, .reject(.rejectInvalidImage))
     }
 
+    // MARK: - 全额退款（契约 v5，2026-12-02 用户实报）
+
+    func testFullyRefundedBillRejectsWithDedicatedReason() {
+        // 消费账单已全额退款：后端清空交易并置 refunded，净支出为 0 不记账
+        let decision = ReceiptBookingPolicy.evaluate(
+            input: makeInput(paymentStatus: "refunded", transactions: []),
+            mode: .autoWhenSafe
+        )
+        XCTAssertEqual(decision, .reject(.rejectFullyRefunded))
+        XCTAssertEqual(
+            ReceiptBookingReason.rejectFullyRefunded.rejectionUserText,
+            String(localized: "这笔订单已全额退款，不用记账。"),
+            "拒识文案必须说清「已全额退款」，不得落成「没认出金额」误导重拍"
+        )
+    }
+
+    func testFullyRefundedRejectTextIsNotSwallowedByOtherEntryPoints() {
+        // 转账「没成」仍走专属码，不被全额退款码抢走
+        let returned = ReceiptBookingPolicy.evaluate(
+            input: makeInput(imageType: "personal_transfer", paymentStatus: "refunded", transactions: []),
+            mode: .autoWhenSafe
+        )
+        XCTAssertEqual(returned, .reject(.rejectTransferNotCompleted))
+        // 待付款/未完成支付仍各自归位
+        XCTAssertEqual(
+            ReceiptBookingPolicy.evaluate(input: makeInput(paymentStatus: "pending", transactions: []), mode: .autoWhenSafe),
+            .reject(.rejectPending)
+        )
+    }
+
+    // MARK: - 确认页名称优先级 + 金额搜索 + 退款反查原消费（2026-12-02 用户实报）
+
+    func testReceiptReviewPreferredNotePrioritizesProductOverCorporateMerchant() {
+        XCTAssertEqual(
+            ReceiptReviewDetailView.preferredNote(
+                itemNote: "高德打车",
+                merchant: "北京易行出行旅游有限公司",
+                transferCounterparty: nil
+            ),
+            "高德打车",
+            "单笔商品名必须优先于顶层商户全称"
+        )
+        XCTAssertEqual(
+            ReceiptReviewDetailView.preferredNote(
+                itemNote: "  ",
+                merchant: "瑞幸咖啡",
+                transferCounterparty: nil
+            ),
+            "瑞幸咖啡",
+            "无单笔商品名时回落整单商户名"
+        )
+        XCTAssertEqual(
+            ReceiptReviewDetailView.preferredNote(
+                itemNote: "十月房租",
+                merchant: "张三",
+                transferCounterparty: "张三"
+            ),
+            "张三",
+            "转账/红包保持对方名优先"
+        )
+    }
+
+    func testSearchTransactionsMatchesAmountExactPrefixAndNumericNote() async throws {
+        let account = try repo.addAccount(name: "测试搜索账户", type: .cash)
+        let hospital = try await repo.addTransaction(
+            amount: Decimal(string: "5000.00")!,
+            type: .expense,
+            category: subCategory,
+            account: account,
+            note: "解放军第九医学中心-消费"
+        )
+        let taxi = try await repo.addTransaction(
+            amount: Decimal(string: "13.75")!,
+            type: .expense,
+            category: subCategory,
+            account: account,
+            note: "高德打车"
+        )
+        let cardNote = try await repo.addTransaction(
+            amount: Decimal(string: "28.00")!,
+            type: .expense,
+            category: subCategory,
+            account: account,
+            note: "工行尾号1060充值"
+        )
+
+        let byExactInt = try await repo.searchTransactions(keyword: "5000")
+        XCTAssertTrue(byExactInt.contains(where: { $0.id == hospital.id }), "搜 5000 必须命中 5000.00")
+        XCTAssertFalse(byExactInt.contains(where: { $0.id == taxi.id }))
+
+        let bySignedCurrency = try await repo.searchTransactions(keyword: "-¥5,000")
+        XCTAssertTrue(bySignedCurrency.contains(where: { $0.id == hospital.id }), "带货币/符号/千分位应正常解析金额")
+
+        let byDecimalPrefix = try await repo.searchTransactions(keyword: "13.7")
+        XCTAssertTrue(byDecimalPrefix.contains(where: { $0.id == taxi.id }), "小数前缀 13.7 必须命中 13.75")
+
+        let byNumericNote = try await repo.searchTransactions(keyword: "1060")
+        XCTAssertTrue(byNumericNote.contains(where: { $0.id == cardNote.id }), "纯数字关键词也必须兼容名称含数字的记录")
+
+        let byName = try await repo.searchTransactions(keyword: "高德")
+        XCTAssertEqual(byName.map(\.id), [taxi.id])
+    }
+
+    func testRefundOriginStateResolvesLinkedDeletedAndNonRefund() async throws {
+        let account = try repo.addAccount(name: "测试退款溯源账户", type: .cash)
+        let origDate = Calendar.current.date(from: DateComponents(year: 2026, month: 8, day: 3))!
+        let original = try await repo.addTransaction(
+            amount: Decimal(string: "5000.00")!,
+            type: .expense,
+            category: subCategory,
+            account: account,
+            date: origDate,
+            note: "解放军第九医学中心-消费"
+        )
+        let refund = try await repo.addTransaction(
+            amount: Decimal(string: "1338.90")!,
+            type: .income,
+            category: subCategory,
+            account: account,
+            date: Date(),
+            note: "解放军第九医学中心-退款"
+        )
+        refund.refundOfTransactionId = original.id
+        try repo.context.save()
+
+        // 普通支出不显示关联原消费
+        XCTAssertNil(FinanceRefundOriginState.resolve(for: original, repository: repo))
+
+        // 关联原消费存活 → 返回完整摘要
+        let linked = FinanceRefundOriginState.resolve(for: refund, repository: repo)
+        guard case .linked(let summary) = linked else {
+            return XCTFail("关联退款应解析出原消费摘要，实际：\(String(describing: linked))")
+        }
+        XCTAssertEqual(summary.transactionID, original.id)
+        XCTAssertEqual(summary.name, "解放军第九医学中心-消费")
+        XCTAssertEqual(summary.amount, Decimal(string: "5000.00"))
+        XCTAssertEqual(summary.date, origDate)
+
+        // 原消费软删 → 返回 .deleted（菜单置灰提示「原消费已删除」，不死链）
+        original.deletedAt = Date()
+        try repo.context.save()
+        XCTAssertEqual(FinanceRefundOriginState.resolve(for: refund, repository: repo), .deleted)
+    }
+
     func testLegacyContractAlwaysReviews() {
         // v1 响应：无 paymentStatus、无字段级置信度（§26.2：缺字段一律复核，不用整体 confidence 冒充）
         let legacyTx = ReceiptBookingPolicyTransaction(

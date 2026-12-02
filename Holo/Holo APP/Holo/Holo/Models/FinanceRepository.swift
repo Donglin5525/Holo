@@ -1128,14 +1128,54 @@ class FinanceRepository {
 
     // MARK: - 搜索
 
-    /// 搜索交易记录（按备注和分类名模糊匹配）
+    /// 搜索关键词解析：纯数字（可带 ¥/￥/+/-/逗号/小数）按金额搜，否则仅按名称/分类搜。
+    /// 纯函数，供搜索页提示文案与单测共用。
+    static func parseAmountKeyword(_ keyword: String) -> Decimal? {
+        let cleaned = keyword
+            .replacingOccurrences(of: "¥", with: "")
+            .replacingOccurrences(of: "￥", with: "")
+            .replacingOccurrences(of: ",", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "+-"))
+        guard !cleaned.isEmpty,
+              cleaned.contains(where: { $0.isNumber && $0.isASCII }),
+              cleaned.filter({ $0 == "." }).count <= 1,
+              cleaned.allSatisfy({ ($0.isNumber && $0.isASCII) || $0 == "." }) else { return nil }
+        return Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    /// 金额关键词 → 查询区间 [lower, upper)。
+    /// 搜 5000 要命中 5000.00（少输尾零）→ 按分精确到 [5000.00, 5000.01)；
+    /// 搜 13.7 要命中 13.75（只记得开头）→ 放宽到下一级小数单位 [13.70, 13.80)。
+    /// 不带小数点不做前缀放宽，避免搜「1」把所有 1.xx 全捞出来。
+    static func amountSearchRange(for amount: Decimal, keyword: String) -> (lower: Decimal, upper: Decimal) {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isDecimalPrefix = trimmed.contains(".") && !trimmed.hasSuffix("0") && !trimmed.hasSuffix(".")
+        let places = isDecimalPrefix ? max(1, -amount.exponent) : 2
+        let step = Decimal(sign: .plus, exponent: -places, significand: 1)
+        return (amount, amount + step)
+    }
+
+    /// 搜索交易记录（按名称/分类模糊匹配；关键词是数字时同时匹配金额与名称/分类，兼容备注里带数字）
     func searchTransactions(keyword: String, limit: Int = 50) async throws -> [Transaction] {
         let request = Transaction.fetchRequest()
+        let textPredicate = NSPredicate(
+            format: "note CONTAINS[cd] %@ OR category.name CONTAINS[cd] %@",
+            keyword, keyword
+        )
+        let matchPredicate: NSPredicate
+        if let amount = Self.parseAmountKeyword(keyword) {
+            let range = Self.amountSearchRange(for: amount, keyword: keyword)
+            let amountPredicate = NSPredicate(
+                format: "amount >= %@ AND amount < %@",
+                range.lower as NSDecimalNumber, range.upper as NSDecimalNumber
+            )
+            matchPredicate = NSCompoundPredicate(orPredicateWithSubpredicates: [amountPredicate, textPredicate])
+        } else {
+            matchPredicate = textPredicate
+        }
         request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-            NSPredicate(
-                format: "note CONTAINS[cd] %@ OR category.name CONTAINS[cd] %@",
-                keyword, keyword
-            ),
+            matchPredicate,
             NSPredicate(format: "deletedAt == nil")
         ])
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]

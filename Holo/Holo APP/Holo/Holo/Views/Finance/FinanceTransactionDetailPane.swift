@@ -36,6 +36,8 @@ struct FinanceTransactionDetailPane: View {
     var onRecordRefund: (() -> Void)? = nil
     /// 编辑已有退款（原交易退款属性行点击进入，多笔时先选哪笔）
     var onEditRefunds: (() -> Void)? = nil
+    /// 从退款记录跳回原消费（2026-12-02：iPad 详情栏同步支持点击跳转）
+    var onShowRefundOrigin: ((UUID, Date) -> Void)? = nil
 
     /// 原交易的累计退款（金额头徽章与「退款」属性行用；nil=未加载或无退款）
     @State private var refundSummary: (count: Int, total: Decimal)? = nil
@@ -178,10 +180,24 @@ struct FinanceTransactionDetailPane: View {
 
                     if tx.isRefund, let originalId = tx.refundOfTransactionId,
                        let original = FinanceRepository.shared.findTransaction(by: originalId) {
-                        attributeRow(
-                            String(localized: "关联原交易"),
-                            value: "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
-                        )
+                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
+                        if let onShowRefundOrigin {
+                            Button {
+                                onShowRefundOrigin(original.id, original.date)
+                            } label: {
+                                HStack {
+                                    attributeRow(String(localized: "关联原交易"), value: summary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundColor(.holoTextSecondary)
+                                        .padding(.trailing, HoloSpacing.lg)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            attributeRow(String(localized: "关联原交易"), value: summary)
+                        }
                     } else if let refundSummary {
                         if let onEditRefunds {
                             Button {

@@ -19,6 +19,14 @@ enum CalendarExpandState {
     case expanded
 }
 
+/// 账本「跳到这笔」定位请求（2026-12-02）：搜索结果跳当日 / 长按退款查看原消费共用。
+/// requestedAt 让同一笔连续发起两次也能被 onChange 捕获（值相等则不触发）。
+struct FinanceLedgerLocateRequest: Equatable {
+    let transactionID: UUID
+    let date: Date
+    let requestedAt: Date
+}
+
 // MARK: - CalendarState
 
 /// 日历组件统一状态管理器（所有视图共享同一实例）
@@ -47,6 +55,11 @@ class CalendarState: ObservableObject {
     
     /// 长按日期快速记账 — 触发后设置此值，外部监听弹出 AddTransactionSheet
     @Published var longPressDate: Date? = nil
+
+    /// 跳转当日定位（2026-12-02）：搜索结果「跳当日」/ 长按退款「查看原消费」发起。
+    /// 值 = 要高亮的那笔交易；账本页监听到后切到该日、滚动到该行并短暂高亮，然后清空。
+    /// 交易按日期定位（不依赖它仍在当日列表里），原消费已被删除时调用方不会发起。
+    @Published var locateRequest: FinanceLedgerLocateRequest? = nil
     
     /// 月度每日汇总
     @Published var dailySummaries: [Date: DailySummary] = [:]
@@ -158,6 +171,13 @@ class CalendarState: ObservableObject {
     }
     
     func goToToday() { selectDate(Date()) }
+
+    /// 跳到某笔交易所在日并定位高亮（搜索「跳当日」/ 长按退款「查看原消费」共用入口）。
+    /// 用日期而不是对象定位：交易对象跨 await 不保证存活，日期是纯值。
+    func locate(transactionID: UUID, on date: Date) {
+        selectDate(date)
+        locateRequest = FinanceLedgerLocateRequest(transactionID: transactionID, date: date, requestedAt: Date())
+    }
 
     /// 将 currentMonth 同步回 selectedDate 所在月（月历收起时调用，防止月/周不一致）
     func syncMonthToSelectedDate() {

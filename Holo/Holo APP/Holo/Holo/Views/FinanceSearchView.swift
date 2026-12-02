@@ -7,6 +7,14 @@
 
 import SwiftUI
 
+/// 交易搜索结果行操作（2026-12-02）：账本页承接——跳当日切日历并高亮，记退款直接开退款录入。
+/// 只传纯值（ID + 日期）：搜索页关闭动画期间不跨页传托管对象，账本页按 ID 重取。
+enum FinanceSearchResultAction: Equatable {
+    case edit(transactionID: UUID)
+    case jumpToDay(transactionID: UUID, date: Date)
+    case recordRefund(transactionID: UUID)
+}
+
 /// 交易搜索全屏视图
 struct FinanceSearchView: View {
 
@@ -17,6 +25,8 @@ struct FinanceSearchView: View {
     private let repository = FinanceRepository.shared
     private let initialSearchText: String?
     private let exactTransactionIDs: [UUID]?
+    /// 结果行动作回调；nil = 旧调用方（只编辑，无跳当日/记退款）
+    var onAction: ((FinanceSearchResultAction) -> Void)? = nil
 
     // MARK: - State
 
@@ -43,10 +53,12 @@ struct FinanceSearchView: View {
 
     init(
         initialSearchText: String? = nil,
-        exactTransactionIDs: [UUID]? = nil
+        exactTransactionIDs: [UUID]? = nil,
+        onAction: ((FinanceSearchResultAction) -> Void)? = nil
     ) {
         self.initialSearchText = initialSearchText
         self.exactTransactionIDs = exactTransactionIDs
+        self.onAction = onAction
     }
 
     // MARK: - Computed
@@ -131,7 +143,7 @@ struct FinanceSearchView: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(.holoTextSecondary)
 
-                TextField("搜索交易记录...", text: $searchText)
+                TextField("搜索名称、金额或分类...", text: $searchText)
                     .font(.holoBody)
                     .foregroundColor(.holoTextPrimary)
                     .focused($isSearchFocused)
@@ -253,13 +265,91 @@ struct FinanceSearchView: View {
             VStack(spacing: HoloSpacing.sm) {
                 ForEach(searchResults.renderable, id: \.self) { tx in
                     TransactionRowView(transaction: tx, showsDate: true) {
-                        editingTransaction = tx
+                        perform(.edit(transactionID: tx.id), editing: tx)
+                    }
+                    // 「跳当日」微按钮：贴在金额下方，轻点整行仍是编辑（不破坏既有习惯）
+                    .overlay(alignment: .bottomTrailing) {
+                        if onAction != nil {
+                            Button {
+                                perform(.jumpToDay(transactionID: tx.id, date: tx.date))
+                            } label: {
+                                Label("跳当日", systemImage: "calendar")
+                                    .font(.holoCaption)
+                                    .foregroundColor(.holoTextSecondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().stroke(Color.holoToolTextSecondary.opacity(0.5), lineWidth: 0.5))
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, HoloSpacing.md)
+                            .padding(.bottom, 6)
+                        }
+                    }
+                    .contextMenu {
+                        if let refundOrigin = FinanceRefundOriginState.resolve(for: tx) {
+                            switch refundOrigin {
+                            case .linked(let summary):
+                                Section(header: Text("关联原消费 · \(FinanceRefundOriginSummary.dateText(summary.date))")) {
+                                    if onAction != nil {
+                                        Button {
+                                            perform(.jumpToDay(transactionID: summary.transactionID, date: summary.date))
+                                        } label: {
+                                            Label("查看原消费（\(summary.name) · ¥\(summary.amount.formattedAsCurrency())）", systemImage: "arrow.right.circle")
+                                        }
+                                    } else {
+                                        Button {} label: {
+                                            Label("\(summary.name) · ¥\(summary.amount.formattedAsCurrency())", systemImage: "arrow.right.circle")
+                                        }
+                                        .disabled(true)
+                                    }
+                                }
+                            case .deleted:
+                                Section {
+                                    Button {} label: {
+                                        Label("原消费已删除", systemImage: "exclamationmark.circle")
+                                    }
+                                    .disabled(true)
+                                }
+                            }
+                        }
+                        if onAction != nil {
+                            Button {
+                                perform(.jumpToDay(transactionID: tx.id, date: tx.date))
+                            } label: {
+                                Label("跳转当日账单", systemImage: "calendar")
+                            }
+                        }
+                        Button {
+                            perform(.edit(transactionID: tx.id), editing: tx)
+                        } label: {
+                            Label("编辑", systemImage: "pencil")
+                        }
+                        // 普通支出才可记退款（与账本长按菜单同口径）
+                        if tx.transactionType == .expense && !tx.isInstallment && !tx.isRefund {
+                            Button {
+                                perform(.recordRefund(transactionID: tx.id))
+                            } label: {
+                                Label("记退款", systemImage: "arrow.uturn.backward")
+                            }
+                        }
                     }
                 }
             }
             .padding(.horizontal, HoloSpacing.lg)
             .padding(.bottom, HoloSpacing.lg)
         }
+    }
+
+    /// 结果行动作：普通交易的编辑留在本页弹表单（原行为）；跳当日、记退款、退款笔编辑
+    /// 则关掉搜索页交给账本页承接（退款笔不走通用表单，要用账本页的退款编辑层）。
+    /// 只有需要账本页承接的动作才 dismiss——连续切换两个模态会丢第二个。
+    private func perform(_ action: FinanceSearchResultAction, editing transaction: Transaction? = nil) {
+        if case .edit = action, let transaction, onAction == nil || !transaction.isRefund {
+            editingTransaction = transaction
+            return
+        }
+        dismiss()
+        onAction?(action)
     }
 
     // MARK: - Search Logic

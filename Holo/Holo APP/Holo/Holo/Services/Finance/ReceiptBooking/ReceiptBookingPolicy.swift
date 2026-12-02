@@ -104,7 +104,8 @@ enum ReceiptBookingPolicy {
         case "completed":
             break
         case "refunded":
-            // 退款方向必须是 income；方向存疑转复核
+            // 独立退款到账页：退款方向必须是 income；方向存疑转复核。
+            // 部分退款净支出账单由后端归一为 completed，不会走到这里
             if !input.transactions[0].typeIsIncome {
                 reasons.append(.reviewDirectionLowConfidence)
             }
@@ -220,6 +221,9 @@ enum ReceiptBookingPolicy {
             return .rejectPending
         case "failed", "cancelled":
             return .rejectFailedPayment
+        case "refunded":
+            // 消费账单全额退款（契约 v5）：后端清空交易并置 refunded，净支出为 0 不记账
+            return .rejectFullyRefunded
         default:
             break
         }

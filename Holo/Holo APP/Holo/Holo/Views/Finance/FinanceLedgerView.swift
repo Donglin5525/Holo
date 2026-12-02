@@ -176,6 +176,10 @@ struct FinanceLedgerView: View {
                 },
                 onEditRefunds: {
                     if let tx = selectedTransaction { refundListTarget = tx }
+                },
+                onShowRefundOrigin: { originalID, originalDate in
+                    calendarState.locate(transactionID: originalID, on: originalDate)
+                    selectedTransactionId = originalID
                 }
             )
         }
@@ -236,12 +240,12 @@ struct FinanceLedgerView: View {
         }
         #if canImport(UIKit)
         .fullScreenCover(isPresented: $showSearch) {
-            FinanceSearchView()
+            FinanceSearchView(onAction: handleSearchAction)
                 .holoContentColumn()
         }
         #else
                 .sheet(isPresented: $showSearch) {
-            FinanceSearchView()
+            FinanceSearchView(onAction: handleSearchAction)
                 .holoContentColumn()
         }
         #endif
@@ -303,7 +307,12 @@ struct FinanceLedgerView: View {
         .onChange(of: parentMotionSurfaceActive, initial: true) { _, visible in
             calendarState.setPresentationVisible(visible)
         }
-        .onDisappear { calendarState.setPresentationVisible(false) }
+        .onDisappear {
+            calendarState.setPresentationVisible(false)
+            // 页面不在时不留悬挂的高亮清除任务
+            locateClearTask?.cancel()
+            locatedTransactionID = nil
+        }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
             // 账本数据刷新由 CalendarState 统一监听通知负责，这里只补视图本地的预算数据
             guard parentMotionSurfaceActive, isInitialContentReady else { return }
@@ -423,6 +432,26 @@ struct FinanceLedgerView: View {
     private var selectedTransaction: Transaction? {
         guard let id = selectedTransactionId else { return nil }
         return calendarState.liveDayTransactions.first { $0.id == id }
+    }
+
+    /// 搜索页回调：轻点结果行保持原行为（打开编辑）；「跳当日」与长按「记退款」由此页承接。
+    /// 搜索页关掉后按 ID 重取对象（跨页只传纯值，不传托管对象）
+    private func handleSearchAction(_ action: FinanceSearchResultAction) {
+        let repository = FinanceRepository.shared
+        switch action {
+        case .edit(let transactionID):
+            guard let transaction = repository.findTransaction(by: transactionID) else { return }
+            if transaction.isRefund {
+                refundEditing = transaction
+            } else {
+                editingTransaction = transaction
+            }
+        case .jumpToDay(let transactionID, let date):
+            calendarState.locate(transactionID: transactionID, on: date)
+        case .recordRefund(let transactionID):
+            guard let transaction = repository.findTransaction(by: transactionID) else { return }
+            refundTarget = transaction
+        }
     }
 
     /// 可对一笔交易发起退款：普通支出（非分期、自身非退款笔）
@@ -554,6 +583,30 @@ struct FinanceLedgerView: View {
 
     // MARK: - 交易列表（按选中日期）
 
+    /// 定位高亮的行（搜索「跳当日」/长按退款「查看原消费」落点），约 2 秒后自动清除
+    @State private var locatedTransactionID: UUID?
+    @State private var locateClearTask: Task<Void, Never>?
+
+    /// 等目标行渲染进当日列表后滚动定位并高亮；最多等 20 帧（明细加载 + 首帧渲染足够）
+    private func performLocate(_ request: FinanceLedgerLocateRequest, proxy: ScrollViewProxy) async {
+        defer { calendarState.locateRequest = nil }
+        for _ in 0..<20 {
+            if calendarState.liveDayTransactions.contains(where: { $0.id == request.transactionID }) { break }
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return }
+        }
+        withAnimation(HoloAnimation.standard) {
+            proxy.scrollTo(request.transactionID, anchor: .center)
+        }
+        locatedTransactionID = request.transactionID
+        locateClearTask?.cancel()
+        locateClearTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation(HoloAnimation.standard) { locatedTransactionID = nil }
+        }
+    }
+
     private var transactionListView: some View {
         VStack(spacing: 0) {
             ledgerDayHeader
@@ -562,44 +615,59 @@ struct FinanceLedgerView: View {
                 .padding(.bottom, HoloSpacing.xs)
             
             // LazyVStack：账单一天可能几十上百行，懒加载只布局可见行
-            LazyVStack(spacing: 0) {
-                ForEach(Array(calendarState.liveDayTransactions.enumerated()), id: \.element) { index, tx in
-                    TransactionRowView(transaction: tx, isSelected: selectedTransactionId == tx.id, ledgerStyle: true) {
-                        // 容器 allowsHitTesting 在快速轻扫时会滞后一帧，执行时再查实时手势状态兜底
-                        guard !daySwipeState.isSwiping else { return }
-                        if isWideLayout {
-                            // 宽屏：右栏核对详情，编辑走右栏「编辑」入口（方案 2A）
-                            withAnimation(HoloAnimation.quick) {
-                                selectedTransactionId = tx.id
-                            }
-                        } else if tx.isRefund {
-                            // 退款笔不走通用编辑表单，直接进退款编辑层
-                            refundEditing = tx
-                        } else {
-                            editingTransaction = tx
-                        }
-                    }
-                    .financeLedgerRowMenu(
-                        canRecordRefund: canRecordRefund(tx),
-                        onEdit: {
-                            if tx.isRefund {
+            // ScrollViewReader + 行 .id(tx.id)：搜索「跳当日」/长按退款「查看原消费」要滚动定位到行
+            ScrollViewReader { listProxy in
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(calendarState.liveDayTransactions.enumerated()), id: \.element) { index, tx in
+                        TransactionRowView(
+                            transaction: tx,
+                            isSelected: selectedTransactionId == tx.id,
+                            ledgerStyle: true,
+                            isLocateHighlighted: locatedTransactionID == tx.id
+                        ) {
+                            // 容器 allowsHitTesting 在快速轻扫时会滞后一帧，执行时再查实时手势状态兜底
+                            guard !daySwipeState.isSwiping else { return }
+                            if isWideLayout {
+                                // 宽屏：右栏核对详情，编辑走右栏「编辑」入口（方案 2A）
+                                withAnimation(HoloAnimation.quick) {
+                                    selectedTransactionId = tx.id
+                                }
+                            } else if tx.isRefund {
+                                // 退款笔不走通用编辑表单，直接进退款编辑层
                                 refundEditing = tx
                             } else {
                                 editingTransaction = tx
                             }
-                        },
-                        onCopy: {
-                            copyingTransaction = tx
-                            copyTargetDate = tx.date
-                        },
-                        onRecordRefund: { refundTarget = tx },
-                        onDelete: {
-                            transactionToDelete = tx
-                            if tx.isInstallment {
-                                showInstallmentDeleteOptions = true
-                            }
                         }
-                    )
+                        .id(tx.id)
+                        .financeLedgerRowMenu(
+                            canRecordRefund: canRecordRefund(tx),
+                            refundOrigin: FinanceRefundOriginState.resolve(for: tx),
+                            onEdit: {
+                                if tx.isRefund {
+                                    refundEditing = tx
+                                } else {
+                                    editingTransaction = tx
+                                }
+                            },
+                            onCopy: {
+                                copyingTransaction = tx
+                                copyTargetDate = tx.date
+                            },
+                            onRecordRefund: { refundTarget = tx },
+                            onShowRefundOrigin: { origin in
+                                calendarState.locate(transactionID: origin.transactionID, on: origin.date)
+                                if isWideLayout {
+                                    selectedTransactionId = origin.transactionID
+                                }
+                            },
+                            onDelete: {
+                                transactionToDelete = tx
+                                if tx.isInstallment {
+                                    showInstallmentDeleteOptions = true
+                                }
+                            }
+                        )
                     // 行离场（删除/删分期）向右滑出淡出，与想法列表同一离场语言
                     // （不挂错峰入场：账本 DaySwipe 滑切天高频整体刷新，行行重播淡入是噪音）
                     .transition(.asymmetric(
@@ -611,8 +679,16 @@ struct FinanceLedgerView: View {
                 if calendarState.liveDayTransactions.isEmpty && !calendarState.isLoading {
                     ledgerEmptyState
                 }
+                }
+                .padding(.horizontal, HoloSpacing.lg)
+                .onChange(of: calendarState.locateRequest, initial: false) { _, request in
+                    guard let request else { return }
+                    // selectDate 后当日明细是异步加载的：等目标行进入列表再滚，滚不到就下一帧重试
+                    Task { @MainActor in
+                        await performLocate(request, proxy: listProxy)
+                    }
+                }
             }
-            .padding(.horizontal, HoloSpacing.lg)
         }
         // 普通交易删除确认
         .confirmationDialog(

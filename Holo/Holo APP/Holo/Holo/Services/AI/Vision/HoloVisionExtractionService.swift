@@ -460,6 +460,11 @@ final class HoloVisionExtractionService {
 
         switch understanding.imageType {
         case HoloVisionUnderstanding.receipt, HoloVisionUnderstanding.paymentScreenshot:
+            // 全额退款（契约 v5）：后端清空交易并置 refunded，明确说「不用记账」，
+            // 不能落成下面的「没认出金额」误导用户重拍
+            if understanding.paymentStatus == "refunded" {
+                return String(localized: "这笔订单已全额退款，不用记账。")
+            }
             // 可记账图型但没有可解析的交易
             return String(localized: "图里像是消费凭证，但我没能可靠地认出金额。重新拍一张，或手动记一笔？")
         case HoloVisionUnderstanding.personalTransfer:

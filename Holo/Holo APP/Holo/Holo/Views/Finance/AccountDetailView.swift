@@ -1054,6 +1054,28 @@ struct AccountDetailView: View {
                                     }
                                 }
                                 .contextMenu {
+                                    if let refundOrigin = FinanceRefundOriginState.resolve(for: tx) {
+                                        switch refundOrigin {
+                                        case .linked(let summary):
+                                            Section(header: Text("关联原消费 · \(FinanceRefundOriginSummary.dateText(summary.date))")) {
+                                                Button {
+                                                    if let original = FinanceRepository.shared.findTransaction(by: summary.transactionID) {
+                                                        editingTransaction = original
+                                                    }
+                                                } label: {
+                                                    Label("查看原消费（\(summary.name) · ¥\(summary.amount.formattedAsCurrency())）", systemImage: "arrow.right.circle")
+                                                }
+                                            }
+                                        case .deleted:
+                                            Section {
+                                                Button {} label: {
+                                                    Label("原消费已删除", systemImage: "exclamationmark.circle")
+                                                }
+                                                .disabled(true)
+                                            }
+                                        }
+                                    }
+
                                     Button {
                                         if tx.isRefund {
                                             refundEditing = tx

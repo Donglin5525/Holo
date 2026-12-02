@@ -148,12 +148,11 @@ struct ReceiptReviewItemEditorBlock: View {
         }
         // 票面脚注：只在票面原文与当前输入值不一致时出现（东林 11-11 拍板②：对得上是废话）
         if let faceAmountText {
-            Text("票面原文 ¥\(faceAmountText)")
+            Text(faceAmountText)
                 .font(.system(size: 12))
                 .foregroundStyle(Color.holoToolTextSecondary)
                 .monospacedDigit()
-        }
-        // 名称=这笔账在账本里的显示名（Transaction.note），对方名唯一出现地；
+        }        // 名称=这笔账在账本里的显示名（Transaction.note），对方名唯一出现地；
         // 预填逻辑在宿主 load()；纯输入框（原型画板①：无常驻标签，placeholder「名称」兜底）
         TextField("名称", text: $state.note)
             .font(.system(size: 16))
@@ -229,7 +228,9 @@ struct ReceiptReviewItemEditorBlock: View {
 
     // MARK: - 派生文本（紧凑行与 chip 共用同一套口径）
 
-    /// 票面脚注文本：与当前输入值数值一致时返回 nil（不显示）
+    /// 票面脚注：与当前输入值数值一致时返回 nil（不显示）。
+    /// 部分退款账单的逐笔原文是后端拼好的「¥5000.00（已退¥1338.90）」（契约 v5），
+    /// 去掉前导 ¥ 后正好复用既有词条「票面原文 ¥%@」显示「票面原文 ¥5000.00（已退¥1338.90）」。
     private var faceAmountText: String? {
         guard let original = state.item.amountOriginalText?
             .trimmingCharacters(in: .whitespacesAndNewlines), !original.isEmpty else {
@@ -239,9 +240,11 @@ struct ReceiptReviewItemEditorBlock: View {
         let originalValue = ReceiptBookingCoordinator.decimal(fromText: stripped)
         let currentValue = ReceiptBookingCoordinator.decimal(fromText: state.amountText)
         if let originalValue, let currentValue {
-            return originalValue == currentValue ? nil : stripped
+            if originalValue == currentValue { return nil }
+        } else if stripped == state.amountText {
+            return nil
         }
-        return stripped == state.amountText ? nil : stripped
+        return String(localized: "票面原文 ¥\(stripped)")
     }
 
     /// 当前生效科目名：用户改选 > AI 解析建议

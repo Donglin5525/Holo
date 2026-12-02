@@ -87,6 +87,8 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
     case rejectWealth = "reject.wealth"
     case rejectPending = "reject.pending"
     case rejectFailedPayment = "reject.failedPayment"
+    /// 消费账单已全额退款（契约 v5，2026-12-02）：净支出为 0 不记账，与「已退回的转账」同口径
+    case rejectFullyRefunded = "reject.fullyRefunded"
     case rejectForeignCurrency = "reject.foreignCurrency"
     case rejectUnrelated = "reject.unrelated"
     case rejectInvalidImage = "reject.invalidImage"
@@ -116,6 +118,8 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
             return String(localized: "订单还没支付。支付完成后再试一次。")
         case .rejectFailedPayment:
             return String(localized: "支付没有完成或已取消，不记账。")
+        case .rejectFullyRefunded:
+            return String(localized: "这笔订单已全额退款，不用记账。")
         case .rejectForeignCurrency:
             return String(localized: "这是外币消费，目前只支持人民币记账。")
         case .rejectUnrelated:

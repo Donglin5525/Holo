@@ -196,6 +196,9 @@ struct TransactionRowView: View {
     var ledgerStyle: Bool = false
     /// 父列表已批量预取退款总额时直接传入（nil = 行内自行按需查询；.some(amount) = 已预取，跳过逐行 .task 查库）
     var preloadedRefundTotal: Decimal?? = nil
+    /// 定位高亮（2026-12-02）：搜索「跳当日」/长按退款「查看原消费」的落点行。
+    /// 左侧朱砂竖标 + 暖色浅底，与双栏选中态（主色浅底）互斥——选中是用户主动点，定位是系统引导
+    var isLocateHighlighted: Bool = false
     let onTap: () -> Void
 
     /// 原交易的累计退款（「已退 ¥X」徽章；nil=无退款）。退款笔自身徽章走 isRefund 本地判断
@@ -376,6 +379,16 @@ struct TransactionRowView: View {
                     ? AnyShapeStyle(Color.holoPrimary.opacity(0.10))
                     : AnyShapeStyle(Color.clear)
             )
+            .background {
+                // 定位高亮：暖色浅底 + 左侧朱砂竖标（搜索跳当日 / 查看原消费落点）
+                if isLocateHighlighted {
+                    HStack(spacing: 0) {
+                        Rectangle().fill(Color.holoToolAction).frame(width: 3)
+                        Spacer(minLength: 0)
+                    }
+                    .background(Color.holoToolAction.opacity(0.10))
+                }
+            }
             .holoRowHitArea()
         }
         .buttonStyle(HoloPressStyle())
