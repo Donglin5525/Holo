@@ -62,6 +62,11 @@ struct SettingsView: View {
     /// 从个人页打开设置时，重看引导需要一并退回首页。
     var onReturnHome: (() -> Void)? = nil
 
+    /// true = 在外层导航栈内被推入（弹层里「进入页面」，不再叠第二个抽屉）：
+    /// 不自带 NavigationStack、不显示关闭 X，返回交给系统返回键。
+    /// false = 自带导航栈的弹层（iPhone）/ 页面层（iPad）。
+    var isPushed = false
+
     /// 统一关闭入口
     private func close() {
         if let onClose {
@@ -135,29 +140,15 @@ struct SettingsView: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationStack {
-            settingsContent
-                .background(Color.holoToolBackground)
-                .navigationTitle("设置")
-                #if canImport(UIKit)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                        Button {
-                            close()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.holoToolTextSecondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                        }
-                        .accessibilityLabel("关闭设置")
-                    }
-                }
+        Group {
+            if isPushed {
+                settingsRoot
+            } else {
+                NavigationStack { settingsRoot }
+                    .swipeBackToDismiss { close() }
+            }
         }
         .preferredColorScheme(darkModeManager.colorScheme)
-        .swipeBackToDismiss { close() }
         .task {
             await authService.refreshCredentialState()
             await iCloudSyncStatus.refreshAccountStatus()
@@ -187,6 +178,32 @@ struct SettingsView: View {
         .sheet(isPresented: $showUserProfileEditor) {
             UserProfileEditorView()
         }
+    }
+
+    // MARK: - 根页（弹层模式包进 NavigationStack，推入模式直接落在外层栈里）
+
+    private var settingsRoot: some View {
+        settingsContent
+            .background(Color.holoToolBackground)
+            .navigationTitle("设置")
+            #if canImport(UIKit)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                if !isPushed {
+                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                        Button {
+                            close()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.holoToolTextSecondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .accessibilityLabel("关闭设置")
+                    }
+                }
+            }
     }
 
     // MARK: - 双栏外壳（expanded）/ 单列长滚动（medium 与 iPhone）

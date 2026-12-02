@@ -40,12 +40,23 @@ final class PersonalEdgeSwipeUITests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 
-    /// 首页 → 个人页（以「个人档案」区出现为达位判据）
+    /// 首页 → 个人页（以「个人档案」区出现为达位判据）。
+    /// 全新安装首启有两层引导盖住首页入口，且两个跳过钮的无障碍标签不同：
+    /// 全屏引导=「跳过引导」、首页导览=「跳过导览」（写法同 ReleaseGateFiveEntryUITests.skipOnboardingIfNeeded）。
+    /// 达位要断言，不能默默继续。
     private func openPersonalRoot() {
+        let skipOnboarding = app.buttons["跳过引导"].firstMatch
+        if skipOnboarding.waitForExistence(timeout: 4) { skipOnboarding.tap() }
+        let skipTour = app.buttons["跳过导览"].firstMatch
+        if skipTour.waitForExistence(timeout: 4) { skipTour.tap() }
+        let bubble = app.buttons.matching(
+            NSPredicate(format: "identifier == 'firstStepBubble.dismiss' OR label == '关闭新手引导'")
+        ).firstMatch
+        if bubble.exists, bubble.isHittable { bubble.tap() }
         let personal = button(labelContains: ["个人"])
-        _ = personal.waitForExistence(timeout: 12)
+        XCTAssertTrue(personal.waitForExistence(timeout: 12), "首页应有「个人」入口")
         personal.tap()
-        _ = anyElement(labelContains: ["个人档案"]).waitForExistence(timeout: 12)
+        XCTAssertTrue(anyElement(labelContains: ["个人档案"]).waitForExistence(timeout: 12), "应进入个人页")
     }
 
     // MARK: - 用例
@@ -79,5 +90,51 @@ final class PersonalEdgeSwipeUITests: XCTestCase {
             button(labelContains: ["记忆长廊", "記憶長廊"]).waitForExistence(timeout: 8),
             "个人页根层边缘右滑应关闭模块回到首页"
         )
+    }
+
+    // MARK: - 弹层内「进入页面」不叠第二个抽屉（2026-11-30 抽屉套抽屉整治）
+
+    /// 个人页本身是弹层：编辑头像与昵称 / 个人档案 / 设置 这三个页面入口必须推入本页导航栈，
+    /// 不能再弹第二个抽屉。判据 = 推入后导航栏只剩新页面（底下不再挂着「个人」弹窗的导航栏）、
+    /// 左上是返回而不是关闭、返回后回到个人页。
+    func test_personal_pageEntries_openAsPushedPages_notStackedSheets() throws {
+        openPersonalRoot()
+
+        // 编辑头像与昵称
+        app.buttons["personal.profile"].tap()
+        let editor = app.navigationBars["个人资料"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8), "应进入「个人资料」页")
+        XCTAssertFalse(app.navigationBars["个人"].exists, "推入后不应还叠着一个「个人」弹窗的导航栏（弹窗套弹窗）")
+        XCTAssertTrue(editor.buttons["page.back"].exists, "推入页左上应是返回")
+        XCTAssertFalse(editor.buttons["关闭"].exists, "推入页不应再显示弹层的关闭钮")
+        // 返回钮底座必须保持正圆且不超出导航栏（导航栏布局压缩会把圆底压成扁胶囊）
+        let editorBack = editor.buttons["page.back"]
+        XCTAssertEqual(editorBack.frame.width, editorBack.frame.height, accuracy: 1, "返回钮底座应保持正圆")
+        XCTAssertTrue(editorBack.frame.minY >= editor.frame.minY && editorBack.frame.maxY <= editor.frame.maxY, "返回钮不应超出导航栏")
+        let shotEditor = XCTAttachment(screenshot: app.screenshot()); shotEditor.name = "个人页-推入个人资料"; shotEditor.lifetime = .keepAlways; add(shotEditor)
+        editor.buttons["page.back"].tap()
+        XCTAssertTrue(app.navigationBars["个人"].waitForExistence(timeout: 8), "返回应回到个人页")
+
+        // 个人档案
+        app.buttons["personal.aiProfile"].tap()
+        let profile = app.navigationBars["个人档案"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 8), "应进入「个人档案」页")
+        XCTAssertTrue(profile.buttons["page.back"].exists, "推入页左上应是返回")
+        XCTAssertFalse(profile.buttons["page.close"].exists, "推入页不应再显示弹层的关闭钮")
+        let profileBack = profile.buttons["page.back"]
+        XCTAssertEqual(profileBack.frame.width, profileBack.frame.height, accuracy: 1, "返回钮底座应保持正圆")
+        XCTAssertTrue(profileBack.frame.minY >= profile.frame.minY && profileBack.frame.maxY <= profile.frame.maxY, "返回钮不应超出导航栏")
+        let shotProfile = XCTAttachment(screenshot: app.screenshot()); shotProfile.name = "个人页-推入个人档案"; shotProfile.lifetime = .keepAlways; add(shotProfile)
+        profile.buttons["page.back"].tap()
+        XCTAssertTrue(app.navigationBars["个人"].waitForExistence(timeout: 8), "返回应回到个人页")
+
+        // 设置（无未保存修改，用系统返回键）
+        app.buttons["personal.settings"].tap()
+        let settings = app.navigationBars["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8), "应进入「设置」页")
+        XCTAssertFalse(app.navigationBars["个人"].exists, "推入后不应还叠着一个「个人」弹窗的导航栏（弹窗套弹窗）")
+        let shotSettings = XCTAttachment(screenshot: app.screenshot()); shotSettings.name = "个人页-推入设置-系统返回键"; shotSettings.lifetime = .keepAlways; add(shotSettings)
+        settings.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["个人"].waitForExistence(timeout: 8), "返回应回到个人页")
     }
 }

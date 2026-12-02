@@ -121,19 +121,16 @@ struct PersonalView: View {
                     .accessibilityIdentifier("personal.settings")
                 }
             }
-            .sheet(isPresented: $showSettings) {
-                SettingsView(onReturnHome: {
-                    showSettings = false
-                    close()
-                })
+            // 个人页本身是弹层：这里的「进入一个页面」一律推入本页导航栈，不再叠第二个抽屉
+            // （2026-11-30 东林实报「首页 → 个人 → 编辑头像套了两层弹窗」）
+            .navigationDestination(isPresented: $showSettings) {
+                SettingsView(onReturnHome: { close() }, isPushed: true)
             }
-            .sheet(isPresented: $showProfileEditor) {
-                NavigationStack {
-                    HoloProfileEditorView()
-                }
+            .navigationDestination(isPresented: $showProfileEditor) {
+                HoloProfileEditorView(isPushed: true)
             }
-            .sheet(isPresented: $showUserProfileEditor) {
-                UserProfileEditorView()
+            .navigationDestination(isPresented: $showUserProfileEditor) {
+                UserProfileEditorView(isPushed: true)
             }
             .navigationDestination(isPresented: $showGoalList) {
                 GoalListView(
@@ -146,6 +143,17 @@ struct PersonalView: View {
             .navigationDestination(isPresented: $pushWeeklyReviewOpen) {
                 WeeklyReviewView()
             }
+            .navigationDestination(isPresented: $showMemoryConfirmationQueue) {
+                MemoryConfirmationQueueView(
+                    onRecordHandled: { _ in
+                        Task { await refreshMemoryInbox(presentIfAllowed: false) }
+                    },
+                    onQueueDrained: {
+                        Task { await refreshMemoryInbox(presentIfAllowed: false) }
+                    },
+                    isPushed: true
+                )
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showMemorySummaryCapsule, !memoryInboxSnapshot.isEmpty {
@@ -154,16 +162,6 @@ struct PersonalView: View {
             }
         }
         .animation(HoloAnimation.standard, value: showMemorySummaryCapsule)
-        .sheet(isPresented: $showMemoryConfirmationQueue) {
-            MemoryConfirmationQueueView(
-                onRecordHandled: { _ in
-                    Task { await refreshMemoryInbox(presentIfAllowed: false) }
-                },
-                onQueueDrained: {
-                    Task { await refreshMemoryInbox(presentIfAllowed: false) }
-                }
-            )
-        }
         .onAppear {
             _ = profileService.loadProfile()
             if pendingGoalDetailId != nil {

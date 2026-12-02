@@ -247,6 +247,12 @@ extension Color {
     // MARK: - 年鉴（2026-11-21 记忆长廊年鉴卡 / 年鉴分享图）
     /// 年鉴墨色：月度条、每日刻度（浅底暖墨 / 深底米白）；轨道与没记用它的低透明度
     static let holoAlmanacInk = v4(0x2F2B26, 0xECE7DD)
+    /// 盈亏月相盘色：无论浅色或深色模式，月球暗面恒为深炭微光、亮面恒为暖银月白（避免深色模式下明暗面反转成黑月）
+    static let holoMoonShadowBase = v4(0x2A2724, 0x201D1A)
+    static let holoMoonShadowEdge = v4(0x3B4654, 0x2C3440)
+    static let holoMoonLitHighlight = v4(0xFFFDF8, 0xFAF5EA)
+    static let holoMoonLitBody = v4(0xF3EAD8, 0xE6DBC6)
+    static let holoMoonLitRim = v4(0xDEC9A6, 0xCBB592)
     /// 分享图纸面：固定浅色，不随深色模式（与想法分享图同规则）
     static let holoAlmanacPaper = v4(0xF4EFE4, 0xF4EFE4)
     /// 分享图纸面上的墨色与次要文字（固定）

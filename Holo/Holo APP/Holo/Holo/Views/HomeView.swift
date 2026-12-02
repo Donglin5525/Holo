@@ -1081,12 +1081,13 @@ struct HomeView: View {
         }
     }
 
-    /// 纸本星象环境光：克制的暖纸微光晕 + 大径极细天文轨道
+    /// 纸本星象环境光：克制的暖纸微光晕 + 大径极细天文轨道与缓慢巡游星点
     private var sundialAmbientBackground: some View {
         TimelineView(.animation(minimumInterval: 0.1, paused: !backgroundMotionActive)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let drift = CGFloat(0.5 + 0.5 * sin(2 * .pi * t / 8.0))
-            let slowArc = (t / 120.0).truncatingRemainder(dividingBy: 1.0) * 360.0
+            let slowArc = (t / 90.0).truncatingRemainder(dividingBy: 1.0) * 360.0
+            let twinkle = 0.4 + 0.6 * (0.5 + 0.5 * sin(2 * .pi * t / 5.2))
             ZStack {
                 Color.holoPaper
                     .ignoresSafeArea()
@@ -1119,23 +1120,35 @@ struct HomeView: View {
                     .offset(x: -90, y: 180 - drift * 8)
                     .blur(radius: 65)
 
-                // 大径极细天文弧线
+                // 大径极细天文弧线（对向缓慢巡游）
                 Circle()
                     .trim(from: 0.05, to: 0.34)
                     .stroke(Color.holoAlmanacInk.opacity(0.08), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
                     .frame(width: 390, height: 390)
                     .rotationEffect(.degrees(slowArc))
+
+                Circle()
+                    .trim(from: 0.52, to: 0.76)
+                    .stroke(Color.holoPrimary.opacity(0.09), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
+                    .frame(width: 356, height: 356)
+                    .rotationEffect(.degrees(-slowArc * 0.65))
+
+                // 沿天文轨道缓慢巡游的星象微点
+                decorDot(color: .holoPrimary, size: 3.5, radius: 195, angle: 30 + slowArc * 0.35, opacity: twinkle * 0.85)
+                decorDot(color: .holoAlmanacInk, size: 2.8, radius: 178, angle: 155 - slowArc * 0.4, opacity: twinkle * 0.65)
+                decorDot(color: .holoInfo, size: 3.0, radius: 186, angle: 265 + slowArc * 0.3, opacity: twinkle * 0.7)
             }
             .allowsHitTesting(false)
         }
         .scaleEffect(homeWidthTier == .expanded ? 1.6 : (homeWidthTier == .medium ? 1.25 : 1.0))
     }
 
-    /// 盈亏月相环境光：晨昏雾感渐变 + 缓慢呼吸星尘细点
+    /// 盈亏月相环境光：晨昏雾感渐变 + 缓慢巡游呼吸星尘细点
     private var moonPhaseAmbientBackground: some View {
         TimelineView(.animation(minimumInterval: 0.1, paused: !backgroundMotionActive)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let drift = CGFloat(0.5 + 0.5 * sin(2 * .pi * t / 9.0))
+            let slowOrbit = (t / 90.0).truncatingRemainder(dividingBy: 1.0) * 360.0
             let twinkleA = 0.35 + 0.65 * (0.5 + 0.5 * sin(2 * .pi * t / 4.8))
             let twinkleB = 0.35 + 0.65 * (0.5 + 0.5 * sin(2 * .pi * t / 6.2 + 1.4))
             ZStack {
@@ -1174,11 +1187,11 @@ struct HomeView: View {
                     .offset(x: 110, y: -170 - drift * 8)
                     .blur(radius: 60)
 
-                // 4 颗克制呼吸的细微星点
-                decorDot(color: .holoAlmanacInk, size: 3.0, radius: 182, angle: -24, opacity: twinkleA * 0.7)
-                decorDot(color: .holoPrimary, size: 3.5, radius: 196, angle: 48, opacity: twinkleB * 0.85)
-                decorDot(color: .holoInfo, size: 3.0, radius: 174, angle: 142, opacity: twinkleA * 0.75)
-                decorDot(color: .holoAlmanacInk, size: 2.5, radius: 188, angle: 235, opacity: twinkleB * 0.65)
+                // 4 颗克制呼吸并沿星轨缓慢滚动的细微星点
+                decorDot(color: .holoAlmanacInk, size: 3.0, radius: 182, angle: -24 + slowOrbit * 0.4, opacity: twinkleA * 0.7)
+                decorDot(color: .holoPrimary, size: 3.5, radius: 196, angle: 48 - slowOrbit * 0.3, opacity: twinkleB * 0.85)
+                decorDot(color: .holoInfo, size: 3.0, radius: 174, angle: 142 + slowOrbit * 0.5, opacity: twinkleA * 0.75)
+                decorDot(color: .holoAlmanacInk, size: 2.5, radius: 188, angle: 235 - slowOrbit * 0.35, opacity: twinkleB * 0.65)
             }
             .allowsHitTesting(false)
         }

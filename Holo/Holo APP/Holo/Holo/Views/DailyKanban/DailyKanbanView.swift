@@ -98,9 +98,18 @@ struct DailyKanbanView: View {
             ZStack {
                 Color.holoToolBackground.ignoresSafeArea()
 
+                VStack(spacing: 0) {
+                if useNewToday {
+                    HoloPageHeader(title: String(localized: "今天"), style: .compact, onBack: { dismiss() }) {
+                        Text(todayString)
+                            .goalJourneyText(.metadata)
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .padding(.trailing, HoloSpacing.xs)
+                    }
+                }
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
-                        headerView
+                        if !useNewToday { headerView }
                         if showWeeklyBrief {
                             KanbanWeeklyBriefCard()
                         }
@@ -114,7 +123,11 @@ struct DailyKanbanView: View {
                     .padding(.horizontal, isExpandedWidth ? 32 : GoalJourneyStyle.pageInset)
                     .padding(.top, 8)
                 }
+                }
             }
+            #if canImport(UIKit)
+            .toolbar(.hidden, for: .navigationBar)
+            #endif
             .navigationDestination(for: HoloTodayRoute.self) { route in
                 // 目的地直挂栈内容（不经 .background 隐藏挂载）；真正的闪退根因是
                 // MatterDetailView 自带内嵌 NavigationStack（栈中栈，iOS 26 卡死转场 +
@@ -164,7 +177,7 @@ struct DailyKanbanView: View {
     private var todaySections: some View {
         Group {
             if case .ready(let snapshot) = todayViewModel?.state {
-                TodayReadOnlySection(snapshot: snapshot, onItem: { dispatcher.perform($0.action) }, onRefresh: refreshToday)
+                TodayReadOnlySection(snapshot: snapshot, onItem: { dispatcher.perform($0.action) })
                     .transition(.opacity)
                 if let error = dispatcher.localErrorMessage {
                     Text(error).goalJourneyText(.supporting).foregroundStyle(Color.holoToolError)

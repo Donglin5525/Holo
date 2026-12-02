@@ -275,15 +275,19 @@ struct SettingsAppearancePage: View {
                         .stroke(Color.holoAlmanacInk.opacity(0.24), lineWidth: 0.8)
                         .frame(width: 26, height: 26)
                     Circle()
-                        .fill(Color.holoAlmanacInk.opacity(0.85))
+                        .fill(Color.holoMoonShadowBase)
                         .frame(width: 16, height: 16)
-                        .mask(
-                            ZStack {
-                                Circle().frame(width: 16, height: 16)
-                                Circle().frame(width: 15, height: 15).offset(x: -6).blendMode(.destinationOut)
-                            }
-                            .compositingGroup()
+                    Canvas { ctx, size in
+                        let litPath = DailyKanbanEntryButton.lunarLitPath(
+                            in: CGRect(origin: .zero, size: size),
+                            phase: 0.38
                         )
+                        ctx.fill(litPath, with: .color(Color.holoMoonLitBody))
+                    }
+                    .frame(width: 16, height: 16)
+                    Circle()
+                        .stroke(Color.holoAlmanacInk.opacity(0.22), lineWidth: 0.5)
+                        .frame(width: 16, height: 16)
                     Circle()
                         .fill(Color.holoPrimary)
                         .frame(width: 2.8, height: 2.8)
