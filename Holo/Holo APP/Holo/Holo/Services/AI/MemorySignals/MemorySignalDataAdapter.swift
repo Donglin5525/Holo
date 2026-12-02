@@ -43,12 +43,17 @@ enum MemorySignalDataAdapter {
     static func buildRecordedExpenseInputs(window: DateInterval) async throws -> [FinanceMemoryTransactionInput] {
         let repository = FinanceRepository.shared
         let transactions = try await repository.getStatisticsTransactions(from: window.start, to: window.end)
+        let refundedTotals = (try? await repository.refundedTotalsByOriginal()) ?? [:]
         return transactions.compactMap { transaction in
             guard transaction.transactionType == .expense, !transaction.isRefund,
                   let category = transaction.category, category.deletedAt == nil else { return nil }
+            // 退款净额口径：全额退掉的不算消费行为，部分退款按实际支出
+            let refunded = refundedTotals[transaction.id] ?? 0
+            guard RefundNetting.isStillConsumption(gross: transaction.amountAsDecimal, refunded: refunded) else { return nil }
             let names = repository.resolveCategoryNames(from: category)
             return FinanceMemoryTransactionInput(
-                id: transaction.id.uuidString, amount: transaction.amount.doubleValue, isExpense: true,
+                id: transaction.id.uuidString,
+                amount: NSDecimalNumber(decimal: transaction.netExpenseAmount(refunded: refunded)).doubleValue, isExpense: true,
                 categoryID: category.id.uuidString, categoryName: names.sub ?? names.primary,
                 merchant: nil, occurredAt: transaction.date,
                 revisionDigest: "\(transaction.updatedAt.timeIntervalSince1970)-\(transaction.amount.stringValue)-\(category.id.uuidString)-\(stableDigest(names.sub ?? names.primary))"
@@ -67,16 +72,21 @@ enum MemorySignalDataAdapter {
         // （2026-11-24 性能剖析：原先全表一万多笔逐笔映射，是启动后主线程卡顿的来源之一）。
         let transactions = (try? await FinanceRepository.shared.getAllTransactions(from: previousStart))?
             .filter { !$0.isReconciliationAdjustment } ?? []
+        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
         let mapped = transactions.compactMap { transaction -> FinanceMemoryTransactionInput? in
             // 消费信号只看真实消费行为：退款笔（冲减流水）不参与记忆信号
             guard !transaction.isRefund else { return nil }
+            // 退款净额口径：全额退掉的支出不算消费行为，部分退款按实际支出
+            let refunded = transaction.transactionType == .expense ? (refundedTotals[transaction.id] ?? 0) : 0
+            if transaction.transactionType == .expense,
+               !RefundNetting.isStillConsumption(gross: transaction.amountAsDecimal, refunded: refunded) { return nil }
             guard let category = transaction.category else { return nil }
             let names = FinanceRepository.shared.resolveCategoryNames(from: category)
             let categoryName = names.sub ?? names.primary
             let merchant = transaction.note?.trimmingCharacters(in: .whitespacesAndNewlines)
             return FinanceMemoryTransactionInput(
                 id: transaction.id.uuidString,
-                amount: transaction.amount.doubleValue,
+                amount: NSDecimalNumber(decimal: transaction.netExpenseAmount(refunded: refunded)).doubleValue,
                 isExpense: transaction.transactionType == .expense,
                 categoryID: category.id.uuidString,
                 categoryName: categoryName,

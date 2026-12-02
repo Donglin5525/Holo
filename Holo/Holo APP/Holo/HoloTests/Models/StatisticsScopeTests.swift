@@ -354,3 +354,86 @@ final class StatisticsScopeTests: XCTestCase {
         XCTAssertNil(projectRepo.projectSpan(of: project))
     }
 }
+
+// MARK: - 退款净额口径（深度分析：支出 1000、退款 300 → 实际支出 700）
+
+final class RefundNettingTests: XCTestCase {
+
+    func test_net_subtractsRefunded() {
+        XCTAssertEqual(RefundNetting.net(gross: 1000, refunded: 300), 700)
+    }
+
+    func test_net_neverNegative() {
+        XCTAssertEqual(RefundNetting.net(gross: 100, refunded: 150), 0)
+    }
+
+    func test_isStillConsumption_falseOnlyWhenFullyRefunded() {
+        XCTAssertTrue(RefundNetting.isStillConsumption(gross: 1000, refunded: 0))
+        XCTAssertTrue(RefundNetting.isStillConsumption(gross: 1000, refunded: 300))
+        XCTAssertFalse(RefundNetting.isStillConsumption(gross: 1000, refunded: 1000))
+    }
+
+    func test_narration_withRefund() {
+        XCTAssertEqual(
+            RefundNetting.narration(gross: 1000, refunded: 300),
+            "支出 1000 元，退款 300 元，实际支出 700 元"
+        )
+    }
+
+    func test_narration_decimalAmounts() {
+        XCTAssertEqual(
+            RefundNetting.narration(gross: Decimal(string: "99.9") ?? 0, refunded: Decimal(string: "20.5") ?? 0),
+            "支出 99.90 元，退款 20.50 元，实际支出 79.40 元"
+        )
+    }
+
+    func test_narration_withoutRefund() {
+        XCTAssertEqual(RefundNetting.narration(gross: 88, refunded: 0), "支出 88 元")
+    }
+}
+
+// MARK: - 账单导入退款识别
+
+final class BillRefundParserTests: XCTestCase {
+
+    func test_partialRefundAmount_wechatStatus() {
+        XCTAssertEqual(BillRefundParser.partialRefundAmount(status: "已退款(¥50.00)"), 50)
+        XCTAssertEqual(BillRefundParser.partialRefundAmount(status: "已退款（￥1,200）"), 1200)
+        XCTAssertEqual(BillRefundParser.partialRefundAmount(status: "部分退款(¥9.9)"), Decimal(string: "9.9"))
+    }
+
+    func test_partialRefundAmount_nilForFullOrBare() {
+        XCTAssertNil(BillRefundParser.partialRefundAmount(status: "已全额退款"))
+        XCTAssertNil(BillRefundParser.partialRefundAmount(status: "退款"))
+        XCTAssertNil(BillRefundParser.partialRefundAmount(status: "退款成功"))
+        XCTAssertNil(BillRefundParser.partialRefundAmount(status: "支付成功"))
+    }
+
+    func test_skipReason_partialRefundKept_fullRefundSkipped() {
+        var mapping = FieldMapping()
+        mapping.statusIndex = 0
+        XCTAssertNil(BillTemplateDetector.skipReason(forRow: ["已退款(¥50.00)"], mapping: mapping))
+        XCTAssertNotNil(BillTemplateDetector.skipReason(forRow: ["已全额退款"], mapping: mapping))
+        XCTAssertNotNil(BillTemplateDetector.skipReason(forRow: ["退款成功"], mapping: mapping))
+        XCTAssertNotNil(BillTemplateDetector.skipReason(forRow: ["交易关闭"], mapping: mapping))
+    }
+
+    func test_pairingKey_stripsRefundPrefix() {
+        XCTAssertEqual(
+            BillRefundParser.pairingKey(counterparty: "优衣库", product: "退款-羽绒服"),
+            BillRefundParser.pairingKey(counterparty: "优衣库", product: "羽绒服")
+        )
+    }
+
+    func test_candidate_readsAmountAndCounterparty() {
+        var mapping = FieldMapping()
+        mapping.counterpartyIndex = 0
+        mapping.merchantIndex = 1
+        mapping.amountIndex = 2
+        let row = ["优衣库", "退款-羽绒服", "（300.00）"]
+        let candidate = BillRefundParser.candidate(row: row, mapping: mapping, date: nil)
+        XCTAssertEqual(candidate?.amount, 300)
+        XCTAssertEqual(candidate?.product, "羽绒服")
+        XCTAssertNil(BillRefundParser.candidate(row: ["", "x", "10"], mapping: mapping, date: nil))
+    }
+}

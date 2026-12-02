@@ -803,6 +803,14 @@ class DataImportService {
             .flatMap { row[safe: $0]?.trimmingCharacters(in: .whitespaces) }
             .flatMap { $0.isEmpty ? nil : $0 }
 
+        // --- 部分退款（微信状态「已退款(¥50.00)」）：原消费照常导入，退款额随行带出 ---
+        var refundedAmount: Decimal?
+        if billSource != nil, txType == .expense, let statusIdx = mapping.statusIndex,
+           let status = row[safe: statusIdx],
+           let refunded = BillRefundParser.partialRefundAmount(status: status), refunded < amount {
+            refundedAmount = refunded
+        }
+
         // --- 账单余额列（银行流水「交易后余额」，可正可负；解析失败不阻断导入） ---
         // 余额不走 cleanAmount 的 Double 通道（1234.56 会产生二进制误差），字符串精确解析
         var importBalance: Decimal?
@@ -829,7 +837,8 @@ class DataImportService {
             tags: tags,
             sourceRef: sourceRef,
             source: billSource,
-            importBalance: importBalance
+            importBalance: importBalance,
+            refundedAmount: refundedAmount
         )
     }
 

@@ -80,6 +80,24 @@ struct ImportResultSheet: View {
                             value: "\(result.successCount) 条"
                         )
 
+                        if result.refundLinkedCount > 0 {
+                            resultRow(
+                                icon: "arrow.uturn.backward",
+                                color: .holoPrimary,
+                                label: "已关联退款",
+                                value: "\(result.refundLinkedCount) 笔"
+                            )
+                        }
+
+                        if result.refundUnmatchedCount > 0 {
+                            resultRow(
+                                icon: "questionmark.circle",
+                                color: .holoPrimary,
+                                label: "退款未找到原消费（已跳过）",
+                                value: "\(result.refundUnmatchedCount) 条"
+                            )
+                        }
+
                         if result.skippedDuplicateCount > 0 {
                             resultRow(
                                 icon: "arrow.triangle.2.circlepath",

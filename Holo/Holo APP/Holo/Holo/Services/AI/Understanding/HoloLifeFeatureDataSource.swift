@@ -78,8 +78,12 @@ enum HoloLifeFeatureDataSource {
             return []
         }
 
+        let refundedTotals = (try? await repository.refundedTotalsByOriginal()) ?? [:]
         return transactions.compactMap { tx in
-            guard tx.transactionType == .expense, !tx.isRefund else { return nil }
+            guard tx.transactionType == .expense, !tx.isRefund,
+                  // 全额退掉的支出不算消费行为
+                  RefundNetting.isStillConsumption(gross: tx.amountAsDecimal, refunded: refundedTotals[tx.id] ?? 0)
+            else { return nil }
             let note = tx.note?.trimmingCharacters(in: .whitespacesAndNewlines)
             let categoryName: String? = tx.category.map { cat in
                 let names = repository.resolveCategoryNames(from: cat)

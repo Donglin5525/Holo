@@ -124,9 +124,19 @@ enum HoloReportTrendDataResolver {
                 endExclusive as NSDate
             )
             guard let transactions = try? context.fetch(request) else { return [:] }
+            // 退款净额口径：退款折回原支出当天（花 1000 退 300 → 当天 700），全额退掉的当天不计
+            let refundRequest = Transaction.fetchRequest()
+            refundRequest.predicate = NSPredicate(format: "refundOfTransactionId != nil AND deletedAt == nil")
+            var refundedTotals: [UUID: Decimal] = [:]
+            for refund in (try? context.fetch(refundRequest)) ?? [] {
+                if let originalId = refund.refundOfTransactionId {
+                    refundedTotals[originalId, default: 0] += refund.amountAsDecimal
+                }
+            }
             return transactions.reduce(into: [:]) { partial, transaction in
                 let day = Calendar.current.startOfDay(for: transaction.date)
-                partial[day, default: 0] += transaction.amount.doubleValue
+                let net = transaction.netExpenseAmount(refunded: refundedTotals[transaction.id] ?? 0)
+                partial[day, default: 0] += NSDecimalNumber(decimal: net).doubleValue
             }
         }
         var points: [HoloReportTrendSeries.Point] = []

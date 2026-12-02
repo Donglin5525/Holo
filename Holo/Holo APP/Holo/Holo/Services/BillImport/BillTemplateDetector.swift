@@ -162,7 +162,9 @@ enum BillTemplateDetector {
     static func skipReason(forRow fields: [String], mapping: FieldMapping) -> String? {
         if let statusIdx = mapping.statusIndex, statusIdx < fields.count {
             let status = fields[statusIdx].trimmingCharacters(in: .whitespaces)
-            if !status.isEmpty, failedStatusKeywords.contains(where: { status.contains($0) }) {
+            // 部分退款（微信「已退款(¥50.00)」）：原消费真实发生过，不跳过，导入时自动补关联退款
+            let isPartialRefund = BillRefundParser.partialRefundAmount(status: status) != nil
+            if !status.isEmpty, !isPartialRefund, failedStatusKeywords.contains(where: { status.contains($0) }) {
                 return "状态「\(status)」"
             }
         }
