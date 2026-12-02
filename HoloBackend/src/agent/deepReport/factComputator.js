@@ -145,6 +145,13 @@ const inWin = (t, s, e) => t >= s && t <= e;
 const isFixed = (r) => r.fixed === true;
 const isProj = (r) => Boolean(r.project) && !isFixed(r);
 const expense = (r) => r.type === "expense";
+/** 带退款的支出行：amount 已是实际支出（iOS 把退款折回原支出），grossAmount/refunded 用来还原「支出 X、退款 Y、实际 Z」 */
+const amountNarration = (r) => {
+  const refunded = Number(r.refunded) || 0;
+  if (refunded <= 0) return `${fmt2(r.amount)} 元`;
+  const gross = Number(r.grossAmount) || Number(r.amount) + refunded;
+  return `支出 ${fmt2(gross)} 元，退款 ${fmt2(refunded)} 元，实际支出 ${fmt2(r.amount)} 元`;
+};
 const total = (rs) => rs.reduce((a, r) => a + (Number(r.amount) || 0), 0);
 const byCat = (rs) => {
   const out = new Map();
@@ -213,7 +220,7 @@ function financeSection(S, snapshot, rows, w) {
   bandsSection(S, dailyCur, dailyPrev, w, hasProj);
   S.section("财务·本期单笔最大的 10 笔");
   for (const r of [...cur].sort((a, b) => b.amount - a.amount).slice(0, 10)) {
-    S.add(`${ymd(r.t)} ${fmt2(r.amount)} 元，分类 ${r.category}，备注「${r.text || "无"}」${r.project ? `，项目 ${r.project}` : ""}。`);
+    S.add(`${ymd(r.t)} ${amountNarration(r)}，分类 ${r.category}，备注「${r.text || "无"}」${r.project ? `，项目 ${r.project}` : ""}。`);
   }
   const notes = new Map();
   for (const r of cur) {
