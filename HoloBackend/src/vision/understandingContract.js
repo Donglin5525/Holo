@@ -19,6 +19,12 @@ export const FOREIGN_MONEY_PATTERN = /[$€£]|JP¥|USD|EUR|GBP|JPY|HKD|NT\$|美
 // 收窄为「自己账户之间挪钱」（还款/提现/充值/理财申赎，仍拒识）。transactions 每笔新增
 // transfer 对象（非转账恒为 null）。personal_transfer 只下发给声明了能力的客户端，
 // 其余一律按老口径降级——老版本 App 行为不变。纯加字段，v3 客户端忽略未知键零破坏。
+// v5（2026-12-02 用户实报：含部分退款的消费账单被一刀切记成退款收入）：
+// 含退款凭证三分类——消费账单部分退款：模型摘出 originalAmount/refundedAmount，这里按分
+// 精确减法得净支出、方向恒为 expense，逐笔原文拼「¥原付（已退¥已退）」供确认页票面脚注展示；
+// 全额退款（已退 >= 原付）：该笔跳过、不记账，rejectReason 明确说已全额退款；独立退款到账页
+// （无 originalAmount/refundedAmount 对）：保持 income 不变。纯加字段（originalAmount/refundedAmount
+// 非部分退款恒为 null），老客户端忽略未知键零破坏。
 export const UNDERSTANDING_SCHEMA_VERSION = 4;
 
 export const PAYMENT_STATUSES = [
@@ -105,6 +111,10 @@ function clampAmount(value) {
   return Math.round(number * 100) / 100;
 }
 
+function formatCnyAmount(value) {
+  return value.toFixed(2);
+}
+
 function clampDate(value) {
   return typeof value === "string" && ISO_DATE.test(value.trim()) ? value.trim() : null;
 }
@@ -174,32 +184,57 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false } = 
   const paymentStatusOriginalText = clampString(source.paymentStatusOriginalText, 60);
 
   const isPersonalTransfer = imageType === "personal_transfer";
-  let transactions = (Array.isArray(source.transactions) ? source.transactions : [])
-    .slice(0, 10)
-    .map((transaction) => {
-      const amount = clampAmount(transaction?.amount);
-      if (amount === null) return null;
-      return {
-        type: transaction?.type === "income" ? "income" : "expense",
-        amount,
-        note: clampString(transaction?.note, 120),
-        date: clampDate(transaction?.date),
-        // v2 逐笔新增：金额原文、字段级置信度、分类语义候选。
-        // 分类只给语义候选，禁止模型输出用户账本里的分类名/ID（最终匹配在 iOS 本地完成）。
-        // v3 逐笔新增：该笔自己的支付渠道（多笔渠道可能不同），iOS 逐笔匹配账户。
-        amountOriginalText: clampString(transaction?.amountOriginalText, 60),
-        paymentChannel: clampString(transaction?.paymentChannel, 40),
-        confidence: normalizeTransactionConfidence(transaction?.confidence),
-        categoryCandidate: clampString(transaction?.categoryCandidate, 120),
-        normalizedCategoryCandidate: clampString(transaction?.normalizedCategoryCandidate, 120),
-        semanticCategoryHint: clampString(transaction?.semanticCategoryHint, 40),
-        // v4 逐笔新增：转账信息只属于 personal_transfer，其余图型恒为 null（键恒在）。
-        transfer: isPersonalTransfer ? normalizeTransferInfo(transaction?.transfer) : null,
-      };
-    })
-    .filter(Boolean);
-  if (Array.isArray(source.transactions) && transactions.length !== Math.min(source.transactions.length, 10)) {
+  const rawTransactions = Array.isArray(source.transactions) ? source.transactions.slice(0, 10) : [];
+  let fullRefundDroppedCount = 0;
+  let invalidDroppedCount = 0;
+  let transactions = [];
+
+  for (const transaction of rawTransactions) {
+    const originalAmount = !isPersonalTransfer ? clampAmount(transaction?.originalAmount) : null;
+    const refundedAmount = !isPersonalTransfer ? clampAmount(transaction?.refundedAmount) : null;
+    const hasRefundPair = originalAmount !== null && refundedAmount !== null;
+
+    // 消费账单全额退款（已退 >= 原付，净支出 = 0）：正常领域跳过，不算数据异常
+    if (hasRefundPair && refundedAmount >= originalAmount) {
+      fullRefundDroppedCount += 1;
+      continue;
+    }
+
+    // 消费账单部分退款：程序按分做精确减法（不依赖视觉模型心算），方向恒为支出
+    const isPartialRefund = hasRefundPair && refundedAmount < originalAmount;
+    const amount = isPartialRefund
+      ? Math.round((originalAmount - refundedAmount) * 100) / 100
+      : clampAmount(transaction?.amount);
+    if (amount === null) {
+      invalidDroppedCount += 1;
+      continue;
+    }
+
+    transactions.push({
+      type: isPartialRefund ? "expense" : (transaction?.type === "income" ? "income" : "expense"),
+      amount,
+      originalAmount: isPartialRefund ? originalAmount : null,
+      refundedAmount: isPartialRefund ? refundedAmount : null,
+      note: clampString(transaction?.note, 120),
+      date: clampDate(transaction?.date),
+      // v2 逐笔新增：金额原文、字段级置信度、分类语义候选。
+      // 分类只给语义候选，禁止模型输出用户账本里的分类名/ID（最终匹配在 iOS 本地完成）。
+      // v3 逐笔新增：该笔自己的支付渠道（多笔渠道可能不同），iOS 逐笔匹配账户。
+      amountOriginalText: clampString(transaction?.amountOriginalText, 60),
+      paymentChannel: clampString(transaction?.paymentChannel, 40),
+      confidence: normalizeTransactionConfidence(transaction?.confidence),
+      categoryCandidate: clampString(transaction?.categoryCandidate, 120),
+      normalizedCategoryCandidate: clampString(transaction?.normalizedCategoryCandidate, 120),
+      semanticCategoryHint: clampString(transaction?.semanticCategoryHint, 40),
+      // v4 逐笔新增：转账信息只属于 personal_transfer，其余图型恒为 null（键恒在）。
+      transfer: isPersonalTransfer ? normalizeTransferInfo(transaction?.transfer) : null,
+    });
+  }
+  if (invalidDroppedCount > 0) {
     guards.push({ field: "transactions", reason: "invalid_entries_dropped" });
+  }
+  if (transactions.length === 0 && fullRefundDroppedCount > 0 && !isPersonalTransfer) {
+    paymentStatus = "refunded";
   }
 
   // 转账块（v4）：必须先于下方护栏一至四执行——护栏二会把 pending 的交易清空并把图型
@@ -299,6 +334,28 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false } = 
     transactions = [];
   }
 
+  // 部分退款后处理（必须在货币红线与图型红线之后执行，防止外币部分退款绕过外币拒识）：
+  // - 逐笔原文统一写成「¥原付（已退¥已退）」，老客户端确认页的「票面原文」脚注即可直接露出核算依据；
+  // - 若本单仅含部分退款净支出（无纯退款收入笔）且顶层状态为 refunded，归一为 completed（领域口径，不记 guard），
+  //   避免老版本 App 门禁把 refunded+expense 判成方向低置信。
+  const hasPartialRefundTx = transactions.some(
+    (transaction) => transaction.originalAmount !== null && transaction.refundedAmount !== null,
+  );
+  if (hasPartialRefundTx) {
+    transactions = transactions.map((transaction) => {
+      if (transaction.originalAmount !== null && transaction.refundedAmount !== null) {
+        return {
+          ...transaction,
+          amountOriginalText: `¥${formatCnyAmount(transaction.originalAmount)}（已退¥${formatCnyAmount(transaction.refundedAmount)}）`,
+        };
+      }
+      return transaction;
+    });
+    if (paymentStatus === "refunded" && transactions.every((transaction) => transaction.type === "expense")) {
+      paymentStatus = "completed";
+    }
+  }
+
   const understanding = {
     schemaVersion: UNDERSTANDING_SCHEMA_VERSION,
     imageType,
@@ -327,10 +384,13 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false } = 
   return { understanding, guards };
 }
 
-/** 图型默认拒识文案；personal_transfer 只有「没成」的状态才说已退回，其余空交易=没认出金额（iOS 同口径）。 */
+/** 图型默认拒识文案；personal_transfer 只有「没成」的状态才说已退回，消费账单全额退款明确提示已全额退款。 */
 function defaultRejectReason(imageType, paymentStatus) {
   if (imageType === "personal_transfer" && !TRANSFER_NOT_COMPLETED_STATUSES.has(paymentStatus)) {
     return null;
+  }
+  if ((imageType === "receipt" || imageType === "payment_screenshot") && paymentStatus === "refunded") {
+    return "这笔订单已全额退款，不用记账";
   }
   return DEFAULT_REJECT_REASONS[imageType] ?? null;
 }

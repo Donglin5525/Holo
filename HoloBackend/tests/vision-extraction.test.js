@@ -322,6 +322,138 @@ test("v2：refunded 保留退款收入候选（退款=refunded+证据共同支�
   assert.equal(understanding.transactions[0].type, "income");
 });
 
+// ===== 退款三分类 + 名称优先级（2026-12-02 用户实报）=====
+// 消费账单详情页带部分退款被一刀切记成「退款收入」、账单名称被抄成工商公司全称。
+
+test("退款三分类：消费账单部分退款——程序精确减法记净支出，方向恒为支出", () => {
+  const { understanding, guards } = normalizeUnderstanding({
+    imageType: "payment_screenshot",
+    confidence: 0.95,
+    paymentStatus: "refunded",
+    paymentStatusOriginalText: "已退款(¥1338.90)",
+    merchant: "解放军第九医学中心-消费",
+    paidAt: "2026-08-03",
+    transactions: [{
+      type: "income",
+      amount: 1338.9,
+      originalAmount: 5000,
+      refundedAmount: 1338.9,
+      note: "解放军第九医学中心-消费",
+      date: "2026-08-03",
+      amountOriginalText: "已退款¥1338.90",
+      confidence: { amount: 0.98, direction: 0.95, paymentStatus: 0.96 },
+    }],
+  });
+  assert.deepEqual(guards, []);
+  assert.equal(understanding.transactions.length, 1);
+  assert.equal(understanding.transactions[0].type, "expense", "部分退款必须记支出，不得记退款收入");
+  assert.equal(understanding.transactions[0].amount, 3661.1, "5000 - 1338.90 = 3661.10，按分精确");
+  assert.equal(understanding.transactions[0].originalAmount, 5000);
+  assert.equal(understanding.transactions[0].refundedAmount, 1338.9);
+  assert.equal(
+    understanding.transactions[0].amountOriginalText,
+    "¥5000.00（已退¥1338.90）",
+    "逐笔原文拼出核算依据，确认页票面脚注直接可读",
+  );
+  assert.equal(understanding.paymentStatus, "completed", "仅含部分退款净支出时归一为 completed，老客户端门禁不再误判方向");
+  assert.equal(understanding.rejectReason, null);
+});
+
+test("退款三分类：消费账单全额退款——不记账并明确提示已全额退款", () => {
+  const { understanding, guards } = normalizeUnderstanding({
+    imageType: "payment_screenshot",
+    confidence: 0.95,
+    paymentStatus: "completed",
+    merchant: "蓝牙耳机订单",
+    transactions: [{
+      type: "expense",
+      amount: 0,
+      originalAmount: 299,
+      refundedAmount: 299,
+    }],
+  });
+  assert.equal(understanding.transactions.length, 0);
+  assert.equal(understanding.paymentStatus, "refunded", "全额退款归一为 refunded，客户端给已退款文案");
+  assert.equal(understanding.imageType, "payment_screenshot");
+  assert.equal(understanding.rejectReason, "这笔订单已全额退款，不用记账");
+  assert.deepEqual(guards, [], "全额退款是领域口径不是数据异常，不记 guard");
+});
+
+test("退款三分类：独立退款到账页——保留记收入", () => {
+  const { understanding } = normalizeUnderstanding({
+    imageType: "payment_screenshot",
+    paymentStatus: "refunded",
+    paymentStatusOriginalText: "已退回工商银行储蓄卡(1060)",
+    merchant: "解放军第九医学中心-退款",
+    transactions: [{ type: "income", amount: 1338.9, note: "解放军第九医学中心-退款", date: "2026-08-10" }],
+  });
+  assert.equal(understanding.transactions.length, 1);
+  assert.equal(understanding.transactions[0].type, "income");
+  assert.equal(understanding.transactions[0].amount, 1338.9);
+  assert.equal(understanding.paymentStatus, "refunded");
+  assert.equal(understanding.transactions[0].originalAmount, null);
+});
+
+test("退款三分类：多笔混排——部分退款净支出与独立退款收入各归各的", () => {
+  const { understanding } = normalizeUnderstanding({
+    imageType: "payment_screenshot",
+    paymentStatus: "refunded",
+    transactions: [
+      { type: "income", amount: 450.5, originalAmount: 2000, refundedAmount: 450.5, note: "门诊消费" },
+      { type: "income", amount: 88, note: "淘宝店铺退款" },
+    ],
+  });
+  assert.equal(understanding.transactions.length, 2);
+  assert.equal(understanding.transactions[0].type, "expense");
+  assert.equal(understanding.transactions[0].amount, 1549.5);
+  assert.equal(understanding.transactions[1].type, "income");
+  assert.equal(understanding.transactions[1].amount, 88);
+  assert.equal(understanding.paymentStatus, "refunded", "含独立退款收入笔时不归一，客户端按 refunded 门禁");
+});
+
+test("退款三分类：外币部分退款仍被货币红线拒识（部分退款后处理排在货币/图型红线之后）", () => {
+  const { understanding } = normalizeUnderstanding({
+    imageType: "payment_screenshot",
+    paymentStatus: "refunded",
+    currency: "USD",
+    amountOriginalText: "$100.00",
+    transactions: [{
+      type: "income",
+      amount: 30,
+      originalAmount: 100,
+      refundedAmount: 70,
+      amountOriginalText: "$100.00",
+    }],
+  });
+  assert.equal(understanding.imageType, "foreign_currency");
+  assert.equal(currencyOrReject(understanding), "foreign_currency");
+});
+
+function currencyOrReject(understanding) {
+  return understanding.transactions.length === 0 && understanding.imageType === "foreign_currency"
+    ? "foreign_currency"
+    : "leaked";
+}
+
+test("退款三分类：提示词已升级——三分类规则、originalAmount/refundedAmount 字段与少样本", () => {
+  assert.equal(getPrompt("vision_extraction").version, 7);
+  const prompt = getPrompt("vision_extraction").content;
+  assert.ok(prompt.includes("【含「退款」「退货」凭证的三分类，禁止一刀切】"));
+  assert.ok(prompt.includes("originalAmount"));
+  assert.ok(prompt.includes("refundedAmount"));
+  assert.ok(prompt.includes("【部分退款账单示例】"));
+  assert.ok(prompt.includes("【商品优先示例】"));
+  assert.ok(!prompt.includes("图中出现「退款」「退货」字样的凭证，交易 type 必须是 income"), "旧的一刀切规则必须删除");
+  assert.ok(prompt.includes("严禁优先抄写「商户全称」"));
+});
+
+test("退款三分类：全能捕捉提示词同步升级", () => {
+  assert.equal(getPrompt("vision_capture").version, 2);
+  const prompt = getPrompt("vision_capture").content;
+  assert.ok(prompt.includes("【退款三分类】"));
+  assert.ok(prompt.includes("【名称优先级】"));
+});
+
 test("v2：paymentStatus 非法值钳制为 unknown 并记录 guard", () => {
   const { understanding, guards } = normalizeUnderstanding({
     imageType: "receipt",
