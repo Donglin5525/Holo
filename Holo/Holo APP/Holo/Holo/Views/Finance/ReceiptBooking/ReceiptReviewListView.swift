@@ -45,41 +45,40 @@ struct ReceiptReviewListView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     // 2026-09-19 一图多笔：行摘要展示首笔金额 + 笔数徽标
-                                    Text(draft.amountText.isEmpty ? "—" : "¥\(draft.amountText)")
-                                        .font(.headline)
+                                    Text(draft.amountText.isEmpty ? "—" : (draft.typeIsIncome ? "+¥" : "¥") + draft.amountText)
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .foregroundStyle(draft.typeIsIncome ? Color.holoSuccess : Color.holoToolText)
                                         .monospacedDigit()
-                                    Text(draft.typeIsIncome ? "收入" : "支出")
-                                        .font(.caption)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 1)
-                                        .background(Capsule().fill((draft.typeIsIncome ? Color.green : Color.orange).opacity(0.15)))
-                                        .foregroundStyle(draft.typeIsIncome ? .green : .orange)
+                                    ReceiptReviewDirectionTag(text: draft.typeIsIncome ? "收入" : "支出", isIncome: draft.typeIsIncome)
                                     if draft.itemCount > 1 {
-                                        Text("\(draft.itemCount) 笔")
-                                            .font(.caption)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 1)
-                                            // 深色下橙字压橙底对比不足：改嵌套底 + 次级字（两模式达标）
-                                            .background(Capsule().fill(Color.holoToolInset))
-                                            .foregroundStyle(Color.holoToolTextSecondary)
+                                        ReceiptReviewDirectionTag(text: "\(draft.itemCount) 笔", isIncome: false)
                                     }
                                 }
                                 if let merchant = draft.merchant, !merchant.isEmpty {
-                                    Text(merchant).font(.subheadline).foregroundStyle(.secondary)
+                                    Text(merchant)
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Color.holoToolTextSecondary)
                                 }
                                 HStack {
-                                    Text(reviewReasonText(draft.reasons))
-                                        .font(.footnote)
-                                        .foregroundStyle(.orange)
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(Color.holoToolAction)
+                                        Text(reviewReasonText(draft.reasons))
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(Color.holoToolText)
+                                    }
                                     Spacer()
                                     // 识别时间必显（2026-09-23）：历史草案一眼可辨，不冒充本次结果
                                     Text("识别于 \(ReceiptRecognizedTimeText.text(for: draft.createdAt))")
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Color.holoToolTextSecondary)
                                 }
                             }
                             .padding(.vertical, 2)
                         }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(Color.holoToolBorder)
                         // 左滑直接删（2026-10-02 东林拍板：免确认——草稿未入账无资金损失，7 天本就自动清理）
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) {
@@ -89,13 +88,24 @@ struct ReceiptReviewListView: View {
                             }
                         }
                     }
-                } footer: {
+                }
+                Section {
                     Text("超过 7 天未处理的复核项会自动清理，不会入账。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
+        .background(Color.holoToolBackground.ignoresSafeArea())
         .navigationTitle(Text("待复核"))
+        #if canImport(UIKit)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
                 Button {

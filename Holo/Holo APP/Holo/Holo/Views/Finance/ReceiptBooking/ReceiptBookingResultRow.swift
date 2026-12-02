@@ -22,22 +22,25 @@ struct ReceiptBookingResultRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: iconName)
+                .font(.system(size: 15))
                 .foregroundStyle(iconColor)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(mainText)
-                    .font(.subheadline)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.holoToolText)
                 Text(timeText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
             }
             Spacer()
             if canUndo {
                 Button("撤销") {
                     showUndoConfirmation = true
                 }
-                .font(.footnote)
-                .buttonStyle(.bordered)
+                .font(.system(size: 14))
+                .foregroundStyle(Color.holoToolError)
+                .frame(minHeight: 44)
             }
         }
         .confirmationDialog("撤销这笔刚记的账？", isPresented: $showUndoConfirmation, titleVisibility: .visible) {
@@ -72,12 +75,12 @@ struct ReceiptBookingResultRow: View {
 
     private var iconColor: Color {
         switch effectiveKind {
-        case .booked: return .green
-        case .duplicate: return .blue
-        case .needsReview: return .orange
-        case .rejected: return .secondary
-        case .failed: return .red
-        case .undone: return .secondary
+        case .booked: return .holoSuccess
+        case .duplicate: return .holoToolTextSecondary
+        case .needsReview: return .holoToolAction
+        case .rejected: return .holoToolTextSecondary
+        case .failed: return .holoToolError
+        case .undone: return .holoToolTextSecondary
         }
     }
 
