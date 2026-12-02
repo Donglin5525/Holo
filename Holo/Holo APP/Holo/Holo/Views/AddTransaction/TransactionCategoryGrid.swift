@@ -15,48 +15,42 @@ import os
 
 extension AddTransactionSheet {
 
-    /// 支出/收入切换 Tab（分段控件：灰轨道 + 白色浮起选中块）
+    /// 支出/收入切换：文字页签，选中项墨色加粗 + 2pt 墨色下划线（无底色胶囊）
     var typeTabBar: some View {
-        HStack(spacing: 0) {
-            typeSegmentButton(title: String(localized: "支出"), isSelected: transactionType == .expense,
-                              accessibilityID: "transactionSheet.expenseSegment") {
+        HStack(spacing: 26) {
+            typeTabButton(title: String(localized: "支出"), isSelected: transactionType == .expense,
+                          accessibilityID: "transactionSheet.expenseSegment") {
                 switchType(to: .expense)
             }
-            typeSegmentButton(title: String(localized: "收入"), isSelected: transactionType == .income,
-                              accessibilityID: "transactionSheet.incomeSegment") {
+            typeTabButton(title: String(localized: "收入"), isSelected: transactionType == .income,
+                          accessibilityID: "transactionSheet.incomeSegment") {
                 switchType(to: .income)
             }
+            Spacer(minLength: 0)
         }
-        .padding(3)
-        .frame(height: 36)
-        .background(
-            RoundedRectangle(cornerRadius: HoloRadius.sm)
-                .fill(Color.holoToolInset)
-        )
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
-        .background(Color.holoCardBackground)
+        .padding(.horizontal, 22)
+        .padding(.top, 10)
     }
 
-    /// 分段按钮：选中=白块浮起（圆角 6 轻投影）+ 橙字 15pt；未选中=灰字
-    private func typeSegmentButton(title: String, isSelected: Bool,
-                                   accessibilityID: String,
-                                   action: @escaping () -> Void) -> some View {
+    private func typeTabButton(title: String, isSelected: Bool,
+                               accessibilityID: String,
+                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: isSelected ? .medium : .regular))
-                .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(isSelected ? Color.holoCardBackground : Color.clear)
-                        .shadow(color: .black.opacity(0.10), radius: 3, x: 0, y: 1)
-                )
+                .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
+                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
+                .padding(.bottom, 7)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(isSelected ? Color.holoToolText : Color.clear)
+                        .frame(height: 2)
+                }
+                .frame(minHeight: 36, alignment: .bottom)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(accessibilityID)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     /// 分类网格区域（标题行已删：一级态「最近使用」直接顶卡头；下钻态仅留返回小胶囊）
@@ -84,9 +78,6 @@ extension AddTransactionSheet {
                     ))
             }
         }
-        .padding(16)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
         .animation(HoloAnimation.smooth, value: drillDownParent?.objectID)
         .sheet(isPresented: $showCategoryManagement) {
             // 分类管理页内含 NavigationLink，必须自带导航栈容器，否则页内跳转全部失效
@@ -167,7 +158,7 @@ extension AddTransactionSheet {
         return resolved.count == displayedCategoryIds.count ? resolved : displayedCategories
     }
 
-    /// 下钻返回小胶囊：高 24、橙字浅橙底圆角，左对齐（点它回一级；也是交互→收键盘）
+    /// 下钻返回行：墨色「‹ 分类名」，左对齐（点它回一级；也是交互→收键盘）
     private func drillDownBackChip(_ parent: Category) -> some View {
         Button {
             showNumericKeypad = false
@@ -183,10 +174,8 @@ extension AddTransactionSheet {
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
             }
-            .foregroundColor(.holoPrimary)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(Capsule().fill(Color.holoPrimary.opacity(0.10)))
+            .foregroundColor(.holoToolText)
+            .frame(height: 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -196,8 +185,8 @@ extension AddTransactionSheet {
     private var recentCategorySection: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
             Text("最近使用")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary)
+                .font(.system(size: 11))
+                .foregroundColor(.holoToolTextSecondary)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: HoloSpacing.sm) {
@@ -219,22 +208,18 @@ extension AddTransactionSheet {
             }
         } label: {
             HStack(spacing: 6) {
-                transactionCategoryIcon(category, size: 16)
+                transactionCategoryIcon(category, size: 14)
 
                 Text(category.name)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(isSelected ? .holoTextPrimary : .holoTextSecondary)
+                    .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
                     .lineLimit(1)
             }
             .padding(.horizontal, 10)
-            .frame(height: 34)
-            .background(
-                Capsule()
-                    .fill(category.swiftUIColor.opacity(isSelected ? 0.2 : 0.12))
-            )
+            .frame(height: 30)
             .overlay(
                 Capsule()
-                    .stroke(isSelected ? category.swiftUIColor : Color.holoTextSecondary.opacity(0.12), lineWidth: 1)
+                    .stroke(isSelected ? Color.holoToolText : Color.holoToolBorder, lineWidth: isSelected ? 1 : 0.5)
             )
             // 最近使用分类名称来自数据，保持胶囊完整宽度后再交给横向滚动条处理
             .fixedSize(horizontal: true, vertical: false)
@@ -312,17 +297,18 @@ extension AddTransactionSheet {
             VStack(spacing: 6) {
                 ZStack {
                     Circle()
-                        .fill(Color.holoPrimary.opacity(0.12))
-                        .frame(width: 48, height: 48)
+                        .strokeBorder(Color.holoToolTextSecondary.opacity(0.6),
+                                      style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
+                        .frame(width: 40, height: 40)
 
                     Image(systemName: "plus")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundColor(.holoPrimary)
+                        .font(.system(size: 16, weight: .regular))
+                        .foregroundColor(.holoToolTextSecondary)
                 }
 
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.holoPrimary)
+                    .font(.system(size: 11))
+                    .foregroundColor(.holoToolTextSecondary)
                     .lineLimit(1)
             }
             .holoRowHitArea(alignment: .center)

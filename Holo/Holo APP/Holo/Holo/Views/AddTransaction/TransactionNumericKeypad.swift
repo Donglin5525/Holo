@@ -37,7 +37,7 @@ extension AddTransactionSheet {
             }
 
             Rectangle()
-                .fill(Color.holoBorder)
+                .fill(Color.holoToolBorder)
                 .frame(width: 0.5, height: 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -52,18 +52,7 @@ extension AddTransactionSheet {
         }
         .padding(.horizontal, 16)
         .frame(height: 36)
-        .overlay(alignment: .top) {
-            // 顶部细线避开托盘 24pt 圆角，不戳出圆角外
-            Rectangle()
-                .fill(Color.holoBorder.opacity(0.55))
-                .frame(height: 0.5)
-                .padding(.horizontal, HoloRadius.xl)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.holoBorder.opacity(0.55))
-                .frame(height: 0.5)
-        }
+        .overlay(alignment: .bottom) { HoloHairlineDivider() }
     }
 
     /// 运算符小 chip：视觉 28 高（最小宽 36 含内边距），命中区四向外扩 8pt：
@@ -78,11 +67,11 @@ extension AddTransactionSheet {
             // 逻辑键是半角 "-"（AmountMath 识别），显示用全角减号与原型字形一致
             Text(op == "-" ? "−" : op)
                 .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.holoToolTextSecondary)
+                .foregroundColor(.holoToolText)
                 .padding(.horizontal, 12)
                 .frame(minWidth: 36)
                 .frame(height: 28)
-                .background(Capsule().fill(Color.holoToolInset))
+                .overlay(Capsule().stroke(Color.holoToolBorder, lineWidth: 0.5))
                 .contentShape(Rectangle().inset(by: -8))
         }
         .buttonStyle(.plain)

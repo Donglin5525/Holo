@@ -246,7 +246,7 @@ struct AddTransactionSheet: View {
 
                     // 3. 固定输入区：浏览和选择科目时始终保留金额与名称
                     transactionEntryInputs
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 22)
                         .padding(.top, 12)
                         .modifier(ShakeEffect(animatableData: CGFloat(saveBlockShake)))
 
@@ -266,21 +266,21 @@ struct AddTransactionSheet: View {
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 12) {
                             categoryGrid
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, 22)
 
                             // 票根区：有票才出现（打印机出票舞台；空态唯一入口在信息卡「票根」行）
                             if !receiptItems.isEmpty {
                                 receiptSlotSection
-                                    .padding(.horizontal, 16)
+                                    .padding(.horizontal, 22)
                             }
 
                             infoInputArea
-                                .padding(.horizontal, 16)
+                                .padding(.horizontal, 22)
 
                             // 编辑模式下显示删除按钮
                             if isEditMode {
                                 deleteButton
-                                    .padding(.horizontal, 16)
+                                    .padding(.horizontal, 22)
                             }
                         }
                         .padding(.top, 12)
@@ -485,42 +485,29 @@ struct AddTransactionSheet: View {
 
     // MARK: - Top Bar
 
-    /// 顶部操作栏（关闭 + 标题 + 保存）
+    /// 顶部操作栏：与全 App 紧凑页头同款（圆形关闭钮 · 居中标题 · 文字「保存」+ 底部发丝线）
     private var topBar: some View {
         ZStack {
             Text(isEditMode ? String(localized: "编辑交易") : String(localized: "记一笔"))
-                .font(.holoHeading)
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(.holoToolText)
 
-            HStack {
-                Button {
+            HStack(spacing: 0) {
+                HoloIconButton(systemName: "xmark", title: "关闭", showsSurface: true) {
                     if hasUnsavedChanges {
                         showDismissAlert = true
                     } else {
                         dismiss()
                     }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(Color.holoToolBackground)
-                        .clipShape(Circle())
                 }
 
-                Spacer()
+                Spacer(minLength: 0)
+                .accessibilityAddTraits(.isHeader)
 
                 if isEditMode {
-                    Button {
+                    HoloIconButton(systemName: "doc.on.doc", title: "复制", showsSurface: true) {
                         copyTargetDate = editingTransaction?.date ?? selectedDate
                         showCopyDatePicker = true
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.holoToolTextSecondary)
-                            .frame(width: 32, height: 32)
-                            .background(Color.holoToolBackground)
-                            .clipShape(Circle())
                     }
                 }
 
@@ -528,86 +515,106 @@ struct AddTransactionSheet: View {
                     calculateExpression()
                     saveTransaction()
                 } label: {
-                    if isSaving {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                            .frame(width: 32, height: 32)
-                            .background(canSave ? Color.holoPrimary : Color.holoToolTextSecondary.opacity(0.3))
-                            .clipShape(Circle())
-                    } else {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 32, height: 32)
-                            .background(canSave ? Color.holoPrimary : Color.holoToolTextSecondary.opacity(0.3))
-                            .clipShape(Circle())
+                    Group {
+                        if isSaving {
+                            ProgressView()
+                        } else {
+                            Text("保存")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(canSave ? .holoToolText : .holoToolTextSecondary.opacity(0.5))
+                        }
                     }
                 }
                 .disabled(!canSave || isSaving)
                 .accessibilityIdentifier("transactionSheet.saveButton")
             }
-            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, HoloSpacing.lg)
-        .padding(.vertical, HoloSpacing.md)
-        .background(Color.holoToolSurface)
+        .padding(.horizontal, HoloSpacing.sm)
+        .frame(minHeight: 52, maxHeight: 52)
+        .overlay(alignment: .bottom) { HoloHairlineDivider() }
+        .background(Color.holoToolBackground)
     }
 
-    /// 顶部紧凑输入区（金额 + 名称）
+    /// 顶部输入区：读数式金额（衬线大数字）+ 发丝下划线名称输入
     private var transactionEntryInputs: some View {
-        HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             amountInputField
-                .frame(maxWidth: .infinity)
-
+                    .frame(minWidth: 44, minHeight: 44)
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
             noteInputField
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.plain)
         }
     }
 
-    /// 金额输入框（点击唤出数字键盘）
+    /// 金额读数：与账本首页「本月支出」同款衬线大数字；光标是页面唯一的朱砂（点击唤出数字键盘）
     private var amountInputField: some View {
-        Button {
+        let isEmpty = amountString == "0"
+        let integerPart = displayAmountString.split(separator: ".", omittingEmptySubsequences: false).first.map(String.init) ?? displayAmountString
+        let decimalPart: String? = displayAmountString.contains(".")
+            ? "." + (displayAmountString.split(separator: ".", omittingEmptySubsequences: false).last.map(String.init) ?? "")
+            : nil
+        let isExpression = AmountMath.containsOperator(amountString)
+        let amountColor: Color = transactionType == .income ? .holoSuccess : .holoToolText
+
+        return Button {
             showNumericKeypad = true
             isNoteFocused = false
             isRemarkFocused = false
         } label: {
-            HStack(spacing: 6) {
-                Text(amountString == "0" ? String(localized: "金额") : String(localized: "¥ \(displayAmountString)"))
-                    // 占位态降到 placeholder 语言（细字浅灰）：18pt semibold 中灰在浅色下
-                    // 被读成「已输入」（11-05 挑刺专项F）
-                    .font(.system(size: 18, weight: amountString == "0" ? .regular : .semibold))
-                    .foregroundColor(amountString == "0" ? .holoTextPlaceholder : .holoToolText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .accessibilityIdentifier("transactionSheet.amountDisplay")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("金额")
+                    .font(.system(size: 11))
+                    .foregroundColor(.holoToolTextSecondary)
 
-                if showNumericKeypad {
-                    Rectangle()
-                        .fill(Color.holoPrimary)
-                        .frame(width: 2, height: 20)
-                        .holoAmbientOpacity()
+                HStack(spacing: 2) {
+                    if isEmpty {
+                        Text("¥ 0")
+                            .font(.holoEditorialSerif(size: 40, bold: false))
+                            .foregroundColor(.holoTextPlaceholder)
+                    } else if isExpression {
+                        // 算式输入中：原样显示表达式（如 36+22），按 ✓ 才折算
+                        Text(verbatim: "¥ \(displayAmountString)")
+                            .font(.holoEditorialSerif(size: 30, bold: true))
+                            .foregroundColor(amountColor)
+                    } else {
+                        Text(verbatim: (transactionType == .income ? "+ ¥ " : "¥ ") + integerPart)
+                            .font(.holoEditorialSerif(size: 40, bold: true))
+                            .foregroundColor(amountColor)
+                        if let decimalPart {
+                            Text(verbatim: decimalPart)
+                                .font(.holoEditorialSerif(size: 20, bold: false))
+                                .foregroundColor(.holoToolTextSecondary)
+                        }
+                    }
+
+                    if showNumericKeypad {
+                        Rectangle()
+                            .fill(Color.holoToolAction)
+                            .frame(width: 2, height: 34)
+                            .holoAmbientOpacity()
+                    }
+
+                    Spacer(minLength: 0)
                 }
-
-                Spacer(minLength: 0)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(isEmpty ? String(localized: "金额") : "¥ \(displayAmountString)"))
+                .accessibilityIdentifier("transactionSheet.amountDisplay")
             }
-            .padding(.horizontal, 14)
-            .frame(height: 48)
-            .background(Color.holoToolSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: HoloRadius.md)
-                    .stroke(showNumericKeypad ? Color.holoPrimary.opacity(0.75) : Color.holoToolTextSecondary.opacity(0.12), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    /// 名称输入框
+    /// 名称输入：发丝下划线（聚焦时线加深为墨色）
     private var noteInputField: some View {
         HStack(spacing: 6) {
             TextField("名称", text: $note)
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: 16))
                 .foregroundColor(.holoToolText)
                 .focused($isNoteFocused)
                 .lineLimit(1)
@@ -630,14 +637,12 @@ struct AddTransactionSheet: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 48)
-        .background(Color.holoToolSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.md)
-                .stroke(isNoteFocused ? Color.holoPrimary.opacity(0.75) : Color.holoToolTextSecondary.opacity(0.12), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(isNoteFocused ? Color.holoToolText : Color.holoToolBorder)
+                .frame(height: 0.5)
+        }
     }
 
     /// 数字键盘托盘（240pt）：顶排条（运算符 chip + 快捷金额）36 + 主键盘 4 行 204
@@ -649,9 +654,8 @@ struct AddTransactionSheet: View {
             numericKeypad
         }
         .background(
-            UnevenRoundedRectangle(topLeadingRadius: HoloRadius.xl, topTrailingRadius: HoloRadius.xl)
-                .fill(Color.transactionKeypadTrayBackground)
-                .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: -4)
+            Color.holoToolBackground
+                .overlay(alignment: .top) { HoloHairlineDivider() }
                 .ignoresSafeArea(edges: .bottom)
         )
     }

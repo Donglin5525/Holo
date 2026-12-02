@@ -384,7 +384,7 @@ struct ReorderableCategoryCell: View {
                     style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
                 )
                 .background(Circle().fill(iconColor.opacity(0.05)))
-                .frame(width: 48, height: 48)
+                .frame(width: 46, height: 46)
             Text(category.name)
                 .font(.system(size: 11))
                 .foregroundColor(.holoToolTextSecondary.opacity(0.6))
@@ -394,10 +394,17 @@ struct ReorderableCategoryCell: View {
 
     private func content(isDragging: Bool) -> some View {
         VStack(spacing: 6) {
-            CategoryIconBadge(iconName: category.icon, color: iconColor, diameter: 48, isSelected: isSelected)
+            CategoryIconBadge(iconName: category.icon, color: iconColor, diameter: 40)
+                // 选中：墨色双圈（纸色缝 + 墨色环），不再用橙/分类色描边
+                .padding(3)
+                .overlay {
+                    if isSelected {
+                        Circle().stroke(Color.holoToolText, lineWidth: 1.5)
+                    }
+                }
             Text(category.name)
-                .font(.system(size: 11))
-                .foregroundColor(isSelected ? .holoTextPrimary : .holoTextSecondary)
+                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
                 .lineLimit(1)
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
