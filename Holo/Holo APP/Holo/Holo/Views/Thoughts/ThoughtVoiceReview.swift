@@ -11,7 +11,6 @@ struct ThoughtVoiceReview: View {
     let onInsert: () -> Void
 
     @FocusState private var isEditing: Bool
-    @ScaledMetric(relativeTo: .callout) private var editorHeight: CGFloat = 144
     @ScaledMetric(relativeTo: .callout) private var lineSpacing = ThoughtLayout.bodyLineSpacing
 
     var body: some View {
@@ -35,7 +34,8 @@ struct ThoughtVoiceReview: View {
                     .lineSpacing(lineSpacing)
                     .foregroundStyle(Color.holoToolText)
                     .scrollContentBackground(.hidden)
-                    .frame(height: editorHeight)
+                    // 以外层滚动视口为准，拉高弹窗时多露出正文，键盘弹出时随可见空间收缩。
+                    .containerRelativeFrame(.vertical) { height, _ in height * 0.56 }
                     .focused($isEditing)
                     .accessibilityLabel(model.transcriptDisplayMode == .summary ? Text("整理稿") : Text("转写原文"))
             }
