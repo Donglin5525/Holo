@@ -110,9 +110,23 @@ final class HoloCloudPushTokenService {
     }
 }
 
-/// UIApplicationDelegate 最小实现：只为接收 APNs token 回调（SwiftUI App 无此回调入口）。
+/// UIApplicationDelegate 最小实现：接收 APNs token 回调，并挂载 HoloSceneDelegate 承接
+/// 桌面长按快捷操作（Home Screen Quick Actions）的冷/热启动回调。
 /// 其余生命周期（前台/后台）由 SwiftUI scenePhase 承担。
 final class HoloPushAppDelegate: NSObject, UIApplicationDelegate {
+
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(
+            name: nil,
+            sessionRole: connectingSceneSession.role
+        )
+        configuration.delegateClass = HoloSceneDelegate.self
+        return configuration
+    }
 
     func application(
         _ application: UIApplication,

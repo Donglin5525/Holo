@@ -105,6 +105,7 @@ struct HoloApp: App {
         TaskExecutionMigration.runIfNeeded()
         TodoListEphemeralMigration.runIfNeeded()
         HoloWidgetSnapshotService.shared.startObserving()
+        HoloHomeScreenQuickActionService.shared.startObserving()
         GoalMilestoneAnnouncer.shared.startObserving()
         HoloReplayDigestObserver.startObserving()
         HoloReportUnderstandingCoordinator.startObserving()
@@ -506,6 +507,8 @@ struct HoloApp: App {
         #endif
         switch phase {
         case .background:
+            // 退回桌面瞬间刷新长按快捷操作副标题，确保次日跨天或刚操作完即刻最新
+            HoloHomeScreenQuickActionService.shared.refreshDynamicShortcuts()
             // 产品埋点：会话终点（与 .active 的 trackSessionStart 对称）+
             // 停前台定时上报 + 退后台兜底冲刷一次
             HoloProductAnalytics.shared.trackSessionEndIfNeeded()

@@ -1723,6 +1723,8 @@ struct HomeView: View {
             // 函数开头已交给置顶弹层并 return，此分支只为 switch 穷尽
             break
         case .addTransaction:
+            showAddTaskSheet = false
+            showThoughtEditor = false
             showAddTransactionSheet = true
             deepLinkState.pendingTarget = nil
         case .tasks:
@@ -1743,9 +1745,13 @@ struct HomeView: View {
             // 同上；详情 ID 的展开暂不直开，先落到纪念日列表
             navigateToScreen(.tasks)
         case .addTask:
+            showAddTransactionSheet = false
+            showThoughtEditor = false
             showAddTaskSheet = true
             deepLinkState.pendingTarget = nil
         case .recordThought:
+            showAddTransactionSheet = false
+            showAddTaskSheet = false
             showThoughtEditor = true
             deepLinkState.pendingTarget = nil
         case .thoughtDetail(let thoughtId):

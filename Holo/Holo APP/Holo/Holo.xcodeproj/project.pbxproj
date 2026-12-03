@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2F014776F825D8454AADC3E4 /* Services/HoloHomeScreenQuickActionServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A5F2A8AFE1F7F0DA77B9F6 /* Services/HoloHomeScreenQuickActionServiceTests.swift */; };
 		7840FF96391972FD1F1D05CD /* Services/Speech/HybridSpeechRecognitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27924A2D4093A42B2F9C9533 /* Services/Speech/HybridSpeechRecognitionTests.swift */; };
 		0009867F6020999D115D66EB /* HoloLegacyMemoryStoreRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E45E5C115F57CB16E57702 /* HoloLegacyMemoryStoreRegressionTests.swift */; };
 		00A6191A071E059E7CC7FBE8 /* Services/AI/LocalIntentFastPathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98784872D6B76183B8BD352A /* Services/AI/LocalIntentFastPathTests.swift */; };
@@ -639,6 +640,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B9A5F2A8AFE1F7F0DA77B9F6 /* Services/HoloHomeScreenQuickActionServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/HoloHomeScreenQuickActionServiceTests.swift; sourceTree = "<group>"; };
 		27924A2D4093A42B2F9C9533 /* Services/Speech/HybridSpeechRecognitionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/Speech/HybridSpeechRecognitionTests.swift; sourceTree = "<group>"; };
 		01D12F979B323B1B7D656B4D /* HoloMemoryConsumerPolicyIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryConsumerPolicyIntegrationTests.swift; sourceTree = "<group>"; };
 		01D1CD88D4AF51CCA9C5425C /* HoloConversationToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloConversationToolTests.swift; sourceTree = "<group>"; };
@@ -1848,6 +1850,7 @@
 		8D9FDE44AC903B6747A6C03F /* HoloTests */ = {
 			isa = PBXGroup;
 			children = (
+				B9A5F2A8AFE1F7F0DA77B9F6 /* Services/HoloHomeScreenQuickActionServiceTests.swift */,
 				27924A2D4093A42B2F9C9533 /* Services/Speech/HybridSpeechRecognitionTests.swift */,
 				98784872D6B76183B8BD352A /* Services/AI/LocalIntentFastPathTests.swift */,
 				312A44F62E6B9C81F263168C /* Services/AI/UserContextBuilderIntentContextTests.swift */,
@@ -2573,6 +2576,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2F014776F825D8454AADC3E4 /* Services/HoloHomeScreenQuickActionServiceTests.swift in Sources */,
 				7840FF96391972FD1F1D05CD /* Services/Speech/HybridSpeechRecognitionTests.swift in Sources */,
 				00A6191A071E059E7CC7FBE8 /* Services/AI/LocalIntentFastPathTests.swift in Sources */,
 				97FD67FE1FB71489E198C18D /* Services/AI/UserContextBuilderIntentContextTests.swift in Sources */,

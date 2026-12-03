@@ -13,6 +13,11 @@
 ## [Unreleased]
 
 ### Features
+- **iOS**: 桌面长按 App 图标快捷操作（Home Screen Quick Actions，2026-12-03，纯客户端免后端发版）
+  - 4 个高频瞬时录入入口（iOS 原生单色线性 SF Symbols 风格，对免费用户全部开放）：**记一笔**（`yensign.circle`，直达记账页并自动弹数字键盘）、**语音问 Holo**（`waveform`，直达 HoloAI 语音收音面板）、**写想法**（`square.and.pencil`，直达新建想法）、**加待办**（`checklist`，直达新建任务）
+  - 隐私友好的动态副标题：「记一笔」当日有记账时展示「今日已记 N 笔」（不暴露具体金额），「加待办」展示「今日剩余 N 项未完成」（与任务页及桌面待办小组件同口径）；监听记账/待办变更及退回桌面时自动合并刷新
+  - 冷/热启动全链路直达：新增 `HoloHomeScreenQuickActionService` 与 `HoloSceneDelegate`（通过 `HoloPushAppDelegate` 挂载）统一承接冷启动 `connectionOptions.shortcutItem` 与热启动 `performActionFor`，并在 `HomeView` 切换新建弹层时自动收起已有新建弹层避免叠加
+  - 验证：`HoloHomeScreenQuickActionServiceTests` 5/5 真绿；`aesthetic_guard.py` 0 新增违例；iPhone 17 无头模拟器实拍核验长按菜单视觉、热启动「记一笔」直达与冷启动「语音问 Holo」直达均通过
 - **iOS**: 精简纸感通用底座 + 个人页与设置页纸本改版（2026-12-03，纯客户端免后端发版；东林 12-02 拍板三条口径：页头用全 App 刚统一的 `HoloPageHeader`、个人页 Holo Plus 入口保留金线麦穗徽章、设置二级页与「去弹窗」一并对齐改推入）
   - 精简底座（`Components/Paper/`，只做个人与设置页真正用到的部分）：纸感墨阶与细线令牌（`holoInkDeep` / `holoInkSoft` / `holoRule` / `holoRuleStrong` / `holoPaperWarm` 等）、固定字号衬线 `holoEditorialSerifFixed`、属性行 `HoloPropertyRow` / `HoloPropertyList`、细线框印记、单选行、小标题与脚注、状态大字、暖墨开关 `.holoPaper`、步进器、纸感按钮与下划线文字链接、下划线分段、确认弹窗与选择抽屉
   - 个人页：去掉头像与圆底图标卡，改为弱化资料行 + 属性行；「我的积累」右侧衬线数字；新用户最惨态给一句衬线提示。**Holo Plus 入口融合金线麦穗**：免费态 = 深墨实心纸块 + 银灰肖像章，已开通态 = 发丝深墨线框 + 深墨圆章托底的金线麦穗徽章（旧焦糖渐变与泛橙描边退场，徽章与 PLUS 角标保留）
