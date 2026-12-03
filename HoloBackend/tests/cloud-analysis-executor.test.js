@@ -93,10 +93,15 @@ function makeQuotaLedger({ allowed = true } = {}) {
 
 const RESOLVER = { resolve: () => ({ usageSubjectId: "subj-1", tier: "free" }) };
 
+// 合法洞察输出（title/summary 非空、summary ≤240 字、cards 1~8 张）：period_replay 校验的最小形态
+const VALID_INSIGHT = JSON.stringify({
+  title: "平稳的一周",
+  summary: "这一周节奏平稳，记账和打卡都保持得不错。",
+  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。" }],
+});
+
 test("period_replay：素材→单轮生成→complete+推送「回放已生成」+额度提交", async () => {
-  const provider = makeProvider([
-    JSON.stringify({ status: "final_claims" }),
-  ]);
+  const provider = makeProvider([VALID_INSIGHT]);
   // period_replay 不走 Agent 循环——第一轮 provider 响应直接作为生成输出
   const pushes = [];
   const quota = makeQuotaLedger();
@@ -112,7 +117,7 @@ test("period_replay：素材→单轮生成→complete+推送「回放已生成�
   assert.equal(await executor.run(task.id), "completed");
   const result = JSON.parse(store.getDecrypted(task.id, ["result"]).result);
   assert.equal(result.kind, "period_replay");
-  assert.equal(result.output, JSON.stringify({ status: "final_claims" }));
+  assert.equal(result.output, VALID_INSIGHT);
   // 额度：提交且未释放
   assert.equal(quota.calls.commit, 1);
   assert.equal(quota.calls.release, 0);
@@ -156,6 +161,75 @@ test("period_replay：生成失败→额度释放+failed", async () => {
   assert.equal(await executor.run(task.id), "failed");
   assert.equal(quota.calls.release, 1);
   assert.equal(quota.calls.commit, 0);
+});
+
+// —— period_replay 输出校验（2026-12-04 洞察可信度方案 M1）——
+// 流成功即提交额度的旧行为会让「模型吐了坏 JSON」变成「额度已扣、用户拿到失败」。
+// 现在：完成前先做基础校验，不合格重试 1 次，仍不合格释放额度并标 failed。
+
+async function runReplayWith(responses, extras = {}) {
+  const provider = makeProvider(responses);
+  const pushes = [];
+  const quota = makeQuotaLedger();
+  const { store, executor } = makeExecutor(provider, {
+    quotaLedger: quota,
+    entitlementResolver: RESOLVER,
+    pushNotifier: { notifyTaskCompleted: async (deviceId, payload) => pushes.push({ deviceId, payload }) },
+    ...extras,
+  });
+  const task = store.create({ deviceId: "d", question: "本周", taskType: "period_replay" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify({ periodType: "weekly" }) });
+  const status = await executor.run(task.id);
+  return { status, provider, quota, pushes, store, task };
+}
+
+test("period_replay 校验：```json 代码块包裹的合法输出照常通过（与 iOS 解析器同口径）", async () => {
+  const fenced = "```json\n" + VALID_INSIGHT + "\n```";
+  const { status, provider, quota } = await runReplayWith([fenced]);
+  assert.equal(status, "completed");
+  assert.equal(provider.calls.length, 1);
+  assert.equal(quota.calls.commit, 1);
+});
+
+test("period_replay 校验：前后带说明文字的 JSON（首尾花括号提取）照常通过", async () => {
+  const { status, quota } = await runReplayWith(["好的，结果如下：" + VALID_INSIGHT + " 以上。"]);
+  assert.equal(status, "completed");
+  assert.equal(quota.calls.commit, 1);
+});
+
+test("period_replay 校验：首次输出不是 JSON、第二次合法 → 重试 1 次后 completed，只提交 1 次额度", async () => {
+  const { status, provider, quota, pushes } = await runReplayWith(["这周你过得不错！", VALID_INSIGHT]);
+  assert.equal(status, "completed");
+  assert.equal(provider.calls.length, 2, "无效输出应重试恰好 1 次");
+  assert.equal(quota.calls.commit, 1);
+  assert.equal(quota.calls.release, 0);
+  assert.equal(pushes.length, 1);
+});
+
+test("period_replay 校验：两次都无效 → failed、释放额度、不提交、不推送完成", async () => {
+  const { status, provider, quota, pushes, store, task } = await runReplayWith([
+    "不是 JSON",
+    JSON.stringify({ title: "只有标题" }),
+  ]);
+  assert.equal(status, "failed");
+  assert.equal(provider.calls.length, 2, "最多只重试 1 次，成本上限 2 倍");
+  assert.equal(quota.calls.commit, 0);
+  assert.equal(quota.calls.release, 1);
+  assert.equal(pushes.length, 0);
+  assert.ok(store.getDecrypted(task.id, ["failureReason"]).failureReason.length > 0);
+});
+
+test("period_replay 校验：cards 为空 / 超过 8 张 / summary 超 240 字 都判无效", async () => {
+  const bad = [
+    { title: "t", summary: "s", cards: [] },
+    { title: "t", summary: "s", cards: Array.from({ length: 9 }, (_, i) => ({ id: `c${i}` })) },
+    { title: "t", summary: "字".repeat(241), cards: [{ id: "c" }] },
+  ];
+  for (const payload of bad) {
+    const { status, quota } = await runReplayWith([JSON.stringify(payload), JSON.stringify(payload)]);
+    assert.equal(status, "failed", JSON.stringify(payload).slice(0, 40));
+    assert.equal(quota.calls.release, 1);
+  }
 });
 
 test("period_replay：素材缺失→failed 不进 running", async () => {

@@ -14,6 +14,7 @@ import { injectServerPrompt, injectPromptTypeMessages } from "../prompts/serverP
 import { getPrompt } from "../prompts/promptRegistry.js";
 import { generateDeepReport, DeepReportError } from "./deepReport/engine.js";
 import { insightMaxTokensFor } from "../config.js";
+import { checkInsightOutput } from "./insightOutputValidator.js";
 import { backgroundSubject } from "../usage/backgroundCostGuard.js";
 import { validateAgentLoopContent } from "../agentResponseValidator.js";
 import { createCloudAnalysisQueryEngine, buildCloudToolCatalog, datasetCoveredFromMs, windowGapMaterial } from "./cloudAnalysisQueryEngine.js";
@@ -28,6 +29,8 @@ import {
 
 const MAX_LLM_ROUNDS = 12;
 const MAX_PROVIDER_RETRIES = 3;
+// period_replay 输出校验：首次 + 重试 1 次（成本上限 2×，且只发生在无效输出时）
+const REPLAY_OUTPUT_MAX_ATTEMPTS = 2;
 
 /** 与查询引擎同构的 sanitize（metricKey/rows 证据 ID 的规范段）。 */
 function sanitizeToken(value) {
@@ -939,18 +942,33 @@ export function createCloudAnalysisExecutor({
         ...replayRoute,
         maxTokens: insightMaxTokensFor(periodType, replayRoute.maxTokens),
       };
-      const response = await callProvider(
-        [
-          { role: "system", content: replayMessages.main },
-          ...(replayMessages.profile ? [{ role: "system", content: replayMessages.profile }] : []),
-          { role: "user", content: contextJSON },
-        ],
-        replayCallRoute,
-        { taskId, deviceId: task.device_id, purpose: "cloud_period_replay", round: 1 },
-      );
-      const content = response?.choices?.[0]?.message?.content ?? "";
-      if (!content.trim()) {
-        throw new Error("回放生成为空输出");
+      const replayRequestMessages = [
+        { role: "system", content: replayMessages.main },
+        ...(replayMessages.profile ? [{ role: "system", content: replayMessages.profile }] : []),
+        { role: "user", content: contextJSON },
+      ];
+      // 完成前先校验输出可用（2026-12-04 洞察可信度方案 M1）：不合格重试 1 次，
+      // 仍不合格则抛错 → 走下方 catch 释放额度并标 failed，用户不被扣、也不会拿到坏结果。
+      let content = "";
+      let verdict = { ok: false, reason: "empty" };
+      for (let attempt = 1; attempt <= REPLAY_OUTPUT_MAX_ATTEMPTS; attempt += 1) {
+        const response = await callProvider(
+          replayRequestMessages,
+          replayCallRoute,
+          { taskId, deviceId: task.device_id, purpose: "cloud_period_replay", round: attempt },
+        );
+        content = response?.choices?.[0]?.message?.content ?? "";
+        verdict = checkInsightOutput(content);
+        if (verdict.ok) break;
+        log(`回放输出不可用 taskId=${taskId} attempt=${attempt} reason=${verdict.reason}`);
+        if (!taskStore.get(taskId)) {
+          // 重试前再看一眼取消检查点：行已删除就不再付第二次模型费用
+          if (reservation) quotaLedger.release(reservation);
+          return "cancelled";
+        }
+      }
+      if (!verdict.ok) {
+        throw new Error(verdict.reason === "empty" ? "回放生成为空输出" : "回放输出格式不合规，已自动重试仍失败");
       }
       const result = {
         kind: "period_replay",
