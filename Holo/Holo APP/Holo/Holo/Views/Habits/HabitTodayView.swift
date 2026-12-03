@@ -234,7 +234,7 @@ struct HabitTodayView: View {
             guard let event = motionCenter.consume(subject, enabled: true, isVisible: true) else { continue }
             lightDirector.handle(event: event,
                                  habitId: row.id,
-                                 color: Color(hex: row.colorHex),
+                                 color: HoloEntityPalette.color(forHex: row.colorHex),
                                  flight: flightPlan(for: row))
         }
     }
@@ -376,7 +376,7 @@ struct HabitTodayView: View {
                     ForEach(lights) { light in
                         HabitTodayHeaderLamp(
                             light: light,
-                            color: Color(hex: light.colorHex),
+                            color: HoloEntityPalette.color(forHex: light.colorHex),
                             landingSuppressed: lightDirector.pendingLanding.contains(light.id),
                             animatesLanding: lampMotionAllowed
                         )
@@ -465,7 +465,7 @@ struct HabitTodayView: View {
 
     private func heroCard(_ row: HabitRowSnapshot) -> some View {
         let done = row.today.isRecorded
-        let accent = Color(hex: row.colorHex)
+        let accent = HoloEntityPalette.color(forHex: row.colorHex)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: HoloSpacing.md) {
                 // 左侧信息区=行主体（AX 单元素，identifier 与普通行同款；点开概览弹层）
@@ -846,12 +846,17 @@ struct HabitMeasureInputSheet: View {
     @State private var showDismissAlert = false
     @FocusState private var focusedField: Field?
 
+    private var hasUnsavedChanges: Bool {
+        !valueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         HoloSheetScaffold(
             title: String(localized: "记录\(snapshot.name)"),
             onClose: {
                 // 与原「取消」同语义：空内容直接关，动过就先确认（§2.3）
-                if valueText.isEmpty && note.isEmpty { dismiss() } else { showDismissAlert = true }
+                if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
             },
             primaryTitle: isSaving ? String(localized: "保存中…") : String(localized: "保存"),
             primaryAction: { Task { await save() } },
@@ -911,7 +916,11 @@ struct HabitMeasureInputSheet: View {
         .presentationDetents([.height(300)])
         .onAppear { focusedField = .value }
         .disabled(isSaving)
-        .interactiveDismissDisabled(isSaving || !valueText.isEmpty || !note.isEmpty)
+        .interactiveDismissDisabled(isSaving || hasUnsavedChanges)
+        .sheetDismissGuard {
+            guard !isSaving else { return }
+            if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
+        }
         .unsavedChangesAlert(isPresented: $showDismissAlert) { dismiss() }
     }
 
@@ -984,7 +993,7 @@ private struct RetroactiveHabitPicker: View {
                 } label: {
                     HStack(spacing: HoloSpacing.md) {
                         row.iconImage(size: 15)
-                            .foregroundColor(Color(hex: row.colorHex))
+                            .foregroundColor(HoloEntityPalette.color(forHex: row.colorHex))
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.name)

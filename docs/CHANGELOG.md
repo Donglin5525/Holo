@@ -326,6 +326,10 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS + Mac**: 全量新建/编辑抽屉空内容直关校验与取消确认浮层底锚定（2026-12-04，纯客户端免后端发版）
+  - 根治取消确认弹窗浮在半空中：`UnsavedChangesAlert` 由系统居中 `.alert` 改造为锚定在当前抽屉内部底部的贴底确认卡片（弹出时自动收起键盘、遮罩仅覆盖当前抽屉、点击遮罩或「继续编辑」返回），无论 200pt/360pt 矮抽屉还是全屏抽屉均紧贴抽屉底部收口；同步收敛 `TaskCreationSheet` / `TaskPaperCreationSheet` / `MacTaskCreationView` 至同一确认层
+  - 补齐空内容校验与下拉守卫：`TaskCreationDraft.isBlank` 改为按当前字段与初始上下文实时比对（消除输入后删空或取消勾选仍因单向 `userEdited` 锁死误弹确认）；`AddTransactionSheet` 补齐 `0`/`0.`/`0.00`/空串、纯空白名称与补充备注及退款关联校验；统一 `TaskDetailView` / `AddHabitSheet` / `HabitTodayView` / `HabitRecordEditSheet` / `AddAnniversarySheet` / `GoalMetricLogSheet` / `GoalListView` / 文件夹·清单·分类抽屉的纯空白裁剪与下拉守卫
+  - 验证：`aesthetic_guard.py` 0 新增违例；iPhone 17 无头模拟器实测新建任务（360pt 矮抽屉）与记一笔空态直关及填后底锚定确认通过
 - **iOS**: 快捷指令识图记账入参防呆、文件型图片安全读取兜底与「未收到图片」误导文案根治（2026-12-03，纯客户端免后端发版；1.2.0 线上用户反馈在「综合操作」漏加截屏动作误把「获取方向」文本传进 Holo 却被误报「没认出可靠的金额」）
   - 入参类型前置收敛：`RecognizeAndBookReceiptIntent`（同步覆盖在途 `CaptureScreenshotIntent`）的 `image: IntentFile` 参数显式声明 `supportedTypeIdentifiers: ["public.image"]`（适配 iOS 17 最低部署目标），阻止快捷指令把文本/方向/非图片输出自动连接进图片入参
   - 读图与解码兜底：新增 `IntentFile.holoReadImageData()`，内存 `data` 为空时对文件型 `IntentFile` 开启安全作用域后从 `fileURL` 读取；`HoloVisionImagePipeline.compressedJPEG` 补齐 `CGImageSource` 解码兜底兼容特殊容器/HDR 截屏

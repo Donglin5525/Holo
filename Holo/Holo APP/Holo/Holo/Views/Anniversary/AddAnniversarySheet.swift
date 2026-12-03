@@ -829,8 +829,8 @@ struct AddAnniversarySheet: View {
                 || generateTask != item.generateTask
         }
         // 新增模式：输入过任何内容即视为有修改
-        return !title.trimmingCharacters(in: .whitespaces).isEmpty
-            || !note.isEmpty
+        return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || customColor != nil
             || customIcon != nil
             || selectedType != .anniversary

@@ -227,7 +227,13 @@ struct AddHabitSheet: View {
             dismiss()
         }
         .interactiveDismissDisabled(hasUnsavedChanges)
-        .sheetDismissGuard { showDismissAlert = true }
+        .sheetDismissGuard {
+            if hasUnsavedChanges {
+                showDismissAlert = true
+            } else {
+                dismiss()
+            }
+        }
     }
 
     // MARK: - 1. 纸笺题头（图标圆章 + 大号无框名字）
@@ -1017,7 +1023,7 @@ struct AddHabitSheet: View {
             }
             return changed
         } else {
-            return !name.trimmingCharacters(in: .whitespaces).isEmpty
+            return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || Habit.normalizedDescription(habitDescription) != nil
         }
     }

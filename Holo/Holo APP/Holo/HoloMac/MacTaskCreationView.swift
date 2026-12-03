@@ -61,6 +61,14 @@ struct MacTaskCreationView: View {
             footerView
         }
         .frame(minWidth: 480, minHeight: 560)
+        .unsavedChangesAlert(
+            isPresented: $showDiscardConfirm,
+            title: String(localized: "未保存的修改"),
+            message: String(localized: "已有输入的内容还没有保存，确定要关闭吗？"),
+            confirmTitle: String(localized: "放弃修改")
+        ) {
+            dismiss()
+        }
     }
 
     // MARK: - 头部
@@ -224,18 +232,6 @@ struct MacTaskCreationView: View {
             .disabled(!canCreate)
         }
         .padding(HoloSpacing.lg)
-        .confirmationDialog(
-            String(localized: "未保存的修改"),
-            isPresented: $showDiscardConfirm,
-            titleVisibility: .visible
-        ) {
-            Button(String(localized: "继续编辑"), role: .cancel) {}
-            Button(String(localized: "放弃修改"), role: .destructive) {
-                dismiss()
-            }
-        } message: {
-            Text(String(localized: "已有输入的内容还没有保存，确定要关闭吗？"))
-        }
         .alert(
             String(localized: "创建失败"),
             isPresented: $saveFailed

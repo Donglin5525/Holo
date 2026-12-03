@@ -60,6 +60,10 @@ struct TaskCreationSheet: View {
         draft.importance != .unknown && draft.urgencyMode.isManual
     }
 
+    private var hasUnsavedChanges: Bool {
+        !(draft.isBlank && selectedReminders.isEmpty && !hasRepeat && selectedTimeWindow == .unspecified)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Capsule()
@@ -189,6 +193,8 @@ struct TaskCreationSheet: View {
         .presentationDetents([.height(hasConflictBanner ? 446 : 372)])
         // 弹层背后全屏压暗（原型 scrim rgba(22,20,15,.25)）
         .presentationBackground(TaskQuadrantPalette.scrim(0.25))
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .sheetDismissGuard { handleCancel() }
         .task(id: conflictCheckKey) {
             await refreshConflictReport()
         }
@@ -222,11 +228,13 @@ struct TaskCreationSheet: View {
         .onChange(of: hasRepeat) { _, _ in
             draft.markEdited()
         }
-        .alert(String(localized: "未保存的修改"), isPresented: $showDismissConfirm) {
-            Button(String(localized: "继续编辑"), role: .cancel) {}
-            Button(String(localized: "放弃修改"), role: .destructive) { dismiss() }
-        } message: {
-            Text("已有输入的内容还没有保存，确定要关闭吗？")
+        .unsavedChangesAlert(
+            isPresented: $showDismissConfirm,
+            title: String(localized: "未保存的修改"),
+            message: String(localized: "已有输入的内容还没有保存，确定要关闭吗？"),
+            confirmTitle: String(localized: "放弃修改")
+        ) {
+            dismiss()
         }
         .alert(
             String(localized: "没有保存成功"),
@@ -285,10 +293,10 @@ struct TaskCreationSheet: View {
     // MARK: - 动作
 
     private func handleCancel() {
-        if draft.isBlank && selectedReminders.isEmpty && !hasRepeat {
-            dismiss()
-        } else {
+        if hasUnsavedChanges {
             showDismissConfirm = true
+        } else {
+            dismiss()
         }
     }
 

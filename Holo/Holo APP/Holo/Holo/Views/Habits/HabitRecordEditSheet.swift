@@ -112,6 +112,10 @@ struct HabitRecordEditSheet: View {
             initialNote = note
         }
         .interactiveDismissDisabled(isSaving || hasUnsavedChanges)
+        .sheetDismissGuard {
+            guard !isSaving else { return }
+            if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
+        }
         .unsavedChangesAlert(isPresented: $showDismissAlert) { dismiss() }
     }
 

@@ -177,14 +177,7 @@ struct EditListSheet: View {
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") {
-                        if name != list.name
-                            || color != (list.color ?? "#007AFF")
-                            || selectedFolderId != list.folder?.id
-                            || isEphemeral != list.isEphemeral {
-                            showDismissAlert = true
-                        } else {
-                            dismiss()
-                        }
+                        requestDismiss()
                     }
                     .foregroundColor(.holoTextSecondary)
                 }
@@ -207,6 +200,8 @@ struct EditListSheet: View {
         }
         .presentationDetents([.height(470)])
         .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
@@ -215,6 +210,21 @@ struct EditListSheet: View {
             Button("归档") { archiveCurrentList() }
         } message: {
             Text("清单会从各入口收起，可在「归档管理」随时恢复；清单里未完成的任务仍会保留在任务列表中。")
+        }
+    }
+
+    private var hasUnsavedChanges: Bool {
+        name != list.name
+            || color != (list.color ?? "#007AFF")
+            || selectedFolderId != list.folder?.id
+            || isEphemeral != list.isEphemeral
+    }
+
+    private func requestDismiss() {
+        if hasUnsavedChanges {
+            showDismissAlert = true
+        } else {
+            dismiss()
         }
     }
 

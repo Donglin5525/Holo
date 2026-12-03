@@ -336,7 +336,7 @@ final class GoalUIRedesignUITests: XCTestCase {
     func testAuditActionGoalCanLinkExistingTask() {
         let app = beginAudit("走查·交付作品集")
         app.buttons["关闭"].firstMatch.tap()
-        let resume = app.alerts.buttons["继续编辑"].firstMatch
+        let resume = app.buttons["继续编辑"].firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 6))
         resume.tap()
         XCTAssertEqual(app.descendants(matching: .any)["goal-title"].firstMatch.value as? String, "走查·交付作品集")

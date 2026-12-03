@@ -645,12 +645,12 @@ struct TaskDetailView: View {
                 || classificationImportance != task.importance
                 || classificationUrgencyMode != task.urgencyMode
         } else {
-            return !title.trimmingCharacters(in: .whitespaces).isEmpty
-                || !description.isEmpty
+            return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || hasCustomizedDefaultDueDate
                 || hasRepeat
                 || hasPlannedRange
-                || !pendingCheckItems.isEmpty
+                || pendingCheckItems.contains { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 // 分类草稿离开预填初始值才算用户编辑（预填不算，§5.4）
                 || classificationImportance != (prefilledImportance ?? .unknown)
                 || classificationUrgencyMode != (prefilledUrgencyMode ?? .auto)

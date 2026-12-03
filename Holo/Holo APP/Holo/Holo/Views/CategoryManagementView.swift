@@ -732,7 +732,7 @@ struct AddCategorySheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
-                        if !name.trimmingCharacters(in: .whitespaces).isEmpty {
+                        if hasUnsavedChanges {
                             showDismissAlert = true
                         } else {
                             dismiss()
@@ -756,10 +756,19 @@ struct AddCategorySheet: View {
                     }
                 }
             }
-            .unsavedChangesAlert(isPresented: $showDismissAlert) {
-                dismiss()
-            }
         }
+        .interactiveDismissDisabled(hasUnsavedChanges || isSaving)
+        .sheetDismissGuard {
+            guard !isSaving else { return }
+            if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
+        }
+        .unsavedChangesAlert(isPresented: $showDismissAlert) {
+            dismiss()
+        }
+    }
+
+    private var hasUnsavedChanges: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func saveCategory() {
@@ -870,6 +879,15 @@ struct EditCategorySheet: View {
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
                 }
+            }
+        }
+        .interactiveDismissDisabled((name != category.name || iconName != category.icon) || isSaving)
+        .sheetDismissGuard {
+            guard !isSaving else { return }
+            if name != category.name || iconName != category.icon {
+                showDismissAlert = true
+            } else {
+                dismiss()
             }
         }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {

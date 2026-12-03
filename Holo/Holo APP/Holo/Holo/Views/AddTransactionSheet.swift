@@ -193,8 +193,26 @@ struct AddTransactionSheet: View {
                 || !Calendar.current.isDate(selectedDate, inSameDayAs: transaction.date)
                 || selectedProject?.id != transaction.financeProjectId
         } else {
-            return amountString != "0" || selectedCategory != nil || !note.isEmpty || !pendingReceipts.isEmpty
+            return hasEnteredNewAmount
+                || selectedCategory != nil
+                || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !remark.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !pendingReceipts.isEmpty
+                || refundLink != nil
         }
+    }
+
+    /// 新增态金额是否真正输入过非零数字或运算表达式（空串、"0"、"0."、"0.00" 均视为未填写）
+    private var hasEnteredNewAmount: Bool {
+        let trimmed = amountString.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return false }
+        if trimmed.contains("+") || trimmed.dropFirst().contains("-") {
+            return true
+        }
+        if let decimal = Decimal(string: trimmed) {
+            return decimal != 0
+        }
+        return trimmed != "0" && trimmed != "0."
     }
 
     /// 用于显示的金额字符串（取绝对值，去除开头的负号）
@@ -445,7 +463,13 @@ struct AddTransactionSheet: View {
         }
         // 无改动时保留系统下拉关闭；有改动时拦下并走「放弃修改？」确认
         .interactiveDismissDisabled(hasUnsavedChanges)
-        .sheetDismissGuard { showDismissAlert = true }
+        .sheetDismissGuard {
+            if hasUnsavedChanges {
+                showDismissAlert = true
+            } else {
+                dismiss()
+            }
+        }
         .alert(String(localized: "无法访问"), isPresented: $showReceiptPermissionAlert) {
             Button(String(localized: "取消"), role: .cancel) {}
             Button(String(localized: "去设置")) {

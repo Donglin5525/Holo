@@ -122,11 +122,7 @@ struct AddListSheet: View {
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") {
-                        if !name.trimmingCharacters(in: .whitespaces).isEmpty {
-                            showDismissAlert = true
-                        } else {
-                            dismiss()
-                        }
+                        requestDismiss()
                     }
                     .foregroundColor(.holoTextSecondary)
                 }
@@ -143,7 +139,21 @@ struct AddListSheet: View {
         }
         .presentationDetents([.height(320)])
         .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
+            dismiss()
+        }
+    }
+
+    private var hasUnsavedChanges: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func requestDismiss() {
+        if hasUnsavedChanges {
+            showDismissAlert = true
+        } else {
             dismiss()
         }
     }

@@ -709,6 +709,11 @@ struct GoalManualCreateSheet: View {
 
     private var hasDraftChanges: Bool {
         var edited = draft
+        edited.title = edited.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let outcome = edited.desiredOutcome {
+            let trimmed = outcome.trimmingCharacters(in: .whitespacesAndNewlines)
+            edited.desiredOutcome = trimmed.isEmpty ? nil : trimmed
+        }
         if edited.metricSource != .manual { edited.metricBaselineValue = initialDraft.metricBaselineValue }
         if edited.metricComparisonIsExplicit != true {
             edited.metricComparison = initialDraft.metricComparison
