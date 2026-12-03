@@ -156,7 +156,9 @@ struct FinanceCopyDateSheet: View {
                     Button("确认", action: onConfirm)
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
+        .holoSheetShell()
         .presentationDetents([.medium])
     }
 }

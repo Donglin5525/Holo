@@ -13,6 +13,16 @@
 ## [Unreleased]
 
 ### Features
+- **iOS**: 精简纸感通用底座 + 个人页与设置页纸本改版（2026-12-03，纯客户端免后端发版；东林 12-02 拍板三条口径：页头用全 App 刚统一的 `HoloPageHeader`、个人页 Holo Plus 入口保留金线麦穗徽章、设置二级页与「去弹窗」一并对齐改推入）
+  - 精简底座（`Components/Paper/`，只做个人与设置页真正用到的部分）：纸感墨阶与细线令牌（`holoInkDeep` / `holoInkSoft` / `holoRule` / `holoRuleStrong` / `holoPaperWarm` 等）、固定字号衬线 `holoEditorialSerifFixed`、属性行 `HoloPropertyRow` / `HoloPropertyList`、细线框印记、单选行、小标题与脚注、状态大字、暖墨开关 `.holoPaper`、步进器、纸感按钮与下划线文字链接、下划线分段、确认弹窗与选择抽屉
+  - 个人页：去掉头像与圆底图标卡，改为弱化资料行 + 属性行；「我的积累」右侧衬线数字；新用户最惨态给一句衬线提示。**Holo Plus 入口融合金线麦穗**：免费态 = 深墨实心纸块 + 银灰肖像章，已开通态 = 发丝深墨线框 + 深墨圆章托底的金线麦穗徽章（旧焦糖渐变与泛橙描边退场，徽章与 PLUS 角标保留）
+  - 设置主页：账号条 + 六组无卡属性行 + 底部纯文字危险区；右侧当前值全部由纯函数生成（`SettingsRowValues`），异步值先空后补不阻塞首屏。区块顺序按原型调整并在提交说明单写：**「使用偏好」行序改为 外观 → 通知设置 → 我的贴纸；「纸张」组后移；新增「AI 与记忆」组**
+  - 二级页改版并推入（不再在个人页弹层上叠第二层）：外观（三张迷你页面 + 24 小时纸色色带 + 首页风格）、通知（首页 + 5 个内置详情页全部去灰卡改纸本统一页头，未授权时不再整行半透明）、iCloud 同步（状态大字先行）、应用锁（独立页 + 锁定时机下划线分段）、HoloAI 设置与周期回放、长期记忆、使用帮助、关于 Holo（去灰卡改发丝线）、AI 数据授权（去系统深灰 Form 改纸本发丝线）、个人资料（编辑头像与昵称去灰卡）、个人档案（去灰卡改暖纸面）；同步为我的积累、每周回顾、Holo Plus 会员中心统一紧凑页头 `HoloPageHeader`，彻底消除个人页推入子页时因系统导航栏显隐切换引起的掉帧，并清零全仓系统 `ToolbarItem` 嵌套圆底按钮在 iOS 26 上导致的返回/`+` 钮双层阴影
+  - 个人 → 我的目标（按 `10-P9-目标.md` 去灰蒙蒙卡片）：去掉旧版 16pt 灰白大卡片、大色块方块图标与橙色药丸分段，改为统一页头 `HoloPageHeader` + 下划线分段「进行中 | 已完成」+ 无卡纸本目标行（`GoalPaperRow`：衬线 21pt 标题、细线框状态词、衬线进展句、1pt 轨道配 3pt 暖墨进度条、等宽小字与发丝底线）+ 纸本空态与发丝恢复条
+  - 细节与排版收口：修复 `HoloPaperToggleStyle` 内冗余 `Spacer` 导致的开关行副标题在半屏处折行问题；为弹层内页头增加顶部呼吸留白（`topInset: 8`）避开 sheet 大圆角曲率，并为页头下方滚动区统一加 `.clipped()` 防止滚动文字钻进页头底下
+  - 仍为弹层的二级页（自带导航栈且含数据删除 / 相机 / 系统选择器，直接推入会触发「栈中栈」红线，需逐页单独验证）：我的贴纸、最近删除、数据管理、账单导入与导出、日历接入、不参与 AI 的想法、想法设置、隐私政策、意见反馈（表单）
+  - 内部回退开关 `uiPersonalV3Enabled`（默认开，不暴露界面；启动参数 `-uiPersonalV3Enabled NO` 回旧样式，数据与开关值不受影响）；iPad 宽屏双栏沿用旧版
+  - 验证：构建真绿；审美 / 禁用 API / ForEach / 视图体积 / 耦合守门在涉及模块 0 新增违例；`PersonalPaperLogicTests` 12 + 渲染冒烟 2 + 纸色调色板 10 + 应用锁 7 + iCloud 同步 23 = 54/54 全绿；`PersonalEdgeSwipeUITests` 3/3 全绿；主会话在 iPhone 17 无头模拟器实拍并逐张亲眼核验全部 20+ 张浅/深色真机渲染截图（个人页、编辑资料浅/深、个人档案、我的目标浅/深、我的积累、每周回顾、会员中心、设置上下半、外观、应用锁、通知首页与详情、HoloAI 设置、AI 数据授权深色、关于深色、金线麦穗亮/暗两态）。**未验证**：真机手感、Plus 已开通态真机（权益来自后端，仅渲染图验收）、iPad 竖横屏视觉、Mac 端视觉（存量图表 UIKit 依赖阻塞）
 - **iOS + 后端**: AI 全局数据链路止血修复、低成本盲区补齐与习惯快照瘦身 62%（2026-12-03，后端同步发版）
   - 数据口径与合规止血：`HoloCrossDomainTool` 财务按日对齐由均值改为求和并补齐 `type` 字段默认排除收入；`UserContextBuilder` 修复 7 天比 14 天周环比、今日退款冲减支出与主线程全表扫 `Thought`；`FlexibleQueryExecutor` 补齐账户名过滤并统一排除对账调整/退款/未来定时单；`HoloCloudAnalysisService` 叠加全局 `HoloAIDataProcessingConsent` 双闸门校验；`HoloFinanceDataSource` 托管对象投影收口到 `MainActor` 消除跨线程读库隐患；`HoloLifeFeatureDataSource` 习惯记录改按时间倒序截断；后端 `cloudAnalysisExecutor.js` 改为按快照本地时区偏移格式化窗口日期，修复 UTC+8 零点错位 1 天
   - 高价值数据盲区按需补齐（空集不发、日常高频聊天 0 Token 增量、不含历史图片）：`project.items`（固定支出/订阅/大件摊销）、`schedule.events`（系统日历，限近 30 天 + 未来 14 天 / 上限 200 条）、`matter` 只读工具与 `matter.active`（活跃「进行中的事」及未闭环项）、`health.vitals`（`HealthRepository` 4 路并发范围按日聚合体重/体脂/静息心率/HRV，同时去除 `HoloHealthTool` 一处 `metricKind!` 强解包）
@@ -385,6 +395,10 @@
 - **iOS**: 修复首页底部导航高亮残留——进入「记忆长廊」再退回首页，底部导航的「记忆长廊」一直保持选中态不消失。「个人」走 sheet 在 `onDismiss` 兜底复位，而「记忆长廊」走常驻导航栈，退回时无清理逻辑；改为在 `onChange(of: activeScreen)` 统一入口里「回到首页（activeScreen == nil）即复位 selectedTab」，覆盖所有常驻模块，不只是记忆长廊
 
 ### Improvements
+- **iOS**: 全局深色模式去雾与冷门页面系统灰彻底清零（2026-12-03，纯客户端免后端发版）
+  - 基础色板与别名批量压深：8 组深色表面/边框色板统一去雾（`CardBackground`/`ToolSurface`/`GallerySurface` `#2C2C2E → #18181B`、`NestedCardBackground` `#353538 → #1F1F23`、`ToolInset` `#3A3A3C → #222226`、边框/分割线同步收暗，同步更新 `docs/standards/设计规范.md`）；4 组跨平台系统灰别名（`holoSecondaryGroupedBackground`/`holoTertiaryGroupedBackground`/`holoSystemGray6`/`holoSystemBackground`）收口到 Holo 去雾令牌，一次覆盖全仓 800+ 处卡片与面板；浅/深各 40 组对比度检查全过
+  - 弹层壳、脚手架与全量冷门页治理：`.holoSheetShell()` 追加 `.presentationBackground`、新增 `.holoFormSurface()`；`HoloSheetScaffold` 默认底栏由 `.ultraThinMaterial` 改为实体暗底 + 0.5pt 发丝线；`EmojiCatalogGrid` 嵌入表单态改透明底消除卡片内黑框；三轮全仓排查修复全部 45 处未去灰 `Form`/`List`（含分类管理/编辑分类、任务统计下钻、目标/习惯/想法设置、分类删除流等）、9 处漏设深色底的冷门二级弹层、4 处 `.roundedBorder` 系统灰输入框、5 处非照片场景毛玻璃顶/底栏及 `LegalDocumentSheet` 深色 CSS
+  - 机器守门防复发：`BuildScripts/aesthetic_guard.py` 新增 `rawSystemGray` 与 `unstyledFormList` 两条硬规则且存量清零（0 新增违例、`holo_build.py build` 真绿）
 - **iOS**: 个人页与今日看板不再「弹窗套弹窗」（2026-11-30，纯客户端免后端发版）
   - 个人页里的「编辑头像与昵称 / 个人档案 / 设置 / 记忆确认队列」从再弹一个弹窗改为在个人页内进入下一页：左上是返回而不是关闭；有未保存修改时返回同样先确认。三个页面新增推入形态（`isPushed`，沿用外观选择器的双态惯例），以弹窗方式打开时行为不变
   - 今日看板里「查看全部任务 / 全部习惯 / 今日支出 / 习惯行」改为收起看板、整页进入对应模块（走首页既有的模块深链，与看板「记账」按钮同一条路），不再把整个模块当弹窗叠在看板上——那会让模块里每个弹窗都多叠一层

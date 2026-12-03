@@ -167,11 +167,7 @@ struct SwipeActionView<Content: View>: View {
                 }
                 .frame(width: SwipeConstants.actionWidth)
                 .frame(maxHeight: .infinity)
-                #if canImport(UIKit)
-                .background(Color(.systemGray6))
-                #else
-                .background(Color(nsColor: .controlBackgroundColor))
-                #endif
+                .background(Color.holoToolInset)
             }
             // 露出态标识随视觉露出翻转：闭合态幽灵按钮（opacity 0）在 iOS 26 的
             // XCUITest automation 树里仍存在且 isHittable 不可靠，手势门禁以

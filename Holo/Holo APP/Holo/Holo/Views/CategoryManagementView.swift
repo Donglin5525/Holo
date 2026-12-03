@@ -245,6 +245,7 @@ struct CategoryManagementView: View {
             } header: {
                 sortingHint
             }
+            .listRowBackground(Color.holoToolSurface)
             if !isSorting {
                 Button {
                     openAddTopLevelCategory()
@@ -255,6 +256,7 @@ struct CategoryManagementView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.holoToolSurface)
             }
         }
         .categorySortingMode(isSorting)
@@ -471,6 +473,7 @@ struct CategoryManagementView: View {
             } header: {
                 sortingHint
             }
+            .listRowBackground(Color.holoToolSurface)
             if !isSorting {
                 Button {
                     openAddSubCategory(parent)
@@ -481,6 +484,7 @@ struct CategoryManagementView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.holoToolSurface)
             }
         }
         .categorySortingMode(isSorting)
@@ -689,16 +693,19 @@ struct AddCategorySheet: View {
                                 .foregroundColor(.holoTextPrimary)
                         }
                     }
+                    .listRowBackground(Color.holoToolSurface)
                 }
 
                 Section("分类名称") {
                     TextField("请输入名称", text: $name)
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 Section("图标") {
                     UnifiedIconGrid(currentIcon: iconName, emojiPaneMaxHeight: 420) { iconName = $0 }
                         .padding(.vertical, 8)
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 Section("颜色") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
@@ -714,9 +721,10 @@ struct AddCategorySheet: View {
                         }
                     }
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(parentId != nil ? String(localized: "新增二级分类") : String(localized: "新增一级分类"))
             #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
@@ -806,6 +814,7 @@ struct EditCategorySheet: View {
                 Section("分类名称") {
                     TextField("名称", text: $name)
                 }
+                .listRowBackground(Color.holoToolSurface)
                 Section("图标") {
                     HStack(spacing: HoloSpacing.md) {
                         CategoryIconBadge(iconName: iconName, color: category.swiftUIColor, diameter: 44)
@@ -830,9 +839,10 @@ struct EditCategorySheet: View {
                     UnifiedIconGrid(currentIcon: iconName, emojiPaneMaxHeight: 420) { iconName = $0 }
                         .padding(.vertical, 8)
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle("编辑分类")
             #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)

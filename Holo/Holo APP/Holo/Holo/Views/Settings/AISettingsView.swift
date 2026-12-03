@@ -18,35 +18,37 @@ struct AISettingsView: View {
 
     var body: some View {
         Form {
-            // Provider 选择
-            providerSection
+            Group {
+                // Provider 选择
+                providerSection
 
-            // 数据处理授权
-            dataProcessingConsentSection
+                // 数据处理授权
+                dataProcessingConsentSection
 
-            // API Key
-            apiKeySection
+                // API Key
+                apiKeySection
 
-            // 模型配置
-            modelConfigSection
+                // 模型配置
+                modelConfigSection
 
-            // 连接测试
-            testSection
+                // 连接测试
+                testSection
 
-            // Prompt 模板
-            promptSection
+                // Prompt 模板
+                promptSection
 
-            // 学习数据
-            mappingSection
+                // 学习数据
+                mappingSection
 
-            // 危险操作
-            dangerSection
+                // 危险操作
+                dangerSection
 
-            // Agent 调试（整个 AI 设置页仅存在于 Debug 构建）
-            agentDebugSection
+                // Agent 调试（整个 AI 设置页仅存在于 Debug 构建）
+                agentDebugSection
+            }
+            .listRowBackground(Color.holoToolSurface)
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.holoBackground)
+        .holoFormSurface()
         .navigationTitle("AI 设置")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)

@@ -38,41 +38,20 @@ extension View {
 }
 #endif
 
-// MARK: - 跨平台系统底色
+// MARK: - 跨平台系统底色（统一收口至 Holo 去雾令牌，禁止透出 iOS 深色系统灰）
 
 extension Color {
-    /// iOS systemGroupedBackground 系列的跨平台映射（macOS 用 AppKit 等价底色）
-    static var holoSecondaryGroupedBackground: Color {
-        #if canImport(UIKit)
-        Color(uiColor: .secondarySystemGroupedBackground)
-        #else
-        Color(nsColor: .controlBackgroundColor)
-        #endif
-    }
+    /// 统一映射到 Holo 工具卡片底（浅白 / 深炭 #18181B）
+    static var holoSecondaryGroupedBackground: Color { .holoToolSurface }
 
-    static var holoTertiaryGroupedBackground: Color {
-        #if canImport(UIKit)
-        Color(uiColor: .tertiarySystemGroupedBackground)
-        #else
-        Color(nsColor: .underPageBackgroundColor)
-        #endif
-    }
+    /// 统一映射到 Holo 次级内嵌底（浅暖 / 深炭 #222226）
+    static var holoTertiaryGroupedBackground: Color { .holoToolInset }
 
-    static var holoSystemGray6: Color {
-        #if canImport(UIKit)
-        Color(uiColor: .systemGray6)
-        #else
-        Color(nsColor: .controlBackgroundColor)
-        #endif
-    }
+    /// 统一映射到 Holo 次级内嵌底（浅暖 / 深炭 #222226）
+    static var holoSystemGray6: Color { .holoToolInset }
 
-    static var holoSystemBackground: Color {
-        #if canImport(UIKit)
-        Color(uiColor: .systemBackground)
-        #else
-        Color(nsColor: .windowBackgroundColor)
-        #endif
-    }
+    /// 统一映射到 Holo 工具主底（浅米白 / 深黑 #0E0E10）
+    static var holoSystemBackground: Color { .holoToolBackground }
 }
 
 // MARK: - 跨平台屏幕宽度
@@ -247,6 +226,35 @@ extension Color {
     // MARK: - 年鉴（2026-11-21 记忆长廊年鉴卡 / 年鉴分享图）
     /// 年鉴墨色：月度条、每日刻度（浅底暖墨 / 深底米白）；轨道与没记用它的低透明度
     static let holoAlmanacInk = v4(0x2F2B26, 0xECE7DD)
+
+    // MARK: - 纸感墨阶与细线（2026-12-02 精简 P0 通用底座；对齐 R5 色板）
+    /// 深墨：页面大数字 / 选中页签 / 开关开启底 / 暖墨按钮底（亮 #1C1916，暗 #F5F1E8）
+    static let holoInkDeep = v4(0x1C1916, 0xF5F1E8)
+    /// 文字级次要墨：元信息、日期、说明、行值（亮 #78726A 对纸底 4.63:1；暗 #8F897E 对暗底 5.55:1）
+    static let holoInkSoft = v4(0x78726A, 0x8F897E)
+    /// 装饰级淡墨：仅用于非文字（占位点、虚线、停用图形）；文字禁用
+    static let holoInkFaint = v4(0x9E978D, 0x7F796F)
+    /// 常规发丝线（暖墨 14% / 暖白 13%）
+    static let holoRule = holoDynamic(
+        light: HoloDynamicColor(red: 47 / 255, green: 43 / 255, blue: 38 / 255, alpha: 0.14),
+        dark: HoloDynamicColor(red: 236 / 255, green: 231 / 255, blue: 221 / 255, alpha: 0.13)
+    )
+    /// 强发丝线（暖墨 36% / 暖白 30%）：账号条上线、整行页签线、分段外框
+    static let holoRuleStrong = holoDynamic(
+        light: HoloDynamicColor(red: 47 / 255, green: 43 / 255, blue: 38 / 255, alpha: 0.36),
+        dark: HoloDynamicColor(red: 236 / 255, green: 231 / 255, blue: 221 / 255, alpha: 0.30)
+    )
+    /// 暖纸色：抽屉、展开区、宽屏设置左栏选中底（亮 #F6F2E9，暗 #1F1D1A）
+    static let holoPaperWarm = v4(0xF6F2E9, 0x1F1D1A)
+    /// 骨架块底色（亮 #F6F2E9，暗 #262420）
+    static let holoSkeletonFill = v4(0xF6F2E9, 0x262420)
+    /// 纸感开关关闭态轨道（暖墨 24% / 暖白 22%）
+    static let holoToggleTrackOff = holoDynamic(
+        light: HoloDynamicColor(red: 47 / 255, green: 43 / 255, blue: 38 / 255, alpha: 0.24),
+        dark: HoloDynamicColor(red: 236 / 255, green: 231 / 255, blue: 221 / 255, alpha: 0.22)
+    )
+    /// 纸感开关关闭态拇指（亮 #FFFFFF，暗 #CFC9BD）
+    static let holoToggleThumbOff = v4(0xFFFFFF, 0xCFC9BD)
     /// 盈亏月相盘色：无论浅色或深色模式，月球暗面恒为深炭微光、亮面恒为暖银月白（避免深色模式下明暗面反转成黑月）
     static let holoMoonShadowBase = v4(0x2A2724, 0x201D1A)
     static let holoMoonShadowEdge = v4(0x3B4654, 0x2C3440)
@@ -431,6 +439,12 @@ extension Font {
     static func holoEditorialSerif(size: CGFloat, bold: Bool = false) -> Font {
         let name = bold ? "HoloNoteSerif-Bold" : "HoloNoteSerif-Regular"
         return .custom(name, size: size, relativeTo: size >= 24 ? .title2 : .body)
+    }
+
+    /// 固定字号的刊物衬线体（随包思源宋体）：不随系统动态字体缩放，满足原型 1:1 固定 pt。
+    /// HoloMac 不随包该字体文件，会自动回退系统字体，属预期。
+    static func holoEditorialSerifFixed(size: CGFloat, bold: Bool = false) -> Font {
+        .custom(bold ? "HoloNoteSerif-Bold" : "HoloNoteSerif-Regular", fixedSize: size)
     }
 
     /// 超大标题，用于金额显示；跟随系统动态字体缩放。
@@ -918,6 +932,7 @@ struct HoloSheetShellModifier: ViewModifier {
         content
             .background(Color.holoBackground.ignoresSafeArea())
             .scrollContentBackground(.hidden)
+            .presentationBackground(Color.holoBackground)
     }
 }
 
@@ -925,6 +940,13 @@ extension View {
     /// 弹层统一壳，sheet / fullScreenCover 内容根部套用。
     func holoSheetShell() -> some View {
         modifier(HoloSheetShellModifier())
+    }
+
+    /// 表单/分组列表统一底面：隐藏系统灰底 + 铺满品牌深浅背景（搭配 Section/Row 的 `.listRowBackground(Color.holoToolSurface)` 使用，杜绝深色模式系统灰行）
+    func holoFormSurface() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(Color.holoToolBackground.ignoresSafeArea())
     }
 }
 

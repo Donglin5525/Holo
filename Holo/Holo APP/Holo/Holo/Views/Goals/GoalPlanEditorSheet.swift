@@ -213,17 +213,25 @@ struct GoalPlanEditorSheet: View {
                 NavigationStack {
                     List(HabitRepository.shared.activeHabits, id: \.id) { habit in
                         Button(habit.name) { add(id: habit.id, type: .habit, title: habit.name); showHabitPicker = false }
-                    }.navigationTitle("选择已有习惯")
+                            .listRowBackground(Color.holoToolSurface)
+                    }
+                    .holoFormSurface()
+                    .navigationTitle("选择已有习惯")
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { showHabitPicker = false } } }
                 }
+                .presentationBackground(Color.holoToolBackground)
             }
             .sheet(isPresented: $showTaskPicker) {
                 NavigationStack {
                     List(TodoRepository.shared.activeTasks, id: \.id) { task in
                         Button(task.title) { add(id: task.id, type: .task, title: task.title); showTaskPicker = false }
-                    }.navigationTitle("选择已有任务")
+                            .listRowBackground(Color.holoToolSurface)
+                    }
+                    .holoFormSurface()
+                    .navigationTitle("选择已有任务")
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { showTaskPicker = false } } }
                 }
+                .presentationBackground(Color.holoToolBackground)
             }
         }
         .onChange(of: payload) { _, next in changed = initialPayload != nil && next != initialPayload }

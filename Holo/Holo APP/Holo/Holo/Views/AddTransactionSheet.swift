@@ -185,9 +185,11 @@ struct AddTransactionSheet: View {
             guard let transaction = editingTransaction else { return false }
             let originalAmount = String(describing: abs(transaction.amount.decimalValue))
             return amountString != originalAmount
+                || transactionType != transaction.transactionType
                 || selectedCategory != transaction.category
                 || selectedAccount?.objectID != transaction.account?.objectID
                 || note != (InstallmentNoteSanitizer.clean(transaction.note) ?? "")
+                || remark != (transaction.remark ?? "")
                 || !Calendar.current.isDate(selectedDate, inSameDayAs: transaction.date)
                 || selectedProject?.id != transaction.financeProjectId
         } else {
@@ -361,6 +363,22 @@ struct AddTransactionSheet: View {
                     await loadCategories()
                     if let category = prefill.category {
                         selectedCategory = category
+                    } else if let subName = prefill.subCategoryName, !subName.isEmpty {
+                        let parentId = prefill.primaryCategoryName.flatMap { primaryName in
+                            categories.first(where: {
+                                $0.transactionType == prefill.type && $0.isTopLevel && !$0.isSystem && $0.name == primaryName
+                            })?.id
+                        }
+                        if let parentId,
+                           let matched = categories.first(where: {
+                               $0.transactionType == prefill.type && $0.parentId == parentId && $0.name == subName
+                           }) {
+                            selectedCategory = matched
+                        } else if let matched = categories.first(where: {
+                            $0.transactionType == prefill.type && $0.isSubCategory && $0.name == subName
+                        }) {
+                            selectedCategory = matched
+                        }
                     }
                 }
             } else {
@@ -491,6 +509,7 @@ struct AddTransactionSheet: View {
             Text(isEditMode ? String(localized: "编辑交易") : String(localized: "记一笔"))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(.holoToolText)
+                .accessibilityAddTraits(.isHeader)
 
             HStack(spacing: 0) {
                 HoloIconButton(systemName: "xmark", title: "关闭", showsSurface: true) {
@@ -502,7 +521,6 @@ struct AddTransactionSheet: View {
                 }
 
                 Spacer(minLength: 0)
-                .accessibilityAddTraits(.isHeader)
 
                 if isEditMode {
                     HoloIconButton(systemName: "doc.on.doc", title: "复制", showsSurface: true) {
@@ -524,7 +542,11 @@ struct AddTransactionSheet: View {
                                 .foregroundColor(canSave ? .holoToolText : .holoToolTextSecondary.opacity(0.5))
                         }
                     }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(!canSave || isSaving)
                 .accessibilityIdentifier("transactionSheet.saveButton")
             }
@@ -539,11 +561,7 @@ struct AddTransactionSheet: View {
     private var transactionEntryInputs: some View {
         VStack(alignment: .leading, spacing: 10) {
             amountInputField
-                    .frame(minWidth: 44, minHeight: 44)
-                    .padding(.horizontal, 4)
-                    .contentShape(Rectangle())
             noteInputField
-                .buttonStyle(.plain)
         }
     }
 
@@ -701,6 +719,8 @@ struct PendingTransactionPrefill {
     let note: String?
     let type: TransactionType
     let category: Category?
+    var primaryCategoryName: String? = nil
+    var subCategoryName: String? = nil
     let date: Date?
     /// 用户话中点名且命中的账户（2026-11-01 聊天账户识别）：改分类手动入账时账户不回退默认
     let account: Account?
@@ -1124,6 +1144,7 @@ struct RefundPickerSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(Color.holoToolSurface)
                 }
             }
             #if canImport(UIKit)
@@ -1131,8 +1152,8 @@ struct RefundPickerSheet: View {
             #else
             .listStyle(.inset)
             #endif
-            .scrollContentBackground(.hidden)
-            .background(Color.holoToolBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(String(localized: "退款记录"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

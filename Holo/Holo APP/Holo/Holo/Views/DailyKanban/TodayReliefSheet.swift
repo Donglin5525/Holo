@@ -699,7 +699,10 @@ struct TodayReliefSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        .background(Color.holoToolBackground)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+        }
     }
 
     private func pendingAcknowledgementCount(_ candidate: HoloTodayReliefCandidate) -> Int {

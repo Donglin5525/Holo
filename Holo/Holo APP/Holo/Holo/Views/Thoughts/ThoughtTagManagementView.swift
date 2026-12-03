@@ -361,10 +361,11 @@ private struct TagThoughtListView: View {
                             thoughtRow(thought)
                                 .contentShape(Rectangle())
                                 .onTapGesture { selectedThoughtId = thought.id }
+                                .listRowBackground(Color.clear)
                         }
                     }
                     .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
+                    .holoFormSurface()
                 }
             }
             .background(Color.holoBackground)

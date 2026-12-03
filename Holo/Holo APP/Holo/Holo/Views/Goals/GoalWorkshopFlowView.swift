@@ -289,24 +289,28 @@ struct GoalWorkshopFlowView: View {
     private func correctionSheet(_ fact: GoalWorkshopFact) -> some View {
         NavigationStack {
             Form {
-                Section {
-                    Text(fact.text).foregroundStyle(.secondary)
-                } header: {
-                    Text("原来的说法")
-                }
-                Section {
-                    TextField("更准确的说法是…", text: $correctionText, axis: .vertical)
-                        .lineLimit(1...4)
-                        .disabled(isBusy)
-                } header: {
-                    Text("纠正")
-                }
-                if let errorText {
+                Group {
                     Section {
-                        Text(errorText).foregroundStyle(Color.holoToolError)
+                        Text(fact.text).foregroundStyle(.secondary)
+                    } header: {
+                        Text("原来的说法")
+                    }
+                    Section {
+                        TextField("更准确的说法是…", text: $correctionText, axis: .vertical)
+                            .lineLimit(1...4)
+                            .disabled(isBusy)
+                    } header: {
+                        Text("纠正")
+                    }
+                    if let errorText {
+                        Section {
+                            Text(errorText).foregroundStyle(Color.holoToolError)
+                        }
                     }
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
+            .holoFormSurface()
             .navigationTitle("纠正这条")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

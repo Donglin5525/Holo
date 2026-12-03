@@ -554,7 +554,10 @@ struct HabitTodayRecordSheet: View {
         .padding(.top, HoloSpacing.sm)
         .padding(.bottom, HoloSpacing.sm)
         .padding(.horizontal, HoloSpacing.page)
-        .background(.ultraThinMaterial)
+        .background(Color.holoToolBackground)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+        }
         .onAppear { inlineNoteFocused = true }
     }
 
@@ -793,7 +796,10 @@ struct HabitTodayRecordSheet: View {
             .padding(.top, HoloSpacing.sm)
             .padding(.bottom, HoloSpacing.sm)
             .padding(.horizontal, HoloSpacing.page)
-            .background(.ultraThinMaterial)
+            .background(Color.holoToolBackground)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+            }
             .disabled(isSaving)
         }
     }

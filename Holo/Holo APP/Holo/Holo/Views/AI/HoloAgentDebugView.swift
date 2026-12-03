@@ -22,7 +22,8 @@ struct HoloAgentDebugView: View {
 
     var body: some View {
         Form {
-            Section("测试问题") {
+            Group {
+                Section("测试问题") {
                 TextField("输入要分析的问题", text: $question, axis: .vertical)
                     .lineLimit(2...4)
 
@@ -74,7 +75,10 @@ struct HoloAgentDebugView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            }
+            .listRowBackground(Color.holoToolSurface)
         }
+        .holoFormSurface()
         .navigationTitle("Agent 调试")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)

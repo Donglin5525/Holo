@@ -265,7 +265,7 @@ private struct TextScannerOverlayView: View {
             RecognizedTextPanel(text: state.recognizedText)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(.systemBackground).ignoresSafeArea(edges: .top))
+        .background(Color.holoToolBackground.ignoresSafeArea(edges: .top))
     }
 
     private var topBar: some View {
@@ -273,19 +273,19 @@ private struct TextScannerOverlayView: View {
             Button(action: onCancel) {
                 Image(systemName: "xmark")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.primary)
+                    .foregroundColor(.holoToolText)
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color(.systemGray5)))
+                    .background(Circle().fill(Color.holoToolSurface))
             }
             .accessibilityLabel(String(localized: "取消"))
             Spacer()
             if !state.recognizedText.isEmpty {
                 Text(String(localized: "已识别 \(state.recognizedText.count) 字"))
                     .font(ThoughtLayout.metadata)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.holoToolTextSecondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(Color(.systemGray6)))
+                    .background(Capsule().fill(Color.holoToolSurface))
             }
         }
     }

@@ -101,16 +101,21 @@ struct PrimaryCategoryDispositionView: View {
     var body: some View {
         NavigationStack {
             List {
-                summarySection
-                blockerSection
-                modeSection
+                Group {
+                    summarySection
+                    blockerSection
+                    modeSection
 
-                if mode == .moveChildren {
-                    moveChildrenSection
-                } else {
-                    disposeGroupSection
+                    if mode == .moveChildren {
+                        moveChildrenSection
+                    } else {
+                        disposeGroupSection
+                    }
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(String(localized: "删除分组「\(sourceName)」"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

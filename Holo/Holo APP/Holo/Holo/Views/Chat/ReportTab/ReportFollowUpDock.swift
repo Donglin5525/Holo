@@ -30,7 +30,10 @@ struct ReportFollowUpDock: View {
         .padding(.horizontal, 23)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .background(.ultraThinMaterial)
+        .background(Color.holoToolBackground)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+        }
     }
 
     // MARK: 输入态

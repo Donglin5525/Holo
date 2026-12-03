@@ -557,7 +557,9 @@ private struct CalendarScaleDatePickerSheet: View {
                     }
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
+        .holoSheetShell()
         .presentationDetents([.medium, .large])
     }
 }

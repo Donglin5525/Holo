@@ -37,6 +37,7 @@ struct LegalDocumentSheet: View {
                     }
                 }
         }
+        .holoSheetShell()
     }
 }
 
@@ -145,19 +146,19 @@ enum LegalHTMLTemplates {
 
     private static let baseCSS = """
     :root {
-        --bg: #ffffff;
+        --bg: #fdfcf8;
         --fg: #1a1a1a;
         --muted: #666666;
-        --accent: #007AFF;
-        --border: #e5e5e5;
+        --accent: #EA580C;
+        --border: #e9e4da;
     }
     @media (prefers-color-scheme: dark) {
         :root {
-            --bg: #1c1c1e;
+            --bg: #0e0e10;
             --fg: #f5f5f7;
-            --muted: #a1a1a6;
-            --accent: #0a84ff;
-            --border: #38383a;
+            --muted: #a8a8a8;
+            --accent: #ff8a5c;
+            --border: #2c2c30;
         }
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }

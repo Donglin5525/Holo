@@ -90,19 +90,22 @@ struct CategoryDeletionImpactView: View {
     var body: some View {
         NavigationStack {
             List {
-                impactSummarySection
+                Group {
+                    impactSummarySection
 
-                if !snapshot.blockers.isEmpty {
-                    precheckBlockerSection
+                    if !snapshot.blockers.isEmpty {
+                        precheckBlockerSection
+                    }
+
+                    dispositionSection
+
+                    if option == .move, !budgetConflicts.isEmpty {
+                        budgetConflictSection
+                    }
+
+                    transactionListSection
                 }
-
-                dispositionSection
-
-                if option == .move, !budgetConflicts.isEmpty {
-                    budgetConflictSection
-                }
-
-                transactionListSection
+                .listRowBackground(Color.holoToolSurface)
             }
             .navigationTitle(String(localized: "删除「\(sourceName)」"))
             #if canImport(UIKit)

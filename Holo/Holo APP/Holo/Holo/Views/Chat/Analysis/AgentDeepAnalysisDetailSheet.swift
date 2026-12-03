@@ -546,7 +546,10 @@ struct AgentDeepAnalysisDetailSheet: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
+            .background(Color.holoToolBackground)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+            }
         }
         .safeAreaInset(edge: .bottom) {
             if let controller = followUpController {
@@ -561,7 +564,8 @@ struct AgentDeepAnalysisDetailSheet: View {
                 question: userQuestion,
                 scopeLabel: result.scope?.displayLabel,
                 generatedAt: askedAt,
-                digest: shareDigest
+                digest: shareDigest,
+                result: result
             )
         }
     }

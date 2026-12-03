@@ -87,7 +87,7 @@ struct UnifiedIconGrid: View {
     }
 
     private var emojiGrid: some View {
-        EmojiCatalogGrid(currentIcon: currentIcon) { emoji in
+        EmojiCatalogGrid(currentIcon: currentIcon, embedded: emojiPaneMaxHeight != nil) { emoji in
             onSelect(emoji)
         }
     }

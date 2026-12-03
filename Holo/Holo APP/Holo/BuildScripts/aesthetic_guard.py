@@ -57,7 +57,42 @@ RULES = {
         "pattern": re.compile(r"\.shadow\s*\("),
         "advice": "默认无阴影；仅真正悬浮容器使用 .holoSurface(.floating)",
     },
+    "rawSystemGray": {
+        "pattern": re.compile(
+            r"Color\s*\(\s*\.(?:(?:secondary|tertiary)?[Ss]ystem(?:Grouped)?Background|systemGray[456])\s*\)"
+        ),
+        "advice": "禁止裸用系统灰/系统背景色（深色模式下会发灰），改用 Color.holoToolBackground / Color.holoToolSurface / Color.holoToolInset",
+    },
+    "unstyledFormList": {
+        "pattern": None,
+        "advice": "Form / List 必须挂 .holoFormSurface()（或 .holoSheetShell()/.scrollContentBackground(.hidden)）并设置 .listRowBackground(Color.holoToolSurface)（或 Color.clear），防止深色模式露出系统灰行",
+    },
 }
+
+FORM_LIST_RE = re.compile(r"^\s*(?:Form|List)\s*(?:\(|\{)")
+
+
+def count_unstyled_form_lists(code_lines):
+    """检查非 #Preview 代码中未去灰的 Form / List 数量。"""
+    cnt = 0
+    in_preview = False
+    n = len(code_lines)
+    for idx, ln in enumerate(code_lines):
+        if ln.lstrip().startswith("#Preview"):
+            in_preview = True
+        if in_preview:
+            continue
+        if FORM_LIST_RE.match(ln):
+            window = "\n".join(code_lines[idx : min(n, idx + 180)])
+            has_scb = (
+                ".scrollContentBackground(.hidden)" in window
+                or ".holoSheetShell()" in window
+                or ".holoFormSurface()" in window
+            )
+            has_lrb = ".listRowBackground(" in window
+            if not has_scb or not has_lrb:
+                cnt += 1
+    return cnt
 
 
 def strip_line_comment(line):
@@ -103,10 +138,13 @@ def collect_findings():
                     continue
                 if rule_name == "legacyCard" and fn in LEGACY_CARD_EXEMPT_FILES:
                     continue
-                if rule_name == "rawShadow" and not in_ui_dir:
+                if rule_name in ("rawShadow", "rawSystemGray", "unstyledFormList") and not in_ui_dir:
                     continue
-                pat = cfg["pattern"]
-                cnt = sum(len(pat.findall(ln)) for ln in code_lines)
+                if rule_name == "unstyledFormList":
+                    cnt = count_unstyled_form_lists(code_lines)
+                else:
+                    pat = cfg["pattern"]
+                    cnt = sum(len(pat.findall(ln)) for ln in code_lines)
                 if cnt:
                     findings[rule_name][rel] = cnt
 

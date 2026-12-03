@@ -322,7 +322,10 @@ private struct ConvergenceSuggestionCard: View {
                 HStack(spacing: HoloSpacing.xs) {
                     TextField("主题名", text: $renamedTitle)
                         .font(ThoughtLayout.title)
-                        .textFieldStyle(.roundedBorder)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: HoloRadius.sm))
+                        .overlay(RoundedRectangle(cornerRadius: HoloRadius.sm).stroke(Color.holoToolBorder, lineWidth: 0.5))
                     Button {
                         let trimmed = renamedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !trimmed.isEmpty {

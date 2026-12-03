@@ -34,8 +34,9 @@ struct ThoughtOrganizationSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Toggle("AI 智能整理", isOn: $automatic)
+                Group {
+                    Section {
+                        Toggle("AI 智能整理", isOn: $automatic)
                         .accessibilityIdentifier("thoughts.settings.automatic")
                     Toggle("自动形成新主题", isOn: $newTopics).disabled(!automatic)
                         .accessibilityIdentifier("thoughts.settings.newTopics")
@@ -145,6 +146,8 @@ struct ThoughtOrganizationSettingsView: View {
                 Section {
                     Button("清理想法数据") { destination = .clear }
                 } footer: { Text("清理的数据进入最近删除，自动整理不会代替你删除想法。") }
+                }
+                .listRowBackground(Color.holoToolSurface)
             }
             .tint(.holoPrimary)
             .navigationTitle("想法设置")

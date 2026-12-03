@@ -1094,7 +1094,9 @@ struct TaskQuadrantRulesSheet: View {
                     Button(String(localized: "完成")) { dismiss() }
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
+        .holoSheetShell()
         .presentationDetents([.medium, .large])
     }
 }

@@ -325,41 +325,32 @@ struct HabitTodayView: View {
         }
     }
 
-    // MARK: 头部（日期 + 今日的灯 + 补录入口；「已记录 N 项」挪到第二行，P1 光归处）
+    // MARK: 头部（日期已上移到页面头刊头；这里只留今日的灯 + 补录文字入口）
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-            HStack(spacing: 6) {
-                Text(dateLineText)
-                    .font(.system(size: 13))
-                    .foregroundColor(.holoToolTextSecondary)
-
-                Spacer(minLength: 0)
-
-                Button {
-                    presentedSheet = .retroactive
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 11))
-                            .foregroundColor(.holoToolTextSecondary)
-                        Text(String(localized: "补录"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(.holoToolText)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 30)
-                    .background(Capsule().fill(Color.holoToolInset))
-                }
-                .buttonStyle(HoloPressStyle())
-                .accessibilityIdentifier("habit.today.retroactive")
-            }
-            .accessibilityElement(children: .combine)
-
+        HStack(spacing: HoloSpacing.sm) {
             if !model.todayLights.isEmpty {
                 todayLightsRow
+            } else {
+                Spacer(minLength: 0)
             }
+            retroactiveLink
         }
+    }
+
+    private var retroactiveLink: some View {
+        Button {
+            presentedSheet = .retroactive
+        } label: {
+            Text(String(localized: "补录"))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.holoToolText)
+                .underline(true, color: .holoToolBorder)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(HoloPressStyle())
+        .accessibilityIdentifier("habit.today.retroactive")
     }
 
     /// 第二行：今天点亮了 N / M + 一排小灯（M > 12 只留文字；飞行落地前 N 与小灯先压住）
@@ -400,17 +391,6 @@ struct HabitTodayView: View {
         .animation(HoloAnimation.lightLandPulse, value: lit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("今天点亮了 \(lit) / \(lights.count)"))
-    }
-
-    private static let dateLineFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale.current
-        formatter.setLocalizedDateFormatFromTemplate("MMMMd EEEE")
-        return formatter
-    }()
-
-    private var dateLineText: String {
-        Self.dateLineFormatter.string(from: model.projectionNow)
     }
 
     // MARK: 分节列表（今天的打卡主角 → 记数字 → 每周每月 → 想减少的事）
@@ -1018,7 +998,10 @@ private struct RetroactiveHabitPicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.holoToolSurface)
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(String(localized: "选择要补录的习惯"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

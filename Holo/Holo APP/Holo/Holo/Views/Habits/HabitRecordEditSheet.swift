@@ -95,6 +95,7 @@ struct HabitRecordEditSheet: View {
             Spacer(minLength: 0)
         }
         .padding(HoloSpacing.lg)
+        .holoSheetShell()
         .presentationDetents([.height(300)])
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {

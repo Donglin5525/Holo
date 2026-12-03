@@ -28,45 +28,47 @@ struct HabitFolderManagementPage: View {
 
     var body: some View {
         List {
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(Color.holoToolError)
-            }
-            if model.folders.isEmpty {
-                Text("你可以把同一主题的习惯放在一起。")
-                    .foregroundStyle(Color.holoToolTextSecondary)
-            }
-            ForEach(model.folders) { folder in
-                Button {
-                    selectedFolder = folder
-                } label: {
-                    HStack(spacing: HoloSpacing.sm) {
-                        HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
-                        Text(folder.name)
+            Group {
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Color.holoToolError)
+                }
+                if model.folders.isEmpty {
+                    Text("你可以把同一主题的习惯放在一起。")
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+                ForEach(model.folders) { folder in
+                    Button {
+                        selectedFolder = folder
+                    } label: {
+                        HStack(spacing: HoloSpacing.sm) {
+                            HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
+                            Text(folder.name)
+                        }
+                        .foregroundStyle(Color.holoToolText)
+                        .frame(minHeight: 44)
                     }
-                    .foregroundStyle(Color.holoToolText)
-                    .frame(minHeight: 44)
-                }
-                .swipeActions(allowsFullSwipe: false) {
-                    Button(role: .destructive) { pendingDelete = folder } label: {
-                        Label("删除", systemImage: "trash")
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button(role: .destructive) { pendingDelete = folder } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                    }
+                    .contextMenu {
+                        Button("删除文件夹", role: .destructive) { pendingDelete = folder }
                     }
                 }
-                .contextMenu {
-                    Button("删除文件夹", role: .destructive) { pendingDelete = folder }
-                }
-            }
-            .onMove(perform: moveFolders)
+                .onMove(perform: moveFolders)
 
-            Button {
-                showCreate = true
-            } label: {
-                Label("新建文件夹", systemImage: "plus")
-                    .frame(minHeight: 44)
+                Button {
+                    showCreate = true
+                } label: {
+                    Label("新建文件夹", systemImage: "plus")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("habit.folders.create")
             }
-            .accessibilityIdentifier("habit.folders.create")
+            .listRowBackground(Color.holoToolSurface)
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.holoToolBackground)
+        .holoFormSurface()
         .navigationTitle("管理文件夹")
         .toolbar {
             if model.folders.count > 1 {
@@ -157,23 +159,25 @@ private struct HabitFolderEditor: View {
 
     var body: some View {
         List {
-            TextField("文件夹名称", text: $name)
-                .accessibilityIdentifier("habit.folders.name")
-            appearanceMenu
+            Group {
+                TextField("文件夹名称", text: $name)
+                    .accessibilityIdentifier("habit.folders.name")
+                appearanceMenu
 
-            if !candidates.isEmpty {
-                Section("移入已有习惯") {
-                    ForEach(candidates) { row in
-                        candidateRow(row)
+                if !candidates.isEmpty {
+                    Section("移入已有习惯") {
+                        ForEach(candidates) { row in
+                            candidateRow(row)
+                        }
                     }
                 }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Color.holoToolError)
+                }
             }
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(Color.holoToolError)
-            }
+            .listRowBackground(Color.holoToolSurface)
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.holoToolBackground)
+        .holoFormSurface()
         .navigationTitle(folder == nil ? "新建文件夹" : "编辑文件夹")
         .sheet(isPresented: $showEmojiPicker) {
             EmojiIconPickerSheet(currentIcon: previewEmoji) { decoration = .emoji($0) }
@@ -293,35 +297,38 @@ struct HabitFolderMoveSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(model.folders) { folder in
-                    Button {
-                        move(to: folder.id)
-                    } label: {
-                        HStack(spacing: HoloSpacing.sm) {
-                            HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
-                            Text(folder.name)
-                            Spacer()
-                            if row.folderID == folder.id {
-                                Image(systemName: "checkmark")
+                Group {
+                    ForEach(model.folders) { folder in
+                        Button {
+                            move(to: folder.id)
+                        } label: {
+                            HStack(spacing: HoloSpacing.sm) {
+                                HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
+                                Text(folder.name)
+                                Spacer()
+                                if row.folderID == folder.id {
+                                    Image(systemName: "checkmark")
+                                }
                             }
                         }
+                        .disabled(row.folderID == folder.id)
                     }
-                    .disabled(row.folderID == folder.id)
+                    if row.folderID != nil {
+                        Button("移出文件夹") { move(to: nil) }
+                    }
+                    NavigationLink {
+                        HabitFolderEditor(model: model, folder: nil, selectedHabitIDs: [row.id]) { dismiss() }
+                    } label: {
+                        Label("新建文件夹", systemImage: "plus")
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(Color.holoToolError)
+                    }
                 }
-                if row.folderID != nil {
-                    Button("移出文件夹") { move(to: nil) }
-                }
-                NavigationLink {
-                    HabitFolderEditor(model: model, folder: nil, selectedHabitIDs: [row.id]) { dismiss() }
-                } label: {
-                    Label("新建文件夹", systemImage: "plus")
-                }
-                if let errorMessage {
-                    Text(errorMessage).foregroundStyle(Color.holoToolError)
-                }
+                .listRowBackground(Color.holoToolSurface)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoToolBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle("移到文件夹")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

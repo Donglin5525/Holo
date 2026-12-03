@@ -449,36 +449,41 @@ struct GoalReviewHistorySheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if entries.isEmpty {
-                    Text("还没有分析记录").holoText(.supporting).foregroundColor(.holoToolTextSecondary)
-                }
-                ForEach(entries) { entry in
-                    Button {
-                        if let messageID = entry.reportMessageID, entry.status == .completed || entry.status == .stale {
-                            onOpen(messageID)
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(GoalAnalysisSection.dayText(entry.completedAt ?? entry.createdAt))
-                                    .holoText(.body).foregroundColor(.holoToolText)
-                                Spacer()
-                                Text(Self.statusText(entry.status))
-                                    .holoText(.metadata)
-                                    .foregroundColor(entry.status == .completed ? .holoPrimary : .holoToolTextSecondary)
-                            }
-                            Text("范围 \(GoalAnalysisSection.dayText(entry.windowStart))–\(GoalAnalysisSection.dayText(entry.snapshotCutoffAt))")
-                                .holoText(.metadata).foregroundColor(.holoToolTextSecondary)
-                            if let reason = entry.failureReason {
-                                Text(reason).holoText(.metadata).foregroundColor(.holoToolTextSecondary)
-                            }
-                        }
-                        .contentShape(Rectangle())
+                Group {
+                    if entries.isEmpty {
+                        Text("还没有分析记录").holoText(.supporting).foregroundColor(.holoToolTextSecondary)
                     }
-                    .disabled(!(entry.status == .completed || entry.status == .stale) || entry.reportMessageID == nil)
+                    ForEach(entries) { entry in
+                        Button {
+                            if let messageID = entry.reportMessageID, entry.status == .completed || entry.status == .stale {
+                                onOpen(messageID)
+                            }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(GoalAnalysisSection.dayText(entry.completedAt ?? entry.createdAt))
+                                        .holoText(.body).foregroundColor(.holoToolText)
+                                    Spacer()
+                                    Text(Self.statusText(entry.status))
+                                        .holoText(.metadata)
+                                        .foregroundColor(entry.status == .completed ? .holoPrimary : .holoToolTextSecondary)
+                                }
+                                Text("范围 \(GoalAnalysisSection.dayText(entry.windowStart))–\(GoalAnalysisSection.dayText(entry.snapshotCutoffAt))")
+                                    .holoText(.metadata).foregroundColor(.holoToolTextSecondary)
+                                if let reason = entry.failureReason {
+                                    Text(reason).holoText(.metadata).foregroundColor(.holoToolTextSecondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .disabled(!(entry.status == .completed || entry.status == .stale) || entry.reportMessageID == nil)
+                    }
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle("历史分析")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

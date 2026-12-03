@@ -710,7 +710,9 @@ private struct TopicMembershipReasonSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
+        .holoSheetShell()
         .presentationDetents([.medium])
     }
 }

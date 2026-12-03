@@ -64,7 +64,9 @@ struct InsightFeedbackSheet: View {
                         .disabled(!canSubmit || isSubmitting)
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
+        .holoSheetShell()
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(!userCorrection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
     }

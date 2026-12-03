@@ -15,14 +15,16 @@ struct VoiceRecognitionSettingsView: View {
 
     var body: some View {
         Form {
-            providerSection
-            apiKeySection
-            modelSection
-            testSection
-            dangerSection
+            Group {
+                providerSection
+                apiKeySection
+                modelSection
+                testSection
+                dangerSection
+            }
+            .listRowBackground(Color.holoToolSurface)
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.holoBackground)
+        .holoFormSurface()
         .navigationTitle("语音识别设置")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)

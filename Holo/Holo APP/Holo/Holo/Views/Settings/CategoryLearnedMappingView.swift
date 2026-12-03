@@ -101,51 +101,55 @@ struct CategoryLearnedMappingView: View {
 
     private var mappingList: some View {
         List {
-            if !expenseMappings.isEmpty {
-                Section("支出映射") {
-                    ForEach(expenseMappings) { entry in
-                        mappingRow(entry)
-                    }
-                    .onDelete { indexSet in
-                        delete(at: indexSet, from: expenseMappings)
-                    }
-                }
-            }
-
-            if !incomeMappings.isEmpty {
-                Section("收入映射") {
-                    ForEach(incomeMappings) { entry in
-                        mappingRow(entry)
-                    }
-                    .onDelete { indexSet in
-                        delete(at: indexSet, from: incomeMappings)
-                    }
-                }
-            }
-
-            Section {
-                if isRebuilding {
-                    HStack {
-                        ProgressView()
-                        Text("正在扫描交易记录…")
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextSecondary)
-                    }
-                } else {
-                    Button("从交易记录重建映射") {
-                        showRebuildConfirmation = true
+            Group {
+                if !expenseMappings.isEmpty {
+                    Section("支出映射") {
+                        ForEach(expenseMappings) { entry in
+                            mappingRow(entry)
+                        }
+                        .onDelete { indexSet in
+                            delete(at: indexSet, from: expenseMappings)
+                        }
                     }
                 }
 
-                Button("清除所有映射", role: .destructive) {
-                    showClearAllConfirmation = true
+                if !incomeMappings.isEmpty {
+                    Section("收入映射") {
+                        ForEach(incomeMappings) { entry in
+                            mappingRow(entry)
+                        }
+                        .onDelete { indexSet in
+                            delete(at: indexSet, from: incomeMappings)
+                        }
+                    }
                 }
-            } footer: {
-                Text("共 \(mappings.count) 条映射 · 已随 iCloud 同步")
-                    .font(.caption)
-                    .foregroundColor(.holoTextSecondary)
+
+                Section {
+                    if isRebuilding {
+                        HStack {
+                            ProgressView()
+                            Text("正在扫描交易记录…")
+                                .font(.holoBody)
+                                .foregroundColor(.holoTextSecondary)
+                        }
+                    } else {
+                        Button("从交易记录重建映射") {
+                            showRebuildConfirmation = true
+                        }
+                    }
+
+                    Button("清除所有映射", role: .destructive) {
+                        showClearAllConfirmation = true
+                    }
+                } footer: {
+                    Text("共 \(mappings.count) 条映射 · 已随 iCloud 同步")
+                        .font(.caption)
+                        .foregroundColor(.holoTextSecondary)
+                }
             }
+            .listRowBackground(Color.holoToolSurface)
         }
+        .holoFormSurface()
         .confirmationDialog(
             "确认清除所有 \(mappings.count) 条映射？",
             isPresented: $showClearAllConfirmation,

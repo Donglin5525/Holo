@@ -704,7 +704,10 @@ struct VisualAssetLibraryView: View {
         VStack(spacing: 12) {
             Text("重命名").font(.system(size: 16, weight: .semibold))
             TextField("贴纸名称", text: $renameText)
-                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: HoloRadius.md))
+                .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).stroke(Color.holoToolBorder, lineWidth: 0.5))
             HStack {
                 Button("取消") { renameTarget = nil }
                 Spacer()
@@ -1072,7 +1075,9 @@ private struct StickerAssetDetailSheet: View {
                 isFavorite = (asset.value(forKey: "isFavorite") as? Bool) == true
                 currentGroup = asset.groupName
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
+        .holoSheetShell()
         .presentationDetents([.large])
     }
 

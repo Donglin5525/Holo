@@ -56,6 +56,7 @@ struct TopicManagementView: View {
             } footer: {
                 Text("智能整理开启时，Holo 会核对笔记与这些主题的关系。自动整理开关、处理进度和补跑统一在想法设置中。")
             }
+            .listRowBackground(Color.holoToolSurface)
 
             if let notice {
                 Section {
@@ -63,6 +64,7 @@ struct TopicManagementView: View {
                         .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoTextSecondary)
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
         }
         .navigationTitle("主题管理")

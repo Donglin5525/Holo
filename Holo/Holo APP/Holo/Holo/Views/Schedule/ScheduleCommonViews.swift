@@ -553,7 +553,9 @@ struct ScheduleDetailSheet: View {
             } message: {
                 Text(saveFailureMessage)
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
+        .holoSheetShell()
         .presentationDetents([.medium])
     }
 

@@ -57,18 +57,22 @@ struct AIMemoryLabView: View {
 
     var body: some View {
         List {
-            // 「Holo 记忆」管理页预览（M07 开发期专用；正式入口 M08 接线后移除）
-            Section("开发预览") {
-                NavigationLink("Holo 记忆 · 管理页") {
-                    HoloMemoryCenterView(onOpenChat: {})
+            Group {
+                // 「Holo 记忆」管理页预览（M07 开发期专用；正式入口 M08 接线后移除）
+                Section("开发预览") {
+                    NavigationLink("Holo 记忆 · 管理页") {
+                        HoloMemoryCenterView(onOpenChat: {})
+                    }
                 }
+                operatingModeSection
+                domainOverviewSection
+                personalContextSection
+                toolsSection
+                recentTraceSection
             }
-            operatingModeSection
-            domainOverviewSection
-            personalContextSection
-            toolsSection
-            recentTraceSection
+            .listRowBackground(Color.holoToolSurface)
         }
+        .holoFormSurface()
         .navigationTitle("AI 记忆实验室")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
