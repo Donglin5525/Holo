@@ -193,6 +193,25 @@ test("v2.4 字典 6 个留存补盲事件名全部在白名单内（上报健康
   assert.equal(JSON.parse(byName.get("notification_settings_changed").params).scope, "weeklyReview");
 });
 
+test("v2.5 字典：notification_prompt（通知询问漏斗：说明页/系统弹窗各阶段 + 来源）在白名单内", async () => {
+  const database = createDatabase({ dbPath: ":memory:" });
+  const store = createProductEventStore(database.db);
+  const app = createTestApp({ productEventStore: store });
+
+  const events = [
+    makeEvent({ name: "notification_prompt", params: { stage: "primer_shown", source: "habit_created" } }),
+    makeEvent({ name: "notification_prompt", params: { stage: "system_granted", source: "habit_created" } }),
+  ];
+  const response = await sendEvents(app, events);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).accepted, 2);
+
+  const rows = store.listByDevice("device-a").filter((row) => row.name === "notification_prompt");
+  assert.equal(rows.length, 2);
+  const stages = rows.map((row) => JSON.parse(row.params).stage).sort();
+  assert.deepEqual(stages, ["primer_shown", "system_granted"]);
+});
+
 test("空数组、超 100 条批次、params 非对象拒绝 400", async () => {
   const app = createTestApp();
   assert.equal((await sendEvents(app, [])).status, 400);

@@ -3187,6 +3187,8 @@ const PRODUCT_EVENT_NAMES = new Set([
   "push_token_registered",
   "notification_settings_changed",
   "widget_engaged",
+  // v2.5（2026-12-02）：通知询问漏斗——说明页曝光/同意/拒绝 + 系统弹窗结果，按来源入口拆分
+  "notification_prompt",
 ]);
 
 /** 产品埋点事件归一：白名单事件名 + 扁平短字符串参数；隐私契约 = 不收用户内容。 */
