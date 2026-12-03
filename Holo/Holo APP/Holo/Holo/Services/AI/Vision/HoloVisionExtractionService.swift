@@ -177,7 +177,15 @@ enum HoloVisionImagePipeline {
     /// 保证产出 ≤ 服务端 1.5MB 上限。aggressive=true 是服务端 413 后的二次尝试（1200px 起步）。
     static func compressedJPEG(from rawData: Data, aggressive: Bool = false) -> Data? {
         #if canImport(UIKit)
-        guard let source = UIImage(data: rawData) else { return nil }
+        let source: UIImage
+        if let direct = UIImage(data: rawData) {
+            source = direct
+        } else if let imageSource = CGImageSourceCreateWithData(rawData as CFData, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
+            source = UIImage(cgImage: cgImage)
+        } else {
+            return nil
+        }
         let pixelWidth = source.size.width * source.scale
         let pixelHeight = source.size.height * source.scale
         let longestPixel = max(pixelWidth, pixelHeight)

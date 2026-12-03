@@ -62,6 +62,19 @@ final class ReceiptBookingResultSurfacerTests: XCTestCase {
         )
     }
 
+    func testRejectedImageUnreadableMessagePointsToShortcut() {
+        let result = makeResult(kind: .rejected, reasonCode: ReceiptBookingReason.rejectImageUnreadable.rawValue)
+
+        let toast = ReceiptBookingResultSurfacer.message(for: result)
+
+        XCTAssertNotNil(toast)
+        XCTAssertEqual(toast?.type, .warning)
+        XCTAssertTrue(toast?.text.contains("这笔没有入账") == true)
+        XCTAssertTrue(toast?.text.contains("没有收到有效图片") == true)
+        XCTAssertTrue(toast?.text.contains("快捷指令") == true)
+        XCTAssertFalse(toast?.text.contains("没认出可靠的金额") == true)
+    }
+
     func testRejectedWithoutReasonCodeIsOperationLogNotSurfaced() {
         // 列表里删掉待复核的留痕（kind=rejected 但无原因码）：用户自己删的不播报
         let result = makeResult(kind: .rejected, reasonCode: nil, summaryText: "已删除一条待复核记录")

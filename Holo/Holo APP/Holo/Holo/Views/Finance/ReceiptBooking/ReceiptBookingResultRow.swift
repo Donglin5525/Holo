@@ -112,6 +112,7 @@ struct ReceiptBookingResultRow: View {
         case .rejectPending: return String(localized: "订单尚未支付，没有记账")
         case .rejectFailedPayment: return String(localized: "支付未完成，没有记账")
         case .rejectForeignCurrency: return String(localized: "暂不支持外币账单")
+        case .rejectImageUnreadable: return String(localized: "没有收到有效图片，未入账")
         case .rejectUnrelated, .rejectInvalidImage: return String(localized: "没有识别到可记账内容")
         case .failureNetwork: return String(localized: "网络不可用，未入账")
         case .failureRateLimited: return String(localized: "今日识别次数已用完")

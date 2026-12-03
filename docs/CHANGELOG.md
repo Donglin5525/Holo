@@ -311,6 +311,11 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS**: 快捷指令识图记账入参防呆、文件型图片安全读取兜底与「未收到图片」误导文案根治（2026-12-03，纯客户端免后端发版；1.2.0 线上用户反馈在「综合操作」漏加截屏动作误把「获取方向」文本传进 Holo 却被误报「没认出可靠的金额」）
+  - 入参类型前置收敛：`RecognizeAndBookReceiptIntent`（同步覆盖在途 `CaptureScreenshotIntent`）的 `image: IntentFile` 参数显式声明 `supportedTypeIdentifiers: ["public.image"]`（适配 iOS 17 最低部署目标），阻止快捷指令把文本/方向/非图片输出自动连接进图片入参
+  - 读图与解码兜底：新增 `IntentFile.holoReadImageData()`，内存 `data` 为空时对文件型 `IntentFile` 开启安全作用域后从 `fileURL` 读取；`HoloVisionImagePipeline.compressedJPEG` 补齐 `CGImageSource` 解码兜底兼容特殊容器/HDR 截屏
+  - 原因码拆分与埋点补齐：`ReceiptBookingReason` 新增 `rejectImageUnreadable`（`reject.imageUnreadable`），本地 `jpeg == nil` 不再复用「没认出可靠的金额」（`.rejectInvalidImage`），明确提示检查快捷指令是否已添加并连接「截屏」（结果历史行与全能捕捉文案同步对齐），并补报 `receipt_booking_outcome (step: "capture", result: "failed")` 消除漏斗黑盒
+  - 验证：`Metadata.appintents/extract.actionsdata` 实证写入 `public.image`；`ReceiptBookingKernelTests` 57/57、`ReceiptBookingResultSurfacerTests` 16/16、`ScreenshotCapturePolicyTests` 10/10 全绿
 - **iOS**: 财务模块极端数值省略（`12345…`）全盘清扫与排版修复（2026-11-29，纯客户端免后端发版）
   - 统计分析-项目与账户页（`ProjectTabView` / `AccountTabView` / `ScopeInsightSections`）：项目详情头卡有预算时由单行四列拥挤排布改为 **2×2 双行网格**（上行总支出/总收入，下行净投入或净收益/预算剩余或超支），每格宽度翻倍并将「净收益」提升为列标题；`ScopeHeadCell` 水平内边距收至 10pt、缩放下限放宽至 `0.55`，「本期汇总」三格统一切换为 `NumberFormatter.compactCurrency`；项目与账户列表行右侧金额列声明 `.fixedSize(horizontal: true, vertical: true)` + `.layoutPriority(1)`，长项目名自动让位给金额与预算百分比
   - 账户与项目管理列表及详情页（`FinanceProjectListView` / `FinanceProjectDetailView` / `AccountListView` / `AccountDetailView`）：项目汇总卡支持收入超支出时自动显示「净收益」并补齐缩放保护；项目行与分类预算行副标预算改用 `compactCurrency` 且右侧金额列加 `.layoutPriority(1)`；项目详情与账户详情三列指标、36pt 账户大余额、信用卡本期账单与可用额度、分类构成百分比（`minWidth: 34` 兼容 `100%`）全量补齐 `.monospacedDigit()` + `.lineLimit(1)` + `.minimumScaleFactor`

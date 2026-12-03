@@ -91,6 +91,9 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
     case rejectFullyRefunded = "reject.fullyRefunded"
     case rejectForeignCurrency = "reject.foreignCurrency"
     case rejectUnrelated = "reject.unrelated"
+    /// 入口未收到有效图片或本地图片解码失败（2026-12-03 线上实锤：快捷指令误把「获取方向」文本传进来时
+    /// 原先复用 rejectInvalidImage 误报成「没认出可靠的金额」，现拆开明确提示检查快捷指令连接）
+    case rejectImageUnreadable = "reject.imageUnreadable"
     case rejectInvalidImage = "reject.invalidImage"
     // ---- 失败类 ----
     case failureNetwork = "failure.network"
@@ -124,6 +127,8 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
             return String(localized: "这是外币消费，目前只支持人民币记账。")
         case .rejectUnrelated:
             return String(localized: "这张图里没有能记账的内容。")
+        case .rejectImageUnreadable:
+            return String(localized: "没有收到有效图片，未入账。请检查快捷指令是否已添加并连接「截屏」。")
         case .rejectInvalidImage:
             return String(localized: "没认出可靠的金额，没有入账。截图仍在照片里，可以拍清楚些再试。")
         default:

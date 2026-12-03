@@ -10,9 +10,11 @@
 //
 
 import XCTest
+import AppIntents
 import CoreData
 import UserNotifications
 import UIKit
+import UniformTypeIdentifiers
 @testable import Holo
 
 @MainActor
@@ -1098,5 +1100,36 @@ final class ReceiptBookingKernelTests: XCTestCase {
             reason: .failureServer, retryable: true, userMessage: "")))
         XCTAssertFalse(serverFailure.contains("网络不可用"), "服务端故障不得报网络不可用：\(serverFailure)")
         XCTAssertTrue(serverFailure.contains("服务暂时不可用"), "服务端故障必须说明服务暂不可用：\(serverFailure)")
+    }
+
+    // MARK: - 快捷指令未收到有效图片防呆（2026-12-03 线上实锤：综合操作把「获取方向」文本传进来）
+
+    func testIntentFileHoloReadImageDataHandlesMemoryAndFileURL() throws {
+        // 1. 内存型 IntentFile 直接读取原始字节
+        let payload = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02])
+        let memoryFile = IntentFile(data: payload, filename: "receipt.jpg", type: .jpeg)
+        XCTAssertEqual(memoryFile.holoReadImageData(), payload)
+
+        // 2. 文件型 IntentFile 从磁盘路径读取
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("intent-file-test-\(UUID().uuidString).jpg")
+        try payload.write(to: tempURL)
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let diskFile = IntentFile(fileURL: tempURL, filename: "receipt.jpg", type: .jpeg)
+        XCTAssertEqual(diskFile.holoReadImageData(), payload)
+    }
+
+    func testUnreadableImageRejectReasonIsDistinctFromUnrecognizedAmount() {
+        // 快捷指令误传文本（如「面朝上」）→ 本地压图直接返回 nil，不调用后端
+        let textBytes = Data("面朝上".utf8)
+        XCTAssertNil(HoloVisionImagePipeline.compressedJPEG(from: textBytes))
+        XCTAssertNil(HoloVisionImagePipeline.compressedJPEG(from: Data()))
+
+        // 专属拒识码与文案：必须指向检查快捷指令截屏，不得误报「没认出可靠的金额」
+        let text = ReceiptBookingReason.rejectImageUnreadable.rejectionUserText
+        XCTAssertTrue(text.contains("没有收到有效图片"), "应明确告知未收到有效图片：\(text)")
+        XCTAssertTrue(text.contains("快捷指令"), "应引导排查快捷指令连接：\(text)")
+        XCTAssertFalse(text.contains("没认出可靠的金额"), "不得与 AI 拒识金额文案混淆：\(text)")
     }
 }
