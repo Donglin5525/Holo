@@ -9,6 +9,14 @@
 import SwiftUI
 
 struct SettingsAppearancePaperPage: View {
+
+    private static var daylightPaperSubtitle: String? {
+        #if os(macOS)
+        return nil
+        #else
+        return String(localized: "早晨更亮，夜里更暖。只影响首页和我的积累。")
+        #endif
+    }
     var showsBackButton: Bool = true
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,7 +50,8 @@ struct SettingsAppearancePaperPage: View {
                     HoloPropertyList {
                         paperToggleRow(
                             title: String(localized: "随时间变换纸色"),
-                            subtitle: String(localized: "早晨更亮，夜里更暖。只影响首页和我的积累。"),
+                            // macOS：Mac 版没有手机那个首页，副标题里「只影响首页和我的积累」不准确
+                            subtitle: Self.daylightPaperSubtitle,
                             isOn: $daylightPaperEnabled
                         )
                         paperToggleRow(
@@ -57,6 +66,8 @@ struct SettingsAppearancePaperPage: View {
                             .padding(.top, 4)
                     }
 
+                    // macOS：Mac 版没有手机那个首页，「首页风格」没有对象
+                    #if !os(macOS)
                     HoloSectionLabel(text: String(localized: "首页风格"))
                         .padding(.top, 26)
                     HoloPropertyList {
@@ -64,6 +75,7 @@ struct SettingsAppearancePaperPage: View {
                             homeTemplateRow(style)
                         }
                     }
+                    #endif
                 }
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.top, 12)
@@ -81,7 +93,7 @@ struct SettingsAppearancePaperPage: View {
         .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: true) { dismiss() }
     }
 
-    private func paperToggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+    private func paperToggleRow(title: String, subtitle: String?, isOn: Binding<Bool>) -> some View {
         HoloPropertyRow(title: title, subtitle: subtitle, showsChevron: false) {
             Toggle("", isOn: isOn)
                 .labelsHidden()

@@ -22,6 +22,12 @@
 #   R8 floatingConfirmDialog：全仓禁用系统 `.confirmationDialog(`（2026-12-04 东林实报设立，零存量）
 #                     → iOS 26 上系统确认菜单会变成半空浮窗且与输入框失焦竞态；统一改用
 #                       .holoBottomConfirm / .holoBottomActionSheet / .unsavedChangesAlert
+#                     HoloMac/ 豁免：这条治的是 iOS 26 的浮空菜单；macOS 上 .confirmationDialog 是
+#                       系统原生的警示表单，正是桌面端的确认惯例
+#
+# 扫描范围（2026-12-05 起）：Holo/ 与 HoloMac/。此前只扫 Holo/，Mac 专属代码是盲区——东林 12-05
+# 实报 Mac 版「设计不合理、不简洁」，盘点发现 Mac 目录里长满了 iPhone 版早已禁掉的 sparkles 图标、
+# 逐行小圆角按钮、说明书式分区图标。存量冻结进基线，新增即红。
 #
 # 用法：
 #   构建/CI：python3 aesthetic_guard.py
@@ -35,7 +41,7 @@ import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SRCROOT = os.environ.get("SRCROOT") or os.path.dirname(SCRIPT_DIR)
-SCAN_ROOT = os.path.join(SRCROOT, "Holo")
+SCAN_ROOTS = [os.path.join(SRCROOT, "Holo"), os.path.join(SRCROOT, "HoloMac")]
 BASELINE_PATH = os.path.join(SCRIPT_DIR, "aesthetic_guard_baseline.json")
 
 MIN_EXPECTED_FILES = 300
@@ -162,7 +168,10 @@ def count_unstyled_form_lists(code_lines):
                 or ".holoFormSurface()" in window
             )
             has_lrb = ".listRowBackground(" in window
-            if not has_scb or not has_lrb:
+            # macOS 原生边栏（.sidebar 样式）自带系统材质与选中高亮，
+            # 不存在「系统灰底」问题，也不需要逐行设底色
+            native_mac_sidebar = ".listStyle(.sidebar)" in window
+            if (not has_scb or not has_lrb) and not native_mac_sidebar:
                 cnt += 1
     return cnt
 
@@ -189,38 +198,45 @@ def strip_line_comment(line):
 def collect_findings():
     findings = {k: {} for k in RULES}
     total = 0
-    for root, _dirs, files in os.walk(SCAN_ROOT):
-        for fn in sorted(files):
-            if not fn.endswith(".swift"):
+    swift_files = []
+    for scan_root in SCAN_ROOTS:
+        for root, _dirs, files in os.walk(scan_root):
+            for fn in sorted(files):
+                if fn.endswith(".swift"):
+                    swift_files.append(os.path.join(root, fn))
+    for path in swift_files:
+        fn = os.path.basename(path)
+        rel = os.path.relpath(path, SRCROOT)
+        total += 1
+        try:
+            with open(path, encoding="utf-8") as fp:
+                lines = fp.read().split("\n")
+        except OSError:
+            return None
+
+        code_lines = [strip_line_comment(ln) for ln in lines]
+        # HoloMac/ 整个目录都是界面代码：裸阴影 / 裸系统灰 / 未去灰的列表同样在这里冻结
+        in_ui_dir = (rel.startswith("Holo/Views/") or rel.startswith("Holo/Components/")
+                     or rel.startswith("HoloMac/"))
+
+        for rule_name, cfg in RULES.items():
+            if rule_name == "sparklesIcon" and fn in SPARKLES_EXEMPT_FILES:
                 continue
-            path = os.path.join(root, fn)
-            rel = os.path.relpath(path, SRCROOT)
-            total += 1
-            try:
-                with open(path, encoding="utf-8") as fp:
-                    lines = fp.read().split("\n")
-            except OSError:
-                return None
-
-            code_lines = [strip_line_comment(ln) for ln in lines]
-            in_ui_dir = rel.startswith("Holo/Views/") or rel.startswith("Holo/Components/")
-
-            for rule_name, cfg in RULES.items():
-                if rule_name == "sparklesIcon" and fn in SPARKLES_EXEMPT_FILES:
-                    continue
-                if rule_name == "legacyCard" and fn in LEGACY_CARD_EXEMPT_FILES:
-                    continue
-                if rule_name in ("rawShadow", "rawSystemGray", "unstyledFormList") and not in_ui_dir:
-                    continue
-                if rule_name == "unstyledFormList":
-                    cnt = count_unstyled_form_lists(code_lines)
-                elif rule_name == "toggleInkTint":
-                    cnt = count_ink_tinted_toggles(code_lines)
-                else:
-                    pat = cfg["pattern"]
-                    cnt = sum(len(pat.findall(ln)) for ln in code_lines)
-                if cnt:
-                    findings[rule_name][rel] = cnt
+            if rule_name == "legacyCard" and fn in LEGACY_CARD_EXEMPT_FILES:
+                continue
+            if rule_name == "floatingConfirmDialog" and rel.startswith("HoloMac/"):
+                continue
+            if rule_name in ("rawShadow", "rawSystemGray", "unstyledFormList") and not in_ui_dir:
+                continue
+            if rule_name == "unstyledFormList":
+                cnt = count_unstyled_form_lists(code_lines)
+            elif rule_name == "toggleInkTint":
+                cnt = count_ink_tinted_toggles(code_lines)
+            else:
+                pat = cfg["pattern"]
+                cnt = sum(len(pat.findall(ln)) for ln in code_lines)
+            if cnt:
+                findings[rule_name][rel] = cnt
 
     if total < MIN_EXPECTED_FILES:
         return None

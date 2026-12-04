@@ -148,6 +148,34 @@ struct MemoryGalleryView: View {
     // MARK: - Navigation Bar
 
     private var navigationBar: some View {
+        #if os(macOS)
+        // macOS：「记忆长廊」是侧边栏一级页面，没有「返回」；标题在窗口标题栏，
+        // 随机漫步与找日期进窗口工具栏，页内不占一行
+        Color.clear
+            .frame(width: 0, height: 0)
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if selectedTab == .insight {
+                        MemoryViewToggleSwitch(selectedTab: $selectedTab)
+                    } else {
+                        Button {
+                            findDateModel.openWalkDirectly()
+                        } label: {
+                            Image(systemName: "smallcircle.filled.circle")
+                        }
+                        .accessibilityLabel(String(localized: "随机漫步"))
+                        .accessibilityIdentifier("memoryGallery.randomWalkEntry")
+
+                        Button {
+                            findDateModel.open()
+                        } label: {
+                            Label(String(localized: "找日期"), systemImage: "calendar")
+                        }
+                        .accessibilityIdentifier("memoryGallery.findDate")
+                    }
+                }
+            }
+        #else
         // 统一页面头（compact）：返回｜居中「记忆长廊」｜随机漫步 + 找日期；
         // 洞察 Tab 只经旧深链可达：落进来后给拨动开关作出口，此态下「找日期」对洞察无意义故不显示。
         HoloPageHeader(
@@ -183,6 +211,7 @@ struct MemoryGalleryView: View {
                 }
             }
         }
+        #endif
     }
 
     // MARK: - Tab Content

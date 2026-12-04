@@ -21,7 +21,12 @@ struct FinanceSettingsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+            // macOS：页签名在窗口工具栏的分段控件里，页内不占标题行
+            #if os(macOS)
+            Color.clear.frame(width: 0, height: 0)
+            #else
             HoloPageHeader(title: String(localized: "设置"), style: .compact, onBack: onBack)
+            #endif
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: HoloSpacing.xl) {

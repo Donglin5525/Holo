@@ -548,12 +548,23 @@ struct TaskExperienceView: View {
                 }
             },
             trailing: {
+                // macOS：这两个钮落在窗口工具栏里，用工具栏自己的无边框样式
+                #if os(macOS)
+                Button {
+                    showSearchView = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .accessibilityLabel(String(localized: "搜索任务"))
+                moreMenu
+                #else
                 HStack(spacing: HoloSpacing.xs) {
                     HoloIconButton(systemName: "magnifyingglass", title: "搜索任务", showsSurface: true) {
                         showSearchView = true
                     }
                     moreMenu
                 }
+                #endif
             },
             scopeMenu: {
                 paperScopeMenuItems
@@ -669,6 +680,10 @@ struct TaskExperienceView: View {
             Toggle(String(localized: "新版任务体验"), isOn: v2ToggleBinding)
             #endif
         } label: {
+            #if os(macOS)
+            Image(systemName: "ellipsis")
+                .accessibilityLabel(String(localized: "更多"))
+            #else
             Image(systemName: "ellipsis")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Color.holoToolText)
@@ -676,6 +691,7 @@ struct TaskExperienceView: View {
                 .background(Color.holoToolSurface, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+            #endif
         }
     }
 

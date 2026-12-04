@@ -2,9 +2,10 @@
 //  HoloMacApp.swift
 //  HoloMac
 //
-//  Holo Mac 版入口（Batch 1 · 2026-12-04）：
-//  - 升级为纸本工作台 v3 多模块外壳（MacModuleRootView）；
+//  Holo Mac 版入口：
+//  - 纸本工作台多模块外壳（MacModuleRootView）；
 //  - 原生顶部菜单栏对齐全套桌面快捷键（⌘1–8 切模块 / ⌘, 设置 / ⌘K 命令面板 / ⌘⌥S 侧边栏 / ⌘N 新建 / ⌘F 搜索）；
+//    ⌘K / ⌘F / ⌘⌥S 并入系统「显示」菜单，不另起一个名字相近的「视图」菜单；
 //  - 补齐轻量化冷启动基础服务（iCloud 账号预热、长期记忆 V2 迁移、学习映射迁移、授权撤回清理）。
 //
 
@@ -36,6 +37,11 @@ struct HoloMacApp: App {
         }
 
         // 注意：此处不再主线程同步 prepareIfNeeded——连接改为 MacAppRootView 后台执行（带 45s 超时保护）。
+
+        #if DEBUG
+        // 验收工具：--snapshot 让主窗口自己离屏落盘（被别的窗口盖住时也能后台走查）
+        MacDebugWindowSnapshot.installIfRequested()
+        #endif
     }
 
     var body: some Scene {
@@ -70,22 +76,25 @@ struct HoloMacApp: App {
                 .accessibilityIdentifier("mac.menu.newItem")
             }
 
-            // 视图菜单：命令面板 / 侧边栏 / 搜索 + DEBUG 诊断入口
-            CommandMenu(String(localized: "视图")) {
+            // 并入系统「显示」菜单（紧随系统自带的边栏开关之后）。此前另起了一个叫「视图」的
+            // 菜单，与系统的「显示」并列，两个名字相近的菜单容易找错
+            CommandGroup(after: .sidebar) {
                 Button(String(localized: "快速命令面板")) {
                     HoloShortcutBus.shared.post(.openCommandPalette)
                 }
                 .keyboardShortcut("k", modifiers: .command)
 
-                Button(String(localized: "展开 / 收起侧边栏")) {
-                    HoloShortcutBus.shared.post(.toggleSidebar)
-                }
-                .keyboardShortcut("s", modifiers: [.command, .option])
-
                 Button(String(localized: "在当前模块搜索")) {
                     HoloShortcutBus.shared.post(.searchInCurrentModule)
                 }
                 .keyboardShortcut("f", modifiers: .command)
+
+                Divider()
+
+                Button(String(localized: "展开 / 收起侧边栏")) {
+                    HoloShortcutBus.shared.post(.toggleSidebar)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
 
                 #if DEBUG
                 Divider()

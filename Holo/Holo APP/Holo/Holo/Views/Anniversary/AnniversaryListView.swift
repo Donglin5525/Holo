@@ -170,7 +170,12 @@ struct AnniversaryListView: View {
 
     private var headerView: some View {
         // 右下 FAB 已承担新增（含纪念日语境）；头部不再放第二个创建入口
+        // macOS：纪念日是侧边栏一级页面，标题在窗口工具栏，不显示返回与大标题
+        #if os(macOS)
+        EmptyView()
+        #else
         HoloPageHeader(title: "纪念日", style: .large, kicker: HoloPageHeaderKicker.date(Date()), onBack: onBack)
+        #endif
     }
 
     // MARK: - 列表（Hero 主卡 + 三组分组，保留系统 List 的滑动操作）

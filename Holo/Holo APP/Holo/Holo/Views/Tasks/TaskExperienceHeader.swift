@@ -45,6 +45,9 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        macBody
+        #else
         VStack(alignment: .leading, spacing: 0) {
             actionRow
             titleBlock
@@ -57,16 +60,54 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
         }
         .padding(.bottom, showsScopeRow ? 0 : HoloSpacing.sm)
         .background(Color.holoToolBackground)
+        #endif
     }
+
+    #if os(macOS)
+    /// macOS：操作钮（范围侧栏 / 搜索 / 更多）进窗口工具栏，内容区从范围行开始。
+    /// 四象限视图下的大标题「任务」不显示（窗口标题已是「任务」，范围切换走工具栏
+    /// 左侧的侧栏按钮）；列表 / 时间轴的大标题是「当前范围名 ▾」下拉，有功能，保留。
+    private var macBody: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if usesNativeScopeMenu {
+                titleBlock
+                    .padding(.horizontal, HoloSpacing.md)
+            }
+            if showsScopeRow {
+                scopeRow
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.leading, HoloSpacing.xs)
+            }
+        }
+        .padding(.bottom, showsScopeRow ? 0 : HoloSpacing.sm)
+        .background(Color.holoToolBackground)
+        .toolbar {
+            if showsSidebarButton {
+                ToolbarItem(placement: .navigation) {
+                    HoloIconButton(systemName: "sidebar.left", title: "范围与待确认", showsSurface: false) {
+                        onToggleScope()
+                    }
+                    .accessibilityIdentifier("tasks.sidebar")
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                trailing()
+            }
+        }
+    }
+    #endif
 
     // MARK: 返回 + 操作区（相邻圆钮保持 HoloSpacing.xs + 36pt 视觉圆 = 12pt 呼吸感间距）
 
     private var actionRow: some View {
         HStack(spacing: HoloSpacing.xs) {
+            // macOS：任务是侧边栏的一级页面，没有「返回」可言（窗口标题栏也不放返回）
+            #if !os(macOS)
             HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
                 onBack()
             }
             .accessibilityIdentifier("page.back")
+            #endif
 
             if showsSidebarButton {
                 HoloIconButton(systemName: "sidebar.left", title: "范围与待确认", showsSurface: true) {
@@ -86,6 +127,8 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 0) {
+            #if !os(macOS)
+            // macOS：日期刊头小字不显示（侧边栏品牌区已有今天的日期）
             if !dynamicTypeSize.isAccessibilitySize {
                 Text(HoloPageHeaderKicker.date(Date()))
                     .font(.system(size: 11, weight: .semibold))
@@ -94,6 +137,7 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
+            #endif
             titleControl
                 .padding(.top, 6)
             rule.padding(.top, HoloSpacing.sm)

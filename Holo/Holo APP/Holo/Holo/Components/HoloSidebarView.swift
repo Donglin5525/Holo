@@ -339,6 +339,9 @@ struct HoloSidebarView: View {
 
                         Spacer(minLength: 0)
 
+                        // macOS：侧边栏不逐行标注快捷键（「前往」菜单里看得到；
+                        // Finder / Mail / Obsidian 的侧栏同例），避免每行都挂一枚灰色小标签
+                        #if !os(macOS)
                         if let number = item.shortcutNumber {
                             Text("⌘\(number)")
                                 .font(.system(size: 10))
@@ -348,6 +351,7 @@ struct HoloSidebarView: View {
                                 .font(.system(size: 10))
                                 .foregroundColor(.holoTextPlaceholder)
                         }
+                        #endif
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)

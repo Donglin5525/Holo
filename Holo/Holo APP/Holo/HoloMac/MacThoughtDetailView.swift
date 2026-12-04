@@ -2,16 +2,19 @@
 //  MacThoughtDetailView.swift
 //  HoloMac
 //
-//  三栏工作台 · 右栏：选中想法的只读详情（Mac 专属）
+//  三栏工作台 · 右栏：选中想法的阅读态（Mac 专属）
 //
-//  正文走 ReadOnlyRichTextView（richContentJSON 优先 / content 纯文本回退，
-//  与 ThoughtCardView 同一调用口径）；标签/心情/纸感样式/附件缩略图复用
-//  想法模块既有组件与样式枚举；引用关系列「引用 / 被引用」对（点击联动跳转）。
-//  头部操作区：编辑 + 归档/移出归档 + 删除（删除 destructive + 二次确认，
-//  软删进 30 天回收站；写库与选中态联动由工作台统一承担，与 iOS 同口径）。
-//  AI 整理（Phase E）：「AI 归类」单条确认区（ThoughtTagAssignment 的
-//  confirmedAI/rejectedAI 状态流，交互对齐 iOS 编辑器 AI 归类确认区）+
-//  「你之前也写过」语义召回（ThoughtRelatedSection，含「不相关」反馈）。
+//  2026-12-05 桌面整治后的结构——只留对读者有信息量的东西：
+//    固定头部一行：时间 · 心情 ·（已归档）｜ 编辑 · 更多
+//    正文：ReadOnlyRichTextView 全文（richContentJSON 优先 / content 纯文本回退）
+//    标签 chips（点击切到该标签的浏览范围）
+//    AI 归类确认区（有待确认的 AI 标签才出现；保留 / 拒绝，交互对齐 iOS 编辑器）
+//    附件缩略图（有才出现）
+//    引用 / 被引用（有才出现；点击联动跳转）
+//    「你之前也写过」语义召回（命中才出现）
+//  去掉的：「原样」这类内部样式名、常驻的编辑/归档/删除三个按钮、每个分区标题前的图标、
+//  以及底部的「信息」区（创建时间 / 更新时间 / 来源设备编号）——归档与删除收进「更多」菜单。
+//  写库与选中态联动由工作台统一承担，与 iOS 同口径。
 //
 
 import SwiftUI
@@ -19,13 +22,13 @@ import CoreData
 
 struct MacThoughtDetailView: View {
 
-    /// 选中想法 id（nil = 引导位）
+    /// 选中想法 id（nil = 未选择）
     let thoughtId: UUID?
     /// 中栏当前列表（先命中内存，未命中再查库——引用跳转可跨范围）
     let listThoughts: [Thought]
     /// 点引用对端想法：联动切右栏（由工作台接）
     let onOpenThought: (UUID) -> Void
-    /// 点「编辑」：打开编辑器（由工作台接；Phase C）
+    /// 点「编辑」：打开编辑器（由工作台接）
     var onEditThought: (UUID) -> Void = { _ in }
     /// 点「归档/移出归档」：写库与选中态联动由工作台统一承担
     var onArchiveThought: (Thought) -> Void = { _ in }
@@ -33,22 +36,25 @@ struct MacThoughtDetailView: View {
     var onDeleteThought: (Thought) -> Void = { _ in }
     /// 点标签 chip：切到该标签的浏览范围（由工作台接）
     let onTagTap: (String) -> Void
+    /// 点主题 chip：切到该主题的浏览范围（由工作台接）
+    var onOpenTopic: ((Topic) -> Void)? = nil
 
     private let thoughtRepository = ThoughtRepository()
 
     /// 解析后的当前想法（NSManagedObject 活对象，字段变更自动反映）
     @State private var thought: Thought?
-    @State private var emojiDisplayTick = 0
 
-    // AI 归类确认区（Phase E）：当前想法的可展示 AI 标签分配（只读回显 + 确认/拒绝）
+    // AI 归类确认区：当前想法可展示的 AI 标签分配（只读回显 + 确认/拒绝）
     @State private var aiAssignments: [ThoughtTagAssignment] = []
 
-    // 附件大图浏览（复用编辑器/卡片同一交互与组件）
+    // 附件大图浏览
     @State private var showAttachmentGallery = false
     @State private var galleryStartIndex = 0
 
     // 删除二次确认（文案与 iOS 编辑器/列表删除确认同一口径）
     @State private var showDeleteConfirm = false
+    /// 「生成分享卡」面板
+    @State private var shareCardThought: Thought?
 
     var body: some View {
         Group {
@@ -63,14 +69,11 @@ struct MacThoughtDetailView: View {
             resolveThought()
             refreshAIAssignments()
         }
-        .onReceive(NotificationCenter.default.publisher(for: ThoughtTagEmojiStore.didChangeNotification)) { _ in
-            emojiDisplayTick &+= 1
-        }
         // AI 整理结果落库 / 归并应用后刷新确认区（幂等）
         .onReceive(NotificationCenter.default.publisher(for: .thoughtDataDidChange)) { _ in
             refreshAIAssignments()
         }
-        // 删除二次确认（标题/按钮/正文与 iOS 编辑器删除确认同一文案）
+        // 删除二次确认（macOS 原生确认表单）
         .confirmationDialog(
             "删除这条想法？",
             isPresented: $showDeleteConfirm,
@@ -83,7 +86,6 @@ struct MacThoughtDetailView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            // 单条删除已建批次进回收站（2026-09-06 拍板），30 天内可在最近删除自助恢复
             Text(String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"))
         }
     }
@@ -97,7 +99,7 @@ struct MacThoughtDetailView: View {
             thought = nil
             return
         }
-        if let cached = listThoughts.first(where: { $0.id == thoughtId }) {
+        if let cached = listThoughts.first(where: { $0.id == thoughtId }), cached.isRenderable {
             thought = cached
             return
         }
@@ -105,151 +107,136 @@ struct MacThoughtDetailView: View {
             ?? (try? thoughtRepository.fetchByIdInternal(thoughtId))
     }
 
-    // MARK: - 引导位（12 月纸本静默空态：衬线人文短句 + 发丝线）
+    // MARK: - 未选择（衬线短句 + 留白）
 
     private var placeholderView: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("选择一条想法")
-                .font(.holoEditorialSerifFixed(size: 24))
-                .foregroundColor(.holoToolText)
-
-            Rectangle()
-                .fill(Color.holoToolBorder.opacity(0.6))
-                .frame(width: 40, height: 0.5)
-                .padding(.vertical, 16)
-
-            Text("在左侧列表点选卡片，即可在这里阅读全文、主题标签、附件与引用脉络。")
-                .font(.system(size: 13.5))
+                .font(.holoEditorialSerifFixed(size: 20))
                 .foregroundColor(.holoToolTextSecondary)
-                .lineSpacing(5)
-                .frame(maxWidth: 320, alignment: .leading)
+            HoloHairlineDivider()
+                .frame(width: 36)
+                .padding(.top, 14)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .padding(.bottom, 80)
         .accessibilityElement(children: .combine)
     }
 
     // MARK: - 详情
 
     private func detailContent(_ thought: Thought) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: HoloSpacing.lg) {
-                headerSection(thought)
-                bodySection(thought)
-                aiClassificationSection(thought)
-                tagSection(thought)
-                attachmentSection(thought)
-                referenceSection(thought)
-                relatedSection(thought)
-                metaSection(thought)
+        VStack(spacing: 0) {
+            headerBar(thought)
+            HoloHairlineDivider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    bodySection(thought)
+                    aiClassificationSection(thought)
+                    tagSection(thought)
+                    topicSection(thought)
+                    attachmentSection(thought)
+                    referenceSection(thought)
+                    relatedSection(thought)
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 24)
+                .frame(maxWidth: 680, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(.horizontal, HoloSpacing.xl)
-            .padding(.vertical, HoloSpacing.xl)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
-        }
-        .sheet(isPresented: $showAttachmentGallery) {
-            ThoughtGalleryView(
-                attachments: thought.sortedAttachments,
-                startIndex: galleryStartIndex)
+            .sheet(isPresented: $showAttachmentGallery) {
+                ThoughtGalleryView(
+                    attachments: thought.sortedAttachments,
+                    startIndex: galleryStartIndex)
+            }
         }
     }
 
-    /// 顶部：日期 + 纸感样式签名 + 样式名 + 心情
-    private func headerSection(_ thought: Thought) -> some View {
-        HStack(spacing: HoloSpacing.md) {
-            ThoughtStyleSignature(style: thought.appearanceStyle)
+    /// 固定头部：时间 · 心情 ·（已归档）｜ 编辑 · 更多
+    private func headerBar(_ thought: Thought) -> some View {
+        HStack(spacing: 8) {
+            Text(thought.formattedDate)
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundColor(.holoToolTextSecondary)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(thought.formattedDate)
-                    .holoText(.supporting)
-                    .foregroundColor(.holoToolText)
-                Text(thought.appearanceStyle.title)
-                    .font(.holoTinyLabel)
+            if let mood = thought.moodType {
+                Text("\(mood.emoji) \(mood.displayName)")
+                    .font(.system(size: 12))
                     .foregroundColor(.holoToolTextSecondary)
             }
 
-            Spacer()
+            if thought.isArchived {
+                Text(String(localized: "已归档"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.holoTextPlaceholder)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.holoToolTextSecondary.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            }
 
-            // Phase C：右栏直达编辑（保存后本详情经托管对象自动刷新）
+            Spacer(minLength: 12)
+
             Button {
                 onEditThought(thought.id)
             } label: {
-                Label(String(localized: "编辑"), systemImage: "pencil")
-                    .font(.holoLabel)
-                    .foregroundColor(.holoToolText)
+                Text(String(localized: "编辑"))
+                    .font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.holoToolSurface)
-                    .cornerRadius(HoloRadius.sm)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: HoloRadius.sm)
-                            .stroke(Color.holoToolBorder, lineWidth: 0.5))
+                    .padding(.vertical, 4)
             }
             .buttonStyle(.plain)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.holoToolText.opacity(0.06)))
             .accessibilityIdentifier("mac.thought.editButton")
 
-            // 归档/移出归档（iOS 列表左滑的对位；文案按归档态切换）
-            Button {
-                onArchiveThought(thought)
-            } label: {
-                Label(
-                    thought.isArchived
-                        ? String(localized: "移出归档")
-                        : String(localized: "归档"),
-                    systemImage: "archivebox")
-                    .font(.holoLabel)
-                    .foregroundColor(.holoToolText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.holoToolSurface)
-                    .cornerRadius(HoloRadius.sm)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: HoloRadius.sm)
-                            .stroke(Color.holoToolBorder, lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("mac.thought.archiveButton")
-
-            // 删除：destructive + 二次确认，软删进 30 天回收站（与 iOS 同口径）
-            Button {
-                showDeleteConfirm = true
-            } label: {
-                Label(String(localized: "删除"), systemImage: "trash")
-                    .font(.holoLabel)
-                    .foregroundColor(Color.holoError)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.holoToolSurface)
-                    .cornerRadius(HoloRadius.sm)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: HoloRadius.sm)
-                            .stroke(Color.holoToolBorder, lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("mac.thought.deleteButton")
-
-            if thought.isArchived {
-                Label(String(localized: "已归档"), systemImage: "archivebox")
-                    .holoText(.metadata)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.holoToolInset)
-                    .cornerRadius(HoloRadius.sm)
-            }
-
-            if let mood = thought.moodType {
-                HStack(spacing: 4) {
-                    Text(mood.emoji)
-                    Text(mood.displayName)
+            Menu {
+                Button {
+                    onArchiveThought(thought)
+                } label: {
+                    Label(
+                        thought.isArchived
+                            ? String(localized: "移出归档")
+                            : String(localized: "归档"),
+                        systemImage: "archivebox")
                 }
-                .holoText(.metadata)
-                .foregroundColor(mood.color)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(mood.color.opacity(0.1))
-                .clipShape(Capsule())
+                Button {
+                    copyThoughtToPasteboard(thought)
+                } label: {
+                    Label(String(localized: "复制文字"), systemImage: "doc.on.doc")
+                }
+                Button {
+                    shareCardThought = thought
+                } label: {
+                    Label(String(localized: "生成分享卡"), systemImage: "square.and.arrow.up")
+                }
+                Divider()
+                Button(role: .destructive) {
+                    showDeleteConfirm = true
+                } label: {
+                    Label(String(localized: "删除想法"), systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 26, height: 24)
+                    .contentShape(Rectangle())
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel(String(localized: "更多操作"))
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 10)
+        .background(Color.holoToolBackground)
+        .sheet(item: $shareCardThought) { target in
+            ThoughtShareSheet(thought: target)
+                .frame(minWidth: 480, minHeight: 640)
         }
     }
 
@@ -263,65 +250,94 @@ struct MacThoughtDetailView: View {
             onTokenTap: { _ in },
             lineLimit: nil,
             presentationStyle: thought.appearanceStyle)
+            .onTapGesture(count: 2) {
+                onEditThought(thought.id)
+            }
     }
 
     // MARK: - 标签
 
-    /// 标签 chips（与卡片同口径：认可标签彩 chip + AI 标签灰 chip，点击切范围）
+    /// 标签 chips（认可标签 + 旧 UI 开关下的 AI 标签，点击切范围）
     @ViewBuilder
     private func tagSection(_ thought: Thought) -> some View {
         let recognizedTagNames = thought.recognizedTagNames
+        // V3 新 UI：AI 产出的标签退为内部索引，只在 AI 归类确认区出现
         let aiTagNames = ThoughtSemanticFeatureFlags.uiEnabled ? [] : thought.visibleAITagNames
         if !recognizedTagNames.isEmpty || !aiTagNames.isEmpty {
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                sectionLabel(String(localized: "标签"), systemImage: "tag")
-                FlowingChips {
-                    ForEach(recognizedTagNames, id: \.self) { name in
-                        // 颜色信息存在 ThoughtTag 上，按名称回查兼容镜像（同卡片）
-                        let tag = thought.tagArray.first {
-                            ThoughtTagNormalizer.sharesIdentity($0.name, name)
-                        }
-                        tagChip(
-                            name: name,
-                            color: tag?.tagColor ?? .holoPrimary,
-                            isAI: false)
-                    }
-                    ForEach(aiTagNames, id: \.self) { name in
-                        tagChip(name: name, color: .holoToolTextSecondary, isAI: true)
-                    }
+            FlowLayout(spacing: 6) {
+                ForEach(recognizedTagNames, id: \.self) { name in
+                    tagChip(name: name)
+                }
+                ForEach(aiTagNames, id: \.self) { name in
+                    tagChip(name: name)
                 }
             }
         }
     }
 
-    private func tagChip(name: String, color: Color, isAI: Bool) -> some View {
+    private func tagChip(name: String) -> some View {
         Button {
             onTagTap(name)
         } label: {
             HStack(spacing: 3) {
                 if let emoji = ThoughtTagEmojiStore.emoji(forKey: name) {
-                    Text(emoji)
-                        .font(.system(size: 11))
+                    Text(emoji).font(.system(size: 11))
                 }
                 Text("#\(ThoughtTagNormalizer.lastSegment(name))")
-                if isAI {
-                    Text("AI")
-                        .font(.system(size: 10, weight: .semibold))
-                }
             }
-            .holoText(.metadata)
-            .foregroundColor(color)
+            .font(.system(size: 12))
+            .foregroundColor(.holoToolTextSecondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(color.opacity(0.08))
-            .cornerRadius(HoloRadius.sm)
+            .background(Color.holoToolTextSecondary.opacity(0.09))
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(String(localized: "按标签 \(name) 浏览"))
     }
 
-    // MARK: - AI 归类（单条确认，Phase E）
+    // MARK: - 主题
+
+    /// 这条想法所属的主题（与卡片底部主题徽章同一投影口径：生效中的归属，至多全部列出）
+    @ViewBuilder
+    private func topicSection(_ thought: Thought) -> some View {
+        let topics = ThoughtTopicLinkProjection.effectiveTopics(for: thought)
+            .filter { $0.statusEnum == .active || $0.statusEnum == .classification }
+        if !topics.isEmpty {
+            FlowLayout(spacing: 6) {
+                ForEach(topics.renderable, id: \.id) { topic in
+                    topicChip(topic)
+                }
+            }
+        }
+    }
+
+    /// 主题 chip：叶形小图标是「主题」的辨识符（区别于带 # 的标签），点击切到该主题
+    private func topicChip(_ topic: Topic) -> some View {
+        Button {
+            onOpenTopic?(topic)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "leaf.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                Text(topic.title)
+                    .lineLimit(1)
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(Color.holoSuccessText)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.holoSuccess.opacity(0.09))
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.plain)
+        .disabled(onOpenTopic == nil)
+        .accessibilityLabel(String(localized: "按主题 \(topic.title) 浏览"))
+    }
+
+    // MARK: - AI 归类（单条确认）
 
     /// AI 建议标签回显 + 保留/拒绝（数据通道与交互对齐 iOS 编辑器 AI 归类确认区：
     /// fetchVisibleAIAssignments 只读回显；确认走 confirmAssignment（ai→confirmedAI），
@@ -329,15 +345,15 @@ struct MacThoughtDetailView: View {
     @ViewBuilder
     private func aiClassificationSection(_ thought: Thought) -> some View {
         if !aiAssignments.isEmpty {
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                HStack(spacing: 4) {
-                    sectionLabel(String(localized: "AI 归类"), systemImage: "sparkles")
-                    Text(String(localized: "保留合适的，拒绝不合适的"))
-                        .font(.holoTinyLabel)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    HoloAIBadge(title: "AI 归类")
+                    Text(String(localized: "合适的保留，不合适的拒绝"))
+                        .font(.system(size: 11))
                         .foregroundColor(.holoTextPlaceholder)
                 }
-                FlowingChips {
-                    ForEach(aiAssignments, id: \.id) { assignment in
+                FlowLayout(spacing: 6) {
+                    ForEach(aiAssignments.renderable, id: \.id) { assignment in
                         aiAssignmentChip(assignment, thoughtId: thought.id)
                     }
                 }
@@ -353,12 +369,8 @@ struct MacThoughtDetailView: View {
         return HStack(spacing: 4) {
             // AI 归类展示归一化后的完整主题路径（#碎碎念/加班），与列表/编辑器口径一致
             Text("#\(ThoughtTagNormalizer.displayPath(tagName))")
-                .holoText(.metadata)
-                .foregroundColor(isConfirmed ? .holoPrimary : .holoToolTextSecondary)
-
-            Text("AI")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(isConfirmed ? .holoToolWarning : .holoToolTextSecondary)
+                .font(.system(size: 12))
+                .foregroundColor(isConfirmed ? .holoToolText : .holoToolTextSecondary)
 
             if !isConfirmed {
                 Button {
@@ -370,7 +382,7 @@ struct MacThoughtDetailView: View {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(Color.holoSuccessText)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -386,7 +398,7 @@ struct MacThoughtDetailView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(Color.holoError)
-                        .frame(width: 24, height: 24)
+                        .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -394,12 +406,12 @@ struct MacThoughtDetailView: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
         .background(
             isConfirmed
-                ? Color.holoPrimary.opacity(0.08)
-                : Color.holoToolTextSecondary.opacity(0.06))
-        .cornerRadius(HoloRadius.sm)
+                ? Color.holoToolTextSecondary.opacity(0.09)
+                : Color.holoAI.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .fixedSize(horizontal: true, vertical: false)
         // 全局抑制放右键菜单（与 iOS 长按菜单对位）
         .contextMenu {
@@ -425,7 +437,7 @@ struct MacThoughtDetailView: View {
         aiAssignments = (try? thoughtRepository.fetchVisibleAIAssignments(thoughtId: thoughtId)) ?? []
     }
 
-    // MARK: - 相关旧想法（语义召回，Phase E）
+    // MARK: - 相关旧想法（语义召回）
 
     /// 「你之前也写过」：本机向量召回相关旧想法（含「不相关」反馈写入）；
     /// 复用 iOS ThoughtRelatedSection，命中才渲染、未建索引安静留空
@@ -448,52 +460,48 @@ struct MacThoughtDetailView: View {
     private func attachmentSection(_ thought: Thought) -> some View {
         let attachments = thought.sortedAttachments
         if !attachments.isEmpty {
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                sectionLabel(String(localized: "附件"), systemImage: "paperclip")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
-                    ForEach(Array(attachments.enumerated()), id: \.element.id) { index, attachment in
-                        Button {
-                            galleryStartIndex = index
-                            showAttachmentGallery = true
-                        } label: {
-                            ThoughtAttachmentThumbnailView(
-                                thumbnailData: attachment.thumbnailData,
-                                fileName: attachment.thumbnailFileName,
-                                thoughtId: thought.id)
-                        }
-                        .buttonStyle(.plain)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(Array(attachments.renderable.enumerated()), id: \.element.id) { index, attachment in
+                    Button {
+                        galleryStartIndex = index
+                        showAttachmentGallery = true
+                    } label: {
+                        ThoughtAttachmentThumbnailView(
+                            thumbnailData: attachment.thumbnailData,
+                            fileName: attachment.thumbnailFileName,
+                            thoughtId: thought.id)
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    // MARK: - 引用 / 被引用（思维链）
+    // MARK: - 引用 / 被引用
 
     /// 引用关系对。与 ThoughtRelatedSection（AI 语义召回，含「不相关」反馈写入）
-    /// 是两个概念；Phase B 只读展示 ThoughtReference 关系事实。
+    /// 是两个概念；这里只读展示 ThoughtReference 关系事实。
     @ViewBuilder
     private func referenceSection(_ thought: Thought) -> some View {
         let outgoing = linkItems(from: thought.references, peer: \.targetThought)
         let incoming = linkItems(from: thought.referencedBy, peer: \.sourceThought)
         if !outgoing.isEmpty || !incoming.isEmpty {
-            VStack(alignment: .leading, spacing: HoloSpacing.md) {
+            VStack(alignment: .leading, spacing: 10) {
                 if !outgoing.isEmpty {
-                    VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                        sectionLabel(String(localized: "引用"), systemImage: "quote.opening")
-                        ForEach(outgoing) { item in
-                            linkRow(item)
-                        }
-                    }
+                    linkGroup(String(localized: "引用"), items: outgoing)
                 }
                 if !incoming.isEmpty {
-                    VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                        sectionLabel(String(localized: "被引用"), systemImage: "link.circle")
-                        ForEach(incoming) { item in
-                            linkRow(item)
-                        }
-                    }
+                    linkGroup(String(localized: "被引用"), items: incoming)
                 }
+            }
+        }
+    }
+
+    private func linkGroup(_ title: String, items: [MacThoughtLinkItem]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            sectionLabel(title)
+            ForEach(items) { item in
+                linkRow(item)
             }
         }
     }
@@ -530,75 +538,32 @@ struct MacThoughtDetailView: View {
                 onOpenThought(peerId)
             }
         } label: {
-            HStack(alignment: .top, spacing: HoloSpacing.sm) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title)
-                        .holoText(.supporting)
-                        .foregroundColor(item.deleted ? .holoTextPlaceholder : .holoToolText)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Text(item.date.formatted(.dateTime.year().month().day()))
-                        .font(.holoTinyLabel)
-                        .foregroundColor(.holoTextPlaceholder)
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(item.title)
+                    .font(.system(size: 13))
+                    .foregroundColor(item.deleted ? .holoTextPlaceholder : .holoToolText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                if item.deleted {
-                    Text(String(localized: "已删除"))
-                        .font(.holoTinyLabel)
-                        .foregroundColor(.holoTextPlaceholder)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.holoToolTextSecondary)
-                }
+                Text(item.date.formatted(.dateTime.year().month().day()))
+                    .font(.system(size: 11))
+                    .foregroundColor(.holoTextPlaceholder)
             }
-            .padding(HoloSpacing.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: HoloRadius.md)
-                    .fill(Color.holoToolSurface))
-            .overlay(
-                RoundedRectangle(cornerRadius: HoloRadius.md)
-                    .stroke(Color.holoToolBorder, lineWidth: 0.5))
-            .contentShape(RoundedRectangle(cornerRadius: HoloRadius.md))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(item.peerThoughtId == nil)
         .accessibilityLabel(String(localized: "打开引用的想法：\(item.title)"))
     }
 
-    // MARK: - 元信息
-
-    private func metaSection(_ thought: Thought) -> some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            sectionLabel(String(localized: "信息"), systemImage: "info.circle")
-            VStack(alignment: .leading, spacing: 6) {
-                metaRow(String(localized: "创建于"),
-                        thought.createdAt.formatted(.dateTime.year().month().day().hour().minute()))
-                metaRow(String(localized: "更新于"),
-                        thought.updatedAt.formatted(.dateTime.year().month().day().hour().minute()))
-                if let deviceId = thought.createdDeviceId, !deviceId.isEmpty {
-                    metaRow(String(localized: "来源设备"), deviceId)
-                }
-            }
-            .font(.holoCaption)
+    /// 分区标题：纯排印（字距 + 弱化色），不加前置图标
+    private func sectionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(1.1)
             .foregroundColor(.holoToolTextSecondary)
-        }
-    }
-
-    private func metaRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .foregroundColor(.holoTextPlaceholder)
-            Spacer(minLength: 0)
-            Text(value)
-        }
-    }
-
-    private func sectionLabel(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.holoLabel)
-            .foregroundColor(.holoToolTextSecondary)
+            .lineLimit(1)
     }
 
     /// 正文渲染的「目标已删除」引用集合（node.noteId = 目标想法主键）
@@ -623,18 +588,4 @@ private struct MacThoughtLinkItem: Identifiable {
     let title: String
     let date: Date
     let deleted: Bool
-}
-
-// MARK: - 标签 chip 换行容器
-
-/// 简单换行排布的 chips 容器（右侧详情宽度固定，超出自动折行）
-private struct FlowingChips<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        // macOS 14 无原生 Layout 之外的轻量流式排布；用 LazyVGrid 自适应列近似
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 6)], alignment: .leading, spacing: 6) {
-            content()
-        }
-    }
 }

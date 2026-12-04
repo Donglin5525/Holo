@@ -334,6 +334,43 @@ struct FinanceLedgerView: View {
     /// 2026-11-30 风格统一：紧凑单行页面头「账本」，右侧只留图片记账与搜索；
     /// 原顶栏的日历入口移到读数行「11 月 ▾」，「今」移到读数行右侧文字链接
     private var headerView: some View {
+        #if os(macOS)
+        // macOS：「账本」这个页签名在窗口工具栏的分段控件里；页内不再占一行标题，
+        // 图片记账与搜索进窗口工具栏
+        Color.clear
+            .frame(width: 0, height: 0)
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        if receiptDraftCount > 0 {
+                            showReceiptReviewList = true
+                        } else {
+                            showReceiptBookingEntry = true
+                        }
+                    } label: {
+                        Image(systemName: "camera.viewfinder")
+                            .overlay(alignment: .topTrailing) {
+                                if receiptDraftCount > 0 {
+                                    Text(receiptDraftCount >= 100 ? "99+" : "\(receiptDraftCount)")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 4)
+                                        .background(Capsule().fill(Color.holoError))
+                                        .offset(x: 6, y: -6)
+                                }
+                            }
+                    }
+                    .accessibilityLabel(String(localized: "图片自动记账"))
+
+                    Button {
+                        showSearch = true
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    .accessibilityLabel(String(localized: "搜索"))
+                }
+            }
+        #else
         HoloPageHeader(title: String(localized: "账本"), style: .compact, onBack: isWideLayout ? nil : onBack) {
             HStack(spacing: HoloSpacing.xs) {
                 // 图片自动记账按钮：待复核有账时挂数字角标；
@@ -364,6 +401,7 @@ struct FinanceLedgerView: View {
                 }
             }
         }
+        #endif
     }
 
     /// 待复核角标刷新：读草稿目录计数（轻量小文件，与设置页同款口径）

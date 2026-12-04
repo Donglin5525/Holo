@@ -100,12 +100,16 @@ struct DailyKanbanView: View {
 
                 VStack(spacing: 0) {
                 if useNewToday {
+                    // macOS：「今天」是侧边栏一级页面，没有「返回」；标题在窗口标题栏，
+                    // 日期在侧边栏品牌区，页内不再占一行
+                    #if !os(macOS)
                     HoloPageHeader(title: String(localized: "今天"), style: .compact, onBack: { dismiss() }) {
                         Text(todayString)
                             .goalJourneyText(.metadata)
                             .foregroundStyle(Color.holoToolTextSecondary)
                             .padding(.trailing, HoloSpacing.xs)
                     }
+                    #endif
                 }
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {

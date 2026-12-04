@@ -10235,7 +10235,6 @@
 
     },
     "AI 整理" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -49975,6 +49974,86 @@
         }
       }
     },
+    "样式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Style"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "樣式"
+          }
+        }
+      }
+    },
+    "记录样式：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record style: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄樣式：%@"
+          }
+        }
+      }
+    },
+    "选择一条想法" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a thought"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇一條想法"
+          }
+        }
+      }
+    },
+    "合适的保留，不合适的拒绝" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the ones that fit and reject the rest"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合適的保留，不合適的拒絕"
+          }
+        }
+      }
+    },
+    "视图" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視圖"
+          }
+        }
+      }
+    },
     "已归档 · %lld 个" : {
       "localizations" : {
         "en" : {
@@ -55224,6 +55303,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "歸檔"
+          }
+        }
+      }
+    },
+    "移出归档" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unarchive"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移出歸檔"
           }
         }
       }
@@ -63557,6 +63652,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按標籤 %@ 篩選"
+          }
+        }
+      }
+    },
+    "按主题 %@ 浏览" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse by topic %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按主題 %@ 瀏覽"
+          }
+        }
+      }
+    },
+    "按标签 %@ 浏览" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse by tag %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按標籤 %@ 瀏覽"
           }
         }
       }
@@ -79112,6 +79239,22 @@
     "查看全部任务" : {
 
     },
+    "查看待确认的主题归属" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review pending topic suggestions"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看待確認的主題歸屬"
+          }
+        }
+      }
+    },
     "查看全部来源" : {
 
     },
@@ -81020,6 +81163,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在從 iCloud 恢復資料，稍等片刻就會顯示"
+          }
+        }
+      }
+    },
+    "正在打开 Holo…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening Holo…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在開啟 Holo…"
           }
         }
       }
@@ -85038,6 +85197,22 @@
     },
     "没有找到相关想法" : {
 
+    },
+    "这里还没有想法" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No thoughts here yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡還沒有想法"
+          }
+        }
+      }
     },
     "没有找到相关支出" : {
 

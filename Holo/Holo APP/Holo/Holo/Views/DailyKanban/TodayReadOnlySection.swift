@@ -32,8 +32,20 @@ struct TodayReadOnlySection: View {
         let title = failed && items.isEmpty ? "今天的安排暂不可用。" : items.isEmpty ? "今天还没有新的安排。" : [tasks > 0 ? "\(tasks) 件待办" : nil, schedules > 0 ? "\(schedules) 个日程" : nil].compactMap { $0 }.joined(separator: "，") + "。"
         return VStack(alignment: .leading, spacing: 8) {
             Text(title).goalJourneyText(.title).foregroundStyle(Color.holoToolText).accessibilityIdentifier("today-overview-headline")
+            #if os(macOS)
+            // macOS：正常状态下不写「当天安排与原模块保持同步。」这类说明；
+            // 有异常 / 冲突 / 空安排时仍如实说明
+            if let planMessage {
+                Text(planMessage).goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            } else if failed {
+                Text("安排读取失败，可以前往原模块核对。").goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            } else if items.isEmpty {
+                Text("安排和记录更新后，会在这里看到当天概况。").goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            }
+            #else
             Text(planMessage ?? (failed ? "安排读取失败，可以前往原模块核对。" : items.isEmpty ? "安排和记录更新后，会在这里看到当天概况。" : "当天安排与原模块保持同步。"))
                 .goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            #endif
         }
     }
     private var arrangements: some View {

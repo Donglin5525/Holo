@@ -34,12 +34,29 @@ struct SpendingProjectsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+            // macOS：页签名在窗口工具栏的分段控件里；「添加」进窗口工具栏，页内不占标题行
+            #if os(macOS)
+            Color.clear
+                .frame(width: 0, height: 0)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            showAdd = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel(String(localized: "添加固定支出"))
+                        .accessibilityIdentifier("finance.addSpendingProject")
+                    }
+                }
+            #else
             HoloPageHeader(title: String(localized: "固定支出"), style: .compact, onBack: onBack) {
                 FinanceHeaderAddButton(
                     accessibilityLabelText: String(localized: "添加固定支出"),
                     accessibilityId: "finance.addSpendingProject"
                 ) { showAdd = true }
             }
+            #endif
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     Picker("固定支出分类", selection: $selectedSegment) {

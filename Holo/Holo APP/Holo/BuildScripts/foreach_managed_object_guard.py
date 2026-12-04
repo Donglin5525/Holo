@@ -25,7 +25,13 @@ import sys
 
 SRCROOT = os.environ.get("SRCROOT", "")
 MODELS = os.path.join(SRCROOT, "Holo", "Models")
-SCAN_DIRS = [os.path.join(SRCROOT, "Holo", "Views"), os.path.join(SRCROOT, "Holo", "Components")]
+# 2026-12-05 起把 HoloMac/ 一并纳入：Mac 专属目录此前不在扫描范围里，
+# 而它直接渲染想法 / 主题 / 附件等托管对象（删想法、切范围都在这条路径上）
+SCAN_DIRS = [
+    os.path.join(SRCROOT, "Holo", "Views"),
+    os.path.join(SRCROOT, "Holo", "Components"),
+    os.path.join(SRCROOT, "HoloMac"),
+]
 
 MIN_EXPECTED_ENTITIES = 5   # Models 下实体数十个；低于此值视为沙箱拦截读取
 MIN_EXPECTED_FILES = 50     # Views 下 .swift 数百个；低于此值视为沙箱拦截读取

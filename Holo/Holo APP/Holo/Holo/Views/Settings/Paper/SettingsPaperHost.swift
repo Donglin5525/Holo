@@ -347,12 +347,15 @@ struct SettingsPaperHost: View {
         let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: settingsContentWidth ?? 834)
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
+                // macOS：「设置」在窗口标题栏，左栏直接从账号条开始
+                #if !os(macOS)
                 HoloPageHeader(
                     title: String(localized: "设置"),
                     style: .large,
                     onBack: nil,
                     topInset: 8
                 )
+                #endif
                 settingsPaperPageView
             }
             .frame(width: masterWidth)

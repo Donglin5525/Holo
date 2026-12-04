@@ -78,6 +78,26 @@ struct AccountListView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // macOS：页签名在窗口工具栏的分段控件里；「添加」进窗口工具栏，页内不占标题行
+                #if os(macOS)
+                Color.clear
+                    .frame(width: 0, height: 0)
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                if pageMode == .accounts {
+                                    showAddAccount = true
+                                } else {
+                                    showAddProject = true
+                                }
+                            } label: {
+                                Image(systemName: "plus")
+                            }
+                            .accessibilityLabel(pageMode == .accounts ? String(localized: "添加账户") : String(localized: "新建项目"))
+                            .accessibilityIdentifier(pageMode == .accounts ? "finance.addAccount" : "finance.addProject")
+                        }
+                    }
+                #else
                 HoloPageHeader(
                     title: pageMode == .accounts ? String(localized: "账户") : String(localized: "项目"),
                     style: .compact,
@@ -94,6 +114,7 @@ struct AccountListView: View {
                         }
                     }
                 }
+                #endif
 
                 pageSwitcher
 

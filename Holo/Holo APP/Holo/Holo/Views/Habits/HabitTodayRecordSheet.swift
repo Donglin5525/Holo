@@ -166,13 +166,38 @@ struct HabitTodayRecordSheet: View {
                     }
                 }
             }
+            // macOS：宽屏下这个面板嵌在右栏里，导航栏内容会全部汇进窗口工具栏——
+            // 空标题会把窗口标题清掉、日期徽章会和页签分段控件挤在一起。
+            // 嵌入态只在工具栏保留「生命周期」菜单；标题与日期徽章只在作为弹窗时才有意义
+            #if os(macOS)
+            .modifier(ClearsNavigationTitleOnlyAsSheet(isEmbeddedInSplit: isEmbeddedInSplit))
+            #else
             .navigationTitle("")
+            #endif
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(Color.holoToolBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             #endif
             .toolbar {
+                #if os(macOS)
+                if !isEmbeddedInSplit {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "关闭")) { dismiss() }
+                    }
+                }
+                if !isEmbeddedInSplit {
+                    ToolbarItem(placement: .principal) {
+                        Text(navDateBadgeText)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    lifecycleMenu
+                }
+                #else
                 if !isEmbeddedInSplit {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "关闭")) { dismiss() }
@@ -187,6 +212,7 @@ struct HabitTodayRecordSheet: View {
                 ToolbarItem(placement: .primaryAction) {
                     lifecycleMenu
                 }
+                #endif
             }
             .sheet(item: $pauseTarget) { habit in
                 HabitPauseSheet(habit: habit, onPaused: { dismiss() })
@@ -1037,5 +1063,20 @@ struct HabitTodayRecordSheet: View {
 
     private func shortDate(_ date: Date) -> String {
         Self.shortDateFormatter.string(from: date)
+    }
+}
+
+/// macOS 专用：作为弹窗呈现时清空导航标题（面板自己有日期徽章），嵌在右栏时不清——
+/// 否则会把窗口标题（当前模块名）清成空白。写成修饰符是因为 `.navigationTitle("")`
+/// 不能接在 `#if` 后面再挂修饰链。
+private struct ClearsNavigationTitleOnlyAsSheet: ViewModifier {
+    let isEmbeddedInSplit: Bool
+
+    func body(content: Content) -> some View {
+        if isEmbeddedInSplit {
+            content
+        } else {
+            content.navigationTitle("")
+        }
     }
 }

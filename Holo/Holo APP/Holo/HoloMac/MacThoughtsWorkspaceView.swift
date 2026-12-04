@@ -7,11 +7,10 @@
 //  - 侧栏：macOS 原生 List(.sidebar) 承载浏览范围树；数据层全量复用 iOS 侧栏
 //    （ThoughtBrowseScope 范围唯一事实源、ThoughtSidebarTagTreeBuilder 标签树、
 //    ThoughtSidebarPreference 置顶/展开本机导航偏好），不用 iOS 的抽屉拖拽形态
-//  - 中栏：MacThoughtListColumnView（复用 ThoughtCardView 渲染 + Repository 谓词）
-//  - 右栏：MacThoughtDetailView（Mac 专属只读详情）
-//  编辑（Phase C 交付）：工具栏「新建想法」(⌘N)、卡片右键「编辑」、右栏「编辑」
-//  统一大 sheet 打开 MacThoughtEditorView；保存走 +EditorCommit 管线，列表经
-//  .thoughtDataDidChange 通知自动刷新。
+//  - 中栏：MacThoughtListColumnView（纸底紧凑行 + Repository 谓词）
+//  - 右栏：阅读 / 就地编辑。点「编辑」或 ⌘N，编辑器直接占满右栏（2026-12-05 起不再
+//    弹窗）；完成 / Esc 回到阅读态。保存走 +EditorCommit 管线，列表经
+//    .thoughtDataDidChange 通知自动刷新。
 //  AI 整理（Phase E）：工具栏齿轮开想法设置；中栏列表头「发现新主题」触发跨想法
 //  归并确认（ConvergenceConfirmView）；归并任务与建议缓存复用 iOS 同一单例/存储。
 //
@@ -120,19 +119,20 @@ struct MacThoughtsWorkspaceView: View {
     private static let logger = Logger(subsystem: "com.holo.app", category: "MacThoughtsWorkspace")
 
     @StateObject private var model = MacThoughtsBrowserModel()
-    /// 中栏点选 → 右栏详情联动（跨栏唯一选中态）
+    /// 中栏点选 → 右栏阅读联动（跨栏唯一选中态）
     @State private var selectedThoughtId: UUID?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    /// 编辑器会话（nil = 无编辑器打开；thoughtId == nil = 新建）
-    @State private var editorRequest: MacThoughtEditorRequest?
+    /// 右栏是否处于编辑态（就地编辑：编辑器直接占右栏，不再弹窗）
+    @State private var isEditing = false
+    /// 编辑态下正在编辑的想法（nil = 新建）。与 selectedThoughtId 分开记：
+    /// 新建首次落库后列表选中要跟到新想法上，但编辑器不能因此重建
+    @State private var editingTargetId: UUID?
 
     // MARK: - AI 整理（Phase E，与 iOS ThoughtsView 同一组宿主状态）
 
     /// 跨想法标签归并确认任务（复用 iOS 单例：持久化待确认建议冷启动即恢复）
     @ObservedObject private var convergenceJob = ThoughtTagConvergenceJob.shared
     @State private var showConvergence = false
-    /// 设置中心（MacSettingsView：iCloud 同步/想法整理/关于；⌘, 同入口）
-    @State private var showSettings = false
 
     // MARK: - 本地库加载终态失败（指纹预检拒绝/装载失败）的恢复引导
 
@@ -152,70 +152,27 @@ struct MacThoughtsWorkspaceView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             MacThoughtsSidebar(model: model)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
+                .navigationSplitViewColumnWidth(min: 176, ideal: 216, max: 300)
         } content: {
             MacThoughtListColumnView(
                 model: model,
                 selectedThoughtId: $selectedThoughtId,
+                onSelectThought: selectThought,
                 onEditThought: { thoughtId in
-                    editorRequest = MacThoughtEditorRequest(thoughtId: thoughtId)
+                    selectedThoughtId = thoughtId
+                    beginEditing(thoughtId)
                 },
                 onArchiveThought: toggleArchiveThought,
                 onDeleteThought: deleteThought,
                 onDiscoverTopics: {
                     startTopicConvergence()
                 })
-                .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 620)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 560)
         } detail: {
-            MacThoughtDetailView(
-                thoughtId: selectedThoughtId,
-                listThoughts: model.thoughts,
-                onOpenThought: { selectedThoughtId = $0 },
-                onEditThought: { thoughtId in
-                    editorRequest = MacThoughtEditorRequest(thoughtId: thoughtId)
-                },
-                onArchiveThought: toggleArchiveThought,
-                onDeleteThought: deleteThought,
-                onTagTap: { tagName in
-                    model.scope = .userTag(
-                        pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(tagName)))
-                })
+            detailColumn
         }
-        .frame(minWidth: 1000, minHeight: 640)
-        .toolbar {
-            // 新建想法（Phase C）：⌘N 直达编辑器；对齐 Mac 惯例的主操作位
-            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                Button {
-                    editorRequest = MacThoughtEditorRequest(thoughtId: nil)
-                } label: {
-                    Label(String(localized: "新建想法"), systemImage: "square.and.pencil")
-                }
-                .accessibilityIdentifier("mac.thought.newButton")
-            }
-            // 设置中心：工具栏齿轮跳转到纸本双栏设置页
-            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                Button {
-                    HoloShortcutBus.shared.post(.openSettings)
-                } label: {
-                    Label(String(localized: "设置"), systemImage: "gearshape")
-                }
-                .accessibilityIdentifier("mac.thought.settingsButton")
-            }
-        }
-        // 大编辑窗（对齐 iOS fullScreenCover 的全屏语义，Mac 用大 sheet 承载）
-        .sheet(item: $editorRequest) { request in
-            MacThoughtEditorView(
-                editingThoughtId: request.thoughtId,
-                onBrowseTag: { path in
-                    // Token 菜单「查看标签」：切浏览范围（编辑器会自行关闭）
-                    model.scope = .userTag(
-                        pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(path)))
-                },
-                onDeleteThought: { thoughtId in
-                    // 编辑器删除的正是右栏选中时收掉选中态（列表经通知自动刷新）
-                    if selectedThoughtId == thoughtId { selectedThoughtId = nil }
-                })
-        }
+        // 工具栏不再放「新建想法 / 设置」：新建走侧边栏底部按钮与 ⌘N，设置走侧边栏与 ⌘,，
+        // 同一件事不在一个窗口里摆三个入口。窗口最小尺寸由 MacModuleRootView 统一声明。
         // 跨想法标签归并确认（Phase E：ConvergenceConfirmView 跨平台，直接宿主）
         .sheet(isPresented: $showConvergence) {
             ConvergenceConfirmView(
@@ -223,10 +180,6 @@ struct MacThoughtsWorkspaceView: View {
                 topicRepository: topicRepository,
                 rejectionRepository: ConvergenceRejectionRepository())
                 .frame(minWidth: 460, minHeight: 560)
-        }
-        // 设置中心（齿轮 / ⌘,）
-        .sheet(isPresented: $showSettings) {
-            MacSettingsView()
         }
         // 恢复引导层的重拉流程页（确认弹层是唯一入口闸，弹层即启动）
         .sheet(isPresented: $showRepullFromRecovery, onDismiss: {
@@ -285,17 +238,90 @@ struct MacThoughtsWorkspaceView: View {
             refreshStoreRecoveryState()
         }
         .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
-            // ⌘N 或侧边栏「写一条想法」：新建想法编辑窗
+            // ⌘N 或侧边栏「写一条想法」：右栏进入新建编辑态
             guard event?.action == .newItemAtCurrentModule else { return }
-            editorRequest = MacThoughtEditorRequest(thoughtId: nil)
+            beginCreating()
         }
         .onChange(of: model.scope) { _, _ in
             // 切浏览范围 = 换一组内容：右栏退回引导位（选中想法多半不在新范围内）
+            // 并结束编辑（编辑中的内容由编辑器退出时自动保存）
             selectedThoughtId = nil
+            isEditing = false
             // 立即按新范围重查（与 iOS onChange(drawerSelection) → reloadByDrawer
             // 同语义）。此前缺这一步：点侧栏标签/主题只换标题、列表不过滤。
             model.reload()
         }
+    }
+
+    // MARK: - 右栏（阅读 / 就地编辑）
+
+    /// 右栏：编辑态占满整栏（Obsidian 式点开即写），否则是阅读态
+    @ViewBuilder
+    private var detailColumn: some View {
+        if isEditing {
+            MacThoughtEditorView(
+                editingThoughtId: editingTargetId,
+                // 新建首次落库：列表选中跟到新想法（编辑器身份不变，不会重建）
+                onCreated: { thoughtId in
+                    if editingTargetId == nil { selectedThoughtId = thoughtId }
+                },
+                onBrowseTag: { path in
+                    model.scope = .userTag(
+                        pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(path)))
+                    isEditing = false
+                },
+                onDeleteThought: { thoughtId in
+                    // 编辑器删除的正是列表选中项时收掉选中态（列表经通知自动刷新）
+                    if selectedThoughtId == thoughtId { selectedThoughtId = nil }
+                    editingTargetId = nil
+                },
+                onFinish: {
+                    isEditing = false
+                })
+                // 身份随编辑目标走：换一条即重建并载入新目标；新建态固定为 "new"
+                .id(editingTargetId?.uuidString ?? "new")
+        } else {
+            MacThoughtDetailView(
+                thoughtId: selectedThoughtId,
+                listThoughts: model.thoughts,
+                onOpenThought: { thoughtId in
+                    selectedThoughtId = thoughtId
+                },
+                onEditThought: { thoughtId in
+                    selectedThoughtId = thoughtId
+                    beginEditing(thoughtId)
+                },
+                onArchiveThought: toggleArchiveThought,
+                onDeleteThought: deleteThought,
+                onTagTap: { tagName in
+                    model.scope = .userTag(
+                        pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(tagName)))
+                },
+                onOpenTopic: { topic in
+                    model.scope = .topic(topic.id)
+                })
+        }
+    }
+
+    /// 点列表一行：选中并联动右栏；正处于编辑态时换一条继续编辑（原编辑器退出即保存）
+    private func selectThought(_ thoughtId: UUID) {
+        selectedThoughtId = thoughtId
+        if isEditing {
+            editingTargetId = thoughtId
+        }
+    }
+
+    /// ⌘N / 侧边栏「写一条想法」：右栏进入新建编辑态
+    private func beginCreating() {
+        // 已经在一条空的新建里就不重复开（否则会把正在输入的编辑器重建一遍）
+        if isEditing, editingTargetId == nil { return }
+        selectedThoughtId = nil
+        beginEditing(nil)
+    }
+
+    private func beginEditing(_ thoughtId: UUID?) {
+        editingTargetId = thoughtId
+        isEditing = true
     }
 
     /// 库加载终态复查：失败已定 → 盖恢复引导层；恢复成功（重拉重建）→ 收掉引导层并重载
@@ -368,6 +394,8 @@ struct MacThoughtsSidebar: View {
     private let topicRepository = TopicRepository()
 
     @State private var topics: [Topic] = []
+    /// 主题 id → 想法条数（loadData 时算一次；行渲染与排序都只读这张表）
+    @State private var topicCounts: [UUID: Int] = [:]
     @State private var tagTree: [ThoughtSidebarTagNode] = []
     @State private var pins: [ThoughtSidebarPin] = []
     @State private var expandedPaths: Set<String> = []
@@ -386,7 +414,7 @@ struct MacThoughtsSidebar: View {
 
     var body: some View {
         List(selection: scopeSelection) {
-            Section(String(localized: "想法")) {
+            Section {
                 Label(String(localized: "全部想法"), systemImage: "tray.full")
                     .tag(ThoughtBrowseScope.all)
             }
@@ -402,7 +430,7 @@ struct MacThoughtsSidebar: View {
             }
 
             Section(String(localized: "主题")) {
-                ForEach(topics, id: \.id) { topic in
+                ForEach(topics.renderable, id: \.id) { topic in
                     topicRow(topic)
                 }
             }
@@ -453,6 +481,13 @@ struct MacThoughtsSidebar: View {
         // 侧栏是回看入口：空的预设主题留在管理页，不占据找回内容的空间
         topics = ((try? topicRepository.fetchVisibleTopics()) ?? [])
             .filter { topicRepository.thoughtCount(of: $0) > 0 }
+        // 与 iOS 侧栏同口径的投影计数。逐个写入而不是 Dictionary(uniqueKeysWithValues:)：
+        // 后者在 iCloud 副本出现重复主键时会抛 ObjC 异常（全库禁用，Banned API R1）
+        var counts: [UUID: Int] = [:]
+        for topic in topics {
+            counts[topic.id] = ThoughtTopicLinkProjection.effectiveActiveThoughtCount(of: topic)
+        }
+        topicCounts = counts
         let names = thoughtRepository.fetchUserRecognizedTagNames(limit: 400)
         tagTree = ThoughtSidebarTagTreeBuilder.build(from: names)
         var displayByKey: [String: String] = [:]
@@ -561,39 +596,38 @@ struct MacThoughtsSidebar: View {
     }
 
     private func topicRow(_ topic: Topic) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "leaf.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.holoSuccessText)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(topic.title)
-                    .lineLimit(1)
-                // 与 iOS 侧栏同口径的投影计数
-                Text(String(localized: "\(ThoughtTopicLinkProjection.effectiveActiveThoughtCount(of: topic)) 条想法"))
-                    .font(.holoTinyLabel)
-                    .foregroundStyle(.tertiary)
+        sidebarCountedRow(title: topic.title, count: topicCounts[topic.id])
+            .tag(ThoughtBrowseScope.topic(topic.id))
+            .contextMenu {
+                pinMenuButton(ThoughtSidebarPin(kind: .topic, topicID: topic.id, tagPathKey: nil))
             }
-        }
-        .tag(ThoughtBrowseScope.topic(topic.id))
-        .contextMenu {
-            pinMenuButton(ThoughtSidebarPin(kind: .topic, topicID: topic.id, tagPathKey: nil))
-        }
     }
 
     private func sidebarPinRow(_ pin: ThoughtSidebarPin, scope: ThoughtBrowseScope) -> some View {
+        sidebarCountedRow(
+            title: pinDisplayTitle(pin),
+            count: pin.kind == .topic ? pin.topicID.flatMap { topicCounts[$0] } : nil)
+            .tag(scope)
+            .contextMenu {
+                Button {
+                    togglePin(pin)
+                } label: {
+                    Label("取消置顶", systemImage: "pin.slash")
+                }
+            }
+    }
+
+    /// 侧栏单行：名称在左、条数靠右（等宽数字、弱化色），与 Finder / Mail 边栏的计数同位
+    private func sidebarCountedRow(title: String, count: Int?) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: pin.kind == .topic ? "leaf.fill" : "number")
-                .font(.system(size: 11))
-                .foregroundStyle(pin.kind == .topic ? Color.holoSuccessText : Color.secondary)
-            Text(pinDisplayTitle(pin))
+            Text(title)
                 .lineLimit(1)
-        }
-        .tag(scope)
-        .contextMenu {
-            Button {
-                togglePin(pin)
-            } label: {
-                Label("取消置顶", systemImage: "pin.slash")
+            Spacer(minLength: 8)
+            if let count {
+                Text("\(count)")
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
             }
         }
     }

@@ -182,11 +182,22 @@ struct PersonalView: View {
 
     // MARK: 纸本版根层（2026-12-02 R2 A1 + 2026-12-04 iPad 双栏对齐）
 
+    private static var isMac: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
     /// iPad 宽屏与竖屏 834pt 双栏纸本个人页：左栏菜单 + 右栏直出子页
     private var paperSplitRoot: some View {
         let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: personalContentWidth ?? 834)
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
+                // macOS：「个人」在窗口标题栏；设置在侧边栏（⌘,），左栏直接从内容开始，
+                // 不再与右栏的子页刊头叠两个大标题
+                #if !os(macOS)
                 HoloPageHeader(
                     title: String(localized: "个人"),
                     style: .large,
@@ -198,6 +209,7 @@ struct PersonalView: View {
                     }
                     .accessibilityIdentifier("personal.settings")
                 }
+                #endif
 
                 ScrollView(showsIndicators: false) {
                     PersonalPaperPage(
@@ -215,7 +227,7 @@ struct PersonalView: View {
                         onOpenWeeklyReview: { selectedSplitPane = .weeklyReview }
                     )
                     .padding(.horizontal, HoloSpacing.md)
-                    .padding(.top, 6)
+                    .padding(.top, Self.isMac ? 16 : 6)
                     .padding(.bottom, HoloSpacing.md)
                 }
                 .clipped()

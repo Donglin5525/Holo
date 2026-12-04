@@ -198,17 +198,44 @@ struct FinanceView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if isExpandedWidth, evidenceReviewDeepLink == nil {
+                // macOS：五个页签的切换放进窗口工具栏的分段控件（见下方 .toolbar），
+                // 不再在内容区顶部占一行
+                #if os(macOS)
+                EmptyView()
+                #else
                 financeTopTabBar
+                #endif
             }
         }
+        #if os(macOS)
+        .toolbar {
+            if evidenceReviewDeepLink == nil {
+                ToolbarItem(placement: .principal) {
+                    Picker(String(localized: "视图"), selection: $selectedTab) {
+                        ForEach(FinanceTab.allCases, id: \.self) { tab in
+                            Text(tab.displayName).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("finance.viewPicker")
+                }
+            }
+        }
+        #endif
         .overlay(alignment: .bottomTrailing) {
             // 「记一笔」只在账本/账户两个页有语义；统计/固定支出/设置页
             // 各有自己的新增入口，且设置页内容会延伸到 FAB 区域造成遮挡。
+            // macOS：记一笔走侧边栏底部按钮与 ⌘N，添加账户走账户页自己的入口，
+            // 不在内容区再悬一个加号
+            #if !os(macOS)
             if evidenceReviewDeepLink == nil,
                selectedTab == .ledger || selectedTab == .accounts {
                 addTransactionFAB
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.86).combined(with: .opacity))
             }
+            #endif
         }
         .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: selectedTab)
         .sheet(isPresented: $showAddTransaction) {

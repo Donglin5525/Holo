@@ -125,6 +125,10 @@ struct MacRichTextEditor: NSViewRepresentable {
     var suggestionKeyboardHasItems: Bool = false
     /// IME 组字状态变化回调（父视图据此推迟自动保存）
     var onCompositionChange: ((Bool) -> Void)? = nil
+    /// 正文文档高度变化回调（就地编辑时，父视图据此把图片缩略条排在正文下方）
+    var onDocumentHeightChange: ((CGFloat) -> Void)? = nil
+    /// 滚动区底部留白（长文时给贴底的图片缩略条让位，避免盖住最后几行）
+    var bottomContentInset: CGFloat = 0
     /// 「转为任务」分流回调（Phase E）：有选中文字回传 (选区文本, 选区范围)，
     /// 无选中传 (nil, nil) 表示整篇转化；由父视图落库后弹提取确认面板
     var onConvertToTask: ((String?, NSRange?) -> Void)? = nil
@@ -204,6 +208,7 @@ struct MacRichTextEditor: NSViewRepresentable {
 
         // 滚动不改变选区，但候选浮层锚点会漂移；滚动时重报光标 rect
         context.coordinator.observeScrollViewClipView(scrollView)
+        context.coordinator.observeDocumentHeight(of: textView)
 
         if initialRichJSON != nil, canonicalMarkdown != text {
             let coordinator = context.coordinator
@@ -228,6 +233,20 @@ struct MacRichTextEditor: NSViewRepresentable {
         context.coordinator.onConvertToTask = onConvertToTask
         context.coordinator.suggestionKeyboardEnabled = suggestionKeyboardEnabled
         context.coordinator.suggestionKeyboardHasItems = suggestionKeyboardHasItems
+        context.coordinator.onDocumentHeightChange = onDocumentHeightChange
+        let targetBottomInset = bottomContentInset
+        if scrollView.contentInsets.bottom != targetBottomInset {
+            scrollView.contentInsets.bottom = targetBottomInset
+            scrollView.scrollerInsets.bottom = targetBottomInset
+        }
+
+        // 展示区宽度变化会让正文重新换行：高度可能变了，重报一次
+        DispatchQueue.main.async { [weak textView] in
+            guard let textView, textView.window != nil else { return }
+            MainActor.assumeIsolated {
+                context.coordinator.onDocumentHeightChange?(Coordinator.documentHeight(of: textView))
+            }
+        }
 
         // 新建会话自动聚焦：makeNSView 时窗口可能未挂载，挂载后的首轮更新补做
         if context.coordinator.pendingFocus, textView.window != nil {
@@ -337,6 +356,7 @@ extension MacRichTextEditor {
         var onSuggestionCommand: ((SuggestionKeyboardCommand) -> Void)?
         var onCompositionChange: ((Bool) -> Void)?
         var onConvertToTask: ((String?, NSRange?) -> Void)?
+        var onDocumentHeightChange: ((CGFloat) -> Void)?
         var suggestionKeyboardEnabled = false
         var suggestionKeyboardHasItems = false
         /// autoFocus 待执行：makeNSView 时窗口可能尚未挂载，updateNSView 补做
@@ -368,6 +388,8 @@ extension MacRichTextEditor {
 
         /// 滚动重报光标的观察者
         private var clipViewObserver: NSObjectProtocol?
+        /// 正文文档高度（随内容增减 / 换行）变化的观察者
+        private var documentHeightObserver: NSObjectProtocol?
 
         init(
             text: Binding<String>,
@@ -388,6 +410,9 @@ extension MacRichTextEditor {
         deinit {
             if let clipViewObserver {
                 NotificationCenter.default.removeObserver(clipViewObserver)
+            }
+            if let documentHeightObserver {
+                NotificationCenter.default.removeObserver(documentHeightObserver)
             }
         }
 
@@ -469,6 +494,7 @@ extension MacRichTextEditor {
             normalizeTaskMetadata(after: textView)
             syncMarkdown(from: textView)
             updateTriggerState(textView)
+            onDocumentHeightChange?(Self.documentHeight(of: textView))
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -629,6 +655,30 @@ extension MacRichTextEditor {
                 }
             }
             clipView.postsBoundsChangedNotifications = true
+        }
+
+        /// 正文内容高度（排版实际用掉的高度 + 上下留白）。不用 frame：被放进展示区时
+        /// NSTextView 的 frame 可能比内容高，拿 frame 当「正文有多长」会偏大
+        static func documentHeight(of textView: NSTextView) -> CGFloat {
+            let inset = textView.textContainerInset.height
+            let used = textView.layoutManager?.usedRect(for: textView.textContainer ?? NSTextContainer())
+                .height ?? 0
+            return used + inset * 2
+        }
+
+        /// 正文高度变化即上报：frame 变化（内容增减 / 重新换行）与每次输入后各报一次
+        func observeDocumentHeight(of textView: NSTextView) {
+            textView.postsFrameChangedNotifications = true
+            documentHeightObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: textView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.onDocumentHeightChange?(Self.documentHeight(of: textView))
+                }
+            }
+            onDocumentHeightChange?(Self.documentHeight(of: textView))
         }
 
         /// 光标 rect（编辑器容器坐标）：firstRect 返回屏幕坐标，转换后统一为

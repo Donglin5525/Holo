@@ -2,13 +2,19 @@
 //  MacModuleRootView.swift
 //  HoloMac
 //
-//  Holo Mac 纸本工作台多模块外壳（Batch 1 · 2026-12-04）：
+//  Holo Mac 纸本工作台多模块外壳：
 //  - 复用 iPadOS v3 纸本侧边栏 HoloSidebarView（macOS 移除健康，共 9 入口）+ ⌘K 全局命令面板；
 //  - 根部 GeometryReader 按 HoloLayoutPolicy 实时计算侧边栏形态与主内容实得宽，
 //    向子视图注入 holoWindowWidth / holoContentWidth，使双栏纸本页面自适应；
-//  - Batch 1 就绪模块：想法（保留 Mac 原生富文本编辑器）、任务、个人（12-03 纸本双栏）、设置（12-03 纸本双栏）；
-//  - Batch 2/3/4 模块（今天 / 财务 / 习惯 / 记忆长廊 / AI 对话）以克制纸本预告态承接，逐批替换；
+//  - 桌面侧边栏只有两种形态：全宽（图标 + 文字）与图标条（60pt），可由用户收起并记住；
+//    不用 iPad 的浮层抽屉（桌面惯例是侧栏内联显示或收起，不是盖在内容上）；
+//  - 全部模块：想法 / 财务 / 任务 / 习惯 / 记忆长廊 / AI 对话 / 今天 / 个人 / 设置；
 //  - 全局跟随 DarkModeManager.shared.colorScheme。
+//
+//  2026-12-05 桌面整治：
+//  - 窗口标题随当前模块变化（此前恒为「Holo Mac」）；
+//  - 侧边栏底部「快速记录」在无新建表单的模块下真的去记一条想法（此前弹出的是命令面板）；
+//  - 窗口最小宽度交还给各模块自己声明（此前想法模块的 1000pt 最小宽把窄窗形态顶死）。
 //
 
 import SwiftUI
@@ -19,9 +25,8 @@ struct MacModuleRootView: View {
     /// 重启记忆上次停留的侧边栏目的地（首次或旧值失效/健康入口回退到想法）
     @AppStorage("mac.activeSidebarDestination") private var activeDestinationRaw: String = HoloSidebarDestination.thoughts.rawValue
 
-    /// 用户手动切换的侧边栏形态（nil = 随窗口宽度自动决定：≥1024 常驻，<1024 浮层抽屉）
-    @State private var manualSidebarVisibility: HoloLayoutPolicy.SidebarVisibility?
-    @State private var isSidebarDrawerPresented = false
+    /// 用户是否把侧边栏收成图标条（桌面惯例：记住用户的侧栏偏好）
+    @AppStorage("mac.sidebarCollapsed") private var sidebarCollapsed = false
     @State private var isCommandPalettePresented = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -29,13 +34,16 @@ struct MacModuleRootView: View {
     @State private var pendingGoalDetailId: UUID?
     @State private var pushWeeklyReviewOpen = false
 
-    /// AI 对话联动状态（Batch 3 接入）
+    /// AI 对话联动状态
     @State private var pendingGoalPlanningRequest: GoalPlanningRequest?
     @State private var chatPrefillText: String?
     @State private var chatFocusTrigger: Int = 0
 
-    /// 「今天」看板视图模型（Batch 2 接入）
+    /// 「今天」看板视图模型
     @StateObject private var todayViewModel = HoloTodayViewModel()
+
+    /// 非想法模块下「快速记录」= 写一条想法：编辑窗由外壳承载，不打断当前模块
+    @State private var quickCaptureRequest: MacThoughtEditorRequest?
 
     /// 全局深链路由 + 应用锁状态 + 外观管理器
     @ObservedObject private var deepLinkState = DeepLinkState.shared
@@ -57,32 +65,33 @@ struct MacModuleRootView: View {
         )
     }
 
+    /// 桌面侧边栏形态：窗口不够宽时自动收成图标条，否则跟随用户偏好
+    private static func sidebarVisibility(windowWidth: CGFloat, collapsed: Bool) -> HoloLayoutPolicy.SidebarVisibility {
+        if windowWidth < HoloLayoutPolicy.persistentSidebarMinWindowWidth { return .rail }
+        return collapsed ? .rail : .persistent
+    }
+
     var body: some View {
         GeometryReader { geo in
             let windowWidth = geo.size.width
-            let autoVisibility = HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: windowWidth)
-            let visibility: HoloLayoutPolicy.SidebarVisibility =
-                autoVisibility == .drawer ? .drawer : (manualSidebarVisibility ?? autoVisibility)
-            let isDrawerMode = visibility == .drawer
+            let visibility = Self.sidebarVisibility(windowWidth: windowWidth, collapsed: sidebarCollapsed)
             let contentWidth = HoloLayoutPolicy.contentWidth(windowWidth: windowWidth, sidebar: visibility)
 
-            ZStack(alignment: .leading) {
+            ZStack(alignment: .top) {
                 HStack(spacing: 0) {
-                    if !isDrawerMode {
-                        HoloSidebarView(
-                            selection: destinationBinding,
-                            visibility: visibility,
-                            isDrawerOverlay: false,
-                            onToggleVisibility: { toggleSidebar(windowWidth: windowWidth) },
-                            onOpenCommandPalette: { toggleCommandPalette() },
-                            onQuickCapture: { triggerQuickCapture() }
-                        )
+                    HoloSidebarView(
+                        selection: destinationBinding,
+                        visibility: visibility,
+                        isDrawerOverlay: false,
+                        onToggleVisibility: { toggleSidebar() },
+                        onOpenCommandPalette: { toggleCommandPalette() },
+                        onQuickCapture: { triggerQuickCapture() }
+                    )
 
-                        Rectangle()
-                            .fill(Color.holoToolBorder.opacity(0.6))
-                            .frame(width: 0.5)
-                            .ignoresSafeArea()
-                    }
+                    Rectangle()
+                        .fill(Color.holoToolBorder.opacity(0.6))
+                        .frame(width: 0.5)
+                        .ignoresSafeArea()
 
                     moduleHost
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -92,111 +101,36 @@ struct MacModuleRootView: View {
                         }
                 }
 
-                // 窄窗抽屉态：左上角轻呼出按钮 + 滑出纸本抽屉
-                if isDrawerMode {
-                    if isSidebarDrawerPresented {
-                        Color.black.opacity(0.24)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                withAnimation(HoloAnimation.smooth) {
-                                    isSidebarDrawerPresented = false
-                                }
-                            }
-                            .zIndex(240)
-
-                        HoloSidebarView(
-                            selection: destinationBinding,
-                            visibility: .persistent,
-                            isDrawerOverlay: true,
-                            onToggleVisibility: {
-                                withAnimation(HoloAnimation.smooth) {
-                                    isSidebarDrawerPresented = false
-                                }
-                            },
-                            onOpenCommandPalette: {
-                                withAnimation(HoloAnimation.smooth) {
-                                    isSidebarDrawerPresented = false
-                                }
-                                toggleCommandPalette()
-                            },
-                            onDidSelectDestination: {
-                                withAnimation(HoloAnimation.smooth) {
-                                    isSidebarDrawerPresented = false
-                                }
-                            },
-                            onQuickCapture: {
-                                withAnimation(HoloAnimation.smooth) {
-                                    isSidebarDrawerPresented = false
-                                }
-                                triggerQuickCapture()
-                            }
-                        )
-                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
-                        .zIndex(250)
-                    } else {
-                        Button {
-                            withAnimation(HoloAnimation.smooth) {
-                                isSidebarDrawerPresented = true
-                            }
-                        } label: {
-                            Image(systemName: "sidebar.left")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.holoToolText)
-                                .frame(width: 32, height: 32)
-                                .background(Color.holoToolSurface.opacity(0.92))
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .stroke(Color.holoToolBorder.opacity(0.7), lineWidth: 0.5)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.leading, 12)
-                        .padding(.top, 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .accessibilityLabel(String(localized: "展开侧边栏"))
-                        .accessibilityIdentifier("mac.sidebarDrawerTrigger")
-                        .zIndex(250)
-                    }
-                }
-
                 // ⌘K 全局快速命令面板
                 if isCommandPalettePresented {
-                    Color.black.opacity(0.26)
+                    Color.black.opacity(0.45)
                         .ignoresSafeArea()
                         .onTapGesture { dismissCommandPalette() }
-                        .zIndex(300)
 
-                    VStack {
-                        HoloCommandPaletteView(
-                            onSelectDestination: { dest in
-                                selectDestination(dest)
-                            },
-                            onToggleSidebar: {
-                                toggleSidebar(windowWidth: windowWidth)
-                            },
-                            onDismiss: {
-                                dismissCommandPalette()
-                            }
-                        )
-                        .padding(.top, 72)
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    HoloCommandPaletteView(
+                        onSelectDestination: { dest in
+                            selectDestination(dest)
+                        },
+                        onToggleSidebar: {
+                            toggleSidebar()
+                        },
+                        onDismiss: {
+                            dismissCommandPalette()
+                        }
+                    )
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
-                    .zIndex(310)
                 }
 
                 // 应用锁覆层（开启 Touch ID / 密码锁时保护窗口隐私）
                 if appLock.isLocked || appLock.isShowingPrivacyShield {
                     AppLockOverlayView()
-                        .zIndex(500)
                 }
             }
             .background(Color.holoToolBackground.ignoresSafeArea())
             .environment(\.holoWindowWidth, windowWidth)
         }
-        .frame(minWidth: 840, minHeight: 600)
+        .navigationTitle(activeDestination.title)
+        .frame(minWidth: 900, minHeight: 520)
         .preferredColorScheme(darkModeManager.colorScheme)
         .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
             handleShortcut(event)
@@ -206,6 +140,10 @@ struct MacModuleRootView: View {
         }
         .onAppear {
             handleGlobalDeepLink(deepLinkState.pendingTarget)
+        }
+        // 非想法模块的「快速记录」：写一条想法（保存后自动进入想法列表）
+        .sheet(item: $quickCaptureRequest) { _ in
+            MacThoughtEditorView(editingThoughtId: nil)
         }
     }
 
@@ -293,26 +231,11 @@ struct MacModuleRootView: View {
     private func selectDestination(_ destination: HoloSidebarDestination) {
         let target: HoloSidebarDestination = destination == .health ? .thoughts : destination
         activeDestinationRaw = target.rawValue
-        if isSidebarDrawerPresented {
-            withAnimation(HoloAnimation.smooth) {
-                isSidebarDrawerPresented = false
-            }
-        }
     }
 
-    private func toggleSidebar(windowWidth: CGFloat) {
-        let autoVisibility = HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: windowWidth)
-        let current = manualSidebarVisibility ?? autoVisibility
+    private func toggleSidebar() {
         withAnimation(HoloAnimation.smooth) {
-            if autoVisibility == .drawer {
-                isSidebarDrawerPresented.toggle()
-            } else if current == .persistent {
-                manualSidebarVisibility = .drawer
-                isSidebarDrawerPresented = false
-            } else {
-                manualSidebarVisibility = .persistent
-                isSidebarDrawerPresented = false
-            }
+            sidebarCollapsed.toggle()
         }
     }
 
@@ -328,13 +251,13 @@ struct MacModuleRootView: View {
         }
     }
 
+    /// 侧边栏底部按钮：有新建表单的模块走各自的新建；其余模块的「快速记录」就是写一条想法
     private func triggerQuickCapture() {
         switch activeDestination {
         case .thoughts, .tasks, .finance, .habits:
             HoloShortcutBus.shared.post(.newItemAtCurrentModule)
-        default:
-            // 当前模块尚未接入快速新建或处于个人/设置时，唤起 ⌘K 命令面板
-            toggleCommandPalette()
+        case .today, .profile, .settings, .memoryGallery, .ai, .health:
+            quickCaptureRequest = MacThoughtEditorRequest(thoughtId: nil)
         }
     }
 
@@ -348,12 +271,20 @@ struct MacModuleRootView: View {
         case .openCommandPalette:
             toggleCommandPalette()
         case .toggleSidebar:
-            toggleSidebar(windowWidth: HoloAdaptiveLayout.currentWindowWidth ?? 1280)
+            toggleSidebar()
+        case .newItemAtCurrentModule:
+            // 各模块自己订阅并响应；无新建表单的模块在此兜底为写一条想法
+            switch activeDestination {
+            case .thoughts, .tasks, .finance, .habits:
+                break
+            case .today, .profile, .settings, .memoryGallery, .ai, .health:
+                quickCaptureRequest = MacThoughtEditorRequest(thoughtId: nil)
+            }
         case .switchToThoughts:
             selectDestination(.thoughts)
         case .switchToTasks:
             selectDestination(.tasks)
-        default:
+        case .searchInCurrentModule, .closeCurrentModule:
             break
         }
     }

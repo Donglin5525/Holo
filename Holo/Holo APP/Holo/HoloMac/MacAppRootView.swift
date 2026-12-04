@@ -68,17 +68,15 @@ struct MacAppRootView: View {
 
     // MARK: - 连接中
 
+    /// 正常启动几百毫秒即过，只留转圈与一句话；超时（45 秒）后的解释与恢复
+    /// 由 .failed 态的恢复引导页承担，不在启动页预先铺一段说明
     private var connectingView: some View {
-        VStack(spacing: HoloSpacing.lg) {
+        VStack(spacing: HoloSpacing.md) {
             ProgressView()
-                .controlSize(.large)
-            Text("正在连接本地数据库…")
+                .controlSize(.small)
+            Text("正在打开 Holo…")
+                .font(.system(size: 13))
                 .foregroundColor(.holoToolTextSecondary)
-            Text("如果长时间停留在此页面，通常是 iCloud 或系统容器服务暂时不可用，稍后重启应用即可恢复；你的数据不会因此丢失。")
-                .font(.system(size: 11))
-                .foregroundColor(.holoToolTextSecondary.opacity(0.7))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 380)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.holoBackground)

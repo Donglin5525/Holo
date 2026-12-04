@@ -123,7 +123,10 @@ struct TasksView: View {
 
             // 新增主行动（2026-10-12 视觉改版）：本模块唯一橙色焦点，
             // 独立悬浮右下，不再作为第 4 槽嵌进底部 Tab 栏
+            // macOS：新建走侧边栏底部按钮与 ⌘N，不在内容区再悬一个加号
+            #if !os(macOS)
             addButtonFAB
+            #endif
         }
         .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
         .onAppear { handleDeepLink() }
@@ -160,9 +163,30 @@ struct TasksView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if isExpandedWidth {
+                // macOS：三个视图的切换放进窗口工具栏的分段控件（见下方 .toolbar），
+                // 不再在内容区顶部占一行
+                #if os(macOS)
+                EmptyView()
+                #else
                 todoTopTabBar
+                #endif
             }
         }
+        #if os(macOS)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker(String(localized: "视图"), selection: $selectedTab) {
+                    ForEach(TodoTab.allCases, id: \.self) { tab in
+                        Text(tab.displayName).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier("tasks.viewPicker")
+            }
+        }
+        #endif
         .sheet(isPresented: $showAddTask) {
             if taskExperienceV2Enabled {
                 // 普通新增走完整单页（V2）：保存成功经 .taskExperienceCreated 切回任务页并定位

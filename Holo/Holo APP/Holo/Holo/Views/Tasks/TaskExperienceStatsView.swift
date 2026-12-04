@@ -119,7 +119,12 @@ struct TaskExperienceStatsView: View {
     // MARK: - 头部
 
     private var headerView: some View {
+        // macOS：视图切换在窗口工具栏，页内不再重复一行标题与返回
+        #if os(macOS)
+        EmptyView()
+        #else
         HoloPageHeader(title: String(localized: "统计"), style: .compact, onBack: onBack)
+        #endif
     }
 
     // MARK: - 期间条（档位 + 箭头 + 完整日期）

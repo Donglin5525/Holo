@@ -136,9 +136,45 @@ struct HabitModuleContainer: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if isExpandedWidth, !isSingleReviewShown {
+                // macOS：今天 / 回顾的切换放进窗口工具栏的分段控件（见下方 .toolbar），
+                // 不再在内容区顶部占一行
+                #if os(macOS)
+                EmptyView()
+                #else
                 topTabBar
+                #endif
             }
         }
+        #if os(macOS)
+        .toolbar {
+            if isSingleReviewShown {
+                // 单习惯回顾：返回「回顾整体」
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        model.reviewRoute = .overview
+                    } label: {
+                        Image(systemName: "chevron.left")
+                    }
+                    .accessibilityLabel(String(localized: "返回回顾整体"))
+                }
+            } else {
+                ToolbarItem(placement: .principal) {
+                    Picker(String(localized: "视图"), selection: $model.selectedTab) {
+                        ForEach(HabitModuleViewModel.Tab.allCases, id: \.self) { tab in
+                            Text(tab.displayName).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("habit.viewPicker")
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                macHeaderTrailing
+            }
+        }
+        #endif
         // 每个节点只挂一个 sheet（同一节点双 sheet 会互相吞掉）
         #if os(macOS)
         .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
@@ -282,6 +318,11 @@ struct HabitModuleContainer: View {
     // MARK: 头部（按当前页面切换标题与动作）
 
     private var header: some View {
+        #if os(macOS)
+        // macOS：页签名在窗口工具栏的分段控件里，操作钮也在工具栏（见 body 的 .toolbar），
+        // 页内不再放大标题与日期刊头
+        EmptyView()
+        #else
         let backAction: (() -> Void)? = (isExpandedWidth && !isSingleReviewShown) ? nil : { headerBackAction() }
         return HoloPageHeader(
             title: headerTitle,
@@ -294,7 +335,35 @@ struct HabitModuleContainer: View {
             headerTrailing
         }
         .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: headerTitle)
+        #endif
     }
+
+    #if os(macOS)
+    /// macOS 窗口工具栏右侧的操作：更多选项 / 单习惯回顾页的习惯设置
+    /// （新增习惯走侧边栏底部按钮与 ⌘N，不在工具栏重复）
+    @ViewBuilder
+    private var macHeaderTrailing: some View {
+        if isSingleReviewShown {
+            Button {
+                if case .single(let id) = model.reviewRoute {
+                    openSettingsAfterSheetDismiss(id)
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel(String(localized: "习惯设置"))
+        } else {
+            Button {
+                optionsInitialPage = nil
+                showOptionsSheet = true
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel(String(localized: "更多选项"))
+            .accessibilityIdentifier("habit.more")
+        }
+    }
+    #endif
 
     private func headerBackAction() {
         if isSingleReviewShown {

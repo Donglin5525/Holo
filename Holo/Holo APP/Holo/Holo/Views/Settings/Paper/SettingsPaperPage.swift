@@ -63,6 +63,14 @@ struct SettingsPaperPage: View {
     @AppStorage(HoloPaperSettings.daylightKey) private var daylightPaperEnabled = true
     @AppStorage(HoloPaperSettings.agingKey) private var memoryAgingEnabled = true
 
+    private static var daylightPaperSubtitle: String? {
+        #if os(macOS)
+        return nil
+        #else
+        return String(localized: "早晨更亮，夜里更暖。只影响首页和我的积累。")
+        #endif
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
@@ -102,6 +110,8 @@ struct SettingsPaperPage: View {
                     HoloPropertyRow(title: String(localized: "账单导入与导出"), action: onOpenFinanceTransfer)
                         .accessibilityIdentifier("settings.financeTransfer")
                         .accessibilityHint(Text("微信、支付宝与银行账单"))
+                    // macOS：日历接入依赖的系统权限 Mac 版尚未申请，入口先不露出
+                    #if !os(macOS)
                     HoloPropertyRow(
                         title: String(localized: "日历接入"),
                         value: calendarValue ?? "",
@@ -109,6 +119,7 @@ struct SettingsPaperPage: View {
                         action: onOpenCalendar
                     )
                     .accessibilityHint(Text("系统日历与任务同步"))
+                    #endif
                 }
 
                 sectionLabel("隐私与安全")
@@ -123,6 +134,8 @@ struct SettingsPaperPage: View {
                         action: onOpenThoughtAIScope
                     )
                     .accessibilityHint(Text("按标签排除私密内容"))
+                    // macOS：Mac 版没有桌面小组件，这一项没有对象
+                    #if !os(macOS)
                     HoloPropertyRow(
                         title: String(localized: "小组件显示想法原文"),
                         subtitle: String(localized: "关闭后隐藏原文，仅显示来源"),
@@ -133,6 +146,7 @@ struct SettingsPaperPage: View {
                             .toggleStyle(.holoPaper)
                             .accessibilityLabel(Text("小组件显示想法原文"))
                     }
+                    #endif
                     HoloPropertyRow(title: String(localized: "隐私政策"), action: onOpenPrivacyPolicy)
                 }
 
@@ -148,7 +162,8 @@ struct SettingsPaperPage: View {
                 HoloPropertyList {
                     HoloPropertyRow(
                         title: String(localized: "随时间变换纸色"),
-                        subtitle: String(localized: "早晨更亮，夜里更暖。只影响首页和我的积累。"),
+                        // macOS：Mac 版没有手机那个首页，副标题里「只影响首页和我的积累」不准确
+                        subtitle: Self.daylightPaperSubtitle,
                         showsChevron: false
                     ) {
                         Toggle("", isOn: $daylightPaperEnabled)

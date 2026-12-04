@@ -12,6 +12,10 @@
 #      banned_api_baseline.json，只减不增；存量消化后跑 --update-baseline 收缩）
 #   R2 Views/Chat/** 与 ContentView.swift 禁 .first! / try! / as!（存量 0）
 #   R3 目录读不到 → fail-closed
+#
+# 扫描范围（2026-12-05 起）：R1 覆盖 Holo/ 与 HoloMac/；R2 的入口链路另含 HoloMac/ 根与 HoloMac/Editor/
+#   （Mac 版的启动链与想法工作台同样是「点开即崩」的入口）。整份只在 DEBUG 编入的自检 / 走查工具
+#   （见 DEBUG_ONLY_FILES）不在 R2 范围：自检断言失败就该直接崩出来。
 # 用法：
 #   构建/CI：python3 banned_api_guard.py
 #   存量合法消化后收缩基线：python3 banned_api_guard.py --update-baseline
@@ -23,9 +27,14 @@ import re
 import sys
 
 SRCROOT = os.environ.get("SRCROOT", "")
-SCAN_ROOT = os.path.join(SRCROOT, "Holo")
-ENTRY_DIRS = [os.path.join(SRCROOT, "Holo", "Views", "Chat")]
+SCAN_ROOTS = [os.path.join(SRCROOT, "Holo"), os.path.join(SRCROOT, "HoloMac")]
+ENTRY_DIRS = [
+    os.path.join(SRCROOT, "Holo", "Views", "Chat"),
+    os.path.join(SRCROOT, "HoloMac"),
+    os.path.join(SRCROOT, "HoloMac", "Editor"),
+]
 ENTRY_FILES = {"ContentView.swift"}
+DEBUG_ONLY_FILES = {"MacEditorIMEDiagnostic.swift", "MacDebugWindowSnapshot.swift", "MacSyncVerifyView.swift"}
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "banned_api_baseline.json")
 
 MIN_EXPECTED_FILES = 300
@@ -42,33 +51,38 @@ def collect_findings():
     """返回 {规则: {文件相对路径: 次数}}；文件读不到返回 None（fail-closed）。"""
     findings = {"uniqueKeysWithValues": {}, "entryBang": {}}
     total = 0
-    for root, _dirs, files in os.walk(SCAN_ROOT):
-        for fn in sorted(files):
-            if not fn.endswith(".swift"):
-                continue
-            path = os.path.join(root, fn)
-            rel = os.path.relpath(path, SRCROOT)
-            total += 1
-            try:
-                with open(path, encoding="utf-8") as fp:
-                    lines = fp.read().split("\n")
-            except OSError:
-                return None
-            uk = sum(1 for ln in lines if unique_keys_pattern.search(ln.split("//", 1)[0]))
-            if uk:
-                findings["uniqueKeysWithValues"][rel] = uk
-            # 入口范围=ENTRY_DIRS 及其全部子目录（2026-11-16 对抗自审修正：
-            # 原精确匹配 root in ENTRY_DIRS 漏扫 Chat/Analysis 等 5 个子目录）
-            in_entry = any(root == d or root.startswith(d + os.sep) for d in ENTRY_DIRS)
-            if in_entry or fn in ENTRY_FILES:
-                hits = []
-                for i, ln in enumerate(lines):
-                    code = ln.split("//", 1)[0]
-                    for pat, name in bang_patterns:
-                        if pat.search(code):
-                            hits.append((i + 1, name))
-                if hits:
-                    findings["entryBang"][rel] = hits
+    swift_files = []
+    for scan_root in SCAN_ROOTS:
+        for root, _dirs, files in os.walk(scan_root):
+            for fn in sorted(files):
+                if fn.endswith(".swift"):
+                    swift_files.append((root, fn))
+    for root, fn in swift_files:
+        path = os.path.join(root, fn)
+        rel = os.path.relpath(path, SRCROOT)
+        total += 1
+        try:
+            with open(path, encoding="utf-8") as fp:
+                lines = fp.read().split("\n")
+        except OSError:
+            return None
+        uk = sum(1 for ln in lines if unique_keys_pattern.search(ln.split("//", 1)[0]))
+        if uk:
+            findings["uniqueKeysWithValues"][rel] = uk
+        # 入口范围=ENTRY_DIRS 及其全部子目录（2026-11-16 对抗自审修正：
+        # 原精确匹配 root in ENTRY_DIRS 漏扫 Chat/Analysis 等 5 个子目录）
+        in_entry = any(root == d or root.startswith(d + os.sep) for d in ENTRY_DIRS)
+        if fn in DEBUG_ONLY_FILES:
+            in_entry = False
+        if in_entry or fn in ENTRY_FILES:
+            hits = []
+            for i, ln in enumerate(lines):
+                code = ln.split("//", 1)[0]
+                for pat, name in bang_patterns:
+                    if pat.search(code):
+                        hits.append((i + 1, name))
+            if hits:
+                findings["entryBang"][rel] = hits
     if total < MIN_EXPECTED_FILES:
         return None
     return findings

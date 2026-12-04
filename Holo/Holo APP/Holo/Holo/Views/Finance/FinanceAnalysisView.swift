@@ -143,6 +143,20 @@ struct FinanceAnalysisView: View {
     // MARK: - 顶部栏
 
     private var headerView: some View {
+        #if os(macOS)
+        // macOS：统计是侧边栏一级页面，没有「返回」；时间范围胶囊进窗口工具栏
+        Color.clear
+            .frame(width: 0, height: 0)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    TimeRangeLabel(state: state, isCompactHeader: true) {
+                        withAnimation(HoloAnimation.standard) {
+                            showTimeFilterBlock.toggle()
+                        }
+                    }
+                }
+            }
+        #else
         HStack(spacing: HoloSpacing.sm) {
             HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
                 onBack()
@@ -165,6 +179,7 @@ struct FinanceAnalysisView: View {
         .padding(.horizontal, HoloSpacing.sm)
         .padding(.top, 4)
         .padding(.bottom, HoloSpacing.xs)
+        #endif
     }
 
     // MARK: - Tab 栏
