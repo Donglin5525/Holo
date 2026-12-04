@@ -885,6 +885,15 @@ export function createCloudAnalysisExecutor({
    * - 额度消耗 memoryInsight 池：预订-提交，失败自动释放
    * - 结果只轻校验（非空文本），MemoryInsight 完整 schema 校验以 iOS 解析器为真相源
    */
+  /** 额度释放不得影响任务终态落库：释放失败只记日志，绝不向上抛（否则 fail() 被跳过，任务卡在 running） */
+  function releaseQuota(reservation) {
+    try {
+      quotaLedger.release(reservation);
+    } catch (releaseError) {
+      log(`额度释放失败（已忽略，任务照常落终态）: ${releaseError?.message ?? releaseError}`);
+    }
+  }
+
   async function runPeriodReplay(taskId, task) {
     const contextJSON = typeof task.snapshot === "string" ? task.snapshot.trim() : "";
     if (!contextJSON) {
@@ -914,7 +923,7 @@ export function createCloudAnalysisExecutor({
     try {
       // 取消检查点：取消即整行删除（cancel 是 DELETE），行已不存在就不再调用模型
       if (!taskStore.get(taskId)) {
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`回放任务已取消（行已删除），停止执行 taskId=${taskId}`);
         return "cancelled";
       }
@@ -963,7 +972,7 @@ export function createCloudAnalysisExecutor({
         log(`回放输出不可用 taskId=${taskId} attempt=${attempt} reason=${verdict.reason}`);
         if (!taskStore.get(taskId)) {
           // 重试前再看一眼取消检查点：行已删除就不再付第二次模型费用
-          if (reservation) quotaLedger.release(reservation);
+          if (reservation) releaseQuota(reservation);
           return "cancelled";
         }
       }
@@ -979,7 +988,7 @@ export function createCloudAnalysisExecutor({
       const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
       if (!completed) {
         // 行已在执行中被取消/删除：结果无处落地，不提交额度、不发推送
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`回放任务已取消（落库未生效）taskId=${taskId}`);
         return "cancelled";
       }
@@ -988,7 +997,7 @@ export function createCloudAnalysisExecutor({
       log(`回放任务完成 taskId=${taskId} chars=${content.length}`);
       return "completed";
     } catch (error) {
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       const reason = `云端回放生成失败：${error?.message ?? error}`;
       try {
         taskStore.fail({ id: taskId, reason });
@@ -1057,7 +1066,7 @@ export function createCloudAnalysisExecutor({
     try {
       // 取消检查点：取消即整行删除，行已不存在就不再调用模型
       if (!taskStore.get(taskId)) {
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`规划任务已取消（行已删除），停止执行 taskId=${taskId}`);
         return "cancelled";
       }
@@ -1087,7 +1096,7 @@ export function createCloudAnalysisExecutor({
       const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
       if (!completed) {
         // 行已在执行中被取消/删除：结果无处落地，不提交额度、不发推送
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`规划任务已取消（落库未生效）taskId=${taskId}`);
         return "cancelled";
       }
@@ -1097,7 +1106,7 @@ export function createCloudAnalysisExecutor({
       log(`规划任务完成 taskId=${taskId} chars=${content.length}`);
       return "completed";
     } catch (error) {
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       const reason = `云端规划生成失败：${error?.message ?? error}`;
       try {
         taskStore.fail({ id: taskId, reason });
@@ -1311,7 +1320,7 @@ export function createCloudAnalysisExecutor({
       if (deepReportGoalScope) result.goalScope = deepReportGoalScope;
       const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
       if (!completed) {
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`任务完成落库未生效（已被取消或删除）taskId=${taskId}`);
         return "cancelled";
       }
@@ -1320,7 +1329,7 @@ export function createCloudAnalysisExecutor({
       log(`任务完成(深度报告) taskId=${taskId} claims=${result.claims.length} 核对: 数字不符=${stats.flaggedNumbers} 语义点名=${stats.semanticProblems} 复核=${stats.secondCheckProblems} 删句=${stats.deleted.length}`);
       return "completed";
     } catch (error) {
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       const reason = error instanceof DeepReportError
         ? "报告生成失败，请换个问法或稍后重试"
         : `云端执行失败：${error?.message ?? error}`;
@@ -1555,7 +1564,7 @@ export function createCloudAnalysisExecutor({
         // 取消检查点：取消即整行删除（cancel 是 DELETE），每轮调用模型前查一次，
         // 防止取消后继续白烧剩余轮次（此前最多 12 轮 × 每轮 3 次重试照跑不误）。
         if (!taskStore.get(taskId)) {
-          if (reservation) quotaLedger.release(reservation);
+          if (reservation) releaseQuota(reservation);
           log(`任务已取消（行已删除），停止执行 taskId=${taskId} round=${round}`);
           return "cancelled";
         }
@@ -1586,7 +1595,7 @@ export function createCloudAnalysisExecutor({
         try {
           output = JSON.parse(validation.content);
         } catch {
-          if (reservation) quotaLedger.release(reservation);
+          if (reservation) releaseQuota(reservation);
           taskStore.fail({ id: taskId, reason: "模型输出解析失败" });
           return "failed";
         }
@@ -1641,7 +1650,7 @@ export function createCloudAnalysisExecutor({
             continue;
           }
           if (verified.emptyClaims) {
-            if (reservation) quotaLedger.release(reservation);
+            if (reservation) releaseQuota(reservation);
             taskStore.fail({ id: taskId, reason: "模型未能产出可核验的结论（无 claim），请换个问法或稍后重试" });
             return "failed";
           }
@@ -1687,7 +1696,7 @@ export function createCloudAnalysisExecutor({
           const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
           if (!completed) {
             // 行已在执行中被取消/删除：结果无处落地，不提交额度、不发推送
-            if (reservation) quotaLedger.release(reservation);
+            if (reservation) releaseQuota(reservation);
             log(`任务完成落库未生效（已被取消或删除）taskId=${taskId}`);
             return "cancelled";
           }
@@ -1718,11 +1727,11 @@ export function createCloudAnalysisExecutor({
           });
         }
       }
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       taskStore.fail({ id: taskId, reason: `超过最大轮次（${maxRounds}）未能形成最终结论` });
       return "failed";
     } catch (error) {
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       const reason = error?.message ?? String(error);
       try {
         taskStore.fail({ id: taskId, reason: `云端执行失败：${reason}` });

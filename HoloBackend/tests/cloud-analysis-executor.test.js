@@ -2627,3 +2627,18 @@ test("本地时区日期格式化：UTC+8 零点不再因 toISOString 错位为�
   const nov1LocalMidnightMs = Date.parse("2026-11-01T00:00:00+08:00");
   assert.equal(formatLocalDay(nov1LocalMidnightMs, offset), "2026-11-01");
 });
+
+test("额度释放自身抛错：任务仍须落 failed，不能卡在 running", async () => {
+  const provider = makeProvider([]); // provider 耗尽 → 走失败分支
+  const quota = makeQuotaLedger();
+  quota.release = () => { throw new Error("ledger down"); };
+  const { store, executor } = makeExecutor(provider, {
+    quotaLedger: quota,
+    entitlementResolver: RESOLVER,
+  });
+  const task = store.create({ deviceId: "d", question: "q" });
+  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(SNAPSHOT) });
+
+  assert.equal(await executor.run(task.id), "failed");
+  assert.equal(store.get(task.id).status, "failed");
+});

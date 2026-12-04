@@ -2258,7 +2258,7 @@ export function createApp(overrides = {}) {
       }
       // 快照齐备即触发云端执行（fire-and-forget：状态轮询与即焚语义都在 store 内闭环）
       if (cloudAnalysisExecutor) {
-        cloudAnalysisExecutor.run(task.id).catch(() => {});
+        cloudAnalysisExecutor.run(task.id).catch((error) => console.error("[holo-backend] 云端分析任务执行异常:", task.id, error?.message ?? error));
       }
       return context.json({ ok: true, status: "queued" });
     } catch (error) {
@@ -3189,6 +3189,8 @@ const PRODUCT_EVENT_NAMES = new Set([
   "widget_engaged",
   // v2.5（2026-12-02）：通知询问漏斗——说明页曝光/同意/拒绝 + 系统弹窗结果，按来源入口拆分
   "notification_prompt",
+  // v2.6（2026-12-05）：新手引导 V6 四扇门漏斗——曝光/选门/完成/先逛逛/关闭
+  "onboarding_door",
 ]);
 
 /** 产品埋点事件归一：白名单事件名 + 扁平短字符串参数；隐私契约 = 不收用户内容。 */
@@ -3530,7 +3532,7 @@ function resumeQueuedCloudAnalysisTasks(store, executor, limit = 50) {
     const db = store.listQueued?.(limit);
     if (!db) return;
     for (const taskId of db) {
-      executor.run(taskId).catch(() => {});
+      executor.run(taskId).catch((error) => console.error("[holo-backend] 云端分析恢复执行异常:", taskId, error?.message ?? error));
     }
     if (db.length > 0) {
       console.log(`[holo-backend] 云端分析启动恢复 ${db.length} 个 queued 任务`);
