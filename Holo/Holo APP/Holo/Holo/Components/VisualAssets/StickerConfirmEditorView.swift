@@ -353,7 +353,7 @@ struct StickerConfirmEditorView: View {
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color.holoToolInset)
             if model.showOriginal, let original = model.originalPreview() {
-                Image(uiImage: UIImage(cgImage: original))
+                Image(decorative: original, scale: 1.0)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
@@ -361,7 +361,7 @@ struct StickerConfirmEditorView: View {
                     .offset(allowsPositionAdjust ? model.offset : .zero)
                     .padding(14)
             } else if let preview = model.renderedPreview {
-                Image(uiImage: UIImage(cgImage: preview))
+                Image(decorative: preview, scale: 1.0)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)

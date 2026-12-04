@@ -49,7 +49,7 @@ struct MaskBrushEditor: View {
                     ZStack {
                         // 原图弱透明底图：恢复误删时 38% 可清晰看清轮廓，擦除时 20% 作边界参照
                         if let originalImage {
-                            Image(uiImage: UIImage(cgImage: originalImage))
+                            Image(decorative: originalImage, scale: 1.0)
                                 .resizable()
                                 .interpolation(.medium)
                                 .aspectRatio(contentMode: .fit)
@@ -57,7 +57,7 @@ struct MaskBrushEditor: View {
                                 .opacity(eraseMode ? 0.20 : 0.38)
                         }
                         if let cachedPreview {
-                            Image(uiImage: UIImage(cgImage: cachedPreview))
+                            Image(decorative: cachedPreview, scale: 1.0)
                                 .resizable()
                                 .interpolation(.high)
                                 .aspectRatio(contentMode: .fit)

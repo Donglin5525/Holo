@@ -582,9 +582,15 @@ struct VisualAppearancePickerView: View {
             .alert(String(localized: "无法访问相机"),
                    isPresented: $cameraDenied) {
                 Button(String(localized: "去设置")) {
+                    #if canImport(UIKit)
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         UIApplication.shared.open(url)
                     }
+                    #else
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    #endif
                 }
                 Button(String(localized: "取消"), role: .cancel) {}
             } message: {

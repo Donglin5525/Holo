@@ -35,7 +35,7 @@ struct VisualAssetView: View {
                     let panLimit = contentMode == .fill ? (scale - 1) / 2 : 0.5
                     let ox = min(max(p?.offsetX ?? 0, -panLimit), panLimit)
                     let oy = min(max(p?.offsetY ?? 0, -panLimit), panLimit)
-                    Image(uiImage: UIImage(cgImage: image))
+                    Image(decorative: image, scale: 1.0)
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: contentMode)
@@ -65,11 +65,25 @@ struct VisualAssetView: View {
     /// 纯值签名渲染 key：不查库（B2⑤），素材/样式/主题/倍率任一变化自动重渲
     private var fastKey: String {
         VisualRenderCache.key(assetID: descriptor.assetID, role: role, appearance: colorScheme,
-                              increasedContrast: UIAccessibility.isDarkerSystemColorsEnabled,
+                              increasedContrast: isIncreasedContrast,
                               displayScale: displayScale, presentation: descriptor.presentation)
     }
 
-    private var displayScale: CGFloat { UIScreen.main.scale }
+    private var isIncreasedContrast: Bool {
+        #if canImport(UIKit)
+        UIAccessibility.isDarkerSystemColorsEnabled
+        #else
+        NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        #endif
+    }
+
+    private var displayScale: CGFloat {
+        #if canImport(UIKit)
+        UIScreen.main.scale
+        #else
+        NSScreen.main?.backingScaleFactor ?? 2.0
+        #endif
+    }
     private var displaySize: CGSize { .init(width: 200, height: 200) }
 
     /// 渲染路径绝不向 context 插对象（曾因 fetch miss 兜底 insert 残缺对象，
@@ -93,7 +107,7 @@ struct VisualAssetView: View {
         }) else { return }
         let scale = await MainActor.run { displayScale }
         let scheme = await MainActor.run { colorScheme }
-        let contrast = await MainActor.run { UIAccessibility.isDarkerSystemColorsEnabled }
+        let contrast = await MainActor.run { isIncreasedContrast }
         let presentation = descriptor.presentation
         // 后台渲染（02 §7：不阻塞主线程；仅传 Sendable 值快照，不跨线程触碰 NSManagedObject）
         let rendered = await Task.detached(priority: .userInitiated) { () -> CGImage? in

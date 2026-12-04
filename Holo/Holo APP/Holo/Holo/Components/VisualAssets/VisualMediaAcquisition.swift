@@ -96,6 +96,7 @@ enum VisualMediaAcquisition {
     }
 }
 
+#if canImport(UIKit)
 // MARK: - 相机（UIImagePickerController，无手动 dismiss）
 
 /// 相机采集：Coordinator 只回调不 dismiss——由 SwiftUI 的 activeSource 状态翻转统一关闭
@@ -170,6 +171,7 @@ struct VisualPhotoLibraryPicker: UIViewControllerRepresentable {
         }
     }
 }
+#endif
 
 // MARK: - 统一呈现修饰器
 
@@ -180,6 +182,7 @@ private struct VisualMediaPresenterModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
+                #if canImport(UIKit)
                 // 三条 presentation 各挂独立空宿主，互斥激活；
                 // Color.clear 不参与命中测试，纯当稳定宿主用
                 ZStack {
@@ -214,9 +217,23 @@ private struct VisualMediaPresenterModifier: ViewModifier {
                             Task { await onPickedData(data) }
                         }
                 }
+                #else
+                Color.clear
+                    .fileImporter(isPresented: macFileImporterActive,
+                                  allowedContentTypes: [.image],
+                                  allowsMultipleSelection: false) { result in
+                        activeSource = nil
+                        guard case .success(let urls) = result, let url = urls.first else { return }
+                        let secured = url.startAccessingSecurityScopedResource()
+                        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+                        guard let data = try? Data(contentsOf: url) else { return }
+                        Task { await onPickedData(data) }
+                    }
+                #endif
             }
     }
 
+    #if canImport(UIKit)
     /// 相册选中：iCloud 感知加载成功才进入制作管线
     private func onPickedPhoto(_ result: PHPickerResult) async {
         guard let data = await VisualMediaAcquisition.loadPhotoData(from: result) else { return }
@@ -235,6 +252,12 @@ private struct VisualMediaPresenterModifier: ViewModifier {
         .init(get: { activeSource == .document },
               set: { if !$0, activeSource == .document { activeSource = nil } })
     }
+    #else
+    private var macFileImporterActive: Binding<Bool> {
+        .init(get: { activeSource != nil },
+              set: { if !$0 { activeSource = nil } })
+    }
+    #endif
 }
 
 extension View {

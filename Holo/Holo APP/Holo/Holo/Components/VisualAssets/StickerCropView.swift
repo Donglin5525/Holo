@@ -38,7 +38,7 @@ struct StickerCropView: View {
                 let fit = fitRect(in: geo.size)
                 let rect = denormalized(in: fit)
                 ZStack {
-                    Image(uiImage: UIImage(cgImage: image))
+                    Image(decorative: image, scale: 1.0)
                         .resizable()
                         .interpolation(.medium)
                         .aspectRatio(contentMode: .fit)

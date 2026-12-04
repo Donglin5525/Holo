@@ -1,6 +1,8 @@
 import SwiftUI
 import Charts
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// 原生样板向界面测试报告实际绘图区；不使用截图或轴带估算定位。
 struct HoloChartPlotFrameKey: PreferenceKey {
@@ -356,7 +358,9 @@ private struct HoloCartesianChart: View {
     @State private var plotWidth: CGFloat = 300
     @ScaledMetric(relativeTo: .caption2) private var axisSize: CGFloat = 11
     @State private var hiddenSeries: Set<Int> = []
+    #if canImport(UIKit)
     @State private var haptic = UISelectionFeedbackGenerator()
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selected: HoloChartBucket? { buckets.first { $0.id == selection } }
@@ -704,7 +708,9 @@ private struct HoloCartesianChart: View {
     private func select(_ index: Int, userDriven: Bool = false) {
         guard selection != buckets[index].id else { return }
         selection = buckets[index].id
+        #if canImport(UIKit)
         if userDriven { haptic.selectionChanged() }
+        #endif
         onInspect?(buckets[index])
     }
 
@@ -716,7 +722,9 @@ private struct HoloCartesianChart: View {
                 Button {
                     guard !(hidden && visibleSeriesIndices.count <= 1) else { return }
                     if hidden { hiddenSeries.remove(index) } else { hiddenSeries.insert(index) }
+                    #if canImport(UIKit)
                     haptic.selectionChanged()
+                    #endif
                 } label: {
                     HStack(spacing: 5) {
                         Circle().fill(hidden ? Color.holoToolTextSecondary : series[index].color)

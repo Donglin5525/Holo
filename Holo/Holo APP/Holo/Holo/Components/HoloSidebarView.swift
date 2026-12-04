@@ -2,8 +2,9 @@
 //  HoloSidebarView.swift
 //  Holo
 //
-//  iPad v2 骨架：左侧边栏导航（docs/ipad-adaptation/v2-plan.md 阶段 2）。
-//  仅在 expanded 宽度（≥1024pt）由 ContentView 挂载，iPhone 路径不经过此视图。
+//  iPadOS 纸本工作台 v3 侧边栏（docs/_common/plans/2026-12-03-Holo-iPadOS完整适配方案.md）
+//  - 严格遵守 12 月纸本高审美红线：一页一橙（暖墨选中底 + 左侧 2.5pt 朱砂竖条，底部唯一实色朱砂 CTA，零裸阴影）
+//  - 支持常驻全宽（224pt）、窄条（60pt）及竖屏/分屏毛玻璃滑出抽屉（244pt）三种形态
 //
 
 import SwiftUI
@@ -48,26 +49,47 @@ enum HoloSidebarDestination: String, CaseIterable, Identifiable, Equatable {
 
     var icon: String {
         switch self {
-        case .today: return "sun.max.fill"
-        case .thoughts: return "lightbulb.fill"
-        case .finance: return "yensign.circle.fill"
-        case .tasks: return "checkmark.circle.fill"
+        case .today: return "sun.max"
+        case .thoughts: return "lightbulb"
+        case .finance: return "yensign.circle"
+        case .tasks: return "checkmark.circle"
         case .habits: return "arrow.2.squarepath"
-        case .memoryGallery: return "book.fill"
-        case .health: return "heart.fill"
+        case .memoryGallery: return "book"
+        case .health: return "heart"
         case .ai: return "smallcircle.filled.circle"
-        case .profile: return "person.fill"
-        case .settings: return "gearshape.fill"
+        case .profile: return "person"
+        case .settings: return "gearshape"
+        }
+    }
+
+    /// 底部快速记录 CTA 的上下文标签
+    var quickCaptureTitle: String {
+        switch self {
+        case .finance: return String(localized: "记一笔")
+        case .thoughts: return String(localized: "写一条想法")
+        case .tasks: return String(localized: "新建任务")
+        case .habits: return String(localized: "新建习惯")
+        default: return String(localized: "快速记录")
         }
     }
 
     /// 主导航区条目（分隔线之上）
-    static let mainItems: [HoloSidebarDestination] = [
-        .today, .thoughts, .finance, .tasks, .habits, .memoryGallery, .health, .ai
-    ]
+    /// macOS 无 Apple HealthKit，按东林拍板（2026-12-04 D2）直接移除健康入口。
+    static let mainItems: [HoloSidebarDestination] = {
+        #if os(macOS)
+        [.today, .thoughts, .finance, .tasks, .habits, .memoryGallery, .ai]
+        #else
+        [.today, .thoughts, .finance, .tasks, .habits, .memoryGallery, .health, .ai]
+        #endif
+    }()
 
     /// 次级区条目（分隔线之下）
     static let secondaryItems: [HoloSidebarDestination] = [.profile, .settings]
+
+    /// 当前平台可见的全部侧边栏目的地（主导航 + 次级区）
+    static var platformCases: [HoloSidebarDestination] {
+        mainItems + secondaryItems
+    }
 
     /// 是否映射到常驻模块栈
     var activeScreen: ActiveScreen? {
@@ -96,11 +118,20 @@ struct HoloSidebarView: View {
     /// 当前选中的目的地（由 ContentView 持有）
     @Binding var selection: HoloSidebarDestination
 
-    /// 侧边栏形态：常驻全宽（图标+文字）或窄条（仅图标，目的地始终可见可点）
+    /// 侧边栏形态：常驻全宽、窄条、或浮层抽屉
     var visibility: HoloLayoutPolicy.SidebarVisibility = .persistent
 
-    /// 形态切换（收起/展开；nil 形态下不显示切换按钮）
-    var onToggleVisibility: ((HoloLayoutPolicy.SidebarVisibility?) -> Void)? = nil
+    /// 是否作为浮层抽屉展示（竖屏/分屏下宽度 244pt，选中条目后自动收回）
+    var isDrawerOverlay: Bool = false
+
+    /// 形态切换 / 关闭抽屉回调
+    var onToggleVisibility: (() -> Void)? = nil
+
+    /// 顶部「搜索或跳转… ⌘K」动作
+    var onOpenCommandPalette: (() -> Void)? = nil
+
+    /// 选中目的地后的附加回调（用于抽屉态自动收回）
+    var onDidSelectDestination: (() -> Void)? = nil
 
     /// 底部「快速记录」动作（⌘N 同款语义）
     let onQuickCapture: () -> Void
@@ -108,7 +139,12 @@ struct HoloSidebarView: View {
     @Namespace private var sidebarSelectionNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var isRail: Bool { visibility == .rail }
+    private var isRail: Bool { visibility == .rail && !isDrawerOverlay }
+
+    private var panelWidth: CGFloat {
+        if isDrawerOverlay { return 244 }
+        return isRail ? HoloLayoutPolicy.sidebarRailWidth : HoloAdaptiveLayout.sidebarWidth
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -116,9 +152,15 @@ struct HoloSidebarView: View {
                 railHeader
             } else {
                 brandHeader
-                    .padding(.horizontal, 16)
-                    .padding(.top, 20)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.top, 18)
+                    .padding(.bottom, 10)
+            }
+
+            if let onOpenCommandPalette {
+                commandPaletteTrigger(action: onOpenCommandPalette)
+                    .padding(.horizontal, isRail ? 10 : 12)
+                    .padding(.bottom, 10)
             }
 
             ScrollView(showsIndicators: false) {
@@ -127,34 +169,25 @@ struct HoloSidebarView: View {
                         sidebarRow(item)
                     }
 
-                    Divider()
-                        .background(Color.holoBorder)
+                    HoloHairlineDivider()
                         .padding(.vertical, 10)
-                        .padding(.horizontal, isRail ? 10 : 12)
+                        .padding(.horizontal, isRail ? 10 : 10)
 
                     ForEach(HoloSidebarDestination.secondaryItems) { item in
                         sidebarRow(item)
                     }
                 }
-                .padding(.horizontal, isRail ? 8 : 12)
+                .padding(.horizontal, isRail ? 8 : 10)
             }
+
+            HoloHairlineDivider()
 
             quickCaptureButton
-                .padding(.horizontal, isRail ? 10 : 14)
-                .padding(.top, 8)
+                .padding(.horizontal, isRail ? 10 : 12)
+                .padding(.top, 10)
                 .padding(.bottom, 14)
-
-            if onToggleVisibility != nil, !isRail {
-                collapseButton
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 14)
-            } else if onToggleVisibility != nil, isRail {
-                expandButton
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 14)
-            }
         }
-        .frame(width: isRail ? HoloLayoutPolicy.sidebarRailWidth : HoloAdaptiveLayout.sidebarWidth)
+        .frame(width: panelWidth)
         .frame(maxHeight: .infinity)
         .background(Self.sidebarBackground.ignoresSafeArea())
         .animation(HoloAnimation.resolved(HoloAnimation.smooth, reduceMotion: reduceMotion), value: visibility)
@@ -162,67 +195,156 @@ struct HoloSidebarView: View {
 
     // MARK: - 子视图
 
-    /// 窄条品牌区：Holo 圆点
+    /// 窄条品牌区：展开按钮
     private var railHeader: some View {
-        Circle()
-            .fill(Color.holoPrimary)
-            .frame(width: 9, height: 9)
-            .padding(.top, 24)
-            .padding(.bottom, 10)
-            .accessibilityHidden(true)
+        VStack(spacing: 10) {
+            Circle()
+                .fill(Color.holoToolAction)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+
+            if let onToggleVisibility {
+                Button(action: onToggleVisibility) {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(HoloPressStyle())
+                .holoHover()
+                .accessibilityLabel(String(localized: "展开侧边栏"))
+            }
+        }
+        .padding(.top, 18)
+        .padding(.bottom, 8)
     }
 
-    /// 品牌区：Holo + 日期问候
+    /// 品牌区：衬线 Holo + 朱砂圆点 + 右上角收起按钮（iPadOS 标准位）
     private var brandHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("Holo")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundColor(.holoTextPrimary)
-                    .kerning(0.5)
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text("Holo")
+                        .font(.holoEditorialSerif(size: 21, bold: true))
+                        .foregroundColor(.holoToolText)
+                        .tracking(0.3)
 
-                Circle()
-                    .fill(Color.holoPrimary)
-                    .frame(width: 7, height: 7)
+                    Circle()
+                        .fill(Color.holoToolAction)
+                        .frame(width: 6, height: 6)
+                        .offset(y: -2)
+                }
+
+                Text(Self.dateLine)
+                    .font(.system(size: 11))
+                    .foregroundColor(.holoToolTextSecondary)
             }
 
-            Text(Self.dateLine)
-                .font(.system(size: 11))
-                .foregroundColor(.holoTextSecondary)
+            Spacer(minLength: 0)
+
+            if let onToggleVisibility {
+                Button(action: onToggleVisibility) {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(HoloPressStyle())
+                .holoHover()
+                .accessibilityLabel(String(localized: "收起侧边栏"))
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 单行导航条目（窄条形态只渲染图标）
+    /// 顶部 ⌘K 命令面板入口
+    private func commandPaletteTrigger(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Group {
+                if isRail {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 38, height: 34)
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+
+                        Text(String(localized: "搜索或跳转…"))
+                            .font(.system(size: 12))
+                            .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 0)
+
+                        Text("⌘K")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .stroke(Color.holoToolBorder, lineWidth: 0.5)
+                            )
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                }
+            }
+            .background(
+                RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                    .fill(Color.holoToolBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                    .stroke(Color.holoToolBorder, lineWidth: 0.5)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HoloPressStyle())
+        .holoHover()
+        .accessibilityLabel(String(localized: "打开快速命令面板"))
+    }
+
+    /// 单行导航条目：暖墨选中底 + 左侧 2.5pt 朱砂竖条（落实「一页一橙」）
     private func sidebarRow(_ item: HoloSidebarDestination) -> some View {
         let isSelected = selection == item
         return Button {
-            guard selection != item else { return }
-            withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
-                selection = item
+            if selection != item {
+                withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
+                    selection = item
+                }
             }
+            onDidSelectDestination?()
         } label: {
             Group {
                 if isRail {
                     Image(systemName: item.icon)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(isSelected ? .holoPrimary : .holoTextSecondary)
+                        .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
+                        .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
                         .frame(width: 40, height: 40)
                 } else {
                     HStack(spacing: 10) {
                         Image(systemName: item.icon)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(isSelected ? .holoPrimary : .holoTextSecondary)
+                            .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                            .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
                             .frame(width: 20)
 
                         Text(item.title)
                             .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
-                            .foregroundColor(isSelected ? .holoTextPrimary : .holoTextSecondary)
+                            .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
 
                         Spacer(minLength: 0)
 
                         if let number = item.shortcutNumber {
                             Text("⌘\(number)")
+                                .font(.system(size: 10))
+                                .foregroundColor(.holoTextPlaceholder)
+                        } else if item == .settings {
+                            Text("⌘,")
                                 .font(.system(size: 10))
                                 .foregroundColor(.holoTextPlaceholder)
                         }
@@ -233,134 +355,100 @@ struct HoloSidebarView: View {
             }
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
-                        .fill(Color.holoPrimary.opacity(0.14))
-                        .matchedGeometryEffect(id: "sidebarSelection", in: sidebarSelectionNamespace)
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                            .fill(Color.holoToolText.opacity(0.08))
+                        Capsule()
+                            .fill(Color.holoToolAction)
+                            .frame(width: 2.5, height: 18)
+                            .padding(.leading, 1)
+                    }
+                    .matchedGeometryEffect(id: "sidebarSelection", in: sidebarSelectionNamespace)
                 }
             }
-            // 整行可点：Mac（为 iPad 设计）上 Spacer 撑开的空白与透明背景不参与
-            // 点击判定，必须显式声明内容形状（contentShape 须挂在 label 内部才生效）
             .contentShape(Rectangle())
         }
         .buttonStyle(HoloPressStyle())
         .holoHover()
         .accessibilityLabel(item.title)
+        .accessibilityIdentifier("sidebar.\(item.rawValue)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// 底部快速记录（窄条形态只渲染 + 号）
+    /// 底部唯一朱砂锚点：实色无阴影，按当前模块展示语义文案
     private var quickCaptureButton: some View {
-        Button(action: onQuickCapture) {
+        Button {
+            onDidSelectDestination?()
+            onQuickCapture()
+        } label: {
             Group {
                 if isRail {
                     Image(systemName: "plus")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(.holoToolOnAction)
                         .frame(width: 40, height: 40)
                         .background(
-                            RoundedRectangle(cornerRadius: HoloRadius.md)
-                                .fill(Color.holoPrimary)
+                            RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
+                                .fill(Color.holoToolAction)
                         )
                 } else {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Image(systemName: "plus")
                             .font(.system(size: 13, weight: .semibold))
-                        Text(String(localized: "快速记录"))
-                            .font(.system(size: 14, weight: .semibold))
+                        Text(selection.quickCaptureTitle)
+                            .font(.system(size: 13.5, weight: .semibold))
                         Text("⌘N")
-                            .font(.system(size: 10, weight: .regular))
-                            .opacity(0.7)
+                            .font(.system(size: 10, weight: .medium))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.holoToolOnAction.opacity(0.18))
+                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     }
-                    .foregroundColor(.white)
+                    .foregroundColor(.holoToolOnAction)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
+                    .frame(height: 38)
                     .background(
-                        RoundedRectangle(cornerRadius: HoloRadius.lg)
-                            .fill(LinearGradient(
-                                colors: [Color.holoPrimary, Color.holoPrimaryDark],
-                                startPoint: .topLeading, endPoint: .bottomTrailing
-                            ))
+                        RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
+                            .fill(Color.holoToolAction)
                     )
-                    .shadow(color: Color.holoPrimary.opacity(0.3), radius: 12, x: 0, y: 5)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(HoloPressStyle())
         .holoHover()
-        .accessibilityLabel(String(localized: "快速记录"))
-    }
-
-    /// 常驻形态底部的收起按钮（«）
-    private var collapseButton: some View {
-        Button {
-            onToggleVisibility?(.rail)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "sidebar.left")
-                    .font(.system(size: 13, weight: .medium))
-                Text(String(localized: "收起边栏"))
-                    .font(.system(size: 12))
-            }
-            .foregroundColor(.holoTextSecondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: HoloRadius.md)
-                    .fill(Color.holoPrimary.opacity(0.06))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HoloPressStyle())
-        .holoHover()
-        .accessibilityLabel(String(localized: "收起边栏"))
-    }
-
-    /// 窄条形态底部的展开按钮（»）
-    private var expandButton: some View {
-        Button {
-            onToggleVisibility?(.persistent)
-        } label: {
-            Image(systemName: "sidebar.left")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(.holoTextSecondary)
-                .frame(width: 40, height: 40)
-                .background(
-                    RoundedRectangle(cornerRadius: HoloRadius.md)
-                        .fill(Color.holoPrimary.opacity(0.06))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(HoloPressStyle())
-        .holoHover()
-        .accessibilityLabel(String(localized: "展开边栏"))
+        .accessibilityLabel(selection.quickCaptureTitle)
+        .accessibilityIdentifier("sidebar.quickCapture")
     }
 
     // MARK: - 辅助
 
-    /// 侧边栏底色：比内容区深一档（深色）/ 浅一档（浅色），让两区有层次
+    /// 侧边栏纸底色：比主纸底微深一档，克制分层
     static let sidebarBackground: Color = {
         #if canImport(UIKit)
         return Color(UIColor { trait in
             trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.075, green: 0.075, blue: 0.082, alpha: 1)
-                : UIColor(red: 0.945, green: 0.941, blue: 0.925, alpha: 1)
+                ? UIColor(red: 0.078, green: 0.078, blue: 0.090, alpha: 1)
+                : UIColor(red: 0.973, green: 0.957, blue: 0.925, alpha: 1)
         })
         #else
         return Color(NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
-                ? NSColor(red: 0.075, green: 0.075, blue: 0.082, alpha: 1)
-                : NSColor(red: 0.945, green: 0.941, blue: 0.925, alpha: 1)
+                ? NSColor(red: 0.078, green: 0.078, blue: 0.090, alpha: 1)
+                : NSColor(red: 0.973, green: 0.957, blue: 0.925, alpha: 1)
         })
         #endif
     }()
 
-    /// 「9月5日 周五」
-    private static var dateLine: String {
+    private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日 EEE"
-        return formatter.string(from: Date())
+        return formatter
+    }()
+
+    private static var dateLine: String {
+        dateFormatter.string(from: Date())
     }
 }
 
@@ -368,8 +456,22 @@ struct HoloSidebarView: View {
 
 extension HoloSidebarDestination {
 
-    /// 侧边栏 Cmd 直跳序号（⌘1…⌘9，与设计稿一致；设置无序号走 ⌘,）
+    /// 侧边栏 Cmd 直跳序号（iPadOS ⌘1…⌘9；macOS 去掉健康后按视觉序 ⌘1…⌘8；设置走 ⌘,）
     var shortcutNumber: Int? {
+        #if os(macOS)
+        switch self {
+        case .today: return 1
+        case .thoughts: return 2
+        case .finance: return 3
+        case .tasks: return 4
+        case .habits: return 5
+        case .memoryGallery: return 6
+        case .health: return nil
+        case .ai: return 7
+        case .profile: return 8
+        case .settings: return nil
+        }
+        #else
         switch self {
         case .today: return 1
         case .thoughts: return 2
@@ -382,10 +484,11 @@ extension HoloSidebarDestination {
         case .profile: return 9
         case .settings: return nil
         }
+        #endif
     }
 
-    /// 由序号反查（⌘N 用）
+    /// 由序号反查
     static func destination(shortcutNumber number: Int) -> HoloSidebarDestination? {
-        allCases.first { $0.shortcutNumber == number }
+        platformCases.first { $0.shortcutNumber == number }
     }
 }

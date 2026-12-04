@@ -152,10 +152,11 @@ extension ButtonStyle where Self == HoloGhostLinkButtonStyle {
 struct HoloHairlineDivider: View {
     var leadingInset: CGFloat = 0
     var trailingInset: CGFloat = 0
+    var isStrong: Bool = false
 
     var body: some View {
         Rectangle()
-            .fill(Color.holoToolBorder)
+            .fill(isStrong ? Color.holoRuleStrong : Color.holoToolBorder)
             .frame(height: 0.5)
             .padding(.leading, leadingInset)
             .padding(.trailing, trailingInset)

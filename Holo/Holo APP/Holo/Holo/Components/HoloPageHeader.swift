@@ -23,9 +23,15 @@ struct HoloPageHeader<Trailing: View>: View {
     var kicker: String? = nil
     /// nil = 不显示返回钮（根页面）
     var onBack: (() -> Void)? = nil
+    /// 返回/关闭按钮图标（默认左箭头；弹层根页如个人页可传 "xmark"）
+    var backSystemName: String = "chevron.left"
     var backAccessibilityId: String = "page.back"
     var backAccessibilityLabel: String = String(localized: "返回")
     var titleAccessibilityId: String = "page.title"
+    /// 弹层内页头顶部额外呼吸留白（避免圆钮紧贴 sheet 大圆角曲率；全屏模块页默认 0）
+    var topInset: CGFloat = 0
+    /// 页头背景色（默认纸底 holoToolBackground；日照纸色页面可传动态纸色消除色差）
+    var backgroundColor: Color = .holoToolBackground
     @ViewBuilder var trailing: () -> Trailing
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -38,19 +44,25 @@ struct HoloPageHeader<Trailing: View>: View {
                 titleBlock
                     .padding(.horizontal, HoloSpacing.md)
             }
+            .padding(.top, topInset)
             .padding(.bottom, HoloSpacing.sm)
-            .background(Color.holoToolBackground)
+            .background(backgroundColor)
         case .compact:
             VStack(spacing: 0) {
                 compactRow
                 HoloHairlineDivider()
             }
-            .background(Color.holoToolBackground)
+            .padding(.top, topInset)
+            .background(backgroundColor)
         }
     }
 
+    private var horizontalRowInset: CGFloat {
+        topInset > 0 ? HoloSpacing.sm + 4 : HoloSpacing.sm
+    }
+
     private var backButton: some View {
-        HoloIconButton(systemName: "chevron.left", title: LocalizedStringKey(backAccessibilityLabel), showsSurface: true) {
+        HoloIconButton(systemName: backSystemName, title: LocalizedStringKey(backAccessibilityLabel), showsSurface: true) {
             onBack?()
         }
         .accessibilityIdentifier(backAccessibilityId)
@@ -63,7 +75,7 @@ struct HoloPageHeader<Trailing: View>: View {
             trailing()
         }
         // 与 .compact 同一水平边距与行高：两档的返回钮落在同一个位置
-        .padding(.horizontal, HoloSpacing.sm)
+        .padding(.horizontal, horizontalRowInset)
         .frame(minHeight: 52, maxHeight: 52)
     }
 
@@ -85,7 +97,7 @@ struct HoloPageHeader<Trailing: View>: View {
                 trailing()
             }
         }
-        .padding(.horizontal, HoloSpacing.sm)
+        .padding(.horizontal, horizontalRowInset)
         .frame(minHeight: 52, maxHeight: 52)
     }
 
@@ -134,8 +146,29 @@ enum HoloPageHeaderMetrics {
 }
 
 extension HoloPageHeader where Trailing == EmptyView {
-    init(title: String, style: HeaderLayout = .large, kicker: String? = nil, onBack: (() -> Void)? = nil) {
-        self.init(title: title, style: style, kicker: kicker, onBack: onBack, trailing: { EmptyView() })
+    init(
+        title: String,
+        style: HeaderLayout = .large,
+        kicker: String? = nil,
+        onBack: (() -> Void)? = nil,
+        backSystemName: String = "chevron.left",
+        backAccessibilityId: String = "page.back",
+        backAccessibilityLabel: String = String(localized: "返回"),
+        topInset: CGFloat = 0,
+        backgroundColor: Color = .holoToolBackground
+    ) {
+        self.init(
+            title: title,
+            style: style,
+            kicker: kicker,
+            onBack: onBack,
+            backSystemName: backSystemName,
+            backAccessibilityId: backAccessibilityId,
+            backAccessibilityLabel: backAccessibilityLabel,
+            topInset: topInset,
+            backgroundColor: backgroundColor,
+            trailing: { EmptyView() }
+        )
     }
 }
 
