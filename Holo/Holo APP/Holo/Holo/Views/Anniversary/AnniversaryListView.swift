@@ -126,34 +126,36 @@ struct AnniversaryListView: View {
             .holoContentColumn()
         }
         #endif
-        .confirmationDialog(
-            "确认删除",
+        .holoBottomActionSheet(
             isPresented: Binding(
                 get: { anniversaryToDelete != nil },
                 set: { if !$0 { anniversaryToDelete = nil } }
             ),
-            presenting: anniversaryToDelete
-        ) { item in
-            let linkedCount = linkedTaskCount(for: item)
-            if linkedCount > 0 {
-                Button("删除纪念日及 \(linkedCount) 条关联任务", role: .destructive) {
-                    deleteAnniversary(item, deleteTasks: true)
-                }
-                Button("仅删除纪念日", role: .destructive) {
-                    deleteAnniversary(item, deleteTasks: false)
-                }
-            } else {
-                Button("删除纪念日", role: .destructive) {
-                    deleteAnniversary(item, deleteTasks: false)
-                }
+            title: String(localized: "确认删除"),
+            message: anniversaryToDelete.map { item in
+                let linkedCount = linkedTaskCount(for: item)
+                return linkedCount > 0
+                    ? String(localized: "这个纪念日已生成 \(linkedCount) 条关联任务，你想如何处理？")
+                    : String(localized: "删除后可在「设置 → 最近删除」中恢复。")
             }
-            Button("取消", role: .cancel) {}
-        } message: { item in
+        ) {
+            guard let item = anniversaryToDelete else { return [] }
             let linkedCount = linkedTaskCount(for: item)
             if linkedCount > 0 {
-                Text("这个纪念日已生成 \(linkedCount) 条关联任务，你想如何处理？")
+                return [
+                    HoloBottomAction(String(localized: "删除纪念日及 \(linkedCount) 条关联任务"), role: .destructive) {
+                        deleteAnniversary(item, deleteTasks: true)
+                    },
+                    HoloBottomAction(String(localized: "仅删除纪念日"), role: .destructive) {
+                        deleteAnniversary(item, deleteTasks: false)
+                    }
+                ]
             } else {
-                Text("删除后可在「设置 → 最近删除」中恢复。")
+                return [
+                    HoloBottomAction(String(localized: "删除纪念日"), role: .destructive) {
+                        deleteAnniversary(item, deleteTasks: false)
+                    }
+                ]
             }
         }
     }
@@ -167,23 +169,8 @@ struct AnniversaryListView: View {
     // MARK: - 顶部导航
 
     private var headerView: some View {
-        HStack {
-            HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true, action: onBack)
-
-            Spacer()
-
-            Text("纪念日")
-                .font(.holoHeading)
-                .foregroundColor(.holoToolText)
-
-            Spacer()
-
-            // 右下 FAB 已承担新增（含纪念日语境）；头部不再放第二个创建入口
-            Color.clear.frame(width: 44, height: 44)
-        }
-        .padding(.horizontal, HoloSpacing.page)
-        .padding(.top, 8)
-        .padding(.bottom, HoloSpacing.sm)
+        // 右下 FAB 已承担新增（含纪念日语境）；头部不再放第二个创建入口
+        HoloPageHeader(title: "纪念日", style: .large, kicker: HoloPageHeaderKicker.date(Date()), onBack: onBack)
     }
 
     // MARK: - 列表（Hero 主卡 + 三组分组，保留系统 List 的滑动操作）

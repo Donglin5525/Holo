@@ -11,6 +11,7 @@ import SwiftUI
 struct PersonalView: View {
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.holoContentWidth) private var personalContentWidth
     @ObservedObject private var profileService = HoloProfileService.shared
     @ObservedObject private var memorySettings = HoloMemorySettings.shared
     @ObservedObject private var growthService = HoloGrowthService.shared
@@ -48,6 +49,23 @@ struct PersonalView: View {
         pendingConfirmationCount: 0,
         hasUnreadMigrationSummary: false
     )
+    /// 纸本版个人页「我的目标」右侧值：活跃目标数（.task / 目标数据变更通知里读，不在 body 查库）
+    @State private var activeGoalCount = 0
+    /// 纸本版「我的积累」推入
+    @State private var showGrowth = false
+
+    /// iPad 双栏纸本版右栏选中子页（默认「我的目标」，右栏永不留白）
+    private enum PersonalSplitPane: String, Hashable {
+        case goals, membership, memory, growth, weeklyReview, aiProfile, userProfile
+    }
+    @State private var selectedSplitPane: PersonalSplitPane = .goals
+
+    /// 个人页纸本改版回退开关（内部，不暴露界面）
+    private var usesPaperPage: Bool { HoloUIRollout.isPersonalV3Enabled() }
+
+    private var isSplitLayout: Bool {
+        HoloLayoutPolicy.isSplitReady(contentWidth: personalContentWidth)
+    }
 
     init(
         onPlanGoal: @escaping () -> Void,
@@ -75,84 +93,50 @@ struct PersonalView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: HoloSpacing.lg) {
-                    identityHeader
-                    plusSection
-                    personalContentSection
-                    profileSection
-                }
-                .padding(.horizontal, HoloSpacing.page)
-                .padding(.vertical, HoloSpacing.md)
-                // 通宵冲刺 D6（B-P1-1）：iPad 限宽居中为设置型阅读列；iPhone 直通
-                .holoContentColumn(paintsBackground: false)
-            }
-            .background(Color.holoToolBackground)
-            // 手势必须挂在 NavigationStack 内部：挂栈外时让位判断（沿响应链向上找
-            // UINavigationController）恒失效，子页面 push 后右滑会把整个个人页连同
-            // 子页一起关掉（2026-09-16 健康页睡眠详情同款事故，见 SwipeBackModifier 文档）。
-            // 挂栈内后：根层右滑=关闭个人页；子页面（系统导航栏可见）push 时自动让位给系统返回。
-            .swipeBackToDismiss { close() }
-            .navigationTitle("个人")
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                    Button {
-                        close()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.holoToolTextSecondary)
-                            .frame(minWidth: 44, minHeight: 44)
+        Group {
+            if usesPaperPage && isSplitLayout {
+                paperSplitRoot
+            } else {
+                NavigationStack {
+                    Group {
+                        if usesPaperPage {
+                            paperRoot
+                        } else {
+                            legacyRoot
+                        }
                     }
-                    .accessibilityLabel("关闭个人页")
-                }
-                ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .frame(minWidth: 44, minHeight: 44)
+                    .navigationDestination(isPresented: $showSettings) {
+                        SettingsView(onReturnHome: { close() }, isPushed: true)
                     }
-                    .accessibilityLabel("设置")
-                    .accessibilityIdentifier("personal.settings")
+                    .navigationDestination(isPresented: $showProfileEditor) {
+                        HoloProfileEditorView(isPushed: true)
+                    }
+                    .navigationDestination(isPresented: $showUserProfileEditor) {
+                        UserProfileEditorView(isPushed: true)
+                    }
+                    .navigationDestination(isPresented: $showGoalList) {
+                        GoalListView(
+                            onPlanGoal: onPlanGoal,
+                            onOpenLinkedEntity: onOpenLinkedEntity,
+                            pendingGoalDetailId: $pendingGoalDetailId
+                        )
+                    }
+                    // 每周回顾深链：周四晚回顾推送点击 → 打开个人页并直达回顾页
+                    .navigationDestination(isPresented: $pushWeeklyReviewOpen) {
+                        WeeklyReviewView()
+                    }
+                    .navigationDestination(isPresented: $showMemoryConfirmationQueue) {
+                        MemoryConfirmationQueueView(
+                            onRecordHandled: { _ in
+                                Task { await refreshMemoryInbox(presentIfAllowed: false) }
+                            },
+                            onQueueDrained: {
+                                Task { await refreshMemoryInbox(presentIfAllowed: false) }
+                            },
+                            isPushed: true
+                        )
+                    }
                 }
-            }
-            // 个人页本身是弹层：这里的「进入一个页面」一律推入本页导航栈，不再叠第二个抽屉
-            // （2026-11-30 东林实报「首页 → 个人 → 编辑头像套了两层弹窗」）
-            .navigationDestination(isPresented: $showSettings) {
-                SettingsView(onReturnHome: { close() }, isPushed: true)
-            }
-            .navigationDestination(isPresented: $showProfileEditor) {
-                HoloProfileEditorView(isPushed: true)
-            }
-            .navigationDestination(isPresented: $showUserProfileEditor) {
-                UserProfileEditorView(isPushed: true)
-            }
-            .navigationDestination(isPresented: $showGoalList) {
-                GoalListView(
-                    onPlanGoal: onPlanGoal,
-                    onOpenLinkedEntity: onOpenLinkedEntity,
-                    pendingGoalDetailId: $pendingGoalDetailId
-                )
-            }
-            // 每周回顾深链：周四晚回顾推送点击 → 打开个人页并直达回顾页
-            .navigationDestination(isPresented: $pushWeeklyReviewOpen) {
-                WeeklyReviewView()
-            }
-            .navigationDestination(isPresented: $showMemoryConfirmationQueue) {
-                MemoryConfirmationQueueView(
-                    onRecordHandled: { _ in
-                        Task { await refreshMemoryInbox(presentIfAllowed: false) }
-                    },
-                    onQueueDrained: {
-                        Task { await refreshMemoryInbox(presentIfAllowed: false) }
-                    },
-                    isPushed: true
-                )
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -164,13 +148,27 @@ struct PersonalView: View {
         .animation(HoloAnimation.standard, value: showMemorySummaryCapsule)
         .onAppear {
             _ = profileService.loadProfile()
+            if usesPaperPage { refreshActiveGoalCount() }
             if pendingGoalDetailId != nil {
-                showGoalList = true
+                if isSplitLayout { selectedSplitPane = .goals } else { showGoalList = true }
             }
+            if pushWeeklyReviewOpen, isSplitLayout {
+                selectedSplitPane = .weeklyReview
+                pushWeeklyReviewOpen = false
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in
+            if usesPaperPage { refreshActiveGoalCount() }
         }
         .onChange(of: pendingGoalDetailId) { _, newValue in
             if newValue != nil {
-                showGoalList = true
+                if isSplitLayout { selectedSplitPane = .goals } else { showGoalList = true }
+            }
+        }
+        .onChange(of: pushWeeklyReviewOpen) { _, newValue in
+            if newValue, isSplitLayout {
+                selectedSplitPane = .weeklyReview
+                pushWeeklyReviewOpen = false
             }
         }
         .task { await refreshMemoryInbox(presentIfAllowed: true) }
@@ -181,6 +179,210 @@ struct PersonalView: View {
     }
 
     // MARK: - 身份与会员
+
+    // MARK: 纸本版根层（2026-12-02 R2 A1 + 2026-12-04 iPad 双栏对齐）
+
+    /// iPad 宽屏与竖屏 834pt 双栏纸本个人页：左栏菜单 + 右栏直出子页
+    private var paperSplitRoot: some View {
+        let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: personalContentWidth ?? 834)
+        return HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                HoloPageHeader(
+                    title: String(localized: "个人"),
+                    style: .large,
+                    onBack: nil,
+                    topInset: 8
+                ) {
+                    HoloIconButton(systemName: "gearshape", title: "设置", showsSurface: true) {
+                        HoloShortcutBus.shared.post(.openSettings)
+                    }
+                    .accessibilityIdentifier("personal.settings")
+                }
+
+                ScrollView(showsIndicators: false) {
+                    PersonalPaperPage(
+                        memoryInboxSummary: memoryInboxSnapshot.summaryText,
+                        activeGoalCount: activeGoalCount,
+                        onClose: close,
+                        onOpenProfileEditor: { selectedSplitPane = .aiProfile },
+                        onOpenUserProfileEditor: { selectedSplitPane = .userProfile },
+                        onOpenGoalList: { selectedSplitPane = .goals },
+                        membershipDestination: { AnyView(HoloMembershipCenterView()) },
+                        memoryDestination: { AnyView(EmptyView()) },
+                        onOpenMembership: { selectedSplitPane = .membership },
+                        onOpenMemory: { selectedSplitPane = .memory },
+                        onOpenGrowth: { selectedSplitPane = .growth },
+                        onOpenWeeklyReview: { selectedSplitPane = .weeklyReview }
+                    )
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.top, 6)
+                    .padding(.bottom, HoloSpacing.md)
+                }
+                .clipped()
+            }
+            .frame(width: masterWidth)
+            .background(Color.holoToolBackground.ignoresSafeArea())
+
+            Rectangle()
+                .fill(Color.holoToolBorder)
+                .frame(width: 0.5)
+                .ignoresSafeArea()
+
+            NavigationStack {
+                splitDetailView
+            }
+            .id(selectedSplitPane)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.holoToolBackground.ignoresSafeArea())
+        }
+        .background(Color.holoToolBackground.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var splitDetailView: some View {
+        switch selectedSplitPane {
+        case .goals:
+            GoalListView(
+                onPlanGoal: onPlanGoal,
+                onOpenLinkedEntity: onOpenLinkedEntity,
+                pendingGoalDetailId: $pendingGoalDetailId,
+                showsBackButton: false
+            )
+        case .membership:
+            HoloMembershipCenterView(showsBackButton: false)
+        case .memory:
+            if HoloMemoryCenterRollout.isEnabled {
+                HoloMemoryCenterView(showsBackButton: false, onOpenChat: openChatFromMemoryCenter)
+            } else {
+                PersonalMemorySettingsPaperView(showsBackButton: false, onOpenMemoryGallery: onOpenMemoryGallery)
+            }
+        case .growth:
+            HoloGrowthView(showsBackButton: false, onOpenModule: { target in
+                close()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { onOpenLinkedEntity(target) }
+            })
+        case .weeklyReview:
+            WeeklyReviewView(showsBackButton: false)
+        case .aiProfile:
+            HoloProfileEditorView(isPushed: true, showsBackButton: false)
+        case .userProfile:
+            UserProfileEditorView(isPushed: true, showsBackButton: false)
+        }
+    }
+
+    private var paperRoot: some View {
+        VStack(spacing: 0) {
+            HoloPageHeader(
+                title: String(localized: "个人"),
+                style: .large,
+                onBack: close,
+                backSystemName: "xmark",
+                backAccessibilityLabel: String(localized: "关闭个人页"),
+                topInset: 8
+            ) {
+                HoloIconButton(systemName: "gearshape", title: "设置", showsSurface: true) {
+                    showSettings = true
+                }
+                .accessibilityIdentifier("personal.settings")
+            }
+
+            ScrollView(showsIndicators: false) {
+                PersonalPaperPage(
+                    memoryInboxSummary: memoryInboxSnapshot.summaryText,
+                    activeGoalCount: activeGoalCount,
+                    onClose: close,
+                    onOpenProfileEditor: { showProfileEditor = true },
+                    onOpenUserProfileEditor: { showUserProfileEditor = true },
+                    onOpenGoalList: { showGoalList = true },
+                    membershipDestination: { AnyView(HoloMembershipCenterView()) },
+                    memoryDestination: {
+                        AnyView(
+                            HoloMemoryCenterRollout.isEnabled
+                                ? AnyView(HoloMemoryCenterView(onOpenChat: openChatFromMemoryCenter))
+                                : AnyView(PersonalMemorySettingsPaperView(onOpenMemoryGallery: onOpenMemoryGallery))
+                        )
+                    },
+                    onOpenGrowth: { showGrowth = true },
+                    onOpenWeeklyReview: { pushWeeklyReviewOpen = true }
+                )
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, 6)
+                .padding(.bottom, HoloSpacing.md)
+                // 通宵冲刺 D6（B-P1-1）：iPad 限宽居中为设置型阅读列；iPhone 直通
+                .holoContentColumn(paintsBackground: false)
+            }
+            .clipped()
+        }
+        .background(Color.holoToolBackground.ignoresSafeArea())
+        // 根层挂在 NavigationStack 内且不设 ignoreNavigationStack：
+        // 仅栈内只有根页（count == 1）时右滑关闭个人页；push 子页后自动让位给子页返回手势。
+        .swipeBackToDismiss { close() }
+        #if canImport(UIKit)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .navigationDestination(isPresented: $showGrowth) {
+            HoloGrowthView(onOpenModule: { target in
+                close()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { onOpenLinkedEntity(target) }
+            })
+        }
+    }
+
+    private func refreshActiveGoalCount() {
+        Task { @MainActor in
+            activeGoalCount = GoalRepository.shared.activeGoals().count
+        }
+    }
+
+    // MARK: 旧版根层（回退开关关闭时使用，逐字保留）
+
+    private var legacyRoot: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: HoloSpacing.lg) {
+                identityHeader
+                plusSection
+                personalContentSection
+                profileSection
+            }
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.vertical, HoloSpacing.md)
+            // 通宵冲刺 D6（B-P1-1）：iPad 限宽居中为设置型阅读列；iPhone 直通
+            .holoContentColumn(paintsBackground: false)
+        }
+        .background(Color.holoToolBackground)
+        // 手势必须挂在 NavigationStack 内部：挂栈外时让位判断（沿响应链向上找
+        // UINavigationController）恒失效，子页面 push 后右滑会把整个个人页连同
+        // 子页一起关掉（2026-09-16 健康页睡眠详情同款事故，见 SwipeBackModifier 文档）。
+        // 挂栈内后：根层右滑=关闭个人页；子页面（系统导航栏可见）push 时自动让位给系统返回。
+        .swipeBackToDismiss { close() }
+        .navigationTitle("个人")
+        #if canImport(UIKit)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                Button {
+                    close()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                    }
+                .accessibilityLabel("关闭个人页")
+            }
+            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("设置")
+                .accessibilityIdentifier("personal.settings")
+            }
+        }
+    }
 
     private var identityHeader: some View {
         Button {
@@ -348,7 +550,7 @@ struct PersonalView: View {
         .padding(.leading, HoloSpacing.md)
         .padding(.trailing, HoloSpacing.xs)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.holoPrimary.opacity(0.2)))
+        .overlay(Capsule().stroke(usesPaperPage ? Color.holoRuleStrong : Color.holoPrimary.opacity(0.2)))
         .frame(maxWidth: .infinity, alignment: .center)
     }
 

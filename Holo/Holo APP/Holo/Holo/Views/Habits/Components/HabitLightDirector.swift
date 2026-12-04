@@ -397,7 +397,7 @@ private struct HabitLightFlightDot: View {
 /// iOS 18+ 无需在滚动内容上挂 GeometryReader；仅 iOS 17 兜底使用 HabitContentTopKey。
 struct HabitLegacyContentTopReporter: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             content
         } else {
             content.background {
@@ -418,7 +418,7 @@ struct HabitScrollOffsetTracker: ViewModifier {
     let director: HabitLightDirector
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             content.onScrollGeometryChange(for: CGFloat.self) { geo in
                 -geo.visibleRect.minY
             } action: { _, contentTop in
@@ -443,7 +443,7 @@ struct HabitTallyGeometryReporter: ViewModifier {
     let director: HabitLightDirector
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             content
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.frame(in: .named(HabitTodayLightSpace.content)).minY

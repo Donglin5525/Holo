@@ -3,7 +3,8 @@
 //  Holo
 //
 // 自定义起止日期日历（统计分析页时间筛选条里的「自定义」入口）。
-// 点两次自动完成：选开始 → 自动进入选结束 → 自动应用。
+// 统一走 HoloSheetScaffold 弹层底座（2026-12-01 对齐全 App 弹层与纸本规范）：
+// 点两次自动完成：选开始 → 自动进入选结束 → 自动应用；底部保留贴底「完成」主按钮兜底。
 // 日历头部 «/» 支持按年快跳，跨年不用逐月翻。
 //
 
@@ -39,32 +40,27 @@ struct CustomDateSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        HoloSheetScaffold(
+            title: String(localized: "自定义起止日期"),
+            onClose: { dismiss() },
+            primaryTitle: String(localized: "完成"),
+            primaryAction: { applyAndDismiss() },
+            footerShowsDivider: false
+        ) {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .center, spacing: HoloSpacing.lg) {
+                VStack(alignment: .leading, spacing: HoloSpacing.md) {
                     phaseHint
                     dateRangeDisplay
+                    HoloHairlineDivider()
                     datePickerSection
-                    confirmButton
                 }
-                .padding(HoloSpacing.lg)
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, HoloSpacing.md)
+                .padding(.bottom, HoloSpacing.lg)
             }
-            .background(Color.holoBackground)
-            .navigationTitle("自定义起止日期")
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                    Button("取消") {
-                        dismiss()
-                    }
-                    .foregroundColor(.holoTextSecondary)
-                }
-            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
     }
 
     // MARK: - 阶段提示
@@ -73,7 +69,7 @@ struct CustomDateSheet: View {
         Text(editingDate == .start
              ? String(localized: "① 点击日历选择开始日期")
              : String(localized: "② 点击日历选择结束日期"))
-            .font(.holoCaption)
+            .font(.system(size: 12, weight: .medium))
             .foregroundColor(.holoPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -81,7 +77,7 @@ struct CustomDateSheet: View {
     // MARK: - 日期范围显示
 
     private var dateRangeDisplay: some View {
-        HStack(spacing: HoloSpacing.md) {
+        HStack(spacing: HoloSpacing.sm) {
             DateDisplayCard(
                 title: String(localized: "开始"),
                 date: tempStartDate,
@@ -94,7 +90,8 @@ struct CustomDateSheet: View {
             }
 
             Image(systemName: "arrow.right")
-                .foregroundColor(.holoTextSecondary)
+                .holoIconSize(.xs, weight: .medium)
+                .foregroundColor(.holoToolTextSecondary)
 
             DateDisplayCard(
                 title: String(localized: "结束"),
@@ -118,23 +115,6 @@ struct CustomDateSheet: View {
         ) { day in
             handleSelect(day)
         }
-    }
-
-    // MARK: - 完成按钮（兜底）
-
-    private var confirmButton: some View {
-        Button {
-            applyAndDismiss()
-        } label: {
-            Text("完成")
-                .font(.holoBody)
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, HoloSpacing.md)
-                .background(Color.holoPrimary)
-                .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - 选择处理
@@ -178,7 +158,7 @@ struct CustomDateSheet: View {
 
 // MARK: - Date Display Card
 
-/// 日期显示卡片
+/// 开始/结束日期槽位（对齐纸本轻描边语言）
 struct DateDisplayCard: View {
     let title: String
     let date: Date
@@ -186,26 +166,38 @@ struct DateDisplayCard: View {
     var onTap: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: HoloSpacing.xs) {
-            Text(title)
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary)
-
-            Text(formatDate(date))
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, HoloSpacing.md)
-        .background(isSelected ? Color.holoPrimary.opacity(0.1) : Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.md)
-                .stroke(isSelected ? Color.holoPrimary : Color.clear, lineWidth: 2)
-        )
-        .onTapGesture {
+        Button {
             onTap?()
+        } label: {
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
+
+                Text(formatDate(date))
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundColor(.holoToolText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .padding(.horizontal, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? Color.holoPrimary.opacity(0.07) : Color.holoToolSurface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? Color.holoPrimary.opacity(0.75) : Color.holoToolBorder,
+                        lineWidth: isSelected ? 1 : 0.5
+                    )
+            )
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func formatDate(_ date: Date) -> String {

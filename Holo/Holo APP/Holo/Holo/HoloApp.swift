@@ -21,6 +21,8 @@ struct HoloApp: App {
     @StateObject private var plusActionCoordinator = HoloPlusActionCoordinator.shared
     /// 识图记账落点页（待复核 / 最近结果）：置顶弹层，见 ReceiptBookingPagePresenter
     @ObservedObject private var receiptBookingPresenter = ReceiptBookingPagePresenter.shared
+    /// 通知权限说明页（建完第一个习惯后）：协调器是唯一状态源，这里只负责置顶呈现
+    @ObservedObject private var notificationPermission = NotificationPermissionCoordinator.shared
 
     /// 应用锁：isLocked 在冷启动首帧前同步确定，根部闸门层防内容闪现（方案 §5.3）
     @ObservedObject private var appLock = AppLockManager.shared
@@ -230,6 +232,17 @@ struct HoloApp: App {
                 HoloPlusPaywallView(context: request.context)
                     .holoContentColumn()
             }
+            // 通知权限说明页同样置顶：建完习惯的表单正在收起，不能挂在会被它挡住的页面上
+            .holoTopSheet(
+                item: $notificationPermission.primerRequest,
+                onDismiss: { notificationPermission.primerDidDismiss() }
+            ) { request in
+                NotificationPrimerView(
+                    request: request,
+                    onAccept: { notificationPermission.primerAccepted() },
+                    onDecline: { notificationPermission.primerDeclined() }
+                )
+            }
             // 识图记账落点页同样置顶：截图后不管开着什么页面，确认页立刻盖在最上面
             .holoTopSheet(
                 item: receiptBookingPage,
@@ -248,6 +261,13 @@ struct HoloApp: App {
                             // 确认页真正到达才落「已自动弹出」去重标记（2026-10-14）：
                             // 没弹成就不落，下次回前台仍会重试
                             ReceiptBookingForegroundPresenter.acknowledge(draftID: draftID)
+                        }
+                case .captureReview(let draftID):
+                    ScreenshotCaptureReviewListView(initialDraftID: draftID)
+                        .holoSheetWidth(.form)
+                        .id(draftID)
+                        .onAppear {
+                            ScreenshotCaptureForegroundPresenter.acknowledge(draftID: draftID)
                         }
                 case .bookingSettings:
                     NavigationStack {
@@ -405,6 +425,7 @@ struct HoloApp: App {
                     ReceiptBookingResultStore.shared.purgeExpired()
                     SpendingProjectBackgroundService.shared.scheduleNextTask()
                     if !appStoreScreenshotModeActive {
+                        // 后台任务已退役（做不完 ~40s 的洞察生成）：清掉老版本已排的任务
                         MemoryInsightBackgroundService.shared.scheduleBackgroundTask()
                         await MemoryInsightBackgroundService.shared.checkForegroundCompensation()
                     }
@@ -541,8 +562,11 @@ struct HoloApp: App {
             // 任何一路回到 Holo 都命中这里，不再依赖快捷指令拉起或通知点击。
             // 2026-10-14 结果播报必达：确认页没弹（无待复核草案/非刚识别）时，
             // 拒识/失败等结果改由悬浮 toast 交代「这笔没入账」，不再只依赖通知权限。
-            if !ReceiptBookingForegroundPresenter.presentIfNeeded() {
-                ReceiptBookingResultSurfacer.surfaceIfNeeded()
+            if !ReceiptBookingForegroundPresenter.presentIfNeeded()
+                && !ScreenshotCaptureForegroundPresenter.presentIfNeeded() {
+                if !ReceiptBookingResultSurfacer.surfaceIfNeeded() {
+                    ScreenshotCaptureResultSurfacer.surfaceIfNeeded()
+                }
             }
             // 冷启动时下列重任务已由 appRoot.task 错峰调度，不在首帧重复再跑一遍（2026-11-28）；
             // 仅「后台回前台」才执行回前台补偿，且延后 1.5s 避开刚回前台的首屏滑动窗口。
@@ -612,16 +636,17 @@ struct HoloIPadCommands: Commands {
     /// 仅原生 iPadOS 注册菜单快捷键
     private var registersShortcuts: Bool { !ProcessInfo.processInfo.isiOSAppOnMac }
 
-    /// 菜单命令按钮：按运行态决定是否携带 ⌘ 快捷键
+    /// 菜单命令按钮：按运行态决定是否携带快捷键
     @ViewBuilder
     private func commandButton(
         _ title: String,
         key: KeyEquivalent,
+        modifiers: EventModifiers = .command,
         action: @escaping () -> Void
     ) -> some View {
         if registersShortcuts {
             Button(title, action: action)
-                .keyboardShortcut(key, modifiers: .command)
+                .keyboardShortcut(key, modifiers: modifiers)
         } else {
             Button(title, action: action)
         }
@@ -629,6 +654,13 @@ struct HoloIPadCommands: Commands {
 
     var body: some Commands {
         CommandMenu(String(localized: "前往")) {
+            commandButton(String(localized: "快速命令面板…"), key: "k") {
+                HoloShortcutBus.shared.post(.openCommandPalette)
+            }
+            commandButton(String(localized: "显示/隐藏侧边栏"), key: "s", modifiers: [.command, .option]) {
+                HoloShortcutBus.shared.post(.toggleSidebar)
+            }
+            Divider()
             ForEach(HoloSidebarDestination.mainItems) { dest in
                 if let number = dest.shortcutNumber {
                     commandButton(dest.title, key: KeyEquivalent(Character(String(number)))) {

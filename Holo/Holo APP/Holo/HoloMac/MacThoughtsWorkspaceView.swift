@@ -190,13 +190,12 @@ struct MacThoughtsWorkspaceView: View {
                 } label: {
                     Label(String(localized: "新建想法"), systemImage: "square.and.pencil")
                 }
-                .keyboardShortcut("n", modifiers: .command)
                 .accessibilityIdentifier("mac.thought.newButton")
             }
-            // 设置中心：工具栏齿轮打开 MacSettingsView（iCloud 同步/想法整理/关于）
+            // 设置中心：工具栏齿轮跳转到纸本双栏设置页
             ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
                 Button {
-                    showSettings = true
+                    HoloShortcutBus.shared.post(.openSettings)
                 } label: {
                     Label(String(localized: "设置"), systemImage: "gearshape")
                 }
@@ -286,9 +285,9 @@ struct MacThoughtsWorkspaceView: View {
             refreshStoreRecoveryState()
         }
         .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
-            // ⌘,（菜单栏「Holo Mac > 设置」）：与齿轮同入口
-            guard event?.action == .openSettings else { return }
-            showSettings = true
+            // ⌘N 或侧边栏「写一条想法」：新建想法编辑窗
+            guard event?.action == .newItemAtCurrentModule else { return }
+            editorRequest = MacThoughtEditorRequest(thoughtId: nil)
         }
         .onChange(of: model.scope) { _, _ in
             // 切浏览范围 = 换一组内容：右栏退回引导位（选中想法多半不在新范围内）
@@ -435,11 +434,6 @@ struct MacThoughtsSidebar: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: ThoughtTagEmojiStore.didChangeNotification)) { _ in
             emojiTick &+= 1
-        }
-        // 2026-10-28：模块切换区（想法｜任务）悬浮在列表顶部
-        .safeAreaInset(edge: .top, spacing: 0) {
-            MacModuleSwitcher()
-                .background(Color.holoToolBackground.opacity(0.9))
         }
     }
 

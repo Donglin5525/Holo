@@ -257,7 +257,6 @@ struct MacTasksWorkspaceView: View {
                         } label: {
                             Label(String(localized: "新建任务"), systemImage: "plus.circle")
                         }
-                        .keyboardShortcut("n", modifiers: .command)
                         .accessibilityIdentifier("mac.task.newButton")
                     }
                 }
@@ -295,6 +294,12 @@ struct MacTasksWorkspaceView: View {
     private func handleShortcutEvent(_ event: HoloShortcutEvent?) {
         guard let event else { return }
         switch event.action {
+        case .newItemAtCurrentModule:
+            if model.scope == .quadrant {
+                captureFocusTrigger += 1
+            } else {
+                showCreation = true
+            }
         case .searchInCurrentModule:
             // 看板模式 ⌘F 聚焦收集条（v1 看板无搜索）
             if model.scope == .quadrant {

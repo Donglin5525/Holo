@@ -12,6 +12,7 @@
 
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 
 struct ChatInputView: View {
 
@@ -261,18 +262,25 @@ struct ChatInputView: View {
         .frame(maxWidth: .infinity)
         .animation(HoloAnimation.standard, value: viewModel.continuationDraft != nil)
         .animation(HoloAnimation.standard, value: viewModel.insightFollowUpDraft != nil)
-        .confirmationDialog(
-            String(localized: "识别图片记账"),
+        .holoBottomActionSheet(
             isPresented: $showImageSourceDialog,
-            titleVisibility: .visible
+            title: String(localized: "识别图片记账"),
+            presentation: .sheet
         ) {
-            Button(String(localized: "拍照")) {
+            var list: [HoloBottomAction] = []
+            #if canImport(UIKit)
+            list.append(HoloBottomAction(String(localized: "拍照")) {
                 showCamera = true
-            }
-            Button(String(localized: "从相册选择")) {
+            })
+            #else
+            list.append(HoloBottomAction(String(localized: "从本地文件选择")) {
+                showCamera = true
+            })
+            #endif
+            list.append(HoloBottomAction(String(localized: "从相册选择")) {
                 showPhotoPicker = true
-            }
-            Button(String(localized: "取消"), role: .cancel) {}
+            })
+            return list
         }
         .photosPicker(
             isPresented: $showPhotoPicker,
@@ -301,23 +309,16 @@ struct ChatInputView: View {
             .ignoresSafeArea()
         }
         #else
-                .sheet(
+        .fileImporter(
             isPresented: $showCamera,
-            onDismiss: {
-                // 捕获数据在 dismiss 后处理（任务/想法附件同范式，规避 sheet 竞态）
-                guard let data = pendingCameraData else { return }
-                pendingCameraData = nil
-                onImagePicked?(data)
-            }
-        ) {
-            CameraView(
-                onCapture: { data in
-                    pendingCameraData = data
-                    showCamera = false
-                },
-                onDismiss: { showCamera = false }
-            )
-            .ignoresSafeArea()
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            let secured = url.startAccessingSecurityScopedResource()
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { return }
+            onImagePicked?(data)
         }
         #endif
         .onChange(of: pickedItems) { _, newItems in

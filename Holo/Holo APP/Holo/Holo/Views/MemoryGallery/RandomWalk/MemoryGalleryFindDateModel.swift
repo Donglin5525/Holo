@@ -330,59 +330,43 @@ struct MemoryGalleryFindDateSheet: View {
         }()
         let today = calendar.startOfDay(for: Date())
         let focused = calendar.startOfDay(for: focusedDate)
+        // 每格缩略图只取一次，同时判断本月有没有图（没有就给一句提示，格子自动按热度显示）
+        let thumbs: [Date: CGImage] = imageMode
+            ? Dictionary(days.compactMap { day -> (Date, CGImage)? in
+                let start = calendar.startOfDay(for: day)
+                return start > today ? nil : featuredThumbnail?(start).map { (start, $0) }
+            }, uniquingKeysWith: { first, _ in first })
+            : [:]
 
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 6) {
-            ForEach(0..<startOfWeekdayIndex, id: \.self) { _ in
-                Color.clear.frame(height: 44)
+        return VStack(spacing: 8) {
+            if imageMode, thumbs.isEmpty, !days.isEmpty {
+                Text(String(localized: "本月还没有照片，已按记录多少显示"))
+                    .font(.system(size: weekdaySize))
+                    .foregroundStyle(Color.galleryQuiet)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            ForEach(days, id: \.self) { day in
-                let startOfDay = calendar.startOfDay(for: day)
-                let isFuture = startOfDay > today
-                let count = recordCount(startOfDay)
-                Button {
-                    onSelectDay(startOfDay)
-                } label: {
-                  Group {
-                    if imageMode, !isFuture {
-                        // 图片月历：日期/今天/选中标记在图片外（04 §3.2）
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+                ForEach(0..<startOfWeekdayIndex, id: \.self) { _ in
+                    Color.clear.frame(height: FindDateImageCell.cellHeight)
+                }
+                ForEach(days, id: \.self) { day in
+                    let startOfDay = calendar.startOfDay(for: day)
+                    let isFuture = startOfDay > today
+                    let count = recordCount(startOfDay)
+                    Button {
+                        onSelectDay(startOfDay)
+                    } label: {
                         FindDateImageCell(day: calendar.component(.day, from: day),
                                           isToday: startOfDay == today,
                                           isSelected: startOfDay == focused,
-                                          thumb: featuredThumbnail?(startOfDay),
+                                          thumb: thumbs[startOfDay],
                                           count: count)
-                    } else {
-                        VStack(spacing: 3) {
-                            Text("\(calendar.component(.day, from: day))")
-                                .font(.system(size: dayNumberSize).monospacedDigit())
-                                .foregroundStyle(isFuture ? Color.galleryInk.opacity(0.35)
-                                             : (startOfDay == today ? Color.white : Color.galleryInk))
-                            Circle()
-                                .fill(isFuture ? Color.clear
-                                      : (startOfDay == today ? Color.clear
-                                         : (count != nil ? Color.galleryOrange : Color.clear)))
-                                .frame(width: 5, height: 5)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                        .background {
-                            if startOfDay == focused, !imageMode {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.galleryTint)
-                                    .frame(height: 44)
-                            } else if startOfDay == today, !imageMode {
-                                // 原型：今天=橙色实底+固定白字（图片模式的今天标记由格子自绘）
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.galleryOrange)
-                                    .frame(height: 44)
-                            }
-                        }
+                            .opacity(isFuture ? 0.35 : 1)
                     }
-                  }
-                  .opacity(isFuture ? 0.35 : 1)
+                    .buttonStyle(.plain)
+                    .disabled(isFuture)
+                    .accessibilityLabel(dayAccessibilityLabel(startOfDay, isToday: startOfDay == today, hasRecords: count != nil))
                 }
-                .buttonStyle(.plain)
-                .disabled(isFuture)
-                .accessibilityLabel(dayAccessibilityLabel(startOfDay, isToday: startOfDay == today, hasRecords: count != nil))
             }
         }
         .padding(.horizontal, 20)
@@ -410,12 +394,21 @@ struct MemoryGalleryFindDateSheet: View {
     /// 原型 calendar-foot：左「● 有记录」图例（quiet 12pt）+ 右「回到最近」accent 文字钮。
     private var backToLatestRow: some View {
         HStack {
-            HStack(spacing: 7) {
-                Circle().fill(Color.galleryOrange).frame(width: 5, height: 5)
-                Text("有记录")
+            HStack(spacing: 5) {
+                Text("少")
+                    .font(.system(size: weekdaySize))
+                    .foregroundStyle(Color.galleryQuiet)
+                ForEach([FindDateImageCell.HeatTier.low, .mid, .high], id: \.rawValue) { tier in
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.galleryOrange.opacity(tier.fillOpacity))
+                        .frame(width: 14, height: 14)
+                }
+                Text("多")
                     .font(.system(size: weekdaySize))
                     .foregroundStyle(Color.galleryQuiet)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("颜色越深记录越多"))
             Spacer()
             Button {
                 onBackToLatest()

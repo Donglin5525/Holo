@@ -91,12 +91,6 @@ struct MacTasksSidebarView: View {
                 }
             }
             .listStyle(.sidebar)
-            // 模块切换区悬浮在列表顶部（safeAreaInset，不用 VStack 包裹——
-            // 包裹改变 List 视图身份，实测触发启动期 StateObject 崩溃）
-            .safeAreaInset(edge: .top, spacing: 0) {
-                MacModuleSwitcher()
-                    .background(Color.holoToolBackground.opacity(0.9))
-            }
         .sheet(isPresented: $showNewList) {
             MacListEditSheet(
                 title: String(localized: "新建清单"),

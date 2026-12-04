@@ -1490,6 +1490,10 @@ extension MacRichTextEditor {
                 insertAtLineStart("1. ", on: textView)
             case .insertText(let text):
                 insertPlain(text, on: textView)
+            case .insertVoiceTranscript(let submission):
+                insertPlain(submission.text, on: textView)
+            case .swapVoiceTranscript, .dismissVoiceReplacement:
+                break
             case .insertTriggerCharacter(let character):
                 insertTriggerCharacter(character, on: textView)
             case .insertTagToken(let id, let displayPath):

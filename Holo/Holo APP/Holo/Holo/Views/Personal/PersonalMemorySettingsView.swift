@@ -17,6 +17,14 @@ struct PersonalMemorySettingsView: View {
     }
 
     var body: some View {
+        if HoloUIRollout.isPersonalV3Enabled() {
+            PersonalMemorySettingsPaperView(onOpenMemoryGallery: onOpenMemoryGallery)
+        } else {
+            legacyBody
+        }
+    }
+
+    private var legacyBody: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: HoloSpacing.xl) {
                 memoryControlsSection

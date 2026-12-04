@@ -15,6 +15,7 @@ struct HoloProfileEditorView: View {
     /// true = 在外层导航栈内被推入（弹层里「进入页面」）：左上是返回而非关闭 X。
     /// 本页从不自带 NavigationStack——弹层场景由调用方包栈。
     var isPushed = false
+    var showsBackButton = true
     @State private var editedContent: String = ""
     @State private var showResetConfirmation = false
     @State private var errorMessage: String?
@@ -35,97 +36,86 @@ struct HoloProfileEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // 编辑区
+            if isPushed {
+                HoloPageHeader(
+                    title: String(localized: "个人档案"),
+                    style: .compact,
+                    onBack: showsBackButton ? { requestClose() } : nil,
+                    topInset: 8
+                ) {
+                    Menu {
+                        Button(role: .destructive) {
+                            showResetConfirmation = true
+                        } label: {
+                            Label("恢复默认模板", systemImage: "arrow.counterclockwise")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.holoToolText)
+                            .frame(width: HoloPageHeaderMetrics.backDiameter, height: HoloPageHeaderMetrics.backDiameter)
+                            .background(Color.holoToolSurface, in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("更多操作")
+                }
+            }
+
+            // 编辑区（纸底无灰卡 + 0.5pt 发丝细框）
             ZStack(alignment: .topLeading) {
                 if editedContent.isEmpty {
                     Text("在这里描述你自己...\n\n包括你的角色、生活习惯、沟通偏好等，\nAI 在对话中会参考这些信息。")
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPlaceholder)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.holoInkSoft)
+                        .lineSpacing(5)
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, 14)
                 }
 
                 TextEditor(text: $editedContent)
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundColor(.holoTextPrimary)
+                    .font(.system(size: 15, design: .monospaced))
+                    .foregroundStyle(Color.holoInkDeep)
                     .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
             }
-            .background(Color.holoCardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-            .padding(.horizontal, HoloSpacing.lg)
+            .background(Color.holoPaperWarm.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.holoRule, lineWidth: HoloPaperMetrics.hairline)
+            )
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.top, isPushed ? 14 : 8)
 
             // 底部工具栏
             HStack {
                 // 大小指示器
                 Text(String(format: "%.1f KB / %.0f KB", currentSizeKB, sizeLimitKB))
-                    .font(.holoCaption)
-                    .foregroundColor(currentSizeKB > sizeLimitKB ? .red : .holoTextSecondary)
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(currentSizeKB > sizeLimitKB ? Color.holoToolError : Color.holoInkSoft)
 
                 Spacer()
 
-                // 保存按钮
-                Button {
+                // 保存按钮（暖墨纸感）
+                Button("保存") {
                     saveProfile()
-                } label: {
-                    Text("保存")
-                        .font(.holoBody)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 10)
-                        .background(
-                            hasUnsavedChanges
-                            ? Color.holoPrimary
-                            : Color.holoTextSecondary.opacity(0.3)
-                        )
-                        .clipShape(Capsule())
                 }
+                .buttonStyle(.holoPaperInkSmall)
                 .disabled(!hasUnsavedChanges)
             }
-            .padding(.horizontal, HoloSpacing.lg)
+            .padding(.horizontal, HoloSpacing.page)
             .padding(.vertical, HoloSpacing.md)
         }
-        .background(Color.holoBackground)
+        .background(Color.holoToolBackground.ignoresSafeArea())
         .navigationTitle("个人档案")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(isPushed ? .hidden : .visible, for: .navigationBar)
         #endif
-        .toolbar {
-            if isPushed {
-                // 推入页的返回同样走 requestClose：有未保存修改先确认再退出
-                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                    HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) { requestClose() }
-                        .accessibilityIdentifier("page.back")
-                }
-            } else {
-                ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                    Button {
-                        requestClose()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.holoToolTextSecondary)
-                    }
-                    .accessibilityIdentifier("page.close")
-                }
-            }
-
-            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                Menu {
-                    Button(role: .destructive) {
-                        showResetConfirmation = true
-                    } label: {
-                        Label("恢复默认模板", systemImage: "arrow.counterclockwise")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .foregroundColor(.holoTextSecondary)
-                }
-            }
-        }
-        // 返回由上面的返回钮接管（系统返回键隐藏，边缘右滑返回不受影响）
-        .navigationBarBackButtonHidden(isPushed)
+        .toolbar { editorToolbar }
+        .swipeBackToDismiss(isEnabled: isPushed && showsBackButton, ignoreNavigationStack: true) { requestClose() }
         // 有改动时关闭需确认（保存并关闭 / 放弃修改 / 取消）。
         // 用 .alert 而非 confirmationDialog：聚焦 TextEditor 时弹 actionSheet 有失焦竞态。
         .alert("未保存的修改", isPresented: $showCloseConfirmation) {
@@ -152,15 +142,52 @@ struct HoloProfileEditorView: View {
         }, message: {
             Text(errorMessage ?? "")
         })
-        // 无改动时保留系统下拉关闭；有改动时拦下并转入关闭确认
+        // 仅弹层态拦截下拉关闭；推入态不挂 sheetDismissGuard 避免入场帧遍历 VC 树
         .interactiveDismissDisabled(hasUnsavedChanges)
-        .sheetDismissGuard { requestClose() }
+        .modifier(ConditionalSheetDismissGuard(enabled: !isPushed, onAttempt: requestClose))
         .onAppear {
-            editedContent = profileService.loadProfile()
+            if editedContent.isEmpty {
+                editedContent = profileService.profileContent
+            }
+        }
+        .task {
+            let loaded = profileService.loadProfile()
+            if !hasUnsavedChanges {
+                editedContent = loaded
+            }
         }
     }
 
     // MARK: - Actions
+
+    @ToolbarContentBuilder
+    private var editorToolbar: some ToolbarContent {
+        if !isPushed {
+            ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
+                Button {
+                    requestClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                }
+                .accessibilityIdentifier("page.close")
+            }
+
+            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
+                Menu {
+                    Button(role: .destructive) {
+                        showResetConfirmation = true
+                    } label: {
+                        Label("恢复默认模板", systemImage: "arrow.counterclockwise")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .foregroundColor(.holoTextSecondary)
+                }
+            }
+        }
+    }
 
     /// 关闭入口（左上关闭钮 / 下拉拦截共用）：有未保存改动先确认，无改动直接关
     private func requestClose() {

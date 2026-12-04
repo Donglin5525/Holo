@@ -678,3 +678,114 @@ final class HoloMemoryCenterViewModel: ObservableObject {
         }
     }
 }
+
+// MARK: - 值得确认统一合并投影（动态画像推测 + 知识库候选）
+
+/// 「值得确认」分页的统一卡片项：两套数据源在同一列表以一致的交互与视觉呈现。
+enum HoloMemoryPendingItem: Identifiable, Equatable {
+    case portrait(PortraitEntry)
+    case knowledge(HoloResolvedKnowledge)
+
+    var id: String {
+        switch self {
+        case .portrait(let entry): return "portrait:\(entry.key)"
+        case .knowledge(let knowledge): return "knowledge:\(knowledge.propositionID)"
+        }
+    }
+}
+
+/// 将动态画像待确认（PortraitStore.inferred）与知识库待确认合并、去重、排序的纯函数。
+enum HoloMemoryPendingMerger {
+    struct MergedQueue: Equatable {
+        let recommendedItems: [HoloMemoryPendingItem]
+        let allItems: [HoloMemoryPendingItem]
+        let clarification: PortraitClarification?
+        /// 与顶部「值得确认 (N)」分段标签一致的去重总计。
+        let badgeCount: Int
+
+        var hasMore: Bool {
+            allItems.count > recommendedItems.count
+        }
+    }
+
+    static func merge(
+        portraitStore: PortraitStore,
+        worthConfirming: [HoloResolvedKnowledge],
+        recommendationLimit: Int = HoloMemoryCenterViewModel.worthConfirmingRecommendationLimit,
+        now: Date = Date()
+    ) -> MergedQueue {
+        // 收集知识库已有条目的别名与清洗后文本，避免桥接进知识库的同条画像重复成双卡。
+        var knowledgeStatements = Set<String>()
+        var knowledgeAliases = Set<String>()
+        for knowledge in worthConfirming {
+            knowledgeStatements.insert(normalizedStatement(knowledge.displayText))
+            knowledgeAliases.formUnion(knowledge.legacyAliases)
+            if let proposed = knowledge.proposedRevision {
+                knowledgeAliases.formUnion(proposed.sourceAliases)
+            }
+            if let current = knowledge.currentRevision {
+                knowledgeAliases.formUnion(current.sourceAliases)
+            }
+        }
+
+        let inferredPortraits = portraitStore.entries.values
+            .filter { entry in
+                guard entry.confidence == .inferred && !entry.isUserConfirmed else { return false }
+                if knowledgeAliases.contains("portrait-\(entry.key)")
+                    || knowledgeAliases.contains("portrait_\(entry.key)") {
+                    return false
+                }
+                if knowledgeStatements.contains(normalizedStatement(entry.statement)) {
+                    return false
+                }
+                return true
+            }
+            .sorted { lhs, rhs in
+                let lhsPriority = lhs.dimension == .crossDomainInsight ? 0 : 1
+                let rhsPriority = rhs.dimension == .crossDomainInsight ? 0 : 1
+                if lhsPriority != rhsPriority {
+                    return lhsPriority < rhsPriority
+                }
+                if lhs.updatedAt != rhs.updatedAt {
+                    return lhs.updatedAt > rhs.updatedAt
+                }
+                return lhs.key < rhs.key
+            }
+
+        let activeKnowledge = worthConfirming.filter { ($0.cooldownUntil ?? .distantPast) <= now }
+        let cooledKnowledge = worthConfirming.filter { ($0.cooldownUntil ?? .distantPast) > now }
+
+        let activeItems: [HoloMemoryPendingItem] =
+            inferredPortraits.map(HoloMemoryPendingItem.portrait)
+            + activeKnowledge.map(HoloMemoryPendingItem.knowledge)
+        let allItems: [HoloMemoryPendingItem] =
+            activeItems
+            + cooledKnowledge.map(HoloMemoryPendingItem.knowledge)
+        let recommendedItems = Array(activeItems.prefix(max(0, recommendationLimit)))
+
+        let clarification = portraitStore.clarifications.values
+            .sorted { $0.createdAt > $1.createdAt }
+            .first
+
+        let badgeCount = allItems.count + portraitStore.clarifications.count
+        return MergedQueue(
+            recommendedItems: recommendedItems,
+            allItems: allItems,
+            clarification: clarification,
+            badgeCount: badgeCount
+        )
+    }
+
+    static func badgeCount(
+        portraitStore: PortraitStore,
+        worthConfirming: [HoloResolvedKnowledge],
+        now: Date = Date()
+    ) -> Int {
+        merge(portraitStore: portraitStore, worthConfirming: worthConfirming, now: now).badgeCount
+    }
+
+    private static func normalizedStatement(_ text: String) -> String {
+        PortraitTextSanitizer.sanitize(text)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

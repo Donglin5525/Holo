@@ -40,6 +40,8 @@ struct TaskExperienceView: View {
     @State private var showRulesSheet = false
     @State private var showAddListSheet = false
     @State private var showSearchView = false
+    /// 列表 / 时间轴模式点击「待确认 N」时就地弹出的轻处理弹层（不切回四象限）
+    @State private var showPendingTasksSheet = false
     /// 待确认侧栏（浮岛与全屏遮罩在主列 overlay 层渲染，见 sidebarOverlay）
     @State private var showsTaskSidebar = false
     /// 懒挂载标记：首帧只挂载当前可见视图模式（日历/四象限/列表），切到其他模式后常驻保活，
@@ -85,12 +87,22 @@ struct TaskExperienceView: View {
         model.scope.isHistorical ? .list : session.viewMode
     }
 
-    var body: some View {
-        HoloListDetailSplit {
+    @ViewBuilder
+    private var splitOrFullContent: some View {
+        // 四象限视图未选中详情时全宽 2×2 铺满（避免被压进 325pt 左栏细条），点任务再展开右栏详情
+        if effectiveViewMode == .matrix && detailSelection == nil {
             masterColumn
-        } detail: {
-            detailPane
+        } else {
+            HoloListDetailSplit {
+                masterColumn
+            } detail: {
+                detailPane
+            }
         }
+    }
+
+    var body: some View {
+        splitOrFullContent
         .task(id: presentationIsVisible) {
             guard presentationIsVisible else { return }
             await CoreDataStack.shared.waitUntilReady()
@@ -235,6 +247,33 @@ struct TaskExperienceView: View {
         .sheet(isPresented: $showRulesSheet) {
             TaskQuadrantRulesSheet()
         }
+        .sheet(isPresented: $showPendingTasksSheet) {
+            TaskPaperPendingSheet(
+                members: model.unclassifiedMembers,
+                showsScheduleAction: effectiveViewMode == .calendar,
+                now: model.now,
+                calendar: model.calendar,
+                onClassify: { member in
+                    showPendingTasksSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        classificationTarget = member
+                    }
+                },
+                onSchedule: effectiveViewMode == .calendar ? { member in
+                    showPendingTasksSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        plannedRangeTarget = member
+                    }
+                } : nil,
+                onOpenDetail: { member in
+                    showPendingTasksSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        detailSelection = member.id
+                    }
+                },
+                onClose: { showPendingTasksSheet = false }
+            )
+        }
         .alert(
             String(localized: "确认删除任务"),
             isPresented: Binding(
@@ -362,28 +401,41 @@ struct TaskExperienceView: View {
 
     // MARK: - 三视图层（ZStack 常驻保状态：滚动/展开/日期切换不丢，V02）
 
+    @ViewBuilder
     private var listLayer: some View {
-        ScrollView {
-            ScrollViewReader { proxy in
-                LazyVStack(spacing: 0) {
-                    if model.scope.isHistorical {
-                        historicalContent
-                    } else {
-                        listContent
-                    }
-                }
-                .padding(.horizontal, HoloSpacing.page)
-                .padding(.top, HoloSpacing.xs)
-                .padding(.bottom, 100)
-                .onAppear { pageScrollProxy = proxy }
-                .onChange(of: model.locateTaskID) { _, newValue in
-                    guard let id = newValue else { return }
-                    withAnimation(HoloAnimation.smooth) {
-                        proxy.scrollTo("task-\(id.uuidString)", anchor: .center)
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                        if model.locateTaskID == id {
-                            model.locateTaskID = nil
+        Group {
+            if TaskPaperFlag.isEnabled {
+                TaskPaperListLayer(
+                    model: model,
+                    repository: repository,
+                    actions: rowActions,
+                    onCreateTask: { openCreation() },
+                    onScrollProxyReady: { pageScrollProxy = $0 }
+                )
+            } else {
+                ScrollView {
+                    ScrollViewReader { proxy in
+                        LazyVStack(spacing: 0) {
+                            if model.scope.isHistorical {
+                                historicalContent
+                            } else {
+                                listContent
+                            }
+                        }
+                        .padding(.horizontal, HoloSpacing.page)
+                        .padding(.top, HoloSpacing.xs)
+                        .padding(.bottom, 100)
+                        .onAppear { pageScrollProxy = proxy }
+                        .onChange(of: model.locateTaskID) { _, newValue in
+                            guard let id = newValue else { return }
+                            withAnimation(HoloAnimation.smooth) {
+                                proxy.scrollTo("task-\(id.uuidString)", anchor: .center)
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                                if model.locateTaskID == id {
+                                    model.locateTaskID = nil
+                                }
+                            }
                         }
                     }
                 }
@@ -431,21 +483,16 @@ struct TaskExperienceView: View {
     }
 
     private var calendarLayer: some View {
-        ScrollView {
-            TaskCalendarView(
-                model: model,
-                session: session,
-                repository: repository,
-                actions: rowActions,
-                onOpenDetail: { detailSelection = $0 },
-                onCreateForSelectedDay: { openCreationForSelectedDay() },
-                onCreateAtHour: { hour in openCreationAtHour(hour) },
-                scrollProxy: pageScrollProxy
-            )
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.top, HoloSpacing.xs)
-            .padding(.bottom, 100)
-        }
+        TaskCalendarView(
+            model: model,
+            session: session,
+            repository: repository,
+            actions: rowActions,
+            onOpenDetail: { detailSelection = $0 },
+            onCreateForSelectedDay: { openCreationForSelectedDay() },
+            onCreateAtHour: { hour in openCreationAtHour(hour) },
+            scrollProxy: pageScrollProxy
+        )
         .opacity(effectiveViewMode == .calendar ? 1 : 0)
         .allowsHitTesting(effectiveViewMode == .calendar)
         .accessibilityHidden(effectiveViewMode != .calendar)
@@ -453,39 +500,121 @@ struct TaskExperienceView: View {
 
     // MARK: - 头部（返回 + 标题 + 搜索/更多 + 三段切换 + 范围）
 
+    private var headerTitle: String {
+        if effectiveViewMode == .matrix {
+            return String(localized: "任务")
+        }
+        if effectiveViewMode == .list && TaskPaperFlag.isEnabled && model.scope == .todayDue {
+            return String(localized: "今天")
+        }
+        return model.scopeTitle
+    }
+
     private var headerView: some View {
-        // 2026-11-30 风格统一：刊头式大标题（日期小字 + 衬线标题 + 细线），
-        // 标题=范围（四象限显示「任务」），点标题或范围行拉出左侧侧栏（顶部即范围筛选）
-        TaskExperienceHeader(
-            title: effectiveViewMode == .matrix ? String(localized: "任务") : model.scopeTitle,
-            showsTitleChevron: effectiveViewMode != .matrix,
-            scopeLabel: effectiveViewMode == .matrix ? model.scopeTitle : nil,
+        // 2026-11-30 风格统一：刊头式大标题（日期小字 + 衬线标题 + 细线）。
+        // 四象限沿用左侧栏按钮与浮岛侧栏；列表/时间轴走标题原生下拉菜单一键切维度与清单。
+        let isMatrix = effectiveViewMode == .matrix
+        return TaskExperienceHeader(
+            title: headerTitle,
+            showsTitleChevron: !isMatrix,
+            showsSidebarButton: isMatrix,
+            usesNativeScopeMenu: !isMatrix,
+            scopeLabel: isMatrix ? model.scopeTitle : nil,
             countText: headerCountText,
             pendingCount: model.unclassifiedCount,
-            trailingHint: effectiveViewMode == .calendar && !model.scope.isHistorical
-                ? String(localized: "按计划与截止显示") : nil,
+            trailingHint: nil,
+            activeViewMode: effectiveViewMode,
+            onSelectViewMode: { mode in
+                if mode == .calendar {
+                    session.calendarMode = .day
+                }
+                viewModeBinding.wrappedValue = mode
+            },
             accessibilityScopeTitle: model.scopeTitle,
             onBack: onBack,
             onToggleScope: {
                 withAnimation(TaskQuadrantMetrics.sidebarAnimation) {
                     showsTaskSidebar.toggle()
                 }
-            }
-        ) {
-            HStack(spacing: 0) {
-                HoloIconButton(systemName: "magnifyingglass", title: "搜索任务", showsSurface: true) {
-                    showSearchView = true
+            },
+            onTapPending: {
+                if isMatrix {
+                    withAnimation(TaskQuadrantMetrics.sidebarAnimation) {
+                        showsTaskSidebar.toggle()
+                    }
+                } else {
+                    // 列表 / 时间轴保持在当前视图，就地弹层处理待确认任务，绝不切回四象限
+                    showPendingTasksSheet = true
                 }
-                moreMenu
+            },
+            trailing: {
+                HStack(spacing: HoloSpacing.xs) {
+                    HoloIconButton(systemName: "magnifyingglass", title: "搜索任务", showsSurface: true) {
+                        showSearchView = true
+                    }
+                    moreMenu
+                }
+            },
+            scopeMenu: {
+                paperScopeMenuItems
+            }
+        )
+    }
+
+    /// 列表 / 时间轴模式的原生下拉维度切换菜单（告别不自然的四象限侧栏卡片）
+    @ViewBuilder
+    private var paperScopeMenuItems: some View {
+        Section {
+            scopeMenuItem(.todayDue, title: String(localized: "今天"))
+            scopeMenuItem(.allUncompleted, title: String(localized: "全部未完成"))
+            scopeMenuItem(.overdue, title: String(localized: "已过期"))
+            scopeMenuItem(.inbox, title: String(localized: "收件箱"))
+        }
+
+        let lists = repository.allActiveLists().renderable
+        if !lists.isEmpty {
+            Section(String(localized: "清单")) {
+                ForEach(lists, id: \.id) { list in
+                    scopeMenuItem(.list(list.id), title: list.name)
+                }
+            }
+        }
+
+        Section {
+            scopeMenuItem(.completed, title: String(localized: "已完成"))
+            scopeMenuItem(.archived, title: String(localized: "归档"))
+        }
+
+        Section {
+            Button {
+                showAddListSheet = true
+            } label: {
+                Label(String(localized: "新建清单"), systemImage: "folder.badge.plus")
             }
         }
     }
 
-    /// 范围行计数：四象限紧跟范围名写数字；列表/日历标题已是范围名，只写「共 N 件」
+    private func scopeMenuItem(_ target: TaskExperienceScope, title: String) -> some View {
+        Button {
+            HapticManager.selection()
+            model.scope = target
+        } label: {
+            if model.scope == target {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    /// 范围行计数：四象限紧跟范围名写数字；列表页下方已有衬线结论句，不重复计数
     private var headerCountText: String? {
         guard !model.scope.isHistorical else { return nil }
         if effectiveViewMode == .matrix {
             return "\(model.conservedTotal)"
+        }
+        if effectiveViewMode == .list && TaskPaperFlag.isEnabled {
+            return nil
         }
         return String(localized: "共 \(model.conservedTotal) 件")
     }
@@ -543,8 +672,9 @@ struct TaskExperienceView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Color.holoToolText)
-                .frame(width: 44, height: 44)
+                .frame(width: HoloPageHeaderMetrics.backDiameter, height: HoloPageHeaderMetrics.backDiameter)
                 .background(Color.holoToolSurface, in: Circle())
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
     }

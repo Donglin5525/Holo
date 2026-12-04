@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import Combine
 
 struct ChatMessageListPane: View {
     @ObservedObject var viewModel: ChatViewModel
@@ -129,6 +130,24 @@ struct ChatMessageListPane: View {
                 scrollController.scrollToBottom(animated: false)
             }
         }
+        #if os(macOS)
+        .onReceive(scrollController.$scrollToBottomTicket.dropFirst()) { _ in
+            guard let lastId = viewModel.messages.last?.id else { return }
+            if scrollController.lastScrollAnimated {
+                withAnimation(HoloAnimation.quick) {
+                    proxy.scrollTo(lastId, anchor: .bottom)
+                }
+            } else {
+                proxy.scrollTo(lastId, anchor: .bottom)
+            }
+        }
+        .onChange(of: viewModel.messages.last?.id) { _, lastId in
+            guard let lastId else { return }
+            DispatchQueue.main.async {
+                proxy.scrollTo(lastId, anchor: .bottom)
+            }
+        }
+        #endif
         }
         }
     }
@@ -259,8 +278,10 @@ struct ChatMessageListPane: View {
                     note: renderData["note"] ?? renderData["categoryCandidate"],
                     type: type,
                     category: nil,
+                    primaryCategoryName: renderData["primaryCategory"],
+                    subCategoryName: renderData["subCategory"],
                     date: TransactionDateResolver.resolve(from: renderData),
-                    account: FinanceTransactionDraftResolver.matchAccount(candidate: renderData["accountCandidate"])
+                    account: FinanceTransactionDraftResolver.matchAccount(candidate: renderData["accountCandidate"] ?? renderData["accountName"])
                 )
                 actions.onCategoryEditPrefill(msg, pending.id, prefill)
             },

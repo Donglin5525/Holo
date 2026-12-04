@@ -9,6 +9,8 @@
 import SwiftUI
 
 struct HoloMembershipCenterView: View {
+    @Environment(\.dismiss) private var dismiss
+    var showsBackButton = true
     @ObservedObject private var entitlementState = HoloEntitlementState.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
@@ -21,27 +23,37 @@ struct HoloMembershipCenterView: View {
     }()
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: HoloSpacing.lg) {
-                statusCard
-                primaryAction
-                benefitComparisonSection
-                footnote
+        VStack(spacing: 0) {
+            HoloPageHeader(
+                title: "Holo Plus",
+                style: .compact,
+                onBack: showsBackButton ? { dismiss() } : nil,
+                topInset: 8
+            )
 
-                quotaSection
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: HoloSpacing.lg) {
+                    statusCard
+                    primaryAction
+                    benefitComparisonSection
+                    footnote
 
-                #if DEBUG
-                developmentAcceptanceSection
-                #endif
+                    quotaSection
+
+                    #if DEBUG
+                    developmentAcceptanceSection
+                    #endif
+                }
+                .padding(HoloSpacing.page)
+                .holoContentColumn(paintsBackground: false)
             }
-            .padding(HoloSpacing.page)
-            .holoContentColumn(paintsBackground: false)
+            .clipped()
         }
-        .background(Color.holoBackground.ignoresSafeArea())
-        .navigationTitle("Holo Plus")
+        .background(Color.holoToolBackground.ignoresSafeArea())
         #if canImport(UIKit)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         #endif
+        .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: true) { dismiss() }
         .task {
             await HoloSubscriptionService.shared.refreshStatus()
         }

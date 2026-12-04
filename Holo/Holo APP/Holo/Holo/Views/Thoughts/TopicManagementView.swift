@@ -128,11 +128,17 @@ struct TopicManagementView: View {
         } message: {
             Text("该主题下的想法会回到未归类，手动标签不会被删除。")
         }
-        .confirmationDialog("合并到哪个主题？", isPresented: $mergePresented, titleVisibility: .visible) {
-            ForEach(topics.renderable.filter { $0.id != mergeSource?.id }, id: \.id) { target in
-                Button(target.title) { mergeTopic(into: target) }
-            }
-            Button("取消", role: .cancel) { mergeSource = nil }
+        .holoBottomActionSheet(
+            isPresented: $mergePresented,
+            title: String(localized: "合并到哪个主题？")
+        ) {
+            var list = topics.renderable
+                .filter { $0.id != mergeSource?.id }
+                .map { target in
+                    HoloBottomAction(target.title) { mergeTopic(into: target) }
+                }
+            list.append(HoloBottomAction(String(localized: "取消"), role: .cancel) { mergeSource = nil })
+            return list
         }
     }
 

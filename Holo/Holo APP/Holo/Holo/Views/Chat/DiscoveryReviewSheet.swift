@@ -102,9 +102,11 @@ struct DiscoveryReviewSheet: View {
             if phase == .active { requestRefresh(force: true) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .holoDiscoverySettingsDidChange)) { _ in requestRefresh(force: true) }
+        .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in requestRefresh() }
         .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in requestRefresh() }
         .onReceive(NotificationCenter.default.publisher(for: .todoDataDidChange)) { _ in requestRefresh() }
         .onReceive(NotificationCenter.default.publisher(for: .thoughtDataDidChange)) { _ in requestRefresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in requestRefresh() }
         .onReceive(NotificationCenter.default.publisher(for: .holoKnowledgeControlDidApply)) { _ in
             if actionTask == nil { requestRefresh() }
         }
@@ -570,7 +572,7 @@ struct DiscoveryDecisionControls: View {
                 VStack(spacing: HoloSpacing.sm) { pair }
             }
             Button(action: onDefer) {
-                Text("先放一放")
+                Text(HoloMemoryActionCopy.defer_)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.holoToolTextSecondary)
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -586,12 +588,12 @@ struct DiscoveryDecisionControls: View {
 
     @ViewBuilder private var pair: some View {
         Button(action: onConfirm) {
-            Text("对，记住").frame(maxWidth: .infinity).lineLimit(1)
+            Text(HoloMemoryActionCopy.confirm).frame(maxWidth: .infinity).lineLimit(1)
         }
         .buttonStyle(HoloActionStyle(role: elevated ? .primary : .secondary))
         .accessibilityIdentifier("\(idPrefix).confirm")
         Button(action: onInaccurate) {
-            Text("不太准确").frame(maxWidth: .infinity).lineLimit(1)
+            Text(HoloMemoryActionCopy.inaccurate).frame(maxWidth: .infinity).lineLimit(1)
         }
         .buttonStyle(HoloActionStyle(role: .secondary))
         .accessibilityIdentifier("\(idPrefix).inaccurate")

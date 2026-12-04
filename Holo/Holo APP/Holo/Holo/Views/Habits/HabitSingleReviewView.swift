@@ -104,23 +104,22 @@ struct HabitSingleReviewView: View {
         .sheet(item: $retroContext) { context in
             HabitRetroactiveSheet(context: context)
         }
-        .confirmationDialog(
-            String(localized: "删除这条记录？"),
-            isPresented: Binding(get: { pendingDeleteRecord != nil },
-                                 set: { if !$0 { pendingDeleteRecord = nil } }),
-            titleVisibility: .visible
+        .holoBottomConfirm(
+            isPresented: Binding(
+                get: { pendingDeleteRecord != nil },
+                set: { if !$0 { pendingDeleteRecord = nil } }
+            ),
+            title: String(localized: "删除这条记录？"),
+            message: String(localized: "只删除\(snapshot?.info.name ?? "")选定的这一条记录"),
+            confirmTitle: String(localized: "删除这条记录"),
+            onCancel: { pendingDeleteRecord = nil }
         ) {
-            Button(String(localized: "删除这条记录"), role: .destructive) {
-                if let record = pendingDeleteRecord {
-                    Task {
-                        await model.record(kind: .deleteRecord(recordId: record.id), habitId: habitId)
-                    }
+            if let record = pendingDeleteRecord {
+                Task {
+                    await model.record(kind: .deleteRecord(recordId: record.id), habitId: habitId)
                 }
-                pendingDeleteRecord = nil
             }
-            Button(String(localized: "取消"), role: .cancel) { pendingDeleteRecord = nil }
-        } message: {
-            Text(String(localized: "只删除\(snapshot?.info.name ?? "")选定的这一条记录"))
+            pendingDeleteRecord = nil
         }
     }
 

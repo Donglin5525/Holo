@@ -29,18 +29,47 @@ struct HoloAIUserSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            HoloAIUserSettingsContent(
-                discoveryState: discoveryState,
-                discoveryService: discoveryService,
-                onOpenMemoryGallery: onOpenMemoryGallery
-            )
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                    Button("关闭") { dismiss() }
-                        .accessibilityIdentifier("settings.holoai.close")
+            if HoloUIRollout.isPersonalV3Enabled() {
+                Self.makePaperContent(
+                    discoveryState: discoveryState,
+                    discoveryService: discoveryService,
+                    onOpenMemoryGallery: onOpenMemoryGallery,
+                    isPushed: false
+                )
+            } else {
+                HoloAIUserSettingsContent(
+                    discoveryState: discoveryState,
+                    discoveryService: discoveryService,
+                    onOpenMemoryGallery: onOpenMemoryGallery
+                )
+                .toolbar {
+                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                        Button("关闭") { dismiss() }
+                            .accessibilityIdentifier("settings.holoai.close")
+                    }
                 }
             }
         }
+    }
+
+    /// 供设置页与对话页共用：集中注入跨模块子页工厂，避免纸本视图文件重复耦合 Views/Thoughts 与 Views/Personal。
+    static func makePaperContent(
+        discoveryState: DiscoverySettingsDetailState,
+        discoveryService: any DiscoveryService,
+        onOpenMemoryGallery: @escaping () -> Void,
+        isPushed: Bool,
+        showsBackButton: Bool = true
+    ) -> HoloAIUserSettingsPaperContent {
+        HoloAIUserSettingsPaperContent(
+            discoveryState: discoveryState,
+            discoveryService: discoveryService,
+            onOpenMemoryGallery: onOpenMemoryGallery,
+            memoryDestination: { AnyView(PersonalMemorySettingsView(onOpenMemoryGallery: onOpenMemoryGallery)) },
+            thoughtOrganizationSheet: { AnyView(ThoughtOrganizationSettingsView()) },
+            thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
+            isPushed: isPushed,
+            showsBackButton: showsBackButton
+        )
     }
 }
 

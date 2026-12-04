@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import Combine
 
 // MARK: - Todo Tab 枚举
 
@@ -135,11 +136,21 @@ struct TasksView: View {
                 selectedTab = .tasks
             }
         }
-        // Cmd+F：切到任务 Tab（任务首页是 switch 销毁式，须先建活）再转发触发
-        .onReceive(HoloShortcutBus.shared.$lastEvent) { event in
-            guard event?.action == .searchInCurrentModule else { return }
-            selectedTab = .tasks
-            searchTrigger += 1
+        // Cmd+F：切到任务 Tab（任务首页是 switch 销毁式，须先建活）再转发触发；
+        // macOS 下同步消费 Cmd+N / 侧边栏「新建任务」
+        .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
+            guard let event else { return }
+            switch event.action {
+            case .searchInCurrentModule:
+                selectedTab = .tasks
+                searchTrigger += 1
+            #if os(macOS)
+            case .newItemAtCurrentModule:
+                showAddTask = true
+            #endif
+            default:
+                break
+            }
         }
         // v2：expanded 宽度 Tab 上移顶部（胶囊切换条），iPhone/窄屏保持吸底导航栏
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -203,43 +214,54 @@ struct TasksView: View {
         )
     }
 
-    /// v2 expanded 顶部切换条：胶囊式；「新增」呈橙色胶囊（替代吸底栏中的 + 圆钮）
-    /// 选中胶囊用 matchedGeometryEffect 在段间平滑滑动
+    /// v3 纸本顶部下划线切换条（一页一橙：暖墨选中下划线 + 底部发丝线 + 竖屏抽屉态左侧安全避让）
+    @Environment(\.holoWindowWidth) private var todoWindowWidth
+
     private var todoTopTabBar: some View {
-        HStack(spacing: 8) {
-            ForEach(TodoTab.allCases, id: \.self) { tab in
-                Button {
-                    withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
-                        selectedTab = tab
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 12, weight: .medium))
-                            .symbolEffect(.bounce, value: reduceMotion ? false : selectedTab == tab)
-                        Text(tab.displayName)
-                            .font(.system(size: 13, weight: selectedTab == tab ? .semibold : .regular))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background {
-                        if selectedTab == tab {
-                            Capsule().fill(Color.holoPrimary.opacity(0.15))
-                                .matchedGeometryEffect(id: "todoTopTabCapsule", in: todoTabNamespace)
-                        } else {
-                            Capsule().fill(Color.holoCardBackground)
+        let needsDrawerInset = !HoloLayoutPolicy.prefersPersistentSidebar(windowWidth: todoWindowWidth ?? 1194)
+        return VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 22) {
+                    ForEach(TodoTab.allCases, id: \.self) { tab in
+                        let isSelected = selectedTab == tab
+                        Button {
+                            withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
+                                selectedTab = tab
+                            }
+                        } label: {
+                            VStack(spacing: 6) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: tab.icon)
+                                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                    Text(tab.displayName)
+                                        .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
+                                        .lineLimit(1)
+                                }
+                                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
+
+                                ZStack {
+                                    Color.clear.frame(height: 2)
+                                    if isSelected {
+                                        Capsule()
+                                            .fill(Color.holoToolText)
+                                            .frame(height: 2)
+                                            .matchedGeometryEffect(id: "todoTopTabUnderline", in: todoTabNamespace)
+                                    }
+                                }
+                            }
+                            .padding(.top, 10)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(HoloPressStyle())
+                        .holoHover()
                     }
-                    .foregroundColor(selectedTab == tab ? .holoPrimary : .holoTextSecondary)
                 }
-                .buttonStyle(HoloPressStyle())
-                .holoHover()
+                .padding(.leading, needsDrawerInset ? 60 : HoloSpacing.lg)
+                .padding(.trailing, HoloSpacing.lg)
             }
-            Spacer()
+            HoloHairlineDivider()
         }
-        .padding(.horizontal, HoloSpacing.lg)
-        .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoBackground)
+        .background(Color.holoToolBackground)
     }
 
     /// 新增 FAB：模块内唯一橙色主行动。纪念日 Tab 下转发给纪念日页自带的新增 sheet

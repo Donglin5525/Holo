@@ -69,13 +69,12 @@ struct BudgetDetailView: View {
                 BudgetSettingsSheet(account: account, initialMode: .category) { }
             }
         }
-        .confirmationDialog(
-            String(localized: "给哪个账户添加预算？"),
+        .holoBottomActionSheet(
             isPresented: $showAccountPicker,
-            titleVisibility: .visible
+            title: String(localized: "给哪个账户添加预算？")
         ) {
-            ForEach(accounts.renderable, id: \.id) { account in
-                Button(account.name) {
+            accounts.renderable.map { account in
+                HoloBottomAction(account.name) {
                     editorAccount = account
                     showCategoryBudgetEditor = true
                 }

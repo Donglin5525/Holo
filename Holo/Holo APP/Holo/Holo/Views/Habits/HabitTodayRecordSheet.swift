@@ -191,28 +191,25 @@ struct HabitTodayRecordSheet: View {
             .sheet(item: $pauseTarget) { habit in
                 HabitPauseSheet(habit: habit, onPaused: { dismiss() })
             }
-            .confirmationDialog(
-                lifecycleConfirmTitle,
+            .holoBottomConfirm(
                 isPresented: Binding(
                     get: { pendingLifecycleAction != nil },
                     set: { if !$0 { pendingLifecycleAction = nil } }
                 ),
-                titleVisibility: .visible
+                title: lifecycleConfirmTitle,
+                message: lifecycleConfirmMessage,
+                confirmTitle: lifecycleConfirmButtonTitle,
+                onCancel: { pendingLifecycleAction = nil }
             ) {
-                Button(lifecycleConfirmButtonTitle, role: .destructive) {
-                    if let action = pendingLifecycleAction {
-                        switch action {
-                        case .archive:
-                            performLifecycle { try HabitRepository.shared.archiveHabitById(habitId) }
-                        case .delete:
-                            performLifecycle { try HabitRepository.shared.deleteHabitById(habitId) }
-                        }
+                if let action = pendingLifecycleAction {
+                    switch action {
+                    case .archive:
+                        performLifecycle { try HabitRepository.shared.archiveHabitById(habitId) }
+                    case .delete:
+                        performLifecycle { try HabitRepository.shared.deleteHabitById(habitId) }
                     }
-                    pendingLifecycleAction = nil
                 }
-                Button(String(localized: "取消"), role: .cancel) { pendingLifecycleAction = nil }
-            } message: {
-                Text(lifecycleConfirmMessage)
+                pendingLifecycleAction = nil
             }
         }
         .holoSheetShell()
@@ -237,22 +234,19 @@ struct HabitTodayRecordSheet: View {
                 }
             }
         }
-        .confirmationDialog(
-            String(localized: "删除这条记录？"),
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
+            title: String(localized: "删除这条记录？"),
+            message: String(localized: "只删除\(row?.name ?? "")选定的这一条记录"),
+            confirmTitle: String(localized: "删除这条记录"),
+            onCancel: { pendingDeleteRecordId = nil }
         ) {
-            Button(String(localized: "删除这条记录"), role: .destructive) {
-                if let recordId = pendingDeleteRecordId {
-                    Task {
-                        await model.record(kind: .deleteRecord(recordId: recordId), habitId: habitId)
-                    }
+            if let recordId = pendingDeleteRecordId {
+                Task {
+                    await model.record(kind: .deleteRecord(recordId: recordId), habitId: habitId)
                 }
-                pendingDeleteRecordId = nil
             }
-            Button(String(localized: "取消"), role: .cancel) { pendingDeleteRecordId = nil }
-        } message: {
-            Text(String(localized: "只删除\(row?.name ?? "")选定的这一条记录"))
+            pendingDeleteRecordId = nil
         }
     }
 

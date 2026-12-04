@@ -6,46 +6,44 @@
 //  一次最多 3 条，可主动查看全部成熟候选；不展示后台半成品数量、
 //  不做红点/推送/每日清空任务。
 //  卡片减法：统计表 8 个数字 → 一句人话（完整数据点卡片展开「看数据」）；
-//  4 个等权按钮 → 「对，记住」主按钮 + 「不对」+「···」（修改/暂不处理收进菜单）。
+//  4 个等权按钮 → 「对，记住」主按钮 + 「不太准确」+「···」（修改/先放一放收进菜单）。
+//  三个动作文案统一由 HoloMemoryActionCopy 提供。
 //
 
 import SwiftUI
 
 struct HoloMemoryWorthConfirmingSection: View {
     @ObservedObject var viewModel: HoloMemoryCenterViewModel
+    @Binding var portraitStore: PortraitStore
+    let onOpenChat: () -> Void
 
     @State private var correctingKnowledge: HoloResolvedKnowledge?
     @State private var correctionText = ""
     @State private var inaccurateKnowledge: HoloResolvedKnowledge?
+    @State private var isSynthesizing = false
+    @State private var portraitBanner: String?
 
     var body: some View {
+        let merged = HoloMemoryPendingMerger.merge(
+            portraitStore: portraitStore,
+            worthConfirming: viewModel.worthConfirming
+        )
         let items = viewModel.showsAllWorthConfirming
-            ? viewModel.worthConfirming
-            : viewModel.recommendedWorthConfirming
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: "questionmark.circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.holoToolTextSecondary)
-                    .padding(.top, 2)
-                (
-                    Text("Holo 从你的记录里看到的规律，")
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                    + Text("确认后才会在相关帮助里使用")
-                        .foregroundStyle(Color.holoToolText)
-                    + Text("。")
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                )
-                .font(.system(size: 12.5))
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .padding(11)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 12))
+            ? merged.allItems
+            : merged.recommendedItems
+        let hasKnowledgeCard = items.contains {
+            if case .knowledge = $0 { return true }
+            return false
+        }
 
-            if viewModel.hasMoreWorthConfirming || viewModel.showsAllWorthConfirming {
+        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            headerNoticeRow
+
+            if let banner = portraitBanner {
+                portraitStatusBanner(banner)
+            }
+
+            if merged.hasMore || viewModel.showsAllWorthConfirming {
                 HStack {
                     Spacer()
                     Button {
@@ -63,29 +61,61 @@ struct HoloMemoryWorthConfirmingSection: View {
                 }
             }
 
-            if items.isEmpty {
+            if items.isEmpty && merged.clarification == nil {
                 Text("眼下没有值得确认的规律。")
                     .font(.system(size: 12))
                     .foregroundStyle(Color.holoToolTextSecondary.opacity(0.8))
                     .padding(.top, 10)
             } else {
-                ForEach(items) { knowledge in
-                    HoloMemoryWorthConfirmingCard(
-                        knowledge: knowledge,
-                        onConfirm: { Task { await viewModel.performKnowledge(.confirm, on: knowledge) } },
-                        onCorrect: {
-                            correctionText = knowledge.displayText
-                            correctingKnowledge = knowledge
-                        },
-                        onInaccurate: { inaccurateKnowledge = knowledge },
-                        onDefer: { Task { await viewModel.performKnowledge(.deferCooldown, on: knowledge) } }
-                    )
+                ForEach(items) { item in
+                    switch item {
+                    case .portrait(let entry):
+                        HoloMemoryWorthConfirmingCard(
+                            portrait: entry,
+                            onConfirm: {
+                                HoloPortraitSynthesisRuntime.confirmEntry(key: entry.key)
+                                portraitStore = HoloPortraitSynthesisRuntime.loadStore()
+                                portraitBanner = "已记住「\(PortraitTextSanitizer.sanitize(entry.statement))」"
+                            },
+                            onInaccurate: {
+                                HoloPortraitSynthesisRuntime.rejectEntry(key: entry.key)
+                                portraitStore = HoloPortraitSynthesisRuntime.loadStore()
+                                portraitBanner = "已移出并记住不再推断该项"
+                            }
+                        )
+                    case .knowledge(let knowledge):
+                        HoloMemoryWorthConfirmingCard(
+                            knowledge: knowledge,
+                            onConfirm: { Task { await viewModel.performKnowledge(.confirm, on: knowledge) } },
+                            onCorrect: {
+                                correctionText = knowledge.displayText
+                                correctingKnowledge = knowledge
+                            },
+                            onInaccurate: { inaccurateKnowledge = knowledge },
+                            onDefer: { Task { await viewModel.performKnowledge(.deferCooldown, on: knowledge) } }
+                        )
+                    }
                 }
-                Text("为什么这么说？点卡片可看完整依据")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.85))
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 6)
+
+                if hasKnowledgeCard {
+                    Text("为什么这么说？点卡片可看完整依据")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.85))
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
+                }
+
+                if let clarification = merged.clarification {
+                    HoloMemoryClarificationCard(
+                        clarification: clarification,
+                        onOpenChat: onOpenChat,
+                        onIgnore: {
+                            HoloPortraitSynthesisRuntime.rejectEntry(key: clarification.key)
+                            portraitStore = HoloPortraitSynthesisRuntime.loadStore()
+                        }
+                    )
+                    .padding(.top, items.isEmpty ? 0 : 4)
+                }
             }
         }
         .padding(.top, 2)
@@ -118,56 +148,190 @@ struct HoloMemoryWorthConfirmingSection: View {
             )
         }
     }
+
+    private var headerNoticeRow: some View {
+        HStack(alignment: .center, spacing: 9) {
+            Image(systemName: "questionmark.circle")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.holoToolTextSecondary)
+            (
+                Text("Holo 从你的记录里看到的规律，")
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                + Text("确认后才会在相关帮助里使用")
+                    .foregroundStyle(Color.holoToolText)
+                + Text("。")
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            )
+            .font(.system(size: 12.5))
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button {
+                Task { await triggerRefresh() }
+            } label: {
+                HStack(spacing: 4) {
+                    if isSynthesizing {
+                        ProgressView()
+                            .scaleEffect(0.75)
+                    } else {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    Text(isSynthesizing ? "分析中" : "更新洞察")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(Color.holoToolAction)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.holoToolSurface, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
+            }
+            .disabled(isSynthesizing)
+            .fixedSize()
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func portraitStatusBanner(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                portraitBanner = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            }
+            .accessibilityLabel("关闭提示")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func triggerRefresh() async {
+        isSynthesizing = true
+        portraitBanner = nil
+        let result = await HoloPortraitSynthesisRuntime.runIfDue(force: true)
+        portraitStore = HoloPortraitSynthesisRuntime.loadStore()
+        isSynthesizing = false
+        if let err = result.errorMessage {
+            NSLog("[HoloMemoryWorthConfirming] 手动更新洞察失败: %@", err)
+            portraitBanner = "这次分析暂时没成功，请稍后再试"
+        } else if let reason = result.skipReason {
+            portraitBanner = reason
+        } else if let report = result.applyReport {
+            if report.upsertedKeys.isEmpty {
+                portraitBanner = "当前画像已是最新，暂无新增洞察"
+            } else {
+                portraitBanner = "已更新 \(report.upsertedKeys.count) 条画像与洞察"
+            }
+        }
+    }
 }
 
-/// 单条候选卡（减法原型 ②）：一句陈述 + 一句人话统计 + 主按钮「对，记住」+
-/// 「不对」（弹「哪里不对？」）+「···」（修改/暂不处理）。点陈述区展开完整数据。
+/// 统一待确认卡片（减法原型 ②）：动态画像推测与知识库规律共用同一卡片与按钮交互。
+/// 主按钮「对，记住」+ 次按钮「不太准确」；知识卡额外提供「···」（修改/先放一放）与点陈述区展开完整依据。
 struct HoloMemoryWorthConfirmingCard: View {
-    let knowledge: HoloResolvedKnowledge
-    let onConfirm: () -> Void
-    let onCorrect: () -> Void
-    let onInaccurate: () -> Void
-    let onDefer: () -> Void
+    private let sourceLabel: String
+    private let statementText: String
+    private let supportingText: String?
+    private let evidenceSnapshot: HoloKnowledgeEvidenceSnapshot?
+    private let onConfirm: () -> Void
+    private let onInaccurate: () -> Void
+    private let onCorrect: (() -> Void)?
+    private let onDefer: (() -> Void)?
 
     @State private var showsFullEvidence = false
 
+    init(
+        knowledge: HoloResolvedKnowledge,
+        onConfirm: @escaping () -> Void,
+        onCorrect: @escaping () -> Void,
+        onInaccurate: @escaping () -> Void,
+        onDefer: @escaping () -> Void
+    ) {
+        self.sourceLabel = "从记录里看到"
+        self.statementText = knowledge.displayText
+        self.supportingText = Self.statsSentence(for: knowledge)
+        self.evidenceSnapshot = knowledge.latestEvidenceSnapshot
+        self.onConfirm = onConfirm
+        self.onInaccurate = onInaccurate
+        self.onCorrect = onCorrect
+        self.onDefer = onDefer
+    }
+
+    init(
+        portrait: PortraitEntry,
+        onConfirm: @escaping () -> Void,
+        onInaccurate: @escaping () -> Void
+    ) {
+        self.sourceLabel = "\(portrait.dimension.displayTitle) · 推测"
+        self.statementText = PortraitTextSanitizer.sanitize(portrait.statement)
+        let cleanedEvidence = PortraitTextSanitizer.sanitize(portrait.evidenceSummary)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        self.supportingText = cleanedEvidence.isEmpty ? nil : cleanedEvidence
+        self.evidenceSnapshot = nil
+        self.onConfirm = onConfirm
+        self.onInaccurate = onInaccurate
+        self.onCorrect = nil
+        self.onDefer = nil
+    }
+
+    private var canExpandEvidence: Bool {
+        onCorrect != nil || onDefer != nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(HoloAnimation.standard) { showsFullEvidence.toggle() }
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .top, spacing: 4) {
-                        Text(knowledge.displayText)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color.holoToolText)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Image(systemName: showsFullEvidence ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.6))
-                            .padding(.top, 3)
+            HStack(alignment: .center, spacing: 8) {
+                Text(sourceLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                Spacer(minLength: 0)
+                if onCorrect != nil || onDefer != nil {
+                    Menu {
+                        if let onCorrect {
+                            Button("修改") { onCorrect() }
+                        }
+                        if let onDefer {
+                            Button(HoloMemoryActionCopy.defer_) { onDefer() }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .frame(width: 32, height: 24)
+                            .contentShape(Rectangle())
                     }
-                    Text(statsSentence)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if showsFullEvidence {
-                        HoloMemoryEvidenceStatsList(
-                            data: knowledge.latestEvidenceSnapshot.map(HoloMemoryEvidenceStatsData.init(snapshot:))
-                        )
-                        .padding(.top, 5)
-                    }
+                    .accessibilityLabel("更多操作")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("memoryCenter.worthConfirming.text")
+            .frame(minHeight: 24)
+
+            if canExpandEvidence {
+                Button {
+                    withAnimation(HoloAnimation.standard) { showsFullEvidence.toggle() }
+                } label: {
+                    statementBlock(showChevron: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("memoryCenter.worthConfirming.text")
+            } else {
+                statementBlock(showChevron: false)
+                    .accessibilityIdentifier("memoryCenter.worthConfirming.text")
+            }
 
             HStack(spacing: 8) {
                 Button(action: onConfirm) {
-                    Text("对，记住")
+                    Text(HoloMemoryActionCopy.confirm)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.holoToolOnAction)
                         .frame(maxWidth: .infinity)
@@ -177,35 +341,60 @@ struct HoloMemoryWorthConfirmingCard: View {
                 .accessibilityIdentifier("memoryCenter.worthConfirming.confirm")
 
                 Button(action: onInaccurate) {
-                    Text("不对")
+                    Text(HoloMemoryActionCopy.inaccurate)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.holoToolText)
-                        .frame(width: 76, height: 44)
+                        .padding(.horizontal, 14)
+                        .frame(minWidth: 88, minHeight: 44)
                         .background(Color.holoToolSurface, in: RoundedRectangle(cornerRadius: HoloRadius.md))
                         .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("memoryCenter.worthConfirming.inaccurate")
-
-                Menu {
-                    Button("修改") { onCorrect() }
-                    Button("暂不处理") { onDefer() }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                        .frame(width: 36, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("更多操作")
             }
         }
         .padding(HoloSpacing.md)
         .holoSurface()
     }
 
+    private func statementBlock(showChevron: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 4) {
+                Text(statementText)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if showChevron {
+                    Image(systemName: showsFullEvidence ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.6))
+                        .padding(.top, 3)
+                }
+            }
+
+            if let supportingText {
+                Text(supportingText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if showChevron && showsFullEvidence {
+                HoloMemoryEvidenceStatsList(
+                    data: evidenceSnapshot.map(HoloMemoryEvidenceStatsData.init(snapshot:))
+                )
+                .padding(.top, 5)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
     // MARK: 一句人话统计（原型 ②：42 次里 30 次式的翻译；不堆 8 个数字）
 
-    private var statsSentence: String {
+    private static func statsSentence(for knowledge: HoloResolvedKnowledge) -> String {
         guard let snapshot = knowledge.latestEvidenceSnapshot else {
             return "依据已记录，点开可看完整依据。"
         }
@@ -238,6 +427,58 @@ struct HoloMemoryWorthConfirmingCard: View {
               to > from else { return nil }
         let weeks = max(1, Int((to.timeIntervalSince(from) / 86_400 / 7).rounded()))
         return "最近 \(weeks) 周"
+    }
+}
+
+/// 待求证轻追问卡（与上方待确认卡片保持同一白底表面、同高度圆角按钮体系）。
+struct HoloMemoryClarificationCard: View {
+    let clarification: PortraitClarification
+    let onOpenChat: () -> Void
+    let onIgnore: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Image(systemName: "questionmark.circle")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolAction)
+                    Text("想向你确认一件事")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+
+                Text(PortraitTextSanitizer.sanitize(clarification.question))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 8) {
+                Button(action: onOpenChat) {
+                    Text("去聊聊告诉 Holo")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.holoToolAction)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(Color.holoToolAction.opacity(0.12), in: RoundedRectangle(cornerRadius: HoloRadius.md))
+                }
+
+                Button(action: onIgnore) {
+                    Text("忽略")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.holoToolText)
+                        .padding(.horizontal, 14)
+                        .frame(minWidth: 76, minHeight: 44)
+                        .background(Color.holoToolSurface, in: RoundedRectangle(cornerRadius: HoloRadius.md))
+                        .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .padding(HoloSpacing.md)
+        .holoSurface()
     }
 }
 

@@ -486,11 +486,12 @@ struct ReceiptGalleryView: View {
         .task {
             loadImages()
         }
-        .confirmationDialog(String(localized: "撕掉这张票根？"), isPresented: $showTearConfirm) {
-            Button(String(localized: "撕掉票根"), role: .destructive) {
-                tearCurrent()
-            }
-            Button(String(localized: "取消"), role: .cancel) {}
+        .holoBottomConfirm(
+            isPresented: $showTearConfirm,
+            title: String(localized: "撕掉这张票根？"),
+            confirmTitle: String(localized: "撕掉票根")
+        ) {
+            tearCurrent()
         }
     }
 

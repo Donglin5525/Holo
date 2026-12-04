@@ -42,6 +42,11 @@ struct CloudAnalysisPrivacySheet: View {
                         Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 13)).foregroundColor(.holoTextSecondary)
                     }
                     Label {
+                        Text("开启「自动生成每周观察」后，Holo 每周会在你打开 App 时自动上传一次上周的汇总数据来生成观察，生成后同样即删。可随时在设置里关闭。")
+                    } icon: {
+                        Image(systemName: "calendar.badge.clock").font(.system(size: 13)).foregroundColor(.holoTextSecondary)
+                    }
+                    Label {
                         Text("这些数据**仅用于这一次分析**——分析结束或失败后立即删除，云端不会保留。")
                     } icon: {
                         Image(systemName: "trash").font(.system(size: 13)).foregroundColor(.holoTextSecondary)

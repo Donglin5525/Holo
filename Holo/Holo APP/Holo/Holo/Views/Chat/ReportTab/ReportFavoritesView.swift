@@ -72,27 +72,20 @@ struct ReportFavoritesView: View {
             )
         }
         #endif
-        .confirmationDialog(
-            "删除这份报告？",
+        .holoBottomConfirm(
             isPresented: Binding(
                 get: { pendingDeleteEntry != nil },
                 set: { if !$0 { pendingDeleteEntry = nil } }
             ),
-            titleVisibility: .visible
+            title: String(localized: "删除这份报告？"),
+            message: pendingDeleteEntry.map { String(localized: "「\($0.scopeLabel ?? "报告")」及聊天里的提问和回答都会删除，此操作不可撤销。") },
+            confirmTitle: String(localized: "删除报告与对应对话"),
+            onCancel: { pendingDeleteEntry = nil }
         ) {
-            Button("删除报告与对应对话", role: .destructive) {
-                if let entry = pendingDeleteEntry {
-                    deleteReport(entry)
-                }
-                pendingDeleteEntry = nil
-            }
-            Button("取消", role: .cancel) {
-                pendingDeleteEntry = nil
-            }
-        } message: {
             if let entry = pendingDeleteEntry {
-                Text("「\(entry.scopeLabel ?? "报告")」及聊天里的提问和回答都会删除，此操作不可撤销。")
+                deleteReport(entry)
             }
+            pendingDeleteEntry = nil
         }
     }
 

@@ -195,7 +195,10 @@ struct GoalPlanEditorSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color.holoToolBackground).foregroundStyle(Color.holoToolText).tint(GoalJourneyStyle.action)
-            .navigationTitle("调整本目标约定").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("调整本目标约定")
+            #if canImport(UIKit)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { cancel() }.disabled(saving) }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -327,7 +330,10 @@ private struct GoalBindingRequirementEditor: View {
                         if binding.entityType == .task { Text("按原任务是否完成判断") }
                         else {
                             GoalJourneyField(title: "本目标要求 · " + GoalPlanEditPresentation.unit(for: binding)) {
-                                TextField("本目标要求", value: rule.target, format: .number).keyboardType(.decimalPad)
+                                TextField("本目标要求", value: rule.target, format: .number)
+                                    #if canImport(UIKit)
+                                    .keyboardType(.decimalPad)
+                                    #endif
                                     .accessibilityIdentifier("goal-plan-binding-target-" + binding.id.uuidString)
                             }
                             GoalJourneyField(title: "怎样判断") {

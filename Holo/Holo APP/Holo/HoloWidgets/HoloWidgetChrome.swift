@@ -2,107 +2,113 @@
 //  HoloWidgetChrome.swift
 //  HoloWidgets
 //
-//  品牌有机风设计语言（日光暖沙 / 暮色发光）：
-//  全部 8 个小组件共享的壳层、图形与零件。
+//  纸本高审美设计语言（对齐 2026-11-24 反 AI 味减法红线）：
+//  米白纸底 / 炭黑深色、0.5pt 暖灰细线、一卡一橙、双轨排印（衬线 + 等宽无衬线）。
 //
 
 import SwiftUI
 import WidgetKit
 
-// MARK: - Brand Tokens
+// MARK: - Brand Tokens（对齐 Holo Tool 纸本色板）
 
 enum HoloWidgetBrand {
-    // 壳层底色
-    static let background = Color(red: 0.988, green: 0.976, blue: 0.945)
-    static let backgroundEnd = Color(red: 0.965, green: 0.929, blue: 0.867)
-    static let darkBackgroundTop = Color(red: 0.075, green: 0.106, blue: 0.090)
-    static let darkBackgroundBottom = Color(red: 0.047, green: 0.067, blue: 0.055)
+    // 壳层纸底
+    static let backgroundLight = Color(red: 253 / 255, green: 252 / 255, blue: 248 / 255) // #FDFCF8
+    static let backgroundDark = Color(red: 14 / 255, green: 14 / 255, blue: 16 / 255)    // #0E0E10
 
-    // 卡片
-    static let card = Color.white.opacity(0.66)
-    static let cardStrong = Color.white.opacity(0.85)
-    static let cardOnDark = Color.white.opacity(0.10)
+    // 轻底色（仅用于可点击操作药丸/快捷按钮，不套常规列表卡）
+    static let insetLight = Color(red: 247 / 255, green: 241 / 255, blue: 234 / 255)     // #F7F1EA
+    static let insetDark = Color(red: 38 / 255, green: 38 / 255, blue: 41 / 255)         // #262629
 
-    // 品牌橙
-    static let primary = Color(red: 244 / 255, green: 109 / 255, blue: 56 / 255)
-    static let primaryOnDark = Color(red: 1.0, green: 132 / 255, blue: 82 / 255)
-    static let primaryLight = Color(red: 254 / 255, green: 215 / 255, blue: 170 / 255)
-    static let primaryDark = Color(red: 234 / 255, green: 88 / 255, blue: 12 / 255)
+    // 品牌朱砂橙（一卡一橙点睛）
+    static let actionLight = Color(red: 234 / 255, green: 88 / 255, blue: 12 / 255)      // #EA580C
+    static let actionDark = Color(red: 255 / 255, green: 138 / 255, blue: 92 / 255)      // #FF8A5C
 
-    // 域色：快捷入口/优先级点等按功能分色
-    static let green = Color(red: 22 / 255, green: 163 / 255, blue: 74 / 255)
-    static let greenOnDark = Color(red: 74 / 255, green: 222 / 255, blue: 128 / 255)
-    static let purple = Color(red: 124 / 255, green: 92 / 255, blue: 252 / 255)
-    static let purpleOnDark = Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255)
-    static let blue = Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)
-    static let blueOnDark = Color(red: 147 / 255, green: 197 / 255, blue: 253 / 255)
-    static let rose = Color(red: 244 / 255, green: 63 / 255, blue: 94 / 255)
-    static let roseOnDark = Color(red: 251 / 255, green: 113 / 255, blue: 133 / 255)
+    // 降饱和纸本语义色（2026-11-21 统一色板）
+    static let successLight = Color(red: 58 / 255, green: 110 / 255, blue: 77 / 255)     // #3A6E4D
+    static let successDark = Color(red: 134 / 255, green: 195 / 255, blue: 153 / 255)    // #86C399
+    static let errorLight = Color(red: 168 / 255, green: 67 / 255, blue: 47 / 255)       // #A8432F
+    static let errorDark = Color(red: 237 / 255, green: 164 / 255, blue: 155 / 255)      // #EDA49B
+    static let infoLight = Color(red: 64 / 255, green: 84 / 255, blue: 107 / 255)        // #40546B
+    static let infoDark = Color(red: 165 / 255, green: 185 / 255, blue: 207 / 255)       // #A5B9CF
+    static let aiLight = Color(red: 90 / 255, green: 99 / 255, blue: 134 / 255)          // #5A6386
+    static let aiDark = Color(red: 175 / 255, green: 182 / 255, blue: 207 / 255)         // #AFB6CF
 
-    // 文字
-    static let textPrimary = Color(red: 0.2, green: 0.188, blue: 0.168)
-    static let textPrimaryOnDark = Color.white.opacity(0.95)
-    static let textSecondary = Color(red: 0.545, green: 0.514, blue: 0.471)
-    static let textSecondaryOnDark = Color.white.opacity(0.62)
+    // 暖墨与暖灰文字
+    static let textPrimaryLight = Color(red: 51 / 255, green: 51 / 255, blue: 51 / 255)  // #333333
+    static let textPrimaryDark = Color(red: 245 / 255, green: 245 / 255, blue: 245 / 255) // #F5F5F5
+    static let textSecondaryLight = Color(red: 110 / 255, green: 110 / 255, blue: 110 / 255) // #6E6E6E
+    static let textSecondaryDark = Color(red: 168 / 255, green: 168 / 255, blue: 168 / 255)  // #A8A8A8
+    static let textTertiaryLight = Color(red: 154 / 255, green: 149 / 255, blue: 142 / 255)  // #9A958E
+    static let textTertiaryDark = Color(red: 118 / 255, green: 118 / 255, blue: 122 / 255)   // #76767A
 
-    static let success = Color(red: 34 / 255, green: 197 / 255, blue: 94 / 255)
-    static let successOnDark = Color(red: 74 / 255, green: 222 / 255, blue: 128 / 255)
-    static let error = Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255)
-    static let progressTrackOnDark = Color.white.opacity(0.15)
+    // 细线与轨道
+    static let hairlineLight = Color(red: 233 / 255, green: 228 / 255, blue: 218 / 255)  // #E9E4DA
+    static let hairlineDark = Color(red: 48 / 255, green: 48 / 255, blue: 52 / 255)      // #303034
+    static let trackLight = Color(red: 236 / 255, green: 230 / 255, blue: 220 / 255)     // #ECE6DC
+    static let trackDark = Color(red: 44 / 255, green: 44 / 255, blue: 48 / 255)         // #2C2C30
 
-    static func card(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? cardOnDark : card
+    static func background(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? backgroundDark : backgroundLight
     }
 
-    static func cardStrong(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? Color.white.opacity(0.15) : cardStrong
+    static func inset(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? insetDark : insetLight
     }
 
     static func hairline(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? Color.white.opacity(0.11) : Color(red: 0.573, green: 0.439, blue: 0.251).opacity(0.16)
+        colorScheme == .dark ? hairlineDark : hairlineLight
     }
 
     static func primary(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? primaryOnDark : primary
+        colorScheme == .dark ? actionDark : actionLight
     }
 
     static func primarySubtle(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? primaryOnDark.opacity(0.20) : primaryLight.opacity(0.38)
+        colorScheme == .dark ? actionDark.opacity(0.16) : actionLight.opacity(0.10)
     }
 
     static func success(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? successOnDark : success
+        colorScheme == .dark ? successDark : successLight
     }
 
-    static func domainGreen(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? greenOnDark : green
+    static func error(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? errorDark : errorLight
     }
 
-    static func domainPurple(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? purpleOnDark : purple
+    static func errorSubtle(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? errorDark.opacity(0.16) : errorLight.opacity(0.11)
     }
 
-    static func domainBlue(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? blueOnDark : blue
+    static func info(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? infoDark : infoLight
     }
 
-    static func domainRose(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? roseOnDark : rose
+    static func infoSubtle(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? infoDark.opacity(0.15) : infoLight.opacity(0.11)
+    }
+
+    static func ai(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? aiDark : aiLight
     }
 
     static func textPrimary(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? textPrimaryOnDark : textPrimary
+        colorScheme == .dark ? textPrimaryDark : textPrimaryLight
     }
 
     static func textSecondary(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? textSecondaryOnDark : textSecondary
+        colorScheme == .dark ? textSecondaryDark : textSecondaryLight
+    }
+
+    static func textTertiary(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? textTertiaryDark : textTertiaryLight
     }
 
     static func progressTrack(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? progressTrackOnDark : primaryLight.opacity(0.45)
+        colorScheme == .dark ? trackDark : trackLight
     }
 
-    /// #RRGGBB → Color（账本分类色用；解析失败回退品牌橙）
+    /// #RRGGBB → Color（账本分类色与纪念日主题色；解析失败回退品牌橙）
     static func color(fromHex hex: String, colorScheme: ColorScheme) -> Color {
         var sanitized = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if sanitized.hasPrefix("#") { sanitized.removeFirst() }
@@ -114,6 +120,14 @@ enum HoloWidgetBrand {
         let green = Double((value >> 8) & 0xFF) / 255
         let blue = Double(value & 0xFF) / 255
         return Color(red: red, green: green, blue: blue)
+    }
+}
+
+// MARK: - Typography
+
+enum HoloWidgetTypography {
+    static func serif(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
+        .system(size: size, weight: weight, design: .serif)
     }
 }
 
@@ -130,12 +144,25 @@ func widgetEntitlement(for context: TimelineProviderContext) -> HoloWidgetEntitl
     return HoloWidgetSnapshotStore().readEntitlement() ?? .free()
 }
 
-// MARK: - 壳层（日光暖沙 / 暮色发光）
+/// 跨天刷新时间点：取常规间隔与次日 00:02 较早者
+func nextWidgetRefreshDate(from now: Date = Date(), interval: TimeInterval) -> Date {
+    var refreshAt = now.addingTimeInterval(interval)
+    if let nextMidnight = Calendar.current.nextDate(
+        after: now,
+        matching: DateComponents(hour: 0, minute: 2),
+        matchingPolicy: .nextTime
+    ) {
+        refreshAt = min(refreshAt, nextMidnight)
+    }
+    return refreshAt
+}
+
+// MARK: - 壳层（纯纸本底）
 
 extension View {
     func holoWidgetBackground(colorScheme: ColorScheme) -> some View {
         containerBackground(for: .widget) {
-            HoloWidgetShellBackground(colorScheme: colorScheme)
+            HoloWidgetBrand.background(for: colorScheme)
         }
     }
 
@@ -149,93 +176,19 @@ extension View {
     }
 }
 
-private struct HoloWidgetShellBackground: View {
+/// 0.5pt 暖灰细线分隔（无卡分层骨架）
+struct HoloWidgetHairline: View {
     let colorScheme: ColorScheme
+    var vertical: Bool = false
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            LinearGradient(
-                colors: colorScheme == .dark
-                    ? [HoloWidgetBrand.darkBackgroundTop, HoloWidgetBrand.darkBackgroundBottom]
-                    : [HoloWidgetBrand.background, HoloWidgetBrand.backgroundEnd],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            // 右上暖光晕
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            colorScheme == .dark
-                                ? HoloWidgetBrand.primaryOnDark.opacity(0.20)
-                                : Color(red: 1.0, green: 0.78, blue: 0.55).opacity(0.55),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 0,
-                        endRadius: 150
-                    )
-                )
-                .frame(width: 300, height: 300)
-                .offset(x: 80, y: -110)
-
-            // 左下橙呼吸
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            colorScheme == .dark
-                                ? HoloWidgetBrand.purpleOnDark.opacity(0.10)
-                                : HoloWidgetBrand.primary.opacity(0.08),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 0,
-                        endRadius: 110
-                    )
-                )
-                .frame(width: 220, height: 220)
-                .offset(x: -260, y: 190)
-
-            // 右下有机斑点：远看是留白，近看有形状
-            OrganicBlobShape()
-                .fill(
-                    colorScheme == .dark
-                        ? Color.white.opacity(0.05)
-                        : HoloWidgetBrand.primary.opacity(0.10)
-                )
-                .frame(width: 132, height: 120)
-                .offset(x: 34, y: 48)
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(HoloWidgetBrand.hairline(for: colorScheme), lineWidth: 1)
-        )
+        Rectangle()
+            .fill(HoloWidgetBrand.hairline(for: colorScheme))
+            .frame(width: vertical ? 0.5 : nil, height: vertical ? nil : 0.5)
     }
 }
 
-/// 有机斑点：一颗不完美的圆，Holo 的签名形状
-struct OrganicBlobShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.width * x, y: rect.height * y)
-        }
-
-        var path = Path()
-        path.move(to: point(0.52, 0.06))
-        path.addCurve(to: point(0.89, 0.21), control1: point(0.66, 0.03), control2: point(0.83, 0.09))
-        path.addCurve(to: point(0.95, 0.63), control1: point(0.97, 0.34), control2: point(0.99, 0.50))
-        path.addCurve(to: point(0.60, 0.94), control1: point(0.90, 0.79), control2: point(0.75, 0.92))
-        path.addCurve(to: point(0.17, 0.78), control1: point(0.40, 0.97), control2: point(0.25, 0.91))
-        path.addCurve(to: point(0.05, 0.35), control1: point(0.07, 0.66), control2: point(0.02, 0.49))
-        path.addCurve(to: point(0.52, 0.06), control1: point(0.09, 0.19), control2: point(0.32, 0.09))
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// 语音光球的波浪圆环（沿用的有机轮廓线）
+/// 语音光球的波浪圆环（品牌核心绘制，保留）
 struct OrganicWaveShape: Shape {
     let phase: Double
 
@@ -271,7 +224,6 @@ struct OrganicWaveShape: Shape {
 
 /// 进度圆环；可选「时间流逝」标记点（白点带描边，压在弧上）
 struct HoloWidgetRingGauge: View {
-    /// 0...1
     let progress: Double
     let lineWidth: CGFloat
     let trackColor: Color
@@ -321,7 +273,6 @@ struct HoloWidgetRingGauge: View {
 
 /// 270° 仪表弧（目标进度用）
 struct HoloWidgetSpeedometerGauge: View {
-    /// 0...1
     let progress: Double
     let lineWidth: CGFloat
     let trackColor: Color
@@ -345,11 +296,13 @@ struct HoloWidgetSpeedometerGauge: View {
     }
 }
 
-// MARK: - 锁定态（非 Plus）
+// MARK: - 锁定态（非 Plus，点击直达订阅页 holo://plus）
 
 struct HoloLockedWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var colorScheme
+
+    private let plusURL = URL(string: "holo://plus")!
 
     var body: some View {
         switch family {
@@ -363,7 +316,7 @@ struct HoloLockedWidgetView: View {
                     .foregroundStyle(.white)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .widgetURL(URL(string: "holo://ai"))
+            .widgetURL(plusURL)
             .widgetAccentable()
         case .accessoryRectangular:
             HStack(spacing: 6) {
@@ -371,7 +324,7 @@ struct HoloLockedWidgetView: View {
                     .font(.system(size: 12, weight: .semibold))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(String(localized: "Holo Plus"))
-                        .font(.system(size: 11.5, weight: .heavy))
+                        .font(.system(size: 11.5, weight: .bold))
                     Text(String(localized: "打开 Holo 升级使用"))
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.8))
@@ -379,35 +332,37 @@ struct HoloLockedWidgetView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .widgetURL(URL(string: "holo://ai"))
+            .widgetURL(plusURL)
             .widgetAccentable()
         default:
-            VStack(spacing: family == .systemSmall ? 9 : 11) {
-                ZStack {
-                    OrganicWaveShape(phase: 0.4)
-                        .stroke(
-                            HoloWidgetBrand.primary(for: colorScheme).opacity(0.35),
-                            lineWidth: 1.2
-                        )
-                    Circle()
-                        .fill(HoloWidgetBrand.primarySubtle(for: colorScheme))
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: family == .systemSmall ? 17 : 20, weight: .semibold))
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("HOLO PLUS")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .tracking(0.6)
                         .foregroundStyle(HoloWidgetBrand.primary(for: colorScheme))
+                    Spacer()
+                    Image(systemName: "lock")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(HoloWidgetBrand.textTertiary(for: colorScheme))
                 }
-                .frame(width: family == .systemSmall ? 46 : 52, height: family == .systemSmall ? 46 : 52)
 
-                Text("Holo Plus 小组件")
-                    .font(.system(size: family == .systemSmall ? 13 : 15, weight: .semibold))
+                Spacer(minLength: 0)
+
+                Text(family == .systemSmall ? "桌面与负一屏\n数据小组件" : "升级 Holo Plus，解锁全套桌面与负一屏数据小组件")
+                    .font(HoloWidgetTypography.serif(family == .systemSmall ? 15 : 16, weight: .bold))
                     .foregroundStyle(HoloWidgetBrand.textPrimary(for: colorScheme))
-                Text("打开 Holo 升级后使用")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(HoloWidgetBrand.textSecondary(for: colorScheme))
-                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+
+                Spacer(minLength: 0)
+
+                Text("升级 Holo Plus →")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(HoloWidgetBrand.primary(for: colorScheme))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(14)
-            .widgetURL(URL(string: "holo://ai"))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .padding(family == .systemSmall ? 14 : 16)
+            .widgetURL(plusURL)
         }
     }
 }
@@ -415,7 +370,6 @@ struct HoloLockedWidgetView: View {
 // MARK: - 图标（emoji / SF Symbol 双轨）
 
 enum HoloWidgetIconText {
-    /// 与 App 内图标存储同口径：非 ASCII 视为 emoji，其余按 SF Symbol 渲染
     @ViewBuilder
     static func icon(_ name: String, size: CGFloat) -> some View {
         let isEmoji = name.unicodeScalars.contains { !$0.isASCII }
@@ -424,22 +378,48 @@ enum HoloWidgetIconText {
                 .font(.system(size: size))
         } else {
             Image(systemName: name)
-                .font(.system(size: size * 0.86, weight: .semibold))
+                .font(.system(size: size * 0.88, weight: .medium))
         }
     }
 }
 
-// MARK: - 优先级色点
+// MARK: - 待办优先级标签（新四象限 P1/P2/P3 + 逾期）
 
-enum HoloWidgetPriorityDot {
-    /// 3=紧急 2=高 1=中 0=低
-    static func color(priority: Int, colorScheme: ColorScheme) -> Color {
-        switch priority {
-        case 3: return HoloWidgetBrand.domainRose(for: colorScheme)
-        case 2: return HoloWidgetBrand.primary(for: colorScheme)
-        case 1: return HoloWidgetBrand.domainBlue(for: colorScheme)
-        default: return HoloWidgetBrand.textSecondary(for: colorScheme)
+struct HoloWidgetTodoPriorityTag: View {
+    let item: HoloWidgetTodoItem
+    let colorScheme: ColorScheme
+
+    var body: some View {
+        if item.isOverdue {
+            badge(text: String(localized: "逾期"), fg: HoloWidgetBrand.error(for: colorScheme), bg: HoloWidgetBrand.errorSubtle(for: colorScheme))
+        } else if let tag = resolvedTag {
+            switch tag {
+            case "P1":
+                badge(text: "P1", fg: HoloWidgetBrand.primary(for: colorScheme), bg: HoloWidgetBrand.primarySubtle(for: colorScheme))
+            case "P2":
+                badge(text: "P2", fg: HoloWidgetBrand.info(for: colorScheme), bg: HoloWidgetBrand.infoSubtle(for: colorScheme))
+            default:
+                badge(text: tag, fg: HoloWidgetBrand.textSecondary(for: colorScheme), bg: HoloWidgetBrand.inset(for: colorScheme))
+            }
         }
+    }
+
+    private var resolvedTag: String? {
+        if let tag = item.priorityTag, !tag.isEmpty { return tag }
+        switch item.priority {
+        case 3, 2: return "P1"
+        case 1: return "P2"
+        default: return nil
+        }
+    }
+
+    private func badge(text: String, fg: Color, bg: Color) -> some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .bold))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(bg))
     }
 }
 
@@ -461,5 +441,19 @@ extension Date {
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "yyyy.MM.dd"
         return formatter.string(from: self)
+    }
+
+    /// "12月2日"
+    var widgetMonthDayCN: String {
+        let comps = Calendar.current.dateComponents([.month, .day], from: self)
+        guard let m = comps.month, let d = comps.day else { return "" }
+        return "\(m)月\(d)日"
+    }
+
+    /// "周三"
+    var widgetWeekdayCN: String {
+        let names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let idx = Calendar.current.component(.weekday, from: self) - 1
+        return (0..<names.count).contains(idx) ? names[idx] : ""
     }
 }

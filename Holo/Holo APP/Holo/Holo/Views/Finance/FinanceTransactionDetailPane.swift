@@ -80,52 +80,63 @@ struct FinanceTransactionDetailPane: View {
         return tx.transactionType == .expense && !tx.isInstallment && !tx.isRefund
     }
 
-    // MARK: - 无选中：本日摘要 + 引导
+    // MARK: - 无选中：纸本无卡本日摘要 + 引导
 
     private var emptyGuidance: some View {
-        VStack(spacing: HoloSpacing.lg) {
+        VStack(alignment: .leading, spacing: 0) {
             Spacer()
 
-            VStack(spacing: HoloSpacing.md) {
-                summaryTile(
+            VStack(alignment: .leading, spacing: 0) {
+                Text(String(localized: "本日概况"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.6)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.bottom, 10)
+
+                HoloHairlineDivider()
+
+                summaryRow(
                     title: String(localized: "本日支出"),
                     amount: daySummary.expense,
-                    color: .holoError
+                    color: .holoToolText
                 )
-                summaryTile(
+
+                HoloHairlineDivider()
+
+                summaryRow(
                     title: String(localized: "本日收入"),
                     amount: daySummary.income,
-                    color: .holoSuccess
+                    color: .holoSuccessText
                 )
+
+                HoloHairlineDivider()
+
+                Text(String(localized: "轻点左侧一笔交易，在这里核对金额、分类与账户。"))
+                    .font(.holoEditorialSerif(size: 15))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.top, 18)
             }
+            .frame(maxWidth: 400, alignment: .leading)
             .padding(.horizontal, HoloSpacing.xl)
 
-            Text(String(localized: "轻点左侧一笔交易，在这里核对金额、分类与账户"))
-                .font(.holoBody)
-                .foregroundColor(.holoTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, HoloSpacing.xl)
-
             Spacer()
             Spacer()
         }
+        .frame(maxWidth: .infinity)
     }
 
-    private func summaryTile(title: String, amount: Decimal, color: Color) -> some View {
-        HStack {
+    private func summaryRow(title: String, amount: Decimal, color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline) {
             Text(title)
-                .font(.holoBody)
-                .foregroundColor(.holoTextSecondary)
+                .font(.system(size: 14))
+                .foregroundColor(.holoToolTextSecondary)
             Spacer()
             Text(NumberFormatter.currency.string(from: amount as NSDecimalNumber) ?? "¥0.00")
-                .font(.holoHeading)
+                .font(.holoHeroNumber(size: 24))
+                .monospacedDigit()
                 .foregroundColor(color)
         }
-        .padding(HoloSpacing.lg)
-        .background(
-            RoundedRectangle(cornerRadius: HoloRadius.lg)
-                .fill(Color.holoCardBackground)
-        )
+        .padding(.vertical, 16)
     }
 
     // MARK: - 选中：完整信息 + 处理入口

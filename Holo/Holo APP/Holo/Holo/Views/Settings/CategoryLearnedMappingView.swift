@@ -59,33 +59,29 @@ struct CategoryLearnedMappingView: View {
         .background(Color.holoBackground)
         .searchable(text: $searchText, prompt: String(localized: "搜索分类映射"))
         .onAppear { reload() }
-        .confirmationDialog(
-            "从交易记录重建映射？",
+        .holoBottomConfirm(
             isPresented: $showRebuildConfirmation,
-            titleVisibility: .visible
+            title: String(localized: "从交易记录重建映射？"),
+            message: String(localized: "将扫描 AI 创建的交易，按「AI 原始猜测 → 你最终确认的分类」重建映射。已存在的映射不会被覆盖。"),
+            confirmTitle: String(localized: "开始重建"),
+            confirmRole: .normal
         ) {
-            Button("开始重建") { rebuildFromTransactions() }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("将扫描 AI 创建的交易，按「AI 原始猜测 → 你最终确认的分类」重建映射。已存在的映射不会被覆盖。")
+            rebuildFromTransactions()
         }
-        .confirmationDialog(
-            "删除这条学习映射？",
+        .holoBottomConfirm(
             isPresented: Binding(
                 get: { pendingDeleteEntry != nil },
                 set: { if !$0 { pendingDeleteEntry = nil } }
             ),
-            titleVisibility: .visible
+            title: String(localized: "删除这条学习映射？"),
+            message: String(localized: "删除后，同类交易将不再自动套用这条分类规则。"),
+            confirmTitle: String(localized: "删除"),
+            onCancel: { pendingDeleteEntry = nil }
         ) {
-            Button("删除", role: .destructive) {
-                if let entry = pendingDeleteEntry {
-                    deleteEntry(entry)
-                }
-                pendingDeleteEntry = nil
+            if let entry = pendingDeleteEntry {
+                deleteEntry(entry)
             }
-            Button("取消", role: .cancel) { pendingDeleteEntry = nil }
-        } message: {
-            Text("删除后，同类交易将不再自动套用这条分类规则。")
+            pendingDeleteEntry = nil
         }
         .alert(
             isPresented: $showRebuildResult
@@ -150,18 +146,14 @@ struct CategoryLearnedMappingView: View {
             .listRowBackground(Color.holoToolSurface)
         }
         .holoFormSurface()
-        .confirmationDialog(
-            "确认清除所有 \(mappings.count) 条映射？",
+        .holoBottomConfirm(
             isPresented: $showClearAllConfirmation,
-            titleVisibility: .visible
+            title: String(localized: "确认清除所有 \(mappings.count) 条映射？"),
+            message: String(localized: "此操作不可撤销，删除后 AI 将重新学习分类映射"),
+            confirmTitle: String(localized: "清除所有")
         ) {
-            Button("清除所有", role: .destructive) {
-                CategoryLearnedMapping.removeAll()
-                reload()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("此操作不可撤销，删除后 AI 将重新学习分类映射")
+            CategoryLearnedMapping.removeAll()
+            reload()
         }
     }
 

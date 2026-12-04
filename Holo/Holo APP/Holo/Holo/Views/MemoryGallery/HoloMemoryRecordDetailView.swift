@@ -67,17 +67,13 @@ struct HoloMemoryRecordDetailView: View {
         .sheet(item: $selectedEvidence) { evidence in
             evidencePreviewSheet(evidence)
         }
-        .confirmationDialog(
-            "不再使用这条记忆？",
+        .holoBottomConfirm(
             isPresented: $showForgetConfirmation,
-            titleVisibility: .visible
+            title: String(localized: "不再使用这条记忆？"),
+            message: String(localized: "只会删除当前这条记忆。如果之后出现新的证据，Holo 仍可能重新形成相似记忆。你原本的记录不会被删除。"),
+            confirmTitle: String(localized: "不再使用")
         ) {
-            Button("不再使用", role: .destructive) {
-                Task { await apply(.noLongerUse) }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("只会删除当前这条记忆。如果之后出现新的证据，Holo 仍可能重新形成相似记忆。你原本的记录不会被删除。")
+            Task { await apply(.noLongerUse) }
         }
     }
 

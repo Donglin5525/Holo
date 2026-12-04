@@ -23,6 +23,9 @@ struct AboutView: View {
     var onReplayCoachTour: (() -> Void)? = nil
     /// 重看新人笔记（跳转预置欢迎笔记）：同上，两层 dismiss 后深链跳转
     var onReplayWelcomeNote: (() -> Void)? = nil
+    /// true = 在外层导航栈内被推入（隐藏弹层关闭 X，用系统返回键）
+    var isPushed = false
+    var showsBackButton = true
 
     private var appVersionText: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
@@ -31,6 +34,106 @@ struct AboutView: View {
     }
 
     var body: some View {
+        if isPushed && HoloUIRollout.isPersonalV3Enabled() {
+            paperBody
+        } else {
+            legacyBody
+        }
+    }
+
+    private var paperBody: some View {
+        VStack(spacing: 0) {
+            HoloPageHeader(title: String(localized: "关于 Holo"), style: .compact, onBack: showsBackButton ? { dismiss() } : nil, topInset: 8)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Holo")
+                            .font(.holoEditorialSerifFixed(size: 30, bold: true))
+                            .foregroundStyle(Color.holoInkDeep)
+                        Text(String(localized: "你的人生数据库") + " · " + appVersionText)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.holoInkSoft)
+                    }
+                    .padding(.top, 16)
+                    .padding(.bottom, 8)
+
+                    HoloSectionLabel(text: "设备信息")
+                        .padding(.top, 20)
+                    HoloPropertyList {
+                        HoloPropertyRow(
+                            title: copiedDeviceId ? String(localized: "已复制") : String(localized: "设备号"),
+                            subtitle: HoloBackendDeviceIdentity.shared.deviceId,
+                            showsChevron: false
+                        ) {
+                            Image(systemName: copiedDeviceId ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Color.holoInkDeep)
+                        }
+                        .onTapGesture {
+                            #if canImport(UIKit)
+                            UIPasteboard.general.string = HoloBackendDeviceIdentity.shared.deviceId
+                            #else
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(HoloBackendDeviceIdentity.shared.deviceId, forType: .string)
+                            #endif
+                            HapticManager.selection()
+                            copiedDeviceId = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                copiedDeviceId = false
+                            }
+                        }
+                    }
+
+                    HoloSectionLabel(text: "法律与隐私")
+                        .padding(.top, 26)
+                    HoloPropertyList {
+                        HoloPropertyRow(title: String(localized: "隐私政策"), subtitle: String(localized: "了解我们如何保护你的数据")) {
+                            showPrivacyPolicy = true
+                        }
+                        HoloPropertyRow(title: String(localized: "用户协议"), subtitle: String(localized: "服务条款与使用规范")) {
+                            showTermsOfUse = true
+                        }
+                    }
+
+                    HoloSectionLabel(text: "新手引导")
+                        .padding(.top, 26)
+                    HoloPropertyList {
+                        HoloPropertyRow(title: String(localized: "重看新手引导"), subtitle: String(localized: "三步回顾首页的功能入口")) {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                onReplayCoachTour?()
+                            }
+                        }
+                        if WelcomeNoteSeed.isNoteAlive() {
+                            HoloPropertyRow(title: String(localized: "重看新人笔记"), subtitle: String(localized: "产品理念与功能速览")) {
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                    onReplayWelcomeNote?()
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.bottom, 34)
+                .holoContentColumn(paintsBackground: false)
+            }
+            .clipped()
+        }
+        .background(Color.holoToolBackground.ignoresSafeArea())
+        #if canImport(UIKit)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: true) { dismiss() }
+        .sheet(isPresented: $showPrivacyPolicy) {
+            LegalDocumentSheet(documentType: .privacyPolicy)
+        }
+        .sheet(isPresented: $showTermsOfUse) {
+            LegalDocumentSheet(documentType: .termsOfUse)
+        }
+    }
+
+    private var legacyBody: some View {
         ScrollView {
             VStack(spacing: HoloSpacing.lg) {
                 appHeader
@@ -47,16 +150,18 @@ struct AboutView: View {
         #endif
         .toolbar {
             // sheet 自带 NavigationStack 且无系统返回键，没有关闭钮用户就退不出去
-            // （2026-10-17 设计走查实锤：只能靠重启 App 脱身）；对齐 §8.8 左上关闭惯例
-            ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.holoToolTextSecondary)
+            // （2026-10-17 设计走查实锤：只能靠重启 App 脱身）；推入模式由系统返回键接管
+            if !isPushed {
+                ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+                    }
+                    .accessibilityLabel(String(localized: "关闭"))
                 }
-                .accessibilityLabel(String(localized: "关闭"))
             }
             ToolbarItem(placement: .principal) {
                 Text("关于 Holo")

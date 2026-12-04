@@ -113,7 +113,9 @@ struct AddSpendingProjectSheet: View {
                         .focused($focusedField)
 
                     TextField(mode == .asset ? String(localized: "购入总价") : String(localized: "每期金额"), text: $amount)
+                        #if canImport(UIKit)
                         .keyboardType(.decimalPad)
+                        #endif
                         .focused($focusedField)
                 }
                 .listRowBackground(Color.holoToolSurface)
@@ -145,7 +147,9 @@ struct AddSpendingProjectSheet: View {
                                 Text("总期数")
                                 Spacer()
                                 TextField("12", text: $totalOccurrences)
+                                    #if canImport(UIKit)
                                     .keyboardType(.numberPad)
+                                    #endif
                                     .multilineTextAlignment(.trailing)
                                     .frame(width: 80)
                                     .focused($focusedField)
@@ -404,7 +408,9 @@ struct SpendingProjectEndConditionSheet: View {
                 Section("基本信息") {
                     TextField("名称", text: $name)
                     TextField("每期金额", text: $amount)
+                        #if canImport(UIKit)
                         .keyboardType(.decimalPad)
+                        #endif
                     Picker("周期", selection: $frequency) {
                         ForEach(SpendingProjectFrequency.allCases, id: \.self) { freq in
                             Text(freq.title).tag(freq)
@@ -432,7 +438,9 @@ struct SpendingProjectEndConditionSheet: View {
                     }
                     if mode == .occurrenceCount {
                         TextField("总期数", text: $totalOccurrences)
+                            #if canImport(UIKit)
                             .keyboardType(.numberPad)
+                            #endif
                     }
                 }
                 .listRowBackground(Color.holoToolSurface)
@@ -530,7 +538,9 @@ struct SpendingProjectOneOffEditorSheet: View {
                 Section("基本信息") {
                     TextField("物品名称", text: $name)
                     TextField("购入总价", text: $amount)
+                        #if canImport(UIKit)
                         .keyboardType(.decimalPad)
+                        #endif
                     DatePicker("购买日期", selection: $purchaseDate, displayedComponents: .date)
                 }
                 .listRowBackground(Color.holoToolSurface)

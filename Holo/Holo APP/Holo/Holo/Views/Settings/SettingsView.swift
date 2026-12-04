@@ -137,9 +137,71 @@ struct SettingsView: View {
     @Environment(\.holoContentWidth) private var settingsWindowWidth
     private var isWideLayout: Bool { HoloAdaptiveLayout.isExpandedWidth(settingsWindowWidth) }
 
+    /// 设置主页纸本改版开关（2026-12-04 Batch 2：iPad 宽屏与竖屏 834pt 双栏同步切纸本，全面淘汰旧版灰卡）
+    private var usesPaperPage: Bool {
+        HoloUIRollout.isPersonalV3Enabled()
+    }
+
     // MARK: - Body
 
     var body: some View {
+        Group {
+            if usesPaperPage {
+                paperHost
+            } else {
+                legacyBody
+            }
+        }
+        .preferredColorScheme(darkModeManager.colorScheme)
+    }
+
+    private var usesPaperSplitLayout: Bool {
+        !isPushed && HoloLayoutPolicy.isSplitReady(contentWidth: settingsWindowWidth)
+    }
+
+    /// 单列弹层自带导航栈；推入模式复用外层，双栏模式由右栏独立管理导航。
+    private var paperHost: some View {
+        Group {
+            if isPushed || usesPaperSplitLayout {
+                paperHostContent
+            } else {
+                NavigationStack { paperHostContent }
+                    .swipeBackToDismiss { close() }
+            }
+        }
+    }
+
+    private func fetchStickerCount() -> Int {
+        VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+    }
+
+    @ViewBuilder
+    private var paperHostContent: some View {
+        #if DEBUG
+        SettingsPaperHost(
+            isPushed: isPushed,
+            isSplitLayout: usesPaperSplitLayout,
+            onReturnHome: onReturnHome ?? onClose,
+            loadStickerCount: fetchStickerCount,
+            thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
+            thoughtSettingsSheet: { AnyView(ThoughtOrganizationSettingsView()) }
+        ) {
+            developerOptionsSection
+        }
+        #else
+        SettingsPaperHost(
+            isPushed: isPushed,
+            isSplitLayout: usesPaperSplitLayout,
+            onReturnHome: onReturnHome ?? onClose,
+            loadStickerCount: fetchStickerCount,
+            thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
+            thoughtSettingsSheet: { AnyView(ThoughtOrganizationSettingsView()) }
+        )
+        #endif
+    }
+
+    /// 旧版 body（回退开关关闭 / iPad 宽屏时使用，内容与改版前逐字一致）
+    private var legacyBody: some View {
         Group {
             if isPushed {
                 settingsRoot
@@ -148,7 +210,6 @@ struct SettingsView: View {
                     .swipeBackToDismiss { close() }
             }
         }
-        .preferredColorScheme(darkModeManager.colorScheme)
         .task {
             await authService.refreshCredentialState()
             await iCloudSyncStatus.refreshAccountStatus()
@@ -744,13 +805,13 @@ struct SettingsView: View {
                     showStickerLibrary = true
                 }
                 .onAppear {
-                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                    stickerCount = fetchStickerCount()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in
-                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                    stickerCount = fetchStickerCount()
                 }
                 .sheet(isPresented: $showStickerLibrary, onDismiss: {
-                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                    stickerCount = fetchStickerCount()
                 }) {
                     VisualAssetLibraryView()
                 }
@@ -975,6 +1036,7 @@ struct SettingsView: View {
                         NavigationStack { AIMemoryLabView() }
                     }
 
+                    #if !os(macOS)
                     // HealthKit 诊断页是开发自测工具（生成 raw 报告 + 复制），普通用户无价值，Release 不暴露
                     settingsRow(
                         icon: "heart.text.square",
@@ -989,6 +1051,7 @@ struct SettingsView: View {
                             HealthKitDiagnosticsView()
                         }
                     }
+                    #endif
                 }
             }
         }

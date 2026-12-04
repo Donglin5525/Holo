@@ -108,11 +108,12 @@ struct RepeatRuleView: View {
                     .listRowBackground(Color.holoToolSurface)
                 }
             }
-            .confirmationDialog("删除这条重复规则？后续将不再自动生成重复任务。", isPresented: $showDeleteRuleConfirm, titleVisibility: .visible) {
-                Button("删除重复规则", role: .destructive) {
-                    deleteRepeatRule()
-                }
-                Button("取消", role: .cancel) {}
+            .holoBottomConfirm(
+                isPresented: $showDeleteRuleConfirm,
+                title: String(localized: "删除这条重复规则？后续将不再自动生成重复任务。"),
+                confirmTitle: String(localized: "删除重复规则")
+            ) {
+                deleteRepeatRule()
             }
             .holoFormSurface()
             .presentationBackground(Color.holoToolBackground)

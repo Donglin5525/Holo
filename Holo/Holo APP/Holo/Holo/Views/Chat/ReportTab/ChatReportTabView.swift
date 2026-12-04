@@ -73,27 +73,20 @@ struct ChatReportTabView: View {
             .holoContentColumn()
         }
         #endif
-        .confirmationDialog(
-            "删除这份报告？",
+        .holoBottomConfirm(
             isPresented: Binding(
                 get: { viewModel.pendingDeleteEntry != nil },
                 set: { if !$0 { viewModel.pendingDeleteEntry = nil } }
             ),
-            titleVisibility: .visible
+            title: String(localized: "删除这份报告？"),
+            message: viewModel.pendingDeleteEntry.map { String(localized: "「\($0.scopeLabel ?? "报告")」及聊天里的提问和回答都会删除，此操作不可撤销。") },
+            confirmTitle: String(localized: "删除报告与对应对话"),
+            onCancel: { viewModel.pendingDeleteEntry = nil }
         ) {
-            Button("删除报告与对应对话", role: .destructive) {
-                if let entry = viewModel.pendingDeleteEntry {
-                    viewModel.deleteReport(entry)
-                }
-                viewModel.pendingDeleteEntry = nil
-            }
-            Button("取消", role: .cancel) {
-                viewModel.pendingDeleteEntry = nil
-            }
-        } message: {
             if let entry = viewModel.pendingDeleteEntry {
-                Text("「\(entry.scopeLabel ?? "报告")」及聊天里的提问和回答都会删除，此操作不可撤销。")
+                viewModel.deleteReport(entry)
             }
+            viewModel.pendingDeleteEntry = nil
         }
     }
 

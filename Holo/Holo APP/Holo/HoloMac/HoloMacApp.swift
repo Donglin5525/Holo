@@ -2,12 +2,10 @@
 //  HoloMacApp.swift
 //  HoloMac
 //
-//  Holo Mac 版入口：Phase B 想法模块三栏浏览工作台为主界面；
-//  Phase A 的只读验证页（MacSyncVerifyView）保留在菜单栏「视图 > 同步验证页」，
-//  DEBUG 构建下可用。
-//  Phase E：接入想法模块 AI 自动整理链路（与 iOS HoloApp 同一条启动序，见
-//  organizationStartup——通知/Widget/MemoryInsight 等 iOS 专属项不带，对照表
-//  见 Phase E 交付说明）。
+//  Holo Mac 版入口（Batch 1 · 2026-12-04）：
+//  - 升级为纸本工作台 v3 多模块外壳（MacModuleRootView）；
+//  - 原生顶部菜单栏对齐全套桌面快捷键（⌘1–8 切模块 / ⌘, 设置 / ⌘K 命令面板 / ⌘⌥S 侧边栏 / ⌘N 新建 / ⌘F 搜索）；
+//  - 补齐轻量化冷启动基础服务（iCloud 账号预热、长期记忆 V2 迁移、学习映射迁移、授权撤回清理）。
 //
 
 import SwiftUI
@@ -18,26 +16,32 @@ struct HoloMacApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // 理解引擎授权撤回监听 + 长期记忆/分类学习幂等迁移（与 iOS HoloApp 对齐）
+        UnderstandingConsentSweeper.install(.holoAIDataProcessingConsentDidChange)
+        HoloLongTermMemoryStore.performSemanticV2MigrationIfNeeded()
+        CategoryLearnedMapping.migrateOldFormatKeys()
+
+        // 冷启动即预热 iCloud 账号状态：让设置页同步状态与首次恢复判断第一时间准确
+        if CloudKitRuntimeAvailability.isAvailable {
+            _ = ICloudSyncStatusService.shared
+            Task { await ICloudSyncStatusService.shared.warmUpAccountStatus() }
+        }
+
         // V3 Phase 1：存量想法-主题关系一次性回填 ThoughtTopicLink（幂等，后台执行）
         ThoughtTopicLinkBackfillBootstrap.performIfNeeded()
 
-        // V3 Phase 2：本机语义索引冷启动装配（幂等；内部自行等 Core Data 就绪，
-        // 挂 change feed 后保存想法自动入 embedding/relate 队列）
+        // V3 Phase 2：本机语义索引冷启动装配（幂等；内部自行等 Core Data 就绪）
         Task.detached(priority: .utility) {
             await ThoughtSemanticPipeline.shared.bootstrap()
         }
 
-        // 注意：此处不再主线程同步 prepareIfNeeded——2026-10-27 实测，容器目录
-        // 的沙盒访问被系统层挂起时，主线程同步打开会把整个启动冻结成「无窗口
-        // 假死」。连接改为 MacAppRootView 后台执行（带超时与状态呈现）。
+        // 注意：此处不再主线程同步 prepareIfNeeded——连接改为 MacAppRootView 后台执行（带 45s 超时保护）。
     }
 
     var body: some Scene {
         WindowGroup {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--ime-diag") {
-                // IME 自检自动模式：open HoloMac.app --args --ime-diag
-                // （openWindow(id:) 在启动帧会被静默吞掉，自检窗口直接当主窗口开）
                 MacEditorIMEDiagnosticView()
             } else {
                 MacAppRootView()
@@ -46,8 +50,9 @@ struct HoloMacApp: App {
             MacAppRootView()
             #endif
         }
+        .defaultSize(width: 1280, height: 820)
         .commands {
-            // 标准「设置…」菜单位（⌘,）：与工作台齿轮同入口（经快捷键总线广播）
+            // 应用菜单「设置…」（⌘,）：直达双栏纸本设置页
             CommandGroup(replacing: .appSettings) {
                 Button(String(localized: "设置…")) {
                     HoloShortcutBus.shared.post(.openSettings)
@@ -56,8 +61,34 @@ struct HoloMacApp: App {
                 .accessibilityIdentifier("mac.menu.settings")
             }
 
+            // 文件菜单「新建」（⌘N）：统一由快捷键总线分发给当前模块
+            CommandGroup(replacing: .newItem) {
+                Button(String(localized: "新建")) {
+                    HoloShortcutBus.shared.post(.newItemAtCurrentModule)
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                .accessibilityIdentifier("mac.menu.newItem")
+            }
+
+            // 视图菜单：命令面板 / 侧边栏 / 搜索 + DEBUG 诊断入口
             CommandMenu(String(localized: "视图")) {
+                Button(String(localized: "快速命令面板")) {
+                    HoloShortcutBus.shared.post(.openCommandPalette)
+                }
+                .keyboardShortcut("k", modifiers: .command)
+
+                Button(String(localized: "展开 / 收起侧边栏")) {
+                    HoloShortcutBus.shared.post(.toggleSidebar)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+
+                Button(String(localized: "在当前模块搜索")) {
+                    HoloShortcutBus.shared.post(.searchInCurrentModule)
+                }
+                .keyboardShortcut("f", modifiers: .command)
+
                 #if DEBUG
+                Divider()
                 Button(String(localized: "同步验证页")) {
                     openWindow(id: "mac-sync-verify")
                 }
@@ -66,24 +97,19 @@ struct HoloMacApp: App {
                     openWindow(id: "mac-ime-diag")
                 }
                 .accessibilityIdentifier("mac.menu.imeDiag")
-                Divider()
                 #endif
-                Button(String(localized: "搜索想法")) {
-                    HoloShortcutBus.shared.post(.searchInCurrentModule)
-                }
-                .keyboardShortcut("f", modifiers: .command)
             }
 
-            // 前往 ⌘1/⌘2：模块切换（2026-10-28 任务模块迁移）
+            // 前往菜单（⌘1…⌘8）：严格按侧边栏视觉顺序 1:1 锁定（不含已移除的健康入口）
             CommandMenu(String(localized: "前往")) {
-                Button(String(localized: "想法")) {
-                    HoloShortcutBus.shared.post(.switchToThoughts)
+                ForEach(HoloSidebarDestination.platformCases) { dest in
+                    if let number = dest.shortcutNumber {
+                        Button(dest.title) {
+                            HoloShortcutBus.shared.post(.goToSidebar(dest))
+                        }
+                        .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
+                    }
                 }
-                .keyboardShortcut("1", modifiers: .command)
-                Button(String(localized: "任务")) {
-                    HoloShortcutBus.shared.post(.switchToTasks)
-                }
-                .keyboardShortcut("2", modifiers: .command)
             }
         }
 
@@ -101,32 +127,35 @@ struct HoloMacApp: App {
         #endif
     }
 
-    /// 主工作台容器：启动链与前台化续做已上移 MacAppRootView
-    /// （2026-10-27 恢复链上移重构，库失败态由 Root 的恢复页接管）
-    /// 2026-10-28 起由 MacModuleRootView 承载「想法 | 任务」模块切换
+    /// 主工作台容器：由 MacModuleRootView 承载完整纸本侧边栏与多模块切换
     static func makeWorkspaceRoot() -> some View {
         MacModuleRootView()
     }
 
-    // MARK: - AI 想法整理启动链
+    // MARK: - 库就绪后的启动链
 
-    /// 与 iOS HoloApp 启动链中「想法整理相关」调用同清单（HoloApp.swift .task 段）：
-    /// V2 标签整理 backfill / 队列恢复 / 归并任务恢复。全部幂等。
+    /// 与 iOS HoloApp 启动链对齐（全部幂等）
     static func runOrganizationStartup() async {
         await CoreDataStack.shared.waitUntilReady()
 
-        // AI 想法整理：首次启动 backfill + 存量标签归一化
         let repository = ThoughtRepository()
         repository.backfillTagAssignmentsIfNeeded()
         repository.normalizeExistingTags()
-        // V2（2026-09-05 方案 §8.2）：旧 ai 关系标 legacy、词条身份回填（幂等，一次性）
         repository.migrateLegacyThoughtIndexIfNeeded()
 
-        // 断网挂起 / 网络恢复续做（飞行模式写笔记等场景）
+        FinanceProjectIncomeDetachBootstrap.performIfNeeded()
+        TaskExecutionMigration.runIfNeeded()
+        TodoListEphemeralMigration.runIfNeeded()
+
+        _ = HoloPeriodReplayCoordinator.shared
+        GoalMilestoneAnnouncer.shared.startObserving()
+        HoloReplayDigestObserver.startObserving()
+        HoloReportUnderstandingCoordinator.startObserving()
+
         ThoughtOrganizationQueue.shared.startObservingNetwork()
         ThoughtOrganizationQueue.shared.rebuildFromDatabase(coldStart: true)
-        // V2：仅恢复上次会话的持久任务展示，不再自动发起新一轮归并生成
         Task {
+            await CategoryLearningStore.shared.bootstrap()
             await ThoughtTagConvergenceJob.shared.resumePersistedJobIfNeeded()
         }
     }

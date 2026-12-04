@@ -2,36 +2,23 @@
 //  HoloPortraitInsightsSection.swift
 //  Holo
 //
-//  Phase 3（修订）：记忆中心「Holo 眼中的我 · 动态画像与跨模块洞察」视图模块。
-//  严格按分段语义分流（2026-11-20 东林真机验收反馈）：
-//  - `.confirmed`（「已记住」分段）：只展示已确立的画像，不挂「准/不准」审核按钮；
-//  - `.pendingReview`（「值得确认」分段）：承接所有推测态画像/跨模块洞察与待求证轻追问，
-//    由用户一键「准（记住）」或「不准（永久拉黑）」。
+//  记忆中心「Holo 眼中的我 · 动态画像与跨模块洞察」视图模块。
+//  仅负责「已记住」分段的已确认画像展示；推测态画像与待求证追问统一并入
+//  HoloMemoryWorthConfirmingSection，保持「值得确认」只有一套交互与卡片样式。
 //
 
 import SwiftUI
 
 struct HoloPortraitInsightsSection: View {
-    enum Mode {
-        case confirmed
-        case pendingReview
-    }
-
-    let mode: Mode
     @Binding var store: PortraitStore
-    let onOpenChat: () -> Void
     var onSwitchToWorthConfirming: (() -> Void)? = nil
 
     @State private var isSynthesizing = false
     @State private var statusBanner: String?
     @State private var pendingRejectEntry: PortraitEntry?
 
-    private var targetConfidence: PortraitConfidence {
-        mode == .confirmed ? .confirmed : .inferred
-    }
-
     private var crossDomainInsights: [PortraitEntry] {
-        store.entries(in: .crossDomainInsight, confidenceFilter: targetConfidence)
+        store.entries(in: .crossDomainInsight, confidenceFilter: .confirmed)
     }
 
     private var profileDimensions: [PortraitDimension] {
@@ -39,13 +26,9 @@ struct HoloPortraitInsightsSection: View {
     }
 
     private var hasSectionContent: Bool {
-        let hasEntries = PortraitDimension.allCases.contains {
-            !store.entries(in: $0, confidenceFilter: targetConfidence).isEmpty
+        PortraitDimension.allCases.contains {
+            !store.entries(in: $0, confidenceFilter: .confirmed).isEmpty
         }
-        if mode == .pendingReview {
-            return hasEntries || !store.clarifications.isEmpty
-        }
-        return hasEntries
     }
 
     var body: some View {
@@ -59,7 +42,7 @@ struct HoloPortraitInsightsSection: View {
                         .foregroundStyle(Color.holoToolTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    if mode == .confirmed && store.pendingReviewCount > 0, let onSwitch = onSwitchToWorthConfirming {
+                    if store.pendingReviewCount > 0, let onSwitch = onSwitchToWorthConfirming {
                         Button("去确认") {
                             onSwitch()
                         }
@@ -86,7 +69,7 @@ struct HoloPortraitInsightsSection: View {
                 }
 
                 ForEach(profileDimensions, id: \.rawValue) { dim in
-                    let items = store.entries(in: dim, confidenceFilter: targetConfidence)
+                    let items = store.entries(in: dim, confidenceFilter: .confirmed)
                     if !items.isEmpty {
                         insightGroupCard(
                             title: dim.displayTitle,
@@ -95,11 +78,6 @@ struct HoloPortraitInsightsSection: View {
                             highlighted: false
                         )
                     }
-                }
-
-                if mode == .pendingReview,
-                   let clarification = store.clarifications.values.sorted(by: { $0.createdAt > $1.createdAt }).first {
-                    clarificationCard(clarification)
                 }
             }
         }
@@ -113,10 +91,10 @@ struct HoloPortraitInsightsSection: View {
     private var headerRow: some View {
         HStack(alignment: .center, spacing: HoloSpacing.sm) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(mode == .confirmed ? "Holo 眼中的我" : "新发现的画像与洞察")
+                Text("Holo 眼中的我")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Color.holoToolText)
-                Text(mode == .confirmed ? "你已确认的跨模块动态画像" : "确认后将进入「已记住」，点不准则永久不再推断")
+                Text("你已确认的跨模块动态画像")
                     .font(.system(size: 12))
                     .foregroundStyle(Color.holoToolTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -151,7 +129,7 @@ struct HoloPortraitInsightsSection: View {
 
     @ViewBuilder
     private var emptyStateCard: some View {
-        if mode == .confirmed && store.pendingReviewCount > 0 {
+        if store.pendingReviewCount > 0 {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("有 \(store.pendingReviewCount) 条新洞察等你确认")
@@ -178,7 +156,7 @@ struct HoloPortraitInsightsSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.holoToolSurface, in: RoundedRectangle(cornerRadius: HoloRadius.md))
             .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).strokeBorder(Color.holoToolAction.opacity(0.3), lineWidth: 0.8))
-        } else if mode == .confirmed {
+        } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text("尚未确立动态画像")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -234,44 +212,34 @@ struct HoloPortraitInsightsSection: View {
                     .foregroundStyle(Color.holoToolText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if mode == .pendingReview {
-                    Text("推测")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Color.holoToolAction)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.holoToolAction.opacity(0.12), in: Capsule())
-                        .fixedSize()
-                } else {
-                    Menu {
-                        Button(role: .destructive) {
-                            pendingRejectEntry = entry
-                        } label: {
-                            Label("不再记住", systemImage: "trash")
-                        }
+                Menu {
+                    Button(role: .destructive) {
+                        pendingRejectEntry = entry
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.holoToolTextSecondary)
-                            .frame(width: 24, height: 24)
+                        Label("不再记住", systemImage: "trash")
                     }
-                    .alert(
-                        "不再记住这条画像？",
-                        isPresented: Binding(
-                            get: { pendingRejectEntry?.key == entry.key },
-                            set: { if !$0 { pendingRejectEntry = nil } }
-                        )
-                    ) {
-                        Button("取消", role: .cancel) { pendingRejectEntry = nil }
-                        Button("不再记住", role: .destructive) {
-                            HoloPortraitSynthesisRuntime.rejectEntry(key: entry.key)
-                            store = HoloPortraitSynthesisRuntime.loadStore()
-                            statusBanner = "已移出「\(entry.statement)」"
-                            pendingRejectEntry = nil
-                        }
-                    } message: {
-                        Text("移出后，Holo 不会再使用「\(PortraitTextSanitizer.sanitize(entry.statement))」这条画像。")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .frame(width: 24, height: 24)
+                }
+                .alert(
+                    "不再记住这条画像？",
+                    isPresented: Binding(
+                        get: { pendingRejectEntry?.key == entry.key },
+                        set: { if !$0 { pendingRejectEntry = nil } }
+                    )
+                ) {
+                    Button("取消", role: .cancel) { pendingRejectEntry = nil }
+                    Button("不再记住", role: .destructive) {
+                        HoloPortraitSynthesisRuntime.rejectEntry(key: entry.key)
+                        store = HoloPortraitSynthesisRuntime.loadStore()
+                        statusBanner = "已移出「\(entry.statement)」"
+                        pendingRejectEntry = nil
                     }
+                } message: {
+                    Text("移出后，Holo 不会再使用「\(PortraitTextSanitizer.sanitize(entry.statement))」这条画像。")
                 }
             }
 
@@ -281,80 +249,9 @@ struct HoloPortraitInsightsSection: View {
                     .foregroundStyle(Color.holoToolTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            // 仅在「值得确认」分段展示「准 / 不准」表态按钮
-            if mode == .pendingReview {
-                HStack(spacing: 8) {
-                    Button {
-                        HoloPortraitSynthesisRuntime.confirmEntry(key: entry.key)
-                        store = HoloPortraitSynthesisRuntime.loadStore()
-                        statusBanner = "已记住「\(entry.statement)」"
-                    } label: {
-                        Text("准，记住")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.holoToolAction)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(Color.holoToolAction.opacity(0.1), in: Capsule())
-                    }
-
-                    Button {
-                        HoloPortraitSynthesisRuntime.rejectEntry(key: entry.key)
-                        store = HoloPortraitSynthesisRuntime.loadStore()
-                        statusBanner = "已移出并记住不再推断该项"
-                    } label: {
-                        Text("不准")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.holoToolTextSecondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(Color.holoToolInset, in: Capsule())
-                    }
-                }
-                .padding(.top, 2)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 4)
-    }
-
-    // MARK: - 待求证轻卡片（仅「值得确认」分段展示）
-
-    private func clarificationCard(_ item: PortraitClarification) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "questionmark.circle")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.holoToolAction)
-                Text("想向你确认一件事")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.holoToolText)
-            }
-            Text(PortraitTextSanitizer.sanitize(item.question))
-                .font(.system(size: 13.5))
-                .foregroundStyle(Color.holoToolText)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                Button {
-                    onOpenChat()
-                } label: {
-                    Text("去聊聊告诉 Holo")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.holoToolAction)
-                }
-                Button {
-                    HoloPortraitSynthesisRuntime.rejectEntry(key: item.key)
-                    store = HoloPortraitSynthesisRuntime.loadStore()
-                } label: {
-                    Text("忽略")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: HoloRadius.md))
     }
 
     private func iconName(for dimension: PortraitDimension) -> String {
@@ -380,7 +277,7 @@ struct HoloPortraitInsightsSection: View {
         } else if let reason = result.skipReason {
             statusBanner = reason
         } else if let report = result.applyReport {
-            if mode == .confirmed && store.pendingReviewCount > 0 {
+            if store.pendingReviewCount > 0 {
                 statusBanner = "发现 \(store.pendingReviewCount) 条新洞察，去「值得确认」看看"
             } else if report.upsertedKeys.isEmpty {
                 statusBanner = "当前画像已是最新，暂无新增洞察"

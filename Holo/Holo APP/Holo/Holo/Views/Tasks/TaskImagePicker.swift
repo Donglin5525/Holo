@@ -27,18 +27,23 @@ struct TaskImagePicker: View {
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
-            .confirmationDialog("添加附件", isPresented: $showSourceChoice) {
-                Button("拍照") {
-                    requestCameraAccess()
-                }
-                Button("从相册选择") {
-                    Task { @MainActor in
-                        // 相册读取权限前置申请：iCloud 原图自动下载的前提；被拒不阻断选图
-                        await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
-                        showPhotoPicker = true
+            .holoBottomActionSheet(
+                isPresented: $showSourceChoice,
+                title: String(localized: "添加附件"),
+                presentation: .sheet
+            ) {
+                [
+                    HoloBottomAction(String(localized: "拍照")) {
+                        requestCameraAccess()
+                    },
+                    HoloBottomAction(String(localized: "从相册选择")) {
+                        Task { @MainActor in
+                            // 相册读取权限前置申请：iCloud 原图自动下载的前提；被拒不阻断选图
+                            await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
+                            showPhotoPicker = true
+                        }
                     }
-                }
-                Button("取消", role: .cancel) {}
+                ]
             }
             .photosPicker(
                 isPresented: $showPhotoPicker,

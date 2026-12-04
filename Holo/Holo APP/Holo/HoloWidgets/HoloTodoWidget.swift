@@ -2,7 +2,7 @@
 //  HoloTodoWidget.swift
 //  HoloWidgets
 //
-//  今日待办 · 招牌视觉「极简清单 + 完成进度」
+//  今日待办 · 纸本高审美版（新四象限 P1/P2/逾期标签、34pt 勾选大热区、跨天自动重算）
 //
 
 import AppIntents
@@ -19,6 +19,7 @@ struct HoloTodoWidget: Widget {
         .configurationDisplayName("今日待办")
         .description("今天还剩什么，桌面和锁屏看一眼。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+        .contentMarginsDisabled()
     }
 }
 
@@ -39,13 +40,16 @@ private struct HoloTodoProvider: TimelineProvider {
         let now = Date()
         let store = HoloWidgetSnapshotStore()
         let entitlement = store.readEntitlement() ?? .free()
-        let snapshot = entitlement.isPlusActive ? (store.readTodo() ?? .sample()) : .sample()
-        let entry = HoloWidgetEntry(date: now, value: snapshot, entitlement: entitlement)
-        var refreshAt = now.addingTimeInterval(60 * 30)
-        if let nextMidnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 2), matchingPolicy: .nextTime) {
-            refreshAt = min(refreshAt, nextMidnight)
+        guard entitlement.isPlusActive else {
+            let entry = HoloWidgetEntry(date: now, value: HoloWidgetTodoSnapshot.empty(date: now), entitlement: entitlement)
+            completion(Timeline(entries: [entry], policy: .after(nextWidgetRefreshDate(from: now, interval: 60 * 30))))
+            return
         }
-        completion(Timeline(entries: [entry], policy: .after(refreshAt)))
+        Task { @MainActor in
+            let snapshot = HoloWidgetDataStore.shared.freshTodoSnapshot(now: now, store: store)
+            let entry = HoloWidgetEntry(date: now, value: snapshot, entitlement: entitlement)
+            completion(Timeline(entries: [entry], policy: .after(nextWidgetRefreshDate(from: now, interval: 60 * 30))))
+        }
     }
 }
 
@@ -63,8 +67,6 @@ private struct HoloTodoWidgetView: View {
                     accessoryRectangular
                         .containerBackground(for: .widget) { Color.clear }
                 } else {
-                    // 勾选圆圈是独立交互按钮，不能与 Link 嵌套（外层 Link 会接管整卡命中，
-                    // 点圆圈也变成拉起 App）。非按钮区域各自挂 Link 平级铺开。
                     Group {
                         if value.items.isEmpty {
                             Link(destination: tasksURL) { emptyState }
@@ -88,23 +90,26 @@ private struct HoloTodoWidgetView: View {
     private var tasksURL: URL { URL(string: "holo://tasks")! }
     private var addTaskURL: URL { URL(string: "holo://tasks/new")! }
 
-    // MARK: Small · 剩 N 项 + 最紧急 2 条（WidgetKit systemSmall 仅支持 widgetURL + Button(intent:)）
+    // MARK: Small
 
     private var todoSmall: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text(value.pendingCount == 0 ? String(localized: "已清零") : String(localized: "剩 \(value.pendingCount) 项"))
-                    .font(.system(size: 13, weight: .heavy))
+                    .font(HoloWidgetTypography.serif(14, weight: .bold))
+                    .monospacedDigit()
                     .foregroundStyle(textPrimary)
                 Spacer()
                 if !value.dateText.isEmpty {
                     Text(value.dateText)
                         .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(textSecondary)
+                        .foregroundStyle(textTertiary)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
+            HoloWidgetHairline(colorScheme: colorScheme)
+
+            VStack(alignment: .leading, spacing: 4) {
                 ForEach(leadingItems(2, includeCompleted: true)) { item in
                     todoSmallRow(item)
                 }
@@ -117,90 +122,83 @@ private struct HoloTodoWidgetView: View {
     }
 
     private func todoSmallRow(_ item: HoloWidgetTodoItem) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 4) {
             Button(intent: HoloTodoToggleIntent(taskID: item.id.uuidString)) {
-                ZStack {
-                    if item.isCompleted {
-                        Circle().fill(greenTint)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 8, weight: .heavy))
-                            .foregroundStyle(Color.white)
-                    } else {
-                        Circle().strokeBorder(trackTint, lineWidth: 1.6)
-                    }
-                }
-                .frame(width: 18, height: 18)
-                .contentShape(Rectangle())
+                checkCircle(completed: item.isCompleted, size: 17)
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, -6)
 
             Text(item.title)
-                .font(.system(size: 12, weight: item.isCompleted ? .medium : .semibold))
-                .foregroundStyle(item.isCompleted ? textSecondary.opacity(0.7) : textPrimary)
-                .strikethrough(item.isCompleted, color: textSecondary.opacity(0.6))
+                .font(.system(size: 12, weight: item.isCompleted ? .regular : .medium))
+                .foregroundStyle(item.isCompleted ? textTertiary : textPrimary)
+                .strikethrough(item.isCompleted, color: textTertiary)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
     }
 
-    // MARK: Medium · 3 待办 + 1 已划掉
+    // MARK: Medium
 
     private var todoMedium: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            VStack(alignment: .leading, spacing: 7) {
+                .padding(.bottom, 8)
+            HoloWidgetHairline(colorScheme: colorScheme)
+            VStack(alignment: .leading, spacing: 2) {
                 ForEach(leadingItems(3, includeCompleted: true)) { item in
                     todoRow(item)
                 }
             }
-            .padding(.top, 9)
+            .padding(.top, 6)
+            Spacer(minLength: 0)
         }
-        .padding(15)
+        .padding(16)
     }
 
-    // MARK: Large · 5 待办 + 完成进度
+    // MARK: Large
 
     private var todoLarge: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(leadingItems(5, includeCompleted: true)) { item in
+                .padding(.bottom, 10)
+            HoloWidgetHairline(colorScheme: colorScheme)
+
+            VStack(alignment: .leading, spacing: 0) {
+                let displayItems = leadingItems(6, includeCompleted: true)
+                ForEach(Array(displayItems.enumerated()), id: \.element.id) { idx, item in
                     todoRow(item)
+                        .frame(maxHeight: .infinity)
+                    if idx < displayItems.count - 1 {
+                        HoloWidgetHairline(colorScheme: colorScheme)
+                    }
                 }
             }
-            .padding(.top, 10)
+            .frame(maxHeight: .infinity)
 
-            Spacer(minLength: 0)
+            HoloWidgetHairline(colorScheme: colorScheme)
 
             Link(destination: tasksURL) {
-                HStack(spacing: 9) {
+                HStack(spacing: 10) {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(trackTint)
                             Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [primaryTint, HoloWidgetBrand.primaryLight],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
+                                .fill(primaryTint)
                                 .frame(width: geo.size.width * progressRatio)
                         }
                     }
-                    .frame(height: 5)
+                    .frame(height: 4)
 
                     Text(progressText)
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .monospacedDigit()
                         .foregroundStyle(textSecondary)
                 }
             }
             .padding(.top, 10)
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(HoloWidgetBrand.hairline(for: colorScheme))
-                    .frame(height: 0.8)
-            }
         }
         .padding(16)
     }
@@ -210,30 +208,31 @@ private struct HoloTodoWidgetView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 8) {
             Link(destination: tasksURL) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(value.items.isEmpty ? "今日待办" : "今日 · 剩 \(value.pendingCount) 项")
-                        .font(.system(size: family == .systemLarge ? 15 : 14, weight: .bold))
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(value.pendingCount == 0 ? String(localized: "今日待办") : String(localized: "今日待办 · 剩 \(value.pendingCount) 项"))
+                        .font(HoloWidgetTypography.serif(family == .systemLarge ? 15.5 : 14, weight: .bold))
+                        .monospacedDigit()
                         .foregroundStyle(textPrimary)
                     Spacer()
                     if !value.dateText.isEmpty {
                         Text(value.dateText)
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(textSecondary)
+                            .foregroundStyle(textTertiary)
                     }
                 }
             }
             Link(destination: addTaskURL) {
-                Image(systemName: "plus")
-                    .font(.system(size: 10.5, weight: .heavy))
+                Text("+ 新建")
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(primaryTint)
-                    .frame(width: 22, height: 22)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
                     .background(HoloWidgetBrand.primarySubtle(for: colorScheme))
-                    .clipShape(Circle())
+                    .clipShape(Capsule())
             }
         }
     }
 
-    /// 未完成在前（最多 limit），末尾带一条今日已完成（划线样本，若有）
     private func leadingItems(_ limit: Int, includeCompleted: Bool) -> [HoloWidgetTodoItem] {
         var items = Array(value.items.filter { !$0.isCompleted }.prefix(limit))
         if includeCompleted, items.count < limit,
@@ -244,70 +243,72 @@ private struct HoloTodoWidgetView: View {
     }
 
     private func todoRow(_ item: HoloWidgetTodoItem) -> some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 4) {
             Button(intent: HoloTodoToggleIntent(taskID: item.id.uuidString)) {
-                ZStack {
-                    if item.isCompleted {
-                        Circle().fill(greenTint)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: family == .systemLarge ? 9 : 8, weight: .heavy))
-                            .foregroundStyle(Color.white)
-                    } else {
-                        Circle().strokeBorder(trackTint, lineWidth: 1.7)
-                    }
-                }
-                .frame(width: family == .systemLarge ? 21 : 19, height: family == .systemLarge ? 21 : 19)
-                .contentShape(Rectangle())
+                checkCircle(completed: item.isCompleted, size: family == .systemLarge ? 19 : 18)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, -7)
 
-            // 行文字等其余区域单独挂 Link：与勾选按钮平级，互不接管。
-            // 标题/占位/徽章必须包在显式 HStack 里：Link label 直接铺多个子视图时
-            // 系统不按一行排（iOS 26 实测逾期徽章掉到标题下一行互相叠压）
             Link(destination: item.detailDeepLink) {
                 HStack(spacing: 6) {
                     Text(item.title)
-                        .font(.system(size: family == .systemLarge ? 14 : (family == .systemSmall ? 12 : 13), weight: item.isCompleted ? .medium : .semibold))
-                        .foregroundStyle(item.isCompleted ? textSecondary.opacity(0.7) : textPrimary)
-                        .strikethrough(item.isCompleted, color: textSecondary.opacity(0.6))
+                        .font(.system(size: family == .systemLarge ? 13.5 : 13, weight: item.isCompleted ? .regular : .medium))
+                        .foregroundStyle(item.isCompleted ? textTertiary : textPrimary)
+                        .strikethrough(item.isCompleted, color: textTertiary)
                         .lineLimit(1)
 
+                    Spacer(minLength: 4)
+
                     if !item.isCompleted {
-                        Spacer(minLength: 2)
-                        if item.isOverdue {
-                            Text("逾期")
-                                .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(roseTint)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(roseTint.opacity(0.14))
-                                .clipShape(Capsule())
-                        } else {
-                            Circle()
-                                .fill(HoloWidgetPriorityDot.color(priority: item.priority, colorScheme: colorScheme))
-                                .frame(width: 5, height: 5)
-                        }
-                    } else {
-                        Spacer(minLength: 2)
-                        Circle().fill(.clear).frame(width: 5, height: 5)
+                        HoloWidgetTodoPriorityTag(item: item, colorScheme: colorScheme)
                     }
                 }
+                .contentShape(Rectangle())
+            }
+        }
+    }
+
+    private func checkCircle(completed: Bool, size: CGFloat) -> some View {
+        ZStack {
+            if completed {
+                Circle()
+                    .fill(successTint)
+                    .frame(width: size, height: size)
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.48, weight: .bold))
+                    .foregroundStyle(Color.white)
+            } else {
+                Circle()
+                    .strokeBorder(textTertiary, lineWidth: 1.5)
+                    .frame(width: size, height: size)
             }
         }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            HoloWidgetIconText.icon("🫧", size: 24)
-            Text("今天没有待办")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(textPrimary)
-            Text("留白的桌面，留白的一天")
-                .font(.system(size: 10.5, weight: .medium))
+        VStack(alignment: .leading, spacing: 6) {
+            Text("今日待办")
+                .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(textSecondary)
+            Spacer(minLength: 0)
+            Text("今日清朗，暂无待办")
+                .font(HoloWidgetTypography.serif(family == .systemSmall ? 14.5 : 16, weight: .bold))
+                .foregroundStyle(textPrimary)
+            if family != .systemSmall {
+                Text("有新安排时，随时在 Holo 记上一笔")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(textSecondary)
+            }
+            Spacer(minLength: 0)
+            Text("+ 新建待办")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(primaryTint)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(family == .systemSmall ? 14 : 16)
     }
 
     private var progressRatio: Double {
@@ -316,7 +317,7 @@ private struct HoloTodoWidgetView: View {
     }
 
     private var progressText: String {
-        "\(value.completedToday) / \(value.totalToday) · \(Int((progressRatio * 100).rounded()))%"
+        "\(value.completedToday)/\(value.totalToday) · \(Int((progressRatio * 100).rounded()))%"
     }
 
     // MARK: - 锁屏矩形配件
@@ -327,7 +328,8 @@ private struct HoloTodoWidgetView: View {
             Text(value.pendingCount == 0
                  ? String(localized: "今日待办 · 已清零")
                  : String(localized: "待办 · 剩 \(value.pendingCount) 项"))
-                .font(.system(size: 11.5, weight: .heavy))
+                .font(.system(size: 11.5, weight: .bold))
+                .monospacedDigit()
                 .lineLimit(1)
             if let nextTodo {
                 Text(nextTodo.title)
@@ -346,9 +348,9 @@ private struct HoloTodoWidgetView: View {
     }
 
     private var primaryTint: Color { HoloWidgetBrand.primary(for: colorScheme) }
-    private var greenTint: Color { HoloWidgetBrand.success(for: colorScheme) }
-    private var roseTint: Color { HoloWidgetBrand.domainRose(for: colorScheme) }
+    private var successTint: Color { HoloWidgetBrand.success(for: colorScheme) }
     private var textPrimary: Color { HoloWidgetBrand.textPrimary(for: colorScheme) }
     private var textSecondary: Color { HoloWidgetBrand.textSecondary(for: colorScheme) }
+    private var textTertiary: Color { HoloWidgetBrand.textTertiary(for: colorScheme) }
     private var trackTint: Color { HoloWidgetBrand.progressTrack(for: colorScheme) }
 }

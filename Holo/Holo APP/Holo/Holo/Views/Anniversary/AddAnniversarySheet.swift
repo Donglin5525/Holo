@@ -130,27 +130,29 @@ struct AddAnniversarySheet: View {
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
-        .confirmationDialog(String(localized: "删除纪念日"), isPresented: $showDeleteAlert, titleVisibility: .visible) {
+        .holoBottomActionSheet(
+            isPresented: $showDeleteAlert,
+            title: String(localized: "删除纪念日"),
+            message: linkedTaskCount > 0
+                ? String(localized: "这个纪念日已生成 \(linkedTaskCount) 条关联任务，你想如何处理？")
+                : String(localized: "删除后可在「设置 → 最近删除」中恢复。")
+        ) {
             let count = linkedTaskCount
             if count > 0 {
-                Button(String(localized: "删除纪念日及 \(count) 条关联任务"), role: .destructive) {
-                    performDelete(deleteTasks: true)
-                }
-                Button(String(localized: "仅删除纪念日"), role: .destructive) {
-                    performDelete(deleteTasks: false)
-                }
+                return [
+                    HoloBottomAction(String(localized: "删除纪念日及 \(count) 条关联任务"), role: .destructive) {
+                        performDelete(deleteTasks: true)
+                    },
+                    HoloBottomAction(String(localized: "仅删除纪念日"), role: .destructive) {
+                        performDelete(deleteTasks: false)
+                    }
+                ]
             } else {
-                Button(String(localized: "删除纪念日"), role: .destructive) {
-                    performDelete(deleteTasks: false)
-                }
-            }
-            Button(String(localized: "取消"), role: .cancel) {}
-        } message: {
-            let count = linkedTaskCount
-            if count > 0 {
-                Text(String(localized: "这个纪念日已生成 \(count) 条关联任务，你想如何处理？"))
-            } else {
-                Text(String(localized: "删除后可在「设置 → 最近删除」中恢复。"))
+                return [
+                    HoloBottomAction(String(localized: "删除纪念日"), role: .destructive) {
+                        performDelete(deleteTasks: false)
+                    }
+                ]
             }
         }
         // 无改动时保留系统下拉关闭；有改动时拦下并走 requestDismiss 的确认分流

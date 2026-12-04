@@ -240,17 +240,21 @@ struct HomeView: View {
                 }
             }
 
-            // iPad v2 骨架：设置 / 个人页面层（侧边栏目的地，与常驻模块同款转场，
-            // 不再走 sheet——窄弹窗形态只保留给 iPhone）。
-            // 表单页内容限宽居中（表单全宽行长过长），两侧透 ZStack 背景色。
+            // iPad 纸本工作台 v3：设置 / 个人页面层（双栏就绪时全宽铺满，窄窗居中限宽）
             if showSettingsPage {
-                SettingsView(onClose: { sidebarSelection = .today })
-                    .holoContentColumn(paintsBackground: false)
-                    .transition(.holoScreenTransition)
-                    .zIndex(200)
+                if HoloLayoutPolicy.isSplitReady(contentWidth: holoContentWidth) {
+                    SettingsView(onClose: { sidebarSelection = .today })
+                        .transition(.holoScreenTransition)
+                        .zIndex(200)
+                } else {
+                    SettingsView(onClose: { sidebarSelection = .today })
+                        .holoContentColumn(paintsBackground: false)
+                        .transition(.holoScreenTransition)
+                        .zIndex(200)
+                }
             }
             if showPersonalPage {
-                PersonalView(
+                let personalLayer = PersonalView(
                     onPlanGoal: {
                         showPersonalPage = false
                         sidebarSelection = .today
@@ -274,9 +278,16 @@ struct HomeView: View {
                     pushWeeklyReviewOpen: $pushWeeklyReviewOpen,
                     onClose: { sidebarSelection = .today }
                 )
-                .holoContentColumn(paintsBackground: false)
-                .transition(.holoScreenTransition)
-                .zIndex(201)
+                if HoloLayoutPolicy.isSplitReady(contentWidth: holoContentWidth) {
+                    personalLayer
+                        .transition(.holoScreenTransition)
+                        .zIndex(201)
+                } else {
+                    personalLayer
+                        .holoContentColumn(paintsBackground: false)
+                        .transition(.holoScreenTransition)
+                        .zIndex(201)
+                }
             }
 
             // 首次记录庆祝浮层：盖在常驻模块（含 AI 对话）之上——第一笔常在对话中产生
@@ -801,8 +812,8 @@ struct HomeView: View {
             // 见 docs/ipad-adaptation/plan.md §6.1
             break
 
-        case .goToSidebar:
-            // 由 ContentView 统一处理（iPad 改侧边栏选中态；iPhone 映射主 tab）
+        case .goToSidebar, .openCommandPalette, .toggleSidebar:
+            // 由 ContentView 统一处理（iPad 改侧边栏选中态/命令面板/侧栏抽屉；iPhone 映射主 tab）
             break
 
         case .switchToThoughts, .switchToTasks:

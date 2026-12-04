@@ -1721,6 +1721,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             consumer: .analysis
                         )
                         let memoryEnvelope = HoloMemoryContextEnvelope.render(memorySummary)
+                        // 诊断日志：只记数量，不记正文（分析路径不注入画像）
+                        Logger(subsystem: "com.holo.app", category: "MemoryInjection")
+                            .info("analysis 记忆注入：记忆条数=\(memorySummary.entries.count, privacy: .public) 已注入=\(!memoryEnvelope.isEmpty, privacy: .public)")
                         let analysisSystemContext = [contextJSON, memoryEnvelope.isEmpty ? nil : memoryEnvelope]
                             .compactMap { $0 }
                             .joined(separator: "\n\n")
@@ -2371,8 +2374,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         var affectedIds: Set<UUID> = []          // 删除态刷新（含软删除）
         var updatedFinanceIds: Set<UUID> = []    // 交易内容刷新（账本页编辑金额/分类/日期）
         var updatedTaskIds: Set<UUID> = []       // 任务内容刷新（任务页改名/改期）
+        var updatedAnniversaryIds: Set<UUID> = [] // 纪念日内容刷新
 
-        // 硬删除：Transaction、TodoTask 永久删除
+        // 硬删除：Transaction、TodoTask、Anniversary 永久删除
         if let deleted = userInfo[NSDeletedObjectsKey] as? Set<NSManagedObject> {
             for object in deleted {
                 if let transaction = object as? Transaction {
@@ -2381,10 +2385,25 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 if let task = object as? TodoTask {
                     affectedIds.insert(task.id)
                 }
+                if let anniversary = object as? Anniversary {
+                    affectedIds.insert(anniversary.id)
+                }
+                if let checkItem = object as? CheckItem, let task = checkItem.task {
+                    updatedTaskIds.insert(task.id)
+                }
             }
         }
 
-        // 更新：TodoTask（含软删除/改名/改期）；Transaction 此前未监听，导致账本页编辑后聊天卡不刷新
+        // 新增子条目：CheckItem 插入时联动所属任务卡片刷新
+        if let inserted = userInfo[NSInsertedObjectsKey] as? Set<NSManagedObject> {
+            for object in inserted {
+                if let checkItem = object as? CheckItem, let task = checkItem.task {
+                    updatedTaskIds.insert(task.id)
+                }
+            }
+        }
+
+        // 更新：TodoTask（含软删除/改名/改期）、Transaction、Anniversary、CheckItem
         if let updated = userInfo[NSUpdatedObjectsKey] as? Set<NSManagedObject> {
             for object in updated {
                 if let task = object as? TodoTask {
@@ -2392,21 +2411,31 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     updatedTaskIds.insert(task.id)
                 }
                 if let transaction = object as? Transaction {
+                    affectedIds.insert(transaction.id)
                     updatedFinanceIds.insert(transaction.id)
+                }
+                if let anniversary = object as? Anniversary {
+                    affectedIds.insert(anniversary.id)
+                    updatedAnniversaryIds.insert(anniversary.id)
+                }
+                if let checkItem = object as? CheckItem, let task = checkItem.task {
+                    updatedTaskIds.insert(task.id)
                 }
             }
         }
 
-        guard !affectedIds.isEmpty || !updatedFinanceIds.isEmpty || !updatedTaskIds.isEmpty else { return }
+        guard !affectedIds.isEmpty || !updatedFinanceIds.isEmpty || !updatedTaskIds.isEmpty || !updatedAnniversaryIds.isEmpty else { return }
 
         // 命中受影响实体的消息：按全量实体 ID 匹配（多卡消息每张卡各一个 ID）
         var affectedMessageIDs: Set<UUID> = []
         var financeRefreshIDs: Set<UUID> = []
         var taskRefreshIDs: Set<UUID> = []
+        var anniversaryRefreshIDs: Set<UUID> = []
         for message in messages {
             let financeIds = message.allLinkedEntityIds(for: .finance)
             let taskIds = message.allLinkedEntityIds(for: .task)
-            if affectedIds.contains(where: { financeIds.contains($0) || taskIds.contains($0) }) {
+            let anniversaryIds = message.allLinkedEntityIds(for: .anniversary)
+            if affectedIds.contains(where: { financeIds.contains($0) || taskIds.contains($0) || anniversaryIds.contains($0) }) {
                 affectedMessageIDs.insert(message.id)
             }
             if !updatedFinanceIds.isDisjoint(with: financeIds) {
@@ -2415,16 +2444,22 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             if !updatedTaskIds.isDisjoint(with: taskIds) {
                 taskRefreshIDs.formUnion(updatedTaskIds.intersection(taskIds))
             }
+            if !updatedAnniversaryIds.isDisjoint(with: anniversaryIds) {
+                anniversaryRefreshIDs.formUnion(updatedAnniversaryIds.intersection(anniversaryIds))
+            }
         }
 
         for messageID in affectedMessageIDs {
-            chatRepo?.refreshDeletionState(for: messageID, affectedCategories: [.finance, .task])
+            chatRepo?.refreshDeletionState(for: messageID, affectedCategories: [.finance, .task, .anniversary])
         }
         for transactionId in financeRefreshIDs {
             chatRepo?.refreshTransactionCard(transactionId: transactionId)
         }
         for taskId in taskRefreshIDs {
             chatRepo?.refreshTaskCard(taskId: taskId)
+        }
+        for anniversaryId in anniversaryRefreshIDs {
+            chatRepo?.refreshAnniversaryCard(anniversaryId: anniversaryId)
         }
     }
 
@@ -3508,6 +3543,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         itemID: String? = nil,
         createdTransaction: Transaction? = nil
     ) {
+        let repo = chatRepo ?? ChatMessageRepository.shared
         guard let batch = latestExecutionBatch(for: message.id) ?? message.executionBatch,
               let pendingIndex = batch.items.firstIndex(where: {
                 Self.isPendingFinanceItem($0) && (itemID == nil || $0.id == itemID)
@@ -3516,26 +3552,53 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         }
 
         let pending = batch.items[pendingIndex]
+        let originalCandidate = pending.renderData?["categoryCandidate"] ?? pending.renderData?["note"]
         var renderData = pending.renderData ?? [:]
         renderData["confirmationStatus"] = "confirmed"
+        var updatedIntent = pending.intent
 
-        // 如果 AddTransactionSheet 创建了交易，补全分类和实体关联信息
+        // 如果 AddTransactionSheet 创建了交易，同步用户在弹层里做的全部修改（金额、名称、分类、收支类型、日期、账户）
         if let tx = createdTransaction, let category = tx.category {
             let names = FinanceRepository.shared.resolveCategoryNames(from: category)
+            renderData["amount"] = tx.amount.stringValue
+            renderData["type"] = tx.type
+            updatedIntent = tx.transactionType == .income ? .recordIncome : .recordExpense
+
+            let dateFormatter = DateFormatter()
+            dateFormatter.locale = Locale(identifier: "zh_CN")
+            dateFormatter.dateFormat = "yyyy-MM-dd HH:mm"
+            let dateString = dateFormatter.string(from: tx.date)
+            renderData["date"] = dateString
+            renderData["transactionDate"] = dateString
+
+            let cleanedNote = InstallmentNoteSanitizer.clean(tx.note)
+            if let note = cleanedNote, !note.isEmpty {
+                renderData["note"] = note
+            } else {
+                renderData.removeValue(forKey: "note")
+                renderData.removeValue(forKey: "categoryCandidate")
+            }
+            if let accountName = tx.account?.name, !accountName.isEmpty {
+                renderData["accountName"] = accountName
+            } else {
+                renderData.removeValue(forKey: "accountName")
+            }
+
             renderData["primaryCategory"] = names.primary
             if let sub = names.sub {
                 renderData["subCategory"] = sub
+            } else {
+                renderData.removeValue(forKey: "subCategory")
             }
             renderData["entityType"] = "finance"
             renderData["entityId"] = tx.id.uuidString
             renderData["transactionId"] = tx.id.uuidString
 
-            // 标记为 AI 创建
-            markTransactionAsAICreated(tx.id, candidate: renderData["categoryCandidate"] ?? renderData["note"])
+            // 标记为 AI 创建（分类学习仍使用 AI 最初识别的候选词）
+            markTransactionAsAICreated(tx.id, candidate: originalCandidate)
 
             // 分类学习：将原始候选词映射到用户选择的正确分类
-            let candidate = renderData["categoryCandidate"] ?? renderData["note"]
-            if let candidateText = candidate, !candidateText.trimmingCharacters(in: .whitespaces).isEmpty {
+            if let candidateText = originalCandidate, !candidateText.trimmingCharacters(in: .whitespaces).isEmpty {
                 let txType: TransactionType = tx.transactionType
                 CategoryLearnedMapping.record(
                     candidate: candidateText,
@@ -3563,7 +3626,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         updatedItems[pendingIndex] = AIExecutionItem(
             id: pending.id,
             parseItemId: pending.parseItemId,
-            intent: pending.intent,
+            intent: updatedIntent,
             status: .success,
             summaryText: String(localized: "已确认并记录"),
             renderData: renderData,
@@ -3578,8 +3641,8 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             finalText: Self.confirmedFinalText(from: updatedItems)
         )
 
-        chatRepo?.updateMessage(message.id, content: updatedBatch.finalText)
-        chatRepo?.updateMessageMetadata(
+        repo.updateMessage(message.id, content: updatedBatch.finalText)
+        repo.updateMessageMetadata(
             message.id,
             intent: message.intent,
             extractedDataJSON: Self.encodeExtractedData(message.extractedDataDictionary),
@@ -3630,7 +3693,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     }
 
     private func latestExecutionBatch(for messageId: UUID) -> AIExecutionBatch? {
-        guard let msg = messages.first(where: { $0.id == messageId }) else { return nil }
+        guard let msg = (chatRepo?.messages ?? messages).first(where: { $0.id == messageId }) else { return nil }
         return msg.executionBatch
     }
 

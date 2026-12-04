@@ -160,6 +160,7 @@ extension AddTransactionSheet {
                         let oldCategory = transaction.category
                         var updates = TransactionUpdates()
                         updates.amount = amount
+                        updates.type = transactionType
                         updates.category = category
                         updates.account = account
                         // 空串原样传给数据层按约定清空；这里转 nil 会变成「不修改」，备注就删不掉了
@@ -347,6 +348,7 @@ extension AddTransactionSheet {
                     let oldCategory = transaction.category
                     var updates = TransactionUpdates()
                     updates.amount = amount
+                    updates.type = transactionType
                     updates.category = category
                     updates.account = account
                     // 空串原样传给数据层按约定清空；这里转 nil 会变成「不修改」，备注就删不掉了

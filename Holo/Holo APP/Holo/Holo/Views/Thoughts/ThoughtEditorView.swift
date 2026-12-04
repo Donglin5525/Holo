@@ -363,18 +363,13 @@ struct ThoughtEditorView: View {
                 )
             }
         }
-        .confirmationDialog(
-            "删除这条想法？",
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
+            title: String(localized: "删除这条想法？"),
+            message: String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"),
+            confirmTitle: String(localized: "删除")
         ) {
-            Button("删除", role: .destructive) {
-                deleteCurrentThought()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            // 单条删除已建批次进回收站（2026-09-06 拍板），30 天内可在最近删除自助恢复
-            Text(String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"))
+            deleteCurrentThought()
         }
         // @ 引用「查看记录」：sheet 打开对方想法的编辑器（阅读优先，不抢键盘）
         .sheet(item: $viewReferenceThoughtId) { refId in

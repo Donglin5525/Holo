@@ -64,6 +64,18 @@ class MemoryGalleryViewModel: ObservableObject {
     @Published var customInsightStartDate: Date = Date().startOfDay.addingDays(-6)
     @Published var customInsightEndDate: Date = Date().startOfDay
 
+    /// 云端洞察首次启用前的隐私说明（复用聊天里的同一个弹窗）
+    @Published var showCloudPrivacySheet = false
+    private struct PendingCloudGeneration {
+        let periodType: MemoryInsightPeriodType
+        let start: Date
+        let end: Date
+        let forceRefresh: Bool
+    }
+    private var pendingCloudGeneration: PendingCloudGeneration?
+    /// 正在等云端结果的周期（失败通知据此匹配，避免别处的失败误伤当前页）
+    private var awaitingCloudPeriod: (type: MemoryInsightPeriodType, start: Date)?
+
     /// 当前周期是否已回退到上一周期
     @Published var weeklyIsFallback: Bool = false
     @Published var monthlyIsFallback: Bool = false
@@ -149,6 +161,36 @@ class MemoryGalleryViewModel: ObservableObject {
             name: .thoughtDataDidChange,
             object: nil
         )
+        // 云端生成的洞察落档后刷新（本地轨道由 generateInsight 自己回写）
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleInsightDidGenerate), name: .memoryInsightDidGenerate, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleReplayDidFail(_:)), name: .periodReplayDidFail, object: nil
+        )
+    }
+
+    @objc private func handleInsightDidGenerate() {
+        awaitingCloudPeriod = nil
+        Task { @MainActor in
+            await loadInsights()
+            updateInsightGenerationStateForCurrentSelection()
+        }
+    }
+
+    @objc private func handleReplayDidFail(_ notification: Notification) {
+        guard let awaiting = awaitingCloudPeriod,
+              let raw = notification.userInfo?["periodType"] as? String,
+              raw == awaiting.type.rawValue,
+              let start = notification.userInfo?["periodStart"] as? Date,
+              start == awaiting.start else { return }
+        awaitingCloudPeriod = nil
+        let message = (notification.userInfo?["message"] as? String) ?? "云端生成没有成功，可以再试一次。"
+        if (notification.userInfo?["category"] as? String) == "QUOTA_EXHAUSTED" {
+            insightGenerationState = .quotaExhausted(message)
+        } else {
+            insightGenerationState = .failed(message)
+        }
     }
 
     private var presentationIsVisible = false
@@ -167,6 +209,8 @@ class MemoryGalleryViewModel: ObservableObject {
 
     @objc private func handleDataChange() {
         cacheTimestamp = nil
+        DailySenseSnapshotStore.shared.invalidateToday()
+        dailySenseSnapshot = nil
         needsPresentationRefresh = true
         dataChangeRefreshTask?.cancel()
         guard presentationIsVisible else { return }
@@ -813,6 +857,41 @@ class MemoryGalleryViewModel: ObservableObject {
             )
             return
         }
+        // 云端优先（灰度开关 + 云端隐私 v2）：用户点完可以离开，完成后推送。
+        // 全局 AI 数据处理授权未开时仍走本地分支，由 service 抛出 needConsent 引导（既有流程）。
+        let route = HoloInsightCloudRoutePolicy.decide(HoloInsightRouteInput(
+            trigger: .manual,
+            periodType: periodType,
+            cloudRolloutEnabled: HoloAIFeatureFlags.galleryInsightCloudEnabled
+                && HoloAIDataProcessingConsent.shared.isGranted,
+            cloudConsentGranted: HoloCloudAnalysisService.privacyConsented,
+            quotaRemaining: HoloEntitlementState.shared.quotas["memoryInsight"]?.remaining,
+            isPlus: HoloEntitlementState.shared.hasSettledStatus ? HoloEntitlementState.shared.isPlusActive : nil,
+            cloudSlotFree: !HoloCloudAnalysisService.shared.hasActiveTask
+        ))
+        switch route {
+        case .cloud:
+            await generateViaCloud(periodType: periodType, start: start, end: end)
+            return
+        case .needsCloudConsent:
+            pendingCloudGeneration = PendingCloudGeneration(
+                periodType: periodType, start: start, end: end, forceRefresh: forceRefresh
+            )
+            showCloudPrivacySheet = true
+            return
+        case .skip(let reason):
+            if reason == .quotaExhausted {
+                insightGenerationState = .quotaExhausted(
+                    HoloQuotaError.memoryInsightExhaustedMessage(isPlusActive: HoloEntitlementState.shared.isPlusActive)
+                )
+            } else {
+                insightGenerationState = .failed("已有一个云端任务在进行中，等它完成后再试。")
+            }
+            return
+        case .local:
+            break
+        }
+
         insightGenerationState = .generating
         await Task.yield()
 
@@ -856,6 +935,48 @@ class MemoryGalleryViewModel: ObservableObject {
         } catch {
             insightGenerationState = .failed(error.localizedDescription)
         }
+    }
+
+    /// 交给云端生成：只发起、不等待。结果经 .memoryInsightDidGenerate 回到本页；
+    /// 失败经 .periodReplayDidFail。同周期已有可复用洞察时 start 会直接落卡（见下方刷新）。
+    private func generateViaCloud(periodType: MemoryInsightPeriodType, start: Date, end: Date) async {
+        insightGenerationState = .generating
+        awaitingCloudPeriod = (periodType, start)
+        // 云端轨道启动即请求通知授权（「回放已生成」推送）；拒绝不影响生成，回来打开照常领取
+        #if canImport(UIKit)
+        HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
+        #endif
+        await HoloPeriodReplayCoordinator.shared.start(periodType: periodType, start: start, end: end)
+        // start 命中同周期已生成且数据未变的洞察时不会再有生成事件：这里对账一次
+        await loadInsights()
+        if currentInsight?.insightStatus == .ready {
+            awaitingCloudPeriod = nil
+            updateInsightGenerationStateForCurrentSelection()
+        } else if !HoloCloudAnalysisService.shared.hasActiveTask {
+            awaitingCloudPeriod = nil
+            updateInsightGenerationStateForCurrentSelection()
+        }
+    }
+
+    /// 隐私说明点「知道了」：登记同意并把挂起中的生成送上云端。
+    func confirmCloudPrivacyAndGenerate() {
+        showCloudPrivacySheet = false
+        HoloCloudAnalysisService.markPrivacyConsented()
+        guard let pending = pendingCloudGeneration else { return }
+        pendingCloudGeneration = nil
+        Task { @MainActor in
+            await generateInsight(
+                periodType: pending.periodType,
+                start: pending.start,
+                end: pending.end,
+                forceRefresh: pending.forceRefresh
+            )
+        }
+    }
+
+    /// 隐私说明被直接关闭：本次不生成（不静默回落本地让用户干等）。
+    func abandonPendingCloudGeneration() {
+        pendingCloudGeneration = nil
     }
 
     /// 构建"继续问AI"的预填提示文本

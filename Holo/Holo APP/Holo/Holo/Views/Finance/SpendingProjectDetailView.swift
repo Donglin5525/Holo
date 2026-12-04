@@ -79,15 +79,14 @@ struct SpendingProjectDetailView: View {
                 }
             }
         }
-        .confirmationDialog(
-            project.isRecurring
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirmation,
+            title: project.isRecurring
                 ? String(localized: "删除这个固定支出项目？已生成的账本流水会保留。")
                 : String(localized: "删除这个大件项目？"),
-            isPresented: $showDeleteConfirmation,
-            titleVisibility: .visible
+            confirmTitle: String(localized: "删除")
         ) {
-            Button("删除", role: .destructive) { deleteProject() }
-            Button("取消", role: .cancel) {}
+            deleteProject()
         }
         .sheet(isPresented: $showEditSheet) {
             if project.isRecurring {

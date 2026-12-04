@@ -244,6 +244,7 @@ struct ReportEvidenceMetricRow: View {
 /// 本地回查，与云端核验指标同源但未逐位对账。
 struct ReportTrendChart: View {
     let series: HoloReportTrendSeries
+    var isStaticExport: Bool = false
     @State private var selection: String?
     private var buckets: [HoloChartBucket] {
         guard let first = series.points.first, let last = series.points.last else { return [] }
@@ -255,7 +256,8 @@ struct ReportTrendChart: View {
             HoloLineChart(buckets: buckets,
                           series: [.init(id: "report", title: series.isWeeklyAggregated ? "日均" : "记录值", color: .holoChart1)],
                           selection: $selection, height: 140,
-                          valueText: { "\(HoloChartFormat.number($0)) \(series.unitLabel)" })
+                          valueText: { "\(HoloChartFormat.number($0)) \(series.unitLabel)" },
+                          showsReadout: !isStaticExport)
         }
         // 默认选中第一个有数据的日子（2026-11-21 东林拍板）：未选中时读数取末桶，
         // 末日常是「今天还没记账=0」，用户会误读且不知道卡片可拖动

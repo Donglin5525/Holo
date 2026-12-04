@@ -333,8 +333,8 @@ struct FinanceLedgerView: View {
     /// 2026-11-30 风格统一：紧凑单行页面头「账本」，右侧只留图片记账与搜索；
     /// 原顶栏的日历入口移到读数行「11 月 ▾」，「今」移到读数行右侧文字链接
     private var headerView: some View {
-        HoloPageHeader(title: String(localized: "账本"), style: .compact, onBack: onBack) {
-            HStack(spacing: 0) {
+        HoloPageHeader(title: String(localized: "账本"), style: .compact, onBack: isWideLayout ? nil : onBack) {
+            HStack(spacing: HoloSpacing.xs) {
                 // 图片自动记账按钮：待复核有账时挂数字角标；
                 // 点击有待复核直达复核列表，无则进图片记账页
                 HoloIconButton(systemName: "camera.viewfinder", title: "图片自动记账", showsSurface: true) {
@@ -691,48 +691,41 @@ struct FinanceLedgerView: View {
             }
         }
         // 普通交易删除确认
-        .confirmationDialog(
-            "确认删除",
+        .holoBottomConfirm(
             isPresented: Binding(
                 get: { transactionToDelete != nil && !showInstallmentDeleteOptions },
                 set: { if !$0 { transactionToDelete = nil } }
             ),
-            titleVisibility: .visible
+            title: String(localized: "确认删除"),
+            message: String(localized: "删除后会移入回收站，30 天内可恢复。"),
+            confirmTitle: String(localized: "删除这笔交易"),
+            onCancel: { transactionToDelete = nil }
         ) {
-            Button("删除这笔交易", role: .destructive) {
-                if let tx = transactionToDelete {
-                    deleteTransactionFromList(tx)
-                }
+            if let tx = transactionToDelete {
+                deleteTransactionFromList(tx)
             }
-            Button("取消", role: .cancel) {
-                transactionToDelete = nil
-            }
-        } message: {
-            Text("删除后会移入回收站，30 天内可恢复。")
         }
         // 分期交易删除选项
-        .confirmationDialog(
-            "删除分期交易",
+        .holoBottomActionSheet(
             isPresented: $showInstallmentDeleteOptions,
-            titleVisibility: .visible
+            title: String(localized: "删除分期交易"),
+            message: transactionToDelete.map { String(localized: "这是一笔分期交易（\($0.installmentLabel ?? "")），请选择删除方式") }
         ) {
-            Button("仅删除此期", role: .destructive) {
-                if let tx = transactionToDelete {
-                    deleteTransactionFromList(tx)
+            [
+                HoloBottomAction(String(localized: "仅删除此期"), role: .destructive) {
+                    if let tx = transactionToDelete {
+                        deleteTransactionFromList(tx)
+                    }
+                },
+                HoloBottomAction(String(localized: "删除全部分期"), role: .destructive) {
+                    if let tx = transactionToDelete, let groupId = tx.installmentGroupId {
+                        deleteInstallmentGroupFromList(groupId)
+                    }
+                },
+                HoloBottomAction(String(localized: "取消"), role: .cancel) {
+                    transactionToDelete = nil
                 }
-            }
-            Button("删除全部分期", role: .destructive) {
-                if let tx = transactionToDelete, let groupId = tx.installmentGroupId {
-                    deleteInstallmentGroupFromList(groupId)
-                }
-            }
-            Button("取消", role: .cancel) {
-                transactionToDelete = nil
-            }
-        } message: {
-            if let tx = transactionToDelete {
-                Text("这是一笔分期交易（\(tx.installmentLabel ?? "")），请选择删除方式")
-            }
+            ]
         }
     }
     

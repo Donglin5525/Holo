@@ -13,35 +13,86 @@
 import SwiftUI
 
 struct AgentDeepReportView: View {
+    enum ExportSlice: Equatable {
+        case opening
+        case section(Int)
+        case tail
+    }
+
     let result: HoloRenderedAgentResult
     let report: HoloRenderedReportStructure
     var scopeLabel: String?
+    var isStaticExport: Bool = false
+    var preloadedTrends: [String: HoloReportTrendSeries] = [:]
+    var exportSlice: ExportSlice? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var trendSeriesByDataset: [String: HoloReportTrendSeries] = [:]
 
     private var dark: Bool { colorScheme == .dark }
+    private var activeTrends: [String: HoloReportTrendSeries] {
+        isStaticExport ? preloadedTrends : trendSeriesByDataset
+    }
+
+    private var bodyTextColor: Color {
+        if isStaticExport {
+            return Color(red: 0.145, green: 0.133, blue: 0.118)
+        }
+        return dark ? .white.opacity(0.84) : .holoTextPrimary.opacity(0.84)
+    }
+
+    private var secondaryTextColor: Color {
+        if isStaticExport {
+            return Color(red: 0.400, green: 0.369, blue: 0.333)
+        }
+        return .holoTextSecondary
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            masthead
-            titleBlock
-            if let lede = result.narrativeSummary, !lede.isEmpty {
-                ledeBlock(lede)
-            }
-            // 「总」区：进度 / 数字卡等由程序算好的组件（anchor = -1）
-            componentStack(Self.components(result.components, anchoredAt: -1, sectionCount: report.sections.count))
-            ForEach(Array(report.sections.enumerated()), id: \.offset) { index, section in
-                sectionView(section, index: index)
-            }
-            if !report.conclusionItems.isEmpty {
-                conclusionSection
-            }
-            if !report.disclosureNotes.isEmpty {
-                disclosureBlock
+            switch exportSlice {
+            case .opening:
+                openingBlock
+            case .section(let index):
+                if report.sections.indices.contains(index) {
+                    sectionView(report.sections[index], index: index)
+                }
+            case .tail:
+                tailBlock
+            case .none:
+                openingBlock
+                ForEach(Array(report.sections.enumerated()), id: \.offset) { index, section in
+                    sectionView(section, index: index)
+                }
+                tailBlock
             }
         }
-        .task { await loadCharts() }
+        .task {
+            if !isStaticExport {
+                await loadCharts()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var openingBlock: some View {
+        masthead
+        titleBlock
+        if let lede = result.narrativeSummary, !lede.isEmpty {
+            ledeBlock(lede)
+        }
+        // 「总」区：进度 / 数字卡等由程序算好的组件（anchor = -1）
+        componentStack(Self.components(result.components, anchoredAt: -1, sectionCount: report.sections.count))
+    }
+
+    @ViewBuilder
+    private var tailBlock: some View {
+        if !report.conclusionItems.isEmpty {
+            conclusionSection
+        }
+        if !report.disclosureNotes.isEmpty {
+            disclosureBlock
+        }
     }
 
     // MARK: - 报告头
@@ -54,7 +105,7 @@ struct AgentDeepReportView: View {
                 .foregroundColor(.holoPrimary)
             Text(scopeLabel ?? "")
                 .font(.system(size: 12))
-                .foregroundColor(.holoTextSecondary)
+                .foregroundColor(secondaryTextColor)
             Rectangle()
                 .fill(dark ? Color.white : Color.black)
                 .frame(height: 2.5)
@@ -78,7 +129,8 @@ struct AgentDeepReportView: View {
             .foregroundColor(dark ? .white.opacity(0.92) : .holoTextPrimary)
             .lineSpacing(6)
             .padding(15)
-            .background(Color.holoBackground.opacity(dark ? 0.55 : 1))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isStaticExport ? Color.holoToolInset : Color.holoBackground.opacity(dark ? 0.55 : 1))
             .overlay(alignment: .leading) {
                 Rectangle().fill(Color.holoPrimary).frame(width: 3)
             }
@@ -142,7 +194,7 @@ struct AgentDeepReportView: View {
             ForEach(Array(Self.readableParagraphs(section.paragraphs).enumerated()), id: \.offset) { _, paragraph in
                 Text(Self.emphasizedParagraph(paragraph))
                     .font(.system(size: 15.5))
-                    .foregroundColor(dark ? .white.opacity(0.84) : .holoTextPrimary.opacity(0.84))
+                    .foregroundColor(bodyTextColor)
                     .lineSpacing(8)
                     .padding(.top, 16)
                     .fixedSize(horizontal: false, vertical: true)
@@ -151,12 +203,12 @@ struct AgentDeepReportView: View {
 
             componentStack(Self.components(result.components, anchoredAt: index, sectionCount: report.sections.count))
 
-            if let chart = section.chartHint, let series = trendSeriesByDataset[chart.dataset] {
+            if let chart = section.chartHint, let series = activeTrends[chart.dataset] {
                 VStack(alignment: .leading, spacing: 0) {
-                    ReportTrendChart(series: series)
+                    ReportTrendChart(series: series, isStaticExport: isStaticExport)
                     Text(chart.caption)
                         .font(.system(size: 12))
-                        .foregroundColor(.holoTextSecondary)
+                        .foregroundColor(secondaryTextColor)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 10)
@@ -184,7 +236,7 @@ struct AgentDeepReportView: View {
             if let window, !window.isEmpty {
                 Text(window)
                     .font(.system(size: 12))
-                    .foregroundColor(.holoTextSecondary)
+                    .foregroundColor(secondaryTextColor)
             }
         }
         .padding(14)
@@ -223,7 +275,7 @@ struct AgentDeepReportView: View {
                         if !item.sub.isEmpty {
                             Text(item.sub)
                                 .font(.system(size: 13))
-                                .foregroundColor(.holoTextSecondary)
+                                .foregroundColor(secondaryTextColor)
                                 .lineSpacing(4)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -249,7 +301,7 @@ struct AgentDeepReportView: View {
             Text("数 据 说 明")
                 .font(.system(size: 12, weight: .bold))
                 .tracking(2)
-                .foregroundColor(.holoTextSecondary)
+                .foregroundColor(secondaryTextColor)
                 // 原型 .disclosure 顺序：外间距44 → 通栏细线 → 内间距18 → 标题。
                 // 顺序反了线会贴进上一段正文末行、又被标题字宽收窄，看着像错位的下划线。
                 .padding(.top, 18)
@@ -259,7 +311,7 @@ struct AgentDeepReportView: View {
                 }
                 .padding(.top, 44)
             ForEach(report.disclosureNotes, id: \.self) { note in
-                Self.disclosureNote(note)
+                Self.disclosureNote(note, color: secondaryTextColor)
                     .padding(.top, 9)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -268,21 +320,21 @@ struct AgentDeepReportView: View {
 
     /// 数据说明条目：后端字符串自带「·」前缀，改悬挂缩进——续行与首行文字对齐，不顶到符号下方。
     @ViewBuilder
-    static func disclosureNote(_ note: String) -> some View {
+    static func disclosureNote(_ note: String, color: Color = .holoTextSecondary) -> some View {
         if note.hasPrefix("·") {
             HStack(alignment: .top, spacing: 6) {
                 Text("·")
                     .font(.system(size: 12.5))
-                    .foregroundColor(.holoTextSecondary)
+                    .foregroundColor(color)
                 Text(note.dropFirst(1).drop(while: { $0 == " " }))
                     .font(.system(size: 12.5))
-                    .foregroundColor(.holoTextSecondary)
+                    .foregroundColor(color)
                     .lineSpacing(4)
             }
         } else {
             Text(note)
                 .font(.system(size: 12.5))
-                .foregroundColor(.holoTextSecondary)
+                .foregroundColor(color)
                 .lineSpacing(4)
         }
     }
@@ -290,7 +342,14 @@ struct AgentDeepReportView: View {
     // MARK: - 图表数据（本地核算，模型只表态）
 
     private func loadCharts() async {
-        guard let scope = result.scope, let start = scope.start, let end = scope.end, end > start else { return }
+        trendSeriesByDataset = await Self.resolveTrendSeries(for: result, report: report)
+    }
+
+    static func resolveTrendSeries(
+        for result: HoloRenderedAgentResult,
+        report: HoloRenderedReportStructure
+    ) async -> [String: HoloReportTrendSeries] {
+        guard let scope = result.scope, let start = scope.start, let end = scope.end, end > start else { return [:] }
         var loaded: [String: HoloReportTrendSeries] = [:]
         for section in report.sections {
             guard let chart = section.chartHint, chart.kind == "trend",
@@ -300,7 +359,7 @@ struct AgentDeepReportView: View {
             else { continue }
             loaded[chart.dataset] = series
         }
-        trendSeriesByDataset = loaded
+        return loaded
     }
 
     /// 超长段（>150 字）在句界拆开，单段控制在一屏 6–7 行内。

@@ -43,10 +43,13 @@ struct ReceiptBookingResultRow: View {
                 .frame(minHeight: 44)
             }
         }
-        .confirmationDialog("撤销这笔刚记的账？", isPresented: $showUndoConfirmation, titleVisibility: .visible) {
-            Button("撤销这笔", role: .destructive) {
-                undo()
-            }
+        .holoBottomConfirm(
+            isPresented: $showUndoConfirmation,
+            title: String(localized: "撤销这笔刚记的账？"),
+            confirmTitle: String(localized: "撤销这笔"),
+            presentation: .sheet
+        ) {
+            undo()
         }
         .alert("撤销失败", isPresented: Binding(
             get: { undoErrorMessage != nil },

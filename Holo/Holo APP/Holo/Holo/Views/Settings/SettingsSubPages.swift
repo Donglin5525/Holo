@@ -105,41 +105,61 @@ struct SettingsRowDivider: View {
 struct SettingsSheetShell<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
+    var isPushed: Bool = false
     private let content: Content
 
-    init(_ title: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String, isPushed: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.isPushed = isPushed
         self.content = content()
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                content
-                    .padding(.horizontal, HoloSpacing.page)
-                    .padding(.vertical, HoloSpacing.md)
-                    .holoContentColumn(paintsBackground: false)
-            }
-            .background(Color.holoToolBackground)
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.holoToolTextSecondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel(String(localized: "关闭"))
+        if isPushed {
+            VStack(spacing: 0) {
+                HoloPageHeader(title: title, style: .compact, onBack: { dismiss() }, topInset: 8)
+                ScrollView(showsIndicators: false) {
+                    content
+                        .padding(.horizontal, HoloSpacing.page)
+                        .padding(.vertical, HoloSpacing.md)
+                        .holoContentColumn(paintsBackground: false)
                 }
-                ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .holoText(.sectionTitle)
-                        .foregroundColor(.holoToolText)
+                .clipped()
+            }
+            .background(Color.holoToolBackground.ignoresSafeArea())
+            #if canImport(UIKit)
+            .toolbar(.hidden, for: .navigationBar)
+            #endif
+            .swipeBackToDismiss(ignoreNavigationStack: true) { dismiss() }
+        } else {
+            NavigationStack {
+                ScrollView(showsIndicators: false) {
+                    content
+                        .padding(.horizontal, HoloSpacing.page)
+                        .padding(.vertical, HoloSpacing.md)
+                        .holoContentColumn(paintsBackground: false)
+                }
+                .background(Color.holoToolBackground)
+                #if canImport(UIKit)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.holoToolTextSecondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .accessibilityLabel(String(localized: "关闭"))
+                    }
+                    ToolbarItem(placement: .principal) {
+                        Text(title)
+                            .holoText(.sectionTitle)
+                            .foregroundColor(.holoToolText)
+                    }
                 }
             }
         }
@@ -201,7 +221,7 @@ struct SettingsAppearancePage: View {
             homeTemplateManager.updateStyle(style)
         } label: {
             HStack(spacing: HoloSpacing.md) {
-                homeTemplateThumbnail(style, isSelected: isSelected)
+                Self.homeTemplateThumbnail(style, isSelected: isSelected)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(style.displayName)
@@ -229,7 +249,7 @@ struct SettingsAppearancePage: View {
     }
 
     @ViewBuilder
-    private func homeTemplateThumbnail(_ style: HomeTemplateStyle, isSelected: Bool) -> some View {
+    static func homeTemplateThumbnail(_ style: HomeTemplateStyle, isSelected: Bool) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: HoloRadius.sm)
                 .fill(isSelected ? Color.holoPrimary.opacity(0.09) : Color.holoToolInset)

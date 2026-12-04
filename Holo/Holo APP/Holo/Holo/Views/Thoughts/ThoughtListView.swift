@@ -511,10 +511,15 @@ struct ThoughtListView: View {
             scheduleSemanticSearch(newValue)
         }
         .onChange(of: thoughts) { _, updatedThoughts in
-            // 宽屏双栏：选中的想法被删除后右栏退回引导位（编辑器内联模式 dismiss() 不生效）
-            guard let selectedThoughtId,
-                  !updatedThoughts.contains(where: { $0.id == selectedThoughtId }) else { return }
-            self.selectedThoughtId = nil
+            if let currentId = selectedThoughtId {
+                // 宽屏双栏：选中的想法被删除后自动回落首条或空位
+                if !updatedThoughts.contains(where: { $0.id == currentId }) {
+                    self.selectedThoughtId = isWideLayout ? updatedThoughts.first?.id : nil
+                }
+            } else if isWideLayout, let firstId = updatedThoughts.first?.id {
+                // 宽屏双栏首次加载：默认自动选中第一条想法展示在右栏，避免大面积空白
+                self.selectedThoughtId = firstId
+            }
         }
     }
 

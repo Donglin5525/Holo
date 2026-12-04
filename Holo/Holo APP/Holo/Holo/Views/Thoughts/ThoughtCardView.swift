@@ -127,18 +127,14 @@ struct ThoughtCardView: View {
         // 卡片根不再挂打开手势（详情页已下线）：正文区域自己处理单击进编辑器，
         // 根手势若并存会与「…」按钮、标签 chip 抢单击。
         // 挂在卡片根（与「…」菜单不同锚点，避免连环弹层冲突）
-        .confirmationDialog(
-            "删除这条想法？",
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
+            title: String(localized: "删除这条想法？"),
+            message: String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"),
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet
         ) {
-            Button("删除", role: .destructive) {
-                onDelete?()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            // 单条删除已建批次进回收站（2026-09-06 拍板），30 天内可在最近删除自助恢复
-            Text(String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"))
+            onDelete?()
         }
         // 分享面板同样挂卡片根：与「…」菜单锚点解耦后，菜单收起完成再请求才可靠弹出
         .sheet(isPresented: $showShareCard) {
@@ -268,37 +264,40 @@ struct ThoughtCardView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "更多操作"))
                     // 用独立 Button 隔断父卡片的打开手势；点菜单不能同时进入编辑器。
-                    .confirmationDialog("操作", isPresented: $showActionSheet, titleVisibility: .visible) {
-                        // 编辑兜底入口：正文触摸链路（Button 命中）万一再失效，
-                        // 历史想法仍有保底的编辑路径（2026-09-17 双击编辑丢失事故）
+                    .holoBottomActionSheet(
+                        isPresented: $showActionSheet,
+                        title: String(localized: "操作"),
+                        presentation: .sheet
+                    ) {
+                        var list: [HoloBottomAction] = []
                         #if canImport(UIKit)
                         if let onNavigate {
-                            Button(String(localized: "编辑")) { onNavigate() }
+                            list.append(HoloBottomAction(String(localized: "编辑")) { onNavigate() })
                         }
                         #endif
-                        Button(String(localized: "复制文字")) {
+                        list.append(HoloBottomAction(String(localized: "复制文字")) {
                             copyThoughtToPasteboard(thought)
-                        }
-                        Button(String(localized: "生成分享卡")) {
+                        })
+                        list.append(HoloBottomAction(String(localized: "生成分享卡")) {
                             pendingMenuAction = .shareCard
                             showActionSheet = false
-                        }
+                        })
                         if let onRetryOrganize, !ThoughtSemanticFeatureFlags.uiEnabled {
-                            Button("重新整理") { onRetryOrganize() }
+                            list.append(HoloBottomAction(String(localized: "重新整理")) { onRetryOrganize() })
                         }
                         if let onMoveToTopic {
-                            Button("移入主题") { onMoveToTopic() }
+                            list.append(HoloBottomAction(String(localized: "移入主题")) { onMoveToTopic() })
                         }
                         if let onArchive {
-                            Button(archiveActionTitle, role: nil) { onArchive() }
+                            list.append(HoloBottomAction(archiveActionTitle) { onArchive() })
                         }
                         if onDelete != nil {
-                            Button("删除", role: .destructive) {
+                            list.append(HoloBottomAction(String(localized: "删除"), role: .destructive) {
                                 pendingMenuAction = .deleteConfirm
                                 showActionSheet = false
-                            }
+                            })
                         }
-                        Button("取消", role: .cancel) {}
+                        return list
                     }
             }
         }
@@ -514,33 +513,33 @@ struct ThoughtCardView: View {
         .contentShape(Rectangle())
         .accessibilityLabel(String(localized: "主题 \(topic.title)，\(sourceAX)，轻点查看脉络"))
         .accessibilityHint(String(localized: "长按可更改或移除"))
-        .confirmationDialog(
-            "「\(topic.title)」· 这条想法",
+        .holoBottomActionSheet(
             isPresented: Binding(
                 get: { topicMenuTopic?.id == topic.id },
                 set: { if !$0 { topicMenuTopic = nil } }
             ),
-            titleVisibility: .visible
+            title: String(localized: "「\(topic.title)」· 这条想法"),
+            presentation: .sheet
         ) {
-            Button(String(localized: "为什么归这里？")) {
-                let target = topic
-                topicMenuTopic = nil
-                reasonEvidence = nil
-                // 对话框收起动画未走完就请求弹层会被系统丢弃（与 pendingMenuAction 同坑），延迟弹出
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    reasonSheetTopic = target
+            [
+                HoloBottomAction(String(localized: "为什么归这里？")) {
+                    let target = topic
+                    topicMenuTopic = nil
+                    reasonEvidence = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        reasonSheetTopic = target
+                    }
+                },
+                HoloBottomAction(String(localized: "更改主题…")) {
+                    topicMenuTopic = nil
+                    onChangeTopic?()
+                },
+                HoloBottomAction(String(localized: "从这条移除"), role: .destructive) {
+                    topicMenuTopic = nil
+                    onRemoveTopic?(topic)
                 }
-            }
-            Button(String(localized: "更改主题…")) {
-                topicMenuTopic = nil
-                onChangeTopic?()
-            }
-            Button(String(localized: "从这条移除"), role: .destructive) {
-                topicMenuTopic = nil
-                onRemoveTopic?(topic)
-            }
-            Button("取消", role: .cancel) {}
+            ]
         }
     }
 

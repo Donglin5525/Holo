@@ -52,8 +52,9 @@ struct DateRangeCalendar: View {
             } label: {
                 Image(systemName: "chevron.left.2")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(width: 28, height: 32)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 34, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -64,16 +65,18 @@ struct DateRangeCalendar: View {
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(width: 28, height: 32)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 34, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             Spacer()
 
             Text(CalendarDateFormatter.monthTitle(for: displayMonth))
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
+                .font(.system(size: 15, weight: .semibold))
+                .monospacedDigit()
+                .foregroundColor(.holoToolText)
 
             Spacer()
 
@@ -84,8 +87,9 @@ struct DateRangeCalendar: View {
             } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(width: 28, height: 32)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 34, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -96,8 +100,9 @@ struct DateRangeCalendar: View {
             } label: {
                 Image(systemName: "chevron.right.2")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(width: 28, height: 32)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 34, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -110,7 +115,7 @@ struct DateRangeCalendar: View {
             ForEach(CalendarDateFormatter.weekdaySymbols, id: \.self) { symbol in
                 Text(symbol)
                     .font(.holoTinyLabel)
-                    .foregroundColor(.holoTextSecondary)
+                    .foregroundColor(.holoToolTextSecondary)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -158,9 +163,11 @@ struct DateRangeCalendar: View {
         } label: {
             Text("\(Calendar.current.component(.day, from: day))")
                 .font(.system(size: 15, weight: isEndpoint ? .bold : .regular))
+                .monospacedDigit()
                 .foregroundColor(cellTextColor(inMonth: inMonth, isEndpoint: isEndpoint, isToday: day.isToday))
                 .frame(maxWidth: .infinity)
                 .frame(height: 42)
+                .contentShape(Rectangle())
                 .background(
                     ZStack {
                         // 范围横条（高度 = 端点圆直径，相邻格子连片）
@@ -190,8 +197,8 @@ struct DateRangeCalendar: View {
 
     private func cellTextColor(inMonth: Bool, isEndpoint: Bool, isToday: Bool) -> Color {
         if isEndpoint { return .white }
-        if !inMonth { return .holoTextSecondary }
+        if !inMonth { return .holoToolTextSecondary }
         if isToday { return .holoPrimary }
-        return .holoTextPrimary
+        return .holoToolText
     }
 }

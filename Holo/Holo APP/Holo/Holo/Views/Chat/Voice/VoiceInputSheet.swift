@@ -96,12 +96,13 @@ struct VoiceInputSheet: View {
             viewModel.state == .recording ||
             (isTranscriptReady && !viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         )
-        .confirmationDialog("重录会覆盖当前已识别的文字，确定重录吗？", isPresented: $showReRecordConfirm, titleVisibility: .visible) {
-            Button("重新录制", role: .destructive) {
-                HapticManager.selection()
-                viewModel.reRecord()
-            }
-            Button("取消", role: .cancel) {}
+        .holoBottomConfirm(
+            isPresented: $showReRecordConfirm,
+            title: String(localized: "重录会覆盖当前已识别的文字，确定重录吗？"),
+            confirmTitle: String(localized: "重新录制")
+        ) {
+            HapticManager.selection()
+            viewModel.reRecord()
         }
         .task {
             #if canImport(UIKit)

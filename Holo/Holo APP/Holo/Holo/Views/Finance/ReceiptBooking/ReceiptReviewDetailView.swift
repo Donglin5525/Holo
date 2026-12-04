@@ -121,12 +121,13 @@ struct ReceiptReviewDetailView: View {
                         .overlay(alignment: .top) { HoloHairlineDivider() }
                 )
         }
-        .confirmationDialog("删除这条待复核记录？", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
-            Button("删除", role: .destructive, action: deleteDraft)
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("草稿和暂存的证据图会被删除，且不会记账。")
-        }
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirmation,
+            title: String(localized: "删除这条待复核记录？"),
+            message: String(localized: "草稿和暂存的证据图会被删除，且不会记账。"),
+            confirmTitle: String(localized: "删除"),
+            onConfirm: deleteDraft
+        )
         .sheet(isPresented: $showEvidenceSheet) {
             ReceiptReviewEvidenceSheet(image: evidenceImage)
         }
@@ -436,7 +437,7 @@ struct ReceiptReviewDetailView: View {
         #if canImport(UIKit)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         #else
-        NSApp.sendAction(#selector(NSResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        NSApp?.keyWindow?.makeFirstResponder(nil)
         #endif
     }
 
@@ -841,16 +842,22 @@ struct ReceiptReviewDetailView: View {
                 return
             }
 
+            let resultID = UUID()
+            let summary = summaryText(for: committedIDs.count, duplicates: duplicateCount)
             await ReceiptBookingResultStore.shared.append(result: .init(
-                id: UUID(), createdAt: Date(),
+                id: resultID, createdAt: Date(),
                 kind: .booked, reasonCode: nil,
-                summaryText: summaryText(for: committedIDs.count, duplicates: duplicateCount),
+                summaryText: summary,
                 transactionID: committedIDs.first,
                 additionalTransactionIDs: committedIDs.count > 1 ? Array(committedIDs.dropFirst()) : nil,
                 draftID: nil,
                 undoToken: committedIDs.isEmpty ? nil : UUID(),
                 usedDefaultAccount: false, undoneAt: nil
             ))
+            // 前台复核确认由用户当场完成：立即播报并落已播标记，
+            // 避免关掉 App 下次打开时被回前台兜底（ReceiptBookingResultSurfacer）延迟补弹。
+            ReceiptBookingResultSurfacer.acknowledge(resultID: resultID)
+            HoloToastCenter.shared.show(summary, type: .success, duration: 3)
             ReceiptBookingCoordinator.discardDraftFiles(draftID: draft.id)
             onFinished()
             dismiss()
@@ -930,18 +937,22 @@ struct ReceiptReviewDetailView: View {
                 return
             }
 
+            let resultID = UUID()
+            let summary = committedID != nil
+                ? String(localized: "复核入账 1 笔 · \(included.count) 笔合并")
+                : summaryText(for: 0, duplicates: 1)
             await ReceiptBookingResultStore.shared.append(result: .init(
-                id: UUID(), createdAt: Date(),
+                id: resultID, createdAt: Date(),
                 kind: .booked, reasonCode: nil,
-                summaryText: committedID != nil
-                    ? String(localized: "复核入账 1 笔 · \(included.count) 笔合并")
-                    : summaryText(for: 0, duplicates: 1),
+                summaryText: summary,
                 transactionID: committedID,
                 additionalTransactionIDs: nil,
                 draftID: nil,
                 undoToken: committedID == nil ? nil : UUID(),
                 usedDefaultAccount: false, undoneAt: nil
             ))
+            ReceiptBookingResultSurfacer.acknowledge(resultID: resultID)
+            HoloToastCenter.shared.show(summary, type: .success, duration: 3)
             ReceiptBookingCoordinator.discardDraftFiles(draftID: draft.id)
             onFinished()
             dismiss()

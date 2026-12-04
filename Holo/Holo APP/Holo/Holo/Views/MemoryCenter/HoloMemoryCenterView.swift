@@ -18,6 +18,7 @@ struct HoloMemoryCenterView: View {
 
     /// 自定义返回；缺省用导航栈 dismiss（页面自绘导航栏，隐藏系统返回避免双返回钮）。
     var onBack: (() -> Void)?
+    private let showsBackButton: Bool
     /// 空态「去找 Holo 聊聊」动作：跨模块跳 AI 必须由宿主接线；
     /// 跳转类回调不设默认空值，漏接=编译不过
     let onOpenChat: () -> Void
@@ -37,10 +38,12 @@ struct HoloMemoryCenterView: View {
 
     init(
         onBack: (() -> Void)? = nil,
+        showsBackButton: Bool = true,
         onOpenChat: @escaping () -> Void
     ) {
         _viewModel = StateObject(wrappedValue: HoloMemoryCenterViewModel())
         self.onBack = onBack
+        self.showsBackButton = showsBackButton
         self.onOpenChat = onOpenChat
     }
 
@@ -92,13 +95,7 @@ struct HoloMemoryCenterView: View {
         HoloPageHeader(
             title: "Holo 记忆",
             kicker: HoloPageHeaderKicker.date(Date()),
-            onBack: {
-                if let onBack {
-                    onBack()
-                } else {
-                    dismiss()
-                }
-            }
+            onBack: showsBackButton ? (onBack ?? { dismiss() }) : nil
         ) {
             HoloIconButton(
                 systemName: "magnifyingglass",

@@ -105,19 +105,24 @@ struct MacThoughtDetailView: View {
             ?? (try? thoughtRepository.fetchByIdInternal(thoughtId))
     }
 
-    // MARK: - 引导位
+    // MARK: - 引导位（12 月纸本静默空态：衬线人文短句 + 发丝线）
 
     private var placeholderView: some View {
-        VStack(spacing: HoloSpacing.sm) {
-            Image(systemName: "sidebar.right")
-                .font(.system(size: 30))
-                .foregroundColor(.holoTextPlaceholder)
+        VStack(alignment: .leading, spacing: 0) {
             Text("选择一条想法")
-                .holoText(.body)
+                .font(.holoEditorialSerifFixed(size: 24))
+                .foregroundColor(.holoToolText)
+
+            Rectangle()
+                .fill(Color.holoToolBorder.opacity(0.6))
+                .frame(width: 40, height: 0.5)
+                .padding(.vertical, 16)
+
+            Text("在左侧列表点选卡片，即可在这里阅读全文、主题标签、附件与引用脉络。")
+                .font(.system(size: 13.5))
                 .foregroundColor(.holoToolTextSecondary)
-            Text("在中间列表轻点卡片，在这里阅读全文、标签、附件与引用")
-                .holoText(.supporting)
-                .foregroundColor(.holoTextPlaceholder)
+                .lineSpacing(5)
+                .frame(maxWidth: 320, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
@@ -137,8 +142,10 @@ struct MacThoughtDetailView: View {
                 relatedSection(thought)
                 metaSection(thought)
             }
-            .padding(HoloSpacing.xl)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, HoloSpacing.xl)
+            .padding(.vertical, HoloSpacing.xl)
+            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .sheet(isPresented: $showAttachmentGallery) {
             ThoughtGalleryView(

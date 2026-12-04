@@ -10,6 +10,7 @@ import CoreData
 import Combine
 
 struct GoalListView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var repository = GoalRepository.shared
     let onPlanGoal: () -> Void
@@ -52,14 +53,18 @@ struct GoalListView: View {
         case ongoing, completed
     }
 
+    var showsBackButton: Bool = true
+
     init(
         onPlanGoal: @escaping () -> Void,
         onOpenLinkedEntity: @escaping (DeepLinkTarget) -> Void = { _ in },
-        pendingGoalDetailId: Binding<UUID?> = .constant(nil)
+        pendingGoalDetailId: Binding<UUID?> = .constant(nil),
+        showsBackButton: Bool = true
     ) {
         self.onPlanGoal = onPlanGoal
         self.onOpenLinkedEntity = onOpenLinkedEntity
         self._pendingGoalDetailId = pendingGoalDetailId
+        self.showsBackButton = showsBackButton
     }
 
     /// 宽屏卡墙分档（通宵冲刺 D7）：expanded 档目标卡两两并排（每列 ≥340pt），
@@ -69,37 +74,62 @@ struct GoalListView: View {
         HoloAdaptiveLayout.isExpandedWidth(goalWindowWidth) ? 2 : 1
     }
 
+    private var usesPaper: Bool { HoloUIRollout.isPersonalV3Enabled() }
+
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            Group {
-                if !hasLoadedOnce {
-                    // 首次加载前显示轻量占位，避免空态闪现
-                    ProgressView()
-                        .padding(.top, 80)
-                        .frame(maxWidth: .infinity)
-                } else if repository.goals.isEmpty {
-                    emptyState
-                } else {
-                    listContent
+        VStack(spacing: 0) {
+            if usesPaper {
+                HoloPageHeader(
+                    title: String(localized: "我的目标"),
+                    style: .large,
+                    onBack: showsBackButton ? { dismiss() } : nil,
+                    topInset: 8
+                ) {
+                    HoloIconButton(systemName: "plus", title: "新建目标", showsSurface: true) {
+                        openManualCreate(prefill: nil)
+                    }
+                    .accessibilityIdentifier("goal-new")
                 }
             }
-            // 通览型页面对齐长廊 920 口径（通宵冲刺 D7）；iPhone 直通
-            .holoContentColumn(maxWidth: HoloAdaptiveLayout.galleryColumnMaxWidth, paintsBackground: false)
+
+            ScrollView(showsIndicators: false) {
+                Group {
+                    if !hasLoadedOnce {
+                        // 首次加载前显示轻量占位，避免空态闪现
+                        ProgressView()
+                            .padding(.top, 80)
+                            .frame(maxWidth: .infinity)
+                    } else if repository.goals.isEmpty {
+                        emptyState
+                    } else {
+                        listContent
+                    }
+                }
+                // 通览型页面对齐长廊 920 口径（通宵冲刺 D7）；iPhone 直通
+                .holoContentColumn(maxWidth: HoloAdaptiveLayout.galleryColumnMaxWidth, paintsBackground: false)
+            }
+            .clipped()
         }
-        .background(Color.holoToolBackground)
-        // 导航栏返回「<」与右上「+」统一模块行动色（规格 A12：全页只有一个橙，R4）
+        .background(Color.holoToolBackground.ignoresSafeArea())
+        // 导航栏返回「<」与右上「+」统一模块行动色（旧样式保留）
         .tint(GoalJourneyStyle.action)
         .navigationTitle("我的目标")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(usesPaper ? .hidden : .visible, for: .navigationBar)
         #endif
         .toolbar {
-            ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                HoloIconButton(systemName: "plus", title: "新建目标", showsSurface: true) {
-                    openManualCreate(prefill: nil)
+            if !usesPaper {
+                ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
+                    HoloIconButton(systemName: "plus", title: "新建目标", showsSurface: false) {
+                        openManualCreate(prefill: nil)
+                    }
+                    .accessibilityIdentifier("goal-new")
                 }
-                .accessibilityIdentifier("goal-new")
             }
+        }
+        .swipeBackToDismiss(isEnabled: usesPaper && selectedGoalRoute == nil, ignoreNavigationStack: true) {
+            dismiss()
         }
         .sheet(item: $goalWorkshopLaunch) { launch in
             GoalWorkshopFlowView(launch: launch)
@@ -128,36 +158,40 @@ struct GoalListView: View {
                 GoalEditSheet(goal: goal) { }
             }
         }
-        .confirmationDialog("删除目标", isPresented: Binding(
-            get: { deleteConfirmGoalID != nil },
-            set: { if !$0 { deleteConfirmGoalID = nil } }
-        ), titleVisibility: .visible) {
+        .holoBottomActionSheet(
+            isPresented: Binding(
+                get: { deleteConfirmGoalID != nil },
+                set: { if !$0 { deleteConfirmGoalID = nil } }
+            ),
+            title: String(localized: "删除目标"),
+            message: deleteDialogMessage
+        ) {
+            var list: [HoloBottomAction] = []
             if confirmImpact != nil {
-                Button("删除目标及其创建的习惯和任务", role: .destructive) {
+                list.append(HoloBottomAction(String(localized: "删除目标及其创建的习惯和任务"), role: .destructive) {
                     if let goalId = deleteConfirmGoalID {
                         requestDelete(goalId, cascading: true)
                     }
                     deleteConfirmGoalID = nil
-                }
-                Button("仅删除目标", role: .destructive) {
+                })
+                list.append(HoloBottomAction(String(localized: "仅删除目标"), role: .destructive) {
                     if let goalId = deleteConfirmGoalID {
                         requestDelete(goalId, cascading: false)
                     }
                     deleteConfirmGoalID = nil
-                }
+                })
             } else {
-                Button("删除目标", role: .destructive) {
+                list.append(HoloBottomAction(String(localized: "删除目标"), role: .destructive) {
                     if let goalId = deleteConfirmGoalID {
                         requestDelete(goalId)
                     }
                     deleteConfirmGoalID = nil
-                }
+                })
             }
-            Button("取消", role: .cancel) {
+            list.append(HoloBottomAction(String(localized: "取消"), role: .cancel) {
                 deleteConfirmGoalID = nil
-            }
-        } message: {
-            Text(deleteDialogMessage)
+            })
+            return list
         }
         .navigationDestination(item: $selectedGoalRoute) { route in
             if let goal = repository.findGoal(by: route.id) {
@@ -233,30 +267,42 @@ struct GoalListView: View {
     // MARK: - 列表主体（恢复条 + 分段 + 卡片）
 
     private var listContent: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             if let resumableSession {
                 resumeBanner(resumableSession)
                     .padding(.top, 4)
             }
-            HStack(spacing: HoloSpacing.sm) {
-                HoloFilterChip(
-                    title: String(localized: "进行中"),
-                    iconColor: GoalJourneyStyle.action,
-                    isSelected: selectedSegment == .ongoing
-                ) {
-                    selectedSegment = .ongoing
+            if usesPaper {
+                HoloUnderlineSegment(
+                    items: [
+                        HoloSegmentItem(tag: Segment.ongoing, title: String(localized: "进行中")),
+                        HoloSegmentItem(tag: Segment.completed, title: String(localized: "已完成"))
+                    ],
+                    selection: $selectedSegment,
+                    style: .inline
+                )
+                .padding(.top, 10)
+            } else {
+                HStack(spacing: HoloSpacing.sm) {
+                    HoloFilterChip(
+                        title: String(localized: "进行中"),
+                        iconColor: GoalJourneyStyle.action,
+                        isSelected: selectedSegment == .ongoing
+                    ) {
+                        selectedSegment = .ongoing
+                    }
+                    HoloFilterChip(
+                        title: String(localized: "已完成"),
+                        iconColor: GoalJourneyStyle.action,
+                        isSelected: selectedSegment == .completed
+                    ) {
+                        selectedSegment = .completed
+                    }
+                    Spacer()
                 }
-                HoloFilterChip(
-                    title: String(localized: "已完成"),
-                    iconColor: GoalJourneyStyle.action,
-                    isSelected: selectedSegment == .completed
-                ) {
-                    selectedSegment = .completed
-                }
-                Spacer()
+                .padding(.top, 8)
+                .padding(.bottom, 4)
             }
-            .padding(.top, 8)
-            .padding(.bottom, 4)
 
             Group {
                 if selectedSegment == .ongoing {
@@ -265,10 +311,10 @@ struct GoalListView: View {
                     completedSegment
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, usesPaper ? 6 : 12)
             .animation(.easeInOut(duration: 0.2), value: selectedSegment)
         }
-        .padding(.horizontal, GoalJourneyStyle.pageInset)
+        .padding(.horizontal, usesPaper ? HoloSpacing.page : GoalJourneyStyle.pageInset)
     }
 
     @ViewBuilder
@@ -287,8 +333,8 @@ struct GoalListView: View {
     private var completedSegment: some View {
         if completedGoals.isEmpty {
             Text("还没有完成的目标")
-                .goalJourneyText(.metadata)
-                .foregroundStyle(Color.holoToolTextSecondary)
+                .font(usesPaper ? .system(size: 13) : nil)
+                .foregroundStyle(usesPaper ? Color.holoInkSoft : Color.holoToolTextSecondary)
                 .padding(.vertical, 48)
                 .frame(maxWidth: .infinity)
         } else {
@@ -296,10 +342,29 @@ struct GoalListView: View {
         }
     }
 
-    /// 卡片容器：单列间距 16；iPad 宽屏双列网格沿用现有分档（水平边距对齐 22）
+    /// 纸本模式单列无卡发丝线列表（10-P9 §4.1）；旧模式保留单/双列卡片墙
     @ViewBuilder
     private func cardContainer(_ goals: [Goal]) -> some View {
-        if goalColumnCount > 1 {
+        if usesPaper {
+            let items = goals.renderable
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, goal in
+                    Button {
+                        selectedGoalRoute = GoalDetailRoute(id: goal.id)
+                    } label: {
+                        GoalPaperRow(
+                            goal: goal,
+                            isReviewDue: reviewDueGoalIDs.contains(goal.id),
+                            facts: cardFacts[goal.id] ?? GoalListCardFacts(),
+                            showsBottomRule: index < items.count - 1
+                        )
+                    }
+                    .buttonStyle(HoloPressStyle())
+                    .contextMenu { cardContextMenu(for: goal) }
+                }
+            }
+            .padding(.bottom, 40)
+        } else if goalColumnCount > 1 {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: HoloSpacing.md), count: goalColumnCount),
                       spacing: HoloSpacing.md) {
                 goalCards(goals)
@@ -462,79 +527,151 @@ struct GoalListView: View {
 
     // MARK: - 空态（规格 A4：图标+标题+副文+主按钮+至多两条文字链接，垂直居中）
 
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(spacing: 0) {
-            Image(systemName: "target")
-                .font(.system(size: 44))
-                .foregroundStyle(GoalJourneyStyle.action)
-                .padding(.bottom, 18)
-            Text("想先做成什么？")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Color.holoToolText)
-            Text("一句话，捋成能走的目标")
-                .goalJourneyText(.body)
-                .foregroundStyle(Color.holoToolTextSecondary)
-                .padding(.top, 8)
-            Button {
-                openManualCreate(prefill: nil)
-            } label: {
-                Text("新建目标").frame(maxWidth: .infinity)
+        if usesPaper {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("想先做成什么？")
+                    .font(.holoEditorialSerifFixed(size: 22))
+                    .foregroundStyle(Color.holoAlmanacInk)
+                Text("一句话，捋成能走的目标。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .padding(.top, 8)
+                HStack(spacing: 24) {
+                    Button("新建目标") {
+                        openManualCreate(prefill: nil)
+                    }
+                    .buttonStyle(.holoTextLink)
+                    Button("和 Holo 聊聊") {
+                        pendingPlanningTitle = ""
+                        openPendingPlanning()
+                    }
+                    .buttonStyle(.holoTextLink)
+                }
+                .padding(.top, 24)
             }
-            .buttonStyle(HoloActionStyle(role: .primary))
-            .padding(.top, HoloSpacing.lg)
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.top, 56)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(spacing: 0) {
+                Image(systemName: "target")
+                    .font(.system(size: 44))
+                    .foregroundStyle(GoalJourneyStyle.action)
+                    .padding(.bottom, 18)
+                Text("想先做成什么？")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                Text("一句话，捋成能走的目标")
+                    .goalJourneyText(.body)
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .padding(.top, 8)
+                Button {
+                    openManualCreate(prefill: nil)
+                } label: {
+                    Text("新建目标").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(HoloActionStyle(role: .primary))
+                .padding(.top, HoloSpacing.lg)
+            }
+            .padding(.horizontal, GoalJourneyStyle.pageInset)
+            .padding(.top, 80)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
-        .padding(.horizontal, GoalJourneyStyle.pageInset)
-        .padding(.top, 80)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
-    // MARK: - 恢复条（规格 A0/A11：行动色 8% 底、圆角 12、继续胶囊 + 小 X 放弃）
+    // MARK: - 恢复条（纸本无卡发丝线；旧版保留行动色 8% 圆角条）
 
+    @ViewBuilder
     private func resumeBanner(_ session: GoalWorkshopSessionV1) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                goalWorkshopLaunch = .resume(sessionID: session.id)
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("有一个想到一半的目标")
+        if usesPaper {
+            HStack(spacing: 12) {
+                Button {
+                    goalWorkshopLaunch = .resume(sessionID: session.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("有一个想到一半的目标")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.holoInkDeep)
+                        Text(session.originalText.isEmpty ? String(localized: "（未命名的心愿）") : session.originalText)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.holoInkSoft)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HoloPressStyle())
+
+                Button("继续") {
+                    goalWorkshopLaunch = .resume(sessionID: session.id)
+                }
+                .buttonStyle(.holoTextLink)
+
+                Button {
+                    discardWorkshopSession(session)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoInkSoft)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(HoloPressStyle())
+                .accessibilityLabel(Text(String(localized: "放弃这个想法")))
+            }
+            .padding(.vertical, 10)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.holoRule).frame(height: HoloPaperMetrics.hairline)
+            }
+        } else {
+            HStack(spacing: 12) {
+                Button {
+                    goalWorkshopLaunch = .resume(sessionID: session.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("有一个想到一半的目标")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(GoalJourneyStyle.action)
+                        Text(session.originalText.isEmpty ? String(localized: "（未命名的心愿）") : session.originalText)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HoloPressStyle())
+                Button {
+                    goalWorkshopLaunch = .resume(sessionID: session.id)
+                } label: {
+                    Text("继续")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(GoalJourneyStyle.action)
-                    Text(session.originalText.isEmpty ? String(localized: "（未命名的心愿）") : session.originalText)
+                        .foregroundStyle(Color.holoToolOnAction)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(GoalJourneyStyle.action, in: Capsule())
+                }
+                .buttonStyle(HoloPressStyle())
+                Button {
+                    discardWorkshopSession(session)
+                } label: {
+                    Image(systemName: "xmark")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.holoToolTextSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(HoloPressStyle())
+                .accessibilityLabel(Text(String(localized: "放弃这个想法")))
             }
-            .buttonStyle(HoloPressStyle())
-            Button {
-                goalWorkshopLaunch = .resume(sessionID: session.id)
-            } label: {
-                Text("继续")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.holoToolOnAction)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(GoalJourneyStyle.action, in: Capsule())
-            }
-            .buttonStyle(HoloPressStyle())
-            Button {
-                discardWorkshopSession(session)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.holoToolTextSecondary)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(HoloPressStyle())
-            .accessibilityLabel(Text(String(localized: "放弃这个想法")))
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
+            .background(GoalJourneyStyle.action.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 16)
-        .background(GoalJourneyStyle.action.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 
     /// 小 X=废弃共创会话，条随刷新消失（GoalWorkshopStore.discard）

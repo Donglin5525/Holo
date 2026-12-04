@@ -100,15 +100,13 @@ struct HabitTileView: View {
             }
             // 挂在磁贴根部（不能挂 measureRow）：长按菜单的「撤销今日最近一笔」
             // 对全部数值类开放，计数类卡片不渲染 measureRow，dialog 必须全场在场
-            .confirmationDialog(
-                "撤销今日最近一笔记录？",
+            .holoBottomConfirm(
                 isPresented: $showUndoConfirm,
-                titleVisibility: .visible
+                title: String(localized: "撤销今日最近一笔记录？"),
+                confirmTitle: String(localized: "撤销"),
+                presentation: .sheet
             ) {
-                Button("撤销", role: .destructive) {
-                    undoLatestRecord()
-                }
-                Button("取消", role: .cancel) {}
+                undoLatestRecord()
             }
             // 与详情页删除确认同用 alert：取消按钮显式渲染（confirmationDialog 在
             // iOS 26 会把 cancel 省略成点外部关闭，两个入口样式需一致）

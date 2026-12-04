@@ -288,7 +288,9 @@ struct GoalStarterTemplateForm: View {
             }
             HStack(spacing: 8) {
                 TextField(String(localized: "或直接输入数字"), text: $targetText)
+                    #if canImport(UIKit)
                     .keyboardType(.decimalPad)
+                    #endif
                     .holoText(.body)
                     .monospacedDigit()
                     .foregroundStyle(Color.holoToolText)

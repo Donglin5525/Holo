@@ -95,6 +95,15 @@ struct MemoryGalleryView: View {
                 }
             }
         }
+        // 云端洞察首次启用前的隐私说明（与聊天里深度分析/周期回放同一份）
+        .sheet(isPresented: $viewModel.showCloudPrivacySheet, onDismiss: {
+            viewModel.abandonPendingCloudGeneration()
+        }) {
+            CloudAnalysisPrivacySheet {
+                viewModel.confirmCloudPrivacyAndGenerate()
+            }
+            .presentationDetents([.medium])
+        }
         #if DEBUG
         .sheet(isPresented: $showAISettings) {
             NavigationStack {

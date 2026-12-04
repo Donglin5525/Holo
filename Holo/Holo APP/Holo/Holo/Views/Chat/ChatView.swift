@@ -274,12 +274,10 @@ struct ChatView: View {
             coverContent(route)
         }
         #endif
-        .confirmationDialog(
-            "复盘哪个目标？",
+        .holoBottomActionSheet(
             isPresented: Binding(
                 get: { viewModel.pendingGoalReviewChoice != nil },
                 set: { presented in
-                    // 关闭回调可能先于按钮动作：推迟一拍再判，选中的按钮已清掉挂起则不当取消处理
                     guard !presented else { return }
                     DispatchQueue.main.async {
                         if viewModel.pendingGoalReviewChoice != nil {
@@ -288,35 +286,28 @@ struct ChatView: View {
                     }
                 }
             ),
-            titleVisibility: .visible,
-            presenting: viewModel.pendingGoalReviewChoice
-        ) { pending in
-            ForEach(pending.options) { option in
-                Button(option.title) {
+            title: String(localized: "复盘哪个目标？"),
+            message: String(localized: "你有几个进行中的目标，选一个，Holo 只围绕它和它关联的习惯、任务来分析。")
+        ) {
+            guard let pending = viewModel.pendingGoalReviewChoice else { return [] }
+            var list = pending.options.map { option in
+                HoloBottomAction(option.title) {
                     viewModel.choosePendingGoalReview(option.id)
                 }
             }
-            Button("取消", role: .cancel) {
+            list.append(HoloBottomAction(String(localized: "取消"), role: .cancel) {
                 viewModel.choosePendingGoalReview(nil)
-            }
-        } message: { _ in
-            Text("你有几个进行中的目标，选一个，Holo 只围绕它和它关联的习惯、任务来分析。")
+            })
+            return list
         }
-        .confirmationDialog(
-            "删除确认",
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirmation,
-            titleVisibility: .visible
+            title: String(localized: "删除确认"),
+            message: pendingDelete.map { String(localized: "确定删除\($0.description)吗？此操作不可撤销。") },
+            confirmTitle: String(localized: "删除"),
+            onCancel: { pendingDelete = nil }
         ) {
-            Button("删除", role: .destructive) {
-                executePendingDelete()
-            }
-            Button("取消", role: .cancel) {
-                pendingDelete = nil
-            }
-        } message: {
-            if let pending = pendingDelete {
-                Text("确定删除\(pending.description)吗？此操作不可撤销。")
-            }
+            executePendingDelete()
         }
         .alert(
             "需要开启 AI 数据处理授权",
@@ -894,7 +885,8 @@ struct ChatView: View {
             AddTransactionSheet(editingTransaction: transaction) { savedTransaction in
                 // 回调执行时原交易可能已被转换/删除，不能再读取已删除的 Core Data 对象。
                 ChatMessageRepository.shared.refreshTransactionCard(
-                    transactionId: savedTransaction?.id ?? originalTransactionID
+                    transactionId: savedTransaction?.id ?? originalTransactionID,
+                    replacingTransactionId: originalTransactionID
                 )
             }
         case .analysisDetail(let message):

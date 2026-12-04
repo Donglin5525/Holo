@@ -3,34 +3,45 @@
 //  Holo
 //
 //  任务首页刊头（2026-11-30 风格统一）：版式对齐 HoloPageHeader `.large`
-//  （圆形返回钮 + 日期小字刊头 + 宋体标题 + 暖灰细线），差异只有一处——
-//  标题本身是按钮（点开范围/待确认侧栏，id `tasks.scope`），HoloPageHeader 的标题不可点，
-//  故在此按同一套度量自建，不改公共组件。
-//  细线下一行「范围行」：范围名 + 计数纯文字，「待确认 N」为 0.5pt 细框小印记。
+//  （圆形返回钮 + 日期小字刊头 + 宋体标题 + 暖灰细线）。
+//  - 四象限视图：左上保留侧栏按钮，点标题/范围行拉出待确认+范围侧栏（不改四象限交互）；
+//  - 列表/时间轴视图：隐藏四象限侧栏按钮，点大标题「今天 ▾」直接呼出原生下拉菜单切换维度与清单，
+//    点击「待确认 N」印记可直达四象限待确认侧栏；
+//  - 范围行右侧常驻极简下划线三段切换「四象限 · 列表 · 时间轴」。
 //
 
 import SwiftUI
 
-struct TaskExperienceHeader<Trailing: View>: View {
-    /// 衬线大标题（四象限=「任务」，列表/日历=范围名）
+struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
+    /// 衬线大标题（四象限=「任务」，列表/时间轴=当前范围名）
     let title: String
     let showsTitleChevron: Bool
+    /// 是否在左上角显示侧栏图标按钮（仅四象限视图显示，列表/时间轴走标题下拉菜单）
+    var showsSidebarButton: Bool = true
+    /// true = 点大标题直接弹出 scopeMenu 原生菜单；false = 调用 onToggleScope 拉侧栏
+    var usesNativeScopeMenu: Bool = false
     /// 范围行左侧粗体文字（nil 不显示）
     let scopeLabel: String?
     /// 范围行计数文字（nil 不显示）
     let countText: String?
     let pendingCount: Int
-    /// 范围行右侧轻解释（日历视图「按计划与截止显示」）
+    /// 范围行右侧轻解释（未传视图切换时兜底）
     let trailingHint: String?
+    /// 范围行右侧极简视图切换（四象限 / 列表 / 时间轴）
+    var activeViewMode: TaskViewMode? = nil
+    var onSelectViewMode: ((TaskViewMode) -> Void)? = nil
     let accessibilityScopeTitle: String
     let onBack: () -> Void
     let onToggleScope: () -> Void
+    /// 点「待确认 N」印记时的动作（默认同 onToggleScope；列表/时间轴可切去四象限并拉出待确认）
+    var onTapPending: (() -> Void)? = nil
     @ViewBuilder var trailing: () -> Trailing
+    @ViewBuilder var scopeMenu: () -> ScopeMenu
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var showsScopeRow: Bool {
-        scopeLabel != nil || countText != nil || pendingCount > 0 || trailingHint != nil
+        scopeLabel != nil || countText != nil || pendingCount > 0 || trailingHint != nil || onSelectViewMode != nil
     }
 
     var body: some View {
@@ -48,19 +59,22 @@ struct TaskExperienceHeader<Trailing: View>: View {
         .background(Color.holoToolBackground)
     }
 
-    // MARK: 返回 + 操作区（与 HoloPageHeader 同一行高与边距）
+    // MARK: 返回 + 操作区（相邻圆钮保持 HoloSpacing.xs + 36pt 视觉圆 = 12pt 呼吸感间距）
 
     private var actionRow: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: HoloSpacing.xs) {
             HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
                 onBack()
             }
             .accessibilityIdentifier("page.back")
-            // 侧栏入口放在最左侧，紧挨返回钮（东林 2026-11-30 指定）
-            HoloIconButton(systemName: "sidebar.left", title: "范围与待确认", showsSurface: true) {
-                onToggleScope()
+
+            if showsSidebarButton {
+                HoloIconButton(systemName: "sidebar.left", title: "范围与待确认", showsSurface: true) {
+                    onToggleScope()
+                }
+                .accessibilityIdentifier("tasks.sidebar")
             }
-            .accessibilityIdentifier("tasks.sidebar")
+
             Spacer(minLength: 0)
             trailing()
         }
@@ -80,7 +94,7 @@ struct TaskExperienceHeader<Trailing: View>: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            titleButton
+            titleControl
                 .padding(.top, 6)
             rule.padding(.top, HoloSpacing.sm)
         }
@@ -88,30 +102,48 @@ struct TaskExperienceHeader<Trailing: View>: View {
         .padding(.top, HoloSpacing.sm)
     }
 
-    private var titleButton: some View {
-        Button(action: onToggleScope) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title)
-                    .font(.holoEditorialSerif(size: HoloPageHeaderMetrics.titleSize, bold: true))
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                    .tracking(1)
-                    .foregroundColor(.holoToolText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                if showsTitleChevron {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                }
+    @ViewBuilder
+    private var titleControl: some View {
+        if usesNativeScopeMenu {
+            Menu {
+                scopeMenu()
+            } label: {
+                titleLabel
             }
-            .frame(minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityLabel(String(localized: "切换任务范围，当前\(accessibilityScopeTitle)"))
+            .accessibilityIdentifier("tasks.scope")
+        } else {
+            Button(action: onToggleScope) {
+                titleLabel
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityLabel(String(localized: "查看范围，当前\(accessibilityScopeTitle)"))
+            .accessibilityIdentifier("tasks.scope")
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityLabel(String(localized: "查看范围，当前\(accessibilityScopeTitle)"))
-        .accessibilityIdentifier("tasks.scope")
+    }
+
+    private var titleLabel: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title)
+                .font(.holoEditorialSerif(size: HoloPageHeaderMetrics.titleSize, bold: true))
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .tracking(1)
+                .foregroundColor(.holoToolText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            if showsTitleChevron {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     /// 暖灰细线，最左一小段朱砂（与 HoloPageHeader 同款：页面头唯一的橙）
@@ -125,44 +157,97 @@ struct TaskExperienceHeader<Trailing: View>: View {
         .accessibilityHidden(true)
     }
 
-    // MARK: 范围行（整行点击拉出侧栏，行为与旧范围行一致）
+    // MARK: 范围行（左侧范围/待确认；右侧极简切换「四象限 / 列表 / 时间轴」）
 
     private var scopeRow: some View {
-        Button(action: onToggleScope) {
-            HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 if scopeLabel != nil || countText != nil {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        if let scopeLabel {
-                            Text(scopeLabel)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(.holoToolText)
+                    Button(action: onToggleScope) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            if let scopeLabel {
+                                Text(scopeLabel)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.holoToolText)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            if let countText {
+                                Text(countText)
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundColor(.holoToolTextSecondary)
+                                    .lineLimit(1)
+                            }
                         }
-                        if let countText {
-                            Text(countText)
-                                .font(.system(size: 12))
-                                .monospacedDigit()
-                                .foregroundColor(.holoToolTextSecondary)
-                        }
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .lineLimit(1)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "查看范围与待确认，当前\(accessibilityScopeTitle)"))
                 }
+
                 if pendingCount > 0 {
-                    pendingStamp
-                }
-                Spacer(minLength: 0)
-                if let trailingHint {
-                    Text(trailingHint)
-                        .font(.system(size: 12))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .lineLimit(1)
+                    Button(action: onTapPending ?? onToggleScope) {
+                        pendingStamp
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "待确认 \(pendingCount) 项"))
                 }
             }
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+
+            Spacer(minLength: 4)
+
+            if let activeViewMode, let onSelectViewMode {
+                viewModeStrip(active: activeViewMode, onSelect: onSelectViewMode)
+                    .layoutPriority(1)
+            } else if let trailingHint {
+                Text(trailingHint)
+                    .font(.system(size: 12))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .lineLimit(1)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "查看范围与待确认，当前\(accessibilityScopeTitle)"))
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+
+    /// 极简纸感三段切换（四象限 / 列表 / 时间轴）：暖墨下划线选中态，零胶囊零橙色
+    private func viewModeStrip(active: TaskViewMode, onSelect: @escaping (TaskViewMode) -> Void) -> some View {
+        let items: [(mode: TaskViewMode, title: String)] = [
+            (.matrix, String(localized: "四象限")),
+            (.list, String(localized: "列表")),
+            (.calendar, String(localized: "时间轴"))
+        ]
+        return HStack(spacing: 12) {
+            ForEach(items, id: \.mode) { item in
+                let isSelected = active == item.mode
+                Button {
+                    onSelect(item.mode)
+                } label: {
+                    Text(item.title)
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? Color.holoInkDeep : Color.holoInkSoft)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .bottom) {
+                            if isSelected {
+                                Rectangle()
+                                    .fill(Color.holoInkDeep)
+                                    .frame(height: 1.5)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("tasks.viewMode.\(item.mode.rawValue)")
+            }
+        }
     }
 
     /// 「待确认 N」0.5pt 细框小印记（不再用橙色实心胶囊）
@@ -172,6 +257,7 @@ struct TaskExperienceHeader<Trailing: View>: View {
             .monospacedDigit()
             .foregroundColor(.holoToolTextSecondary)
             .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .overlay(

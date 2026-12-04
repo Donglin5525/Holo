@@ -149,19 +149,14 @@ struct FinanceProjectDetailView: View {
                 loadData()
             }
         }
-        .confirmationDialog(
-            "删除项目「\(project.name)」？",
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
+            title: String(localized: "删除项目「\(project.name)」？"),
+            message: String(localized: "该项目下 \(transactions.count) 笔交易会保留，只是不再算进这个项目；项目本身可随时重新创建。"),
+            confirmTitle: String(localized: "只解除关联并删除项目")
         ) {
-            Button("只解除关联并删除项目", role: .destructive) {
-                pendingDeletionID = project.objectID
-                dismiss()
-            }
-            .accessibilityIdentifier("projectDetail.deleteConfirm")
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("该项目下 \(transactions.count) 笔交易会保留，只是不再算进这个项目；项目本身可随时重新创建。")
+            pendingDeletionID = project.objectID
+            dismiss()
         }
         .onDisappear { performPendingDeletion() }
         .onAppear { loadData() }

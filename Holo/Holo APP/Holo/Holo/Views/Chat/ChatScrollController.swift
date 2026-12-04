@@ -541,16 +541,20 @@ struct ChatScrollViewBridge: UIViewRepresentable {
 }
 
 #else
-/// macOS（Phase A 骨架）：无 UIScrollView 协调层，视口状态恒为初始值（视为常在底部），
-/// 历史加载位置保持/回底钉住等 IM 手势精细行为留待 NSTextView/NSScrollView 版实现
+/// macOS 滚动协调层：驱动 ChatMessageListPane 的 ScrollViewReader 自动回底与新消息定位
 final class ChatScrollController: ObservableObject {
     @Published private(set) var viewport: ChatScrollViewportState = .initial
+    @Published private(set) var scrollToBottomTicket: Int = 0
+    @Published private(set) var lastScrollAnimated: Bool = false
 
     func attach(to candidate: AnyObject?) {}
     func detach() {}
     func beginPreservingPrepend() {}
     func endPreservingPrependAfterLayout() {}
-    func scrollToBottom(animated: Bool, pinDuration: TimeInterval = 0.45) {}
+    func scrollToBottom(animated: Bool, pinDuration: TimeInterval = 0.45) {
+        lastScrollAnimated = animated
+        scrollToBottomTicket &+= 1
+    }
     func requestOffsetClamp() {}
     func beginOffsetSettling() {}
 }

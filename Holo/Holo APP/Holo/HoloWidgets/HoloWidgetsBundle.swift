@@ -2,7 +2,7 @@
 //  HoloWidgetsBundle.swift
 //  HoloWidgets
 //
-//  Holo 桌面小组件入口。
+//  Holo 桌面、负一屏与 iOS 18 控制中心小组件入口。
 //
 
 import WidgetKit
@@ -11,14 +11,19 @@ import SwiftUI
 @main
 struct HoloWidgetsBundle: WidgetBundle {
     var body: some Widget {
-        HoloVoiceLaunchWidget()
+        HoloDailyKanbanWidget()
         HoloQuickActionsWidget()
+        HoloVoiceLaunchWidget()
         HoloFinanceWidget()
-        HoloThoughtMemoryWidget()
-        HoloHabitWidget()
         HoloTodoWidget()
+        HoloHabitWidget()
+        HoloThoughtMemoryWidget()
         HoloGoalWidget()
         HoloAnniversaryWidget()
+        if #available(iOS 18.0, *) {
+            HoloVoiceControlWidget()
+            HoloBookkeepingControlWidget()
+            HoloThoughtControlWidget()
+        }
     }
 }
-

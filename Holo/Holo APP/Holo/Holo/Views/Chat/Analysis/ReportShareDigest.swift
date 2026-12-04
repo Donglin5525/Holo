@@ -71,7 +71,7 @@ nonisolated struct ReportShareDigest: Equatable, Sendable {
                 return ReportReadableText.leadSentences(conclusion, maxChars: nextStepMaxChars)
             }
             if let rec = recommendations.first {
-                let body = ReportReadableText.leadSentences(rec.body, maxChars: nextStepMaxChars - rec.title.count)
+                let body = ReportReadableText.leadSentences(rec.body, maxChars: max(0, nextStepMaxChars - rec.title.count))
                 return body.isEmpty ? rec.title : "\(rec.title)：\(body)"
             }
             return nil

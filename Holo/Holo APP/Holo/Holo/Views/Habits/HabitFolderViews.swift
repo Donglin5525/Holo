@@ -71,9 +71,11 @@ struct HabitFolderManagementPage: View {
         .holoFormSurface()
         .navigationTitle("管理文件夹")
         .toolbar {
+            #if os(iOS)
             if model.folders.count > 1 {
                 ToolbarItem(placement: .primaryAction) { EditButton() }
             }
+            #endif
         }
         .sheet(item: $selectedFolder) { folder in
             HabitFolderEditSheet(model: model, folder: folder)

@@ -418,6 +418,7 @@ final class TaskExperienceViewModel: ObservableObject {
         /// nil = 收件箱
         let listID: UUID?
         let title: String
+        var colorHex: String? = nil
         let members: [TaskRecordSnapshot]
         var id: String { listID?.uuidString ?? "inbox" }
     }
@@ -469,6 +470,7 @@ final class TaskExperienceViewModel: ObservableObject {
                 groups.append(TaskListGroup(
                     listID: list.id,
                     title: list.name,
+                    colorHex: list.color,
                     members: subset.sorted {
                         TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar)
                     }
@@ -596,5 +598,35 @@ final class TaskExperienceViewModel: ObservableObject {
                 return title.contains(lower) || note.contains(lower) || listName.contains(lower)
             }
             .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    // MARK: - 纸感列表派生属性（R4 只读扩展，不改变 activeMembers 与四象限计数）
+
+    /// 「今天」页并入的全部逾期任务（排除已删/归档/已完成）
+    var overdueMembersAll: [TaskRecordSnapshot] {
+        TaskPaperListLogic.overdueAll(from: snapshots, now: now, calendar: calendar)
+    }
+
+    /// 今天已完成的任务（按当前范围过滤）
+    var completedTodayMembers: [TaskRecordSnapshot] {
+        TaskPaperListLogic.completedToday(from: snapshots, scope: scope, now: now, calendar: calendar)
+    }
+
+    /// 明天预览（未完成、有效截止在明天，最多 2 条）
+    var tomorrowPreviewMembers: [TaskRecordSnapshot] {
+        TaskPaperListLogic.tomorrowPreview(from: snapshots, now: now, calendar: calendar)
+    }
+
+    /// 纸感列表展示成员：「今天到期」范围额外并入全部逾期（去重，不改变 activeMembers 与四象限）
+    var paperTodayDisplayMembers: [TaskRecordSnapshot] {
+        let base = displayMembers
+        guard scope == .todayDue else { return base }
+        var seen = Set(base.map(\.id))
+        var merged = base
+        for overdue in overdueMembersAll where !seen.contains(overdue.id) {
+            seen.insert(overdue.id)
+            merged.append(overdue)
+        }
+        return merged
     }
 }

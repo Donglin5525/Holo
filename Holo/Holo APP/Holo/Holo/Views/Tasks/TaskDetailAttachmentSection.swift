@@ -58,18 +58,23 @@ struct TaskDetailAttachmentSection: View {
         }
         .background(Color.holoCardBackground)
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-        .confirmationDialog("添加附件", isPresented: $showAttachmentSourceChoice) {
-            Button("拍照") {
-                requestCameraAccess()
-            }
-            Button("从相册选择") {
-                Task { @MainActor in
-                    // 相册读取权限前置申请：iCloud 原图自动下载的前提；被拒不阻断选图
-                    await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
-                    showAttachmentPhotoPicker = true
+        .holoBottomActionSheet(
+            isPresented: $showAttachmentSourceChoice,
+            title: String(localized: "添加附件"),
+            presentation: .sheet
+        ) {
+            [
+                HoloBottomAction(String(localized: "拍照")) {
+                    requestCameraAccess()
+                },
+                HoloBottomAction(String(localized: "从相册选择")) {
+                    Task { @MainActor in
+                        // 相册读取权限前置申请：iCloud 原图自动下载的前提；被拒不阻断选图
+                        await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
+                        showAttachmentPhotoPicker = true
+                    }
                 }
-            }
-            Button("取消", role: .cancel) {}
+            ]
         }
         .alert("无法访问", isPresented: $showCameraPermissionAlert) {
             Button("取消", role: .cancel) {}

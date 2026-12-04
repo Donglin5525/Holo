@@ -16,6 +16,7 @@ private enum GoalDetailSheetRoute: Identifiable {
     case newHabit
     case linkExisting
     case planEditor
+    case gracefulPivot
     case workshopAdvice(GoalWorkshopLaunch)
 
     var id: String {
@@ -26,6 +27,7 @@ private enum GoalDetailSheetRoute: Identifiable {
         case .newHabit: return "newHabit"
         case .linkExisting: return "linkExisting"
         case .planEditor: return "planEditor"
+        case .gracefulPivot: return "gracefulPivot"
         case .workshopAdvice(let launch): return "workshop-\(launch.id)"
         }
     }
@@ -69,7 +71,8 @@ struct GoalDetailView: View {
                     onNewHabit: { activeSheet = .newHabit },
                     onLinkExisting: { activeSheet = .linkExisting },
                     onOpenPlanEditor: { activeSheet = .planEditor },
-                    onEditProgress: { activeSheet = .edit }
+                    onEditProgress: { activeSheet = .edit },
+                    onGracefulPivot: { activeSheet = .gracefulPivot }
                 )
                 .padding(.horizontal, GoalJourneyStyle.pageInset)
                 .padding(.top, 8)
@@ -188,6 +191,8 @@ struct GoalDetailView: View {
             GoalLinkManagerSheet(goal: goal)
         case .planEditor:
             GoalPlanEditorSheet(goal: goal)
+        case .gracefulPivot:
+            GoalClosureSheet(goal: goal, isEarlyStop: true, isGracefulPivot: true)
         case .workshopAdvice(let launch):
             GoalWorkshopFlowView(launch: launch)
         }

@@ -244,7 +244,9 @@ struct GoalQuickCreateSheet: View {
     private var customNumberInput: some View {
         HStack(spacing: 8) {
             TextField(String(localized: "输入数字"), text: $customTargetText)
+                #if canImport(UIKit)
                 .keyboardType(.decimalPad)
+                #endif
                 .holoText(.body)
                 .monospacedDigit()
                 .foregroundStyle(Color.holoToolText)

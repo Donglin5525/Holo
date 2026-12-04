@@ -8,6 +8,9 @@
 
 import SwiftUI
 import CoreData
+#if canImport(GameController)
+import GameController
+#endif
 
 /// 添加/编辑交易 Sheet
 struct AddTransactionSheet: View {
@@ -80,13 +83,29 @@ struct AddTransactionSheet: View {
     /// 是否显示未保存修改确认弹窗
     @State var showDismissAlert: Bool = false
 
-    /// 是否显示数字键盘（2026-11-15 东林实报恢复：打开弹层键盘默认弹出，记账路径键盘先行，
-    /// 与 RefundEntryWalkthroughUITests「记账键盘默认弹出」断言同口径；11-09 空间改版曾改默认收起，
-    /// 键盘已瘦身 350→240，弹出后分类宫格仍可滚动触达。UITest 直通模式可不弹以排除键盘遮挡变量）
-    @State var showNumericKeypad: Bool = !ProcessInfo.processInfo.arguments.contains("UITEST_NO_KEYPAD")
+    /// 是否显示数字键盘：
+    /// - iPhone 与 iPad 触控态（无外接键盘）：100% 默认弹出（2026-11-15 东林已拍板口径 + UITest 断言）；
+    /// - iPad 检测到外接物理键盘（GCKeyboard.coalesced != nil）：默认收起屏幕数字键盘释放分类与表单空间，
+    ///   点击金额区仍可随时呼出数字键盘。
+    @State var showNumericKeypad: Bool = {
+        if ProcessInfo.processInfo.arguments.contains("UITEST_NO_KEYPAD") { return false }
+        #if os(macOS)
+        return false
+        #elseif canImport(UIKit) && canImport(GameController)
+        if UIDevice.current.userInterfaceIdiom == .pad, GCKeyboard.coalesced != nil {
+            return false
+        }
+        #endif
+        return true
+    }()
 
     /// 备注输入框是否获得焦点（用于控制键盘切换）
     @FocusState var isNoteFocused: Bool
+
+    #if os(macOS)
+    /// Mac 物理键盘金额输入框焦点（打开弹层自动获焦，直接敲数字与算式）
+    @FocusState private var isMacAmountFocused: Bool
+    #endif
 
     /// 选中的账户（nil 时使用默认账户）
     @State var selectedAccount: Account?
@@ -344,13 +363,13 @@ struct AddTransactionSheet: View {
             #if canImport(UIKit)
             .navigationBarHidden(true)
             #endif
-            .confirmationDialog("确认删除", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-                Button("删除这笔交易", role: .destructive) {
-                    deleteTransaction()
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("删除后会移入回收站，30 天内可恢复。")
+            .holoBottomConfirm(
+                isPresented: $showDeleteConfirm,
+                title: String(localized: "确认删除"),
+                message: String(localized: "删除后会移入回收站，30 天内可恢复。"),
+                confirmTitle: String(localized: "删除这笔交易")
+            ) {
+                deleteTransaction()
             }
             .swipeBackToDismiss {
                 if hasUnsavedChanges {
@@ -572,6 +591,7 @@ struct AddTransactionSheet: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSave || isSaving)
+                .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityIdentifier("transactionSheet.saveButton")
             }
         }
@@ -599,6 +619,68 @@ struct AddTransactionSheet: View {
         let isExpression = AmountMath.containsOperator(amountString)
         let amountColor: Color = transactionType == .income ? .holoSuccess : .holoToolText
 
+        #if os(macOS)
+        let macAmountBinding = Binding<String>(
+            get: { amountString == "0" ? "" : amountString },
+            set: { raw in
+                let normalized = raw
+                    .replacingOccurrences(of: "×", with: "*")
+                    .replacingOccurrences(of: "÷", with: "/")
+                    .replacingOccurrences(of: "。", with: ".")
+                    .filter { "0123456789.+-*/".contains($0) }
+                amountString = normalized.isEmpty ? "0" : String(normalized.prefix(24))
+            }
+        )
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("金额")
+                .font(.system(size: 11))
+                .foregroundColor(.holoToolTextSecondary)
+
+            HStack(spacing: 6) {
+                Text(verbatim: transactionType == .income ? "+ ¥" : "¥")
+                    .font(.holoEditorialSerif(size: 36, bold: true))
+                    .foregroundColor(isEmpty ? .holoTextPlaceholder : amountColor)
+
+                TextField("0", text: macAmountBinding)
+                    .textFieldStyle(.plain)
+                    .font(.holoEditorialSerif(size: isExpression ? 30 : 40, bold: !isEmpty))
+                    .foregroundColor(isEmpty ? .holoTextPlaceholder : amountColor)
+                    .monospacedDigit()
+                    .focused($isMacAmountFocused)
+                    .onSubmit {
+                        calculateExpression()
+                    }
+                    .accessibilityIdentifier("transactionSheet.amountDisplay")
+
+                Button {
+                    showNumericKeypad.toggle()
+                    if showNumericKeypad {
+                        isMacAmountFocused = false
+                        isNoteFocused = false
+                        isRemarkFocused = false
+                    } else {
+                        isMacAmountFocused = true
+                    }
+                } label: {
+                    Image(systemName: showNumericKeypad ? "keyboard.chevron.compact.down" : "number.square")
+                        .font(.system(size: 16))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "切换计算器小键盘"))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            if !showNumericKeypad {
+                DispatchQueue.main.async {
+                    isMacAmountFocused = true
+                }
+            }
+        }
+        #else
         return Button {
             showNumericKeypad = true
             isNoteFocused = false
@@ -650,6 +732,7 @@ struct AddTransactionSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        #endif
     }
 
     /// 名称输入：发丝下划线（聚焦时线加深为墨色）

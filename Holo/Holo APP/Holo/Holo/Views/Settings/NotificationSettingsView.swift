@@ -61,6 +61,12 @@ struct NotificationSettingsView: View {
     /// 主导航栈耦合在 HomeView 内、无法从设置 sheet 全局切 tab，跳转退化为行内展开说明
     @State private var expandedEntry: EntryNote?
 
+    /// true = 在外层导航栈内被推入（设置页里「进入页面」，不再叠第二个抽屉）：
+    /// 不自带 NavigationStack、不显示关闭钮；详情页经「路径末项 → 单项目的地」桥接推入同一个栈。
+    /// false = 自带路径导航栈的弹层（原行为）。
+    var isPushed = false
+    var showsBackButton = true
+
     private enum EntryNote: String, Identifiable {
         case tasks
         case anniversary
@@ -71,13 +77,49 @@ struct NotificationSettingsView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ZStack {
-                Color.holoBackground.ignoresSafeArea()
+        Group {
+            if isPushed {
+                rootContent
+                    .navigationDestination(item: pushedRoute) { route in
+                        destination(for: route)
+                    }
+            } else {
+                NavigationStack(path: $path) {
+                    rootContent
+                        .navigationDestination(for: NotificationDetailRoute.self) { route in
+                            destination(for: route)
+                        }
+                }
+            }
+        }
+    }
+
+    /// 推入模式桥接：路径数组的末项即当前应呈现的详情页（详情页内部仍用 path.append / removeAll）
+    private var pushedRoute: Binding<NotificationDetailRoute?> {
+        Binding(
+            get: { path.last },
+            set: { newValue in path = newValue.map { [$0] } ?? [] }
+        )
+    }
+
+    private var usesPaper: Bool { HoloUIRollout.isPersonalV3Enabled() }
+
+    private var rootContent: some View {
+            VStack(spacing: 0) {
+                if usesPaper {
+                    HoloPageHeader(
+                        title: String(localized: "通知"),
+                        style: .compact,
+                        onBack: showsBackButton ? { dismiss() } : nil,
+                        backSystemName: isPushed ? "chevron.left" : "xmark",
+                        backAccessibilityLabel: String(localized: isPushed ? "返回" : "关闭"),
+                        topInset: 8
+                    )
+                }
 
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                        // 通知权限状态（已授权=不显眼的一行小字）
+                    VStack(alignment: .leading, spacing: usesPaper ? 0 : HoloSpacing.md) {
+                        // 通知权限状态
                         permissionSection
 
                         group(String(localized: "每日 · 每周汇总")) {
@@ -107,24 +149,29 @@ struct NotificationSettingsView: View {
                         testSection
                         #endif
                     }
-                    .padding(.horizontal, HoloSpacing.lg)
-                    .padding(.top, HoloSpacing.md)
+                    .padding(.horizontal, usesPaper ? HoloSpacing.page : HoloSpacing.lg)
+                    .padding(.top, usesPaper ? 12 : HoloSpacing.md)
+                    .padding(.bottom, usesPaper ? 34 : 0)
+                    .holoContentColumn(paintsBackground: false)
                 }
+                .clipped()
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
             .navigationTitle("通知设置")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(usesPaper ? .hidden : .visible, for: .navigationBar)
             #endif
+            .swipeBackToDismiss(isEnabled: usesPaper && showsBackButton && path.isEmpty, ignoreNavigationStack: isPushed) { dismiss() }
             .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                    Button("关闭") {
-                        dismiss()
+                if !isPushed, !usesPaper {
+                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                        Button("关闭") {
+                            dismiss()
+                        }
+                        .foregroundColor(.holoTextSecondary)
                     }
-                    .foregroundColor(.holoTextSecondary)
                 }
-            }
-            .navigationDestination(for: NotificationDetailRoute.self) { route in
-                destination(for: route)
             }
             .alert("通知权限", isPresented: $showPermissionAlert) {
                 Button("取消", role: .cancel) { }
@@ -173,7 +220,6 @@ struct NotificationSettingsView: View {
             .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in
                 loadCounts()
             }
-        }
     }
 
     // MARK: - 详情导航
@@ -200,7 +246,14 @@ struct NotificationSettingsView: View {
 
     @ViewBuilder
     private var permissionSection: some View {
-        if notificationService.isAuthorized {
+        if usesPaper {
+            NotificationPermissionPaperRow(
+                isAuthorized: notificationService.isAuthorized,
+                isDenied: notificationService.isDenied,
+                onRequest: requestPermission,
+                onOpenSettings: { showPermissionAlert = true }
+            )
+        } else if notificationService.isAuthorized {
             Text("通知权限已开启")
                 .font(.holoCaption)
                 .foregroundColor(.holoTextPlaceholder)
@@ -241,19 +294,9 @@ struct NotificationSettingsView: View {
 
     private func requestPermission() {
         Task {
-            do {
-                _ = try await notificationService.requestAuthorization()
-                // 授权成功后立即把各类通知排起来
-                DailyBriefScheduler.shared.refresh()
-                HabitReminderScheduler.shared.refresh()
-                WeeklyBriefScheduler.shared.refresh()
-                WeeklyReviewScheduler.shared.refresh()
-                BillDueReminderScheduler.shared.refresh()
-                BudgetOverrunNotificationService.shared.refresh()
-                CreditCardDueReminderScheduler.shared.refresh()
-            } catch {
-                showPermissionAlert = true
-            }
+            // 授权成功后的重排由协调器统一完成；被系统拒绝过时系统不再弹窗，引导去系统设置
+            let granted = await notificationService.requestAuthorization(source: .settings)
+            if !granted { showPermissionAlert = true }
         }
     }
 
@@ -444,21 +487,32 @@ struct NotificationSettingsView: View {
 
     // MARK: - 行组件
 
-    /// 组：灰字组头 + 一组行卡片
+    /// 组：纸本版用 HoloSectionLabel + HoloPropertyList；旧版沿用灰字组头 + 行卡片
+    @ViewBuilder
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            Text(title)
-                .font(.holoLabel)
-                .foregroundColor(.holoTextSecondary)
+        if usesPaper {
+            VStack(alignment: .leading, spacing: 0) {
+                HoloSectionLabel(text: title)
+                    .padding(.top, 26)
+                HoloPropertyList {
+                    content()
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+                Text(title)
+                    .font(.holoLabel)
+                    .foregroundColor(.holoTextSecondary)
 
-            VStack(spacing: HoloSpacing.sm) {
-                content()
+                VStack(spacing: HoloSpacing.sm) {
+                    content()
+                }
             }
         }
     }
 
-    /// 首页行：图标（30pt 圆角小底块）+ 名称 + 摘要（灰 12pt）+ 右侧控件；
-    /// 点行（Toggle 自身响应拨动）触发 action
+    /// 首页行：纸本版为属性行 + 暖墨控件；旧版沿用 30pt 圆底图标卡片
+    @ViewBuilder
     private func settingRow<Trailing: View>(
         icon: String,
         iconColor: Color = .holoPrimary,
@@ -468,44 +522,63 @@ struct NotificationSettingsView: View {
         action: @escaping () -> Void,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
-        HStack(spacing: 10) {
-            NotificationSettingsIconBlock(systemName: icon, tint: iconColor)
-
-            // 两行式行模板（同习惯「更多选项」行结构）：标题+徽章一行、摘要一行，
-            // 避免长标题被徽章和摘要挤成「周期账...」式截断
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPrimary)
-                        .lineLimit(1)
-
+        if usesPaper {
+            // 未授权时不用整行半透明（会把关闭态开关一并压到纸底上隐形），改为标题降为次要墨
+            HoloPropertyRow(
+                title: title,
+                subtitle: summary,
+                tone: notificationService.isAuthorized ? .normal : .dimmed,
+                showsChevron: false
+            ) {
+                HStack(spacing: 8) {
                     if plusBadge {
-                        NotificationSettingsPlusBadge()
+                        HoloInlineStamp(text: "PLUS", tone: .neutral)
                     }
+                    trailing()
+                }
+            }
+            .onTapGesture(perform: action)
+        } else {
+            HStack(spacing: 10) {
+                NotificationSettingsIconBlock(systemName: icon, tint: iconColor)
+
+                // 两行式行模板（同习惯「更多选项」行结构）：标题+徽章一行、摘要一行，
+                // 避免长标题被徽章和摘要挤成「周期账...」式截断
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.holoBody)
+                            .foregroundColor(.holoTextPrimary)
+                            .lineLimit(1)
+
+                        if plusBadge {
+                            NotificationSettingsPlusBadge()
+                        }
+                    }
+
+                    Text(summary)
+                        .font(.system(size: 12))
+                        .foregroundColor(.holoTextSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text(summary)
-                    .font(.system(size: 12))
-                    .foregroundColor(.holoTextSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: HoloSpacing.sm)
+
+                trailing()
             }
-
-            Spacer(minLength: HoloSpacing.sm)
-
-            trailing()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color.holoCardBackground)
+            .cornerRadius(HoloRadius.md)
+            .opacity(notificationService.isAuthorized ? 1 : 0.5)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color.holoCardBackground)
-        .cornerRadius(HoloRadius.md)
-        .opacity(notificationService.isAuthorized ? 1 : 0.5)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: action)
     }
 
     /// 按条提醒在原记录中设置；这里明确提供设置方法，不伪装成跳转入口。
+    @ViewBuilder
     private func entryRow(
         icon: String,
         iconColor: Color = .holoPrimary,
@@ -514,39 +587,77 @@ struct NotificationSettingsView: View {
         note: EntryNote,
         noteText: String
     ) -> some View {
-        DisclosureGroup(isExpanded: Binding(
-            get: { expandedEntry == note },
-            set: { expandedEntry = $0 ? note : nil }
-        )) {
-            Text(noteText)
-                .holoText(.supporting)
-                .foregroundStyle(Color.holoToolTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, HoloSpacing.sm)
-        } label: {
-            HoloSettingsRow(icon: icon, iconColor: iconColor, title: title,
-                            subtitle: summary + String(localized: " · 查看设置方法"))
+        if usesPaper {
+            VStack(alignment: .leading, spacing: 0) {
+                HoloPropertyRow(
+                    title: title,
+                    subtitle: summary + String(localized: " · 查看设置方法"),
+                    showsChevron: false,
+                    action: {
+                        withAnimation(HoloAnimation.quick) {
+                            expandedEntry = expandedEntry == note ? nil : note
+                        }
+                    }
+                ) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(Color.holoInkSoft)
+                        .rotationEffect(.degrees(expandedEntry == note ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                if expandedEntry == note {
+                    Text(noteText)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 12)
+                }
+            }
+        } else {
+            DisclosureGroup(isExpanded: Binding(
+                get: { expandedEntry == note },
+                set: { expandedEntry = $0 ? note : nil }
+            )) {
+                Text(noteText)
+                    .holoText(.supporting)
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, HoloSpacing.sm)
+            } label: {
+                HoloSettingsRow(icon: icon, iconColor: iconColor, title: title,
+                                subtitle: summary + String(localized: " · 查看设置方法"))
+            }
+            .tint(.holoToolTextSecondary)
+            .padding(.horizontal, HoloSpacing.md)
+            .holoSurface()
+            .animation(HoloAnimation.standard, value: expandedEntry)
         }
-        .tint(.holoToolTextSecondary)
-        .padding(.horizontal, HoloSpacing.md)
-        .holoSurface()
-        .animation(HoloAnimation.standard, value: expandedEntry)
     }
 
     /// 行内 Toggle（未授权时禁用）。回调走 Binding set 而非 onChange：
     /// onChange 对 loadRowStates 的程序化赋值也会触发，进页面/详情页返回时的重读
     /// 会空跑调度器写回并误报埋点；set 只有用户经 Toggle 拨动才走。
+    @ViewBuilder
     private func toggle(isOn: Binding<Bool>, onChange: @escaping (Bool) -> Void) -> some View {
-        Toggle("", isOn: Binding(
+        let binding = Binding(
             get: { isOn.wrappedValue },
             set: { newValue in
                 isOn.wrappedValue = newValue
                 onChange(newValue)
             }
-        ))
-        .labelsHidden()
-        .tint(.holoPrimary)
-        .disabled(!notificationService.isAuthorized)
+        )
+        if usesPaper {
+            Toggle("", isOn: binding)
+                .labelsHidden()
+                .toggleStyle(.holoPaper)
+                .disabled(!notificationService.isAuthorized)
+        } else {
+            Toggle("", isOn: binding)
+                .labelsHidden()
+                .tint(.holoPrimary)
+                .disabled(!notificationService.isAuthorized)
+        }
     }
 
     // MARK: - 测试
@@ -650,40 +761,65 @@ private struct DailyBriefNotificationDetailView: View {
     @State private var time = Date()
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                DetailNoteCard(text: String(localized: "开启后，每天早上的通知会直接告诉你今天有几件事、最要紧的是哪件；当天没有待办时保持安静，不会打扰。"))
+        Group {
+            if HoloUIRollout.isPersonalV3Enabled() {
+                NotificationDetailPaperScaffold(title: String(localized: "每日早报")) {
+                    DetailNoteCard(text: String(localized: "开启后，每天早上的通知会直接告诉你今天有几件事、最要紧的是哪件；当天没有待办时保持安静，不会打扰。"))
 
-                VStack(spacing: 0) {
-                    DetailToggleRow(icon: "sunrise.fill", title: String(localized: "每日早报"), isOn: $enabled, disabled: !notificationService.isAuthorized)
-                        .onChange(of: enabled) { _, newValue in
-                            DailyBriefScheduler.shared.isEnabled = newValue
-                        }
+                    HoloPropertyList {
+                        DetailToggleRow(icon: "sunrise.fill", title: String(localized: "每日早报"), isOn: $enabled, disabled: !notificationService.isAuthorized)
+                            .onChange(of: enabled) { _, newValue in
+                                DailyBriefScheduler.shared.isEnabled = newValue
+                            }
 
-                    if enabled {
-                        Divider().padding(.horizontal, 12)
-
-                        DetailTimeRow(title: String(localized: "提醒时间"), time: $time, disabled: !notificationService.isAuthorized) {
-                            saveTime()
+                        if enabled {
+                            DetailTimeRow(title: String(localized: "提醒时间"), time: $time, disabled: !notificationService.isAuthorized) {
+                                saveTime()
+                            }
                         }
                     }
-                }
-                .background(Color.holoCardBackground)
-                .cornerRadius(HoloRadius.md)
-                .opacity(notificationService.isAuthorized ? 1 : 0.5)
 
-                PreviewButtonRow(title: String(localized: "预览通知样式")) {
-                    sendPreview()
+                    PreviewButtonRow(title: String(localized: "预览通知样式")) {
+                        sendPreview()
+                    }
                 }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: HoloSpacing.md) {
+                        DetailNoteCard(text: String(localized: "开启后，每天早上的通知会直接告诉你今天有几件事、最要紧的是哪件；当天没有待办时保持安静，不会打扰。"))
+
+                        VStack(spacing: 0) {
+                            DetailToggleRow(icon: "sunrise.fill", title: String(localized: "每日早报"), isOn: $enabled, disabled: !notificationService.isAuthorized)
+                                .onChange(of: enabled) { _, newValue in
+                                    DailyBriefScheduler.shared.isEnabled = newValue
+                                }
+
+                            if enabled {
+                                Divider().padding(.horizontal, 12)
+
+                                DetailTimeRow(title: String(localized: "提醒时间"), time: $time, disabled: !notificationService.isAuthorized) {
+                                    saveTime()
+                                }
+                            }
+                        }
+                        .background(Color.holoCardBackground)
+                        .cornerRadius(HoloRadius.md)
+                        .opacity(notificationService.isAuthorized ? 1 : 0.5)
+
+                        PreviewButtonRow(title: String(localized: "预览通知样式")) {
+                            sendPreview()
+                        }
+                    }
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.vertical, HoloSpacing.sm)
+                }
+                .background(Color.holoBackground)
+                .navigationTitle("每日早报")
+                #if canImport(UIKit)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
             }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.vertical, HoloSpacing.sm)
         }
-        .background(Color.holoBackground)
-        .navigationTitle("每日早报")
-        #if canImport(UIKit)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task {
             enabled = DailyBriefScheduler.shared.isEnabled
             time = notificationTimeDate(DailyBriefScheduler.shared.reminderTime)
@@ -719,44 +855,73 @@ private struct WeeklyBriefNotificationDetailView: View {
     @State private var time = Date()
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                DetailNoteCard(text: String(localized: "一条通知回顾上周完成了几件事、打卡了几天，点开直达今日看板；上周没有任何记录时保持安静。"))
+        Group {
+            if HoloUIRollout.isPersonalV3Enabled() {
+                NotificationDetailPaperScaffold(title: String(localized: "周一晨报")) {
+                    DetailNoteCard(text: String(localized: "一条通知回顾上周完成了几件事、打卡了几天，点开直达今日看板；上周没有任何记录时保持安静。"))
 
-                VStack(spacing: 0) {
-                    DetailToggleRow(icon: "flag.checkered", title: String(localized: "周一晨报"), isOn: $enabled, disabled: !notificationService.isAuthorized)
-                        .onChange(of: enabled) { _, newValue in
-                            WeeklyBriefScheduler.shared.isEnabled = newValue
-                        }
+                    HoloPropertyList {
+                        DetailToggleRow(icon: "flag.checkered", title: String(localized: "周一晨报"), isOn: $enabled, disabled: !notificationService.isAuthorized)
+                            .onChange(of: enabled) { _, newValue in
+                                WeeklyBriefScheduler.shared.isEnabled = newValue
+                            }
 
-                    if enabled {
-                        Divider().padding(.horizontal, 12)
-
-                        DetailTimeRow(title: String(localized: "提醒时间"), prefix: String(localized: "周一"), time: $time, disabled: !notificationService.isAuthorized) {
-                            saveTime()
+                        if enabled {
+                            DetailTimeRow(title: String(localized: "提醒时间"), prefix: String(localized: "周一"), time: $time, disabled: !notificationService.isAuthorized) {
+                                saveTime()
+                            }
                         }
                     }
-                }
-                .background(Color.holoCardBackground)
-                .cornerRadius(HoloRadius.md)
-                .opacity(notificationService.isAuthorized ? 1 : 0.5)
 
-                PreviewButtonRow(title: String(localized: "预览通知样式")) {
-                    sendPreviewNotification(
-                        title: String(localized: "上周小结 · 新的一周"),
-                        body: String(localized: "完成 12 件事 · 打卡 5 天｜本周重点：完成产品评审方案"),
-                        category: TodoNotificationCategory.weeklyBrief
-                    )
+                    PreviewButtonRow(title: String(localized: "预览通知样式")) {
+                        sendPreviewNotification(
+                            title: String(localized: "上周小结 · 新的一周"),
+                            body: String(localized: "完成 12 件事 · 打卡 5 天｜本周重点：完成产品评审方案"),
+                            category: TodoNotificationCategory.weeklyBrief
+                        )
+                    }
                 }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: HoloSpacing.md) {
+                        DetailNoteCard(text: String(localized: "一条通知回顾上周完成了几件事、打卡了几天，点开直达今日看板；上周没有任何记录时保持安静。"))
+
+                        VStack(spacing: 0) {
+                            DetailToggleRow(icon: "flag.checkered", title: String(localized: "周一晨报"), isOn: $enabled, disabled: !notificationService.isAuthorized)
+                                .onChange(of: enabled) { _, newValue in
+                                    WeeklyBriefScheduler.shared.isEnabled = newValue
+                                }
+
+                            if enabled {
+                                Divider().padding(.horizontal, 12)
+
+                                DetailTimeRow(title: String(localized: "提醒时间"), prefix: String(localized: "周一"), time: $time, disabled: !notificationService.isAuthorized) {
+                                    saveTime()
+                                }
+                            }
+                        }
+                        .background(Color.holoCardBackground)
+                        .cornerRadius(HoloRadius.md)
+                        .opacity(notificationService.isAuthorized ? 1 : 0.5)
+
+                        PreviewButtonRow(title: String(localized: "预览通知样式")) {
+                            sendPreviewNotification(
+                                title: String(localized: "上周小结 · 新的一周"),
+                                body: String(localized: "完成 12 件事 · 打卡 5 天｜本周重点：完成产品评审方案"),
+                                category: TodoNotificationCategory.weeklyBrief
+                            )
+                        }
+                    }
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.vertical, HoloSpacing.sm)
+                }
+                .background(Color.holoBackground)
+                .navigationTitle("周一晨报")
+                #if canImport(UIKit)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
             }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.vertical, HoloSpacing.sm)
         }
-        .background(Color.holoBackground)
-        .navigationTitle("周一晨报")
-        #if canImport(UIKit)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task {
             enabled = WeeklyBriefScheduler.shared.isEnabled
             time = notificationTimeDate(WeeklyBriefScheduler.shared.reminderTime)
@@ -780,11 +945,11 @@ private struct InsightNotificationDetailView: View {
     @ObservedObject private var insightSettings = MemoryInsightScheduleSettings.shared
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: HoloSpacing.md) {
+        if HoloUIRollout.isPersonalV3Enabled() {
+            NotificationDetailPaperScaffold(title: String(localized: "AI 回放")) {
                 DetailNoteCard(text: String(localized: "AI 会把你的上周 / 上月记录整理成回放，生成后通知你查看。周 / 月可以分别开关。"))
 
-                VStack(spacing: 0) {
+                HoloPropertyList {
                     DetailToggleRow(
                         icon: "smallcircle.filled.circle",
                         iconColor: .holoAI,
@@ -794,23 +959,15 @@ private struct InsightNotificationDetailView: View {
                     )
 
                     if insightSettings.weeklyReminderEnabled {
-                        Divider().padding(.horizontal, 12)
-
                         weeklyInsightTimeRow
                     }
 
-                    Divider().padding(.horizontal, 12)
-
-                    // 周观察自动生成（2026-10-23 独立开关）：控制后台+前台补偿两路的每周观察
-                    // 自动生成；与提醒互相独立（提醒开不自动生成）。默认开=此前行为。
                     DetailToggleRow(
                         icon: "wand.and.stars",
                         iconColor: .holoAI,
                         title: String(localized: "自动生成每周观察"),
                         isOn: $insightSettings.weeklyAutoGenerationEnabled
                     )
-
-                    Divider().padding(.horizontal, 12)
 
                     DetailToggleRow(
                         icon: "calendar.circle",
@@ -821,23 +978,70 @@ private struct InsightNotificationDetailView: View {
                     )
 
                     if insightSettings.monthlyReminderEnabled {
-                        Divider().padding(.horizontal, 12)
-
                         monthlyInsightTimeRow
                     }
                 }
-                .background(Color.holoCardBackground)
-                .cornerRadius(HoloRadius.md)
-                .opacity(notificationService.isAuthorized ? 1 : 0.5)
             }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.vertical, HoloSpacing.sm)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: HoloSpacing.md) {
+                    DetailNoteCard(text: String(localized: "AI 会把你的上周 / 上月记录整理成回放，生成后通知你查看。周 / 月可以分别开关。"))
+
+                    VStack(spacing: 0) {
+                        DetailToggleRow(
+                            icon: "smallcircle.filled.circle",
+                            iconColor: .holoAI,
+                            title: String(localized: "每周提醒我生成周回放"),
+                            isOn: $insightSettings.weeklyReminderEnabled,
+                            disabled: !notificationService.isAuthorized
+                        )
+
+                        if insightSettings.weeklyReminderEnabled {
+                            Divider().padding(.horizontal, 12)
+
+                            weeklyInsightTimeRow
+                        }
+
+                        Divider().padding(.horizontal, 12)
+
+                        // 周观察自动生成（2026-10-23 独立开关）：控制后台+前台补偿两路的每周观察
+                        // 自动生成；与提醒互相独立（提醒开不自动生成）。默认开=此前行为。
+                        DetailToggleRow(
+                            icon: "wand.and.stars",
+                            iconColor: .holoAI,
+                            title: String(localized: "自动生成每周观察"),
+                            isOn: $insightSettings.weeklyAutoGenerationEnabled
+                        )
+
+                        Divider().padding(.horizontal, 12)
+
+                        DetailToggleRow(
+                            icon: "calendar.circle",
+                            iconColor: .holoAI,
+                            title: String(localized: "每月提醒我生成月回放"),
+                            isOn: $insightSettings.monthlyReminderEnabled,
+                            disabled: !notificationService.isAuthorized
+                        )
+
+                        if insightSettings.monthlyReminderEnabled {
+                            Divider().padding(.horizontal, 12)
+
+                            monthlyInsightTimeRow
+                        }
+                    }
+                    .background(Color.holoCardBackground)
+                    .cornerRadius(HoloRadius.md)
+                    .opacity(notificationService.isAuthorized ? 1 : 0.5)
+                }
+                .padding(.horizontal, HoloSpacing.md)
+                .padding(.vertical, HoloSpacing.sm)
+            }
+            .background(Color.holoBackground)
+            .navigationTitle("AI 回放")
+            #if canImport(UIKit)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
         }
-        .background(Color.holoBackground)
-        .navigationTitle("AI 回放")
-        #if canImport(UIKit)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 
     /// 周回放时间：周几 + 小时
@@ -917,21 +1121,64 @@ private struct BillDueNotificationDetailView: View {
     @State private var advance = 1
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                DetailNoteCard(text: String(localized: "开启后，在固定支出中打开提醒的订阅与分期会在到期前按各自提前天数推送通知。"))
+        Group {
+            if HoloUIRollout.isPersonalV3Enabled() {
+                NotificationDetailPaperScaffold(title: String(localized: "订阅与周期到期提醒")) {
+                    DetailNoteCard(text: String(localized: "开启后，在固定支出中打开提醒的订阅与分期会在到期前按各自提前天数推送通知。"))
 
-                plusCard
-                    .opacity(notificationService.isAuthorized ? 1 : 0.5)
+                    HoloPropertyList {
+                        DetailToggleRow(icon: "receipt", title: String(localized: "到期提醒"), isOn: $enabled, disabled: !notificationService.isAuthorized)
+                            .onChange(of: enabled) { _, newValue in
+                                BillDueReminderScheduler.shared.isEnabled = newValue
+                            }
+
+                        if enabled {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("默认提前提醒")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.holoInkSoft)
+                                HoloBoxedSegment(
+                                    items: [0, 1, 3, 7].map {
+                                        HoloSegmentItem(tag: $0, title: Self.advanceText($0))
+                                    },
+                                    selection: Binding(
+                                        get: { advance },
+                                        set: { days in
+                                            advance = days
+                                            BillDueReminderScheduler.shared.advance = days
+                                        }
+                                    )
+                                )
+                            }
+                            .padding(.vertical, 12)
+                            .overlay(alignment: .top) {
+                                Rectangle().fill(Color.holoRule).frame(height: HoloPaperMetrics.hairline)
+                            }
+
+                            DetailTimeRow(title: String(localized: "提醒时间"), time: $time, disabled: !notificationService.isAuthorized) {
+                                saveTime()
+                            }
+                        }
+                    }
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: HoloSpacing.md) {
+                        DetailNoteCard(text: String(localized: "开启后，在固定支出中打开提醒的订阅与分期会在到期前按各自提前天数推送通知。"))
+
+                        plusCard
+                            .opacity(notificationService.isAuthorized ? 1 : 0.5)
+                    }
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.vertical, HoloSpacing.sm)
+                }
+                .background(Color.holoBackground)
+                .navigationTitle("订阅与周期到期提醒")
+                #if canImport(UIKit)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
             }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.vertical, HoloSpacing.sm)
         }
-        .background(Color.holoBackground)
-        .navigationTitle("订阅与周期到期提醒")
-        #if canImport(UIKit)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task {
             let scheduler = BillDueReminderScheduler.shared
             enabled = scheduler.isEnabled
@@ -1047,12 +1294,13 @@ private struct BillDueNotificationDetailView: View {
         )
     }
 
-    /// 提前量文本（0=当天早上 / 1=提前 1 天 / 3=提前 3 天）
+    /// 提前量文本（0=当天 / 1=提前 1 天 / 3=提前 3 天 / 7=提前 7 天）
     private static func advanceText(_ days: Int) -> String {
         switch days {
-        case 0: return String(localized: "当天早上")
+        case 0: return String(localized: "当天")
         case 1: return String(localized: "提前 1 天")
-        default: return String(localized: "提前 3 天")
+        case 3: return String(localized: "提前 3 天")
+        default: return String(localized: "提前 \(days) 天")
         }
     }
 }
@@ -1066,36 +1314,59 @@ private struct BudgetOverrunNotificationDetailView: View {
     @State private var enabled = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                DetailNoteCard(text: String(localized: "某个预算超支的当天提醒一次，之后不再重复；花销降回预算以内后，再次超支才会再提醒——不会天天念叨。"))
+        Group {
+            if HoloUIRollout.isPersonalV3Enabled() {
+                NotificationDetailPaperScaffold(title: String(localized: "预算超支提醒")) {
+                    DetailNoteCard(text: String(localized: "某个预算超支的当天提醒一次，之后不再重复；花销降回预算以内后，再次超支才会再提醒——不会天天念叨。"))
 
-                VStack(spacing: 0) {
-                    DetailToggleRow(icon: "chart.bar.fill", title: String(localized: "预算超支提醒"), isOn: $enabled, disabled: !notificationService.isAuthorized)
-                        .onChange(of: enabled) { _, newValue in
-                            BudgetOverrunNotificationService.shared.isEnabled = newValue
+                    HoloPropertyList {
+                        DetailToggleRow(icon: "chart.bar.fill", title: String(localized: "预算超支提醒"), isOn: $enabled, disabled: !notificationService.isAuthorized)
+                            .onChange(of: enabled) { _, newValue in
+                                BudgetOverrunNotificationService.shared.isEnabled = newValue
+                            }
+                    }
+
+                    PreviewButtonRow(title: String(localized: "预览通知样式")) {
+                        sendPreviewNotification(
+                            title: String(localized: "「餐饮」预算超支了"),
+                            body: String(localized: "已花 ¥2,340，超了预算 ¥340"),
+                            category: TodoNotificationCategory.budgetOverrun
+                        )
+                    }
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: HoloSpacing.md) {
+                        DetailNoteCard(text: String(localized: "某个预算超支的当天提醒一次，之后不再重复；花销降回预算以内后，再次超支才会再提醒——不会天天念叨。"))
+
+                        VStack(spacing: 0) {
+                            DetailToggleRow(icon: "chart.bar.fill", title: String(localized: "预算超支提醒"), isOn: $enabled, disabled: !notificationService.isAuthorized)
+                                .onChange(of: enabled) { _, newValue in
+                                    BudgetOverrunNotificationService.shared.isEnabled = newValue
+                                }
                         }
-                }
-                .background(Color.holoCardBackground)
-                .cornerRadius(HoloRadius.md)
-                .opacity(notificationService.isAuthorized ? 1 : 0.5)
+                        .background(Color.holoCardBackground)
+                        .cornerRadius(HoloRadius.md)
+                        .opacity(notificationService.isAuthorized ? 1 : 0.5)
 
-                PreviewButtonRow(title: String(localized: "预览通知样式")) {
-                    sendPreviewNotification(
-                        title: String(localized: "「餐饮」预算超支了"),
-                        body: String(localized: "已花 ¥2,340，超了预算 ¥340"),
-                        category: TodoNotificationCategory.budgetOverrun
-                    )
+                        PreviewButtonRow(title: String(localized: "预览通知样式")) {
+                            sendPreviewNotification(
+                                title: String(localized: "「餐饮」预算超支了"),
+                                body: String(localized: "已花 ¥2,340，超了预算 ¥340"),
+                                category: TodoNotificationCategory.budgetOverrun
+                            )
+                        }
+                    }
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.vertical, HoloSpacing.sm)
                 }
+                .background(Color.holoBackground)
+                .navigationTitle("预算超支提醒")
+                #if canImport(UIKit)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
             }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.vertical, HoloSpacing.sm)
         }
-        .background(Color.holoBackground)
-        .navigationTitle("预算超支提醒")
-        #if canImport(UIKit)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .task {
             enabled = BudgetOverrunNotificationService.shared.isEnabled
         }
@@ -1110,21 +1381,26 @@ private struct DetailNoteCard: View {
     let text: String
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "info.circle")
-                .font(.system(size: 14))
-                .foregroundColor(.holoTextSecondary)
-                .padding(.top, 2)
+        if HoloUIRollout.isPersonalV3Enabled() {
+            HoloFootnote(text: text)
+                .padding(.vertical, 4)
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 14))
+                    .foregroundColor(.holoTextSecondary)
+                    .padding(.top, 2)
 
-            Text(text)
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(text)
+                    .font(.holoCaption)
+                    .foregroundColor(.holoTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.holoCardBackground)
+            .cornerRadius(HoloRadius.md)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.holoCardBackground)
-        .cornerRadius(HoloRadius.md)
     }
 }
 
@@ -1139,26 +1415,30 @@ private struct DetailToggleRow: View {
     var disabled: Bool = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            NotificationSettingsIconBlock(systemName: icon, tint: iconColor)
+        if HoloUIRollout.isPersonalV3Enabled() {
+            NotificationDetailTogglePaperRow(title: title, plusBadge: plusBadge, isOn: isOn, disabled: disabled)
+        } else {
+            HStack(spacing: 10) {
+                NotificationSettingsIconBlock(systemName: icon, tint: iconColor)
 
-            Text(title)
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
+                Text(title)
+                    .font(.holoBody)
+                    .foregroundColor(.holoTextPrimary)
 
-            if plusBadge {
-                NotificationSettingsPlusBadge()
+                if plusBadge {
+                    NotificationSettingsPlusBadge()
+                }
+
+                Spacer()
+
+                Toggle("", isOn: isOn)
+                    .labelsHidden()
+                    .tint(.holoPrimary)
+                    .disabled(disabled)
             }
-
-            Spacer()
-
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(.holoPrimary)
-                .disabled(disabled)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
     }
 }
 
@@ -1172,30 +1452,40 @@ private struct DetailTimeRow: View {
     var onChange: () -> Void = {}
 
     var body: some View {
-        HStack(spacing: 10) {
-            NotificationSettingsIconBlock(systemName: "clock", tint: .holoTextSecondary)
+        if HoloUIRollout.isPersonalV3Enabled() {
+            NotificationDetailTimePaperRow(
+                title: title,
+                prefix: prefix,
+                time: time,
+                disabled: disabled,
+                onChange: onChange
+            )
+        } else {
+            HStack(spacing: 10) {
+                NotificationSettingsIconBlock(systemName: "clock", tint: .holoTextSecondary)
 
-            Text(title)
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
+                Text(title)
+                    .font(.holoBody)
+                    .foregroundColor(.holoTextPrimary)
 
-            Spacer()
+                Spacer()
 
-            if let prefix {
-                Text(prefix)
-                    .font(.holoCaption)
-                    .foregroundColor(.holoPrimaryDark)
-            }
-
-            DatePicker("", selection: time, displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .disabled(disabled)
-                .onChange(of: time.wrappedValue) { _, _ in
-                    onChange()
+                if let prefix {
+                    Text(prefix)
+                        .font(.holoCaption)
+                        .foregroundColor(.holoPrimaryDark)
                 }
+
+                DatePicker("", selection: time, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .disabled(disabled)
+                    .onChange(of: time.wrappedValue) { _, _ in
+                        onChange()
+                    }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
     }
 }
 
@@ -1206,27 +1496,31 @@ private struct PreviewButtonRow: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                NotificationSettingsIconBlock(systemName: "eye", tint: .holoPrimary)
+        if HoloUIRollout.isPersonalV3Enabled() {
+            NotificationPreviewPaperButton(title: title, action: action)
+        } else {
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    NotificationSettingsIconBlock(systemName: "eye", tint: .holoPrimary)
 
-                Text(title)
-                    .font(.holoBody)
-                    .foregroundColor(.holoPrimary)
+                    Text(title)
+                        .font(.holoBody)
+                        .foregroundColor(.holoPrimary)
 
-                Spacer()
+                    Spacer()
 
-                Image(systemName: "paperplane.fill")
-                    .font(.system(size: 12))
-                    .foregroundColor(.holoPrimary.opacity(0.6))
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(.holoPrimary.opacity(0.6))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.holoPrimary.opacity(0.08))
+                .cornerRadius(HoloRadius.md)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(Color.holoPrimary.opacity(0.08))
-            .cornerRadius(HoloRadius.md)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 }
 

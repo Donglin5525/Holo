@@ -67,16 +67,13 @@ struct BudgetCategoryDetailSheet: View {
                 }
             }
         }
-        .confirmationDialog(
-            String(localized: "编辑哪个预算？"),
+        .holoBottomActionSheet(
             isPresented: $showEditPicker,
-            titleVisibility: .visible
+            title: String(localized: "编辑哪个预算？")
         ) {
-            if let overview {
-                ForEach(overview.statuses) { status in
-                    Button(editPickerLabel(status)) {
-                        editingStatus = status
-                    }
+            (overview?.statuses ?? []).map { status in
+                HoloBottomAction(editPickerLabel(status)) {
+                    editingStatus = status
                 }
             }
         }

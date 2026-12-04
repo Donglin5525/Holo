@@ -405,7 +405,7 @@ struct TaskListView: View {
 
     private var headerView: some View {
         HoloPageHeader(title: String(localized: "任务"), style: .compact, onBack: onBack) {
-            HStack(spacing: 0) {
+            HStack(spacing: HoloSpacing.xs) {
                 HoloIconButton(systemName: "magnifyingglass", title: "搜索", showsSurface: true) {
                     showSearchView = true
                 }

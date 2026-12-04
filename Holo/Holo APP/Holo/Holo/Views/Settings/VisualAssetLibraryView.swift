@@ -164,9 +164,15 @@ struct VisualAssetLibraryView: View {
         }
         .alert(String(localized: "无法访问相机"), isPresented: $cameraDenied) {
             Button(String(localized: "去设置")) {
+                #if canImport(UIKit)
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(url)
                 }
+                #else
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
+                    NSWorkspace.shared.open(url)
+                }
+                #endif
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
@@ -662,8 +668,13 @@ struct VisualAssetLibraryView: View {
     private func exportPNG(_ asset: VisualAsset) {
         let style = asset.visualMetadata.resolvedBorderStyle ?? .adaptivePaper
         let weight = asset.visualMetadata.resolvedBorderWeight
+        #if canImport(UIKit)
+        let exportScale = UIScreen.main.scale
+        #else
+        let exportScale = NSScreen.main?.backingScaleFactor ?? 2.0
+        #endif
         guard let image = StickerRenderer.renderExportImage(
-            asset: asset, borderStyle: style, borderWeight: weight, displayScale: UIScreen.main.scale),
+            asset: asset, borderStyle: style, borderWeight: weight, displayScale: exportScale),
               let png = VisualAssetImageProcessor.encodePNG(image) else {
             showToast("这张素材暂时无法导出")
             return
