@@ -61,4 +61,15 @@ final class StreamingCSVReaderLineBreakTests: XCTestCase {
         let first = String(repeating: "a", count: 64 * 1024 - 1)
         XCTAssertEqual(try records(of: first + "\r\nx,y\r\n"), [first, "x,y"])
     }
+
+    // MARK: - 导出转义 → 读回往返
+
+    func testExportEscapedNoteWithBareCRSurvivesRoundTrip() throws {
+        for note in ["a\rb", "a\r\nb", "a\nb", "a,b", "say \"hi\"", "plain"] {
+            let line = "2026/12/01,支出,\(DataExportService.escapeCSVField(note))"
+            let result = try records(of: "日期,类型,备注\r\n" + line + "\r\n")
+            XCTAssertEqual(result.count, 2, "备注 \(note.debugDescription) 导出后应仍是 1 条数据记录")
+            XCTAssertEqual(result[1], line)
+        }
+    }
 }
