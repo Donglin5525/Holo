@@ -14,6 +14,11 @@
 #                     → 默认无卡用 `HoloCardlessRow` + `HoloHairlineDivider`；仅独立实体用 `.holoSurface(.independent)`
 #   R4 rawShadow    ：Views/ 与 Components/ 禁新增裸 `.shadow(`
 #                     → 默认无阴影；仅真正悬浮容器用 `.holoSurface(.floating)`
+#   R5 rawSystemGray：Views/ 与 Components/ 禁新增裸系统灰/系统背景色（深色模式发灰）
+#                     → 改用 Color.holoToolBackground / holoToolSurface / holoInset
+#   R6 unstyledFormList：Form / List 必须去系统灰底并设 listRowBackground
+#   R7 toggleInkTint：Toggle 自身修饰链禁用会随深浅色翻转的文字/墨色当 tint（2026-12-04 东林实报设立）
+#                     → 系统开关滑块恒为纯白，深色下轨道与滑块撞成一片；暖墨观感用 .toggleStyle(.holoPaper)
 #
 # 用法：
 #   构建/CI：python3 aesthetic_guard.py
@@ -67,9 +72,69 @@ RULES = {
         "pattern": None,
         "advice": "Form / List 必须挂 .holoFormSurface()（或 .holoSheetShell()/.scrollContentBackground(.hidden)）并设置 .listRowBackground(Color.holoToolSurface)（或 Color.clear），防止深色模式露出系统灰行",
     },
+    "toggleInkTint": {
+        "pattern": None,
+        "advice": "Toggle 禁用会随深浅色翻转的文字/墨色当 tint（系统开关滑块恒为纯白，深色下轨道与滑块撞成一片）——暖墨观感用 .toggleStyle(.holoPaper)，彩色开关用 .holoPrimary / Color.holoToolAction",
+    },
 }
 
 FORM_LIST_RE = re.compile(r"^\s*(?:Form|List)\s*(?:\(|\{)")
+TOGGLE_START_RE = re.compile(r"(?<![A-Za-z0-9_.])Toggle\s*\(")
+INK_TINT_RE = re.compile(
+    r"\.tint\s*\([^\n]*\b(?:holoToolText|holoInkDeep|holoAlmanacInk|holoTextPrimary)\b(?!Secondary)"
+    r"|\.tint\s*\(\s*\.primary\s*\)"
+)
+
+
+def bracket_delta(line):
+    """一行里括号/花括号的净增量（忽略字符串字面量内的字符）。"""
+    delta = 0
+    in_str = False
+    escaped = False
+    for ch in line:
+        if escaped:
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif ch == '"':
+            in_str = not in_str
+        elif not in_str:
+            if ch in "({[":
+                delta += 1
+            elif ch in ")}]":
+                delta -= 1
+    return delta
+
+
+def toggle_chain_window(code_lines, idx):
+    """返回 Toggle 自身表达式 + 紧随其后的 . 修饰链的行窗口 [idx, end)。"""
+    n = len(code_lines)
+    depth = 0
+    end = idx
+    while end < min(n, idx + 60):
+        depth += bracket_delta(code_lines[end])
+        end += 1
+        if depth <= 0:
+            break
+    while end < n and code_lines[end].lstrip().startswith("."):
+        modifier_depth = 0
+        while end < n:
+            modifier_depth += bracket_delta(code_lines[end])
+            end += 1
+            if modifier_depth <= 0:
+                break
+    return end
+
+
+def count_ink_tinted_toggles(code_lines):
+    """检查 Toggle 自身修饰链里用会随深浅色翻转的文字/墨色当 tint 的数量。"""
+    cnt = 0
+    for idx, ln in enumerate(code_lines):
+        if TOGGLE_START_RE.search(ln):
+            window = "\n".join(code_lines[idx : toggle_chain_window(code_lines, idx)])
+            if INK_TINT_RE.search(window):
+                cnt += 1
+    return cnt
 
 
 def count_unstyled_form_lists(code_lines):
@@ -142,6 +207,8 @@ def collect_findings():
                     continue
                 if rule_name == "unstyledFormList":
                     cnt = count_unstyled_form_lists(code_lines)
+                elif rule_name == "toggleInkTint":
+                    cnt = count_ink_tinted_toggles(code_lines)
                 else:
                     pat = cfg["pattern"]
                     cnt = sum(len(pat.findall(ln)) for ln in code_lines)

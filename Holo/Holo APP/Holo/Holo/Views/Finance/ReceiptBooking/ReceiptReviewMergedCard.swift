@@ -72,9 +72,10 @@ struct ReceiptReviewMergedCard: View {
                             .frame(width: 44, height: 44)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                         // 放大镜角标：样式照 ReceiptReviewItemEditorBlock.headRow（点开弹原图）
+                        // 图标用 holoToolBackground 而非固定白：底色 holoToolText 深色下翻成近白，固定白图标会消失
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.holoToolBackground)
                             .frame(width: 16, height: 16)
                             .background(Circle().fill(Color.holoToolText))
                             .overlay(Circle().stroke(Color.holoToolBackground, lineWidth: 2))

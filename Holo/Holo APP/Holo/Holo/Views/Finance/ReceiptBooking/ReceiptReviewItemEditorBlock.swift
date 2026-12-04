@@ -77,9 +77,10 @@ struct ReceiptReviewItemEditorBlock: View {
                             .frame(width: 44, height: 44)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                         // 放大镜角标：点缩略图弹原图大图（弹层，页面位置不动）
+                        // 图标用 holoToolBackground 而非固定白：底色 holoToolText 深色下翻成近白，固定白图标会消失
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.holoToolBackground)
                             .frame(width: 16, height: 16)
                             .background(Circle().fill(Color.holoToolText))
                             .overlay(Circle().stroke(Color.holoToolBackground, lineWidth: 2))
@@ -91,12 +92,12 @@ struct ReceiptReviewItemEditorBlock: View {
                 .accessibilityLabel(Text("查看原图核对"))
             }
             Spacer(minLength: 12)
-            // fixedSize：压回内容宽让「记这笔 [开关]」紧排成组；开关用系统绿——
-            // 主按钮已是大块主题橙，同为橙则撞色（2026-10-13 东林「不和谐」反馈）
+            // fixedSize：压回内容宽让「记这笔 [开关]」紧排成组；开关用暖墨纸感开关 .holoPaper——
+            // 主按钮已是大块主题橙，同为橙则撞色（2026-10-13 东林「不和谐」反馈）；
+            // 不能给系统开关刷文字色 tint：滑块恒为纯白，深色模式下文字色翻成近白，两者撞成一片。
             Toggle("记这笔", isOn: $state.included)
                 .font(.system(size: 13))
-                .toggleStyle(.switch)
-                .tint(Color.holoToolText)
+                .toggleStyle(.holoPaper)
                 .disabled(isCommitting)
                 .fixedSize()
         }

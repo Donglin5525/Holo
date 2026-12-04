@@ -91,9 +91,10 @@
 | pbxproj_surgery.py | 手改工程文件翻车（锚点空转/ID 撞号/plutil 过但 Xcode 读不了） | 手术工具，**pbxproj 手术一律走它**（备份/断言/lint/-list 四连，失败自动回滚） | `BuildScripts/pbxproj_surgery.py`（`replace` / `insert` / `mount`——`mount --file 路径` 把测试文件四处登记一次到位，`--all-unmounted` 一次挂齐） |
 | 后端 purpose 完整性 | 新增对话类 LLM purpose 忘配 reasoningEffort（4 次实锤） | 后端测试 | `HoloBackend/tests/configPurposeCompleteness.test.js` |
 | 归档冒烟清单导出 | §8 的「清单不靠自觉」固化 | 发版前跑一次 | `BuildScripts/archive_smoke_list.py` |
+| Aesthetic Guard | 圆体数字 / `sparkles` / 旧白卡 / 裸阴影 / 裸系统灰 / 未去灰底 `Form`·`List` / `Toggle` 刷翻转文字色 tint（深色下开关看不出开关） | 构建相位脚本 + pre-commit | `BuildScripts/aesthetic_guard.py`（存量基线 `aesthetic_guard_baseline.json`，只减不增；2026-11-24 设立，12-03 增系统灰两条，12-04 增 R7 `toggleInkTint`） |
 
 **新增长守门规矩**：新守门脚本必须带 fail-closed（读不到文件/数量异常=失败）、存量用基线/白名单挂账制（不塞代码）、上线三连自验；守门自身 bug 也要修（holo_build 首版 summary 重复计数 bug 即上线当天被抓修——守门也需要被验证）。
 
 ---
 
-*最后更新：2026-11-26（§4 增「东林日用设备恒装最新开发包：排查先拿证据，禁拿『没装新包』当解释」，由记忆档入册）；上一次：2026-11-24（技术优化一轮：§9 增 Coupling Guard 耦合只减不增、Test Mount 增「独立脚本式套件必须有测试类」规则、holo_build 增构建秩序、pbxproj_surgery 增 mount；历史：1116 删主题真机闪退根治随案：§3.3 renderable 防线 + §9 机器守门清单（ForEach Guard/TestMount/BannedAPI/pre-commit/holo_build/pbxproj 手术/后端 purpose/归档清单八件）；1112 §8 归档窗口重跑 + Weight Guard 规则 5；1024 §6 推广全库；1022 §6 ChatView；0925 §7；0923 §6）*
+*最后更新：2026-12-04（§9 补 Aesthetic Guard 行并新增 R7 `toggleInkTint`：Toggle 禁刷翻转文字/墨色 tint，随深色模式开关撞色实报设立）；上一次：2026-11-26（§4 增「东林日用设备恒装最新开发包：排查先拿证据，禁拿『没装新包』当解释」，由记忆档入册）；更早：2026-11-24（技术优化一轮：§9 增 Coupling Guard 耦合只减不增、Test Mount 增「独立脚本式套件必须有测试类」规则、holo_build 增构建秩序、pbxproj_surgery 增 mount；历史：1116 删主题真机闪退根治随案：§3.3 renderable 防线 + §9 机器守门清单（ForEach Guard/TestMount/BannedAPI/pre-commit/holo_build/pbxproj 手术/后端 purpose/归档清单八件）；1112 §8 归档窗口重跑 + Weight Guard 规则 5；1024 §6 推广全库；1022 §6 ChatView；0925 §7；0923 §6）*
