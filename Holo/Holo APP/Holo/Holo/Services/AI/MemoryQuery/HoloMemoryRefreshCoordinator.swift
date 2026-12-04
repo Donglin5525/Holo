@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum HoloMemoryRefreshTarget: Codable, Equatable, Hashable, Sendable {
+nonisolated enum HoloMemoryRefreshTarget: Codable, Equatable, Hashable, Sendable {
     case domain(HoloMemoryDomain)
     case crossDomain
 
@@ -19,13 +19,14 @@ enum HoloMemoryRefreshTarget: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-enum HoloMemoryRefreshDecision: Equatable, Sendable {
+nonisolated enum HoloMemoryRefreshDecision: Equatable, Sendable {
     case none
     case scheduled([HoloMemoryRefreshTarget])
     case disabled
 }
 
-struct HoloMemoryRefreshCoordinator: Sendable {
+/// 必须保持 nonisolated（同 HoloMemoryQueryService）：存 @Sendable 异步闭包的隔离类型会被编错调用约定。
+nonisolated struct HoloMemoryRefreshCoordinator: Sendable {
     typealias Handler = @Sendable ([HoloMemoryRefreshTarget]) async -> Void
     private let handler: Handler
 

@@ -247,6 +247,12 @@ struct GoalClosureRecordV1: Codable, Equatable, Sendable, Identifiable {
     var sparklinePoints: [Double]
     var narrative: String
     var savedToGallery: Bool
+    /// 收尾类型："achieved" / "earlyStop" / "gracefulPivot"（nil 按旧字段 isEarlyStop 回退）
+    var closureKind: String? = nil
+    /// 用户亲手写下的「为什么放下/转向」原话
+    var userReason: String? = nil
+    /// 航向校准摘要（如「卸下『CFA 二级』」）
+    var pivotSummary: String? = nil
 
     var id: UUID { goalID }
 }

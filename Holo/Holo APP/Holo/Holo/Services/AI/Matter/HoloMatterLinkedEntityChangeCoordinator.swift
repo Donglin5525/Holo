@@ -22,6 +22,7 @@ import os.log
 
 nonisolated enum HoloTaskChangeKind: String, Equatable, Sendable {
     case created
+    case updated
     case dueDateChanged
     case completed
     case completionReverted
@@ -91,7 +92,10 @@ final class HoloMatterLinkedEntityChangeCoordinator {
 
         let now = Date()
         Self.bumpRevision(of: matter, at: now)
-        _ = appendLinkedEntityEvent(matter: matter, change: change, at: now)
+        // 改名/改优先级等只刷新投影，不记关联事件（事件流只记关联与完成类变化）。
+        if change.changeKind != .updated {
+            _ = appendLinkedEntityEvent(matter: matter, change: change, at: now)
+        }
         if repository.context.hasChanges {
             try repository.context.save()
         }

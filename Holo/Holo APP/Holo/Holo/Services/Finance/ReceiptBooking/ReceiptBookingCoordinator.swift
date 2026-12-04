@@ -263,7 +263,8 @@ final class ReceiptBookingCoordinator {
                         typeIsIncome: tx.isIncome,
                         confidenceAmount: tx.confidence?.amount,
                         confidenceDirection: tx.confidence?.direction,
-                        confidencePaymentStatus: tx.confidence?.paymentStatus
+                        confidencePaymentStatus: tx.confidence?.paymentStatus,
+                        isTransfer: tx.transfer != nil
                     )
                 },
                 fixedAccountUnavailable: {
@@ -333,7 +334,7 @@ final class ReceiptBookingCoordinator {
 
     // MARK: - 提交（autoCommit 路径）
 
-    private static func commitDraft(
+    static func commitDraft(
         understanding: HoloVisionUnderstanding,
         accountResolution: ReceiptAccountResolution,
         projectResolution: (resolution: ReceiptProjectResolution, dateOutsideRange: Bool),
@@ -567,7 +568,7 @@ final class ReceiptBookingCoordinator {
         return true
     }
 
-    private static func makeReviewSnapshot(
+    static func makeReviewSnapshot(
         understanding: HoloVisionUnderstanding,
         reasons: [ReceiptBookingReason],
         capturedAt: Date,

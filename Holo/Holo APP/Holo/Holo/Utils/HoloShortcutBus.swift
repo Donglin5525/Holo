@@ -22,6 +22,10 @@ enum HoloShortcutAction: Equatable {
     case openSettings
     /// Cmd+1…9：侧边栏直跳（iPad v2 骨架；iPhone 由 ContentView 映射到主 tab）
     case goToSidebar(HoloSidebarDestination)
+    /// Cmd+K：打开全局快速命令面板（纸本工作台 v3）
+    case openCommandPalette
+    /// Cmd+Option+S：展开/收起侧边栏或竖屏浮层抽屉（纸本工作台 v3）
+    case toggleSidebar
     /// Mac ⌘1/⌘2：工作台模块切换（2026-10-28 任务模块迁移；iOS 侧无订阅方，安全忽略）
     case switchToThoughts
     case switchToTasks

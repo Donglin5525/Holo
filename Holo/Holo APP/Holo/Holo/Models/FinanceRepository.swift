@@ -365,7 +365,8 @@ class FinanceRepository {
     /// 交易写操作落库后的统一广播（单一水龙头）：预算/账本/看板/统计/今天页等
     /// 视图均监听 `.financeDataDidChange` 重算；入口层不得各自补发——
     /// 任何新入口漏发该通知，用户看到的预算与汇总就停在旧数。
-    private func broadcastFinanceDataDidChange() {
+    /// internal：账户/分类等扩展文件（+Accounts / +Categories）保存后也要广播同一水龙头。
+    func broadcastFinanceDataDidChange() {
         NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
     }
 
@@ -435,6 +436,9 @@ class FinanceRepository {
             }
             transaction.amount = NSDecimalNumber(decimal: amount)
         }
+        if let type = updates.type {
+            transaction.type = type.rawValue
+        }
         if let cat = updates.category {
             try validateTransactionCategory(cat)
             transaction.category = cat
@@ -449,7 +453,15 @@ class FinanceRepository {
         if let acc = updates.account { transaction.account = acc }
         if let date = updates.date { transaction.date = date }
         // note/remark 传空串 = 清空（与纪念日同款约定）；nil 才是「不修改」
-        if let note = updates.note { transaction.note = note.isEmpty ? nil : note }
+        if let note = updates.note {
+            let newNote = note.isEmpty ? nil : note
+            // 备注被改写后，记账时的 AI 候选词已不代表这笔是什么：一并清掉，
+            // 否则搜索旧词仍会命中、分类纠正也会被学到旧候选词上。
+            if newNote?.trimmingCharacters(in: .whitespacesAndNewlines) != transaction.note?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                transaction.aiCandidate = nil
+            }
+            transaction.note = newNote
+        }
         if let remark = updates.remark { transaction.remark = remark.isEmpty ? nil : remark }
         if let tags = updates.tags { transaction.tags = tags }
         // 项目挂靠三态：外层 nil=不修改；内层 nil=解除挂靠；非 nil=改挂该项目。
@@ -1311,6 +1323,7 @@ class FinanceRepository {
 
 struct TransactionUpdates {
     var amount: Decimal?
+    var type: TransactionType?
     var category: Category?
     var account: Account?
     var date: Date?

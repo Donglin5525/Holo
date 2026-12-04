@@ -139,6 +139,20 @@ nonisolated enum HoloWidgetDeepLink: Equatable {
     case chat(prefill: String?)
     /// 今日全览小组件：回到首页今日看板
     case dailyKanban
+    /// 锁定态小组件：直达 Holo Plus 订阅页
+    case plusPaywall
+
+    /// 是否需要 Holo Plus 才允许直达（快捷录入入口对免费用户开放，数据/总览类小组件保留 Plus）
+    var requiresPlus: Bool {
+        switch self {
+        case .ai, .addTransaction, .recordThought, .addTask:
+            return false
+        case .plusPaywall, .financeAnalysis, .thoughtDetail, .habits, .tasks, .taskDetail,
+             .goalDetail, .anniversaries, .health, .memoryGallery, .memoryInsight,
+             .insightFollowUp, .chat, .dailyKanban:
+            return true
+        }
+    }
 
     static func parse(_ url: URL) -> HoloWidgetDeepLink? {
         guard url.scheme == "holo" else { return nil }
@@ -148,6 +162,8 @@ nonisolated enum HoloWidgetDeepLink: Equatable {
             .joined()
 
         switch path {
+        case "plus":
+            return .plusPaywall
         case "ai":
             return .ai(voiceInput: url.queryValue(for: "voiceInput") == "true")
         case "chat":
@@ -222,6 +238,7 @@ nonisolated enum HoloWidgetDeepLink: Equatable {
         case .health: return "health"
         case .memoryGallery, .memoryInsight: return "memory"
         case .dailyKanban: return "dailyKanban"
+        case .plusPaywall: return "plusPaywall"
         }
     }
 }
@@ -265,6 +282,20 @@ nonisolated struct HoloWidgetFinanceSnapshot: Codable, Equatable {
     /// 今日支出：直接复用 weekExpense 末尾 isToday 桶，零破坏性兼容旧快照
     var todayExpense: Double {
         weekExpense?.last(where: \.isToday)?.amount ?? 0
+    }
+
+    static func empty(date: Date = Date(), calendar: Calendar = .current) -> HoloWidgetFinanceSnapshot {
+        let dayRange = calendar.range(of: .day, in: .month, for: date)
+        return HoloWidgetFinanceSnapshot(
+            monthExpense: 0,
+            monthIncome: 0,
+            monthBudget: nil,
+            dayOfMonth: calendar.component(.day, from: date),
+            daysInMonth: dayRange?.count ?? 30,
+            weekExpense: nil,
+            topCategories: nil,
+            updatedAt: date
+        )
     }
 }
 
@@ -438,21 +469,27 @@ nonisolated struct HoloWidgetTodoSnapshot: Codable, Equatable {
                     title: String(localized: "回复小组件设计稿意见"),
                     isCompleted: false,
                     priority: 3,
-                    isOverdue: false
+                    isOverdue: false,
+                    priorityTag: "P1",
+                    urgencyScore: 9
                 ),
                 HoloWidgetTodoItem(
                     id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
                     title: String(localized: "预约牙医复诊"),
                     isCompleted: false,
                     priority: 2,
-                    isOverdue: false
+                    isOverdue: false,
+                    priorityTag: "P1",
+                    urgencyScore: 8
                 ),
                 HoloWidgetTodoItem(
                     id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
                     title: String(localized: "给妈妈打电话"),
                     isCompleted: false,
                     priority: 1,
-                    isOverdue: false
+                    isOverdue: false,
+                    priorityTag: "P2",
+                    urgencyScore: 6
                 ),
                 HoloWidgetTodoItem(
                     id: UUID(uuidString: "44444444-4444-4444-4444-444444444444")!,
@@ -473,9 +510,13 @@ nonisolated struct HoloWidgetTodoItem: Codable, Equatable, Identifiable {
     let id: UUID
     let title: String
     let isCompleted: Bool
-    /// 3=紧急 2=高 1=中 0=低（TodoTask.priority 同口径）
+    /// 3=紧急 2=高 1=中 0=低（TodoTask.priority 同口径，兼容旧快照）
     let priority: Int
     let isOverdue: Bool
+    /// 新四象限重要度/紧急度标签（如 "P1" / "P2" / "P3"，旧快照缺省为 nil）
+    var priorityTag: String? = nil
+    /// 新四象限紧急分（重要×2+紧急，3-9 分；旧快照缺省为 nil）
+    var urgencyScore: Int? = nil
 
     var detailDeepLink: URL {
         URL(string: "holo://tasks/detail?id=\(id.uuidString)") ?? URL(string: "holo://tasks")!
@@ -605,7 +646,7 @@ nonisolated struct HoloWidgetAnniversarySnapshot: Codable, Equatable {
                 HoloWidgetAnniversaryItem(
                     id: UUID(uuidString: "33333333-3333-3333-3333-333333333333")!,
                     title: String(localized: "领证纪念日"),
-                    icon: "sparkles",
+                    icon: "star.fill",
                     monthText: String(localized: "12月"),
                     dayText: "12",
                     dateText: String(localized: "12.12 · 周六"),

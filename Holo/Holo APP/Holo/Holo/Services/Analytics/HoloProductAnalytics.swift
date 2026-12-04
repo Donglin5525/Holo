@@ -86,6 +86,10 @@ enum HoloProductEventName: String, CaseIterable {
     case notificationSettingsChanged = "notification_settings_changed"
     /// 小组件点击进入 App；widget=组件族标识（todo/goal/habit/…），action=tap
     case widgetEngaged = "widget_engaged"
+    // v2.5（2026-12-02）：通知询问漏斗
+    /// 通知询问各阶段；stage=primer_shown/primer_accepted/primer_declined/primer_dismissed/
+    /// system_shown/system_granted/system_denied，source=询问入口（NotificationPromptSource）
+    case notificationPrompt = "notification_prompt"
 }
 
 /// 待上报事件（字段与后端 normalizeProductEvent 一一对应）
@@ -330,6 +334,12 @@ nonisolated final class HoloProductAnalytics {
     /// 用户拨动通知设置行开关；enabled 取拨动后的新值
     func trackNotificationSettingsChanged(scope: NotificationSettingScope, enabled: Bool) {
         track(.notificationSettingsChanged, ["scope": scope.rawValue, "enabled": enabled ? "true" : "false"])
+    }
+
+    /// 通知询问漏斗：每个询问入口的说明页与系统弹窗结果都经此上报（统一出口见
+    /// NotificationPermissionCoordinator），按 source 拆分才看得出哪个入口真在转化
+    func trackNotificationPrompt(stage: NotificationPromptStage, source: NotificationPromptSource) {
+        track(.notificationPrompt, ["stage": stage.rawValue, "source": source.rawValue])
     }
 
     // MARK: - 推送权限状态快照（v2.2）

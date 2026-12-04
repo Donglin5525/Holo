@@ -6,6 +6,9 @@
 //
 
 import Foundation
+import os.log
+
+private let memoryInjectionLogger = Logger(subsystem: "com.holo.app", category: "MemoryInjection")
 
 enum AIUserContextPurpose {
     case chat
@@ -40,6 +43,9 @@ enum AIUserContextMessageBuilder {
         }
 
         if purpose == .chat {
+            message += "\n\n--- 数据一致性 ---"
+            message += "\n规则：以上「当前用户上下文」和本轮工具查回的数据是最新实时真相；与历史对话、长期记忆或画像里的旧金额、旧名称、旧状态不一致时，一律以实时数据为准（用户可能刚手动改过或删过原记录）。"
+
             let decision = HoloExpressionDecisionEngine.decide(for: context, userText: userText)
             message += "\n\n--- 表达强度 ---"
             message += "\n\(decision.promptSummary)"
@@ -83,20 +89,30 @@ enum AIUserContextMessageBuilder {
 
         // 聊天场景：注入记忆摘要 + 动态用户画像与跨模块洞察（2026-11-20 Phase 4）
         if purpose == .chat {
-            if HoloAIFeatureFlags.memorySummaryInjectionEnabled,
-               let memorySummary = context.memorySummary {
+            // 诊断日志（2026-11-28）：只记数量与开关状态，不记任何记忆正文。
+            // 用于回答「这次回答到底带没带记忆」——后端日志默认不留请求正文，只能在端上留证。
+            let memorySwitchOn = HoloAIFeatureFlags.memorySummaryInjectionEnabled
+            var memoryCount = 0
+            if memorySwitchOn, let memorySummary = context.memorySummary {
                 let envelope = HoloMemoryContextEnvelope.render(memorySummary)
                 if !envelope.isEmpty {
                     message += "\n\n" + envelope
+                    memoryCount = memorySummary.entries.count
                 }
             }
-            if HoloAIDataProcessingConsent.shared.isGranted,
+            var portraitInjected = false
+            let consentGranted = HoloAIDataProcessingConsent.shared.isGranted
+            if consentGranted,
                let portraitBlock = HoloPortraitContextInjector.renderForChat(
                    store: HoloPortraitSynthesisRuntime.loadStore(),
                    userText: userText
                ) {
                 message += "\n\n" + portraitBlock
+                portraitInjected = true
             }
+            memoryInjectionLogger.info(
+                "chat 记忆注入：开关=\(memorySwitchOn, privacy: .public) 记忆条数=\(memoryCount, privacy: .public) 画像=\(portraitInjected, privacy: .public) AI授权=\(consentGranted, privacy: .public)"
+            )
         }
 
         return message

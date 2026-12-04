@@ -94,7 +94,7 @@ final class CreditCardDueReminderScheduler {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             switch settings.authorizationStatus {
             case .notDetermined:
-                _ = try? await TodoNotificationService.shared.requestAuthorization()
+                await TodoNotificationService.shared.requestAuthorization(source: .creditCard)
             case .denied:
                 HoloToastCenter.shared.show(
                     String(localized: "通知权限已关闭，请在系统设置中开启后才能收到还款提醒"),

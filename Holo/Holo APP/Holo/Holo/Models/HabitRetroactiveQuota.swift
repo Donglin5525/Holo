@@ -26,10 +26,18 @@ enum HabitRetroactiveQuota {
 
     private static let keyPrefix = "habitRetroactiveQuota.used."
 
-    private static var currentKey: String {
+    private static let monthFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM"
-        return keyPrefix + formatter.string(from: Date())
+        return formatter
+    }()
+
+    private static var currentKey: String {
+        keyPrefix + monthFormatter.string(from: Date())
+    }
+
+    private static func key(for date: Date) -> String {
+        keyPrefix + monthFormatter.string(from: date)
     }
 
     /// 本月已用补签次数
@@ -45,6 +53,15 @@ enum HabitRetroactiveQuota {
     /// 消耗一次额度（仅写入成功后调用）
     static func consume(defaults: UserDefaults = .standard) {
         defaults.set(usedCount(defaults: defaults) + 1, forKey: currentKey)
+    }
+
+    /// 退回一次额度（撤销补录时调用）。按补录当时的月份记账：跨月撤销只影响旧月计数，
+    /// 不会让本月凭空多出次数。计数只存数字、认不出当时是否 Plus，所以与 consume 同口径由调用方按当前权益决定是否退。
+    static func refund(consumedAt: Date, defaults: UserDefaults = .standard) {
+        let key = key(for: consumedAt)
+        let used = defaults.integer(forKey: key)
+        guard used > 0 else { return }
+        defaults.set(used - 1, forKey: key)
     }
 
     /// 调试/测试用：清空当月计数

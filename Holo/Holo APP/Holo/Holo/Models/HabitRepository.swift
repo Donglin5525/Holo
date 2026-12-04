@@ -887,6 +887,52 @@ class HabitRepository: ObservableObject {
         return .success(streakBefore: streakBefore, streakAfter: streakAfter)
     }
 
+    /// 补签窗口内已被补录的日子（升序，元素为 startOfDay）
+    func retroactiveDaysInWindow(for habit: Habit) -> [Date] {
+        guard retroactiveSupported(habit) else { return [] }
+        let calendar = Calendar.current
+        return retroactiveWindowDays(for: habit, calendar: calendar).filter { retroactiveRecord(for: habit, on: $0) != nil }
+    }
+
+    /// 该日的补录记录（最近一条；没有则 nil）。归属日与补录写入同口径。
+    func retroactiveRecord(for habit: Habit, on day: Date) -> HabitRecord? {
+        let dayStart = Calendar.current.startOfDay(for: day)
+        return records(for: habit, on: dayStart)
+            .filter { $0.isRetroactive && $0.deletedAt == nil && (habit.isCheckInType ? $0.isCompleted : true) }
+            .max { $0.createdAt < $1.createdAt }
+    }
+
+    /// 撤销一次补录：打卡型翻回未完成（与当日取消打卡同形态），数值型删除这条补录记录。
+    /// - Returns: 是否撤销了记录（false = 该日没有可撤销的补录，不抛错）
+    @discardableResult
+    func undoRetroactiveCheckIn(for habit: Habit, on day: Date) throws -> Bool {
+        guard let record = retroactiveRecord(for: habit, on: day) else { return false }
+        let consumedAt = record.createdAt
+        if habit.isCheckInType {
+            record.isCompleted = false
+            record.isRetroactive = false
+            try context.save()
+        } else {
+            try deleteRecord(record)
+        }
+        // 额度与扣减同口径：Plus 无限，不退；免费用户退回补录当月的次数
+        if !HoloEntitlementState.shared.isPlusActive {
+            HabitRetroactiveQuota.refund(consumedAt: consumedAt)
+        }
+        notifyDataChange(habitId: habit.id)
+        return true
+    }
+
+    /// 补签窗口内的全部日子（升序）：最近 N 天的过去日期，不早于习惯创建日
+    private func retroactiveWindowDays(for habit: Habit, calendar: Calendar) -> [Date] {
+        let today = habit.currentDay(calendar: calendar)
+        let createdDay = habit.creationDay(calendar: calendar)
+        return stride(from: -(HabitRetroactivePolicy.lookbackDays - 1), through: -1, by: 1).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today), day >= createdDay else { return nil }
+            return day
+        }
+    }
+
     /// 该习惯是否支持补签：打卡型/数值型的好习惯（坏习惯不参与）
     private func retroactiveSupported(_ habit: Habit) -> Bool {
         guard !habit.isBadHabit else { return false }

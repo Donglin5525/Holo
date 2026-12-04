@@ -35,10 +35,39 @@ struct DiscoveryMemoryReviewService {
     /// ignoresCache 强制重算。
     @MainActor private static var cachedResult: Result?
     @MainActor private static var cachedAt: Date?
+    @MainActor private static var cacheInvalidationTokens: [NSObjectProtocol] = []
 
     static let cacheTTL: TimeInterval = 300
 
+    /// 任一业务域数据变更时自动失效短缓存，避免用户改完账单/任务/习惯/想法后
+    /// 在 5 分钟内再打开审阅页仍命中旧结果。
+    @MainActor
+    static func invalidateCache() {
+        cachedResult = nil
+        cachedAt = nil
+    }
+
+    @MainActor
+    private static func installCacheInvalidationObserversIfNeeded() {
+        guard cacheInvalidationTokens.isEmpty else { return }
+        let names: [Notification.Name] = [
+            .financeDataDidChange,
+            .habitDataDidChange,
+            .todoDataDidChange,
+            .thoughtDataDidChange,
+            .goalDataDidChange
+        ]
+        cacheInvalidationTokens = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Task { @MainActor in
+                    invalidateCache()
+                }
+            }
+        }
+    }
+
     func review(ignoresCache: Bool = false) async throws -> Result {
+        Self.installCacheInvalidationObserversIfNeeded()
         if !ignoresCache, let cached = Self.cachedResult,
            Date().timeIntervalSince(Self.cachedAt ?? .distantPast) < Self.cacheTTL {
             return cached

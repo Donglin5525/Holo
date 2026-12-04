@@ -57,7 +57,7 @@ final class ReceiptBookingNotificationService {
         case .authorized, .provisional, .ephemeral:
             return true
         case .notDetermined:
-            return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            return await NotificationPermissionCoordinator.shared.requestSystemAuthorization(source: .receiptBooking)
         default:
             return false
         }

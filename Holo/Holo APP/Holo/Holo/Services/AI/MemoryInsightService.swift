@@ -292,7 +292,30 @@ final class MemoryInsightService {
         )
 
         // 10. 发送洞察生成完成通知（供长期记忆候选提取使用）
-        let cardPayloads: [[String: Any]] = processedPayload.cards.compactMap { card in
+        let cardPayloads = Self.cardPayloads(from: processedPayload)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: .memoryInsightDidGenerate,
+                object: nil,
+                userInfo: [
+                    "insightID": insight.id.uuidString,
+                    "cards": cardPayloads,
+                    "periodType": periodType.rawValue,
+                    "periodStart": insight.periodStart,
+                    "periodEnd": insight.periodEnd,
+                    "payload": processedPayload
+                ]
+            )
+        }
+
+        logger.info("洞察生成成功：\(periodType.rawValue)")
+        return insight
+    }
+
+    /// 洞察完成通知里的 cards（旧链路 HoloLongTermMemoryCandidateObserver 据此抽长期记忆候选）。
+    /// 本地与云端生成共用本函数：云端此前不带 cards，会让记忆候选静默丢失。
+    static func cardPayloads(from insightPayload: MemoryInsightPayload) -> [[String: Any]] {
+        insightPayload.cards.compactMap { card in
             guard card.patternType != nil, !card.evidence.isEmpty else { return nil }
 
             var payload: [String: Any] = [
@@ -319,23 +342,6 @@ final class MemoryInsightService {
 
             return payload
         }
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(
-                name: .memoryInsightDidGenerate,
-                object: nil,
-                userInfo: [
-                    "insightID": insight.id.uuidString,
-                    "cards": cardPayloads,
-                    "periodType": periodType.rawValue,
-                    "periodStart": insight.periodStart,
-                    "periodEnd": insight.periodEnd,
-                    "payload": processedPayload
-                ]
-            )
-        }
-
-        logger.info("洞察生成成功：\(periodType.rawValue)")
-        return insight
     }
 
     // MARK: - Mark Stale

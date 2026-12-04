@@ -57,35 +57,13 @@ final class MemoryInsightBackgroundService {
         #endif
     }
 
-    /// 调度后台任务（用户开启后台自动生成后调用）
+    /// 不再排期后台生成（2026-12-04 洞察可信度方案）：
+    /// BGAppRefreshTask 只有约 30s，而洞察生成要 ~40s，后台结构上做不完——
+    /// 生产 60% 的洞察请求因此在中途断连。自动生成改为「打开 App 时发起云端任务」。
+    /// 保留方法名是为了调用点清理历史排期（老版本已提交的任务），不再提交新任务。
     func scheduleBackgroundTask() {
-        #if canImport(UIKit)
-        bgScheduleBackgroundTask()
-        #endif
+        cancelScheduledTask()
     }
-
-    #if canImport(UIKit)
-    private func bgScheduleBackgroundTask() {
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
-        let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
-        // 正常最早 1 小时后；额度耗尽时延后到 resetAt，避免系统唤醒后再次撞 429；
-        // 谷时段门控（2026-10-09 降本）：再取「下一个谷窗起点」，让系统唤醒落在谷价时段。
-        request.earliestBeginDate = max(
-            max(
-                Date().addingTimeInterval(3600),
-                automaticQuotaCooldownUntil() ?? .distantPast
-            ),
-            HoloAIWindowPolicy.nextValleyStart()
-        )
-
-        do {
-            try BGTaskScheduler.shared.submit(request)
-            logger.info("后台洞察生成任务已调度")
-        } catch {
-            logger.error("调度后台任务失败：\(error.localizedDescription)")
-        }
-    }
-    #endif
 
     /// 取消后台任务
     func cancelScheduledTask() {
@@ -98,118 +76,34 @@ final class MemoryInsightBackgroundService {
     // MARK: - Task Handler
 
     #if canImport(UIKit)
+    /// 老版本残留的后台任务被系统唤醒时的空处理器：直接结束，不生成。
+    /// 必须保留 register，否则系统唤醒未注册的任务标识会出错。
     private func handleBackgroundTask(_ task: BGAppRefreshTask) async {
-        // 设置过期处理
-        task.expirationHandler = {
-            task.setTaskCompleted(success: false)
-        }
-
-        let settings = MemoryInsightScheduleSettings.shared
-        let service = MemoryInsightService.shared
-        guard service.isAIConfigured else {
-            logger.info("AI 未配置，跳过后台生成")
-            task.setTaskCompleted(success: false)
-            return
-        }
-
-        let repository = MemoryInsightRepository()
-
-        guard canAttemptAutomaticInsight() else {
-            finishBackgroundTask(task)
-            return
-        }
-
-        // 周观察自动生成受独立开关控制（2026-10-23 前=不受任何开关控制恒自动，迁移默认开保持原行为）。
-        if settings.weeklyAutoGenerationEnabled {
-            await generatePreviousWeekObservationIfNeeded(
-                service: service,
-                repository: repository
-            )
-        }
-
-        guard canAttemptAutomaticInsight() else {
-            finishBackgroundTask(task)
-            return
-        }
-
-        guard settings.backgroundAutoGenerationEnabled else {
-            task.setTaskCompleted(success: true)
-            scheduleBackgroundTask()
-            return
-        }
-
-        // 生成今日洞察（当天有足够数据时）
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) {
-            if let existing = try? repository.fetchInsight(
-                periodType: .daily, start: today, end: tomorrow
-            ), existing.insightStatus == .ready {
-                logger.info("日洞察已存在且为 ready，跳过")
-            } else {
-                do {
-                    let insight = try await service.generateInsight(
-                        periodType: .daily,
-                        start: today,
-                        end: tomorrow,
-                        forceRefresh: false
-                    )
-                    logger.info("后台日洞察生成成功：\(insight.title)")
-                } catch {
-                    if let quotaError = error as? HoloQuotaError {
-                        recordAutomaticQuotaCooldown(quotaError, scope: "后台日洞察")
-                        finishBackgroundTask(task)
-                        return
-                    }
-                    logger.error("后台日洞察生成失败：\(error.localizedDescription)")
-                }
-            }
-        }
-
-        guard canAttemptAutomaticInsight() else {
-            finishBackgroundTask(task)
-            return
-        }
-
-        // 生成月度洞察（使用智能回退）
-        let (monthStart, monthEnd, monthFallback) = MemoryInsightContextBuilder.effectivePeriodRange(
-            periodType: .monthly, referenceDate: Date()
-        )
-
-        if monthFallback {
-            // 回退到上月，检查上月洞察是否已存在
-            if let existing = try? repository.fetchInsight(
-                periodType: .monthly, start: monthStart, end: monthEnd
-            ), existing.insightStatus == .ready {
-                logger.info("上月月度洞察已存在，跳过")
-            } else {
-                do {
-                    let insight = try await service.generateInsight(
-                        periodType: .monthly,
-                        start: monthStart,
-                        end: monthEnd,
-                        forceRefresh: false
-                    )
-                    logger.info("后台月度洞察生成成功：\(insight.title)")
-                } catch {
-                    if let quotaError = error as? HoloQuotaError {
-                        recordAutomaticQuotaCooldown(quotaError, scope: "后台月度洞察")
-                        finishBackgroundTask(task)
-                        return
-                    }
-                    logger.error("后台月度洞察生成失败：\(error.localizedDescription)")
-                }
-            }
-        }
-
-        finishBackgroundTask(task)
-    }
-
-    private func finishBackgroundTask(_ task: BGAppRefreshTask) {
+        logger.info("后台洞察任务已退役，直接结束")
         task.setTaskCompleted(success: true)
-        scheduleBackgroundTask()
     }
     #endif
+
+    // MARK: - Route
+
+    /// 自动生成的去向决策（云端 / 既有本地前台补偿 / 跳过）。输入全部取现状，逻辑见 HoloInsightCloudRoutePolicy。
+    private func autoRoute(for periodType: MemoryInsightPeriodType, periodStart: Date) -> HoloInsightRoute {
+        let record = HoloInsightAutoAttemptLedger().record(
+            for: HoloInsightAutoAttemptLedger.periodKey(periodType, start: periodStart)
+        )
+        let entitlement = HoloEntitlementState.shared
+        return HoloInsightCloudRoutePolicy.decide(HoloInsightRouteInput(
+            trigger: .automatic,
+            periodType: periodType,
+            cloudRolloutEnabled: HoloAIFeatureFlags.galleryInsightCloudEnabled,
+            cloudConsentGranted: HoloCloudAnalysisService.privacyConsented,
+            quotaRemaining: entitlement.quotas["memoryInsight"]?.remaining,
+            isPlus: entitlement.hasSettledStatus ? entitlement.isPlusActive : nil,
+            cloudSlotFree: !HoloCloudAnalysisService.shared.hasActiveTask,
+            autoFailureCount: record.failureCount,
+            lastAutoFailureAt: record.lastFailureAt
+        ))
+    }
 
     // MARK: - Foreground Compensation
 
@@ -225,6 +119,10 @@ final class MemoryInsightBackgroundService {
 
         let settings = MemoryInsightScheduleSettings.shared
         let service = MemoryInsightService.shared
+        // 先收口上次被系统挂起/杀掉遗留的「生成中」僵尸记录（本进程正在生成时不动）
+        if !service.isGenerating {
+            MemoryInsightRepository().sweepAbandonedGenerating()
+        }
         guard service.isAIConfigured else { return }
         // 用户主动生成的周期回放优先，自动补偿稍后再做，避免抢占唯一生成通道。
         guard !HoloPeriodReplayCoordinator.shared.hasActiveUserReplay else {
@@ -255,7 +153,11 @@ final class MemoryInsightBackgroundService {
                 periodType: .daily, start: today, end: tomorrow
             ) {
                 // 日洞察已存在，跳过
-            } else {
+            } else if case .cloud = autoRoute(for: .daily, periodStart: today) {
+                await HoloPeriodReplayCoordinator.shared.startSilently(
+                    periodType: .daily, start: today, end: tomorrow
+                )
+            } else if case .local = autoRoute(for: .daily, periodStart: today) {
                 logger.info("前台补偿：尝试生成日洞察")
                 do {
                     _ = try await service.generateInsight(
@@ -287,7 +189,11 @@ final class MemoryInsightBackgroundService {
                 periodType: .monthly, start: monthStart, end: monthEnd
             ) {
                 // 上月洞察已存在，跳过
-            } else {
+            } else if case .cloud = autoRoute(for: .monthly, periodStart: monthStart) {
+                await HoloPeriodReplayCoordinator.shared.startSilently(
+                    periodType: .monthly, start: monthStart, end: monthEnd
+                )
+            } else if case .local = autoRoute(for: .monthly, periodStart: monthStart) {
                 logger.info("前台补偿：尝试生成月度洞察")
                 do {
                     _ = try await service.generateInsight(
@@ -332,6 +238,19 @@ final class MemoryInsightBackgroundService {
         ), existing.insightStatus == .ready || existing.insightStatus == .stale {
             logger.info("上周洞察已存在，跳过重复生成")
             return
+        }
+
+        switch autoRoute(for: .weekly, periodStart: period.start) {
+        case .cloud:
+            // 交给云端：只上传素材，用户随时可离开，完成后推送；不占本地 40s 生成窗口
+            await HoloPeriodReplayCoordinator.shared.startSilently(
+                periodType: .weekly, start: period.start, end: period.end
+            )
+            return
+        case .skip, .needsCloudConsent:
+            return
+        case .local:
+            break
         }
 
         do {

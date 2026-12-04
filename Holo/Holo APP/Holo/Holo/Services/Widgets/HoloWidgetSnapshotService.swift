@@ -277,7 +277,7 @@ final class HoloWidgetSnapshotService {
         var buckets: [String: Bucket] = [:]
         for transaction in monthTransactions where transaction.statisticsType == .expense {
             let name = transaction.category?.name ?? "未分类"
-            let colorHex = transaction.category?.color ?? "#F46D38"
+            let colorHex = transaction.category?.resolvedColorHex ?? HoloEntityPalette.terracotta.lightHex
             buckets[name, default: Bucket(name: name, colorHex: colorHex, sum: 0)]
                 .sum += transaction.statisticsAmount
         }
@@ -289,7 +289,11 @@ final class HoloWidgetSnapshotService {
     }
 
     func refreshThoughtMemorySnapshot(date: Date = Date()) {
-        guard let pool = buildThoughtWalkPool(date: date) else { return }
+        let pool = buildThoughtWalkPool(date: date) ?? HoloWidgetThoughtWalkSnapshot(
+            items: [],
+            featuredIndex: 0,
+            updatedAt: date
+        )
         try? store.writeThoughtWalkPool(pool)
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.thoughtMemory.rawValue)
     }
@@ -379,6 +383,7 @@ final class HoloWidgetSnapshotService {
         guard !activeGoals.isEmpty else {
             try? store.writeGoal(.empty(date: date))
             WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.goal.rawValue)
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
             return
         }
 
@@ -421,6 +426,7 @@ final class HoloWidgetSnapshotService {
 
         try? store.writeGoal(HoloWidgetGoalSnapshot(goal: items.first, updatedAt: date, goals: items))
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.goal.rawValue)
+        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
     }
 
     private func goalForecastText(_ metric: GoalMetricProgress) -> String? {
@@ -464,6 +470,7 @@ final class HoloWidgetSnapshotService {
 
         try? store.writeAnniversary(HoloWidgetAnniversarySnapshot(items: Array(items), updatedAt: date))
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.anniversary.rawValue)
+        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
     }
 
     // MARK: - 今日健康快照

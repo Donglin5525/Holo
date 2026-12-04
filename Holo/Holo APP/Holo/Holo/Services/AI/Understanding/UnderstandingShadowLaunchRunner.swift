@@ -32,7 +32,15 @@ struct UnderstandingShadowRunOverlay: View {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color(uiColor: .systemBackground)))
+            .background(RoundedRectangle(cornerRadius: 10).fill(summaryCardBackground))
+    }
+
+    private var summaryCardBackground: Color {
+        #if canImport(UIKit)
+        Color(uiColor: .systemBackground)
+        #else
+        Color(nsColor: .windowBackgroundColor)
+        #endif
     }
 
     var body: some View {

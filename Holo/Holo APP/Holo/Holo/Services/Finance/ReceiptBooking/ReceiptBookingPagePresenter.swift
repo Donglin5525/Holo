@@ -17,6 +17,8 @@ import Foundation
 enum ReceiptBookingPage: Hashable, Identifiable {
     /// 待复核直达（完整方案 §25.3）
     case review(draftID: UUID)
+    /// 全能截图捕捉 · 统一复核页（复合图 / 待办 / 想法）
+    case captureReview(draftID: UUID)
     /// 最近结果 → 识图记账设置页
     case bookingSettings(resultID: UUID)
 

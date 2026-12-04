@@ -19,7 +19,8 @@ enum HoloWidgetHabitTodoSnapshotWriter {
     static func refreshHabitSnapshot(
         repository: HabitRepository,
         store: HoloWidgetSnapshotStore = HoloWidgetSnapshotStore(),
-        date: Date = Date()
+        date: Date = Date(),
+        reloadTimelines: Bool = true
     ) {
         let progress = repository.getTodayCheckInProgress()
         let weekPatterns = repository.getWeekCompletionPatterns()
@@ -54,8 +55,10 @@ enum HoloWidgetHabitTodoSnapshotWriter {
             updatedAt: date
         )
         try? store.writeHabit(snapshot)
-        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.habit.rawValue)
-        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
+        if reloadTimelines {
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.habit.rawValue)
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
+        }
     }
 
     // MARK: - 今日待办
@@ -63,7 +66,8 @@ enum HoloWidgetHabitTodoSnapshotWriter {
     static func refreshTodoSnapshot(
         context: NSManagedObjectContext,
         store: HoloWidgetSnapshotStore = HoloWidgetSnapshotStore(),
-        date: Date = Date()
+        date: Date = Date(),
+        reloadTimelines: Bool = true
     ) {
         // 与任务页「今日」筛选同口径：今天到期 + 逾期未完成。
         // 两个列表存在交集（今天到期且已逾期），按 id 去重，避免组件出现重复行。
@@ -71,7 +75,12 @@ enum HoloWidgetHabitTodoSnapshotWriter {
         var pending = (TodoCompletionCore.getTodayTasks(in: context) + TodoCompletionCore.getOverdueTasks(in: context)).filter {
             seen.insert($0.id).inserted
         }
+        let calendar = Calendar.current
         pending.sort { lhs, rhs in
+            if lhs.isOverdue != rhs.isOverdue { return lhs.isOverdue }
+            let lhsScore = urgencyScore(for: lhs, now: date, calendar: calendar)
+            let rhsScore = urgencyScore(for: rhs, now: date, calendar: calendar)
+            if lhsScore != rhsScore { return lhsScore > rhsScore }
             if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
             let lhsDue = lhs.dueDate ?? .distantFuture
             let rhsDue = rhs.dueDate ?? .distantFuture
@@ -85,12 +94,15 @@ enum HoloWidgetHabitTodoSnapshotWriter {
             .max { $0.updatedAt < $1.updatedAt }
 
         var items = pending.prefix(5).map { task in
-            HoloWidgetTodoItem(
+            let score = urgencyScore(for: task, now: date, calendar: calendar)
+            return HoloWidgetTodoItem(
                 id: task.id,
                 title: task.title,
                 isCompleted: false,
                 priority: Int(task.priority),
-                isOverdue: task.isOverdue
+                isOverdue: task.isOverdue,
+                priorityTag: priorityTag(for: task),
+                urgencyScore: score > 0 ? score : nil
             )
         }
         if let completedToday {
@@ -99,7 +111,9 @@ enum HoloWidgetHabitTodoSnapshotWriter {
                 title: completedToday.title,
                 isCompleted: true,
                 priority: Int(completedToday.priority),
-                isOverdue: false
+                isOverdue: false,
+                priorityTag: priorityTag(for: completedToday),
+                urgencyScore: nil
             ))
         }
 
@@ -115,11 +129,62 @@ enum HoloWidgetHabitTodoSnapshotWriter {
             pendingCount: pending.count
         )
         try? store.writeTodo(snapshot)
-        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.todo.rawValue)
-        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
+        if reloadTimelines {
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.todo.rawValue)
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
+        }
     }
 
     private static let weekdayShortNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+
+    /// 与主 App TaskQuadrantResolver 同口径的紧急分（重要×2 + 紧急，3–9 分）；未分类时回退 0
+    private static func urgencyScore(for task: TodoTask, now: Date, calendar: Calendar) -> Int {
+        let impValue: Int
+        switch task.importance {
+        case .p1: impValue = 3
+        case .p2: impValue = 2
+        case .p3: impValue = 1
+        case .unknown: return 0
+        }
+        let urgValue: Int
+        switch task.urgencyMode {
+        case .p1: urgValue = 3
+        case .p2: urgValue = 2
+        case .p3: urgValue = 1
+        case .unknown: return 0
+        case .auto:
+            guard let due = task.dueDate else {
+                urgValue = 1
+                break
+            }
+            let todayStart = calendar.startOfDay(for: now)
+            let p1Line = calendar.date(byAdding: .day, value: 3, to: todayStart) ?? todayStart
+            let p2Line = calendar.date(byAdding: .day, value: 8, to: todayStart) ?? todayStart
+            if due < p1Line {
+                urgValue = 3
+            } else if due < p2Line {
+                urgValue = 2
+            } else {
+                urgValue = 1
+            }
+        }
+        return impValue * 2 + urgValue
+    }
+
+    /// 优先取新四象限重要度 P 档；未分类时兼容老优先级（3/2→P1，1→P2，0→nil）
+    private static func priorityTag(for task: TodoTask) -> String? {
+        switch task.importance {
+        case .p1: return "P1"
+        case .p2: return "P2"
+        case .p3: return "P3"
+        case .unknown:
+            switch task.priority {
+            case 3, 2: return "P1"
+            case 1: return "P2"
+            default: return nil
+            }
+        }
+    }
 
     /// "9.9 周二"（与原 HoloWidgetSnapshotService 口径一致）
     private static func shortDateText(_ date: Date) -> String {

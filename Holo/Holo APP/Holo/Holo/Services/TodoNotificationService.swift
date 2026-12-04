@@ -86,20 +86,11 @@ class TodoNotificationService: NSObject, ObservableObject {
         }
     }
 
-    /// 请求通知授权
-    func requestAuthorization() async throws -> Bool {
-        do {
-            let granted = try await UNUserNotificationCenter.current().requestAuthorization(
-                options: [.alert, .sound, .badge]
-            )
-            DispatchQueue.main.async {
-                self.isAuthorized = granted
-                self.isDenied = !granted
-            }
-            return granted
-        } catch {
-            throw TodoNotificationError.authorizationFailed(error)
-        }
+    /// 请求通知授权。统一经 NotificationPermissionCoordinator 出口：只在「未询问」时弹系统窗，
+    /// 并按 source 上报询问结果；授权后协调器会立即重排各类本地通知。
+    @discardableResult
+    func requestAuthorization(source: NotificationPromptSource) async -> Bool {
+        await NotificationPermissionCoordinator.shared.requestSystemAuthorization(source: source)
     }
 
     // MARK: - Register Categories
@@ -222,12 +213,15 @@ class TodoNotificationService: NSObject, ObservableObject {
             options: []
         )
 
+        // 全能截图捕捉结果（支持查看 / 改存为待办 / 改存为想法 / 撤回）
+        let screenshotCaptureCategory = ScreenshotCaptureNotificationService.makeNotificationCategory()
+
         UNUserNotificationCenter.current().setNotificationCategories([
             taskCategory, dailyCategory, memoryInsightCategory,
             anniversaryCategory, goalRiskCategory, habitReminderCategory, weeklyBriefCategory,
             weeklyReviewCategory,
-            billDueCategory, budgetOverrunCategory, receiptBookingCategory, budgetCarryoverCategory,
-            ccDueCategory
+            billDueCategory, budgetOverrunCategory, receiptBookingCategory, screenshotCaptureCategory,
+            budgetCarryoverCategory, ccDueCategory
         ])
         Self.logger.info("已注册通知分类")
     }
@@ -559,7 +553,37 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
                 handleSnoozeTask(taskId: taskId)
             }
 
-        case UNNotificationDefaultActionIdentifier:
+        case ScreenshotCaptureNotificationService.actionUndoIdentifier:
+            if let resultIDRaw = userInfo["resultID"] as? String,
+               let resultID = UUID(uuidString: resultIDRaw) {
+                Task { @MainActor in
+                    _ = await ScreenshotCaptureCoordinator.shared.undo(resultID: resultID)
+                    completionHandler()
+                }
+                return
+            }
+
+        case ScreenshotCaptureNotificationService.actionConvertToTaskIdentifier:
+            if let resultIDRaw = userInfo["resultID"] as? String,
+               let resultID = UUID(uuidString: resultIDRaw) {
+                Task { @MainActor in
+                    _ = await ScreenshotCaptureCoordinator.shared.convert(resultID: resultID, to: .task)
+                    completionHandler()
+                }
+                return
+            }
+
+        case ScreenshotCaptureNotificationService.actionConvertToThoughtIdentifier:
+            if let resultIDRaw = userInfo["resultID"] as? String,
+               let resultID = UUID(uuidString: resultIDRaw) {
+                Task { @MainActor in
+                    _ = await ScreenshotCaptureCoordinator.shared.convert(resultID: resultID, to: .thought)
+                    completionHandler()
+                }
+                return
+            }
+
+        case ScreenshotCaptureNotificationService.actionViewIdentifier, UNNotificationDefaultActionIdentifier:
             // 直接点击通知（打开应用）→ 按 category 触发对应的 Deep Link；同时记通知
             // 打开埋点（第二周留存钩子漏斗起点）：source=推送来源标识（payload source
             // 或通知 category，取不到 system），target=深链落地面（无路由 none）
@@ -684,6 +708,28 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
                 return "receiptBookingResult"
             }
             return nil
+        case ScreenshotCaptureNotificationService.categoryIdentifier:
+            Self.logger.info("全能截图捕捉通知 Deep Link")
+            if let draftIDString = userInfo["draftID"] as? String,
+               let draftID = UUID(uuidString: draftIDString) {
+                ScreenshotCaptureForegroundPresenter.present(draftID: draftID)
+                return "screenshotCaptureDraft"
+            } else if let resultIDString = userInfo["resultID"] as? String,
+                      let resultID = UUID(uuidString: resultIDString),
+                      let record = ScreenshotCaptureResultStore.shared.loadResultsSync().first(where: { $0.id == resultID }) {
+                if let taskID = record.taskIDs.first {
+                    DeepLinkState.shared.navigate(to: .taskDetail(taskId: taskID))
+                    return "taskDetail"
+                } else if let thoughtID = record.thoughtID {
+                    DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: thoughtID))
+                    return "thoughtDetail"
+                } else if let txID = record.transactionIDs.first {
+                    DeepLinkState.shared.navigate(to: .transactionDetail(transactionId: txID))
+                    return "transactionDetail"
+                }
+            }
+            ReceiptBookingPagePresenter.shared.present(.bookingSettings(resultID: UUID()))
+            return "screenshotCaptureSettings"
         default:
             return nil
         }

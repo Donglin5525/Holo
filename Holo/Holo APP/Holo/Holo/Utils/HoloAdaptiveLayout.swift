@@ -50,8 +50,8 @@ enum HoloAdaptiveLayout {
     /// 13 寸竖屏 1024 常驻（791.5）单列、用户收起侧边栏（963.5）后双栏。
     static let expandedWidthThreshold: CGFloat = HoloLayoutPolicy.splitReadyWidth
 
-    /// 侧边栏宽度（v2 骨架；与 HoloLayoutPolicy 内的镜像常量必须同步修改）
-    static let sidebarWidth: CGFloat = 232
+    /// 侧边栏宽度（纸本工作台 v3；与 HoloLayoutPolicy 内的镜像常量必须同步修改）
+    static let sidebarWidth: CGFloat = 224
 
     /// expanded 判定：主内容实得宽度足以双栏。
     /// 输入 nil（iPhone / 未注入）恒 false。

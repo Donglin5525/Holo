@@ -114,9 +114,14 @@ extension MemoryItem {
         )
     }
 
-    /// 从目标收尾回顾卡创建 MemoryItem（第三批 ⑥）
+    /// 从目标收尾回顾卡创建 MemoryItem（第三批 ⑥ + 航向校准扩展）
     static func from(closure: GoalClosureRecordV1) -> MemoryItem {
-        var parts: [String] = ["\(closure.daysElapsed) 天"]
+        let isPivot = closure.closureKind == "gracefulPivot"
+        var parts: [String] = []
+        if isPivot {
+            parts.append(String(localized: "航向校准"))
+        }
+        parts.append("\(closure.daysElapsed) 天")
         if let start = closure.startValueText, let end = closure.endValueText {
             parts.append("\(start) → \(end)")
         } else if let delta = closure.deltaText {
@@ -128,7 +133,7 @@ extension MemoryItem {
             date: closure.closedAt,
             title: closure.title,
             subtitle: parts.joined(separator: " · "),
-            icon: "flag.checkered",
+            icon: isPivot ? "arrow.triangle.turn.up.right.diamond" : "flag.checkered",
             colorHex: "#EA580C",
             amount: nil,
             note: closure.narrative,

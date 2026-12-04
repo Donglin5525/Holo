@@ -20,7 +20,11 @@
 import CoreData
 import Foundation
 import OSLog
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 actor ThoughtFollowupCoordinator {
 
@@ -73,8 +77,13 @@ actor ThoughtFollowupCoordinator {
     private func installLifecycleObserverIfNeeded() {
         guard !lifecycleInstalled else { return }
         lifecycleInstalled = true
+        #if canImport(UIKit)
+        let resignName = UIApplication.willResignActiveNotification
+        #elseif canImport(AppKit)
+        let resignName = NSApplication.willResignActiveNotification
+        #endif
         _ = NotificationCenter.default.addObserver(
-            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+            forName: resignName, object: nil, queue: .main
         ) { [weak self] _ in
             Task { await self?.cancelActiveRun() }
         }

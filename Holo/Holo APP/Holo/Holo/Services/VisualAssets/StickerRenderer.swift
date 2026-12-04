@@ -244,9 +244,18 @@ enum StickerRenderer {
                                        appearance: ColorScheme) -> CGColor {
         switch style {
         case .adaptivePaper:
+            #if canImport(UIKit)
             return UIColor(named: "VisualStickerPaper")?.resolvedColor(
                 with: UITraitCollection(userInterfaceStyle: appearance == .dark ? .dark : .light)).cgColor
                 ?? CGColor(red: 0.98, green: 0.97, blue: 0.95, alpha: 1)
+            #else
+            var resolved: CGColor?
+            let nsAppearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+            nsAppearance?.performAsCurrentDrawingAppearance {
+                resolved = NSColor(named: "VisualStickerPaper")?.usingColorSpace(.sRGB)?.cgColor
+            }
+            return resolved ?? CGColor(red: 0.98, green: 0.97, blue: 0.95, alpha: 1)
+            #endif
         case .white:
             return UIColor(named: "VisualStickerPaperExplicitWhite")?.cgColor
                 ?? CGColor(red: 1, green: 1, blue: 1, alpha: 1)

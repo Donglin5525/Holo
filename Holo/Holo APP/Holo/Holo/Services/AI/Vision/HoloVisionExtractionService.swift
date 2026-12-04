@@ -82,12 +82,16 @@ struct HoloVisionUnderstanding: Decodable {
     /// v4 收窄：自己账户之间挪钱（还款/提现/充值/理财申赎），仍拒识
     static let transferScreenshot = "transfer_screenshot"
 
-    /// 客户端护栏（v4）：转账对象是用户自己名下的卡 = 自己账户之间挪钱（B 类），剔除该笔；
+    /// 客户端护栏（v4/v5）：转账对象是用户自己名下的卡 = 自己账户之间挪钱（B 类），剔除该笔；
+    /// 适用于 personal_transfer 截图，以及 payment_screenshot 混合账单列表中的个人转账笔。
     /// 全部剔除则整单改判 transfer_screenshot 走 B 类拒识。返回剔除笔数。
     mutating func removeOwnAccountTransfers(isOwnAccount: (String?) -> Bool) -> Int {
-        guard imageType == Self.personalTransfer else { return 0 }
+        guard imageType == Self.personalTransfer || imageType == Self.paymentScreenshot else { return 0 }
         let before = transactions.count
-        transactions.removeAll { isOwnAccount($0.transfer?.counterpartyAccount) }
+        transactions.removeAll { tx in
+            guard let account = tx.transfer?.counterpartyAccount else { return false }
+            return isOwnAccount(account)
+        }
         let removed = before - transactions.count
         if removed > 0, transactions.isEmpty {
             imageType = Self.transferScreenshot
@@ -127,8 +131,9 @@ struct HoloVisionTransaction: Decodable {
     // ---- v3 逐笔新增：该笔自己的支付渠道（契约 2026-09-19，一图多笔渠道可能不同）----
     /// 旧服务端无此字段 → nil，账户解析回落整单顶层渠道
     let paymentChannel: String?
-    // ---- v4 逐笔新增：转账/红包信息（契约 2026-11-06）----
-    /// 仅 personal_transfer 的交易非 nil（后端恒输出该键；旧服务端缺键 → nil）
+    // ---- v4/v5 逐笔新增：转账/红包信息（契约 2026-11-06 / 2026-12-04）----
+    /// personal_transfer 截图，以及 payment_screenshot 混合账单列表中的个人转账/红包/收款条目非 nil
+    /// （后端恒输出该键；普通消费笔与旧服务端缺键 → nil）
     let transfer: HoloVisionTransferInfo?
 
     var isIncome: Bool { type == "income" }

@@ -48,6 +48,8 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
     let listAvailable: Bool
     /// 归档但未删除的清单：保留名称并可标记（方案 §7.3）
     let listIsArchived: Bool
+    /// 所属清单颜色 hex（listAvailable 时透传；nil 走默认配色）
+    var listColorHex: String? = nil
     /// 是否有合法成对的计划时段（非法/半缺按未安排，方案 §6.3）
     let hasValidPlannedRange: Bool
     /// 计划时段原值（非法/半缺时仍有值，合法性看 hasValidPlannedRange；
@@ -92,6 +94,7 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
             listName: listAvailable ? list?.name : nil,
             listAvailable: listAvailable,
             listIsArchived: listAvailable && (list?.archived ?? false),
+            listColorHex: listAvailable ? list?.color : nil,
             hasValidPlannedRange: {
                 guard let start = task.plannedStart, let end = task.plannedEnd else { return false }
                 return TodoTask.isValidPlannedRange(start, end)

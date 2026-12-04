@@ -57,7 +57,8 @@ nonisolated enum HoloKnowledgeSourceSeverity {
 // MARK: - 业务库核验
 
 /// 直接查业务 Core Data：按 sourceDomain 路由，不解析实体词。
-final class HoloKnowledgeCoreDataSourceVerifier: HoloKnowledgeSourceVerifying, @unchecked Sendable {
+/// nonisolated：无状态的可发送核验器，聊天查询服务（非主线程隔离）会直接构造它。
+nonisolated final class HoloKnowledgeCoreDataSourceVerifier: HoloKnowledgeSourceVerifying, @unchecked Sendable {
     private let businessContainer: NSPersistentContainer
     /// 健康授权判定（HealthKit 访问状态由健康模块拥有；注入避免跨模块硬依赖）。
     private let healthAccessProvider: @Sendable () -> HoloKnowledgeSourceStatus

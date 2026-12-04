@@ -442,6 +442,20 @@ enum HoloAIFeatureFlags {
             ? true
             : UserDefaults.standard.bool(forKey: "holo_cloud_deepAnalysisEnabled")
     }
+    /// 记忆长廊洞察（手动生成 + 自动周观察）走云端的灰度开关（2026-12-04 洞察可信度方案 §3.4 R6）。
+    /// 本地生成要 ~40s，后台只有 ~30s，生产 60% 洞察请求因断连中止；云端生成不依赖 App 存活。
+    /// 云端回放轨道此前在生产零使用，故先对内部构建默认开、Release 默认关，
+    /// 灰度闸门（成功率 ≥90%、P95 ≤120s、无重复扣额度）通过后再把 Release 默认值翻开。
+    static var galleryInsightCloudEnabled: Bool {
+        if let stored = UserDefaults.standard.object(forKey: "holo_cloud_galleryInsightEnabled") as? Bool {
+            return stored && cloudDeepAnalysisEnabled
+        }
+        #if DEBUG || INTERNAL_DIAGNOSTICS
+        return cloudDeepAnalysisEnabled
+        #else
+        return false
+        #endif
+    }
     static var aiDataProcessingConsentGranted: Bool { HoloAIDataProcessingConsent.shared.isGranted }
     static var memorySummaryInjectionEnabled: Bool {
         HoloMemorySettings.shared.memoryAssistedAnsweringEnabled &&

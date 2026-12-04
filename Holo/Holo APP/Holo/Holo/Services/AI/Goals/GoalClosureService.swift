@@ -17,7 +17,14 @@ enum GoalClosureService {
 
     // MARK: - 组装回顾卡
 
-    static func buildCard(for goal: Goal, isEarlyStop: Bool, now: Date = Date(), calendar: Calendar = .current) -> GoalClosureRecordV1 {
+    static func buildCard(
+        for goal: Goal,
+        isEarlyStop: Bool,
+        isGracefulPivot: Bool = false,
+        userReason: String? = nil,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> GoalClosureRecordV1 {
         let context = goal.managedObjectContext ?? CoreDataStack.shared.viewContext
         let startDay = calendar.startOfDay(for: goal.baselineDate ?? goal.createdAt)
         let endDay = calendar.startOfDay(for: now)
@@ -47,23 +54,43 @@ enum GoalClosureService {
         }()
 
         let sparkline = downsample(series.map(\.value), maxPoints: 16)
-        let narrative = makeNarrative(
-            goalTitle: goal.title,
-            isEarlyStop: isEarlyStop,
-            daysElapsed: daysElapsed,
-            recordCount: series.count,
-            startValue: startValue,
-            endValue: endValue,
-            unit: unit,
-            isMoney: isMoney,
-            points: series,
-            calendar: calendar
-        )
+        let trimmedReason = userReason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanReason = (trimmedReason?.isEmpty == false) ? trimmedReason : nil
+        let effectiveEarlyStop = isEarlyStop || isGracefulPivot
+
+        let narrative: String
+        if isGracefulPivot {
+            if let cleanReason {
+                narrative = cleanReason
+            } else {
+                narrative = String(localized: "放下不再契合当下的旧目标不是失败，而是一次清醒的转向。这 \(daysElapsed) 天里留下的所有记录都会完整保留。")
+            }
+        } else {
+            narrative = makeNarrative(
+                goalTitle: goal.title,
+                isEarlyStop: effectiveEarlyStop,
+                daysElapsed: daysElapsed,
+                recordCount: series.count,
+                startValue: startValue,
+                endValue: endValue,
+                unit: unit,
+                isMoney: isMoney,
+                points: series,
+                calendar: calendar
+            )
+        }
+
+        let title: String = {
+            if isGracefulPivot {
+                return String(localized: "卸下「\(goal.title)」")
+            }
+            return effectiveEarlyStop ? String(localized: "\(goal.title) · 这一程") : goal.title
+        }()
 
         return GoalClosureRecordV1(
             goalID: goal.id,
-            title: isEarlyStop ? String(localized: "\(goal.title) · 这一程") : goal.title,
-            isEarlyStop: isEarlyStop,
+            title: title,
+            isEarlyStop: effectiveEarlyStop,
             closedAt: now,
             daysElapsed: daysElapsed,
             recordCount: series.count,
@@ -72,7 +99,10 @@ enum GoalClosureService {
             deltaText: deltaText,
             sparklinePoints: sparkline,
             narrative: narrative,
-            savedToGallery: true
+            savedToGallery: true,
+            closureKind: isGracefulPivot ? "gracefulPivot" : (effectiveEarlyStop ? "earlyStop" : "achieved"),
+            userReason: cleanReason,
+            pivotSummary: isGracefulPivot ? String(localized: "卸下「\(goal.title)」") : nil
         )
     }
 

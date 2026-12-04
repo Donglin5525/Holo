@@ -149,6 +149,7 @@ extension FinanceRepository {
         account.updatedAt = Date()
         try context.save()
         CreditCardDueReminderScheduler.shared.refresh()
+        broadcastFinanceDataDidChange()
     }
 
     /// 删除账户前的业务守卫（有交易的账户不可删除、默认账户不可删除）。
@@ -171,6 +172,7 @@ extension FinanceRepository {
         context.delete(account)
         try context.save()
         CreditCardDueReminderScheduler.shared.refresh()
+        broadcastFinanceDataDidChange()
     }
 
     /// 归档账户（默认账户不可归档）
@@ -182,6 +184,7 @@ extension FinanceRepository {
         account.updatedAt = Date()
         try context.save()
         CreditCardDueReminderScheduler.shared.refresh()
+        broadcastFinanceDataDidChange()
     }
 
     /// 取消归档
@@ -190,6 +193,7 @@ extension FinanceRepository {
         account.updatedAt = Date()
         try? context.save()
         CreditCardDueReminderScheduler.shared.refresh()
+        broadcastFinanceDataDidChange()
     }
 
     // MARK: 默认账户管理

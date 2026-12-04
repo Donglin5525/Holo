@@ -147,20 +147,31 @@ class DeepLinkState: ObservableObject {
             "widget": widgetTarget.analyticsWidget,
             "action": "tap",
         ])
-        // 权益判断用本地快照（冷启动即从磁盘恢复，弱网不误判），不阻塞在网络刷新上——
-        // 否则点小组件拉起 App 后要等最多 30 秒服务端响应才导航；正式权益仍由
-        // 冷启动/回前台的既有刷新通道保持准确。
-        guard HoloEntitlementState.shared.isPlusActive else {
-            // 免费用户点小组件拉起：弹付费墙，购买成功才续跳到目标页。
-            // 直接关闭 = 放弃、回到原界面（2026-11-24 东林拍板「所见即所得」）——旧设计
-            // 关墙也续跳，表现为「一定要先看 Plus 页，关掉才看到要去的页面」。
+        // 锁定态小组件明确直达 Plus 付费墙
+        if widgetTarget == .plusPaywall {
             HoloPlusActionCoordinator.shared.requirePlus(
                 context: .desktopWidget,
-                resume: { self.navigate(to: DeepLinkTarget(widgetTarget)) }
+                resume: {}
             )
             return
         }
-        navigate(to: DeepLinkTarget(widgetTarget))
+        // 权益判断用本地快照（冷启动即从磁盘恢复，弱网不误判），不阻塞在网络刷新上——
+        // 快捷录入类小组件与控制中心按钮（requiresPlus == false）对免费用户直接放行；
+        // 数据与总览类小组件保留 Holo Plus 门禁，购买成功才续跳到目标页。
+        if widgetTarget.requiresPlus, !HoloEntitlementState.shared.isPlusActive {
+            HoloPlusActionCoordinator.shared.requirePlus(
+                context: .desktopWidget,
+                resume: {
+                    if let target = DeepLinkTarget(widgetTarget) {
+                        self.navigate(to: target)
+                    }
+                }
+            )
+            return
+        }
+        if let target = DeepLinkTarget(widgetTarget) {
+            navigate(to: target)
+        }
     }
 
     // MARK: - Initialization
@@ -169,8 +180,10 @@ class DeepLinkState: ObservableObject {
 }
 
 private extension DeepLinkTarget {
-    init(_ widgetTarget: HoloWidgetDeepLink) {
+    init?(_ widgetTarget: HoloWidgetDeepLink) {
         switch widgetTarget {
+        case .plusPaywall:
+            return nil
         case .ai(let voiceInput):
             self = .ai(voiceInput: voiceInput)
         case .addTransaction:

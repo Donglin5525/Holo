@@ -50,6 +50,23 @@ struct ReceiptBookingPolicyTransaction: Sendable, Equatable {
     let confidenceAmount: Double?
     let confidenceDirection: Double?
     let confidencePaymentStatus: Double?
+    let isTransfer: Bool
+
+    init(
+        amount: Decimal,
+        typeIsIncome: Bool,
+        confidenceAmount: Double?,
+        confidenceDirection: Double?,
+        confidencePaymentStatus: Double?,
+        isTransfer: Bool = false
+    ) {
+        self.amount = amount
+        self.typeIsIncome = typeIsIncome
+        self.confidenceAmount = confidenceAmount
+        self.confidenceDirection = confidenceDirection
+        self.confidencePaymentStatus = confidencePaymentStatus
+        self.isTransfer = isTransfer
+    }
 }
 
 enum ReceiptBookingPolicyDecision: Sendable, Equatable {
@@ -82,8 +99,10 @@ enum ReceiptBookingPolicy {
             if input.transactions.isEmpty {
                 return .reject(decideRejectForEmptyTransactions(input: input))
             }
-            // 多笔转账/红包同样追加转账确认原因（排在多笔原因之后，页面首条仍是「多笔」说明）
-            return .needsReview(input.imageType == Self.personalTransferImageType
+            // 多笔转账/红包（含混合账单明细中的个人转账笔）同样追加转账确认原因（排在多笔原因之后，页面首条仍是「多笔」说明）
+            let hasPersonalTransfer = input.imageType == Self.personalTransferImageType
+                || input.transactions.contains(where: \.isTransfer)
+            return .needsReview(hasPersonalTransfer
                 ? [.reviewMultipleTransactions, .reviewTransferConfirm]
                 : [.reviewMultipleTransactions])
         }
@@ -166,10 +185,10 @@ enum ReceiptBookingPolicy {
             reasons.append(.reviewPossibleDuplicate)
         }
 
-        // 转账/红包一律人工确认（2026-11-06 转账开放方案 §5.2）：方向认反账面差两倍金额，
-        // 不论置信度多高都不自动写。原因排最后：页面首条优先显示更具体的原因（重复/方向不确定等）；
-        // 也让干净转账不落进协调器「空原因→识别信息不完整」的注入。
-        if input.imageType == Self.personalTransferImageType {
+        // 转账/红包一律人工确认（2026-11-06 转账开放方案 §5.2；2026-12-04 同步覆盖混合账单里的转账笔）：
+        // 方向认反账面差两倍金额，不论置信度多高都不自动写。原因排最后：页面首条优先显示更具体的原因
+        // （重复/方向不确定等）；也让干净转账不落进协调器「空原因→识别信息不完整」的注入。
+        if input.imageType == Self.personalTransferImageType || input.transactions.contains(where: \.isTransfer) {
             return .needsReview(reasons + [.reviewTransferConfirm])
         }
 
