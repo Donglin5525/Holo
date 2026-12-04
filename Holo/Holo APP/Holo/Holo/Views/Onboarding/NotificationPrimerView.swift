@@ -16,12 +16,29 @@ struct NotificationPrimerView: View {
     let onAccept: () -> Void
     let onDecline: () -> Void
 
+    /// 习惯场景：具体时刻 + 打卡；首次记账场景：每周回顾（文案只承诺授权后真会发的通知）
+    private var titleText: String {
+        switch request.kind {
+        case .habit: return "\(request.timeText)\n" + String(localized: "提醒你打卡？")
+        case .firstBooking: return String(localized: "每周回看一次，\n要提醒你吗？")
+        }
+    }
+
+    private var bodyText: String {
+        switch request.kind {
+        case .habit:
+            return String(localized: "只发打卡提醒，今天都完成了就不打扰。每周四晚上还会有一封本周回顾。随时可以在设置里关掉。")
+        case .firstBooking:
+            return String(localized: "每周会有一两封回顾；设了预算的话，快超支时提醒你一次。不发别的，随时可以在设置里关掉。")
+        }
+    }
+
     var body: some View {
         // 置顶弹层在 iPhone 上是整页卡片：文案留在上三分之一，按钮沉底，中间自然留白
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: HoloSpacing.xxl)
 
-            Text("\(request.timeText)\n提醒你打卡？")
+            Text(titleText)
                 .font(.holoEditorialSerifFixed(size: 30, bold: true))
                 .foregroundColor(.holoToolText)
                 .lineSpacing(4)
@@ -30,7 +47,7 @@ struct NotificationPrimerView: View {
             HoloHairlineDivider()
                 .padding(.vertical, HoloSpacing.lg)
 
-            Text("只发打卡提醒，今天都完成了就不打扰。每周四晚上还会有一封本周回顾。随时可以在设置里关掉。")
+            Text(bodyText)
                 .font(.holoBody)
                 .foregroundColor(.holoToolTextSecondary)
                 .lineSpacing(3)

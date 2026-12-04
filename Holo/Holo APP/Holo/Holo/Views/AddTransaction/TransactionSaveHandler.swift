@@ -214,6 +214,10 @@ extension AddTransactionSheet {
                 HapticManager.success()
                 onSave(savedTransaction)
                 dismiss()
+                // 首次新建记账成功后补一次通知说明页（只出现一次；编辑已有交易不触发）
+                if editingTransaction == nil, savedTransaction != nil {
+                    NotificationPermissionCoordinator.shared.presentPrimerAfterFirstBooking()
+                }
 
             } catch {
                 logger.error("保存失败：\(error.localizedDescription)")
@@ -403,6 +407,10 @@ extension AddTransactionSheet {
                 HapticManager.success()
                 onSave(savedTransaction)
                 dismiss()
+                // 首次新建记账成功后补一次通知说明页（只出现一次；编辑已有交易不触发）
+                if editingTransaction == nil, savedTransaction != nil {
+                    NotificationPermissionCoordinator.shared.presentPrimerAfterFirstBooking()
+                }
             }
 
         } catch {

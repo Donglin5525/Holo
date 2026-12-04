@@ -27,6 +27,8 @@ import UserNotifications
 enum NotificationPromptSource: String {
     /// 新建打卡习惯后的说明页 → 系统询问
     case habitCreated = "habit_created"
+    /// 首次记账成功后的说明页 → 系统询问（覆盖只记账、从不建习惯的用户）
+    case firstBooking = "first_booking"
     /// 通知设置页顶部「授权」按钮
     case settings
     /// 订阅/周期支出到期提醒开关
@@ -60,6 +62,12 @@ enum NotificationPrimerPolicy {
     /// 说明页是否已出现过（弹出即落盘：只问一次，拒绝后不再问）
     static let shownKey = "holo_notification_primer_shown_v1"
 
+    /// 首次记账成功后是否展示说明页：只看系统状态与「只出现一次」，
+    /// 与习惯说明页共用同一个已展示标记——建过习惯被问过的人不会再被记账重复问。
+    static func shouldPresentAfterBooking(status: UNAuthorizationStatus, alreadyShown: Bool) -> Bool {
+        status == .notDetermined && !alreadyShown
+    }
+
     /// 新建习惯后是否展示说明页。
     /// - 系统状态必须是「未询问」：已授权无需说明，已拒绝说明页也救不回来（系统不再弹窗）；
     /// - 只对会真正发提醒的习惯出现：打卡型 + 提醒模式不是「不提醒」，否则说明页会自相矛盾；
@@ -90,9 +98,34 @@ enum NotificationPrimerPolicy {
 
 /// 说明页的呈现请求（置顶弹层的 item）
 struct NotificationPrimerRequest: Identifiable, Equatable {
+    /// 说明页的触发场景：决定文案与埋点来源
+    enum Kind: Equatable {
+        case habit
+        case firstBooking
+    }
+
     let id = UUID()
+    let kind: Kind
     let hour: Int
     let minute: Int
+
+    init(hour: Int, minute: Int, kind: Kind = .habit) {
+        self.hour = hour
+        self.minute = minute
+        self.kind = kind
+    }
+
+    /// 首次记账场景不展示具体时刻
+    static func firstBooking() -> NotificationPrimerRequest {
+        NotificationPrimerRequest(hour: 0, minute: 0, kind: .firstBooking)
+    }
+
+    var source: NotificationPromptSource {
+        switch kind {
+        case .habit: return .habitCreated
+        case .firstBooking: return .firstBooking
+        }
+    }
 
     var timeText: String { NotificationPrimerPolicy.timeText(hour: hour, minute: minute) }
 }
@@ -111,6 +144,8 @@ final class NotificationPermissionCoordinator: ObservableObject {
     private let defaults: UserDefaults
     /// 说明页是否已有明确选择（区分「点了按钮」与「下滑关掉」）
     private var primerChoiceMade = false
+    /// 当前说明页的触发来源（accepted / declined / dismissed 的埋点与系统询问都归到它）
+    private var primerSource: NotificationPromptSource = .habitCreated
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -190,8 +225,34 @@ final class NotificationPermissionCoordinator: ObservableObject {
             defaults.set(true, forKey: NotificationPrimerPolicy.shownKey)
             primerChoiceMade = false
             let time = reminderMode == .solo ? soloTime : HabitReminderScheduler.shared.reminderTime
+            primerSource = .habitCreated
             primerRequest = NotificationPrimerRequest(hour: time.hour, minute: time.minute)
             HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerShown, source: .habitCreated)
+        }
+    }
+
+    // MARK: 说明页（首次记账后）
+
+    /// 新建一笔记账保存成功后调用；满足条件才出说明页（整个 App 只出一次，与习惯说明页共用标记）。
+    func presentPrimerAfterFirstBooking() {
+        Task { @MainActor in
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            guard NotificationPrimerPolicy.shouldPresentAfterBooking(
+                status: status,
+                alreadyShown: defaults.bool(forKey: NotificationPrimerPolicy.shownKey)
+            ) else { return }
+
+            // 记账页刚调了 dismiss()：给收起动画一个起步，免得说明页先盖上去又被一并收掉
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            let latest = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            guard latest == .notDetermined, primerRequest == nil,
+                  !defaults.bool(forKey: NotificationPrimerPolicy.shownKey) else { return }
+
+            defaults.set(true, forKey: NotificationPrimerPolicy.shownKey)
+            primerChoiceMade = false
+            primerSource = .firstBooking
+            primerRequest = .firstBooking()
+            HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerShown, source: .firstBooking)
         }
     }
 
@@ -199,21 +260,22 @@ final class NotificationPermissionCoordinator: ObservableObject {
     func primerAccepted() {
         primerChoiceMade = true
         primerRequest = nil
-        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerAccepted, source: .habitCreated)
-        Task { await requestSystemAuthorization(source: .habitCreated) }
+        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerAccepted, source: primerSource)
+        let source = primerSource
+        Task { await requestSystemAuthorization(source: source) }
     }
 
     /// 点「先不用」：不再追问；之后仍可在设置页或提醒类开关处按需授权
     func primerDeclined() {
         primerChoiceMade = true
         primerRequest = nil
-        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerDeclined, source: .habitCreated)
+        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerDeclined, source: primerSource)
     }
 
     /// 说明页被收起（任意方式）后的兜底：没点按钮就是下滑关闭，单独记一档
     func primerDidDismiss() {
         guard !primerChoiceMade else { return }
         primerChoiceMade = true
-        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerDismissed, source: .habitCreated)
+        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerDismissed, source: primerSource)
     }
 }
