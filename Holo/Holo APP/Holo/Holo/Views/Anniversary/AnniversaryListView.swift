@@ -24,10 +24,16 @@ struct AnniversaryListView: View {
 
     let onBack: () -> Void
 
+    @Environment(\.holoContentWidth) private var anniversaryContentWidth
     @State private var anniversaries: [Anniversary] = []
     @State private var isInitialContentReady = false
     @State private var detailAnniversary: Anniversary?
+    @State private var selectedSplitAnniversary: Anniversary?
     @State private var anniversaryToDelete: Anniversary?
+
+    private var isSplitLayout: Bool {
+        HoloLayoutPolicy.isSplitReady(contentWidth: anniversaryContentWidth)
+    }
 
     /// 统一的 sheet 状态：新增 / 编辑
     @State private var sheetTarget: AnniversarySheetTarget?
@@ -49,6 +55,27 @@ struct AnniversaryListView: View {
                     } else {
                         Spacer()
                     }
+                } else if isSplitLayout {
+                    let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: anniversaryContentWidth ?? 834)
+                    HStack(spacing: 0) {
+                        anniversaryList
+                            .frame(width: masterWidth)
+
+                        Rectangle()
+                            .fill(Color.holoToolBorder)
+                            .frame(width: 0.5)
+                            .ignoresSafeArea()
+
+                        if let current = selectedSplitAnniversary ?? heroItem ?? anniversaries.first {
+                            AnniversaryDetailView(anniversary: current) {
+                                selectedSplitAnniversary = nil
+                            }
+                            .id(current.id)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            Spacer()
+                        }
+                    }
                 } else {
                     anniversaryList
                 }
@@ -59,6 +86,9 @@ struct AnniversaryListView: View {
         #endif
         .task {
             await CoreDataStack.shared.waitUntilReady()
+            #if DEBUG && targetEnvironment(simulator)
+            AnniversaryRingUITestSeeder.seedIfNeeded(context: repository.context)
+            #endif
             repository.setup()
             _ = await AnniversaryTaskGenerator.shared.generateDueTasks()
             refreshList()
@@ -189,11 +219,15 @@ struct AnniversaryListView: View {
             if let hero = heroItem {
                 Section {
                     AnniversaryHeroCard(anniversary: hero) {
-                        detailAnniversary = hero
+                        if isSplitLayout {
+                            selectedSplitAnniversary = hero
+                        } else {
+                            detailAnniversary = hero
+                        }
                     }
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: HoloSpacing.md, bottom: 10, trailing: HoloSpacing.md))
+                    .listRowInsets(EdgeInsets(top: 8, leading: HoloSpacing.page, bottom: 4, trailing: HoloSpacing.page))
                     .contextMenu { rowContextMenu(hero) }
                 }
             }
@@ -207,7 +241,7 @@ struct AnniversaryListView: View {
             }
 
             if !yearlyItems.isEmpty {
-                section(title: String(localized: "每年循环")) {
+                section(title: String(localized: "每年")) {
                     ForEach(Array(yearlyItems.renderable.enumerated()), id: \.element) { index, item in
                         row(item).holoStaggeredAppear(index: upcomingOnceItems.count + index)
                     }
@@ -215,7 +249,7 @@ struct AnniversaryListView: View {
             }
 
             if !elapsedItems.isEmpty {
-                section(title: String(localized: "时光已过")) {
+                section(title: String(localized: "已过")) {
                     ForEach(Array(elapsedItems.renderable.enumerated()), id: \.element) { index, item in
                         row(item).holoStaggeredAppear(index: upcomingOnceItems.count + yearlyItems.count + index)
                     }
@@ -228,36 +262,36 @@ struct AnniversaryListView: View {
         .padding(.bottom, 100) // 给底部 Tab 栏留空间
     }
 
-    /// 分组 Section（小写间距标签 + 分隔线）
+    /// 分组 Section（小标签 + 发丝线，与详情页同源）
     private func section<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         Section {
             content()
         } header: {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.system(size: 11.5, weight: .heavy))
-                    .kerning(1)
-                    .foregroundColor(Color.holoToolTextSecondary)
-                Rectangle()
-                    .fill(Color.holoBorder)
-                    .frame(height: 0.7)
-            }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
-            .textCase(nil)
-            .listRowInsets(EdgeInsets())
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(2.2)
+                .foregroundColor(Color.holoToolTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, 22)
+                .padding(.bottom, 2)
+                .textCase(nil)
+                .listRowInsets(EdgeInsets())
         }
     }
 
     /// 普通行卡片（右滑编辑/删除 · 左滑置顶 · 长按菜单）
     private func row(_ item: Anniversary) -> some View {
         AnniversaryCardView(anniversary: item) {
-            detailAnniversary = item
+            if isSplitLayout {
+                selectedSplitAnniversary = item
+            } else {
+                detailAnniversary = item
+            }
         }
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 6, leading: HoloSpacing.md, bottom: 6, trailing: HoloSpacing.md))
+        .listRowInsets(EdgeInsets(top: 0, leading: HoloSpacing.page, bottom: 0, trailing: HoloSpacing.page))
         // 右滑：编辑 + 删除
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
@@ -309,41 +343,27 @@ struct AnniversaryListView: View {
     // MARK: - 空状态
 
     private var emptyState: some View {
-        VStack(spacing: HoloSpacing.lg) {
+        VStack(alignment: .leading, spacing: 0) {
             Spacer()
-
-            ZStack {
-                Circle()
-                    .fill(Color.holoPrimary.opacity(0.12))
-                    .frame(width: 88, height: 88)
-
-                Image(systemName: "heart.circle")
-                    .font(.system(size: 36, weight: .medium))
-                    .foregroundColor(.holoPrimary)
-            }
-
-            VStack(spacing: HoloSpacing.sm) {
-                Text("点亮第一个重要的日子")
-                    .font(.holoHeading)
+            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+                Text("记下一个日子，\n以后每年回来写一句话。")
+                    .font(.holoEditorialSerif(size: 22))
+                    .lineSpacing(6)
                     .foregroundColor(.holoToolText)
-
-                Text("生日、纪念日、倒数日……\n每点亮一个日子，等待本身就开始发光")
-                    .font(.holoBody)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("生日、在一起的那天、倒数日都可以。\n每过一年，多一圈年轮。")
+                    .font(.system(size: 13))
+                    .lineSpacing(5)
                     .foregroundColor(.holoToolTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            // 右下 FAB 是本屏唯一橙主行动；空态引导退为灰描边次级（2026-10-12 橙纪律）
-            Button(action: { sheetTarget = .add }) {
-                Text("点亮一个日子")
-                .font(.holoLabel)
-                .foregroundColor(.holoToolTextSecondary)
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.vertical, HoloSpacing.sm + 4)
-                .background(Capsule().strokeBorder(Color.holoDivider, lineWidth: 1))
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.holoToolText).frame(height: 1)
             }
-
+            .padding(.horizontal, HoloSpacing.page + 12)
+            Spacer()
             Spacer()
         }
         .frame(maxWidth: .infinity)

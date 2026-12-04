@@ -694,6 +694,7 @@ nonisolated class CoreDataStack: @unchecked Sendable {
         entities.append(contentsOf: HoloMemoryManagedObjectModelFactory.makeEntities())
         // 纪念日模块使用程序化 Core Data 模型；必须在首屏仓库查询前注册实体。
         entities.append(createAnniversaryEntity())
+        entities.append(createAnniversaryRingEntity())
         entities.append(goalEntity)
         // 量化目标手动记录（goalId 外键关联 Goal，不建 relationship）
         entities.append(createGoalMetricLogEntity())

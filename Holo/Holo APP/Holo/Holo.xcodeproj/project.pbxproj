@@ -565,6 +565,7 @@
 		F849D45CB99EF9985EFAB5F1 /* Services/AI/Agent/HoloAgentBudgetSelectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DC78BA06218E3EF1C6612E3 /* Services/AI/Agent/HoloAgentBudgetSelectorTests.swift */; };
 		FA10D3C0D4E5F60718296001 /* ThoughtDuplicateRepairStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA10D3C0D4E5F60718296002 /* ThoughtDuplicateRepairStandaloneTests.swift */; };
 		FA8DBCE1B76DE070FDE87C80 /* Models/LedgerBarScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C7315C14FE8B2A9B387B276 /* Models/LedgerBarScaleTests.swift */; };
+		FB1285D2AD67B099F0314833 /* Models/AnniversaryRingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB93F4CC0E27462FBA525E8F /* Models/AnniversaryRingTests.swift */; };
 		FA97F079FBE02815ED6D9504 /* Services/AI/HoloCrossDomainCandidateBuilderSafetyStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 813C9C0CA3BC582D48417AD8 /* Services/AI/HoloCrossDomainCandidateBuilderSafetyStandaloneTests.swift */; };
 		FE1000000000000000000003 /* HoloAcceptanceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1000000000000000000001 /* HoloAcceptanceUITests.swift */; };
 		FE2DDB7BB7A27CC6FDFF25FB /* Models/UserAvatarCropGeometryStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E42112412A0DC4ACE4260801 /* Models/UserAvatarCropGeometryStandaloneTests.swift */; };
@@ -879,6 +880,7 @@
 		9B4E7C2A1D6F83B5E0A9C4D7 /* StickerConfirmEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StickerConfirmEditorView.swift; path = Holo/Components/VisualAssets/StickerConfirmEditorView.swift; sourceTree = "<group>"; };
 		9BAC1B981514A4A8A30C5B10 /* HoloMemorySimulatorRepositoryIsolationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemorySimulatorRepositoryIsolationTests.swift; sourceTree = "<group>"; };
 		9C7315C14FE8B2A9B387B276 /* Models/LedgerBarScaleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/LedgerBarScaleTests.swift; sourceTree = "<group>"; };
+		AB93F4CC0E27462FBA525E8F /* Models/AnniversaryRingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/AnniversaryRingTests.swift; sourceTree = "<group>"; };
 		9D9D7062E0F40A53D5A12284 /* HoloMemoryActivationPolicyStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryActivationPolicyStandaloneTests.swift; sourceTree = "<group>"; };
 		9DC6696B2DCA973283DCF537 /* CategoryCandidateResolverStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CategoryCandidateResolverStandaloneTests.swift; sourceTree = "<group>"; };
 		A0A33B577F47BDDE214CE15D /* WeeklyGridAxisProfileStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WeeklyGridAxisProfileStandaloneTests.swift; sourceTree = "<group>"; };
@@ -1289,6 +1291,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FA8DBCE1B76DE070FDE87C80 /* Models/LedgerBarScaleTests.swift in Sources */,
+				FB1285D2AD67B099F0314833 /* Models/AnniversaryRingTests.swift in Sources */,
 				490F7DBE3033647500155EB1 /* ZIPFoundation in Frameworks */,
 				490F7DBF3033647500155EB1 /* USearch in Frameworks */,
 				490F7DBD3033647500155EB1 /* CoreXLSX in Frameworks */,
@@ -1334,6 +1337,7 @@
 			isa = PBXGroup;
 			children = (
 				9C7315C14FE8B2A9B387B276 /* Models/LedgerBarScaleTests.swift */,
+				AB93F4CC0E27462FBA525E8F /* Models/AnniversaryRingTests.swift */,
 				TSAFE0C000000000000000001 /* SemanticV3 */,
 				D1A1000000000000000000A2 /* Discovery */,
 				D854A081C5075051FFEE48FD /* Agent */,

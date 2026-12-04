@@ -707,8 +707,10 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
         let reminderEnabled: Bool
         /// 自原始日期至今的总天数（里程碑通知用）
         let totalDaysSinceStart: Int
+        /// 最近一次在年轮里写下的话（当天提醒带上，让通知是「你自己的话」而不是通用提醒）
+        let memoryLine: String?
 
-        init(_ a: Anniversary) {
+        init(_ a: Anniversary, memoryLine: String? = nil) {
             id = a.id
             title = a.title
             date = a.date
@@ -717,6 +719,7 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
             reminderDaysBefore = a.reminderDaysBefore
             reminderEnabled = a.reminderEnabled
             totalDaysSinceStart = a.totalDaysSinceStart
+            self.memoryLine = memoryLine
         }
     }
 
@@ -758,14 +761,19 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
         let triggerOffset = -Int(payload.reminderDaysBefore)
         guard let rawTrigger = calendar.date(from: baseComp),
               let triggerDate = calendar.date(byAdding: .day, value: triggerOffset, to: rawTrigger) else { return }
-        // 若触发日已过，不排（避免立即触发历史通知）
-        guard triggerDate > Date() else { return }
+        // 提醒统一落在触发日 9:00（此前取日期零点，会在凌晨 0 点响）；时刻已过则不排，避免立即触发历史通知
+        var triggerComp = calendar.dateComponents([.year, .month, .day], from: triggerDate)
+        triggerComp.hour = Self.anniversaryReminderHour
+        guard let fireDate = calendar.date(from: triggerComp), fireDate > Date() else { return }
 
-        let triggerComp = calendar.dateComponents([.year, .month, .day, .hour], from: triggerDate)
         let content = UNMutableNotificationContent()
         content.title = payload.title
         if payload.reminderDaysBefore == 0 {
-            content.body = payload.repeatYearly ? String(localized: "今天是\(payload.title)") : String(localized: "\(payload.title) 就是今天")
+            if let line = payload.memoryLine, !line.isEmpty {
+                content.body = String(localized: "今天是\(payload.title)。你上次写下：“\(line)”")
+            } else {
+                content.body = payload.repeatYearly ? String(localized: "今天是\(payload.title)") : String(localized: "\(payload.title) 就是今天")
+            }
         } else {
             content.body = String(localized: "\(payload.title) 还有 \(payload.reminderDaysBefore) 天后")
         }
@@ -773,7 +781,8 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
         content.categoryIdentifier = TodoNotificationCategory.anniversary
         content.userInfo = ["anniversaryId": payload.id.uuidString]
 
-        if payload.repeatYearly && !payload.isLunar {
+        // 带年轮文案的当天提醒必须是一次性（重复通知正文每年相同），由冷启动全量重排续排下一年
+        if payload.repeatYearly && !payload.isLunar && payload.memoryLine == nil {
             // 每年重复（公历）：只取 month/day/hour，repeats=true
             var repeatComp = DateComponents()
             repeatComp.month = triggerComp.month
@@ -846,6 +855,9 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
         comp.year = nowYear + 1
         return calendar.date(from: comp) ?? originalDay
     }
+
+    /// 纪念日提醒的触发时刻（小时）
+    static let anniversaryReminderHour = 9
 
     /// 纪念日通知 ID
     private func anniversaryReminderId(_ id: UUID) -> String {

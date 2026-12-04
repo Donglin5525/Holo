@@ -58,7 +58,7 @@ extension CoreDataStack {
         color.name = "color"
         color.attributeType = .stringAttributeType
         color.isOptional = false
-        color.defaultValue = AnniversaryType.countdown.defaultColor
+        color.defaultValue = AnniversaryType.countdown.legacyDefaultColor
         attributes.append(color)
 
         let note = NSAttributeDescription()
@@ -150,6 +150,41 @@ extension CoreDataStack {
 
         entity.properties = attributes
         CoreDataStack.applyIndexes(to: entity, on: ["id": id, "isSoftDeleted": isSoftDeleted, "isPinned": isPinned, "deletedAt": anniversarySoftDelete.deletedAt, "deletedBatchId": anniversarySoftDelete.deletedBatchId])
+        return entity
+    }
+
+    // MARK: - AnniversaryRing Entity（年轮）
+
+    /// 纪念日年轮：每个周年一句话 + 可选照片。纯加新表；anniversaryId 为逻辑外键（不建 relationship）。
+    nonisolated func createAnniversaryRingEntity() -> NSEntityDescription {
+        let entity = NSEntityDescription()
+        entity.name = "AnniversaryRing"
+        entity.managedObjectClassName = "AnniversaryRing"
+
+        func attr(_ name: String, _ type: NSAttributeType, optional: Bool = false,
+                  default value: Any? = nil, external: Bool = false) -> NSAttributeDescription {
+            let a = NSAttributeDescription()
+            a.name = name
+            a.attributeType = type
+            a.isOptional = optional
+            a.defaultValue = value
+            a.allowsExternalBinaryDataStorage = external
+            return a
+        }
+
+        let id = attr("id", .UUIDAttributeType, default: UUID())
+        let anniversaryId = attr("anniversaryId", .UUIDAttributeType, default: UUID())
+        let attributes = [
+            id,
+            anniversaryId,
+            attr("cycleIndex", .integer16AttributeType, default: 0),
+            attr("text", .stringAttributeType, default: ""),
+            attr("photoData", .binaryDataAttributeType, optional: true, external: true),
+            attr("createdAt", .dateAttributeType, default: Date()),
+            attr("updatedAt", .dateAttributeType, default: Date()),
+        ]
+        entity.properties = attributes
+        CoreDataStack.applyIndexes(to: entity, on: ["id": id, "anniversaryId": anniversaryId])
         return entity
     }
 }

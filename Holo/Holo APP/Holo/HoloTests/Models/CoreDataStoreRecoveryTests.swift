@@ -332,8 +332,9 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         let added = actual.keys.filter { expected[$0] == nil }.sorted()
         let removed = expected.keys.filter { actual[$0] == nil }.sorted()
         let changedDetail = changed.map { "\($0)=\(actual[$0] ?? "")" }
+        let addedDetail = added.map { "\($0)=\(actual[$0] ?? "")" }
         XCTAssertTrue(changed.isEmpty && added.isEmpty && removed.isEmpty, """
-            数据模型变了——改动实体 \(changedDetail)，新增实体 \(added)，消失实体 \(removed)。
+            数据模型变了——改动实体 \(changedDetail)，新增实体 \(addedDetail)，消失实体 \(removed)。
             给已有实体加可选属性/关系：在 CoreDataStoreUpgrade.propertyHistory 登记新批次并更新本快照；
             只加新表：只更新快照；删改属性或改类型：破坏性变更，先报东林。
             """)
@@ -695,6 +696,7 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
     static let currentEntityHashes: [String: String] = [
         "Account": "2x54m/FMsSkocs81CnrvmpFy1rsAH0PrLI0lR7ds+ek=",
         "Anniversary": "CsOU1vM24WP4iciccGy3T9+iiqEqRk1dwgfd7Vy8Ecc=",
+        "AnniversaryRing": "cg4a48Dcd5NmIqXek9rYRGfrRX/i1CCCDvD89W/5yfM=",
         "Budget": "hdkln9Baf0drjJZw054cMs0Gtigdoci+V3WZykA58Oc=",
         "Category": "ZYvOYKKZXU45rtHC2nOFDvl5Km6D8UYs41PAeB3lNr8=",
         "CategoryInductionRuleEntity": "zhmtSqr5/P2SVEMH1yYBioTo/eeOwzEdugrBHG0BqvA=",

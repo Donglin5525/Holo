@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holo 纪念日首页 · 去廉价感改版原型</title>
+<style>
+  :root {
+    --holo:#F46D38; --ink:#3D3229; --ink-soft:#8A7A6A; --paper:#FDFCF8; --line:#E6DFD2; --stage:#E9E4DB;
+    --serif:"Songti SC","Noto Serif SC","STSong","New York",Georgia,serif;
+    --sans:"PingFang SC",-apple-system,"Helvetica Neue",sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:var(--sans);background:var(--stage);color:var(--ink);padding:48px 24px 100px}
+  .wrap{max-width:1280px;margin:0 auto}
+  h1{font-size:26px;font-weight:800}
+  .sub{color:#7A6E5F;font-size:14px;margin-top:8px;line-height:1.8;max-width:900px}
+  h2{font-size:18px;font-weight:800;margin-top:56px}
+  h2 em{font-style:normal;color:var(--holo)}
+  p.desc{font-size:13px;color:#857767;margin:8px 0 22px;line-height:1.8;max-width:900px}
+  .row{display:flex;gap:44px;flex-wrap:wrap;align-items:flex-start}
+  .cap{font-size:12.5px;color:#6f6254;margin-bottom:10px;font-weight:700;letter-spacing:1px}
+  .phone{width:360px;height:740px;border-radius:44px;background:#111;padding:9px;box-shadow:0 22px 44px rgba(61,50,41,.25);position:relative;flex-shrink:0}
+  .screen{width:342px;height:722px;border-radius:36px;overflow:hidden;position:relative;background:var(--paper);display:flex;flex-direction:column}
+  .notch{position:absolute;top:17px;left:50%;transform:translateX(-50%);width:96px;height:26px;background:#111;border-radius:99px;z-index:40}
+  .serif{font-family:var(--serif)}
+  .fab{position:absolute;right:20px;bottom:26px;width:52px;height:52px;border-radius:50%;background:var(--holo);color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center;font-weight:300}
+  .scroll{flex:1;overflow:hidden;padding-bottom:90px}
+
+  /* ====== 现状（对照） ====== */
+  .old{background:#F6F4EF}
+  .old .hd{padding:62px 18px 10px;text-align:center;font-weight:700;font-size:16px}
+  .old .hero{margin:6px 14px 10px;border-radius:24px;padding:18px;color:#fff;background:linear-gradient(135deg,#E8843C,#B8531F,#7C3512);position:relative;overflow:hidden;box-shadow:0 7px 14px rgba(232,132,60,.35)}
+  .old .hero::after{content:"";position:absolute;right:-60px;top:-80px;width:220px;height:220px;border-radius:50%;background:radial-gradient(rgba(255,255,255,.25),transparent 70%)}
+  .old .hero .k{font-size:11px;font-weight:800;letter-spacing:1.2px}
+  .old .hero .t{display:flex;gap:10px;align-items:center;margin-top:12px}
+  .old .hero .ic{width:44px;height:44px;border-radius:14px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;font-size:22px}
+  .old .hero .n{font-size:52px;font-weight:800;margin-top:10px}
+  .old .hero .bar{height:5px;border-radius:9px;background:rgba(255,255,255,.22);margin-top:12px}
+  .old .hero .bar i{display:block;height:100%;width:40%;border-radius:9px;background:#FDE68A}
+  .old .sec{font-size:11px;font-weight:800;color:#777;margin:10px 16px 2px;display:flex;gap:8px;align-items:center}
+  .old .sec:after{content:"";flex:1;height:1px;background:#ddd}
+  .old .card{margin:6px 14px;background:#fff;border-radius:14px;padding:10px 13px;display:flex;align-items:center;gap:11px;box-shadow:0 2px 4px rgba(0,0,0,.08)}
+  .old .card .ic{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:21px}
+  .old .card .m b{font-size:15px;font-weight:500;display:block}
+  .old .card .m span{font-size:11.5px;color:#999}
+  .old .card .r{margin-left:auto;text-align:right}
+  .old .card .r b{font-size:22px;font-weight:800}
+  .old .card .r span{font-size:10px;color:#999;display:block}
+  .tags{display:flex;flex-direction:column;gap:6px;margin-top:14px;font-size:12.5px;color:#9b3d1a;line-height:1.7;max-width:342px}
+
+  /* ====== 新方案 ====== */
+  .hd2{padding:64px 22px 6px}
+  .hd2 .back{font-size:20px;color:var(--ink);margin-bottom:10px;display:block}
+  .hd2 .kk{font-size:11px;letter-spacing:2.2px;font-weight:600;color:var(--ink-soft)}
+  .hd2 h3{font-family:var(--serif);font-size:32px;font-weight:700;margin-top:4px;letter-spacing:1px}
+
+  .hero2{margin:14px 22px 6px;padding:18px 0 20px;border-top:1px solid var(--ink);border-bottom:1px solid var(--line);position:relative}
+  .hero2 .kk{font-size:11px;letter-spacing:2.2px;font-weight:600;color:var(--ink-soft)}
+  .hero2 .tt{font-family:var(--serif);font-size:20px;margin-top:6px}
+  .hero2 .num{font-family:var(--serif);font-size:76px;line-height:1.05;font-weight:600;margin-top:6px;display:flex;align-items:baseline;gap:8px}
+  .hero2 .num small{font-size:16px;font-weight:500;color:var(--ink-soft);letter-spacing:2px}
+  .hero2 .meta{font-size:12.5px;color:var(--ink-soft);margin-top:4px}
+  .cyc{height:1px;background:var(--line);margin-top:16px;position:relative}
+  .cyc i{position:absolute;left:0;top:-1px;height:3px;background:var(--holo)}
+  .cyc em{position:absolute;top:-3px;width:7px;height:7px;border-radius:50%;background:var(--holo);transform:translateX(-3px)}
+  .memo{margin-top:14px;font-family:var(--serif);font-size:14px;line-height:1.85;color:var(--ink);padding-left:12px;border-left:2px solid var(--line)}
+  .memo span{display:block;font-family:var(--sans);font-size:11px;letter-spacing:1.5px;color:var(--ink-soft);margin-bottom:2px}
+
+  .grp{margin:20px 22px 0}
+  .grp .gk{font-size:11px;letter-spacing:2.2px;font-weight:600;color:var(--ink-soft);padding-bottom:6px;border-bottom:1px solid var(--line)}
+  .it{display:flex;align-items:baseline;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}
+  .it .l{flex:1;min-width:0}
+  .it .l b{font-family:var(--serif);font-size:17px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .it .l span{font-size:12px;color:var(--ink-soft);display:block;margin-top:3px}
+  .it .r{text-align:right;font-family:var(--serif);font-size:28px;font-weight:600;line-height:1}
+  .it .r small{font-family:var(--sans);font-size:11px;color:var(--ink-soft);font-weight:500;margin-left:3px;letter-spacing:1px}
+  .it .r u{display:block;text-decoration:none;font-family:var(--sans);font-size:10.5px;color:var(--ink-soft);margin-top:4px;letter-spacing:1px;font-weight:500}
+  .rings{display:inline-flex;gap:3px;vertical-align:middle;margin-left:6px}
+  .rings i{width:6px;height:6px;border-radius:50%;border:1px solid var(--holo)}
+  .rings i.f{background:var(--holo)}
+
+  /* 今天态 */
+  .hero2.today .num{color:var(--ink)}
+  .hero2.today .ringmark{position:absolute;right:0;top:18px;width:54px;height:54px}
+  .hero2.today .ringmark svg{width:100%;height:100%;transform:rotate(-90deg)}
+  .hero2.today .go{display:inline-block;margin-top:14px;font-size:14px;font-weight:600;color:var(--ink);border-bottom:1px solid var(--ink);padding-bottom:2px}
+  .hero2.today .go b{color:var(--ink);font-weight:600}
+
+  .list-note{font-size:12.5px;color:#6f6254;line-height:1.85;max-width:342px;margin-top:14px}
+  .list-note b{color:#9b3d1a}
+  .tbl{margin-top:26px;border-collapse:collapse;font-size:13px;max-width:900px;width:100%}
+  .tbl th,.tbl td{border-bottom:1px solid #d6cdbd;padding:9px 10px;text-align:left;line-height:1.7;vertical-align:top}
+  .tbl th{color:#7A6E5F;font-weight:700;font-size:12px;letter-spacing:1px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>纪念日首页 · 去廉价感改版</h1>
+  <p class="sub">详情页已经改成纸页 + 年轮，但列表页还是旧的“渐变大卡 + 彩色图标圆 + 白卡阴影”。它和新详情页是两种气质，所以显得廉价。这版把首页换成同一套纸本语言：一条墨线、衬线大数字、发丝线分隔，整页只留一处橙色。</p>
+
+  <h2>一、先说<em>为什么现在显得廉价</em></h2>
+  <p class="desc">下面左边是现状，右边红字是逐条病因。</p>
+  <div class="row">
+    <div>
+      <div class="cap">现状</div>
+      <div class="phone"><div class="notch"></div><div class="screen old">
+        <div class="hd">纪念日</div>
+        <div class="hero">
+          <div class="k">● 下一个重要的日子</div>
+          <div class="t"><div class="ic">🎂</div><div><b style="font-size:19px">妈妈生日</b><div style="font-size:11.5px;opacity:.85;margin-top:3px">第 59 个周年</div></div></div>
+          <div class="n">40 <span style="font-size:15px;font-weight:700">天后</span></div>
+          <div style="font-size:12px;margin-top:10px;opacity:.9;display:flex;justify-content:space-between"><span>1月12日 星期一</span><span style="background:rgba(255,255,255,.16);padding:3px 10px;border-radius:99px">本轮周期 89%</span></div>
+          <div class="bar"><i style="width:89%"></i></div>
+        </div>
+        <div class="sec">每年循环</div>
+        <div class="card"><div class="ic" style="background:#fde8e8">❤️</div><div class="m"><b>在一起</b><span>2026年12月2日 · 每年 · 当天提醒</span></div><div class="r"><b style="color:#e11d48">1096</b><span>已过</span></div></div>
+        <div class="card"><div class="ic" style="background:#e0f2fe">🎁</div><div class="m"><b>爸爸生日</b><span>2027年3月8日 · 每年 · 当天提醒</span></div><div class="r"><b style="color:#0284c7">95</b><span>还有</span></div></div>
+        <div class="card"><div class="ic" style="background:#ecfccb">🏠</div><div class="m"><b>搬进新家</b><span>2024年5月1日 · 每年</span></div><div class="r"><b style="color:#65a30d">946</b><span>已过</span></div></div>
+        <div class="fab">+</div>
+      </div></div>
+    </div>
+    <div class="tags">
+      <b style="color:#3D3229;font-size:14px">病因</b>
+      <div>① 渐变大卡 + 右上光斑 + 彩色投影：典型“模板感”，且违反“禁止新增常驻发光”。</div>
+      <div>② 每个纪念日一种主题色（红/蓝/绿…）：整页五颜六色，没有一个视觉重心。</div>
+      <div>③ 彩色圆形图标 + emoji：装饰性强，信息量为零。</div>
+      <div>④ 数字用 rounded 圆体、列表每行一张带阴影白卡：重复、密、没层次。</div>
+      <div>⑤ 当天态“🎂今天到了·生日快乐 / 送上祝福”：庆祝腔，且和详情页的克制语气割裂。</div>
+      <div>⑥ 每行都塞“每年·当天提醒”，次要信息抢了主信息。</div>
+    </div>
+  </div>
+
+  <h2>二、新方案：<em>同一张纸</em></h2>
+  <p class="desc">三态：平常日（最近的日子在前）／就是今天／空态。主角永远是衬线大数字；颜色只剩一处橙（最近那一条的进度点），其余全是墨色。</p>
+  <div class="row">
+    <div>
+      <div class="cap">平常日</div>
+      <div class="phone"><div class="notch"></div><div class="screen"><div class="scroll">
+        <div class="hd2"><span class="back">‹</span><div class="kk">2026 · 12 · 03　周四</div><h3>纪念日</h3></div>
+        <div class="hero2">
+          <div class="kk">下一个</div>
+          <div class="tt">妈妈生日</div>
+          <div class="num">40<small>天后</small></div>
+          <div class="meta">1 月 12 日 · 周一 · 59 岁</div>
+          <div class="cyc"><i style="width:89%"></i><em style="left:89%"></em></div>
+          <div class="memo"><span>去年你写的话 · 58 岁</span>她还是抢着洗碗，说不累。</div>
+        </div>
+        <div class="grp"><div class="gk">每年</div>
+          <div class="it"><div class="l"><b>在一起<span class="rings"><i class="f"></i><i class="f"></i><i></i></span></b><span>12 月 2 日 · 已 3 周年</span></div><div class="r">1096<small>天</small><u>已过</u></div></div>
+          <div class="it"><div class="l"><b>爸爸生日</b><span>3 月 8 日 · 62 岁</span></div><div class="r">95<small>天</small><u>还有</u></div></div>
+        </div>
+        <div class="grp"><div class="gk">已过</div>
+          <div class="it"><div class="l"><b>搬进新家</b><span>2024 年 5 月 1 日</span></div><div class="r">946<small>天</small><u>已过</u></div></div>
+        </div>
+      </div><div class="fab">+</div></div></div>
+    </div>
+
+    <div>
+      <div class="cap">就是今天</div>
+      <div class="phone"><div class="notch"></div><div class="screen"><div class="scroll">
+        <div class="hd2"><span class="back">‹</span><div class="kk">2026 · 12 · 02　周三</div><h3>纪念日</h3></div>
+        <div class="hero2 today">
+          <svg class="ringmark" viewBox="0 0 54 54" style="position:absolute"><circle cx="27" cy="27" r="22" fill="none" stroke="#E6DFD2" stroke-width="2"/><circle cx="27" cy="27" r="22" fill="none" stroke="#F46D38" stroke-width="3" stroke-linecap="round" stroke-dasharray="138" stroke-dashoffset="0" transform="rotate(-90 27 27)"/></svg>
+          <div class="kk">就是今天</div>
+          <div class="tt">在一起</div>
+          <div class="num">3<small>周年</small></div>
+          <div class="meta">第 1096 天 · 2023 年 12 月 2 日起</div>
+          <div class="memo"><span>去年今天你写的话 · 2025</span>你说想去海边，今年真的去了。</div>
+          <a class="go">写下今年这一圈 ›</a>
+        </div>
+        <div class="grp"><div class="gk">每年</div>
+          <div class="it"><div class="l"><b>妈妈生日</b><span>1 月 12 日 · 59 岁</span></div><div class="r">41<small>天</small><u>还有</u></div></div>
+          <div class="it"><div class="l"><b>爸爸生日</b><span>3 月 8 日 · 62 岁</span></div><div class="r">96<small>天</small><u>还有</u></div></div>
+        </div>
+      </div><div class="fab">+</div></div></div>
+    </div>
+
+    <div>
+      <div class="cap">空态</div>
+      <div class="phone"><div class="notch"></div><div class="screen">
+        <div class="hd2"><span class="back">‹</span><div class="kk">2026 · 12 · 03　周四</div><h3>纪念日</h3></div>
+        <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 34px 80px">
+          <div style="border-top:1px solid var(--ink);padding-top:18px">
+            <div class="serif" style="font-size:22px;line-height:1.6">记下一个日子，<br>以后每年回来写一句话。</div>
+            <div style="font-size:13px;color:var(--ink-soft);line-height:1.9;margin-top:10px">生日、在一起的那天、倒数日都可以。<br>每过一年，多一圈年轮。</div>
+          </div>
+        </div>
+        <div class="fab">+</div>
+      </div></div>
+    </div>
+  </div>
+
+  <h2>三、改了什么</h2>
+  <table class="tbl">
+    <tr><th>项</th><th>现状</th><th>改后</th></tr>
+    <tr><td>首屏主角</td><td>渐变大卡 + 光斑 + 进度条</td><td>顶部一条墨线 + 衬线 76pt 数字；无背景、无阴影</td></tr>
+    <tr><td>颜色</td><td>每条一种主题色 + 彩色圆底图标</td><td>全墨色；橙色仅用于最近那条的周期进度点、年轮圈</td></tr>
+    <tr><td>列表行</td><td>白卡 + 阴影 + 圆图标</td><td>无卡片，发丝线分隔；左衬线标题 + 灰小字，右衬线数字</td></tr>
+    <tr><td>分组</td><td>即将到来 / 每年循环 / 时光已过</td><td>每年 / 已过（倒数日并入最近的“下一个”，仅有一次性日子时才出现“即将”）</td></tr>
+    <tr><td>当天态</td><td>“🎂今天到了·生日快乐”+“送上祝福”</td><td>“就是今天”+ 周年数 + 去年的话 + “写下今年这一圈”，与详情页同一话术</td></tr>
+    <tr><td>承接年轮</td><td>无</td><td>首屏摘一句去年写的话；每年行名后用小圆点显示已写几圈（实心=已写，空心=待写）</td></tr>
+    <tr><td>次要信息</td><td>每行都带“每年·当天提醒”</td><td>提醒信息移到编辑页；列表只留日期 + 年龄/周年</td></tr>
+    <tr><td>图标/主题色</td><td>用于列表</td><td>字段保留（编辑页、分享海报仍用），列表页不再展示，不改数据</td></tr>
+  </table>
+  <p class="desc" style="margin-top:18px">取舍说明：去掉列表里的图标和主题色，辨识度会弱一点，但靠衬线标题 + 年轮点已经够用；如果你想保留一点“个人化”，可以在标题前加一个 6px 的主题色小点（不是整行染色），这个我在原型里没画，你定。保留滑动操作（左滑置顶 / 右滑编辑删除）、长按菜单、FAB 不变。</p>
+</div>
+</body>
+</html>

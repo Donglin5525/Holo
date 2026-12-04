@@ -91,7 +91,7 @@ class AnniversaryRepository {
     private func rescheduleNotificationsIfNeeded() {
         if let last = lastNotificationRescheduleAt, Date().timeIntervalSince(last) < 1800 { return }
         lastNotificationRescheduleAt = Date()
-        let payloads = activeAnniversaries.map { TodoNotificationService.AnniversaryReminderPayload($0) }
+        let payloads = activeAnniversaries.map { makeReminderPayload($0) }
         guard !payloads.isEmpty else { return }
         Task {
             for payload in payloads {
@@ -201,8 +201,24 @@ class AnniversaryRepository {
     /// 为一条纪念日排提醒与里程碑通知（新增/编辑后统一入口）
     private func scheduleNotifications(for item: Anniversary) {
         TodoNotificationService.shared.cancelAnniversaryNotifications(for: item.id)
-        let payload = TodoNotificationService.AnniversaryReminderPayload(item)
+        let payload = makeReminderPayload(item)
         Task { await TodoNotificationService.shared.scheduleAnniversaryNotifications(for: payload) }
+    }
+
+    /// 写下新的一圈后重排通知（提醒文案会带上最近写下的话）
+    func rescheduleNotifications(for item: Anniversary) {
+        scheduleNotifications(for: item)
+    }
+
+    /// 通知快照：带上年轮里最近一句话（只给每年重复的纪念日；截断到 40 字）
+    private func makeReminderPayload(_ item: Anniversary) -> TodoNotificationService.AnniversaryReminderPayload {
+        var line: String?
+        if item.repeatYearly {
+            let latest = AnniversaryRingStore.shared.rings(for: item.id)
+                .last { !$0.text.isEmpty }?.text
+            line = latest.map { $0.count > 40 ? String($0.prefix(40)) + "…" : $0 }
+        }
+        return TodoNotificationService.AnniversaryReminderPayload(item, memoryLine: line)
     }
 
     /// 更新纪念日
