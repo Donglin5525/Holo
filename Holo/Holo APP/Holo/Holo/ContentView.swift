@@ -36,6 +36,7 @@ struct ContentView: View {
     @State private var pendingGoalDetailId: UUID?
     @State private var directGoalDetailTarget: DirectGoalDetailRoute?
     @ObservedObject private var deepLinkState = DeepLinkState.shared
+    @ObservedObject private var onboardingCoordinator = OnboardingDoorFlowCoordinator.shared
 
     /// Tab 枚举（iPhone）
     enum Tab: String, CaseIterable {
@@ -66,12 +67,139 @@ struct ContentView: View {
 
                 if useIPadSidebar {
                     iPadSidebarShell(windowWidth: geo.size.width)
+                        .allowsHitTesting(!onboardingCoordinator.isPresented)
+                        .accessibilityHidden(onboardingCoordinator.isPresented)
                 } else {
                     iPhoneTabs
+                        .allowsHitTesting(!onboardingCoordinator.isPresented)
+                        .accessibilityHidden(onboardingCoordinator.isPresented)
+                }
+
+                // 新手引导 V6「选一扇门」：根层全屏覆盖（同时盖住 iPhone 底栏与 iPad 侧边栏），
+                // 不用 fullScreenCover 承载，避免叠放四个真实 sheet/cover 时出现系统 presentation 卡死。
+                if onboardingCoordinator.isPresented {
+                    OnboardingDoorHostOverlay(coordinator: onboardingCoordinator)
+                        .zIndex(600)
+                        .transition(.opacity)
                 }
             }
             .environment(\.holoWindowWidth, geo.size.width)
         }
+        .sheet(
+            item: $onboardingCoordinator.activeDoorSheet,
+            onDismiss: {
+                // onDismiss 时 activeDoorSheet 已为 nil；按当前门类型清理未保存关闭状态。
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .money)
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .task)
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .habit)
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .goal)
+            }
+        ) { doorSheet in
+            switch doorSheet {
+            case .money:
+                AddTransactionSheet(editingTransaction: nil) { saved in
+                    NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+                    guard saved != nil else { return }
+                    Task {
+                        await onboardingCoordinator.handleDoorSaved(door: .money)
+                    }
+                }
+                .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            case .task:
+                TaskCreationSheet(repository: TodoRepository.shared) {
+                    Task {
+                        await onboardingCoordinator.handleDoorSaved(door: .task)
+                    }
+                }
+                .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            case .habit:
+                AddHabitSheet(
+                    onSave: {
+                        NotificationCenter.default.post(name: .habitDataDidChange, object: nil)
+                    },
+                    onCreatedReminderInfo: { habitId, isCheckIn, reminderMode, soloTime in
+                        let snapshot = OnboardingHabitReminderSnapshot(
+                            habitId: habitId,
+                            isCheckIn: isCheckIn,
+                            reminderMode: reminderMode,
+                            hour: soloTime.hour,
+                            minute: soloTime.minute
+                        )
+                        Task {
+                            await onboardingCoordinator.handleDoorSaved(door: .habit, habitReminder: snapshot)
+                        }
+                    }
+                )
+                .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            case .goal:
+                GoalManualCreateSheet(
+                    initialDraft: nil,
+                    onSaved: { _ in
+                        Task {
+                            await onboardingCoordinator.handleDoorSaved(door: .goal)
+                        }
+                    },
+                    onCancel: {},
+                    onPlan: { seedTitle in
+                        onboardingCoordinator.chooseBrowseFirst()
+                        let trimmed = seedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        deepLinkState.pendingTarget = .chat(
+                            prefill: trimmed.isEmpty
+                                ? String(localized: "帮我理清一个想达成的目标")
+                                : trimmed
+                        )
+                    }
+                )
+                .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            }
+        }
+        #if canImport(UIKit)
+        .fullScreenCover(
+            isPresented: $onboardingCoordinator.showThoughtCover,
+            onDismiss: {
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .thought)
+            }
+        ) {
+            LazyView {
+                ThoughtEditorView(
+                    onSave: {
+                        NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                    },
+                    onThoughtCreated: {
+                        Task {
+                            await onboardingCoordinator.handleDoorSaved(door: .thought)
+                        }
+                    },
+                    suppressCreatedToast: true
+                )
+                .holoContentColumn()
+                .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            }
+        }
+        #else
+        .sheet(
+            isPresented: $onboardingCoordinator.showThoughtCover,
+            onDismiss: {
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .thought)
+            }
+        ) {
+            LazyView {
+                ThoughtEditorView(
+                    onSave: {
+                        NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                    },
+                    onThoughtCreated: {
+                        Task {
+                            await onboardingCoordinator.handleDoorSaved(door: .thought)
+                        }
+                    },
+                    suppressCreatedToast: true
+                )
+                .holoContentColumn()
+                .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            }
+        }
+        #endif
         .onChange(of: deepLinkState.pendingTarget) { _, target in
             handleDeepLink(target)
         }
@@ -96,6 +224,7 @@ struct ContentView: View {
         }
         // 快捷键分发：⌘1…9 模块直跳 / ⌘K 全局命令面板 / ⌘⌥S 侧边栏切换
         .onReceive(HoloShortcutBus.shared.$lastEvent) { event in
+            guard !onboardingCoordinator.isPresented else { return }
             guard let event else { return }
             switch event.action {
             case .goToSidebar(let dest):
@@ -240,6 +369,7 @@ struct ContentView: View {
                                 Button(String(localized: "在当前模块搜索")) { HoloShortcutBus.shared.post(.searchInCurrentModule) }
                                     .keyboardShortcut("f", modifiers: .command)
                             }
+                            .disabled(onboardingCoordinator.isPresented)
                             .opacity(0)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -331,6 +461,7 @@ struct ContentView: View {
                 Button("关闭当前模块") { HoloShortcutBus.shared.post(.closeCurrentModule) }
                     .keyboardShortcut("w", modifiers: .command)
             }
+            .disabled(onboardingCoordinator.isPresented)
             .opacity(0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

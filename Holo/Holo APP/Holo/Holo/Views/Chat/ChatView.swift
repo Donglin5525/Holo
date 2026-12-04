@@ -309,17 +309,6 @@ struct ChatView: View {
         ) {
             executePendingDelete()
         }
-        .alert(
-            "需要开启 AI 数据处理授权",
-            isPresented: $viewModel.showConsentPrompt
-        ) {
-            Button("取消", role: .cancel) {}
-            Button("去开启") {
-                activeSheet = .aiConsent
-            }
-        } message: {
-            Text(HoloAIDataProcessingConsent.requiredMessage)
-        }
         .sheet(isPresented: $viewModel.showPeriodReplayPicker) {
             PeriodReplayPickerSheet { periodType, start, end in
                 viewModel.showPeriodReplayPicker = false
@@ -430,8 +419,8 @@ struct ChatView: View {
             )
 
             if !consent.isGranted {
-                // 未开启 AI 数据处理授权：首屏给出准确引导，避免误导性的「服务不可用」
-                ChatUnconfiguredView(isGranted: false, onOpenConsent: { activeSheet = .aiConsent })
+                // 未开启 AI 数据处理授权：首屏给出准确引导，直接拉起统一即时授权弹层
+                ChatUnconfiguredView(isGranted: false, onOpenConsent: { HoloAIConsentCoordinator.shared.present() })
             } else if viewModel.isConfigured || !viewModel.hasFinishedSetup || viewModel.didTimeoutLoadingConfig {
                 // 已连接、正在检查中、或检查超时：都允许先进入对话页面，避免首屏卡死
                 ChatPageTabBar(

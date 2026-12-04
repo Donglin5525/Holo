@@ -24,7 +24,6 @@ struct ReceiptBookingSettingsView: View {
     @State private var captureDraftCount = 0
     @State private var showReviewList = false
     @State private var showCaptureReviewList = false
-    @State private var showAIConsent = false
     @State private var showBindingGuide = false
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @AppStorage("receiptShortcutNotificationsEnabled") private var notificationsEnabled = true
@@ -98,11 +97,6 @@ struct ReceiptBookingSettingsView: View {
             }
             .holoSheetWidth(.form)
         }
-        .sheet(isPresented: $showAIConsent) {
-            NavigationStack {
-                AIDataProcessingConsentView()
-            }
-        }
         .holoBottomConfirm(
             isPresented: $showPurgeReceiptsConfirm,
             title: String(localized: "清理全部识图票根？"),
@@ -150,7 +144,7 @@ struct ReceiptBookingSettingsView: View {
     private var consentSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                showAIConsent = true
+                HoloAIConsentCoordinator.shared.present()
             } label: {
                 HStack {
                     Text("开启 AI 图片识别")

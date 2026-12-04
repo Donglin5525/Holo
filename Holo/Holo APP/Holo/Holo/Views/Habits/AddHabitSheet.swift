@@ -40,6 +40,9 @@ struct AddHabitSheet: View {
     /// 保存完成回调
     var onSave: (() -> Void)?
 
+    /// 新建习惯成功回调（带回真实 habitId、提醒类型与时刻，供新手引导 V6 记好页决定通知文案与修改时间）
+    var onCreatedReminderInfo: ((UUID?, Bool, HabitReminderMode, (hour: Int, minute: Int)) -> Void)? = nil
+
     /// 编辑模式（传入已有习惯）
     var editingHabit: Habit? = nil
 
@@ -1179,6 +1182,7 @@ struct AddHabitSheet: View {
         }
 
         do {
+            var createdHabitId: UUID? = pendingGoalLinkHabitId
             if let pendingId = pendingGoalLinkHabitId {
                 try linkGoal(habitId: pendingId)
                 pendingGoalLinkHabitId = nil
@@ -1201,6 +1205,7 @@ struct AddHabitSheet: View {
                     folderID: selectedFolderID,
                     prefersQuantityInput: usesCumulativeMode ? prefersQuantityInput : nil
                 )
+                createdHabitId = habit.id
                 if goalSelection != nil {
                     do {
                         try linkGoal(habitId: habit.id)
@@ -1211,13 +1216,17 @@ struct AddHabitSheet: View {
                 }
             }
             onSave?()
+            if editingHabit == nil {
+                onCreatedReminderInfo?(createdHabitId, isCheckIn, reminderMode, reminderTimeComponents)
+            }
             dismiss()
             HapticManager.success()
             // 建完习惯是用户最有理由同意提醒的时刻：满足条件才出说明页（只一次），同意后才弹系统询问
             NotificationPermissionCoordinator.shared.presentPrimerAfterHabitCreated(
                 isCheckInHabit: isCheckIn,
                 reminderMode: reminderMode,
-                soloTime: reminderTimeComponents
+                soloTime: reminderTimeComponents,
+                habitId: createdHabitId
             )
         } catch {
             logger.error("新增保存失败: \(error)")

@@ -43,6 +43,10 @@ struct ThoughtEditorView: View {
 
     /// 保存完成回调
     var onSave: (() -> Void)?
+    /// 仅「本次新建且最终留有内容并退出保存」时回调（供引导 V6「一句话」门判定，空关/删空/删除不触发）
+    var onThoughtCreated: (() -> Void)? = nil
+    /// 引导期间抑制「已记录」Toast，避免与记好页重复
+    var suppressCreatedToast: Bool = false
     /// 编辑模式（传入已有想法 ID）
     var editingThoughtId: UUID? = nil
     /// 由列表双击直达编辑时自动聚焦正文；点卡片进入编辑器仍保持阅读优先。
@@ -786,14 +790,16 @@ struct ThoughtEditorView: View {
             NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
             onSave?()
 
-            if ThoughtSemanticFeatureFlags.uiEnabled {
-                // V3 §4.2：保存完成即「已记录」，保存永不等待 AI。
-                // 只在新建退出时给一次；AI 相关的短想法提示不进新 UI。
-                if didCreateThoughtInSession {
-                    didCreateThoughtInSession = false
+            if didCreateThoughtInSession {
+                didCreateThoughtInSession = false
+                onThoughtCreated?()
+                if ThoughtSemanticFeatureFlags.uiEnabled && !suppressCreatedToast {
+                    // V3 §4.2：保存完成即「已记录」，保存永不等待 AI。
+                    // 只在新建退出时给一次；AI 相关的短想法提示不进新 UI。
                     HoloToastCenter.shared.show(String(localized: "已记录"), type: .success)
                 }
-            } else if !didAnnounceShortSkip,
+            }
+            if !ThoughtSemanticFeatureFlags.uiEnabled && !didAnnounceShortSkip,
                ThoughtAIClassificationPolicy.isEnabled(),
                !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                content.count < 10 {
@@ -2392,17 +2398,23 @@ import Foundation
 /// macOS（Phase A 骨架）：UIKit 编辑器不可用，编辑入口给占位说明；后续阶段做 NSTextView 版编辑器
 struct ThoughtEditorView: View {
     var onSave: (() -> Void)?
+    var onThoughtCreated: (() -> Void)? = nil
+    var suppressCreatedToast: Bool = false
     var editingThoughtId: UUID?
     var focusAIConfirmation: Bool = false
     var onRequestClose: (() -> Void)? = nil
 
     init(
         onSave: (() -> Void)? = nil,
+        onThoughtCreated: (() -> Void)? = nil,
+        suppressCreatedToast: Bool = false,
         editingThoughtId: UUID? = nil,
         focusAIConfirmation: Bool = false,
         onRequestClose: (() -> Void)? = nil
     ) {
         self.onSave = onSave
+        self.onThoughtCreated = onThoughtCreated
+        self.suppressCreatedToast = suppressCreatedToast
         self.editingThoughtId = editingThoughtId
         self.focusAIConfirmation = focusAIConfirmation
         self.onRequestClose = onRequestClose

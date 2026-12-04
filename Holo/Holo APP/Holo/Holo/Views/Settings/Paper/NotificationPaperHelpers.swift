@@ -76,6 +76,7 @@ struct NotificationDetailTimePaperRow: View {
                     Text(prefix)
                         .font(.system(size: 13.5))
                         .foregroundStyle(Color.holoInkSoft)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 HoloTimeStepper(date: time, disabled: disabled, onChange: onChange)
             }

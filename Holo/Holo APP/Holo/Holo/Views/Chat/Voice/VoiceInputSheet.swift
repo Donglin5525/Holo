@@ -108,6 +108,13 @@ struct VoiceInputSheet: View {
             #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = true
             #endif
+            if viewModel.requiresConsentBeforeRecording {
+                let granted = await HoloAIConsentCoordinator.shared.ensureConsent()
+                guard granted else {
+                    dismiss()
+                    return
+                }
+            }
             await viewModel.startRecording()
         }
         .onDisappear {
@@ -121,6 +128,14 @@ struct VoiceInputSheet: View {
         }
         .onChange(of: viewModel.state) { _, newState in
             handleStateFeedback(newState)
+            if case .failed(.serverMessage(let msg)) = newState,
+               msg == HoloAIDataProcessingConsent.requiredMessage {
+                Task { @MainActor in
+                    if await HoloAIConsentCoordinator.shared.ensureConsent() {
+                        viewModel.retryTranscription()
+                    }
+                }
+            }
         }
     }
 

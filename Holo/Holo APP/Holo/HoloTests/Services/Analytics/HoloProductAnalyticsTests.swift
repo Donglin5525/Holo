@@ -136,6 +136,8 @@ final class HoloProductAnalyticsTests: XCTestCase {
             "widget_engaged",
             // v2.5（2026-12-02）：通知询问漏斗（后端白名单同步）
             "notification_prompt",
+            // v2.6（2026-12-05）：新手引导 V6 四扇门漏斗（后端白名单同步）
+            "onboarding_door",
         ]
         let actual = Set(HoloProductEventName.allCases.map(\.rawValue))
         XCTAssertEqual(actual, expected)
@@ -190,5 +192,19 @@ final class HoloProductAnalyticsTests: XCTestCase {
         let second = HoloAnalyticsSession.beginNew()
         XCTAssertEqual(HoloAnalyticsSession.currentId, second)
         XCTAssertNotEqual(first, second)
+    }
+
+    /// 新手引导 V6 四扇门埋点域与上报开关契约：
+    /// 线上后端已发版支持 `onboarding_door` 白名单，开关默认开启。
+    func testOnboardingDoorEventContractAndUploadGuard() {
+        XCTAssertTrue(HoloProductAnalytics.isOnboardingDoorUploadEnabled)
+        XCTAssertEqual(
+            Set(HoloProductAnalytics.OnboardingDoorStage.allCases.map(\.rawValue)),
+            ["shown", "selected", "completed", "skipped", "closed"]
+        )
+        XCTAssertEqual(
+            Set(HoloProductAnalytics.OnboardingDoorKind.allCases.map(\.rawValue)),
+            ["thought", "task", "money", "habit", "goal", "none"]
+        )
     }
 }

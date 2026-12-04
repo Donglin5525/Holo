@@ -39,15 +39,11 @@ struct HomeView: View {
         _sidebarSelection = sidebarSelection
     }
 
-    /// 是否展示轻量新人引导
-    @State private var showOnboarding: Bool = false
+    /// 新手引导 V6「选一扇门」全局协调器（宿主在 ContentView 根层，首页只读显隐以暂停背景动效与触发首启检查）
+    @ObservedObject private var onboardingCoordinator = OnboardingDoorFlowCoordinator.shared
 
-    /// 是否播放首页三步导览（V1 引导结束后自动一次，或设置页「重看新手引导」手动触发）
+    /// 是否播放首页三步导览（设置页「重看新手引导」手动触发）
     @State private var showHomeCoachTour: Bool = false
-
-    /// 欢迎笔记推迟的三步导览：完成引导先跳笔记，笔记送达（pending 清除）后
-    /// 回到首页再接导览；未送达（没打开编辑器就退出想法模块）则继续等送达
-    @State private var welcomeNoteDeferredTour: Bool = false
 
     /// 首页推送通道服务
     @ObservedObject private var scheduleService = HomeScheduleService.shared
@@ -346,13 +342,6 @@ struct HomeView: View {
                    HoloSidebarDestination(rawValue: sidebarSelection.rawValue)?.activeScreen != nil {
                     sidebarSelection = .today
                 }
-                // 欢迎笔记读完回首页：接续被推迟的三步导览。pending 已清 =
-                // 编辑器真正打开过（送达）；没打开就退出想法模块的不播，
-                // 下次启动 onAppear 继续把笔记送达。
-                if welcomeNoteDeferredTour, !WelcomeNoteSeed.isPendingPresentation {
-                    welcomeNoteDeferredTour = false
-                    startHomeCoachTourIfNeeded()
-                }
             }
             // 进入任一模块时复位右滑标记，保证下次退出用默认的下滑转场
             if newValue != nil {
@@ -399,48 +388,6 @@ struct HomeView: View {
             wasEmptyAtLaunch = !NewUserActivationState.hasAnyRecord()
             refreshFirstStepCard()
         }
-        // 轻量新人引导（欢迎笔记优先：完成引导先深链读笔记，读完回首页再接三步导览）
-        #if canImport(UIKit)
-        .fullScreenCover(isPresented: $showOnboarding, onDismiss: {
-            if WelcomeNoteSeed.isPendingPresentation {
-                welcomeNoteDeferredTour = true
-                presentWelcomeNoteIfNeeded()
-            } else {
-                startHomeCoachTourIfNeeded()
-            }
-            // 引导完成（或跳过）后行动卡才具备出现条件
-            refreshFirstStepCard()
-        }) {
-            HoloLightweightOnboardingView { choice in
-                // 整体跳过引导的用户不强制跳欢迎笔记（尊重跳过），笔记仍在想法列表顶部
-                if choice != .skippedOnboarding {
-                    WelcomeNoteSeed.markPendingPresentation()
-                }
-                showOnboarding = false
-            }
-            .holoContentColumn()
-        }
-        #else
-                .sheet(isPresented: $showOnboarding, onDismiss: {
-            if WelcomeNoteSeed.isPendingPresentation {
-                welcomeNoteDeferredTour = true
-                presentWelcomeNoteIfNeeded()
-            } else {
-                startHomeCoachTourIfNeeded()
-            }
-            // 引导完成（或跳过）后行动卡才具备出现条件
-            refreshFirstStepCard()
-        }) {
-            HoloLightweightOnboardingView { choice in
-                // 整体跳过引导的用户不强制跳欢迎笔记（尊重跳过），笔记仍在想法列表顶部
-                if choice != .skippedOnboarding {
-                    WelcomeNoteSeed.markPendingPresentation()
-                }
-                showOnboarding = false
-            }
-            .holoContentColumn()
-        }
-        #endif
         // 设置页面（Sheet 形式）
         .sheet(isPresented: $showSettingsView) {
             LazyView {
@@ -651,15 +598,11 @@ struct HomeView: View {
                 return
             }
             #endif
-            if LightweightOnboardingSettings.shouldPresent(deepLinkPending: false) {
-                showOnboarding = true
-            } else if WelcomeNoteSeed.isPendingPresentation {
-                // 中断续跳：上次完成引导但欢迎笔记未送达（杀 App/来电中断），必达
-                welcomeNoteDeferredTour = true
-                presentWelcomeNoteIfNeeded()
-            } else {
-                // 中断兜底：三步导览未看过的在回首页时补播（hasSeen 幂等）
-                startHomeCoachTourIfNeeded()
+            onboardingCoordinator.presentInitialIfNeeded(deepLinkPending: false)
+        }
+        .onChange(of: onboardingCoordinator.isPresented) { _, presented in
+            if !presented {
+                refreshFirstStepCard()
             }
         }
         // 监听 Deep Link：热启动/后台时 onChange 检测变化
@@ -675,6 +618,7 @@ struct HomeView: View {
         // 硬件键盘 Cmd 快捷键（iPad 适配 D3）：按当前常驻模块分流响应。
         // 注意：HomeView 只在「今天」主 tab 存活，对话/我的 tab 下这些事件无响应。
         .onReceive(HoloShortcutBus.shared.$lastEvent) { event in
+            guard !onboardingCoordinator.isPresented else { return }
             guard let event else { return }
             handleShortcut(event.action)
         }
@@ -693,6 +637,7 @@ struct HomeView: View {
                 .merge(with: NotificationCenter.default.publisher(for: .todoDataDidChange))
                 .merge(with: NotificationCenter.default.publisher(for: .habitDataDidChange))
                 .merge(with: NotificationCenter.default.publisher(for: .thoughtDataDidChange))
+                .merge(with: NotificationCenter.default.publisher(for: .goalDataDidChange))
         ) { _ in
             if showFirstStepCard {
                 refreshFirstStepCard()
@@ -704,34 +649,6 @@ struct HomeView: View {
     }
 
     // MARK: - 首页导览触发
-
-    /// 直达预置欢迎笔记（完成引导/中断续跳）。必达语义：pending 直到编辑器真正
-    /// 打开才清（ThoughtEditorView onAppear ack），中途杀 App 下次启动继续跳。
-    /// 延迟等 onboarding cover 的 dismissal 动画落定——SwiftUI 同窗同时刻只呈现
-    /// 一个 cover，被挡的呈现会静默丢弃（识图复核页同款时序）。
-    private func presentWelcomeNoteIfNeeded() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            guard WelcomeNoteSeed.isPendingPresentation else { return }
-            guard WelcomeNoteSeed.isNoteAlive() else {
-                // 笔记不存在（被删/种子异常）：清标记防残留，导览照常接续
-                WelcomeNoteSeed.acknowledgePresentation()
-                welcomeNoteDeferredTour = false
-                startHomeCoachTourIfNeeded()
-                return
-            }
-            deepLinkState.navigate(to: .thoughtDetail(thoughtId: WelcomeNoteSeed.noteId))
-        }
-    }
-
-    /// V1 引导结束（完成或跳过）后触发一次首页导览。
-    /// 开始即落盘：中途杀 App 也不会下次重放（首启导览体验只来一次）。
-    private func startHomeCoachTourIfNeeded() {
-        guard !OnboardingProgressStore.hasSeen(OnboardingProgressStore.homeCoachTourKey) else { return }
-        OnboardingProgressStore.markSeen(OnboardingProgressStore.homeCoachTourKey)
-        withAnimation(HoloAnimation.smooth) {
-            showHomeCoachTour = true
-        }
-    }
 
     /// 设置页手动重看：不受「已看过」限制，但需要先回到首页。
     private func replayHomeCoachTour() {
@@ -746,11 +663,12 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - 新用户激活（第一步行动卡 + 首次记录庆祝）
+    // MARK: - 新用户激活（第一步行动条 + 首次记录庆祝）
 
-    /// 行动卡与门：引导已完成 + 未手动关闭 + 全库无记录（交易/任务/想法/习惯任一出现即消失）
+    /// 行动条与门：引导已完成且当前未展示引导 + 未手动关闭 + 全库无记录（交易/任务/想法/习惯任一出现即消失）
     private func refreshFirstStepCard() {
         let shouldShow = LightweightOnboardingSettings.isCompleted
+            && !onboardingCoordinator.isPresented
             && !OnboardingProgressStore.hasSeen(OnboardingProgressStore.firstStepCardDismissedKey)
             && !NewUserActivationState.hasAnyRecord()
         guard showFirstStepCard != shouldShow else { return }
@@ -759,8 +677,13 @@ struct HomeView: View {
         }
     }
 
-    /// 首次记录庆祝：只对「启动时全库为空」的用户在第一笔交易落库时弹一次
+    /// 首次记录庆祝：只对「启动时全库为空」的用户在第一笔交易落库时弹一次；
+    /// 走四扇门「一笔钱」引导时记好页已承担回应，直接标记已看避免重复庆祝。
     private func checkFirstRecordCelebration() {
+        if onboardingCoordinator.isPresented {
+            OnboardingProgressStore.markSeen(OnboardingProgressStore.firstRecordCelebrationShownKey)
+            return
+        }
         guard wasEmptyAtLaunch,
               !OnboardingProgressStore.hasSeen(OnboardingProgressStore.firstRecordCelebrationShownKey),
               NewUserActivationState.isFirstTransactionEver()
@@ -1050,24 +973,11 @@ struct HomeView: View {
                         openRootScreen(.ai)
                     }
                 )
-                // 新用户「第一步行动卡」（拍板方案 C）：气泡 + 虚线光圈指向中央 AI 按钮
-                .overlay {
+                // 新用户「先逛逛」底部轻提示条：独立悬浮在底栏上方，点击打开四扇门首屏
+                .overlay(alignment: .top) {
                     if showFirstStepCard {
-                        FirstStepActionBubble(
-                            onTap: {
-                                // 跳转 AI 落焦输入框，不预填不自动发送——
-                                // 说什么、发不发都由用户决定
-                                chatFocusTrigger += 1
-                                openRootScreen(.ai)
-                            },
-                            onDismiss: {
-                                OnboardingProgressStore.markSeen(OnboardingProgressStore.firstStepCardDismissedKey)
-                                withAnimation(HoloAnimation.standard) {
-                                    showFirstStepCard = false
-                                }
-                            }
-                        )
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                        firstStepActionBar
+                            .offset(y: -76)
                     }
                 }
                 .coachMarkTarget(HomeCoachTour.bottomNavID)
@@ -1076,9 +986,30 @@ struct HomeView: View {
                 Spacer().frame(height: HoloSpacing.xl)
             }
         }
+        .overlay(alignment: .bottom) {
+            if useIPadSidebar && showFirstStepCard {
+                firstStepActionBar
+                    .padding(.bottom, HoloSpacing.xl)
+            }
+        }
         .background(
             activeBackgroundDecorations
         )
+    }
+
+    private var firstStepActionBar: some View {
+        FirstStepActionBubble(
+            onTap: {
+                onboardingCoordinator.reopenFromActionCard()
+            },
+            onDismiss: {
+                OnboardingProgressStore.markSeen(OnboardingProgressStore.firstStepCardDismissedKey)
+                withAnimation(HoloAnimation.standard) {
+                    showFirstStepCard = false
+                }
+            }
+        )
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
     }
 
     @ViewBuilder
@@ -1217,7 +1148,7 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var motionScenePhase
 
     private var homeMotionIsVisible: Bool {
-        activeScreen == nil && !showDailyKanban && !showSettingsView && !showPersonalView && !showSettingsPage && !showPersonalPage
+        activeScreen == nil && !showDailyKanban && !showSettingsView && !showPersonalView && !showSettingsPage && !showPersonalPage && !onboardingCoordinator.isPresented
     }
 
     /// 首页自己是否正露在这层 ZStack 的最上面：没有常驻模块、也没有 iPad 侧栏的设置 / 个人页盖着。

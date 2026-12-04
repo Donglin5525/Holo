@@ -1,0 +1,236 @@
+//
+//  OnboardingDoorFlowCoordinatorTests.swift
+//  HoloTests
+//
+//  新手引导 V6「选一扇门」状态流转与通知接管单测。
+//
+
+import CoreData
+import XCTest
+@testable import Holo
+
+@MainActor
+final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
+
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+    private var notificationCoordinator: NotificationPermissionCoordinator!
+
+    override func setUp() async throws {
+        suiteName = "OnboardingDoorFlowCoordinatorTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)!
+        notificationCoordinator = NotificationPermissionCoordinator(defaults: defaults)
+        CoreDataTestSupport.retain(notificationCoordinator)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults = nil
+        notificationCoordinator = nil
+    }
+
+    private func makeCoordinator(
+        primerAvailable: Bool = true,
+        habitReminderTimeUpdater: (@MainActor (OnboardingHabitReminderSnapshot, Int, Int) -> Void)? = nil
+    ) -> OnboardingDoorFlowCoordinator {
+        let coordinator = OnboardingDoorFlowCoordinator(
+            defaults: defaults,
+            notificationCoordinator: notificationCoordinator,
+            primerAvailabilityCheck: { primerAvailable },
+            habitReminderTimeUpdater: habitReminderTimeUpdater
+        )
+        CoreDataTestSupport.retain(coordinator)
+        return coordinator
+    }
+
+    func testInitialPresentShowsDoorsAndSuppressesAutoPrimer() {
+        let coordinator = makeCoordinator()
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+
+        XCTAssertTrue(coordinator.isPresented)
+        XCTAssertEqual(coordinator.step, .doors)
+        XCTAssertTrue(notificationCoordinator.isSuppressingAutoPrimerForOnboarding)
+    }
+
+    func testMigratedOldUserNeverPresentsDoors() {
+        UserDisplayNameSettings(userDefaults: defaults).markOnboardingCompleted()
+        let coordinator = makeCoordinator()
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+
+        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertTrue(defaults.bool(forKey: LightweightOnboardingSettings.completedKey))
+    }
+
+    func testSelectAndDismissWithoutSaveReturnsToDoors() {
+        let coordinator = makeCoordinator()
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+
+        coordinator.selectDoor(.thought)
+        XCTAssertTrue(coordinator.showThoughtCover)
+
+        coordinator.showThoughtCover = false
+        coordinator.handleDoorPresentationDismissed(for: .thought)
+
+        XCTAssertTrue(coordinator.isPresented)
+        XCTAssertEqual(coordinator.step, .doors)
+        XCTAssertFalse(defaults.bool(forKey: LightweightOnboardingSettings.completedKey))
+    }
+
+    func testSavedDoorMovesToDoneAndRecordAnotherDoesNotLockPrimerShownKey() async {
+        let coordinator = makeCoordinator(primerAvailable: true)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        coordinator.selectDoor(.money)
+
+        await coordinator.handleDoorSaved(door: .money)
+
+        XCTAssertEqual(coordinator.step, .done(OnboardingDoorCompletion(door: .money, habitReminder: nil)))
+        XCTAssertTrue(coordinator.shouldShowNotificationPrimerOnDone)
+        XCTAssertTrue(defaults.bool(forKey: LightweightOnboardingSettings.completedKey))
+        XCTAssertTrue(defaults.bool(forKey: OnboardingProgressStore.firstRecordCelebrationShownKey))
+        XCTAssertFalse(defaults.bool(forKey: NotificationPrimerPolicy.shownKey), "进入记好页不提前封死通知说明机会")
+
+        coordinator.chooseRecordAnother()
+        XCTAssertEqual(coordinator.step, .doors)
+        XCTAssertFalse(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
+    }
+
+    func testSkipReminderMarksPrimerShownAndDismisses() async {
+        let coordinator = makeCoordinator(primerAvailable: true)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+
+        await coordinator.handleDoorSaved(door: .task)
+        coordinator.chooseSkipReminderAndEnterHome()
+
+        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertTrue(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
+    }
+
+    func testAlreadyDecidedNotificationHidesPrimerBlockOnDone() async {
+        let coordinator = makeCoordinator(primerAvailable: false)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+
+        await coordinator.handleDoorSaved(door: .thought)
+
+        XCTAssertFalse(coordinator.shouldShowNotificationPrimerOnDone)
+        coordinator.chooseSkipReminderAndEnterHome()
+        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertFalse(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
+    }
+
+    func testHabitReminderSnapshotCopyAndNotificationSourceRules() {
+        let checkInFollow = OnboardingHabitReminderSnapshot(isCheckIn: true, reminderMode: .follow, hour: 20, minute: 30)
+        XCTAssertTrue(checkInFollow.usesCheckInReminderCopy)
+        XCTAssertEqual(OnboardingDoorCompletion(door: .habit, habitReminder: checkInFollow).notificationSource, .habitCreated)
+
+        let checkInSolo = OnboardingHabitReminderSnapshot(isCheckIn: true, reminderMode: .solo, hour: 7, minute: 5)
+        XCTAssertTrue(checkInSolo.usesCheckInReminderCopy)
+        XCTAssertEqual(checkInSolo.effectiveTimeText, "早上 7:05")
+
+        let checkInDisabled = OnboardingHabitReminderSnapshot(isCheckIn: true, reminderMode: .none, hour: 20, minute: 30)
+        XCTAssertFalse(checkInDisabled.usesCheckInReminderCopy)
+        XCTAssertEqual(OnboardingDoorCompletion(door: .habit, habitReminder: checkInDisabled).notificationSource, .onboardingDoor)
+
+        let numericHabit = OnboardingHabitReminderSnapshot(isCheckIn: false, reminderMode: .follow, hour: 20, minute: 30)
+        XCTAssertFalse(numericHabit.usesCheckInReminderCopy)
+        XCTAssertEqual(OnboardingDoorCompletion(door: .habit, habitReminder: numericHabit).notificationSource, .onboardingDoor)
+    }
+
+    func testBrowseFirstSetsSkippedFlagAndReopenClearsOnSave() async {
+        let coordinator = makeCoordinator(primerAvailable: true)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        coordinator.chooseBrowseFirst()
+
+        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertTrue(LightweightOnboardingSettings.didSkipViaBrowse(defaults: defaults))
+        XCTAssertTrue(defaults.bool(forKey: LightweightOnboardingSettings.completedKey))
+
+        coordinator.reopenFromActionCard()
+        XCTAssertTrue(coordinator.isPresented)
+        XCTAssertEqual(coordinator.step, .doors)
+
+        await coordinator.handleDoorSaved(door: .thought)
+        XCTAssertFalse(LightweightOnboardingSettings.didSkipViaBrowse(defaults: defaults))
+    }
+
+    func testGoalDoorSelectionAndSaveMovesToGoalDoneState() async {
+        let coordinator = makeCoordinator(primerAvailable: true)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+
+        coordinator.selectDoor(.goal)
+        XCTAssertEqual(coordinator.activeDoorSheet, .goal)
+
+        await coordinator.handleDoorSaved(door: .goal)
+        let expectedCompletion = OnboardingDoorCompletion(door: .goal, habitReminder: nil)
+        XCTAssertEqual(coordinator.step, .done(expectedCompletion))
+        XCTAssertEqual(expectedCompletion.notificationSource, .onboardingDoor)
+        XCTAssertTrue(coordinator.shouldShowNotificationPrimerOnDone)
+    }
+
+    func testUpdateDoneHabitReminderTimeInFollowAndSoloModes() async {
+        var updates: [(habitId: UUID?, mode: HabitReminderMode, hour: Int, minute: Int)] = []
+        let coordinator = makeCoordinator(primerAvailable: true) { snapshot, hour, minute in
+            updates.append((snapshot.habitId, snapshot.reminderMode, hour, minute))
+        }
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+
+        // 1. follow 模式修改时间：文案更新且回写回调携带 follow
+        let followSnapshot = OnboardingHabitReminderSnapshot(
+            habitId: nil,
+            isCheckIn: true,
+            reminderMode: .follow,
+            hour: 20,
+            minute: 30
+        )
+        await coordinator.handleDoorSaved(door: .habit, habitReminder: followSnapshot)
+        coordinator.updateDoneHabitReminderTime(hour: 21, minute: 15)
+
+        guard case .done(let followDone) = coordinator.step else {
+            return XCTFail("Expected done step for follow habit")
+        }
+        XCTAssertEqual(followDone.habitReminder?.effectiveTimeText, "晚上 9:15")
+        XCTAssertEqual(followDone.habitReminder?.usesExplicitTime, true)
+        XCTAssertEqual(updates.last?.mode, .follow)
+        XCTAssertEqual(updates.last?.hour, 21)
+        XCTAssertEqual(updates.last?.minute, 15)
+
+        // 2. solo 模式修改时间：保留 habitId 并更新单独时刻
+        let soloHabitId = UUID()
+        let soloSnapshot = OnboardingHabitReminderSnapshot(
+            habitId: soloHabitId,
+            isCheckIn: true,
+            reminderMode: .solo,
+            hour: 9,
+            minute: 0
+        )
+        coordinator.chooseRecordAnother()
+        await coordinator.handleDoorSaved(door: .habit, habitReminder: soloSnapshot)
+        coordinator.updateDoneHabitReminderTime(hour: 7, minute: 30)
+
+        guard case .done(let soloDone) = coordinator.step else {
+            return XCTFail("Expected done step for solo habit")
+        }
+        XCTAssertEqual(soloDone.habitReminder?.effectiveTimeText, "早上 7:30")
+        XCTAssertEqual(updates.last?.habitId, soloHabitId)
+        XCTAssertEqual(updates.last?.mode, .solo)
+        XCTAssertEqual(updates.last?.hour, 7)
+        XCTAssertEqual(updates.last?.minute, 30)
+    }
+
+    func testNewUserActivationStateTreatsActiveGoalAsActivatedAndIgnoresSoftDeletedGoal() throws {
+        let context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, ["Transaction", "TodoTask", "Thought", "Habit", "Goal"])
+        XCTAssertFalse(NewUserActivationState.hasAnyRecord(context: context))
+
+        let goal = context.insertTestObject(Goal.self)
+        goal.id = UUID()
+        goal.title = "完成一次半马"
+        try context.save()
+
+        XCTAssertTrue(NewUserActivationState.hasAnyRecord(context: context))
+
+        goal.deletedAt = Date()
+        try context.save()
+
+        XCTAssertFalse(NewUserActivationState.hasAnyRecord(context: context))
+    }
+}

@@ -12,8 +12,8 @@ import Foundation
 
 enum NewUserActivationState {
 
-    /// 四个实体均有 deletedAt 软删字段（索引见 CoreDataStack+*Entities.swift）
-    private static let trackedEntities = ["Transaction", "TodoTask", "Thought", "Habit"]
+    /// 五个实体均有 deletedAt 软删字段（索引见 CoreDataStack+*Entities.swift）
+    private static let trackedEntities = ["Transaction", "TodoTask", "Thought", "Habit", "Goal"]
 
     /// 用户是否已产生任何一条记录（任一实体存在未软删行即 true）
     static func hasAnyRecord(context: NSManagedObjectContext = CoreDataStack.shared.viewContext) -> Bool {

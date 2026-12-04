@@ -29,6 +29,8 @@ enum NotificationPromptSource: String {
     case habitCreated = "habit_created"
     /// 首次记账成功后的说明页 → 系统询问（覆盖只记账、从不建习惯的用户）
     case firstBooking = "first_booking"
+    /// 新手引导 V6 记好页里的通知说明页 → 系统询问（覆盖「一句话」/「一件待办」门）
+    case onboardingDoor = "onboarding_door"
     /// 通知设置页顶部「授权」按钮
     case settings
     /// 订阅/周期支出到期提醒开关
@@ -65,6 +67,11 @@ enum NotificationPrimerPolicy {
     /// 首次记账成功后是否展示说明页：只看系统状态与「只出现一次」，
     /// 与习惯说明页共用同一个已展示标记——建过习惯被问过的人不会再被记账重复问。
     static func shouldPresentAfterBooking(status: UNAuthorizationStatus, alreadyShown: Bool) -> Bool {
+        status == .notDetermined && !alreadyShown
+    }
+
+    /// 新手引导 V6 记好页是否展示通知提醒区块：系统状态未询问且说明页未展示过。
+    static func shouldPresentOnboardingPrimer(status: UNAuthorizationStatus, alreadyShown: Bool) -> Bool {
         status == .notDetermined && !alreadyShown
     }
 
@@ -108,11 +115,21 @@ struct NotificationPrimerRequest: Identifiable, Equatable {
     let kind: Kind
     let hour: Int
     let minute: Int
+    let reminderMode: HabitReminderMode
+    let habitId: UUID?
 
-    init(hour: Int, minute: Int, kind: Kind = .habit) {
+    init(
+        hour: Int,
+        minute: Int,
+        kind: Kind = .habit,
+        reminderMode: HabitReminderMode = .follow,
+        habitId: UUID? = nil
+    ) {
         self.hour = hour
         self.minute = minute
         self.kind = kind
+        self.reminderMode = reminderMode
+        self.habitId = habitId
     }
 
     /// 首次记账场景不展示具体时刻
@@ -140,15 +157,40 @@ final class NotificationPermissionCoordinator: ObservableObject {
     /// 非空时由 App 根视图用置顶弹层呈现说明页
     @Published var primerRequest: NotificationPrimerRequest?
 
+    /// 首次引导期间由引导记好页统一承接通知说明页，抑制真实新建页的自动触发（防双弹与竞态）
+    var isSuppressingAutoPrimerForOnboarding: Bool = false
+
     private static let logger = Logger(subsystem: "com.holo.app", category: "NotificationPermission")
     private let defaults: UserDefaults
+    private let habitReminderTimeUpdater: @MainActor (HabitReminderMode, UUID?, Int, Int) -> Void
     /// 说明页是否已有明确选择（区分「点了按钮」与「下滑关掉」）
     private var primerChoiceMade = false
     /// 当前说明页的触发来源（accepted / declined / dismissed 的埋点与系统询问都归到它）
     private var primerSource: NotificationPromptSource = .habitCreated
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        habitReminderTimeUpdater: (@MainActor (HabitReminderMode, UUID?, Int, Int) -> Void)? = nil
+    ) {
         self.defaults = defaults
+        self.habitReminderTimeUpdater = habitReminderTimeUpdater ?? Self.defaultHabitReminderTimeUpdater
+    }
+
+    @MainActor
+    private static func defaultHabitReminderTimeUpdater(
+        mode: HabitReminderMode,
+        habitId: UUID?,
+        hour: Int,
+        minute: Int
+    ) {
+        if mode == .solo, let habitId, let habit = HabitRepository.shared.findHabit(by: habitId) {
+            try? HabitRepository.shared.updateHabit(
+                habit,
+                updates: HabitUpdates(reminderTime: (hour: hour, minute: minute))
+            )
+        } else {
+            HabitReminderScheduler.shared.reminderTime = (hour: hour, minute: minute)
+        }
     }
 
     // MARK: 系统询问（全 App 唯一出口）
@@ -204,11 +246,14 @@ final class NotificationPermissionCoordinator: ObservableObject {
     func presentPrimerAfterHabitCreated(
         isCheckInHabit: Bool,
         reminderMode: HabitReminderMode,
-        soloTime: (hour: Int, minute: Int)
+        soloTime: (hour: Int, minute: Int),
+        habitId: UUID? = nil
     ) {
+        guard !isSuppressingAutoPrimerForOnboarding else { return }
         Task { @MainActor in
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            guard NotificationPrimerPolicy.shouldPresent(
+            guard !isSuppressingAutoPrimerForOnboarding,
+                  NotificationPrimerPolicy.shouldPresent(
                 status: status,
                 alreadyShown: defaults.bool(forKey: NotificationPrimerPolicy.shownKey),
                 isCheckInHabit: isCheckInHabit,
@@ -220,24 +265,47 @@ final class NotificationPermissionCoordinator: ObservableObject {
             try? await Task.sleep(nanoseconds: 450_000_000)
             // 等待期间别的入口可能已经把权限问掉了，再确认一次
             let latest = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            guard latest == .notDetermined, primerRequest == nil else { return }
+            guard !isSuppressingAutoPrimerForOnboarding,
+                  latest == .notDetermined,
+                  primerRequest == nil else { return }
 
             defaults.set(true, forKey: NotificationPrimerPolicy.shownKey)
             primerChoiceMade = false
             let time = reminderMode == .solo ? soloTime : HabitReminderScheduler.shared.reminderTime
             primerSource = .habitCreated
-            primerRequest = NotificationPrimerRequest(hour: time.hour, minute: time.minute)
+            primerRequest = NotificationPrimerRequest(
+                hour: time.hour,
+                minute: time.minute,
+                kind: .habit,
+                reminderMode: reminderMode,
+                habitId: habitId
+            )
             HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerShown, source: .habitCreated)
         }
+    }
+
+    /// 用户在独立通知说明页原地修改习惯提醒时间：同步更新 UI 文案并落盘真实习惯或全局汇总时刻。
+    func updatePrimerReminderTime(hour: Int, minute: Int) {
+        guard let current = primerRequest, current.kind == .habit else { return }
+        primerRequest = NotificationPrimerRequest(
+            hour: hour,
+            minute: minute,
+            kind: current.kind,
+            reminderMode: current.reminderMode,
+            habitId: current.habitId
+        )
+        habitReminderTimeUpdater(current.reminderMode, current.habitId, hour, minute)
     }
 
     // MARK: 说明页（首次记账后）
 
     /// 新建一笔记账保存成功后调用；满足条件才出说明页（整个 App 只出一次，与习惯说明页共用标记）。
     func presentPrimerAfterFirstBooking() {
+        guard !isSuppressingAutoPrimerForOnboarding else { return }
         Task { @MainActor in
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            guard NotificationPrimerPolicy.shouldPresentAfterBooking(
+            guard !isSuppressingAutoPrimerForOnboarding,
+                  NotificationPrimerPolicy.shouldPresentAfterBooking(
                 status: status,
                 alreadyShown: defaults.bool(forKey: NotificationPrimerPolicy.shownKey)
             ) else { return }
@@ -245,7 +313,9 @@ final class NotificationPermissionCoordinator: ObservableObject {
             // 记账页刚调了 dismiss()：给收起动画一个起步，免得说明页先盖上去又被一并收掉
             try? await Task.sleep(nanoseconds: 450_000_000)
             let latest = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            guard latest == .notDetermined, primerRequest == nil,
+            guard !isSuppressingAutoPrimerForOnboarding,
+                  latest == .notDetermined,
+                  primerRequest == nil,
                   !defaults.bool(forKey: NotificationPrimerPolicy.shownKey) else { return }
 
             defaults.set(true, forKey: NotificationPrimerPolicy.shownKey)
@@ -277,5 +347,35 @@ final class NotificationPermissionCoordinator: ObservableObject {
         guard !primerChoiceMade else { return }
         primerChoiceMade = true
         HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerDismissed, source: primerSource)
+    }
+
+    // MARK: 引导记好页接管（新手引导 V6）
+
+    /// 记好页是否应呈现通知说明区块（系统尚未询问且未展示过）。
+    func shouldShowOnboardingPrimer() async -> Bool {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        return NotificationPrimerPolicy.shouldPresentOnboardingPrimer(
+            status: status,
+            alreadyShown: defaults.bool(forKey: NotificationPrimerPolicy.shownKey)
+        )
+    }
+
+    /// 记好页展示通知说明区块时上报曝光（不提前写 shownKey，避免点「再记一件」时丢掉习惯提醒说明机会）。
+    func recordOnboardingPrimerShown(source: NotificationPromptSource) {
+        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerShown, source: source)
+    }
+
+    /// 记好页点「好，提醒我」：封存 shownKey、上报并拉起系统通知权限弹窗。
+    @discardableResult
+    func acceptOnboardingPrimer(source: NotificationPromptSource) async -> Bool {
+        defaults.set(true, forKey: NotificationPrimerPolicy.shownKey)
+        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerAccepted, source: source)
+        return await requestSystemAuthorization(source: source)
+    }
+
+    /// 记好页点「先不提醒，进入 Holo」：封存 shownKey 并上报拒绝。
+    func declineOnboardingPrimer(source: NotificationPromptSource) {
+        defaults.set(true, forKey: NotificationPrimerPolicy.shownKey)
+        HoloProductAnalytics.shared.trackNotificationPrompt(stage: .primerDeclined, source: source)
     }
 }

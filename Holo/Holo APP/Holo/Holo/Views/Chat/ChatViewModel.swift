@@ -928,9 +928,8 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         await retryConfigurationLoadIfNeeded()
         await ensureChatRepositoryReady()
         guard let chatRepo = chatRepo else { return }
-        guard HoloAIFeatureFlags.aiDataProcessingConsentGranted else {
-            showConsentPrompt = true
-            return
+        if !HoloAIFeatureFlags.aiDataProcessingConsentGranted {
+            guard await HoloAIConsentCoordinator.shared.ensureConsent() else { return }
         }
         let caption = rawCaption.trimmingCharacters(in: .whitespacesAndNewlines)
         errorMessage = nil
@@ -1081,9 +1080,8 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
 
-        guard HoloAIFeatureFlags.aiDataProcessingConsentGranted else {
-            showConsentPrompt = true
-            return
+        if !HoloAIFeatureFlags.aiDataProcessingConsentGranted {
+            guard await HoloAIConsentCoordinator.shared.ensureConsent() else { return }
         }
 
         // 发送路由统一决策：显式场景 > 规划续答 > 草案待确认 > 常规意图识别。
@@ -4466,6 +4464,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
     /// 周期回放交给应用级协调器执行，页面销毁、息屏或冷启动都能从原消息继续。
     func startPeriodReplay(periodType: MemoryInsightPeriodType, start: Date, end: Date) async {
+        if !HoloAIFeatureFlags.aiDataProcessingConsentGranted {
+            guard await HoloAIConsentCoordinator.shared.ensureConsent() else { return }
+        }
         // 云端回放轨道的首次确认（v2：含健康摘要说明）：未同意时本次走本地，下次生效
         if HoloAIFeatureFlags.cloudDeepAnalysisEnabled,
            !HoloCloudAnalysisService.privacyConsented {

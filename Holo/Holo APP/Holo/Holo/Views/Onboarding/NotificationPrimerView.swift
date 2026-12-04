@@ -15,21 +15,14 @@ struct NotificationPrimerView: View {
     let request: NotificationPrimerRequest
     let onAccept: () -> Void
     let onDecline: () -> Void
-
-    /// 习惯场景：具体时刻 + 打卡；首次记账场景：每周回顾（文案只承诺授权后真会发的通知）
-    private var titleText: String {
-        switch request.kind {
-        case .habit: return "\(request.timeText)\n" + String(localized: "提醒你打卡？")
-        case .firstBooking: return String(localized: "每周回看一次，\n要提醒你吗？")
-        }
-    }
+    var onChangeTime: ((Int, Int) -> Void)? = nil
 
     private var bodyText: String {
         switch request.kind {
         case .habit:
-            return String(localized: "只发打卡提醒，今天都完成了就不打扰。每周四晚上还会有一封本周回顾。随时可以在设置里关掉。")
+            return String(localized: "今天打完卡就不会再打扰你，每周也会送你一份本周回顾。时间随时可以改，也可以在设置里关掉。")
         case .firstBooking:
-            return String(localized: "每周会有一两封回顾；设了预算的话，快超支时提醒你一次。不发别的，随时可以在设置里关掉。")
+            return String(localized: "每周会送你一份本周回顾，帮你看看这周的花销和记录；平时不会打扰你，随时可以在设置里关掉。")
         }
     }
 
@@ -38,11 +31,28 @@ struct NotificationPrimerView: View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: HoloSpacing.xxl)
 
-            Text(titleText)
-                .font(.holoEditorialSerifFixed(size: 30, bold: true))
-                .foregroundColor(.holoToolText)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
+            if request.kind == .habit, let onChangeTime {
+                OnboardingReminderTimeHeadline(
+                    hour: request.hour,
+                    minute: request.minute,
+                    titleSize: 30,
+                    timeSize: 30,
+                    accessibilityId: "notification.primer.reminderTimeButton",
+                    onChangeTime: onChangeTime
+                )
+            } else if request.kind == .habit {
+                Text("\(request.timeText)\n" + String(localized: "提醒你打卡？"))
+                    .font(.holoEditorialSerifFixed(size: 30, bold: true))
+                    .foregroundColor(.holoToolText)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("每周帮你理一遍，\n要提醒你吗？")
+                    .font(.holoEditorialSerifFixed(size: 30, bold: true))
+                    .foregroundColor(.holoToolText)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             HoloHairlineDivider()
                 .padding(.vertical, HoloSpacing.lg)
@@ -66,5 +76,111 @@ struct NotificationPrimerView: View {
         .padding(.bottom, HoloSpacing.lg)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Color.holoToolBackground.ignoresSafeArea())
+    }
+}
+
+/// 可原地点击修改时刻的打卡提醒标题与滚轮弹层（新手引导记好页与独立通知说明页共用）。
+struct OnboardingReminderTimeHeadline: View {
+
+    let hour: Int
+    let minute: Int
+    var titleSize: CGFloat = 22
+    var timeSize: CGFloat = 24
+    let accessibilityId: String
+    let onChangeTime: (Int, Int) -> Void
+
+    @State private var showTimePicker = false
+    @State private var draftTime = Date()
+
+    private var timeText: String {
+        NotificationPrimerPolicy.timeText(hour: hour, minute: minute)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                draftTime = Calendar.current.date(
+                    bySettingHour: hour,
+                    minute: minute,
+                    second: 0,
+                    of: Date()
+                ) ?? Date()
+                showTimePicker = true
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(timeText)
+                        .font(.holoEditorialSerifFixed(size: timeSize, bold: true))
+                        .foregroundColor(.holoToolText)
+                        .underline(color: .holoToolAction)
+
+                    HStack(spacing: 3) {
+                        Text("修改时间")
+                            .font(.system(size: 13, weight: .medium))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundColor(.holoToolAction)
+                }
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HoloPressStyle())
+            .accessibilityIdentifier(accessibilityId)
+            .accessibilityLabel(Text(String(localized: "\(timeText)，修改时间")))
+
+            Text("提醒你打卡？")
+                .font(.holoEditorialSerifFixed(size: titleSize, bold: true))
+                .foregroundColor(.holoToolText)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .sheet(isPresented: $showTimePicker) {
+            pickerSheet
+        }
+    }
+
+    private var pickerSheet: some View {
+        VStack(spacing: 12) {
+            Text("选择打卡提醒时间")
+                .font(.holoEditorialSerifFixed(size: 18, bold: true))
+                .foregroundColor(.holoToolText)
+                .padding(.top, 8)
+
+            DatePicker(
+                "",
+                selection: $draftTime,
+                displayedComponents: .hourAndMinute
+            )
+            #if canImport(UIKit)
+            .datePickerStyle(.wheel)
+            #endif
+            .labelsHidden()
+            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .onChange(of: draftTime) { _, newValue in
+                commitDraft(newValue)
+            }
+
+            Button("完成") {
+                commitDraft(draftTime)
+                showTimePicker = false
+            }
+            .buttonStyle(.holoPaperInk)
+            .accessibilityIdentifier("onboarding.reminderTimePicker.done")
+            .padding(.bottom, 8)
+        }
+        .padding(.horizontal, HoloSpacing.page)
+        .padding(.top, 12)
+        .presentationDetents([.height(320)])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(HoloPaperMetrics.sheetCornerRadius)
+        .presentationBackground(Color.holoToolBackground)
+    }
+
+    private func commitDraft(_ date: Date) {
+        let calendar = Calendar.current
+        let pickedHour = calendar.component(.hour, from: date)
+        let pickedMinute = calendar.component(.minute, from: date)
+        onChangeTime(pickedHour, pickedMinute)
     }
 }

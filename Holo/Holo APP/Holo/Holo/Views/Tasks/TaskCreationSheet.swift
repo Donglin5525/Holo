@@ -49,13 +49,17 @@ struct TaskCreationSheet: View {
 
     /// 纸感新建（融合 R4 + 新建习惯逻辑）；保留原 context 供纸感弹层使用
     private let initialContext: TaskCreationContext
+    /// 保存成功回调（仅新建成功落库时调用，供新手引导 V6 接管完成页）
+    private let onSave: (() -> Void)?
 
     init(
         repository: TodoRepository,
-        context: TaskCreationContext = TaskCreationContext()
+        context: TaskCreationContext = TaskCreationContext(),
+        onSave: (() -> Void)? = nil
     ) {
         self.repository = repository
         self.initialContext = context
+        self.onSave = onSave
         _draft = StateObject(wrappedValue: TaskCreationDraft(context: context))
     }
 
@@ -70,7 +74,7 @@ struct TaskCreationSheet: View {
 
     var body: some View {
         if TaskPaperFlag.isEnabled {
-            TaskPaperCreationSheet(repository: repository, context: initialContext)
+            TaskPaperCreationSheet(repository: repository, context: initialContext, onSave: onSave)
         } else {
             legacyBody
         }
@@ -405,6 +409,7 @@ struct TaskCreationSheet: View {
                 }
 
                 HapticManager.success()
+                onSave?()
                 isSaving = false
                 dismiss()
                 // 统一创建回执：首页展开定位、容器切回任务页（底部+/统计页入口同样生效）

@@ -90,6 +90,10 @@ enum HoloProductEventName: String, CaseIterable {
     /// 通知询问各阶段；stage=primer_shown/primer_accepted/primer_declined/primer_dismissed/
     /// system_shown/system_granted/system_denied，source=询问入口（NotificationPromptSource）
     case notificationPrompt = "notification_prompt"
+    // v2.6（2026-12-05）：新手引导 V6 四扇门漏斗
+    /// 引导阶段与门选择；stage=shown/selected/completed/skipped/closed，
+    /// door=thought/task/money/habit/none
+    case onboardingDoor = "onboarding_door"
 }
 
 /// 待上报事件（字段与后端 normalizeProductEvent 一一对应）
@@ -340,6 +344,35 @@ nonisolated final class HoloProductAnalytics {
     /// NotificationPermissionCoordinator），按 source 拆分才看得出哪个入口真在转化
     func trackNotificationPrompt(stage: NotificationPromptStage, source: NotificationPromptSource) {
         track(.notificationPrompt, ["stage": stage.rawValue, "source": source.rawValue])
+    }
+
+    // MARK: - 新手引导 V6 四扇门漏斗（v2.6）
+
+    /// 线上后端已于 d207e6c1 发版包含 `onboarding_door` 白名单，已开启上报；
+    /// 若需紧急停用可改回 `false`。
+    static var isOnboardingDoorUploadEnabled = true
+
+    enum OnboardingDoorStage: String, CaseIterable {
+        case shown
+        case selected
+        case completed
+        case skipped
+        case closed
+    }
+
+    enum OnboardingDoorKind: String, CaseIterable {
+        case thought
+        case task
+        case money
+        case habit
+        case goal
+        case none
+    }
+
+    /// 记录新手引导四扇门漏斗事件；受 `isOnboardingDoorUploadEnabled` 总开关保护。
+    func trackOnboardingDoor(stage: OnboardingDoorStage, door: OnboardingDoorKind) {
+        guard Self.isOnboardingDoorUploadEnabled else { return }
+        track(.onboardingDoor, ["stage": stage.rawValue, "door": door.rawValue])
     }
 
     // MARK: - 推送权限状态快照（v2.2）

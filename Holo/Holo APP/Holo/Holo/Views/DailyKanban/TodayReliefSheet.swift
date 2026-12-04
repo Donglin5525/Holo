@@ -175,7 +175,10 @@ struct TodayReliefSheet: View {
                 }
 
                 Button {
-                    viewModel.submit(context: context)
+                    Task {
+                        guard await HoloAIConsentCoordinator.shared.ensureConsent() else { return }
+                        viewModel.submit(context: context)
+                    }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "smallcircle.filled.circle")

@@ -8,25 +8,17 @@
 
 import Foundation
 
-/// 轻量 onboarding 完成时用户做出的选择。
-/// 仅用于决定是否授予 AI 数据处理授权，以及是否保存昵称草稿。
-enum OnboardingCompletionChoice {
-    /// 第四页点击「同意并开始使用」：授予 AI 数据处理授权。
-    case grantedAIConsent
-    /// 第四页点击「暂不授权，先进入 Holo」：保持现有 consent 状态。
-    case skippedAIConsent
-    /// 任一页点击「跳过」：不保存昵称草稿，不授予授权。
-    case skippedOnboarding
-}
-
-/// 轻量新人引导 V1 状态封装。
+/// 轻量新人引导状态封装。
 ///
-/// 只增加一个 UserDefaults Bool（`completedKey`）。AI 入口提示使用 `HomeView`
-/// 当前会话内的 `@State` 控制，不在此处持久化——它只由本次 onboarding 完成回调触发。
+/// 维护完成标记（`completedKey`）、跳过标记（`skippedViaBrowseKey`）与新老用户迁移判断，
+/// 不引入状态机 / Core Data / CloudKit。
 enum LightweightOnboardingSettings {
 
     /// 是否已完成轻量 onboarding（含跳过）。
     static let completedKey = "holo_onboarding_lightweight_v1_completed"
+
+    /// V6 首屏是否通过「先逛逛，之后再说」跳过（用于首页轻提示条语义，不进 Core Data / CloudKit）。
+    static let skippedViaBrowseKey = "holo_onboarding_v6_skipped_browse_v1"
 
     /// 当前是否已完成轻量 onboarding。
     static var isCompleted: Bool {
@@ -36,6 +28,15 @@ enum LightweightOnboardingSettings {
     /// 标记轻量 onboarding 已完成。
     static func markCompleted(defaults: UserDefaults = .standard) {
         defaults.set(true, forKey: completedKey)
+    }
+
+    /// 标记是否通过「先逛逛」跳过首屏。
+    static func setSkippedViaBrowse(_ skipped: Bool, defaults: UserDefaults = .standard) {
+        defaults.set(skipped, forKey: skippedViaBrowseKey)
+    }
+
+    static func didSkipViaBrowse(defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: skippedViaBrowseKey)
     }
 
     /// 判断本次进入首页是否需要展示轻量 onboarding。

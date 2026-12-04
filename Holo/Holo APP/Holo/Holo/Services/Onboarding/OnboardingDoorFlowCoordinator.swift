@@ -1,0 +1,304 @@
+//
+//  OnboardingDoorFlowCoordinator.swift
+//  Holo
+//
+//  新手引导 V6「选一扇门」状态协调器（P2）：
+//  统一管理首屏 / 四个真实新建页 / 记好页 / 通知说明页接管与埋点。
+//  宿主挂载在 ContentView 根层，覆盖 iPad 侧边栏，避免 fullScreenCover 套 sheet 卡死。
+//
+
+import Combine
+import Foundation
+
+/// 新建习惯后用于记好页文案与提醒时刻修改的快照。
+struct OnboardingHabitReminderSnapshot: Equatable {
+    let habitId: UUID?
+    let isCheckIn: Bool
+    let reminderMode: HabitReminderMode
+    var hour: Int
+    var minute: Int
+    var usesExplicitTime: Bool
+
+    init(
+        habitId: UUID? = nil,
+        isCheckIn: Bool,
+        reminderMode: HabitReminderMode,
+        hour: Int,
+        minute: Int,
+        usesExplicitTime: Bool = false
+    ) {
+        self.habitId = habitId
+        self.isCheckIn = isCheckIn
+        self.reminderMode = reminderMode
+        self.hour = hour
+        self.minute = minute
+        self.usesExplicitTime = usesExplicitTime
+    }
+
+    /// 只有打卡型且开启提醒时，记好页才承诺每日打卡提醒；累计/测量型或不提醒降级为每周回看。
+    var usesCheckInReminderCopy: Bool {
+        isCheckIn && reminderMode != .none
+    }
+
+    @MainActor
+    var effectiveTime: (hour: Int, minute: Int) {
+        if reminderMode == .solo || usesExplicitTime {
+            return (hour, minute)
+        }
+        return HabitReminderScheduler.shared.reminderTime
+    }
+
+    @MainActor
+    var effectiveTimeText: String {
+        let time = effectiveTime
+        return NotificationPrimerPolicy.timeText(hour: time.hour, minute: time.minute)
+    }
+}
+
+/// 单次门记录完成后的状态载荷，驱动记好页文案与通知来源。
+struct OnboardingDoorCompletion: Equatable {
+    let door: HoloProductAnalytics.OnboardingDoorKind
+    let habitReminder: OnboardingHabitReminderSnapshot?
+
+    var notificationSource: NotificationPromptSource {
+        switch door {
+        case .money:
+            return .firstBooking
+        case .habit where habitReminder?.usesCheckInReminderCopy == true:
+            return .habitCreated
+        default:
+            return .onboardingDoor
+        }
+    }
+}
+
+@MainActor
+final class OnboardingDoorFlowCoordinator: ObservableObject {
+
+    static let shared = OnboardingDoorFlowCoordinator()
+
+    enum Step: Equatable {
+        case doors
+        case done(OnboardingDoorCompletion)
+    }
+
+    enum ActiveDoorSheet: String, Identifiable, Equatable {
+        case money
+        case task
+        case habit
+        case goal
+
+        var id: String { rawValue }
+
+        var doorKind: HoloProductAnalytics.OnboardingDoorKind {
+            switch self {
+            case .money: return .money
+            case .task: return .task
+            case .habit: return .habit
+            case .goal: return .goal
+            }
+        }
+    }
+
+    @Published var isPresented: Bool = false
+    @Published var step: Step = .doors
+    @Published var shouldShowNotificationPrimerOnDone: Bool = false
+    @Published var activeDoorSheet: ActiveDoorSheet?
+    @Published var showThoughtCover: Bool = false
+
+    private let defaults: UserDefaults
+    private let notificationCoordinator: NotificationPermissionCoordinator
+    private let primerAvailabilityCheck: @MainActor () async -> Bool
+    private let habitReminderTimeUpdater: @MainActor (OnboardingHabitReminderSnapshot, Int, Int) -> Void
+
+    /// 记录正在进行的门，用于区分「保存成功」与「未保存直接关闭」。
+    private var inFlightDoor: HoloProductAnalytics.OnboardingDoorKind?
+    private var didSaveInFlightDoor: Bool = false
+    private var releaseSuppressionTask: Task<Void, Never>?
+
+    init(
+        defaults: UserDefaults = .standard,
+        notificationCoordinator: NotificationPermissionCoordinator = .shared,
+        primerAvailabilityCheck: (@MainActor () async -> Bool)? = nil,
+        habitReminderTimeUpdater: (@MainActor (OnboardingHabitReminderSnapshot, Int, Int) -> Void)? = nil
+    ) {
+        self.defaults = defaults
+        self.notificationCoordinator = notificationCoordinator
+        self.primerAvailabilityCheck = primerAvailabilityCheck ?? {
+            await notificationCoordinator.shouldShowOnboardingPrimer()
+        }
+        self.habitReminderTimeUpdater = habitReminderTimeUpdater ?? Self.defaultHabitReminderTimeUpdater
+    }
+
+    @MainActor
+    private static func defaultHabitReminderTimeUpdater(
+        snapshot: OnboardingHabitReminderSnapshot,
+        hour: Int,
+        minute: Int
+    ) {
+        if snapshot.reminderMode == .solo,
+           let habitId = snapshot.habitId,
+           let habit = HabitRepository.shared.findHabit(by: habitId) {
+            try? HabitRepository.shared.updateHabit(
+                habit,
+                updates: HabitUpdates(reminderTime: (hour: hour, minute: minute))
+            )
+        } else {
+            HabitReminderScheduler.shared.reminderTime = (hour: hour, minute: minute)
+        }
+    }
+
+    // MARK: - 入口触发
+
+    /// 首次启动满足条件时展示四扇门首屏；已迁移老用户 / Deep Link / DEBUG 模式自动跳过。
+    func presentInitialIfNeeded(deepLinkPending: Bool) {
+        guard !isPresented else { return }
+        guard LightweightOnboardingSettings.shouldPresent(
+            deepLinkPending: deepLinkPending,
+            defaults: defaults
+        ) else { return }
+        presentDoors()
+    }
+
+    /// 「先逛逛」用户在首页点击底部轻提示条后，重新打开四扇门首屏。
+    func reopenFromActionCard() {
+        guard !isPresented else { return }
+        presentDoors()
+    }
+
+    private func presentDoors() {
+        releaseSuppressionTask?.cancel()
+        releaseSuppressionTask = nil
+        notificationCoordinator.isSuppressingAutoPrimerForOnboarding = true
+        shouldShowNotificationPrimerOnDone = false
+        inFlightDoor = nil
+        didSaveInFlightDoor = false
+        step = .doors
+        isPresented = true
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .shown, door: .none)
+    }
+
+    // MARK: - 四扇门交互
+
+    func selectDoor(_ door: HoloProductAnalytics.OnboardingDoorKind) {
+        guard door != .none else { return }
+        inFlightDoor = door
+        didSaveInFlightDoor = false
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .selected, door: door)
+
+        switch door {
+        case .thought:
+            showThoughtCover = true
+        case .task:
+            activeDoorSheet = .task
+        case .money:
+            activeDoorSheet = .money
+        case .habit:
+            activeDoorSheet = .habit
+        case .goal:
+            activeDoorSheet = .goal
+        case .none:
+            break
+        }
+    }
+
+    /// 真实新建页未保存即退出时调用（如点 × 或下拉关闭），上报 closed 并停留在首屏。
+    func handleDoorPresentationDismissed(for door: HoloProductAnalytics.OnboardingDoorKind) {
+        guard inFlightDoor == door else { return }
+        let wasSaved = didSaveInFlightDoor
+        inFlightDoor = nil
+        didSaveInFlightDoor = false
+        if !wasSaved {
+            HoloProductAnalytics.shared.trackOnboardingDoor(stage: .closed, door: door)
+        }
+    }
+
+    /// 真实新建页保存成功后调用：标记引导完成、决定是否展示通知说明并进入记好页。
+    func handleDoorSaved(
+        door: HoloProductAnalytics.OnboardingDoorKind,
+        habitReminder: OnboardingHabitReminderSnapshot? = nil
+    ) async {
+        guard door != .none else { return }
+        didSaveInFlightDoor = true
+        inFlightDoor = nil
+
+        if door == .money {
+            // 避免走「一笔钱」门时同时弹出全屏首次记录庆祝浮层，与记好页重复。
+            OnboardingProgressStore.markSeen(OnboardingProgressStore.firstRecordCelebrationShownKey, defaults: defaults)
+        }
+
+        UserDisplayNameSettings(userDefaults: defaults).markOnboardingCompleted()
+        LightweightOnboardingSettings.markCompleted(defaults: defaults)
+        LightweightOnboardingSettings.setSkippedViaBrowse(false, defaults: defaults)
+
+        let completion = OnboardingDoorCompletion(door: door, habitReminder: habitReminder)
+        let shouldShowPrimer = await primerAvailabilityCheck()
+        shouldShowNotificationPrimerOnDone = shouldShowPrimer
+        step = .done(completion)
+
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .completed, door: door)
+        if shouldShowPrimer {
+            notificationCoordinator.recordOnboardingPrimerShown(source: completion.notificationSource)
+        }
+    }
+
+    // MARK: - 记好页与「先逛逛」动作
+
+    func chooseBrowseFirst() {
+        UserDisplayNameSettings(userDefaults: defaults).markOnboardingCompleted()
+        LightweightOnboardingSettings.markCompleted(defaults: defaults)
+        LightweightOnboardingSettings.setSkippedViaBrowse(true, defaults: defaults)
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .skipped, door: .none)
+        dismissOnboarding()
+    }
+
+    func chooseRemindMe() async {
+        if case .done(let completion) = step, shouldShowNotificationPrimerOnDone {
+            _ = await notificationCoordinator.acceptOnboardingPrimer(source: completion.notificationSource)
+        }
+        dismissOnboarding()
+    }
+
+    func chooseSkipReminderAndEnterHome() {
+        if case .done(let completion) = step, shouldShowNotificationPrimerOnDone {
+            notificationCoordinator.declineOnboardingPrimer(source: completion.notificationSource)
+        }
+        dismissOnboarding()
+    }
+
+    func chooseRecordAnother() {
+        shouldShowNotificationPrimerOnDone = false
+        inFlightDoor = nil
+        didSaveInFlightDoor = false
+        step = .doors
+    }
+
+    /// 记好页原地调整习惯打卡提醒时刻：立即更新展示文案并持久化到真实习惯或全局汇总排期。
+    func updateDoneHabitReminderTime(hour: Int, minute: Int) {
+        guard case .done(let completion) = step,
+              var snapshot = completion.habitReminder,
+              snapshot.usesCheckInReminderCopy else { return }
+        snapshot.hour = hour
+        snapshot.minute = minute
+        snapshot.usesExplicitTime = true
+        step = .done(OnboardingDoorCompletion(door: completion.door, habitReminder: snapshot))
+        habitReminderTimeUpdater(snapshot, hour, minute)
+    }
+
+    private func dismissOnboarding() {
+        activeDoorSheet = nil
+        showThoughtCover = false
+        shouldShowNotificationPrimerOnDone = false
+        inFlightDoor = nil
+        didSaveInFlightDoor = false
+        isPresented = false
+
+        // 延后释放自动通知说明页抑制开关，阻断真实表单关闭后的 450ms async Task 竞态。
+        releaseSuppressionTask?.cancel()
+        releaseSuppressionTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard let self, !self.isPresented else { return }
+            self.notificationCoordinator.isSuppressingAutoPrimerForOnboarding = false
+        }
+    }
+}

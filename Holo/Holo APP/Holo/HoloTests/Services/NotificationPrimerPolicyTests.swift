@@ -79,8 +79,66 @@ final class NotificationPrimerPolicyTests: XCTestCase {
     func testPromptSourceAndStageRawValuesAreStable() {
         // rawValue 直接进埋点与后端字典，改名等于换口径
         XCTAssertEqual(NotificationPromptSource.habitCreated.rawValue, "habit_created")
+        XCTAssertEqual(NotificationPromptSource.onboardingDoor.rawValue, "onboarding_door")
         XCTAssertEqual(NotificationPromptStage.primerShown.rawValue, "primer_shown")
         XCTAssertEqual(NotificationPromptStage.systemGranted.rawValue, "system_granted")
         XCTAssertEqual(HoloProductEventName.notificationPrompt.rawValue, "notification_prompt")
+    }
+
+    // MARK: - V6 引导记好页接管判断
+
+    func testOnboardingPrimerPolicyPresentsOnlyWhenNotDeterminedAndUnshown() {
+        XCTAssertTrue(NotificationPrimerPolicy.shouldPresentOnboardingPrimer(status: .notDetermined, alreadyShown: false))
+        XCTAssertFalse(NotificationPrimerPolicy.shouldPresentOnboardingPrimer(status: .notDetermined, alreadyShown: true))
+        for status in [UNAuthorizationStatus.authorized, .denied, .provisional, .ephemeral] {
+            XCTAssertFalse(NotificationPrimerPolicy.shouldPresentOnboardingPrimer(status: status, alreadyShown: false))
+        }
+    }
+
+    func testOnboardingSuppressionBlocksAutoPrimerAndDeclineMarksShownKey() {
+        let suiteName = "NotificationPrimerPolicyTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let coordinator = NotificationPermissionCoordinator(defaults: defaults)
+        CoreDataTestSupport.retain(coordinator)
+        coordinator.isSuppressingAutoPrimerForOnboarding = true
+        coordinator.presentPrimerAfterFirstBooking()
+        coordinator.presentPrimerAfterHabitCreated(isCheckInHabit: true, reminderMode: .follow, soloTime: (20, 30))
+        XCTAssertNil(coordinator.primerRequest)
+
+        XCTAssertFalse(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
+        coordinator.declineOnboardingPrimer(source: .onboardingDoor)
+        XCTAssertTrue(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
+    }
+
+    func testUpdatePrimerReminderTimeUpdatesRequestAndPersists() {
+        let suiteName = "NotificationPrimerPolicyTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var captured: (mode: HabitReminderMode, habitId: UUID?, hour: Int, minute: Int)?
+        let habitId = UUID()
+        let coordinator = NotificationPermissionCoordinator(defaults: defaults) { mode, id, hour, minute in
+            captured = (mode, id, hour, minute)
+        }
+        CoreDataTestSupport.retain(coordinator)
+
+        coordinator.primerRequest = NotificationPrimerRequest(
+            hour: 20,
+            minute: 30,
+            kind: .habit,
+            reminderMode: .solo,
+            habitId: habitId
+        )
+        coordinator.updatePrimerReminderTime(hour: 7, minute: 45)
+
+        XCTAssertEqual(coordinator.primerRequest?.hour, 7)
+        XCTAssertEqual(coordinator.primerRequest?.minute, 45)
+        XCTAssertEqual(coordinator.primerRequest?.timeText, "早上 7:45")
+        XCTAssertEqual(captured?.mode, .solo)
+        XCTAssertEqual(captured?.habitId, habitId)
+        XCTAssertEqual(captured?.hour, 7)
+        XCTAssertEqual(captured?.minute, 45)
     }
 }
