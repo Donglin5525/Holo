@@ -21,7 +21,12 @@ extension AddTransactionSheet {
         guard !isSaving else { return }
         HoloToastCenter.shared.show(reason, type: .warning)
         // 减少动态效果：不抖动，仅靠上面的 Toast 说明原因
-        let shake: Animation? = UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.45)
+        #if canImport(UIKit)
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        #else
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #endif
+        let shake: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.45)
         withAnimation(shake) {
             saveBlockShake += 1
         }
