@@ -1,0 +1,1588 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-state="full">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Holo 小组件系统重构与负一屏大卡 · 1:1 视觉原型</title>
+<style>
+  :root {
+    --page-bg: #F3EFE8;
+    --page-ink: #26231F;
+    --page-muted: #767067;
+    --page-border: rgba(38, 35, 31, 0.10);
+    --toolbar-bg: rgba(253, 252, 248, 0.88);
+    --wallpaper-bg: linear-gradient(155deg, #DDE3EA 0%, #CBD4DE 48%, #B9C4D0 100%);
+
+    /* Holo 纸本高审美 Token（Light） */
+    --w-bg: #FDFCF8;
+    --w-surface: #FFFFFF;
+    --w-inset: #F7F1EA;
+    --w-ink: #333333;
+    --w-ink-2: #6E6E6E;
+    --w-ink-3: #9A958E;
+    --w-border: #E9E4DA;
+    --w-action: #EA580C;
+    --w-action-soft: rgba(234, 88, 12, 0.10);
+    --w-success: #3A6E4D;
+    --w-success-soft: rgba(58, 110, 77, 0.12);
+    --w-error: #A8432F;
+    --w-error-soft: rgba(168, 67, 47, 0.11);
+    --w-info: #40546B;
+    --w-info-soft: rgba(64, 84, 107, 0.11);
+    --w-ai: #5A6386;
+    --w-ai-soft: rgba(90, 99, 134, 0.11);
+    --w-track: #ECE6DC;
+    --w-shadow: 0 12px 32px rgba(28, 25, 22, 0.10), 0 1px 3px rgba(28, 25, 22, 0.06);
+  }
+
+  [data-theme="dark"] {
+    --page-bg: #121214;
+    --page-ink: #F2F0EC;
+    --page-muted: #98948D;
+    --page-border: rgba(255, 255, 255, 0.10);
+    --toolbar-bg: rgba(20, 20, 22, 0.88);
+    --wallpaper-bg: linear-gradient(155deg, #1E242B 0%, #161A20 50%, #101318 100%);
+
+    /* Holo 纸本高审美 Token（Dark） */
+    --w-bg: #0E0E10;
+    --w-surface: #1C1C1E;
+    --w-inset: #262629;
+    --w-ink: #F5F5F5;
+    --w-ink-2: #A8A8A8;
+    --w-ink-3: #76767A;
+    --w-border: #303034;
+    --w-action: #FF8A5C;
+    --w-action-soft: rgba(255, 138, 92, 0.16);
+    --w-success: #86C399;
+    --w-success-soft: rgba(134, 195, 153, 0.16);
+    --w-error: #EDA49B;
+    --w-error-soft: rgba(237, 164, 155, 0.16);
+    --w-info: #A5B9CF;
+    --w-info-soft: rgba(165, 185, 207, 0.15);
+    --w-ai: #AFB6CF;
+    --w-ai-soft: rgba(175, 182, 207, 0.16);
+    --w-track: #2C2C30;
+    --w-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", sans-serif;
+    background: var(--page-bg);
+    color: var(--page-ink);
+    line-height: 1.45;
+    padding-bottom: 96px;
+    transition: background 0.2s ease, color 0.2s ease;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .serif {
+    font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  }
+
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 顶部吸顶控制栏 */
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    background: var(--toolbar-bg);
+    border-bottom: 1px solid var(--page-border);
+    padding: 14px 28px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  .toolbar-left {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .toolbar-title {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+
+  .toolbar-sub {
+    font-size: 12px;
+    color: var(--page-muted);
+  }
+
+  .toolbar-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .seg-group {
+    display: inline-flex;
+    background: var(--page-border);
+    padding: 3px;
+    border-radius: 10px;
+    gap: 2px;
+  }
+
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--page-muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .seg-btn.active {
+    background: var(--w-bg);
+    color: var(--page-ink);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+
+  /* 主容器 */
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 32px 24px 0;
+  }
+
+  .section {
+    margin-bottom: 56px;
+  }
+
+  .section-head {
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--page-border);
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .section-tag {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--w-action);
+    margin-right: 8px;
+  }
+
+  .section-title {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+
+  .section-desc {
+    font-size: 13px;
+    color: var(--page-muted);
+    max-width: 720px;
+    margin-top: 4px;
+  }
+
+  /* 负一屏展示舞台 */
+  .today-stage {
+    background: var(--wallpaper-bg);
+    border-radius: 28px;
+    padding: 32px 24px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(364px, 1fr));
+    gap: 32px;
+    justify-items: center;
+  }
+
+  .scheme-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    width: 364px;
+  }
+
+  .scheme-label {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    color: var(--page-ink);
+    background: rgba(255,255,255,0.68);
+    backdrop-filter: blur(12px);
+    padding: 8px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  [data-theme="dark"] .scheme-label {
+    background: rgba(20, 20, 24, 0.72);
+    color: #F2F0EC;
+  }
+
+  .scheme-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--w-action);
+  }
+
+  .scheme-notes {
+    width: 100%;
+    background: rgba(255,255,255,0.62);
+    backdrop-filter: blur(12px);
+    padding: 12px 14px;
+    border-radius: 14px;
+    font-size: 12px;
+    color: #3F3B36;
+    line-height: 1.55;
+  }
+
+  [data-theme="dark"] .scheme-notes {
+    background: rgba(20, 20, 24, 0.65);
+    color: #BDB9B2;
+  }
+
+  .scheme-notes b { color: var(--page-ink); }
+
+  /* 1:1 iOS Widget 容器 */
+  .widget {
+    background: var(--w-bg);
+    color: var(--w-ink);
+    border-radius: 24px;
+    box-shadow: var(--w-shadow);
+    border: 0.5px solid var(--w-border);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  }
+
+  .w-large  { width: 364px; height: 382px; padding: 16px; }
+  .w-medium { width: 364px; height: 170px; padding: 16px; }
+  .w-small  { width: 170px; height: 170px; padding: 14px; }
+
+  .hairline {
+    height: 0.5px;
+    background: var(--w-border);
+    width: 100%;
+    flex-shrink: 0;
+  }
+
+  .hairline-v {
+    width: 0.5px;
+    background: var(--w-border);
+    align-self: stretch;
+    flex-shrink: 0;
+  }
+
+  /* 方案 A & B 共享顶部报头 */
+  .dk-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-bottom: 10px;
+  }
+
+  .dk-date {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--w-ink);
+    letter-spacing: 0.2px;
+  }
+
+  .dk-weekday {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--w-ink-2);
+    margin-left: 6px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  }
+
+  .dk-progress {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--w-ink-2);
+  }
+
+  .dk-progress strong {
+    color: var(--w-action);
+    font-weight: 700;
+  }
+
+  /* 三栏生活指标 */
+  .dk-metrics {
+    display: grid;
+    grid-template-columns: 1fr 0.5px 1fr 0.5px 1fr;
+    align-items: stretch;
+    padding: 11px 0;
+    gap: 0 10px;
+  }
+
+  .dk-metric {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .dk-m-label {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--w-ink-2);
+  }
+
+  .dk-m-val {
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--w-ink);
+    letter-spacing: -0.4px;
+    margin: 3px 0 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dk-m-val.accent { color: var(--w-action); }
+  .dk-m-val .sub-unit {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--w-ink-2);
+    margin-left: 1px;
+  }
+
+  .dk-m-sub {
+    font-size: 10px;
+    color: var(--w-ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dk-m-sub.good { color: var(--w-success); }
+  .dk-m-sub.warn { color: var(--w-error); }
+
+  /* 行动区 */
+  .dk-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding-top: 10px;
+    min-height: 0;
+  }
+
+  .dk-subhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+  }
+
+  .dk-subhead-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--w-ink-2);
+  }
+
+  .dk-plus-btn {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--w-action);
+    background: var(--w-action-soft);
+    padding: 2px 8px;
+    border-radius: 99px;
+  }
+
+  .todo-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .todo-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 24px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .check-circle {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1.5px solid var(--w-ink-3);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+  }
+
+  .todo-row.done .check-circle {
+    background: var(--w-success);
+    border-color: var(--w-success);
+    color: #FFFFFF;
+  }
+
+  .todo-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--w-ink);
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .todo-row.done .todo-title {
+    color: var(--w-ink-3);
+    text-decoration: line-through;
+  }
+
+  .prio-tag {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1.5px 6px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+
+  .prio-overdue { color: var(--w-error); background: var(--w-error-soft); }
+  .prio-p1 { color: var(--w-action); background: var(--w-action-soft); }
+  .prio-p2 { color: var(--w-info); background: var(--w-info-soft); }
+
+  /* 习惯快捷打卡药丸行 */
+  .habit-strip-wrap {
+    margin-top: auto;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .habit-strip-label {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--w-ink-2);
+    margin-bottom: 6px;
+  }
+
+  .habit-pills {
+    display: flex;
+    gap: 7px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+
+  .habit-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px 5px 7px;
+    border-radius: 99px;
+    background: var(--w-inset);
+    border: 0.5px solid var(--w-border);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--w-ink);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+  }
+
+  .habit-pill .mini-dot {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 1.4px solid var(--w-action);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    color: #FFF;
+  }
+
+  .habit-pill.checked {
+    background: var(--w-action-soft);
+    border-color: transparent;
+    color: var(--w-action);
+  }
+
+  .habit-pill.checked .mini-dot {
+    background: var(--w-action);
+  }
+
+  /* 底部三联快捷条 */
+  .dk-actions {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding-top: 10px;
+  }
+
+  .dk-act-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--w-inset);
+    color: var(--w-ink);
+    font-size: 12px;
+    font-weight: 600;
+    border: 0.5px solid var(--w-border);
+  }
+
+  .dk-act-btn.primary {
+    background: var(--w-action-soft);
+    color: var(--w-action);
+    border-color: transparent;
+  }
+
+  /* 方案 B 底部摘录区 */
+  .digest-box {
+    margin-top: auto;
+    padding-top: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .digest-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .digest-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--w-ai);
+    letter-spacing: 0.2px;
+  }
+
+  .digest-shuffle {
+    font-size: 11px;
+    color: var(--w-ink-2);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .digest-quote {
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--w-ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .digest-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--w-ink-3);
+    margin-top: 2px;
+  }
+
+  .digest-meta a {
+    color: var(--w-action);
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  /* 稀疏/空态留白 */
+  .sparse-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 8px 2px;
+    gap: 4px;
+  }
+
+  .sparse-empty .serif-line {
+    font-size: 15px;
+    color: var(--w-ink);
+  }
+
+  .sparse-empty .sub-line {
+    font-size: 11px;
+    color: var(--w-ink-2);
+  }
+
+  /* 状态显隐控制 */
+  [data-state="full"] .only-sparse,
+  [data-state="full"] .only-masked { display: none !important; }
+
+  [data-state="masked"] .only-sparse,
+  [data-state="masked"] .only-unmasked { display: none !important; }
+
+  [data-state="sparse"] .only-full,
+  [data-state="sparse"] .only-masked { display: none !important; }
+
+  /* Part 2: 存量小组件升级网格 */
+  .grid-showcase {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    align-items: flex-start;
+  }
+
+  .card-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card-caption {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--page-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .card-caption .pill {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--w-action-soft);
+    color: var(--w-action);
+  }
+
+  /* 旧版对照卡 */
+  .legacy-widget {
+    width: 364px;
+    height: 170px;
+    border-radius: 24px;
+    padding: 24px; /* 模拟双层边距 */
+    background: linear-gradient(135deg, #FCF9F1 0%, #F6EDDD 100%);
+    position: relative;
+    overflow: hidden;
+    box-shadow: var(--w-shadow);
+    border: 1px solid rgba(146, 112, 64, 0.16);
+    color: #33302B;
+  }
+
+  .legacy-widget::before {
+    content: "";
+    position: absolute;
+    width: 220px; height: 220px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 199, 140, 0.55), transparent 70%);
+    top: -80px; right: -60px;
+    pointer-events: none;
+  }
+
+  .legacy-inner-card {
+    background: rgba(255,255,255,0.72);
+    border: 0.8px solid rgba(146, 112, 64, 0.16);
+    border-radius: 13px;
+    padding: 7px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  /* 快捷控制台 S & M */
+  .qa-grid-s {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 8px;
+    height: 100%;
+  }
+
+  .qa-cell {
+    background: var(--w-inset);
+    border: 0.5px solid var(--w-border);
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--w-ink);
+  }
+
+  .qa-cell.accent {
+    background: var(--w-action-soft);
+    border-color: transparent;
+    color: var(--w-action);
+  }
+
+  .qa-grid-m {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    flex: 1;
+    margin-top: 10px;
+  }
+
+  .qa-row-btn {
+    background: var(--w-inset);
+    border: 0.5px solid var(--w-border);
+    border-radius: 12px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--w-ink);
+  }
+
+  .qa-row-btn.accent {
+    background: var(--w-action-soft);
+    border-color: transparent;
+    color: var(--w-action);
+  }
+
+  /* 环形图 SVG */
+  .ring-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ring-center {
+    position: absolute;
+    text-align: center;
+  }
+
+  /* 习惯 7 天点阵 */
+  .dots-7 {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .dot-day {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--w-track);
+  }
+
+  .dot-day.on { background: var(--w-action); }
+  .dot-day.today { box-shadow: 0 0 0 1.5px var(--w-bg), 0 0 0 2.6px var(--w-action); }
+
+  /* Part 3: iOS 18 控制中心画布 */
+  .cc-stage {
+    background: radial-gradient(circle at 20% 20%, #2C3545, #14171D 70%);
+    border-radius: 28px;
+    padding: 32px;
+    color: #FFFFFF;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 36px;
+    align-items: center;
+  }
+
+  .cc-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .cc-label {
+    font-size: 12px;
+    color: rgba(255,255,255,0.65);
+    font-weight: 600;
+  }
+
+  .cc-row {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+  }
+
+  .cc-circle {
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(20px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0.5px solid rgba(255, 255, 255, 0.18);
+  }
+
+  .cc-pill {
+    width: 152px;
+    height: 68px;
+    border-radius: 34px;
+    background: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(20px);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 0 18px;
+    border: 0.5px solid rgba(255, 255, 255, 0.18);
+  }
+
+  .cc-pill-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(255, 138, 92, 0.22);
+    color: #FF8A5C;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .cc-pill-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+
+  .cc-pill-title { font-size: 13px; font-weight: 600; color: #FFFFFF; }
+  .cc-pill-sub { font-size: 10.5px; color: rgba(255,255,255,0.62); }
+
+  svg.ico {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+
+<!-- 顶部控制条 -->
+<header class="toolbar">
+  <div class="toolbar-left">
+    <span class="toolbar-title">Holo 小组件重构与负一屏大卡原型</span>
+    <span class="toolbar-sub">1:1 pt 尺寸 · 纸本高审美规范 · 点击待办/习惯可预览就地交互</span>
+  </div>
+  <div class="toolbar-controls">
+    <div class="seg-group" id="state-switcher">
+      <button class="seg-btn active" data-val="full">数据饱满态</button>
+      <button class="seg-btn" data-val="masked">隐私脱敏态</button>
+      <button class="seg-btn" data-val="sparse">最惨稀疏态</button>
+    </div>
+    <div class="seg-group" id="theme-switcher">
+      <button class="seg-btn active" data-val="light">浅色纸本</button>
+      <button class="seg-btn" data-val="dark">深色炭黑</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- ==================== PART 1: 负一屏大号小组件 ==================== -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <span class="section-tag">Part 1 · 负一屏大卡</span>
+        <span class="section-title">「今日全览」systemLarge（364 × 382 pt）两方案对比</span>
+        <p class="section-desc">关闭系统默认双层边距（<code>.contentMarginsDisabled()</code>），纸本无卡分层，一卡一橙。切换顶部「隐私脱敏态 / 最惨稀疏态」可直接验收兜底效果。</p>
+      </div>
+    </div>
+
+    <div class="today-stage">
+
+      <!-- 方案 A：今日行动控制台 -->
+      <div class="scheme-col">
+        <div class="scheme-label">
+          <span>方案 A · 今日行动控制台</span>
+          <span class="scheme-badge">推荐 · 看全局 + 随手做</span>
+        </div>
+
+        <div class="widget w-large">
+          <!-- ① 报头 -->
+          <div class="dk-header">
+            <div>
+              <span class="dk-date serif">12月2日</span>
+              <span class="dk-weekday">周三</span>
+            </div>
+            <div class="dk-progress tnum only-full">今日推进 <strong>4</strong>/7</div>
+            <div class="dk-progress tnum only-masked">今日推进 <strong>4</strong>/7</div>
+            <div class="dk-progress tnum only-sparse">今日 <strong>0</strong>/0</div>
+          </div>
+          <div class="hairline"></div>
+
+          <!-- ② 三栏生活仪表 -->
+          <div class="dk-metrics">
+            <!-- 财务栏 -->
+            <div class="dk-metric">
+              <span class="dk-m-label">本月支出</span>
+              <span class="dk-m-val tnum only-full">¥2,480</span>
+              <span class="dk-m-val tnum only-masked">¥****</span>
+              <span class="dk-m-val tnum only-sparse">¥0</span>
+              <span class="dk-m-sub only-full">预算已用 49%</span>
+              <span class="dk-m-sub only-masked">预算已用 49%</span>
+              <span class="dk-m-sub only-sparse">本月尚未记账</span>
+            </div>
+            <div class="hairline-v"></div>
+            <!-- 习惯栏 -->
+            <div class="dk-metric">
+              <span class="dk-m-label">今日习惯</span>
+              <span class="dk-m-val accent tnum only-full">3<span class="sub-unit">/5</span></span>
+              <span class="dk-m-val accent tnum only-masked">3<span class="sub-unit">/5</span></span>
+              <span class="dk-m-val tnum only-sparse">0<span class="sub-unit">/0</span></span>
+              <span class="dk-m-sub only-full">还差 2 项</span>
+              <span class="dk-m-sub only-masked">还差 2 项</span>
+              <span class="dk-m-sub only-sparse">暂无进行中习惯</span>
+            </div>
+            <div class="hairline-v"></div>
+            <!-- 第三栏：健康（未授权自动回退纪念日/目标） -->
+            <div class="dk-metric">
+              <span class="dk-m-label only-full">步数 · 睡眠</span>
+              <span class="dk-m-label only-masked">步数 · 睡眠</span>
+              <span class="dk-m-label only-sparse">最近纪念日</span>
+
+              <span class="dk-m-val tnum only-full">7.4k<span class="sub-unit">·7.4h</span></span>
+              <span class="dk-m-val tnum only-masked">7.4k<span class="sub-unit">·7.4h</span></span>
+              <span class="dk-m-val tnum only-sparse">18<span class="sub-unit">天后</span></span>
+
+              <span class="dk-m-sub good only-full">状态佳</span>
+              <span class="dk-m-sub good only-masked">状态佳</span>
+              <span class="dk-m-sub only-sparse">结婚纪念日</span>
+            </div>
+          </div>
+          <div class="hairline"></div>
+
+          <!-- ③ 中段行动区 -->
+          <div class="dk-body">
+            <!-- 饱满 & 脱敏态 -->
+            <div class="only-full" style="display:flex; flex-direction:column; flex:1;">
+              <div class="dk-subhead">
+                <span class="dk-subhead-title tnum">今日待办 · 剩 3 项</span>
+                <span class="dk-plus-btn">+ 新建</span>
+              </div>
+              <div class="todo-list">
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">确认年底版本提审清单</span>
+                  <span class="prio-tag prio-overdue">逾期</span>
+                </div>
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">预约下周牙科复诊时间</span>
+                  <span class="prio-tag prio-p1">P1</span>
+                </div>
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">给家里寄过冬羽绒服</span>
+                  <span class="prio-tag prio-p2">P2</span>
+                </div>
+              </div>
+
+              <div class="habit-strip-wrap">
+                <div class="habit-strip-label">待打卡（点一下直接完成）</div>
+                <div class="habit-pills">
+                  <div class="habit-pill" onclick="this.classList.toggle('checked')">
+                    <span class="mini-dot">✓</span><span>冥想 10 分钟</span>
+                  </div>
+                  <div class="habit-pill" onclick="this.classList.toggle('checked')">
+                    <span class="mini-dot">✓</span><span>睡前阅读</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="only-masked" style="display:flex; flex-direction:column; flex:1;">
+              <div class="dk-subhead">
+                <span class="dk-subhead-title tnum">今日待办 · 剩 3 项</span>
+                <span class="dk-plus-btn">+ 新建</span>
+              </div>
+              <div class="todo-list">
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">确认年底版本提审清单</span>
+                  <span class="prio-tag prio-overdue">逾期</span>
+                </div>
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">预约下周牙科复诊时间</span>
+                  <span class="prio-tag prio-p1">P1</span>
+                </div>
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">给家里寄过冬羽绒服</span>
+                  <span class="prio-tag prio-p2">P2</span>
+                </div>
+              </div>
+              <div class="habit-strip-wrap">
+                <div class="habit-strip-label">待打卡（点一下直接完成）</div>
+                <div class="habit-pills">
+                  <div class="habit-pill" onclick="this.classList.toggle('checked')">
+                    <span class="mini-dot">✓</span><span>冥想 10 分钟</span>
+                  </div>
+                  <div class="habit-pill" onclick="this.classList.toggle('checked')">
+                    <span class="mini-dot">✓</span><span>睡前阅读</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 稀疏/空态 -->
+            <div class="sparse-empty only-sparse">
+              <div class="serif serif-line">今日清朗，暂无待办与待打卡。</div>
+              <div class="sub-line">有新念头或花销时，直接从下方随手记一笔。</div>
+            </div>
+          </div>
+
+          <div class="hairline"></div>
+          <!-- ④ 底部三联快捷条 -->
+          <div class="dk-actions">
+            <div class="dk-act-btn">
+              <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9.5L12 13l3-3.5M12 13v5M9.5 15h5"/></svg>
+              <span>记一笔</span>
+            </div>
+            <div class="dk-act-btn">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>写想法</span>
+            </div>
+            <div class="dk-act-btn primary">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M2 12h2M6 8v8M10 5v14M14 9v6M18 7v10M22 12h-2"/></svg>
+              <span>问 Holo</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="scheme-notes">
+          <b>适合场景：</b>把负一屏当“推进今天”的随手工作台。扫完三项核心指标，直接勾选前 3 条待办、点掉剩余习惯，底部一键直达记一笔 / 写想法 / 语音问 Holo。
+        </div>
+      </div>
+
+      <!-- 方案 B：今日生活日报 -->
+      <div class="scheme-col">
+        <div class="scheme-label">
+          <span>方案 B · 今日生活日报</span>
+          <span class="scheme-badge">偏回顾 + 每日一句启发</span>
+        </div>
+
+        <div class="widget w-large">
+          <!-- ① 报头 -->
+          <div class="dk-header">
+            <div>
+              <span class="dk-date serif">12月2日</span>
+              <span class="dk-weekday">周三</span>
+            </div>
+            <div class="dk-progress tnum only-full">今日推进 <strong>4</strong>/7</div>
+            <div class="dk-progress tnum only-masked">今日推进 <strong>4</strong>/7</div>
+            <div class="dk-progress tnum only-sparse">今日 <strong>0</strong>/0</div>
+          </div>
+          <div class="hairline"></div>
+
+          <!-- ② 三栏生活仪表 -->
+          <div class="dk-metrics">
+            <div class="dk-metric">
+              <span class="dk-m-label">本月支出</span>
+              <span class="dk-m-val tnum only-full">¥2,480</span>
+              <span class="dk-m-val tnum only-masked">¥****</span>
+              <span class="dk-m-val tnum only-sparse">¥0</span>
+              <span class="dk-m-sub only-full">预算已用 49%</span>
+              <span class="dk-m-sub only-masked">预算已用 49%</span>
+              <span class="dk-m-sub only-sparse">本月尚未记账</span>
+            </div>
+            <div class="hairline-v"></div>
+            <div class="dk-metric">
+              <span class="dk-m-label">今日习惯</span>
+              <span class="dk-m-val accent tnum only-full">3<span class="sub-unit">/5</span></span>
+              <span class="dk-m-val accent tnum only-masked">3<span class="sub-unit">/5</span></span>
+              <span class="dk-m-val tnum only-sparse">0<span class="sub-unit">/0</span></span>
+              <span class="dk-m-sub only-full">还差 2 项</span>
+              <span class="dk-m-sub only-masked">还差 2 项</span>
+              <span class="dk-m-sub only-sparse">暂无进行中习惯</span>
+            </div>
+            <div class="hairline-v"></div>
+            <div class="dk-metric">
+              <span class="dk-m-label only-full">步数 · 睡眠</span>
+              <span class="dk-m-label only-masked">步数 · 睡眠</span>
+              <span class="dk-m-label only-sparse">最近纪念日</span>
+              <span class="dk-m-val tnum only-full">7.4k<span class="sub-unit">·7.4h</span></span>
+              <span class="dk-m-val tnum only-masked">7.4k<span class="sub-unit">·7.4h</span></span>
+              <span class="dk-m-val tnum only-sparse">18<span class="sub-unit">天后</span></span>
+              <span class="dk-m-sub good only-full">状态佳</span>
+              <span class="dk-m-sub good only-masked">状态佳</span>
+              <span class="dk-m-sub only-sparse">结婚纪念日</span>
+            </div>
+          </div>
+          <div class="hairline"></div>
+
+          <!-- ③ 精简待办（最多 2 条） -->
+          <div class="dk-body">
+            <div class="only-full" style="margin-bottom:10px;">
+              <div class="dk-subhead">
+                <span class="dk-subhead-title tnum">最紧要待办 · 剩 3 项</span>
+                <span class="dk-plus-btn">+ 新建</span>
+              </div>
+              <div class="todo-list">
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">确认年底版本提审清单</span>
+                  <span class="prio-tag prio-overdue">逾期</span>
+                </div>
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">预约下周牙科复诊时间</span>
+                  <span class="prio-tag prio-p1">P1</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="only-masked" style="margin-bottom:10px;">
+              <div class="dk-subhead">
+                <span class="dk-subhead-title tnum">最紧要待办 · 剩 3 项</span>
+                <span class="dk-plus-btn">+ 新建</span>
+              </div>
+              <div class="todo-list">
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">确认年底版本提审清单</span>
+                  <span class="prio-tag prio-overdue">逾期</span>
+                </div>
+                <div class="todo-row" onclick="this.classList.toggle('done')">
+                  <span class="check-circle"></span>
+                  <span class="todo-title">预约下周牙科复诊时间</span>
+                  <span class="prio-tag prio-p1">P1</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="only-sparse" style="padding: 8px 0 12px;">
+              <div class="dk-subhead">
+                <span class="dk-subhead-title">今日待办</span>
+                <span class="dk-plus-btn">+ 新建</span>
+              </div>
+              <div style="font-size:12px; color:var(--w-ink-2);">今天没有待办事项。</div>
+            </div>
+
+            <div class="hairline"></div>
+
+            <!-- ④ 每日一句 / AI 发现或过往想法 -->
+            <div class="digest-box only-full">
+              <div class="digest-head">
+                <span class="digest-tag">本周观察 · 一个发现</span>
+                <span class="digest-shuffle">换一条 ↻</span>
+              </div>
+              <div class="digest-quote serif">
+                “过去两周，每逢睡眠超过 7.5 小时的工作日，晚间餐饮与冲动小额支出平均减少 34%，专注完成待办的比例明显更高。”
+              </div>
+              <div class="digest-meta">
+                <span>来自记忆长廊 · 11.24–11.30</span>
+                <a href="javascript:void(0)">展开聊聊 →</a>
+              </div>
+            </div>
+
+            <div class="digest-box only-masked">
+              <div class="digest-head">
+                <span class="digest-tag">过往想法 · 隐私模式</span>
+                <span class="digest-shuffle">换一条 ↻</span>
+              </div>
+              <div class="digest-quote serif">
+                “来自一次夜间记录 · 正文已收好，点击进入 Holo 查看原文。”
+              </div>
+              <div class="digest-meta">
+                <span>2026.09.18</span>
+                <a href="javascript:void(0)">回到那一天 →</a>
+              </div>
+            </div>
+
+            <div class="digest-box only-sparse">
+              <div class="digest-head">
+                <span class="digest-tag">每日摘录</span>
+              </div>
+              <div class="digest-quote serif" style="color:var(--w-ink-2);">
+                “记录够一周生活后，这里会替你带回一条值得留意的节奏发现，或一段被遗忘的过往想法。”
+              </div>
+              <div class="digest-meta">
+                <span>Holo 生活观察</span>
+                <a href="javascript:void(0)">写第一条想法 →</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="scheme-notes">
+          <b>适合场景：</b>把负一屏当“每天看一眼自己的晨报”。保留核心状态 + 2 条高优待办勾选，底部留给 AI 发现或过往想法摘录，更有 Holo 独有的“时间与观察”气质。
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== PART 2: 存量小组件纸本高审美升级 ==================== -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <span class="section-tag">Part 2 · 存量组件升级</span>
+        <span class="section-title">纸本高审美统一 + 关键视觉决策点（旧版对照 / 新尺寸 / 稀疏态 / 脱敏态）</span>
+        <p class="section-desc">去掉旧版大光晕、有机斑点、半透明白卡套卡、高饱和彩点、圆体数字与庆祝 emoji；统一关闭双层边距，扩充打卡热区，补齐隐私开关与稀疏态。</p>
+      </div>
+    </div>
+
+    <div class="grid-showcase">
+
+      <!-- 1. 旧版 vs 新版对照（习惯 M） -->
+      <div class="card-wrap">
+        <div class="card-caption">旧版壳层示意（问题：双层边距 + 光晕 + 套卡 + 18pt小热区）</div>
+        <div class="legacy-widget">
+          <div style="display:flex; gap:12px; height:100%; align-items:center;">
+            <div style="width:74px; text-align:center;">
+              <div style="font-size:18px; font-weight:800; color:#F46D38;">3/5</div>
+              <div style="font-size:9px; color:#8B8378;">今日完成</div>
+            </div>
+            <div style="flex:1; display:flex; flex-direction:column; gap:6px;">
+              <div class="legacy-inner-card"><span>🏃</span><span style="flex:1;">跑步 5 公里</span><span style="width:16px;height:16px;border-radius:50%;background:#F46D38;display:inline-block;"></span></div>
+              <div class="legacy-inner-card"><span>💧</span><span style="flex:1;">喝够 8 杯水</span><span style="width:16px;height:16px;border-radius:50%;border:1.5px solid #FED7AA;display:inline-block;"></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 新版：今日习惯 M -->
+      <div class="card-wrap">
+        <div class="card-caption">新版 · 今日习惯 M <span class="pill">无套卡 · 7日细点 · 大热区</span></div>
+        <div class="widget w-medium" style="flex-direction:row; gap:16px; align-items:center;">
+          <div style="width:94px; display:flex; flex-direction:column; align-items:center; gap:8px;">
+            <div class="ring-wrap" style="width:78px; height:78px;">
+              <svg width="78" height="78" viewBox="0 0 78 78">
+                <circle cx="39" cy="39" r="33" fill="none" stroke="var(--w-track)" stroke-width="6"/>
+                <circle cx="39" cy="39" r="33" fill="none" stroke="var(--w-action)" stroke-width="6"
+                  stroke-dasharray="207.3" stroke-dashoffset="82.9" stroke-linecap="round" transform="rotate(-90 39 39)"/>
+              </svg>
+              <div class="ring-center">
+                <div class="tnum" style="font-size:17px; font-weight:700; line-height:1;">3/5</div>
+                <div style="font-size:9px; color:var(--w-ink-2); margin-top:2px;">今日习惯</div>
+              </div>
+            </div>
+            <div style="font-size:10.5px; font-weight:600; color:var(--w-action);">还差 2 项</div>
+          </div>
+          <div class="hairline-v"></div>
+          <div style="flex:1; display:flex; flex-direction:column; justify-content:space-between; height:100%; padding:2px 0;">
+            <div class="todo-row done" onclick="this.classList.toggle('done')">
+              <span class="todo-title" style="text-decoration:none; color:var(--w-ink);">跑步 5 公里</span>
+              <div class="dots-7"><span class="dot-day on"></span><span class="dot-day on"></span><span class="dot-day"></span><span class="dot-day on"></span><span class="dot-day on today"></span></div>
+              <span class="check-circle" style="background:var(--w-action); border-color:var(--w-action); color:#FFF; font-size:10px;">✓</span>
+            </div>
+            <div class="hairline"></div>
+            <div class="todo-row" onclick="this.classList.toggle('done')">
+              <span class="todo-title">冥想 10 分钟</span>
+              <div class="dots-7"><span class="dot-day on"></span><span class="dot-day"></span><span class="dot-day on"></span><span class="dot-day on"></span><span class="dot-day today"></span></div>
+              <span class="check-circle"></span>
+            </div>
+            <div class="hairline"></div>
+            <div class="todo-row" onclick="this.classList.toggle('done')">
+              <span class="todo-title">睡前阅读 20 分钟</span>
+              <div class="dots-7"><span class="dot-day on"></span><span class="dot-day on"></span><span class="dot-day on"></span><span class="dot-day"></span><span class="dot-day today"></span></div>
+              <span class="check-circle"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 本月收支 M（带长按隐藏金额脱敏态） -->
+      <div class="card-wrap">
+        <div class="card-caption">新版 · 本月收支 M <span class="pill">接通长按隐藏金额</span></div>
+        <div class="widget w-medium" style="flex-direction:row; align-items:center; justify-content:space-between;">
+          <div style="display:flex; flex-direction:column; height:100%; justify-content:space-between;">
+            <div>
+              <div style="font-size:11.5px; color:var(--w-ink-2); font-weight:600;">12月 · 本月支出</div>
+              <div class="tnum only-full" style="font-size:28px; font-weight:700; letter-spacing:-0.6px; margin-top:4px;">¥2,480</div>
+              <div class="tnum only-masked" style="font-size:28px; font-weight:700; letter-spacing:1px; margin-top:4px;">¥****</div>
+              <div class="tnum only-sparse" style="font-size:28px; font-weight:700; margin-top:4px;">¥0</div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:3px;">
+              <div class="tnum" style="font-size:11.5px; color:var(--w-ink-2);">
+                收入 <span class="only-full" style="color:var(--w-success); font-weight:600;">+¥18,500</span>
+                <span class="only-masked" style="color:var(--w-success); font-weight:600;">+¥****</span>
+                <span class="only-sparse" style="color:var(--w-ink-3);">¥0</span>
+              </div>
+              <div style="font-size:10.5px; color:var(--w-action); font-weight:600;" class="only-full">节奏正常 · 预算已用 49%</div>
+              <div style="font-size:10.5px; color:var(--w-action); font-weight:600;" class="only-masked">隐私模式 · 预算已用 49%</div>
+              <div style="font-size:10.5px; color:var(--w-ink-3);" class="only-sparse">未设预算 · 随时记一笔</div>
+            </div>
+          </div>
+
+          <div class="ring-wrap" style="width:94px; height:94px;">
+            <svg width="94" height="94" viewBox="0 0 94 94">
+              <circle cx="47" cy="47" r="40" fill="none" stroke="var(--w-track)" stroke-width="7"/>
+              <circle class="only-full" cx="47" cy="47" r="40" fill="none" stroke="var(--w-action)" stroke-width="7"
+                stroke-dasharray="251.3" stroke-dashoffset="128" stroke-linecap="round" transform="rotate(-90 47 47)"/>
+              <circle class="only-masked" cx="47" cy="47" r="40" fill="none" stroke="var(--w-action)" stroke-width="7"
+                stroke-dasharray="251.3" stroke-dashoffset="128" stroke-linecap="round" transform="rotate(-90 47 47)"/>
+            </svg>
+            <div class="ring-center">
+              <div class="tnum only-full" style="font-size:17px; font-weight:700;">49%</div>
+              <div class="tnum only-masked" style="font-size:17px; font-weight:700;">49%</div>
+              <div class="only-sparse" style="font-size:11px; color:var(--w-ink-3); font-weight:600;">无预算</div>
+              <div class="only-full" style="font-size:9px; color:var(--w-ink-2);">预算已用</div>
+              <div class="only-masked" style="font-size:9px; color:var(--w-ink-2);">预算已用</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 快捷控制台 S（新增尺寸） + M（去四色彩块） -->
+      <div class="card-wrap">
+        <div class="card-caption">新增 · 快捷控制台 S <span class="pill">2×2 紧凑四宫格</span></div>
+        <div class="widget w-small">
+          <div class="qa-grid-s">
+            <div class="qa-cell accent">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M2 12h2M6 8v8M10 5v14M14 9v6M18 7v10M22 12h-2"/></svg>
+              <span>问 Holo</span>
+            </div>
+            <div class="qa-cell">
+              <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9.5L12 13l3-3.5M12 13v5M9.5 15h5"/></svg>
+              <span>记一笔</span>
+            </div>
+            <div class="qa-cell">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>写想法</span>
+            </div>
+            <div class="qa-cell">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>加待办</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-wrap">
+        <div class="card-caption">新版 · 快捷控制台 M <span class="pill">一卡一橙 · 去彩虹图标</span></div>
+        <div class="widget w-medium">
+          <div style="display:flex; justify-content:space-between; align-items:baseline;">
+            <span class="serif" style="font-size:14.5px; font-weight:700;">Holo 快捷</span>
+            <span style="font-size:10.5px; color:var(--w-ink-3);">一键直达</span>
+          </div>
+          <div class="qa-grid-m">
+            <div class="qa-row-btn accent">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M2 12h2M6 8v8M10 5v14M14 9v6M18 7v10M22 12h-2"/></svg>
+              <span>问 Holo</span>
+            </div>
+            <div class="qa-row-btn">
+              <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9.5L12 13l3-3.5M12 13v5M9.5 15h5"/></svg>
+              <span>记一笔</span>
+            </div>
+            <div class="qa-row-btn">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>写想法</span>
+            </div>
+            <div class="qa-row-btn">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>加待办</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 纪念日 M（修复单条稀疏态留白） -->
+      <div class="card-wrap">
+        <div class="card-caption">新版 · 纪念日倒数 M <span class="pill">去圆体 · 切「稀疏态」看单条居中修复</span></div>
+        <div class="widget w-medium">
+          <!-- 多条态 -->
+          <div class="only-full" style="display:flex; height:100%; gap:14px;">
+            <div style="flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+              <div style="font-size:11px; color:var(--w-ink-2); font-weight:600;">下一个重要日子</div>
+              <div>
+                <div style="font-size:13.5px; font-weight:700;">结婚纪念日</div>
+                <div class="tnum" style="display:flex; align-items:baseline; gap:4px; margin-top:2px;">
+                  <span style="font-size:36px; font-weight:700; color:var(--w-action); line-height:1;">18</span>
+                  <span style="font-size:12px; color:var(--w-ink-2); font-weight:600;">天后</span>
+                </div>
+              </div>
+              <div style="font-size:10.5px; color:var(--w-ink-3);">12.20 · 周日 · 第 3 周年</div>
+            </div>
+            <div class="hairline-v"></div>
+            <div style="flex:1; display:flex; flex-direction:column; justify-content:center; gap:14px;">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div>
+                  <div style="font-size:12px; font-weight:600;">发工资日</div>
+                  <div style="font-size:10px; color:var(--w-ink-3);">12.10 · 周四</div>
+                </div>
+                <div class="tnum" style="font-size:16px; font-weight:700;">8<span style="font-size:10px; color:var(--w-ink-2); margin-left:2px;">天</span></div>
+              </div>
+              <div class="hairline"></div>
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div>
+                  <div style="font-size:12px; font-weight:600;">新年元旦</div>
+                  <div style="font-size:10px; color:var(--w-ink-3);">01.01 · 周五</div>
+                </div>
+                <div class="tnum" style="font-size:16px; font-weight:700;">30<span style="font-size:10px; color:var(--w-ink-2); margin-left:2px;">天</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="only-masked" style="display:flex; height:100%; gap:14px;">
+            <div style="flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+              <div style="font-size:11px; color:var(--w-ink-2); font-weight:600;">下一个重要日子</div>
+              <div>
+                <div style="font-size:13.5px; font-weight:700;">结婚纪念日</div>
+                <div class="tnum" style="display:flex; align-items:baseline; gap:4px; margin-top:2px;">
+                  <span style="font-size:36px; font-weight:700; color:var(--w-action); line-height:1;">18</span>
+                  <span style="font-size:12px; color:var(--w-ink-2); font-weight:600;">天后</span>
+                </div>
+              </div>
+              <div style="font-size:10.5px; color:var(--w-ink-3);">12.20 · 周日 · 第 3 周年</div>
+            </div>
+            <div class="hairline-v"></div>
+            <div style="flex:1; display:flex; flex-direction:column; justify-content:center; gap:14px;">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div>
+                  <div style="font-size:12px; font-weight:600;">发工资日</div>
+                  <div style="font-size:10px; color:var(--w-ink-3);">12.10 · 周四</div>
+                </div>
+                <div class="tnum" style="font-size:16px; font-weight:700;">8<span style="font-size:10px; color:var(--w-ink-2); margin-left:2px;">天</span></div>
+              </div>
+              <div class="hairline"></div>
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <div>
+                  <div style="font-size:12px; font-weight:600;">新年元旦</div>
+                  <div style="font-size:10px; color:var(--w-ink-3);">01.01 · 周五</div>
+                </div>
+                <div class="tnum" style="font-size:16px; font-weight:700;">30<span style="font-size:10px; color:var(--w-ink-2); margin-left:2px;">天</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 单条稀疏态：铺满整卡，不再出现右边空白+孤立竖线 -->
+          <div class="only-sparse" style="display:flex; height:100%; align-items:center; justify-content:space-between; padding:0 6px;">
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <span style="font-size:11px; color:var(--w-ink-2); font-weight:600;">重要日子倒数</span>
+              <span class="serif" style="font-size:19px; font-weight:700;">结婚纪念日</span>
+              <span style="font-size:11px; color:var(--w-ink-3);">2026.12.20 · 周日 · 第 3 个周年</span>
+            </div>
+            <div class="tnum" style="text-align:right;">
+              <span style="font-size:44px; font-weight:700; color:var(--w-action); line-height:1;">18</span>
+              <div style="font-size:11.5px; color:var(--w-ink-2); font-weight:600; margin-top:2px;">天后到来</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. 非 Plus 锁定态 -->
+      <div class="card-wrap">
+        <div class="card-caption">新版 · 非 Plus 锁定态 S <span class="pill">点击直达订阅页</span></div>
+        <div class="widget w-small" style="justify-content:space-between;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:11px; font-weight:700; color:var(--w-action);">HOLO PLUS</span>
+            <svg class="ico" style="width:14px;height:14px;color:var(--w-ink-3);" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <div>
+            <div class="serif" style="font-size:15px; font-weight:700; line-height:1.35;">桌面与负一屏<br/>数据小组件</div>
+          </div>
+          <div style="font-size:11px; font-weight:600; color:var(--w-action);">升级 Holo Plus →</div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== PART 3: iOS 18 控制中心按钮 ==================== -->
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <span class="section-tag">Part 3 · iOS 18 控制中心 & 锁屏底栏</span>
+        <span class="section-title">3 个快捷控制按钮（ControlWidget）</span>
+        <p class="section-desc">底层 <code>AppIntent</code> 已在 <code>HoloWidgetIntents.swift</code> 就绪，补齐 <code>ControlWidget</code> 壳后即可添加到系统控制中心与锁屏底部左右两个快捷位（同时对免费用户开放，拉高记录入口触达）。</p>
+      </div>
+    </div>
+
+    <div class="cc-stage">
+      <div class="cc-group">
+        <div class="cc-label">1 × 1 圆形（锁屏底栏 / 紧凑控制中心）</div>
+        <div class="cc-row">
+          <div class="cc-circle" title="语音问 Holo">
+            <svg class="ico" style="width:24px;height:24px;color:#FF8A5C;" viewBox="0 0 24 24"><path d="M2 12h2M6 8v8M10 5v14M14 9v6M18 7v10M22 12h-2"/></svg>
+          </div>
+          <div class="cc-circle" title="快捷记一笔">
+            <svg class="ico" style="width:24px;height:24px;color:#FFFFFF;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9.5L12 13l3-3.5M12 13v5M9.5 15h5"/></svg>
+          </div>
+          <div class="cc-circle" title="闪念速记">
+            <svg class="ico" style="width:24px;height:24px;color:#FFFFFF;" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="cc-group">
+        <div class="cc-label">2 × 1 药丸态（控制中心展开显示文案）</div>
+        <div class="cc-row" style="flex-wrap:wrap;">
+          <div class="cc-pill">
+            <div class="cc-pill-icon">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M2 12h2M6 8v8M10 5v14M14 9v6M18 7v10M22 12h-2"/></svg>
+            </div>
+            <div class="cc-pill-text">
+              <span class="cc-pill-title">问 Holo</span>
+              <span class="cc-pill-sub">直接语音输入</span>
+            </div>
+          </div>
+          <div class="cc-pill">
+            <div class="cc-pill-icon" style="background:rgba(255,255,255,0.14);color:#FFF;">
+              <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9.5L12 13l3-3.5M12 13v5M9.5 15h5"/></svg>
+            </div>
+            <div class="cc-pill-text">
+              <span class="cc-pill-title">记一笔</span>
+              <span class="cc-pill-sub">打开记账键盘</span>
+            </div>
+          </div>
+          <div class="cc-pill">
+            <div class="cc-pill-icon" style="background:rgba(255,255,255,0.14);color:#FFF;">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </div>
+            <div class="cc-pill-text">
+              <span class="cc-pill-title">闪念速记</span>
+              <span class="cc-pill-sub">新建一条想法</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  function bindSeg(id, attr) {
+    const group = document.getElementById(id);
+    group.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      group.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.documentElement.setAttribute(attr, btn.dataset.val);
+    });
+  }
+  bindSeg('theme-switcher', 'data-theme');
+  bindSeg('state-switcher', 'data-state');
+</script>
+</body>
+</html>

@@ -19,6 +19,9 @@
 #   R6 unstyledFormList：Form / List 必须去系统灰底并设 listRowBackground
 #   R7 toggleInkTint：Toggle 自身修饰链禁用会随深浅色翻转的文字/墨色当 tint（2026-12-04 东林实报设立）
 #                     → 系统开关滑块恒为纯白，深色下轨道与滑块撞成一片；暖墨观感用 .toggleStyle(.holoPaper)
+#   R8 floatingConfirmDialog：全仓禁用系统 `.confirmationDialog(`（2026-12-04 东林实报设立，零存量）
+#                     → iOS 26 上系统确认菜单会变成半空浮窗且与输入框失焦竞态；统一改用
+#                       .holoBottomConfirm / .holoBottomActionSheet / .unsavedChangesAlert
 #
 # 用法：
 #   构建/CI：python3 aesthetic_guard.py
@@ -75,6 +78,10 @@ RULES = {
     "toggleInkTint": {
         "pattern": None,
         "advice": "Toggle 禁用会随深浅色翻转的文字/墨色当 tint（系统开关滑块恒为纯白，深色下轨道与滑块撞成一片）——暖墨观感用 .toggleStyle(.holoPaper)，彩色开关用 .holoPrimary / Color.holoToolAction",
+    },
+    "floatingConfirmDialog": {
+        "pattern": re.compile(r"\.confirmationDialog\s*\("),
+        "advice": "iOS 26 上系统 .confirmationDialog 会变成半空浮窗且与输入框失焦竞态——二元确认改用 .holoBottomConfirm(...)，多选项操作改用 .holoBottomActionSheet(...)，抽屉未保存退出改用 .unsavedChangesAlert(...)（列表行/卡片内传 presentation: .sheet）",
     },
 }
 
