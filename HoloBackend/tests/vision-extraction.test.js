@@ -436,7 +436,7 @@ function currencyOrReject(understanding) {
 }
 
 test("退款三分类：提示词已升级——三分类规则、originalAmount/refundedAmount 字段与少样本", () => {
-  assert.equal(getPrompt("vision_extraction").version, 7);
+  assert.ok(getPrompt("vision_extraction").version >= 7);
   const prompt = getPrompt("vision_extraction").content;
   assert.ok(prompt.includes("【含「退款」「退货」凭证的三分类，禁止一刀切】"));
   assert.ok(prompt.includes("originalAmount"));
@@ -448,7 +448,7 @@ test("退款三分类：提示词已升级——三分类规则、originalAmount
 });
 
 test("退款三分类：全能捕捉提示词同步升级", () => {
-  assert.equal(getPrompt("vision_capture").version, 2);
+  assert.ok(getPrompt("vision_capture").version >= 2);
   const prompt = getPrompt("vision_capture").content;
   assert.ok(prompt.includes("【退款三分类】"));
   assert.ok(prompt.includes("【名称优先级】"));
@@ -862,6 +862,95 @@ test("v4：prompt 升 v5——图型拆分/规则 14/零钱写法/少样本/sche
   assert.ok(prompt.content.includes("【收红包示例】"), "收红包少样本");
   assert.ok(prompt.content.includes("「已领取X/Y个」「共X/Y元」是发红包的人查看的领取进度"), "发红包方向线索说明");
   assert.ok(prompt.content.includes('"schemaVersion":4'), "示例必须声明 schemaVersion 4");
+});
+
+test("v8：混合账单明细（微信零钱明细）——payment_screenshot 中个人转账/收款收入完整保留 transfer 对象", () => {
+  const mixedStatement = {
+    imageType: "payment_screenshot",
+    confidence: 0.95,
+    paymentStatus: "completed",
+    paymentStatusOriginalText: null,
+    summary: "微信零钱明细，含收到阿姨转账500元、滴滴出行33.19元、二维码收款200元",
+    merchant: null,
+    paidAt: "2026-08-09",
+    paymentChannel: "微信零钱",
+    currency: "CNY",
+    amountOriginalText: "+500.00",
+    transactions: [
+      {
+        type: "income",
+        amount: 500,
+        note: "转账-来自阿姨",
+        date: "2026-08-09",
+        amountOriginalText: "+500.00",
+        paymentChannel: "微信零钱",
+        confidence: { amount: 0.98, direction: 0.97, paymentStatus: 0.96, date: 0.95, merchant: 0.95, paymentChannel: 0.96 },
+        categoryCandidate: "阿姨",
+        normalizedCategoryCandidate: "转入",
+        semanticCategoryHint: "人情来往",
+        transfer: { kind: "transfer", counterparty: "阿姨", counterpartyAccount: null, awaitingReceipt: false },
+      },
+      {
+        type: "expense",
+        amount: 33.19,
+        note: "滴滴出行",
+        date: "2026-08-06",
+        amountOriginalText: "-33.19",
+        paymentChannel: "微信零钱",
+        confidence: { amount: 0.98, direction: 0.98, paymentStatus: 0.96, date: 0.95, merchant: 0.96, paymentChannel: 0.96 },
+        categoryCandidate: "滴滴出行",
+        normalizedCategoryCandidate: "打车",
+        semanticCategoryHint: "交通",
+        transfer: null,
+      },
+      {
+        type: "income",
+        amount: 200,
+        note: "二维码收款-来自*明",
+        date: "2026-08-03",
+        amountOriginalText: "+200.00",
+        paymentChannel: "微信零钱",
+        confidence: { amount: 0.98, direction: 0.97, paymentStatus: 0.96, date: 0.95, merchant: 0.92, paymentChannel: 0.96 },
+        categoryCandidate: "*明",
+        normalizedCategoryCandidate: "转入",
+        semanticCategoryHint: "人情来往",
+        transfer: { kind: "transfer", counterparty: "*明", counterpartyAccount: null, awaitingReceipt: false },
+      },
+    ],
+  };
+
+  // 客户端声明能力 + 总闸开：混合账单里的收入转账/收款完整保留 type=income 与 transfer 对象
+  const { understanding, guards } = normalizeUnderstanding(mixedStatement, { allowPersonalTransfer: true });
+  assert.equal(understanding.imageType, "payment_screenshot");
+  assert.deepEqual(guards, []);
+  assert.equal(understanding.transactions.length, 3);
+  assert.equal(understanding.transactions[0].type, "income");
+  assert.equal(understanding.transactions[0].amount, 500);
+  assert.deepEqual(understanding.transactions[0].transfer, {
+    kind: "transfer",
+    counterparty: "阿姨",
+    counterpartyAccount: null,
+    awaitingReceipt: false,
+  });
+  assert.equal(understanding.transactions[1].type, "expense");
+  assert.equal(understanding.transactions[1].transfer, null, "普通消费笔 transfer 保持 null");
+  assert.equal(understanding.transactions[2].type, "income");
+  assert.equal(understanding.transactions[2].transfer.counterparty, "*明");
+
+  // 老客户端 / 总闸关闭：不透传 transfer 对象，但收支金额和方向仍保留
+  const legacy = normalizeUnderstanding(mixedStatement, { allowPersonalTransfer: false });
+  assert.equal(legacy.understanding.transactions[0].type, "income");
+  assert.equal(legacy.understanding.transactions[0].transfer, null, "未启用 personal_transfer 时不透传 transfer");
+
+  // 提示词版本与规则断言
+  const extractionPrompt = getPrompt("vision_extraction");
+  assert.ok(extractionPrompt.version >= 8, "vision_extraction 必须升到 v8");
+  assert.ok(extractionPrompt.content.includes("【混合账单明细示例】"), "必须包含混合账单明细少样本");
+  assert.ok(extractionPrompt.content.includes("绝不能因为写着「转账」就跳过或不算收入"), "必须明确转账收到算收入");
+
+  const capturePrompt = getPrompt("vision_capture");
+  assert.ok(capturePrompt.version >= 3, "vision_capture 必须升到 v3");
+  assert.ok(capturePrompt.content.includes("【转账与混合账单明细】"), "全能捕捉必须同步转账收支与混合明细规则");
 });
 
 test("v4：提示词拼装片段——收尾提醒与附言行生产/评测共用同源", () => {

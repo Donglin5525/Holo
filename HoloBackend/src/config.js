@@ -8,7 +8,7 @@ const DEFAULT_CONFIG = {
     deviceSessionTtlSeconds: Number(process.env.HOLO_DEVICE_SESSION_TTL_SECONDS ?? 86_400),
     deviceSessionChallengeTtlSeconds: Number(process.env.HOLO_DEVICE_SESSION_CHALLENGE_TTL_SECONDS ?? 300),
     appleClientIds: csv(
-      process.env.HOLO_APPLE_CLIENT_IDS ?? "com.tangyuxuan.holo-app,com.holo.Holo",
+      process.env.HOLO_APPLE_CLIENT_IDS ?? "com.tangyuxuan.holo-app,com.tangyuxuan.holo-app.mac,com.holo.Holo",
     ),
     internalDiagnosticsAppleSubs: csv(process.env.HOLO_INTERNAL_DIAGNOSTICS_APPLE_SUBS ?? ""),
     sessionSecret: process.env.HOLO_SESSION_SECRET ?? "",

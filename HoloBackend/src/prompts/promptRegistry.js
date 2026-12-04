@@ -71,9 +71,14 @@ const PROMPT_VERSIONS = {
   // v7（2026-12-02 用户实报两项）：①含退款凭证三分类——消费账单部分退款按净支出记（模型摘 originalAmount/refundedAmount，
   // 服务端 understandingContract 精确减法并拼「¥原付（已退¥已退）」）、全额退款不记账、独立退款到账页保留记收入；
   // ②消费名称优先级——优先取「商品」或顶部服务简称（如高德打车），无信息量再回落顶部门店名，禁抄工商主体「商户全称」和「收单机构」。
-  vision_extraction: 7,
-  // 全能截图捕捉（2026-11-30 记账 + 任务待办 + 想法灵感 Schema v5；v2 2026-12-02 同步账单退款三分类与商品名称优先级）
-  vision_capture: 2,
+  // v8（2026-12-04 用户实报微信「零钱明细」混合列表里「转账-来自XX +500」不算收入）：
+  // ①明确与他人之间的转账/红包/二维码收款一律按流向记收支（收到算 income、转出算 expense）；
+  // ②payment_screenshot 覆盖混合账单明细列表（微信零钱明细/支付宝账单），逐笔收录消费与个人转账/收款，
+  //   个人转账/收款笔带 transfer 对象（understandingContract 同步在 payment_screenshot 下保留）；
+  // ③新增混合账单明细少样本。
+  vision_extraction: 8,
+  // 全能截图捕捉（2026-11-30 记账 + 任务待办 + 想法灵感 Schema v5；v2 2026-12-02 同步退款与名称优先级；v3 2026-12-04 同步转账收支与混合账单明细口径）
+  vision_capture: 3,
   // Matter「进行中的事」对账（2026-09-11 完整实施方案 §12）：typed proposal 契约首版
   // v2（2026-09-23 Matter 计划修订）：新增 addTask 提案类型——用户表达计划外新步骤时
   // 建议加入计划（title ≤20字动作短语，一次最多 2 条，planTaskTitles 去重），恒需用户确认。

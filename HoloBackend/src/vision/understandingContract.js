@@ -184,14 +184,19 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false } = 
   const paymentStatusOriginalText = clampString(source.paymentStatusOriginalText, 60);
 
   const isPersonalTransfer = imageType === "personal_transfer";
-  const rawTransactions = Array.isArray(source.transactions) ? source.transactions.slice(0, 10) : [];
+  const isPaymentScreenshot = imageType === "payment_screenshot";
+  const rawTransactions = Array.isArray(source.transactions) ? source.transactions.slice(0, 20) : [];
   let fullRefundDroppedCount = 0;
   let invalidDroppedCount = 0;
   let transactions = [];
 
   for (const transaction of rawTransactions) {
-    const originalAmount = !isPersonalTransfer ? clampAmount(transaction?.originalAmount) : null;
-    const refundedAmount = !isPersonalTransfer ? clampAmount(transaction?.refundedAmount) : null;
+    const hasTransactionTransfer = Boolean(
+      transaction?.transfer && typeof transaction.transfer === "object",
+    );
+    const keepPaymentTransfer = isPaymentScreenshot && allowPersonalTransfer && hasTransactionTransfer;
+    const originalAmount = !isPersonalTransfer && !keepPaymentTransfer ? clampAmount(transaction?.originalAmount) : null;
+    const refundedAmount = !isPersonalTransfer && !keepPaymentTransfer ? clampAmount(transaction?.refundedAmount) : null;
     const hasRefundPair = originalAmount !== null && refundedAmount !== null;
 
     // 消费账单全额退款（已退 >= 原付，净支出 = 0）：正常领域跳过，不算数据异常
@@ -226,8 +231,12 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false } = 
       categoryCandidate: clampString(transaction?.categoryCandidate, 120),
       normalizedCategoryCandidate: clampString(transaction?.normalizedCategoryCandidate, 120),
       semanticCategoryHint: clampString(transaction?.semanticCategoryHint, 40),
-      // v4 逐笔新增：转账信息只属于 personal_transfer，其余图型恒为 null（键恒在）。
-      transfer: isPersonalTransfer ? normalizeTransferInfo(transaction?.transfer) : null,
+      // v4/v5 逐笔新增：personal_transfer 恒带 transfer；payment_screenshot 混合账单列表
+      // （如微信零钱明细）里若模型为个人转账/红包/收款笔附了 transfer 且能力已开，同样保留；
+      // 小票(receipt)等其余图型恒为 null（键恒在）。
+      transfer: isPersonalTransfer
+        ? normalizeTransferInfo(transaction?.transfer)
+        : (keepPaymentTransfer ? normalizeTransferInfo(transaction.transfer) : null),
     });
   }
   if (invalidDroppedCount > 0) {
