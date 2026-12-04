@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2A5196EC64375FECF25AAA4C /* Services/StreamingCSVReaderLineBreakTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17DA27A2F9B0E4F687888AA /* Services/StreamingCSVReaderLineBreakTests.swift */; };
 		0009867F6020999D115D66EB /* HoloLegacyMemoryStoreRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E45E5C115F57CB16E57702 /* HoloLegacyMemoryStoreRegressionTests.swift */; };
 		007279FB79A9BDA313BEACF5 /* Services/VisionCaptureContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61EF85EA0E5B251D3746A73 /* Services/VisionCaptureContractTests.swift */; };
 		00A6191A071E059E7CC7FBE8 /* Services/AI/LocalIntentFastPathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98784872D6B76183B8BD352A /* Services/AI/LocalIntentFastPathTests.swift */; };
@@ -654,6 +655,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F17DA27A2F9B0E4F687888AA /* Services/StreamingCSVReaderLineBreakTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/StreamingCSVReaderLineBreakTests.swift; sourceTree = "<group>"; };
 		01D12F979B323B1B7D656B4D /* HoloMemoryConsumerPolicyIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryConsumerPolicyIntegrationTests.swift; sourceTree = "<group>"; };
 		01D1CD88D4AF51CCA9C5425C /* HoloConversationToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloConversationToolTests.swift; sourceTree = "<group>"; };
 		03A4297911D7E65E8614741C /* Services/AI/PersonalContext/ContextPlanStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/PersonalContext/ContextPlanStandaloneTests.swift; sourceTree = "<group>"; };
@@ -1876,6 +1878,7 @@
 		8D9FDE44AC903B6747A6C03F /* HoloTests */ = {
 			isa = PBXGroup;
 			children = (
+				F17DA27A2F9B0E4F687888AA /* Services/StreamingCSVReaderLineBreakTests.swift */,
 				6478F0E58D7A7748AA069782 /* Models/MemoryInsightGeneratingSweepTests.swift */,
 				C025F2CCBA04D7BF470560A2 /* Models/HoloPeriodReplayJobSilentTests.swift */,
 				2AF68ACC2CD5A691118A98D2 /* Services/AI/Insight/MemoryInsightCardPayloadsTests.swift */,
@@ -2617,6 +2620,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2A5196EC64375FECF25AAA4C /* Services/StreamingCSVReaderLineBreakTests.swift in Sources */,
 				DF96AD042115540EF16540A5 /* Models/MemoryInsightGeneratingSweepTests.swift in Sources */,
 				C18D2E5BE7F959EEFFFE82EF /* Models/HoloPeriodReplayJobSilentTests.swift in Sources */,
 				6B4767FE99A2FE7F8524B973 /* Services/AI/Insight/MemoryInsightCardPayloadsTests.swift in Sources */,

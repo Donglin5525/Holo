@@ -234,11 +234,15 @@ final class StreamingCSVReader {
         firstChunkDone: inout Bool,
         body: (String) throws -> Void
     ) throws {
-        for char in text {
-            if char == "\"" {
+        // 必须按 unicodeScalars 逐个判断：Swift 里 "\r\n" 是单个 Character，
+        // 按 Character 比较 "\n"/"\r" 永远不等，CRLF 文件会被整份当成 1 条记录。
+        // 标量级判断下 "\r\n" 是两个标量，"\r" 结束记录后紧跟的 "\n" 得到空记录被跳过，
+        // 块边界把 "\r" 与 "\n" 切开时同样成立。
+        for scalar in text.unicodeScalars {
+            if scalar == "\"" {
                 inQuotes.toggle()
-                pendingRecord.append(char)
-            } else if (char == "\n" || char == "\r") && !inQuotes {
+                pendingRecord.unicodeScalars.append(scalar)
+            } else if (scalar == "\n" || scalar == "\r") && !inQuotes {
                 // 记录结束。trim 判断空行（\r\n 会产生一条空记录，跳过）
                 let trimmed = pendingRecord.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -246,7 +250,7 @@ final class StreamingCSVReader {
                 }
                 pendingRecord = ""
             } else {
-                pendingRecord.append(char)
+                pendingRecord.unicodeScalars.append(scalar)
             }
         }
         // 首块处理标记放在 feed 结束，确保 BOM 剥除只对第一段生效
