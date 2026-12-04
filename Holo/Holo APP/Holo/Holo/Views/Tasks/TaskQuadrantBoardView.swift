@@ -842,7 +842,7 @@ enum TaskQuadrantMetrics {
         )
     }
     /// 侧栏开关节奏
-    static let sidebarAnimation = Animation.spring(response: 0.32, dampingFraction: 0.9)
+    static let sidebarAnimation = HoloAnimation.smooth
 }
 
 // MARK: - 竖排文字（收窄竖条「待确认」；CJK 逐字竖排，拉丁回退旋转）

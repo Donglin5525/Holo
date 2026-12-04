@@ -206,6 +206,7 @@ struct SettingsICloudSyncSection: View {
                                     .transition(.opacity)
                             }
                         }
+                        .animation(HoloAnimation.standard, value: iCloudRefreshToast)
 
                         Spacer()
                     }

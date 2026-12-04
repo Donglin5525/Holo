@@ -118,19 +118,23 @@ struct ThoughtTagManagementView: View {
                 Text("带「\(aiScopePending?.name ?? "")」标签的想法将退出所有 AI 处理：不归类主题、不打自动标签、不进洞察与复盘——AI 不会知道它们的存在。\n\n已有的 AI 归类会一并撤下，随时可以关闭恢复。")
             }
             .overlay(alignment: .bottom) {
-                if let notice {
-                    Text(notice)
-                        .font(ThoughtLayout.secondary)
-                        .foregroundColor(.holoTextPrimary)
-                        .padding(.horizontal, HoloSpacing.md)
-                        .padding(.vertical, HoloSpacing.sm)
-                        .background(Capsule().fill(Color.holoCardBackground).shadow(radius: 4))
-                        .padding(.bottom, HoloSpacing.lg)
-                        .task(id: notice) {
-                            try? await Task.sleep(nanoseconds: 2_000_000_000)
-                            withAnimation { self.notice = nil }
-                        }
+                Group {
+                    if let notice {
+                        Text(notice)
+                            .font(ThoughtLayout.secondary)
+                            .foregroundColor(.holoTextPrimary)
+                            .padding(.horizontal, HoloSpacing.md)
+                            .padding(.vertical, HoloSpacing.sm)
+                            .background(Capsule().fill(Color.holoCardBackground).shadow(radius: 4))
+                            .padding(.bottom, HoloSpacing.lg)
+                            .transition(.opacity)
+                            .task(id: notice) {
+                                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                                self.notice = nil
+                            }
+                    }
                 }
+                .animation(HoloAnimation.standard, value: notice)
             }
         }
     }

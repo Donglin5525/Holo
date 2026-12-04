@@ -173,6 +173,7 @@ private struct HoloDailyKanbanView: View {
                     Text("\(doneTotal)")
                         .font(.system(size: 12.5, weight: .bold))
                         .monospacedDigit()
+                        .contentTransition(.numericText(value: Double(doneTotal)))
                         .foregroundStyle(allTotal > 0 ? primaryTint : textSecondary)
                     Text("/\(allTotal)")
                         .font(.system(size: 12, weight: .medium))

@@ -304,9 +304,11 @@ struct SpendingProjectsView: View {
                         .font(.holoCaption)
                         .foregroundStyle(Color.holoToolTextSecondary)
                     Spacer()
-                    Image(systemName: showPausedList ? "chevron.up" : "chevron.down")
+                    // 箭头随展开转向（同一符号旋转，不做换图闪切）
+                    Image(systemName: "chevron.down")
                         .holoIconSize(.xs)
                         .foregroundStyle(Color.holoToolTextSecondary)
+                        .rotationEffect(.degrees(showPausedList ? 180 : 0))
                 }
                 .padding(.vertical, 14)
                 .contentShape(Rectangle())

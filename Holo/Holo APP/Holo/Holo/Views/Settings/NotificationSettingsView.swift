@@ -594,7 +594,7 @@ struct NotificationSettingsView: View {
                     subtitle: summary + String(localized: " · 查看设置方法"),
                     showsChevron: false,
                     action: {
-                        withAnimation(HoloAnimation.quick) {
+                        withAnimation(HoloAnimation.standard) {
                             expandedEntry = expandedEntry == note ? nil : note
                         }
                     }
@@ -1413,10 +1413,16 @@ private struct DetailToggleRow: View {
     var plusBadge: Bool = false
     let isOn: Binding<Bool>
     var disabled: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 用户拨动开关时带动画写回：下方随开关出现的时间行展开/收起，不硬跳
+    private var animatedIsOn: Binding<Bool> {
+        isOn.animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion))
+    }
 
     var body: some View {
         if HoloUIRollout.isPersonalV3Enabled() {
-            NotificationDetailTogglePaperRow(title: title, plusBadge: plusBadge, isOn: isOn, disabled: disabled)
+            NotificationDetailTogglePaperRow(title: title, plusBadge: plusBadge, isOn: animatedIsOn, disabled: disabled)
         } else {
             HStack(spacing: 10) {
                 NotificationSettingsIconBlock(systemName: icon, tint: iconColor)
@@ -1431,7 +1437,7 @@ private struct DetailToggleRow: View {
 
                 Spacer()
 
-                Toggle("", isOn: isOn)
+                Toggle("", isOn: animatedIsOn)
                     .labelsHidden()
                     .tint(.holoPrimary)
                     .disabled(disabled)

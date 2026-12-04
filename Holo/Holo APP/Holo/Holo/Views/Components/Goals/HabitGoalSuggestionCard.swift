@@ -29,6 +29,8 @@ struct HabitGoalSuggestionCard: View {
             }
         }
         .frame(maxWidth: .infinity)
+        // 定个目标回来时，建议卡淡换为「关联目标」行，不硬切
+        .animation(HoloAnimation.standard, value: linkedGoal?.id)
         .onAppear(perform: reload)
         .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in reload() }
         .sheet(isPresented: $showCreate, onDismiss: reload) {
@@ -88,7 +90,7 @@ struct HabitGoalSuggestionCard: View {
                 Button(String(localized: "不用了")) {
                     GoalSuggestionEngine.dismiss(GoalSuggestionEngine.habitKey(habitId))
                     HoloToastCenter.shared.show(String(localized: "好的，不再提这个"), type: .info)
-                    withAnimation(.easeOut(duration: 0.2)) { self.suggestion = nil }
+                    withAnimation(HoloAnimation.standard) { self.suggestion = nil }
                 }
                 .buttonStyle(.holoSecondary)
                 .accessibilityIdentifier("habit-goal-suggestion-dismiss")

@@ -13,6 +13,7 @@
 import SwiftUI
 
 struct MaskBrushEditor: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 归一化几何真源：工作图像素尺寸（mask 与工作图同尺寸）
     let imagePixelSize: CGSize
     /// 原图参考底图（垫在抠图下方，避免「恢复误删」时盲涂）
@@ -74,7 +75,7 @@ struct MaskBrushEditor: View {
                 .overlay(alignment: .topTrailing) {
                     if zoomScale > 1.02 {
                         Button {
-                            withAnimation(.easeOut(duration: 0.18)) {
+                            withAnimation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion)) {
                                 zoomScale = 1.0
                                 zoomBase = 1.0
                             }

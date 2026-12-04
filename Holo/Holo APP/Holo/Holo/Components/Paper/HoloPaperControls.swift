@@ -158,8 +158,8 @@ struct HoloPaperButtonStyle: ButtonStyle {
             .frame(minHeight: HoloPaperMetrics.hitTarget)
             .contentShape(Rectangle())
             .opacity(isEnabled && configuration.isPressed ? 0.82 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(reduceMotion ? nil : HoloAnimation.quick, value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? HoloAnimation.pressScale : 1)
+            .animation(HoloAnimation.quick, value: configuration.isPressed)
     }
 
     private var foreground: Color {

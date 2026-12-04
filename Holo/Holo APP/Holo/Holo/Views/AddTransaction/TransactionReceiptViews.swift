@@ -170,6 +170,7 @@ struct TransactionReceiptStack: View {
     let items: [ReceiptDisplayItem]   // 旧→新
     let onTap: (Int) -> Void
     let onDetach: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func stubLayout(count: Int, index: Int) -> (angle: Double, dx: CGFloat, dy: CGFloat) {
         switch count {
@@ -214,7 +215,7 @@ struct TransactionReceiptStack: View {
                 .rotationEffect(.degrees(layout.angle))
                 .offset(x: layout.dx, y: layout.dy)
                 .zIndex(Double(index))
-                .transition(Self.receiptTransition)
+                .transition(reduceMotion ? .opacity : Self.receiptTransition)
             }
         }
         .frame(width: 200, height: 152)
@@ -441,7 +442,7 @@ struct ReceiptGalleryView: View {
                                 isZoomed = zoomed
                                 if zoomed {
                                     // 放大瞬间把拖拽残留复位，避免图片位置与手势打架
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                    withAnimation(HoloAnimation.grounded) {
                                         dragOffset = 0
                                     }
                                 }
@@ -517,7 +518,7 @@ struct ReceiptGalleryView: View {
                 if shouldClose {
                     dismiss()
                 } else {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                    withAnimation(HoloAnimation.grounded) {
                         dragOffset = 0
                     }
                 }
@@ -639,7 +640,7 @@ struct TransactionReceiptDetailSection: View {
     private func detachAt(_ index: Int) {
         guard items.indices.contains(index) else { return }
         let attachment = items[index].attachment
-        _ = withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+        _ = withAnimation(HoloAnimation.grounded) {
             items.remove(at: index)
         }
         if let attachment {

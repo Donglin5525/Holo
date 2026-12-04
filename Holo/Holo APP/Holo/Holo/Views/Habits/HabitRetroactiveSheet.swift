@@ -327,6 +327,8 @@ struct HabitRetroactiveSheet: View {
                 Image(systemName: isRetroactive ? "checkmark.circle.fill" : "circle.dashed")
                     .font(.system(size: 15))
                     .foregroundColor(isRetroactive ? .holoSuccess : habit.habitColor)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(HoloAnimation.quick, value: isRetroactive)
 
                 Text(dayDisplayText(day))
                     .font(.holoBody)

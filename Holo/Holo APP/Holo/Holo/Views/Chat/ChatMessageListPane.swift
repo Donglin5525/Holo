@@ -520,6 +520,7 @@ private struct ChatScrollViewportOverlay: View {
     let pendingLatestActivityCount: Int
     let onJumpToLatest: () -> Void
     let onViewportChange: (ChatScrollViewportState) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -530,6 +531,7 @@ private struct ChatScrollViewportOverlay: View {
                             Text(pendingLatestActivityCount > 99 ? "99+" : "\(pendingLatestActivityCount)")
                                 .font(.system(size: 11, weight: .bold))
                                 .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 6)
                                 .frame(minWidth: 20, minHeight: 20)
@@ -559,13 +561,15 @@ private struct ChatScrollViewportOverlay: View {
                 )
                 .padding(.trailing, 14)
                 .padding(.bottom, 12)
-                .transition(.scale(scale: 0.82).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.82).combined(with: .opacity))
             }
         }
         .animation(
             HoloAnimation.standard,
             value: scrollController.viewport.showsJumpToLatest
         )
+        // 新消息计数：数字滚动 + 徽标出现/消失时胶囊宽度平滑变化（按条数变化，非逐 token）
+        .animation(HoloAnimation.quick, value: pendingLatestActivityCount)
         .onChange(of: scrollController.viewport) { _, viewport in
             onViewportChange(viewport)
         }

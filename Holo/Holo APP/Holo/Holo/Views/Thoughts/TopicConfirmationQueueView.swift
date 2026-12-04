@@ -17,6 +17,7 @@ struct TopicConfirmationQueueView: View {
     var onQueueDrained: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var thoughts: [Thought] = []
     @State private var hasLoaded = false
@@ -235,13 +236,15 @@ struct TopicConfirmationQueueView: View {
                     .background(Color.black.opacity(0.75))
                     .cornerRadius(HoloRadius.md)
                     .padding(.top, HoloSpacing.xl)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     .task(id: notice) {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
-                        withAnimation(.easeInOut) { self.notice = nil }
+                        self.notice = nil
                     }
             }
         }
+        // 出现与消失同一条曲线：从顶部落下、回到顶部
+        .animation(HoloAnimation.standard, value: notice)
     }
 }
 

@@ -7,6 +7,26 @@
 
 import SwiftUI
 
+// MARK: - 仪式节奏
+
+/// 纪念日仪式专属节奏（一年一次的时刻，刻意比 `HoloAnimation` 的日常 0.2–0.42s 慢，让人看清「落定」）。
+/// 只给纪念日的开场、点亮、年轮用；日常交互一律走 `HoloAnimation`。
+/// 注意：开场仪式时间线（AnniversaryOpeningCeremony.play）的等待时长与这里咬合，改动需同步核对。
+enum AnniversaryRitualMotion {
+    /// 定妆卡从 0.6 缩放落定
+    static let cardSettle: Animation = .spring(response: 0.55, dampingFraction: 0.75)
+    /// 印章压下：保留一次可感知的回弹，传达「盖章」的物理感（开场仪式与点亮庆祝共用）
+    static let stampDrop: Animation = .spring(response: 0.45, dampingFraction: 0.62)
+    /// 点亮庆祝里，印章等定妆卡落定后再压下
+    static let stampDelayAfterCard: TimeInterval = 0.6
+    /// 开场仪式圆环画满（时间线随后等待 0.9s / 整年节点 1.15s）
+    static let ringFill: Animation = .easeInOut(duration: 0.9)
+    /// 详情页年轮当年一圈的描画
+    static let ringDraw: Animation = .easeInOut(duration: 1.2)
+    /// 开场仪式退场，纸页慢慢浮出
+    static let openingExit: Animation = .easeInOut(duration: 1.3)
+}
+
 // MARK: - 彩带
 
 /// 庆祝彩带：主题色系碎屑，只飘落一次。
@@ -108,6 +128,7 @@ struct AnniversaryLitUpOverlay: View {
 
     @State private var cardSettled = false
     @State private var stamped = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -159,7 +180,7 @@ struct AnniversaryLitUpOverlay: View {
                             colors: [tint.opacity(0.85), tint.opacity(0.55)],
                             startPoint: .topLeading, endPoint: .bottomTrailing)))
                 .shadow(color: tint.opacity(0.5), radius: 26, y: 12)
-                .scaleEffect(cardSettled ? 1 : 0.6)
+                .scaleEffect(cardSettled || reduceMotion ? 1 : 0.6)
                 .opacity(cardSettled ? 1 : 0)
 
                 // 印章
@@ -180,8 +201,8 @@ struct AnniversaryLitUpOverlay: View {
                 }
                 .frame(width: 92, height: 92)
                 .offset(y: -18)
-                .rotationEffect(.degrees(stamped ? -12 : 6))
-                .scaleEffect(stamped ? 1 : 2.1)
+                .rotationEffect(.degrees(stamped || reduceMotion ? -12 : 6))
+                .scaleEffect(stamped || reduceMotion ? 1 : 2.1)
                 .opacity(stamped ? 1 : 0)
 
                 Spacer().frame(height: 26)
@@ -214,8 +235,11 @@ struct AnniversaryLitUpOverlay: View {
             }
         }
         .onAppear {
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.75)) { cardSettled = true }
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.6).delay(0.6)) { stamped = true }
+            // 减少动态效果：不缩放不旋转，卡片与印章依次淡入
+            let card = reduceMotion ? HoloAnimation.standard : AnniversaryRitualMotion.cardSettle
+            let stamp = reduceMotion ? HoloAnimation.standard : AnniversaryRitualMotion.stampDrop
+            withAnimation(card) { cardSettled = true }
+            withAnimation(stamp.delay(AnniversaryRitualMotion.stampDelayAfterCard)) { stamped = true }
             HapticManager.success()
         }
     }

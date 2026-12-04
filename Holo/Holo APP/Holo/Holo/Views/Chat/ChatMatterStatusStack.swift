@@ -42,7 +42,7 @@ struct ChatMatterStatusStack: View {
                         },
                         onDismiss: { matterStore.lastFeedback = nil },
                         onAutoDismiss: {
-                            withAnimation { matterStore.lastFeedback = nil }
+                            withAnimation(HoloAnimation.enter) { matterStore.lastFeedback = nil }
                         }
                     )
                 }

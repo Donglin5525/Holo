@@ -942,7 +942,7 @@ struct HoloChartReadout: View {
                     Text(text(index)).font(series.count == 1 ? .title2.weight(.semibold) : .headline)
                         .foregroundStyle(Color.holoToolText).monospacedDigit()
                         .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: text(index))
+                        .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: text(index))
                     if index == 0, bucket != nil, let comparisonSub {
                         Text(comparisonSub).font(.caption2).foregroundStyle(Color.holoToolTextSecondary)
                     }

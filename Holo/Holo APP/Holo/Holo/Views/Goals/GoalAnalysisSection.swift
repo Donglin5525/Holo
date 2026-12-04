@@ -101,7 +101,7 @@ struct GoalAnalysisSection: View {
         } else {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
+                withAnimation(HoloAnimation.standard) { isExpanded.toggle() }
             } label: {
                 HStack(spacing: HoloSpacing.sm) {
                     Image(systemName: "smallcircle.filled.circle")

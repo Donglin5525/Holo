@@ -300,8 +300,10 @@ struct TrendChartView: View {
             ForEach(availableModes, id: \.self) { item in
                 modeSegment(title(for: item), active: activePane == item) {
                     if activePane == item { return }
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        selection = nil
+                    // 选中读数先直接清空（不进动画事务，避免 Chart 内 RuleMark 增删被插值，开发规范 §11.6），
+                    // 只让分段高亮与图表整块替换走轻量淡入淡出
+                    selection = nil
+                    withAnimation(HoloAnimation.quick) {
                         activePane = item
                     }
                 }

@@ -267,6 +267,8 @@ private struct HabitFolderEditor: View {
             HStack(spacing: HoloSpacing.sm) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selected ? Color.holoToolAction : Color.holoToolTextSecondary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(HoloAnimation.quick, value: selected)
                     .accessibilityHidden(true)
                 Text(row.name).foregroundStyle(Color.holoToolText)
             }

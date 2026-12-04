@@ -147,7 +147,7 @@ struct WeeklyGoalsSection: View {
                 .buttonStyle(.holoPrimary)
                 Button(String(localized: "不用了")) {
                     GoalSuggestionEngine.dismiss("saving")
-                    withAnimation(.easeOut(duration: 0.2)) { savingSuggestion = nil }
+                    withAnimation(HoloAnimation.standard) { savingSuggestion = nil }
                 }
                 .buttonStyle(.holoSecondary)
             }

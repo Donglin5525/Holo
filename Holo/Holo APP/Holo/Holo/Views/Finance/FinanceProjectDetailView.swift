@@ -588,6 +588,8 @@ struct ProjectHistoryPickerSheet: View {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 18))
                     .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary.opacity(0.5))
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(HoloAnimation.quick, value: isSelected)
 
                 TransactionRowView(transaction: tx, showsDate: true) {}
             }

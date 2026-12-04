@@ -268,6 +268,7 @@ struct AddHabitSheet: View {
 
                     Image(systemName: expandedPalette ? "checkmark" : "pencil")
                         .font(.system(size: 9, weight: .semibold))
+                        .contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(Color.holoToolTextSecondary)
                         .frame(width: 18, height: 18)
                         .background(Circle().fill(Color.holoToolBackground))

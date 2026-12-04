@@ -36,6 +36,7 @@ struct ThoughtEditorView: View {
     // MARK: - Properties
 
     @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let thoughtRepository = ThoughtRepository()
     /// 所属主题的查询与修改（「移入主题」就近使用，与主仓储同上下文）
     private let topicRepository = TopicRepository()
@@ -1339,8 +1340,9 @@ struct ThoughtEditorView: View {
             .offset(x: offsetX, y: offsetY)
             .transition(
                 .asymmetric(
-                    insertion: .opacity.combined(with: .scale(scale: 0.96)).animation(.easeOut(duration: 0.14)),
-                    removal: .opacity.animation(.easeOut(duration: 0.1))
+                    insertion: (reduceMotion ? AnyTransition.opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                        .animation(HoloAnimation.quick),
+                    removal: .opacity.animation(HoloAnimation.quick)
                 )
             )
         }

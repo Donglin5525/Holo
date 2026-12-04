@@ -21,6 +21,7 @@ struct FirstVisitWelcomeBar: View {
 
     /// 初始可见性：进入时读一次落盘（关闭后不再出现，无需监听外部变化）
     @State private var visible: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         icon: String,
@@ -58,7 +59,8 @@ struct FirstVisitWelcomeBar: View {
 
                 Button {
                     OnboardingProgressStore.markSeen(seenKey)
-                    withAnimation(HoloAnimation.enter) {
+                    // 收起是离场，用常规切换而非入场曲线
+                    withAnimation(HoloAnimation.standard) {
                         visible = false
                     }
                 } label: {
@@ -75,7 +77,7 @@ struct FirstVisitWelcomeBar: View {
             .padding(.vertical, 10)
             .background(Color.holoCardBackground)
             .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
         }
     }
 }

@@ -101,6 +101,7 @@ struct TaskListView: View {
 
     /// 宽屏双栏门控（D2）：expanded 档列表+详情同屏
     @Environment(\.holoContentWidth) private var taskWindowWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var isWideLayout: Bool {
         HoloAdaptiveLayout.isExpandedWidth(taskWindowWidth)
     }
@@ -295,7 +296,7 @@ struct TaskListView: View {
             if collapsedGroups.isEmpty {
                 collapsedGroups = Set(TaskTimeGroup.allCases.filter(\.foldsByDefault).map(\.rawValue))
             }
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8).delay(0.1)) {
+            withAnimation(HoloAnimation.enter.delay(0.1)) {
                 heroAppeared = true
             }
             // Core Data 未就绪时 fetch 静默返回空，首次加载交给 .task 等就绪后执行
@@ -693,7 +694,7 @@ struct TaskListView: View {
                 )
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(undoBannerTransition)
             } else {
                 HStack {
                     HStack(spacing: 6) {
@@ -723,7 +724,7 @@ struct TaskListView: View {
                 .shadow(color: Color.black.opacity(0.1), radius: 8, x: 0, y: 4)
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(undoBannerTransition)
             }
         }
     }
@@ -765,7 +766,7 @@ struct TaskListView: View {
     }
 
     private func showPostponeBanner(text: String, snapshots: [TaskPostponeSnapshot]) {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+        withAnimation(HoloAnimation.snappy) {
             postponeSnapshots = snapshots
             postponeBannerText = text
         }
@@ -773,7 +774,7 @@ struct TaskListView: View {
         postponeBannerDismissTask = Task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.25)) {
+            withAnimation(HoloAnimation.snappy) {
                 postponeSnapshots = nil
             }
         }
@@ -790,6 +791,11 @@ struct TaskListView: View {
         HapticManager.light()
     }
 
+    /// 撤回横幅从底部升起；减少动态效果只淡入淡出
+    private var undoBannerTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+    }
+
     /// 延期撤回横幅（与完成撤回横幅同语言：图标 + 文案 + 撤回按钮）
     private var postponeUndoBanner: some View {
         HoloUndoToast(
@@ -798,7 +804,7 @@ struct TaskListView: View {
         )
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.bottom, 8)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(undoBannerTransition)
     }
 
     // MARK: - 数据加载

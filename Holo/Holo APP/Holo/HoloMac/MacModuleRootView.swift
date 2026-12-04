@@ -23,6 +23,7 @@ struct MacModuleRootView: View {
     @State private var manualSidebarVisibility: HoloLayoutPolicy.SidebarVisibility?
     @State private var isSidebarDrawerPresented = false
     @State private var isCommandPalettePresented = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 个人页联动状态（供深链或子页跳转使用）
     @State private var pendingGoalDetailId: UUID?
@@ -130,7 +131,7 @@ struct MacModuleRootView: View {
                                 triggerQuickCapture()
                             }
                         )
-                        .transition(.move(edge: .leading))
+                        .transition(reduceMotion ? .opacity : .move(edge: .leading))
                         .zIndex(250)
                     } else {
                         Button {
@@ -182,7 +183,7 @@ struct MacModuleRootView: View {
                         Spacer()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
                     .zIndex(310)
                 }
 

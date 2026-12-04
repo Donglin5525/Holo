@@ -40,7 +40,7 @@ enum CategoryGridReorderFeel {
     static let liftShadowOpacity: Double = 0.25
     static let liftShadowRadius: CGFloat = 10
     /// 松手落座弹性
-    static let settleSpring: Animation = .spring(response: 0.4, dampingFraction: 0.6)
+    static let settleSpring: Animation = HoloAnimation.snappy
     /// 长按激活/结束后格点击的防误触锁定窗口（秒；习惯模块真机坑）
     static let interactionLockWindow: TimeInterval = 0.2
     /// 会话陈旧窗口（秒）：超过即视为手势回调已丢失，点击时刻自愈清场

@@ -193,7 +193,7 @@ struct ReceiptTriggerBindingGuideView: View {
     private func deviceTabButton(_ tab: DeviceTab, icon: String?, title: String) -> some View {
         let selected = deviceTab == tab
         return Button {
-            withAnimation(.easeInOut(duration: 0.15)) { deviceTab = tab }
+            withAnimation(HoloAnimation.quick) { deviceTab = tab }
         } label: {
             HStack(spacing: 6) {
                 if let icon {
@@ -272,7 +272,7 @@ struct ReceiptTriggerBindingGuideView: View {
     private func assistTabButton(_ tab: AssistTab, icon: String, title: String) -> some View {
         let selected = assistTab == tab
         return Button {
-            withAnimation(.easeInOut(duration: 0.15)) { assistTab = tab }
+            withAnimation(HoloAnimation.quick) { assistTab = tab }
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: icon)
@@ -457,7 +457,7 @@ struct ReceiptTriggerBindingGuideView: View {
         let item = Self.faqItems[index]
         return VStack(spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
+                withAnimation(HoloAnimation.standard) {
                     expandedFAQ = expanded ? nil : index
                 }
             } label: {

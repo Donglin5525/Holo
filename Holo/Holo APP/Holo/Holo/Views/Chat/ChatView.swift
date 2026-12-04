@@ -505,7 +505,7 @@ struct ChatView: View {
                     selectedPageTab = .chat
                 }
                 reportViewModel.markHidden()
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                withAnimation(HoloAnimation.standard) {
                     viewModel.showAnalysisScenarioPanel = true
                 }
             }
@@ -1025,6 +1025,7 @@ private struct ChatContentColumn: View {
     @Binding var didInitialScrollToBottom: Bool
     @Binding var historyLoadGate: ChatHistoryLoadGate
     @Binding var pendingScrollTargetMessageID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let inputFocusTrigger: Binding<Int>
     let internalLogAction: ((ChatMessageViewData) -> Void)?
@@ -1088,7 +1089,7 @@ private struct ChatContentColumn: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 6)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
             // 流式超时未完成的工作中提示（watchdog 第一段触发）：让用户知道 AI 没有卡死
@@ -1149,7 +1150,7 @@ private struct ChatContentColumn: View {
         .animation(HoloAnimation.standard, value: viewModel.isTrulyEmptyConversation)
         .animation(HoloAnimation.standard, value: viewModel.streamingStatusHint)
         .animation(HoloAnimation.standard, value: viewModel.isGoalPlanningCollecting)
-        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: viewModel.showAnalysisScenarioPanel)
+        .animation(HoloAnimation.standard, value: viewModel.showAnalysisScenarioPanel)
         .animation(HoloAnimation.standard, value: viewModel.activeScenarioPrefillTitle)
         .onChange(of: viewModel.showAnalysisScenarioPanel) { _, isOpen in
             // 面板展开时收起键盘，保证场景目录完整可见

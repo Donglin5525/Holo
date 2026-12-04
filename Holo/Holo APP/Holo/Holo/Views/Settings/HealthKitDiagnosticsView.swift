@@ -61,7 +61,7 @@ struct HealthKitDiagnosticsView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .rotationEffect(.degrees(syncRotation))
                         .holoRepeatingPhase($syncRotation, from: 0, to: 360,
-                                            animation: .linear(duration: 1).repeatForever(autoreverses: false),
+                                            animation: HoloAnimation.loadingRotation,
                                             enabled: isGenerating)
 
                     Text(isGenerating ? String(localized: "生成中") : String(localized: "生成诊断报告"))

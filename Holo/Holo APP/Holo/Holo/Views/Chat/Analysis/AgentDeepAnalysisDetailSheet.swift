@@ -412,6 +412,7 @@ struct AgentDeepAnalysisDetailSheet: View {
     var onOpenFollowUpReport: ((ChatMessageRepository.ReportArchiveDTO) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isEvidenceExpanded = false
     @State private var showsShareSheet = false
     /// 趋势速览：报告引用的数据集按本机序列回查（scope 有明确起止才画，
@@ -1081,7 +1082,7 @@ struct AgentDeepAnalysisDetailSheet: View {
             let dark = colorScheme == .dark
             VStack(alignment: .leading, spacing: 12) {
                 Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    withAnimation(HoloAnimation.standard) {
                         isEvidenceExpanded.toggle()
                     }
                 } label: {
@@ -1160,7 +1161,7 @@ struct AgentDeepAnalysisDetailSheet: View {
                             }
                         }
                     }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
             }
             .background(Color.holoCardBackground)
@@ -1373,7 +1374,7 @@ private struct ReportQuestionCard: View {
                 Spacer()
                 if needsExpansion {
                     Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        withAnimation(HoloAnimation.standard) {
                             isExpanded.toggle()
                         }
                     } label: {

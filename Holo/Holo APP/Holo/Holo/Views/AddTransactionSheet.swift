@@ -19,6 +19,7 @@ struct AddTransactionSheet: View {
 
     /// 环境变量
     @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 数据仓库
     let repository = FinanceRepository.shared
@@ -352,6 +353,8 @@ struct AddTransactionSheet: View {
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
+                // 数字键盘托盘收放：与退款页同一手感（quick），从底部升起/落下而非硬切
+                .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: showNumericKeypad)
 
                 // 弹窗覆盖层
                 if showAccountPicker { accountPopup }

@@ -10,6 +10,7 @@ import SwiftUI
 
 struct SettingsAppLockPage: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var showsBackButton = true
     @ObservedObject private var appLockSettings = AppLockSettings.shared
     @ObservedObject private var appLockManager = AppLockManager.shared
@@ -56,6 +57,8 @@ struct SettingsAppLockPage: View {
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.top, 12)
                 .padding(.bottom, 34)
+                // 开关应用锁时，「锁定时机」板块展开/收起，不硬切
+                .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: appLockSettings.isEnabled)
                 .holoContentColumn(paintsBackground: false)
             }
             .clipped()

@@ -202,7 +202,7 @@ extension AddTransactionSheet {
     private func recentCategoryButton(_ category: Category) -> some View {
         let isSelected = selectedCategory?.objectID == category.objectID
         return Button {
-            withAnimation {
+            withAnimation(HoloAnimation.quick) {
                 selectedCategory = category
                 drillDownParent = categories.first { $0.id == category.parentId }
             }

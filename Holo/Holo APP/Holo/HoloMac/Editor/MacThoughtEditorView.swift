@@ -38,6 +38,7 @@ struct MacThoughtEditorRequest: Identifiable {
 struct MacThoughtEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let thoughtRepository = ThoughtRepository()
 
     /// 保存完成回调（刷新列表由 .thoughtDataDidChange 通知承担，这里供宿主联动选中）
@@ -445,14 +446,14 @@ struct MacThoughtEditorView: View {
 
     private func showStatus(_ text: String, isError: Bool) {
         statusDismissTask?.cancel()
-        withAnimation(.easeOut(duration: 0.15)) {
+        withAnimation(HoloAnimation.quick) {
             statusMessage = text
             statusIsError = isError
         }
         statusDismissTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) {
+            withAnimation(HoloAnimation.quick) {
                 statusMessage = nil
             }
         }
@@ -540,8 +541,9 @@ struct MacThoughtEditorView: View {
                 .offset(x: offsetX, y: offsetY)
                 .transition(
                     .asymmetric(
-                        insertion: .opacity.combined(with: .scale(scale: 0.96)).animation(.easeOut(duration: 0.14)),
-                        removal: .opacity.animation(.easeOut(duration: 0.1))))
+                        insertion: (reduceMotion ? AnyTransition.opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                            .animation(HoloAnimation.quick),
+                        removal: .opacity.animation(HoloAnimation.quick)))
             }
         }
     }
@@ -640,7 +642,7 @@ struct MacThoughtEditorView: View {
                 RoundedRectangle(cornerRadius: HoloRadius.md)
                     .stroke(Color.holoToolBorder, lineWidth: 0.5))
             .offset(x: rect.minX, y: rect.minY + rect.height + 4)
-            .transition(.opacity.animation(.easeOut(duration: 0.1)))
+            .transition(.opacity.animation(HoloAnimation.quick))
         }
     }
 

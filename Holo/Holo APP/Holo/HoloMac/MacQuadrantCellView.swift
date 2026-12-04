@@ -61,6 +61,8 @@ struct MacQuadrantCellView: View {
                     RoundedRectangle(cornerRadius: HoloRadius.lg, style: .continuous)
                         .fill(dropHovering ? quadrant.tintColor.opacity(0.06) : Color.clear))
         )
+        // 拖入悬停高亮淡入淡出，不跳色
+        .animation(HoloAnimation.quick, value: dropHovering)
         .dropDestination(for: String.self) { items, _ in
             dropHovering = false
             guard let payload = items.first,
@@ -88,6 +90,7 @@ struct MacQuadrantCellView: View {
                     Text(verbatim: "\(tasks.count)")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .monospacedDigit()
+                        .contentTransition(.numericText(value: Double(tasks.count)))
                         .foregroundColor(quadrant.tintColor.opacity(0.75))
                 }
                 Text(quadrant.subtitleText)
@@ -97,7 +100,7 @@ struct MacQuadrantCellView: View {
             }
             Spacer(minLength: 8)
             Button {
-                withAnimation(.easeOut(duration: 0.2)) { inlineVisible = true }
+                withAnimation(HoloAnimation.standard) { inlineVisible = true }
                 inlineFocused = true
             } label: {
                 Image(systemName: "plus")
@@ -201,7 +204,7 @@ struct MacQuadrantCellView: View {
     }
 
     private func closeInline() {
-        withAnimation(.easeOut(duration: 0.15)) { inlineVisible = false }
+        withAnimation(HoloAnimation.quick) { inlineVisible = false }
     }
 
     // MARK: - 空格引导（待确认有货 → 归位引导；无货 → 各自文案）

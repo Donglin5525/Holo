@@ -20,7 +20,9 @@ extension AddTransactionSheet {
     func signalSaveBlocked(reason: String) {
         guard !isSaving else { return }
         HoloToastCenter.shared.show(reason, type: .warning)
-        withAnimation(.easeInOut(duration: 0.45)) {
+        // 减少动态效果：不抖动，仅靠上面的 Toast 说明原因
+        let shake: Animation? = UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.45)
+        withAnimation(shake) {
             saveBlockShake += 1
         }
     }

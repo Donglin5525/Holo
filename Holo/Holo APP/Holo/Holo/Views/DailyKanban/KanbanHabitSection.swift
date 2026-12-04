@@ -99,6 +99,8 @@ struct KanbanHabitSection: View {
                     Text("习惯打卡")
                     Text("\(completedHabits.count)/\(activeHabits.count)")
                         .font(.holoTinyLabel)
+                        .contentTransition(.numericText())
+                        .animation(HoloAnimation.quick, value: completedHabits.count)
                         .foregroundColor(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 1)

@@ -312,7 +312,7 @@ struct GoalListView: View {
                 }
             }
             .padding(.top, usesPaper ? 6 : 12)
-            .animation(.easeInOut(duration: 0.2), value: selectedSegment)
+            .animation(HoloAnimation.standard, value: selectedSegment)
         }
         .padding(.horizontal, usesPaper ? HoloSpacing.page : GoalJourneyStyle.pageInset)
     }
@@ -920,7 +920,7 @@ struct GoalManualCreateSheet: View {
                         GoalStarterTemplateGrid(
                             onSelectTemplate: { selectedStarterTemplate = $0 },
                             onWriteOwn: {
-                                withAnimation(.easeOut(duration: 0.2)) {
+                                withAnimation(HoloAnimation.standard) {
                                     hideStarterGrid = true
                                 }
                             }

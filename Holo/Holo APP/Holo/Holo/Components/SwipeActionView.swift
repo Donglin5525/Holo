@@ -481,6 +481,7 @@ private struct SwipeGestureOverlay: View {
     let isRevealed: Binding<Bool>
     let isEnabled: Bool
     let snapOffset: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Color.clear
@@ -503,7 +504,7 @@ private struct SwipeGestureOverlay: View {
             .onEnded { value in
                 let predicted = value.predictedEndTranslation.width
                 let shouldOpen = predicted < -snapOffset / 2
-                withAnimation(snapAnimation) {
+                withAnimation(HoloAnimation.resolved(snapAnimation, reduceMotion: reduceMotion)) {
                     if shouldOpen != isRevealed.wrappedValue {
                         isRevealed.wrappedValue = shouldOpen
                     }

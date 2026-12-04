@@ -184,12 +184,12 @@ struct AnniversaryOpeningCeremony: View {
         }
 
         // 2. 圆环画满（整年节点多停一拍）
-        withAnimation(.easeInOut(duration: 0.9)) { ringProgress = 1 }
+        withAnimation(AnniversaryRitualMotion.ringFill) { ringProgress = 1 }
         try? await Task.sleep(nanoseconds: tier == .major ? 1_150_000_000 : 900_000_000)
         if Task.isCancelled || finished { return }
 
         // 3. 印章落下 + 触觉 + 彩带
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.62)) { stampOn = true }
+        withAnimation(AnniversaryRitualMotion.stampDrop) { stampOn = true }
         HapticManager.success()
         burstStart = Date()
 

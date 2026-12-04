@@ -962,7 +962,8 @@ struct HoloPressStyle: ButtonStyle {
         configuration.label
             .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.5)
             .scaleEffect(configuration.isPressed && enabled && !reduceMotion ? HoloAnimation.pressScale : 1)
-            .animation(enabled && !reduceMotion ? HoloAnimation.quick : nil, value: configuration.isPressed)
+            // 减少动态效果时缩放已固定为 1，这里只剩透明度淡变——不位移，按下/松手不再硬闪
+            .animation(enabled ? HoloAnimation.quick : nil, value: configuration.isPressed)
     }
 }
 
@@ -1282,7 +1283,8 @@ struct HoloActionStyle: ButtonStyle {
             }
             .opacity(isEnabled && configuration.isPressed ? 0.82 : 1)
             .scaleEffect(configuration.isPressed && motionEnabled && !reduceMotion ? HoloAnimation.pressScale : 1)
-            .animation(reduceMotion || !motionEnabled ? nil : HoloAnimation.quick, value: configuration.isPressed)
+            // 同 HoloPressStyle：减少动态效果时只保留透明度淡变
+            .animation(motionEnabled ? HoloAnimation.quick : nil, value: configuration.isPressed)
     }
 
     private var foreground: Color {

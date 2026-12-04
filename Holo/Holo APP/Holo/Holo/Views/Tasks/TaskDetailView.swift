@@ -23,6 +23,7 @@ struct TaskDetailView: View {
     var onBack: (() -> Void)? = nil
 
     @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 完成协调层（G1 完成契约：完成改走统一撤回窗口，confirm 落库成功后再弹时长面板）
     @ObservedObject private var completionCoordinator = HoloTaskCompletionCoordinator.shared
@@ -925,12 +926,13 @@ struct TaskDetailView: View {
         displayedChecklistProgress = startProgress
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
-            withAnimation(.easeInOut(duration: 0.62)) {
+            withAnimation(HoloAnimation.smooth) {
                 displayedChecklistProgress = targetProgress
             }
         }
 
-        if !wasComplete && targetProgress >= 1.0 {
+        // 减少动态效果：进度条照常填满，不放彩带
+        if !wasComplete && targetProgress >= 1.0 && !reduceMotion {
             triggerChecklistCompletionCelebration(after: 0.6)
         } else if targetProgress < 1.0 {
             showChecklistCompletionCelebration = false

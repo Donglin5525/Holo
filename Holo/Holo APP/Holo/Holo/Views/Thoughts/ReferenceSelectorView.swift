@@ -225,6 +225,8 @@ struct ReferenceThoughtRow: View {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
                     .foregroundColor(isSelected ? .holoPrimary : .holoTextSecondary.opacity(0.5))
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(HoloAnimation.quick, value: isSelected)
 
                 VStack(alignment: .leading, spacing: 4) {
                     // 日期

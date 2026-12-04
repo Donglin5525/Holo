@@ -368,7 +368,7 @@ struct AnniversaryDetailView: View {
 
     private func finishOpening() {
         AnniversaryOpeningLedger.markPlayed(anniversary.id)
-        withAnimation(.easeInOut(duration: 1.3)) { showOpening = false }
+        withAnimation(AnniversaryRitualMotion.openingExit) { showOpening = false }
     }
 
     // MARK: - 年轮

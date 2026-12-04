@@ -583,14 +583,14 @@ struct MacTasksWorkspaceView: View {
 
     private func showUndoToast(message: String, action: (() -> Void)? = nil, duration: TimeInterval = 2.5) {
         toastDismissTask?.cancel()
-        withAnimation(.easeOut(duration: 0.25)) {
+        withAnimation(HoloAnimation.standard) {
             toastMessage = message
             toastAction = action
         }
         toastDismissTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(duration))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.25)) {
+            withAnimation(HoloAnimation.standard) {
                 toastMessage = nil
                 toastAction = nil
             }

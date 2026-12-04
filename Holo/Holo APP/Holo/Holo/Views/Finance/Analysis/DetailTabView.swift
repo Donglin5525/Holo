@@ -184,7 +184,7 @@ struct DetailTabView: View {
                     guard let target = listScrollTarget else { return }
                     // 排序模式切换与列表重建发生在同一轮更新，下一帧再定位可确保锚点已存在。
                     DispatchQueue.main.async {
-                        withAnimation(.easeOut(duration: 0.25)) {
+                        withAnimation(HoloAnimation.standard) {
                             listProxy.scrollTo(target, anchor: .top)
                         }
                     }

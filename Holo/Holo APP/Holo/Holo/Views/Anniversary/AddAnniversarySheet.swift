@@ -310,6 +310,7 @@ struct AddAnniversarySheet: View {
                             .foregroundColor(.holoTextSecondary)
                         Spacer()
                         Image(systemName: showAppearanceOptions ? "chevron.up" : "chevron.down")
+                            .contentTransition(.symbolEffect(.replace))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.holoTextSecondary)
                     }
@@ -902,7 +903,7 @@ struct AddAnniversarySheet: View {
                     )
                     isSaving = false
                     // 「点亮」庆祝时刻，看完关闭
-                    withAnimation(.easeIn(duration: 0.25)) { showCelebration = true }
+                    withAnimation(HoloAnimation.standard) { showCelebration = true }
                 }
             } catch {
                 isSaving = false

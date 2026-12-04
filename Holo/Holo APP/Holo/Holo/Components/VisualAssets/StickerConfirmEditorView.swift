@@ -16,6 +16,7 @@
 import SwiftUI
 
 struct StickerConfirmEditorView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: StickerMakerModel
     /// 底部主按钮文案（场景差异）
     var useTitle: String = String(localized: "使用这张贴纸")
@@ -403,7 +404,7 @@ struct StickerConfirmEditorView: View {
         .overlay(alignment: .topLeading) {
             if allowsPositionAdjust && hasTransform {
                 Button {
-                    withAnimation(.easeOut(duration: 0.18)) {
+                    withAnimation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion)) {
                         model.resetTransform()
                         dragBase = .zero
                         pinchBase = 1

@@ -220,6 +220,7 @@ struct ReceiptReviewDetailView: View {
                 HStack(spacing: 6) {
                     Image(systemName: mergeMode ? "arrow.turn.up.left" : "arrow.triangle.merge")
                         .font(.system(size: 14))
+                        .contentTransition(.symbolEffect(.replace))
                     Text(mergeMode ? "分开记" : "合并记为一笔")
                         .font(.system(size: 14, weight: .medium))
                 }
@@ -293,11 +294,14 @@ struct ReceiptReviewDetailView: View {
                         .font(.holoEditorialSerif(size: 18, bold: true))
                     Text(summaryTotalText)
                         .font(.holoEditorialSerif(size: 30, bold: true))
+                        // 勾选/剔除时合计逐位滚到新值，看得出「这一笔加进来/减出去了」
+                        .contentTransition(.numericText())
                 }
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(includedStates.isEmpty ? Color.holoTextPlaceholder : Color.holoToolText)
+                .animation(HoloAnimation.quick, value: summaryTotalText)
             }
         }
         .padding(.top, 4)

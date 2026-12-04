@@ -11,6 +11,7 @@ import SwiftUI
 struct SettingsAppearancePaperPage: View {
     var showsBackButton: Bool = true
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var darkModeManager = DarkModeManager.shared
     @ObservedObject private var homeTemplateManager = HomeTemplateManager.shared
     @AppStorage(HoloPaperSettings.daylightKey) private var daylightPaperEnabled = true
@@ -67,6 +68,8 @@ struct SettingsAppearancePaperPage: View {
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.top, 12)
                 .padding(.bottom, 34)
+                // 开关纸色时，色带淡入淡出、下方板块顺势让位，不硬跳
+                .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: daylightPaperEnabled)
                 .holoContentColumn(paintsBackground: false)
             }
             .clipped()

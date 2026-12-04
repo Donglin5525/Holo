@@ -35,6 +35,7 @@ struct DaySwipeContainer<Content: View>: View {
     @State private var gestureExcluded = false
     /// 子视图通过 `.daySwipeExcluded()` 上报的切天豁免区域（相对本容器坐标系）
     @State private var excludedFrames: [CGRect] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         content()
@@ -108,7 +109,7 @@ struct DaySwipeContainer<Content: View>: View {
 
     /// 未过阈值的回弹（含未来方向被封顶时的左滑）
     private func bounceBack() {
-        withAnimation(.spring(response: 0.3)) { offset = 0 }
+        withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion, fallback: HoloAnimation.reducedFade)) { offset = 0 }
         endSwipe()
         isSwiping = false
     }
@@ -116,6 +117,15 @@ struct DaySwipeContainer<Content: View>: View {
     /// 执行日期切换动画
     /// - Parameter forward: true = 左滑 → 后一天，false = 右滑 → 前一天
     private func performDaySwipe(forward: Bool) {
+        // 减少动态效果：不做滑出/弹入，直接换天，跟手偏移淡回原位
+        if reduceMotion {
+            onDayChange(forward)
+            withAnimation(HoloAnimation.reducedFade) { offset = 0 }
+            isSwiping = false
+            state.isSwiping = false
+            return
+        }
+
         // 阶段1: 快速滑出
         let slideOut: CGFloat = forward
             ? -holoScreenWidth() * 0.3
@@ -131,7 +141,7 @@ struct DaySwipeContainer<Content: View>: View {
 
             // 瞬移到对侧，然后弹入
             offset = -slideOut
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            withAnimation(HoloAnimation.snappy) {
                 offset = 0
             }
 

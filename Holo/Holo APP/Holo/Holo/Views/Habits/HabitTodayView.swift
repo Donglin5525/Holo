@@ -272,7 +272,7 @@ struct HabitTodayView: View {
             heroExpanded = true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            withAnimation {
+            withAnimation(HoloAnimation.smooth) {
                 proxy.scrollTo(focusHabitId, anchor: .center)
             }
             onFocusConsumed()
@@ -616,6 +616,7 @@ struct HabitTodayView: View {
         } label: {
             HStack(spacing: HoloSpacing.sm) {
                 Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.system(size: 12, weight: .semibold))
                     .frame(width: 16)
                     .foregroundColor(.holoToolTextSecondary)

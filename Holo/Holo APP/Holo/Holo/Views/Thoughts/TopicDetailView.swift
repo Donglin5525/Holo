@@ -18,6 +18,7 @@ struct TopicDetailView: View {
     var onTopicDeleted: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var topic: Topic? = nil
     @State private var thoughts: [Thought] = []
@@ -259,7 +260,7 @@ struct TopicDetailView: View {
                 basisRevision: topic.topicRevision,
                 provider: HoloBackendAIProvider(),
                 store: store)
-            withAnimation {
+            withAnimation(HoloAnimation.standard) {
                 summaryContent = content
                 summaryBasisRevision = topic.topicRevision
             }
@@ -339,6 +340,7 @@ struct TopicDetailView: View {
                             .foregroundColor(.holoTextPlaceholder)
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 10, weight: .semibold))
+                            .contentTransition(.symbolEffect(.replace))
                             .foregroundColor(.holoTextSecondary.opacity(0.6))
                     }
                 }
@@ -1117,13 +1119,15 @@ struct TopicDetailView: View {
                     .background(Color.black.opacity(0.75))
                     .cornerRadius(HoloRadius.md)
                     .padding(.top, HoloSpacing.xl)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     .task(id: notice) {
                         try? await Task.sleep(nanoseconds: 2_500_000_000)
-                        withAnimation(.easeInOut) { actionNotice = nil }
+                        actionNotice = nil
                     }
             }
         }
+        // 出现与消失同一条曲线：从顶部落下、回到顶部
+        .animation(HoloAnimation.standard, value: actionNotice)
     }
 }
 

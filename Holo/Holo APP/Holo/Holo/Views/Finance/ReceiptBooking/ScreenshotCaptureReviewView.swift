@@ -367,6 +367,7 @@ struct ScreenshotCaptureReviewDetailView: View {
                 }
             }
             .opacity(includeBill ? 1 : 0.4)
+            .animation(HoloAnimation.quick, value: includeBill)
         }
     }
 
@@ -399,6 +400,8 @@ struct ScreenshotCaptureReviewDetailView: View {
                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                             .holoIconSize(.md)
                             .foregroundStyle(isSelected ? Color.holoToolAction : Color.holoToolTextSecondary)
+                            .contentTransition(.symbolEffect(.replace))
+                            .animation(HoloAnimation.quick, value: isSelected)
                             .padding(.top, 2)
 
                         VStack(alignment: .leading, spacing: 4) {

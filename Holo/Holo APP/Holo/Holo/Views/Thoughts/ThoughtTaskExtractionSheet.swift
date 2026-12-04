@@ -200,6 +200,8 @@ struct ThoughtTaskExtractionSheet: View {
                             Image(systemName: row.isSelected ? "checkmark.square.fill" : "square")
                                 .font(.system(size: 18))
                                 .foregroundColor(row.isSelected ? .holoPrimary : .holoTextSecondary)
+                                .contentTransition(.symbolEffect(.replace))
+                                .animation(HoloAnimation.quick, value: row.isSelected)
                                 .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)

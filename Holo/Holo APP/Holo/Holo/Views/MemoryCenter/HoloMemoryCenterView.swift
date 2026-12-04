@@ -194,6 +194,9 @@ struct HoloMemoryCenterView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, HoloSpacing.page)
             .padding(.bottom, 28)
+            // 操作回执 / 提示条出现、消失：淡入并让下方内容平滑让位，而不是整列跳动
+            .animation(HoloAnimation.standard, value: viewModel.actionNotice)
+            .animation(HoloAnimation.standard, value: viewModel.receipt != nil)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .clipped()

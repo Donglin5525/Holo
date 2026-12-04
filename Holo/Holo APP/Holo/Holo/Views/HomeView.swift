@@ -25,6 +25,7 @@ struct HomeView: View {
     /// 当前窗口宽度（v2 断点判断用，旋转自动刷新）
     @Environment(\.holoContentWidth) private var holoContentWidth
     @Environment(\.horizontalSizeClass) private var homeSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// iPad v2 骨架：侧边栏是否在位（regular 宽度，即 iPad 全屏全部形态）
     private var useIPadSidebar: Bool {
@@ -1066,7 +1067,7 @@ struct HomeView: View {
                                 }
                             }
                         )
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                     }
                 }
                 .coachMarkTarget(HomeCoachTour.bottomNavID)
@@ -1460,7 +1461,7 @@ struct HomeView: View {
                         .simultaneousGesture(
                             createDragGesture(for: item, at: index, positions: positions)
                         )
-                        .animation(HoloAnimation.snappy, value: isDragging)
+                        .animation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion), value: isDragging)
                 }
             }
         }
@@ -1549,7 +1550,7 @@ struct HomeView: View {
                 iconRepository.updateOrder(orderedIds)
 
                 // 重置拖拽状态
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
+                withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
                     draggingFromIndex = nil
                     dragOffset = .zero
                     dragAnchorPosition = .zero
@@ -1559,7 +1560,7 @@ struct HomeView: View {
                 // （guard draggingItem == nil）在同一个 runloop 里放行，
                 // 长按震动后不拖动直接抬手就会误开功能页（真机已复现）
                 DispatchQueue.main.async {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
+                    withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
                         draggingItem = nil
                     }
                 }
@@ -1601,8 +1602,11 @@ struct HomeView: View {
                     height: newAnchor.y - oldAnchor.y
                 )
 
-                // 交换数组中的位置
-                featureItems.swapAt(fromIndex, targetIndex)
+                // 交换数组中的位置：被挤开的图标滑向空出的位置（拖拽中的图标由 dragOffset
+                // 同帧抵消锚点变化，合成位置不变，不会被这层动画带偏）
+                withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
+                    featureItems.swapAt(fromIndex, targetIndex)
+                }
                 draggingFromIndex = targetIndex
                 dragAnchorPosition = newAnchor
 

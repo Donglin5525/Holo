@@ -198,7 +198,7 @@ extension AddTransactionSheet {
             Task {
                 do {
                     _ = try await repository.attachReceipt(to: transaction, imageData: data, source: source)
-                    withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                    withAnimation(HoloAnimation.grounded) {
                         reloadReceiptItems()
                     }
                 } catch {
@@ -211,7 +211,7 @@ extension AddTransactionSheet {
 
         // 新建态：进待贴列表，保存时落库
         let receipt = PendingReceipt(id: UUID(), data: data, source: source, preview: nil)
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+        withAnimation(HoloAnimation.grounded) {
             pendingReceipts.append(receipt)
             reloadReceiptItems()
         }
@@ -237,7 +237,7 @@ extension AddTransactionSheet {
         if let attachment = item.attachment {
             do {
                 try repository.detachReceipt(attachment)
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+                withAnimation(HoloAnimation.grounded) {
                     reloadReceiptItems()
                 }
             } catch {
@@ -248,7 +248,7 @@ extension AddTransactionSheet {
         }
 
         if let pendingIndex = pendingReceipts.firstIndex(where: { $0.id == item.id }) {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+            withAnimation(HoloAnimation.grounded) {
                 pendingReceipts.remove(at: pendingIndex)
                 reloadReceiptItems()
             }

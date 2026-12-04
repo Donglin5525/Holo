@@ -15,6 +15,13 @@ struct FinanceAnalysisView: View {
     @ObservedObject var state: FinanceAnalysisState
     @Binding var selectedTab: AnalysisTab
     @State private var showCustomDateSheet: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 同层 push 页进出：右侧滑入滑出；减少动态效果时只淡入淡出
+    private var pushTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
+    }
+
     /// 顶部内联时间筛选条展开态（点胶囊切换，不弹抽屉）
     @State private var showTimeFilterBlock: Bool = false
     /// 分类明细 push 覆盖层：总览点分类不再切页签，而是推入明细页。
@@ -75,10 +82,7 @@ struct FinanceAnalysisView: View {
                         pushedCategory = nil
                     }
                 }
-                .transition(.asymmetric(
-                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                    removal: .move(edge: .trailing).combined(with: .opacity)
-                ))
+                .transition(pushTransition)
             }
 
             // 账户/项目子视图的分类下钻 push：同层渲染，同一全屏覆盖语义
@@ -92,10 +96,7 @@ struct FinanceAnalysisView: View {
                         pushedScopeDrillDown = nil
                     }
                 }
-                .transition(.asymmetric(
-                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                    removal: .move(edge: .trailing).combined(with: .opacity)
-                ))
+                .transition(pushTransition)
             }
         }
         .background(Color.holoToolBackground)

@@ -1033,6 +1033,7 @@ struct HabitProgressHeader: View {
                     Text("\(completed)")
                         .font(.holoHeroNumber(size: 33))
                         .foregroundColor(.holoPrimary)
+                        .contentTransition(.numericText(value: Double(completed)))
                     Text("/ \(total)")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.holoToolTextSecondary)
@@ -1053,8 +1054,9 @@ struct HabitProgressHeader: View {
                         .frame(height: 9)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.45), value: completed)
         }
+        // 计数逐位翻动、进度段点亮、全部完成文案切换走同一条曲线
+        .animation(HoloAnimation.resolved(HoloAnimation.smooth, reduceMotion: reduceMotion), value: completed)
         .padding(.horizontal, 18)
         .padding(.vertical, 15)
         .background(

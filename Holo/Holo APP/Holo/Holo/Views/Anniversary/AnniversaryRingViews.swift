@@ -119,7 +119,7 @@ struct AnniversaryRingsDiagram: View {
             currentProgress = 1
         } else {
             currentProgress = 0
-            withAnimation(.easeInOut(duration: 1.2)) { currentProgress = 1 }
+            withAnimation(AnniversaryRitualMotion.ringDraw) { currentProgress = 1 }
         }
     }
 }

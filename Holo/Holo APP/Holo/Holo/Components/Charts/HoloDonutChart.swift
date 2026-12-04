@@ -181,14 +181,14 @@ struct HoloDonutChart: View {
             }
             return
         }
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(HoloAnimation.quick) {
             inspectedID = id
         }
         onSelect?(id)
     }
 
     private func clearSelection() {
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(HoloAnimation.quick) {
             inspectedID = nil
         }
         onSelect?(nil)

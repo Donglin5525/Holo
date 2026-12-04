@@ -119,6 +119,7 @@ struct MacTaskQuadrantBoardView: View {
 
     @StateObject private var model = MacQuadrantBoardModel()
     @ObservedObject private var completionCoordinator = HoloTaskCompletionCoordinator.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: HoloSpacing.sm) {
@@ -136,7 +137,7 @@ struct MacTaskQuadrantBoardView: View {
                         pendingTaskID: pendingTaskID,
                         selectedTaskId: $selectedTaskId,
                         actions: actions)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
                 grid
             }
@@ -149,8 +150,8 @@ struct MacTaskQuadrantBoardView: View {
                 undoToast(toastMessage)
             }
         }
-        .animation(.easeOut(duration: 0.25), value: model.unclassified.map(\.id))
-        .animation(.spring(response: 0.3), value: model.layoutSignature)
+        .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: model.unclassified.map(\.id))
+        .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: model.layoutSignature)
         .onAppear { model.setup() }
         .background(moveShortcuts)
     }

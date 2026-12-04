@@ -105,6 +105,8 @@ struct OnboardingTopicSetupPage: View {
         } label: {
             HStack(spacing: HoloSpacing.sm) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(HoloAnimation.quick, value: isSelected)
                 Text(title)
                     .lineLimit(1)
                 Spacer(minLength: 0)

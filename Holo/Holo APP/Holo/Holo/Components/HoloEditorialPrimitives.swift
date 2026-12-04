@@ -59,7 +59,7 @@ struct HoloPrimaryButtonStyle: ButtonStyle {
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .opacity(isEnabled && configuration.isPressed ? 0.84 : 1)
             .scaleEffect(configuration.isPressed && motionEnabled && !reduceMotion ? HoloAnimation.pressScale : 1)
-            .animation(reduceMotion || !motionEnabled ? nil : HoloAnimation.quick, value: configuration.isPressed)
+            .animation(motionEnabled ? HoloAnimation.quick : nil, value: configuration.isPressed)
     }
 }
 
@@ -89,7 +89,7 @@ struct HoloSecondaryButtonStyle: ButtonStyle {
             .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .opacity(isEnabled && configuration.isPressed ? 0.65 : 1)
             .scaleEffect(configuration.isPressed && motionEnabled && !reduceMotion ? HoloAnimation.pressScale : 1)
-            .animation(reduceMotion || !motionEnabled ? nil : HoloAnimation.quick, value: configuration.isPressed)
+            .animation(motionEnabled ? HoloAnimation.quick : nil, value: configuration.isPressed)
     }
 }
 
@@ -107,7 +107,6 @@ struct HoloGhostLinkButtonStyle: ButtonStyle {
     var emphasis: Emphasis = .ink
     @AppStorage(HoloMotionRollout.interactionKey) private var motionEnabled = true
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -117,7 +116,7 @@ struct HoloGhostLinkButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .opacity(isEnabled && configuration.isPressed ? 0.55 : 1)
-            .animation(reduceMotion || !motionEnabled ? nil : HoloAnimation.quick, value: configuration.isPressed)
+            .animation(motionEnabled ? HoloAnimation.quick : nil, value: configuration.isPressed)
     }
 
     private var foreground: Color {

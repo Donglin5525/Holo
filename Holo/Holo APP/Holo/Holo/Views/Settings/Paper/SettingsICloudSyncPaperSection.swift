@@ -62,6 +62,9 @@ struct SettingsICloudSyncPaperSection: View {
             .padding(.horizontal, HoloSpacing.page)
             .padding(.top, 16)
             .padding(.bottom, 34)
+            // 状态大字 / 「立即同步 ↔ 正在同步…」/ 刷新提示句：淡换，不硬切
+            .animation(HoloAnimation.standard, value: refreshToast)
+            .animation(HoloAnimation.standard, value: iCloudSyncStatus.isSyncing || iCloudSyncStatus.isRefreshing)
             .holoContentColumn(paintsBackground: false)
         }
         .onReceive(iCloudSyncStatus.$refreshToast) { toast in

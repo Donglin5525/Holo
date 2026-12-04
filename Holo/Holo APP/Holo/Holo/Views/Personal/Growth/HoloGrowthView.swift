@@ -112,7 +112,7 @@ struct HoloGrowthView: View {
             await service.refresh()
             await almanacStore.load()
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: service.snapshot?.recordedDays)
+        .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: service.snapshot?.recordedDays)
         .accessibilityIdentifier("growth.overview")
     }
 

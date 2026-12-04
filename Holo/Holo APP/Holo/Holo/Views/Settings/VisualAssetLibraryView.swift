@@ -435,10 +435,10 @@ struct VisualAssetLibraryView: View {
     }
 
     private func showToast(_ message: String) {
-        withAnimation { toast = message }
+        withAnimation(HoloAnimation.standard) { toast = message }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
             if toast == message {
-                withAnimation { toast = nil }
+                withAnimation(HoloAnimation.standard) { toast = nil }
             }
         }
     }

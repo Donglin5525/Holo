@@ -317,7 +317,7 @@ private struct RecognizedTextPanel: View {
             }
             .onChange(of: text) { _, _ in
                 // 新内容追加在底部，跟随滚动到底
-                withAnimation(.easeOut(duration: 0.2)) {
+                withAnimation(HoloAnimation.quick) {
                     proxy.scrollTo("scanTextBottom", anchor: .bottom)
                 }
             }

@@ -92,7 +92,7 @@ struct AnniversaryListView: View {
             repository.setup()
             _ = await AnniversaryTaskGenerator.shared.generateDueTasks()
             refreshList()
-            withAnimation(.easeIn(duration: 0.25)) {
+            withAnimation(HoloAnimation.enter) {
                 isInitialContentReady = true
             }
         }

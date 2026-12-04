@@ -64,6 +64,7 @@ struct FinanceLedgerView: View {
     /// 待复核数量：顶栏按钮角标，不进设置页也能看见「有账等你确认」
     @State private var receiptDraftCount: Int = 0
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// iPad 双栏（方案 2A）：宽屏左账本 + 右详情面板；记录在右栏核对与处理，
     /// 账本侧的日期、筛选、滚动位置在切换记录时保持不动。
@@ -189,7 +190,7 @@ struct FinanceLedgerView: View {
             if let operationMessage {
                 FinanceOperationToast(text: operationMessage.text, isError: operationMessage.isError)
                     .padding(.top, 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
         // --- 弹窗月历（底部抽屉） ---
@@ -418,7 +419,7 @@ struct FinanceLedgerView: View {
 
     /// 带动画的月历展开/收起
     private func animateCalendarExpand(_ expand: Bool) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+        withAnimation(HoloAnimation.resolved(HoloAnimation.smooth, reduceMotion: reduceMotion, fallback: HoloAnimation.reducedFade)) {
             calendarRevealHeight = expand ? maxCalendarHeight : 0
         }
         calendarState.expandState = expand ? .expanded : .collapsed
@@ -574,7 +575,7 @@ struct FinanceLedgerView: View {
             showsBackToToday: !calendarState.selectedDate.isToday,
             onMonthTap: { calendarState.showPopupCalendar() },
             onBackToToday: {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                withAnimation(HoloAnimation.standard) {
                     calendarState.goToToday()
                 }
             }
@@ -672,7 +673,7 @@ struct FinanceLedgerView: View {
                     // （不挂错峰入场：账本 DaySwipe 滑切天高频整体刷新，行行重播淡入是噪音）
                     .transition(.asymmetric(
                         insertion: .opacity,
-                        removal: .opacity.combined(with: .move(edge: .trailing))
+                        removal: reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing))
                     ))
                 }
 
@@ -828,7 +829,7 @@ struct FinanceLedgerView: View {
 
     private func showOperationMessage(_ text: String, isError: Bool) {
         let message = OperationMessage(text: text, isError: isError)
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
+        withAnimation(HoloAnimation.standard) {
             operationMessage = message
         }
 
@@ -836,7 +837,7 @@ struct FinanceLedgerView: View {
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             await MainActor.run {
                 guard operationMessage == message else { return }
-                withAnimation(HoloAnimation.enter) {
+                withAnimation(HoloAnimation.standard) {
                     operationMessage = nil
                 }
             }

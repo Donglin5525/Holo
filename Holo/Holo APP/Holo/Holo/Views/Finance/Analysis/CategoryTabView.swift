@@ -263,7 +263,7 @@ struct CategoryTabView: View {
                     colors: chartColors,
                     centerIdleTitle: donutCenterIdleTitle,
                     onSelectCategory: { category in
-                        withAnimation(.easeOut(duration: 0.18)) {
+                        withAnimation(HoloAnimation.quick) {
                             selectedCategory = category
                         }
                     }
@@ -279,7 +279,7 @@ struct CategoryTabView: View {
                             .minimumScaleFactor(0.8)
                         Spacer(minLength: 4)
                         Button {
-                            withAnimation(.easeOut(duration: 0.18)) {
+                            withAnimation(HoloAnimation.quick) {
                                 selectedCategory = nil
                             }
                         } label: {
@@ -357,7 +357,7 @@ struct CategoryTabView: View {
                                 .opacity(dimmed ? 0.28 : 1)
                                 .frame(width: width, height: 10)
                                 .onTapGesture {
-                                    withAnimation(.easeOut(duration: 0.18)) {
+                                    withAnimation(HoloAnimation.quick) {
                                         selectedCategory = (selectedCategory?.id == agg.category.id) ? nil : agg.category
                                     }
                                 }

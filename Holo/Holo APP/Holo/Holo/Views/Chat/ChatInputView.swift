@@ -27,6 +27,7 @@ struct ChatInputView: View {
 
     /// 当前窗口宽度（v2 断点：宽屏输入条收窄居中）
     @Environment(\.holoContentWidth) private var inputWindowWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showImageSourceDialog = false
     @State private var showPhotoPicker = false
@@ -54,6 +55,16 @@ struct ChatInputView: View {
         self.onImagePicked = onImagePicked
         self.onImagePickFailed = onImagePickFailed
         self._inputFocusTrigger = inputFocusTrigger
+    }
+
+    /// 承接/追问草稿条：从输入框顶部轻落；减少动态效果时只淡入
+    private var draftBannerTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
+    }
+
+    /// 发送键与停止键原位互换：轻缩放 + 淡入淡出
+    private var sendStopSwapTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96))
     }
 
     var body: some View {
@@ -93,7 +104,7 @@ struct ChatInputView: View {
                 .padding(.top, 7)
                 .padding(.bottom, 8)
                 .padding(.trailing, 2)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(draftBannerTransition)
 
                 Rectangle()
                     .fill(Color.holoToolBorder.opacity(0.6))
@@ -140,7 +151,7 @@ struct ChatInputView: View {
                 .padding(.top, 7)
                 .padding(.bottom, 8)
                 .padding(.trailing, 2)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(draftBannerTransition)
 
                 Rectangle()
                     .fill(Color.holoToolBorder.opacity(0.6))
@@ -220,6 +231,7 @@ struct ChatInputView: View {
                     }
                     .keyboardShortcut(".", modifiers: .command)
                     .accessibilityLabel(String(localized: "停止生成"))
+                    .transition(sendStopSwapTransition)
                 }
                 if !viewModel.isStreaming && (!viewModel.hasActiveStreamingMessage || canSend) {
                     Button {
@@ -240,8 +252,13 @@ struct ChatInputView: View {
                     // 不改 iPhone 软件键盘体验；停止键同样给 Cmd+.（系统标准取消）
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityLabel(String(localized: "发送消息"))
+                    .transition(sendStopSwapTransition)
                 }
             }
+            // 发送⇄停止互换、图片按钮加载态：只在这几个状态翻转时淡入淡出，不随输入逐字触发
+            .animation(HoloAnimation.quick, value: viewModel.isStreaming)
+            .animation(HoloAnimation.quick, value: viewModel.hasActiveStreamingMessage)
+            .animation(HoloAnimation.quick, value: isLoadingPick)
         }
         .padding(.top, 6)
         .padding(.leading, 16)

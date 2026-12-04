@@ -103,7 +103,7 @@ struct HoloStackedAreaChart: View {
                 let isFocused = focusedSeriesID == item.id
                 let isDimmed = focusedSeriesID != nil && !isFocused
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
+                    withAnimation(HoloAnimation.quick) {
                         focusedSeriesID = isFocused ? nil : item.id
                     }
                     #if canImport(UIKit)
