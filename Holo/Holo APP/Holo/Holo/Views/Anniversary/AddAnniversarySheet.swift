@@ -319,15 +319,13 @@ struct AddAnniversarySheet: View {
 
                 if showAppearanceOptions {
                     VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                        HStack(spacing: HoloSpacing.md) {
-                            ForEach(themeColorOptions, id: \.hex) { option in
-                                colorDot(option)
-                            }
-                            if customColor != nil {
-                                Button(String(localized: "恢复默认")) { customColor = nil }
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.holoPrimary)
-                            }
+                        HoloColorPaletteGrid(selectedHex: effectiveColor, dotSize: 30) { hex in
+                            customColor = hex
+                        }
+                        if customColor != nil {
+                            Button(String(localized: "恢复默认")) { customColor = nil }
+                                .font(.system(size: 12))
+                                .foregroundColor(.holoPrimary)
                         }
                         iconRow
                     }
@@ -344,7 +342,7 @@ struct AddAnniversarySheet: View {
 
     private func sceneCard(_ type: AnniversaryType) -> some View {
         let isSelected = selectedType == type
-        let tint = Color(hex: customColor == nil || selectedType != type ? type.defaultColor : effectiveColor)
+        let tint = HoloEntityPalette.color(forHex: customColor == nil || selectedType != type ? type.defaultColor : effectiveColor)
         return Button {
             HapticManager.selection()
             selectedType = type
@@ -431,20 +429,21 @@ struct AddAnniversarySheet: View {
 
     private func colorDot(_ option: ThemeColorOption) -> some View {
         let isSelected = effectiveColor == option.hex
+        let dotColor = HoloEntityPalette.color(forHex: option.hex)
         return Button {
             HapticManager.selection()
             customColor = option.hex
         } label: {
             ZStack {
                 Circle()
-                    .fill(Color(hex: option.hex))
+                    .fill(dotColor)
                     .frame(width: 28, height: 28)
                 if isSelected {
                     Circle()
                         .stroke(Color.white, lineWidth: 2.5)
                         .frame(width: 28, height: 28)
                     Circle()
-                        .stroke(Color(hex: option.hex), lineWidth: 1)
+                        .stroke(dotColor, lineWidth: 1)
                         .frame(width: 34, height: 34)
                 }
             }
@@ -815,7 +814,7 @@ struct AddAnniversarySheet: View {
         if let item = editingAnniversary {
             // 编辑模式：与原始数据逐项对比（icon 回填规则见 populateIfEditing）
             let baseIcon = ["gift", "heart", "alarm", "flag"].contains(item.icon) ? nil : item.icon
-            let baseColor = item.color != item.anniversaryType.defaultColor ? item.color : nil
+            let baseColor = item.anniversaryType.isDefaultColor(item.color) ? nil : item.color
             return title != item.title
                 || !Calendar.current.isDate(date, inSameDayAs: item.date)
                 || selectedType != item.anniversaryType
@@ -919,7 +918,7 @@ struct AddAnniversarySheet: View {
         title = item.title
         date = item.date
         selectedType = item.anniversaryType
-        customColor = item.color != item.anniversaryType.defaultColor ? item.color : nil
+        customColor = item.anniversaryType.isDefaultColor(item.color) ? nil : item.color
         // 老默认 SF Symbol（gift/heart/alarm/flag）视为「默认」，编辑保存后自然升级为类型默认 emoji；
         // 用户手选的 emoji 与其他自定义图标名原样保留
         customIcon = ["gift", "heart", "alarm", "flag"].contains(item.icon) ? nil : item.icon
@@ -941,14 +940,9 @@ struct ThemeColorOption {
     let name: String
 }
 
-private let themeColorOptions: [ThemeColorOption] = [
-    ThemeColorOption(hex: "#F46D38", name: String(localized: "暖橙")),
-    ThemeColorOption(hex: "#EC4899", name: String(localized: "玫粉")),
-    ThemeColorOption(hex: "#60A5FA", name: String(localized: "晴蓝")),
-    ThemeColorOption(hex: "#C084FC", name: String(localized: "紫罗兰")),
-    ThemeColorOption(hex: "#22C55E", name: String(localized: "生机绿")),
-    ThemeColorOption(hex: "#F43F5E", name: String(localized: "赤红")),
-]
+private let themeColorOptions: [ThemeColorOption] = HoloEntityPalette.swatches.map {
+    ThemeColorOption(hex: $0.lightHex, name: $0.name)
+}
 
 // MARK: - 场景话术
 

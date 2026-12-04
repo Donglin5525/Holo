@@ -185,30 +185,16 @@ nonisolated enum EntityIconAsset {
 
 // MARK: - 预设颜色
 
-/// 习惯预设颜色列表
+/// 习惯预设颜色列表（与全 App 精选 12 色纸本双模调色盘统一）
 struct HabitColorPresets {
-    /// Hex 颜色值列表
-    ///
-    /// 2026-10-06 换「暖化 12 色」（温润纸感方案）：每个色预钳到白字对比 ≥3:1 的
-    /// 安全区间，色相顺序对齐图表色板。只影响新建/改选；存量习惯色由
-    /// `Color.holoHabitSurface(_:scheme:)` 在完成态渲染层钳制治理。
-    static let colors: [String] = [
-        "#3B76C9",  // 蓝
-        "#D9662C",  // 橙
-        "#2FA360",  // 绿
-        "#D64545",  // 红
-        "#8063CE",  // 紫
-        "#1F9E9E",  // 青
-        "#C94F86",  // 粉
-        "#A87B0F",  // 金
-        "#5A67C7",  // 靛
-        "#6E8F26",  // 黄绿
-        "#CE4A6B",  // 玫红
-        "#2E8FB8"   // 天蓝
-    ]
-    
-    /// 将 Hex 转换为 Color
+    /// Hex 颜色值列表（2026-12-04 统一到 HoloEntityPalette 12 色纸本双模调色盘；
+    /// 存量用户手选习惯色仍原样保留，不受影响）
+    static var colors: [String] {
+        HoloEntityPalette.presetHexes
+    }
+
+    /// 将 Hex 转换为 Color（命中精选 12 色自动日夜双模，旧自定义色原样保留）
     static func color(from hex: String) -> Color {
-        Color(hex: hex)
+        HoloEntityPalette.color(forHex: hex)
     }
 }

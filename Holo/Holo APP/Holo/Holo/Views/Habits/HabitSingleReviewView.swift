@@ -217,7 +217,7 @@ struct HabitSingleReviewView: View {
     }
 
     private func iconBox(_ info: HabitReviewHabitInfo) -> some View {
-        let color = Color(hex: info.colorHex)
+        let color = HoloEntityPalette.color(forHex: info.colorHex)
         return SnapshotIconBox(icon: info.icon, isCustomIcon: info.isCustomIcon, color: color)
     }
 
@@ -576,7 +576,7 @@ struct HabitSingleReviewView: View {
                 .fontWeight(.semibold)
                 .foregroundColor(.holoToolText)
                 .padding(.top, 10)
-            HabitTrendBarChart(trend: trend, color: Color(hex: info.colorHex), calendar: model.weekCalendar, unit: info.unit,
+            HabitTrendBarChart(trend: trend, color: HoloEntityPalette.color(forHex: info.colorHex), calendar: model.weekCalendar, unit: info.unit,
                                weeklyTarget: weeklyTarget(info: info)) { bar in
                 selectBar(bar)
             }
@@ -697,7 +697,7 @@ struct HabitSingleReviewView: View {
     }
 
     private func calendarLegend(_ info: HabitReviewHabitInfo) -> some View {
-        let color = Color(hex: info.colorHex)
+        let color = HoloEntityPalette.color(forHex: info.colorHex)
         return HStack(spacing: 14) {
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 5, height: 5)

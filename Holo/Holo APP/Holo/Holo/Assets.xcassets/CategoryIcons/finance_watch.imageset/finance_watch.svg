@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="128" cy="128" r="56"/>
+<path d="M96 78 104 32h48l8 46"/>
+<path d="M96 178 104 224h48l8-46"/>
+<polyline points="128 96 128 128 152 140"/>
+<line x1="188" y1="116" x2="196" y2="116"/>
+<line x1="188" y1="140" x2="196" y2="140"/>
+</svg>

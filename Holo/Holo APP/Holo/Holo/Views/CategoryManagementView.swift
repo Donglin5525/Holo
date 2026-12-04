@@ -675,12 +675,12 @@ struct AddCategorySheet: View {
 
     @State private var name = ""
     @State private var iconName = "tag.fill"
-    @State private var selectedColorHex = "#13A4EC"
+    @State private var selectedColorHex = HoloEntityPalette.terracotta.lightHex
     @State private var parentCategory: Category?
     @State private var isSaving = false
     @State private var showDismissAlert: Bool = false
 
-    private let presetColors = ["#13A4EC", "#10B981", "#F97316", "#EC4899", "#6366F1", "#64748B"]
+    private let presetColors = HoloEntityPalette.presetHexes
 
     var body: some View {
         NavigationStack {
@@ -708,18 +708,10 @@ struct AddCategorySheet: View {
                 .listRowBackground(Color.holoToolSurface)
 
                 Section("颜色") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
-                        ForEach(presetColors, id: \.self) { hex in
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .frame(width: 36, height: 36)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(selectedColorHex == hex ? Color.primary : .clear, lineWidth: 2)
-                                )
-                                .onTapGesture { selectedColorHex = hex }
-                        }
+                    HoloColorPaletteGrid(selectedHex: selectedColorHex, dotSize: 36) { hex in
+                        selectedColorHex = hex
                     }
+                    .padding(.vertical, 4)
                 }
                 .listRowBackground(Color.holoToolSurface)
             }

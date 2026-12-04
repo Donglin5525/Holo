@@ -207,16 +207,16 @@ struct HabitRowView: View {
         Group {
             if snapshot.isCustomIcon {
                 snapshot.iconImage(size: 18)
-                    .foregroundColor(Color(hex: snapshot.colorHex))
+                    .foregroundColor(HoloEntityPalette.color(forHex: snapshot.colorHex))
             } else {
                 snapshot.iconImage(size: 17)
-                    .foregroundColor(Color(hex: snapshot.colorHex))
+                    .foregroundColor(HoloEntityPalette.color(forHex: snapshot.colorHex))
             }
         }
         .frame(width: 34, height: 34)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(hex: snapshot.colorHex).opacity(0.12))
+                .fill(HoloEntityPalette.color(forHex: snapshot.colorHex).opacity(0.12))
         )
     }
 
@@ -273,15 +273,15 @@ struct HabitRowView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(.white)
                     .frame(width: 44, height: 44)
-                    .background(Circle().fill(Color(hex: snapshot.colorHex)))
+                    .background(Circle().fill(HoloEntityPalette.color(forHex: snapshot.colorHex)))
             } else {
                 Text(String(localized: "记录发生"))
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(Color(hex: snapshot.colorHex))
+                    .foregroundColor(HoloEntityPalette.color(forHex: snapshot.colorHex))
                     .padding(.horizontal, 14)
                     .frame(height: 44)
                     .background(
-                        Capsule().fill(Color(hex: snapshot.colorHex).opacity(0.12))
+                        Capsule().fill(HoloEntityPalette.color(forHex: snapshot.colorHex).opacity(0.12))
                     )
             }
         }
@@ -293,7 +293,7 @@ struct HabitRowView: View {
         Group {
             if snapshot.today.isRecorded {
                 HabitLampView(
-                    color: Color(hex: snapshot.colorHex),
+                    color: HoloEntityPalette.color(forHex: snapshot.colorHex),
                     ignitionToken: ignitionToken,
                     allowsMotion: lampMotionAllowed
                 )
@@ -310,11 +310,11 @@ struct HabitRowView: View {
     private var checkInCapsule: some View {
         Text(String(localized: "打卡"))
             .font(.system(size: 14, weight: .semibold))
-            .foregroundColor(Color(hex: snapshot.colorHex))
+            .foregroundColor(HoloEntityPalette.color(forHex: snapshot.colorHex))
             .padding(.horizontal, 14)
             .frame(height: 44)
             .background(
-                Capsule().fill(Color(hex: snapshot.colorHex).opacity(0.12))
+                Capsule().fill(HoloEntityPalette.color(forHex: snapshot.colorHex).opacity(0.12))
             )
     }
 
@@ -338,7 +338,7 @@ struct HabitRowView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 34, height: 44)
-                    .background(Circle().fill(isOverLimit ? Color.holoError : Color(hex: snapshot.colorHex)))
+                    .background(Circle().fill(isOverLimit ? Color.holoError : HoloEntityPalette.color(forHex: snapshot.colorHex)))
                     .contentShape(Rectangle())
             }
             .buttonStyle(HoloPressStyle())
@@ -379,19 +379,19 @@ struct HabitRowView: View {
                             .foregroundColor(isOverLimit ? Color.holoError : .holoToolText)
                         Text(String(localized: "再记录"))
                             .font(.system(size: 11))
-                            .foregroundColor(isOverLimit ? Color.holoError : Color(hex: snapshot.colorHex))
+                            .foregroundColor(isOverLimit ? Color.holoError : HoloEntityPalette.color(forHex: snapshot.colorHex))
                     }
                     .frame(minWidth: 56, minHeight: 44)
                 } else {
                     Text(snapshot.kind == .count ? String(localized: "记数量") : String(localized: "记录"))
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(isOverLimit ? Color.holoError : Color(hex: snapshot.colorHex))
+                        .foregroundColor(isOverLimit ? Color.holoError : HoloEntityPalette.color(forHex: snapshot.colorHex))
                         .padding(.horizontal, 16)
                         .frame(height: 44)
                         .background(Capsule().fill(
                             isOverLimit
                                 ? Color.holoError.opacity(0.12)
-                                : Color(hex: snapshot.colorHex).opacity(0.12)
+                                : HoloEntityPalette.color(forHex: snapshot.colorHex).opacity(0.12)
                         ))
                 }
             }
@@ -432,7 +432,7 @@ struct HabitRowView: View {
     /// 像素与色彩语义保持 1:1 不变。
     private var trailStitches: some View {
         let trail = snapshot.trail
-        let accentColor = Color(hex: snapshot.colorHex)
+        let accentColor = HoloEntityPalette.color(forHex: snapshot.colorHex)
         return Canvas(opaque: false, rendersAsynchronously: false) { context, size in
             let count = trail.count
             guard count > 0, size.width > 0 else { return }

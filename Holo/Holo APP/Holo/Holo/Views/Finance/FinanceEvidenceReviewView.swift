@@ -398,7 +398,7 @@ struct FinanceEvidenceReviewView: View {
                     id: category.id,
                     name: category.name,
                     icon: category.icon,
-                    color: category.color,
+                    color: category.resolvedColorHex,
                     parentID: category.parentId
                 ))
             }, uniquingKeysWith: { first, _ in first })

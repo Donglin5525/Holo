@@ -190,7 +190,6 @@ struct HabitReviewView: View {
                 .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
-        .padding(.top, -6)
         .frame(maxWidth: .infinity)
     }
 
@@ -300,7 +299,7 @@ struct HabitReviewView: View {
     }
 
     private func rowIcon(_ row: HabitReviewRowSnapshot) -> some View {
-        let color = Color(hex: row.colorHex)
+        let color = HoloEntityPalette.color(forHex: row.colorHex)
         return row.iconImage(size: 18)
             .foregroundColor(color)
             .frame(width: 37, height: 37)

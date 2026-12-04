@@ -202,7 +202,7 @@ extension FinanceRepository {
         if let legacy = try? context.fetch(legacyRequest).first {
             legacy.name = FinancePendingCategory.currentName
             legacy.icon = "questionmark.circle.fill"
-            legacy.color = "#F59E0B"
+            legacy.color = HoloEntityPalette.wheat.lightHex
             legacy.isSystem = true
             try? context.save()
             return legacy
@@ -230,7 +230,7 @@ extension FinanceRepository {
                 in: context,
                 name: parentName,
                 icon: Category.parentIconMapping[parentName] ?? "questionmark.folder.fill",
-                color: type == .expense ? "#64748B" : "#A855F7",
+                color: type == .expense ? HoloEntityPalette.warmStone.lightHex : HoloEntityPalette.celadon.lightHex,
                 type: type.rawValue,
                 isDefault: true,
                 sortOrder: 999,
@@ -242,7 +242,7 @@ extension FinanceRepository {
             in: context,
             name: FinancePendingCategory.currentName,
             icon: "questionmark.circle.fill",
-            color: "#F59E0B",
+            color: HoloEntityPalette.wheat.lightHex,
             type: type.rawValue,
             isDefault: false,
             sortOrder: 999,
@@ -287,11 +287,26 @@ extension FinanceRepository {
     }
 
     func updateCategory(_ category: Category, updates: CategoryUpdates) async throws {
+        let oldName = category.name
         if let name = updates.name { category.name = name }
         if let icon = updates.icon { category.icon = icon }
         if let color = updates.color { category.color = color }
         if let sortOrder = updates.sortOrder { category.sortOrder = sortOrder }
+        // 分类改名时同步改写 AI 名称制自动分类学习映射（与分类删除同源规则），
+        // 防止改名后旧名称规则全部匹配失效。
+        if let newName = updates.name, !newName.isEmpty, newName != oldName {
+            let isSubCategory = category.parentId != nil
+            try CategoryDeletionExecutor.rewriteLearnedRules(
+                typeRaw: category.type,
+                primaryRename: isSubCategory ? [:] : [oldName: newName],
+                subRename: isSubCategory ? [oldName: newName] : [:],
+                deleteNames: [],
+                now: Date(),
+                in: context
+            )
+        }
         try context.save()
+        broadcastFinanceDataDidChange()
     }
     
     /// 该分类及其全部二级子分类（含 iCloud 重复行）的 id

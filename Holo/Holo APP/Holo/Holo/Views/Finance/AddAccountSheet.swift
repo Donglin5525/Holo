@@ -25,7 +25,7 @@ struct AddAccountSheet: View {
     // 表单状态
     @State private var name: String = ""
     @State private var selectedType: AccountType = .cash
-    @State private var selectedColor: String = "#64748B"
+    @State private var selectedColor: String = AccountType.cash.defaultColor
     @State private var initialBalance: String = "0"
     @State private var notes: String = ""
 
@@ -52,12 +52,8 @@ struct AddAccountSheet: View {
     @State private var currentBalance: Decimal = 0
     @State private var hasReconciliationAnchor = false
 
-    // 颜色预设
-    private let colorPresets = [
-        "#22C55E", "#07C160", "#1677FF", "#6366F1",
-        "#F59E0B", "#EF4444", "#EC4899", "#8B5CF6",
-        "#14B8A6", "#F97316", "#64748B", "#0EA5E9"
-    ]
+    // 颜色预设（全 App 统一精选 12 色纸本双模调色盘）
+    private let colorPresets = HoloEntityPalette.presetHexes
 
     private var isEditMode: Bool {
         if case .edit = mode { return true }
@@ -188,7 +184,7 @@ struct AddAccountSheet: View {
                 HStack(spacing: HoloSpacing.sm) {
                     Image(systemName: selectedType.icon)
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(Color(hex: selectedType.defaultColor))
+                        .foregroundColor(HoloEntityPalette.color(forHex: selectedType.defaultColor))
                     Text(selectedType.displayName)
                         .font(.holoBody)
                         .foregroundColor(.holoToolText)
@@ -214,7 +210,7 @@ struct AddAccountSheet: View {
 
     private func typeButton(for type: AccountType) -> some View {
         let isSelected = selectedType == type
-        let tintColor = Color(hex: type.defaultColor)
+        let tintColor = HoloEntityPalette.color(forHex: type.defaultColor)
 
         return Button {
             selectedType = type
@@ -256,24 +252,8 @@ struct AddAccountSheet: View {
                 .font(.holoLabel)
                 .foregroundColor(.holoToolTextSecondary)
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: HoloSpacing.sm), count: 6), spacing: HoloSpacing.sm) {
-                ForEach(colorPresets, id: \.self) { hex in
-                    Button {
-                        selectedColor = hex
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .frame(width: 36, height: 36)
-                            if selectedColor == hex {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(.white)
-                            }
-                        }
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                }
+            HoloColorPaletteGrid(selectedHex: selectedColor, dotSize: 36) { hex in
+                selectedColor = hex
             }
         }
     }

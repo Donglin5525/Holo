@@ -353,7 +353,7 @@ struct FinanceProjectDetailView: View {
                 HStack(spacing: 10) {
                     CategoryIconBadge(
                         iconName: aggregation.category.icon,
-                        color: Color(hex: aggregation.category.color),
+                        color: aggregation.category.swiftUIColor,
                         diameter: 32
                     )
 
@@ -380,7 +380,7 @@ struct FinanceProjectDetailView: View {
                         .frame(minWidth: 34, alignment: .trailing)
                 }
 
-                HoloProgress(value: aggregation.percentage / 100, color: Color(hex: aggregation.category.color), lineWidth: 3)
+                HoloProgress(value: aggregation.percentage / 100, color: aggregation.category.swiftUIColor, lineWidth: 3)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

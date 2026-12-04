@@ -34,10 +34,16 @@ public class Category: NSManagedObject {
     
     // MARK: - Computed Properties
     
-    /// SwiftUI 颜色（防御：已删除对象回退默认色）
+    /// 解析后的展示 hex（仅对系统/默认分类将旧高饱和默认色升级为新纸本双模色，用户自建分类保持原值）
+    public var resolvedColorHex: String {
+        guard !isDeleted else { return HoloEntityPalette.terracotta.lightHex }
+        return HoloEntityPalette.resolvedCategoryHex(color, isDefaultOrSystem: isDefault || isSystem)
+    }
+
+    /// SwiftUI 颜色（防御：已删除对象回退默认色；默认分类自动日夜双模适配，用户手选色不动）
     public var swiftUIColor: Color {
         guard !isDeleted else { return .holoPrimary }
-        return Color(hex: color)
+        return HoloEntityPalette.resolvedCategoryColor(hex: color, isDefaultOrSystem: isDefault || isSystem)
     }
     
     /// 交易类型枚举

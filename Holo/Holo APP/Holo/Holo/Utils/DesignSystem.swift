@@ -400,27 +400,156 @@ extension Color {
     /// 分隔线颜色
     static let holoDivider = Color("Divider")
     
-    // MARK: - 分类颜色（与前端原型对齐）
-    /// 餐饮 - 橙色
-    static let holoCategoryDining = Color(red: 249/255, green: 115/255, blue: 22/255)  // #F97316
-    /// 交通 - 绿色
-    static let holoCategoryTransport = Color(red: 16/255, green: 185/255, blue: 129/255)  // #10B981
-    /// 购物 - 靛蓝色
-    static let holoCategoryShopping = Color(red: 99/255, green: 102/255, blue: 241/255)  // #6366F1
-    /// 咖啡 - 橙色
-    static let holoCategoryCoffee = Color(red: 251/255, green: 146/255, blue: 60/255)  // #FB923C
-    /// 日用 - 绿色
-    static let holoCategoryGrocery = Color(red: 34/255, green: 197/255, blue: 94/255)  // #22C55E
-    /// 公用事业 - 蓝色
-    static let holoCategoryUtilities = Color(red: 59/255, green: 130/255, blue: 246/255)  // #3B82F6
-    /// 娱乐 - 粉色
-    static let holoCategoryEntertain = Color(red: 236/255, green: 72/255, blue: 153/255)  // #EC4899
-    /// 居住 - 靛蓝色
-    static let holoCategoryHousing = Color(red: 79/255, green: 70/255, blue: 229/255)  // #4F46E5
-    /// 工资 - 绿色
-    static let holoCategorySalary = Color(red: 34/255, green: 197/255, blue: 94/255)  // #22C55E
-    /// 奖金 - 绿色
-    static let holoCategoryBonus = Color(red: 22/255, green: 163/255, blue: 74/255)  // #16A34A
+    // MARK: - 分类颜色（纸本双模，与 HoloEntityPalette 对齐）
+    /// 餐饮 - 赭橙
+    static let holoCategoryDining = HoloEntityPalette.terracotta.color
+    /// 交通 - 苔绿
+    static let holoCategoryTransport = HoloEntityPalette.moss.color
+    /// 购物 - 砖粉
+    static let holoCategoryShopping = HoloEntityPalette.brickPink.color
+    /// 咖啡 - 赭橙
+    static let holoCategoryCoffee = HoloEntityPalette.terracotta.color
+    /// 日用 - 橄榄
+    static let holoCategoryGrocery = HoloEntityPalette.olive.color
+    /// 公用事业 - 湖青
+    static let holoCategoryUtilities = HoloEntityPalette.lake.color
+    /// 娱乐 - 暗玫
+    static let holoCategoryEntertain = HoloEntityPalette.plumRose.color
+    /// 居住 - 墨蓝
+    static let holoCategoryHousing = HoloEntityPalette.inkBlue.color
+    /// 工资 - 苔绿
+    static let holoCategorySalary = HoloEntityPalette.moss.color
+    /// 奖金 - 青瓷
+    static let holoCategoryBonus = HoloEntityPalette.celadon.color
+}
+
+// MARK: - 实体精选双模配色盘（2026-12-04 东林拍板）
+
+/// 全 App 统一的实体（记账分类 / 账户 / 财务项目 / 任务清单 / 纪念日 / 习惯）精选 12 色纸本双模调色盘。
+/// - 数据库仍存储 `lightHex` 字符串（零 Schema 变更、CloudKit 兼容）。
+/// - 渲染层通过 `HoloEntityPalette.color(forHex:)` 解析：命中精选 12 色时自动返回日间/夜间双值动态色；
+///   用户手动选择的其他历史或自定义 hex 原样保留，绝不覆盖。
+/// - 系统默认预置条目（老数据存旧 Tailwind 高饱和色）在 `resolved*Color` 中平滑映射到新双模色，用户手选色不动。
+nonisolated enum HoloEntityPalette {
+
+    struct Swatch: Identifiable, Hashable, Sendable {
+        let id: String
+        let name: String
+        let lightHex: String
+        let darkHex: String
+        let lightRGB: UInt32
+        let darkRGB: UInt32
+
+        var color: Color {
+            func make(_ rgb: UInt32) -> HoloDynamicColor {
+                HoloDynamicColor(
+                    red: CGFloat((rgb >> 16) & 0xFF) / 255,
+                    green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                    blue: CGFloat(rgb & 0xFF) / 255,
+                    alpha: 1
+                )
+            }
+            return Color.holoDynamic(light: make(lightRGB), dark: make(darkRGB))
+        }
+    }
+
+    // 12 个精选纸本双模色（按色环自然过渡，零荧光紫 / 零芭比粉 / 零电光蓝）
+    static let terracotta = Swatch(id: "terracotta", name: String(localized: "赭橙"), lightHex: "#D96838", darkHex: "#F08A5B", lightRGB: 0xD96838, darkRGB: 0xF08A5B)
+    static let wheat      = Swatch(id: "wheat",      name: String(localized: "麦金"), lightHex: "#C48A28", darkHex: "#E4BA66", lightRGB: 0xC48A28, darkRGB: 0xE4BA66)
+    static let moss       = Swatch(id: "moss",       name: String(localized: "苔绿"), lightHex: "#4A8B62", darkHex: "#7EC295", lightRGB: 0x4A8B62, darkRGB: 0x7EC295)
+    static let olive      = Swatch(id: "olive",      name: String(localized: "橄榄"), lightHex: "#6E8744", darkHex: "#A4BF78", lightRGB: 0x6E8744, darkRGB: 0xA4BF78)
+    static let celadon    = Swatch(id: "celadon",    name: String(localized: "青瓷"), lightHex: "#3F8884", darkHex: "#7AC0BB", lightRGB: 0x3F8884, darkRGB: 0x7AC0BB)
+    static let lake       = Swatch(id: "lake",       name: String(localized: "湖青"), lightHex: "#3B7D96", darkHex: "#79B6CC", lightRGB: 0x3B7D96, darkRGB: 0x79B6CC)
+    static let inkBlue    = Swatch(id: "inkBlue",    name: String(localized: "墨蓝"), lightHex: "#40546B", darkHex: "#8FA8C4", lightRGB: 0x40546B, darkRGB: 0x8FA8C4)
+    static let indigoGray = Swatch(id: "indigoGray", name: String(localized: "靛灰"), lightHex: "#5B6488", darkHex: "#9CA4C4", lightRGB: 0x5B6488, darkRGB: 0x9CA4C4)
+    static let vermilion  = Swatch(id: "vermilion",  name: String(localized: "印泥红"), lightHex: "#B84A3E", darkHex: "#E57A6E", lightRGB: 0xB84A3E, darkRGB: 0xE57A6E)
+    static let brickPink  = Swatch(id: "brickPink",  name: String(localized: "砖粉"), lightHex: "#C46E66", darkHex: "#E39890", lightRGB: 0xC46E66, darkRGB: 0xE39890)
+    static let plumRose   = Swatch(id: "plumRose",   name: String(localized: "暗玫"), lightHex: "#A5536B", darkHex: "#D6889D", lightRGB: 0xA5536B, darkRGB: 0xD6889D)
+    static let warmStone  = Swatch(id: "warmStone",  name: String(localized: "暖石"), lightHex: "#7A756E", darkHex: "#A8A29A", lightRGB: 0x7A756E, darkRGB: 0xA8A29A)
+
+    /// 供所有调色盘统一展示的 12 色有序数组
+    static let swatches: [Swatch] = [
+        terracotta, wheat, moss, olive, celadon, lake,
+        inkBlue, indigoGray, vermilion, brickPink, plumRose, warmStone
+    ]
+
+    /// 落库用 hex 列表（日间色值作为持久化标识）
+    static let presetHexes: [String] = swatches.map(\.lightHex)
+
+    /// 按归一化 hex 索引精选色（兼容 lightHex 与 darkHex）
+    private static let swatchByNormalizedHex: [String: Swatch] = {
+        var map: [String: Swatch] = [:]
+        for swatch in swatches {
+            map[swatch.lightHex.uppercased()] = swatch
+            map[swatch.darkHex.uppercased()] = swatch
+        }
+        return map
+    }()
+
+    /// 旧版系统默认记账分类 hex → 新双模纸本色 hex 映射（仅对 isDefault / isSystem 分类生效，绝不碰用户自建分类）
+    private static let legacyDefaultCategoryHexMap: [String: String] = [
+        "#13A4EC": terracotta.lightHex, // 餐饮
+        "#10B981": moss.lightHex,       // 交通
+        "#F97316": brickPink.lightHex,  // 购物
+        "#EC4899": plumRose.lightHex,   // 娱乐
+        "#6366F1": inkBlue.lightHex,    // 居住（去紫）
+        "#F43F5E": vermilion.lightHex,  // 医疗
+        "#06B6D4": lake.lightHex,       // 学习
+        "#F59E0B": wheat.lightHex,      // 人情 / 余额调整
+        "#64748B": warmStone.lightHex,  // 其他支出
+        "#94A3B8": warmStone.lightHex,  // 系统内置分类
+        "#3B82F6": inkBlue.lightHex,    // 投资理财
+        "#22C55E": moss.lightHex,       // 工资收入
+        "#EF4444": vermilion.lightHex,  // 人情来往
+        "#A855F7": celadon.lightHex,    // 其他收入（去紫）
+    ]
+
+    static func normalizedHex(_ hex: String) -> String {
+        let trimmed = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if trimmed.isEmpty { return "" }
+        return trimmed.hasPrefix("#") ? trimmed : "#\(trimmed)"
+    }
+
+    static func swatch(forHex hex: String) -> Swatch? {
+        swatchByNormalizedHex[normalizedHex(hex)]
+    }
+
+    /// 通用解析：命中精选 12 色返回日夜双值动态色；未命中原样保留用户自定义色
+    static func color(forHex hex: String) -> Color {
+        if let swatch = swatch(forHex: hex) {
+            return swatch.color
+        }
+        return Color(hex: hex)
+    }
+
+    /// 解析记账分类持久化 hex：仅当为系统/默认预置分类且仍为旧默认色时升级为新双模色
+    static func resolvedCategoryHex(_ hex: String, isDefaultOrSystem: Bool) -> String {
+        let normalized = normalizedHex(hex)
+        if isDefaultOrSystem, let mapped = legacyDefaultCategoryHexMap[normalized] {
+            return mapped
+        }
+        return hex
+    }
+
+    /// 解析记账分类渲染色
+    static func resolvedCategoryColor(hex: String, isDefaultOrSystem: Bool) -> Color {
+        color(forHex: resolvedCategoryHex(hex, isDefaultOrSystem: isDefaultOrSystem))
+    }
+
+    /// 解析按类型自带默认色的实体（账户 / 纪念日）：仅当色值等于该类型的旧默认色或新默认色时走新双模色，手选色原样不动
+    static func resolvedTypedEntityColor(hex: String, defaultHex: String, legacyDefaultHex: String) -> Color {
+        let normalized = normalizedHex(hex)
+        if normalized.isEmpty || normalized == normalizedHex(defaultHex) || normalized == normalizedHex(legacyDefaultHex) {
+            return color(forHex: defaultHex)
+        }
+        return color(forHex: hex)
+    }
+
+    /// 判断实体当前颜色是否仍为该类型的系统默认色（兼容新旧两代默认色）
+    static func isDefaultColor(_ hex: String, defaultHex: String, legacyDefaultHex: String) -> Bool {
+        let normalized = normalizedHex(hex)
+        return normalized.isEmpty || normalized == normalizedHex(defaultHex) || normalized == normalizedHex(legacyDefaultHex)
+    }
 }
 
 // MARK: - 字体系统

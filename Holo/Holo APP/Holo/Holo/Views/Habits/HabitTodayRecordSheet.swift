@@ -25,6 +25,8 @@ struct HabitTodayRecordSheet: View {
     var onOpenReview: (UUID) -> Void
     /// 计数/测量主输入通道（容器侧挂 HabitMeasureInputSheet）
     var onRequestMeasureInput: ((UUID) -> Void)? = nil
+    /// true = 嵌入 iPad 双栏右侧常驻面板，不显示弹层「关闭」按钮
+    var isEmbeddedInSplit: Bool = false
 
     @Environment(\.dismiss) private var dismiss
 
@@ -108,7 +110,7 @@ struct HabitTodayRecordSheet: View {
                         if !summary.kpis.isEmpty {
                             HabitTodayKPICard(
                                 kpis: summary.kpis,
-                                accent: Color(hex: row.colorHex),
+                                accent: HoloEntityPalette.color(forHex: row.colorHex),
                                 countProgress: summary.countProgress
                             )
                         }
@@ -133,7 +135,7 @@ struct HabitTodayRecordSheet: View {
                         if (allTimeSnapshot?.recordedDayCount ?? 0) > 0 {
                             HabitTodayRhythmStrip(
                                 model: summary.rhythm,
-                                accent: Color(hex: row.colorHex)
+                                accent: HoloEntityPalette.color(forHex: row.colorHex)
                             )
                         }
                         if (allTimeSnapshot?.recordedDayCount ?? 0) > 0 || !dayRecords.isEmpty {
@@ -158,7 +160,7 @@ struct HabitTodayRecordSheet: View {
             .safeAreaInset(edge: .bottom) {
                 if let row {
                     if isEditingInlineNote {
-                        inlineNoteComposer(accent: Color(hex: row.colorHex))
+                        inlineNoteComposer(accent: HoloEntityPalette.color(forHex: row.colorHex))
                     } else {
                         primaryAction(row)
                     }
@@ -167,12 +169,14 @@ struct HabitTodayRecordSheet: View {
             .navigationTitle("")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbarBackground(Color.holoToolBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "关闭")) { dismiss() }
+                if !isEmbeddedInSplit {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "关闭")) { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .principal) {
                     Text(navDateBadgeText)
@@ -274,7 +278,7 @@ struct HabitTodayRecordSheet: View {
     // MARK: 1. 身份头部（图标 + 名称 + 今日状态胶囊 + 规则标签 + 描述）
 
     private func identityHeader(_ row: HabitRowSnapshot, chips: [String]) -> some View {
-        let accent = Color(hex: row.colorHex)
+        let accent = HoloEntityPalette.color(forHex: row.colorHex)
         return HStack(alignment: .top, spacing: 13) {
             row.iconImage(size: 21)
                 .foregroundStyle(accent)
@@ -364,7 +368,7 @@ struct HabitTodayRecordSheet: View {
     private func recordsSection(_ row: HabitRowSnapshot) -> some View {
         let showsRecent = dayRecords.isEmpty
         let records = showsRecent ? recentRecords : dayRecords
-        let accent = Color(hex: row.colorHex)
+        let accent = HoloEntityPalette.color(forHex: row.colorHex)
 
         return VStack(alignment: .leading, spacing: HoloSpacing.sm) {
             HStack(alignment: .center) {
@@ -415,7 +419,7 @@ struct HabitTodayRecordSheet: View {
     }
 
     private func recordRow(_ record: HabitRecord, row: HabitRowSnapshot, showsDate: Bool, showDivider: Bool) -> some View {
-        let accent = Color(hex: row.colorHex)
+        let accent = HoloEntityPalette.color(forHex: row.colorHex)
         return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: HoloSpacing.sm) {
                 Button {
@@ -601,7 +605,7 @@ struct HabitTodayRecordSheet: View {
     @ViewBuilder
     private func primaryAction(_ row: HabitRowSnapshot) -> some View {
         if row.lifecycle == .active {
-            let accent = Color(hex: row.colorHex)
+            let accent = HoloEntityPalette.color(forHex: row.colorHex)
             let isSaving = model.coordinator.savingHabitIds.contains(habitId)
 
             HStack(spacing: 10) {

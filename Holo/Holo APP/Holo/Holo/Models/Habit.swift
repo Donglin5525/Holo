@@ -200,7 +200,7 @@ public class Habit: NSManagedObject {
     
     /// 习惯颜色
     var habitColor: Color {
-        Color(hex: color)
+        HoloEntityPalette.color(forHex: color)
     }
     
     /// 是否为自定义图标（Asset Catalog 图标）

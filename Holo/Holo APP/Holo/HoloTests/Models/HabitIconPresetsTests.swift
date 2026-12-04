@@ -14,7 +14,7 @@ final class UnifiedIconCatalogTests: XCTestCase {
 
     func testCatalogSizeWithinLimitAndUnique() {
         let names = UnifiedIconCatalog.allNames
-        XCTAssertLessThanOrEqual(names.count, 120, "精选集上限 120，当前 \(names.count)")
+        XCTAssertLessThanOrEqual(names.count, 200, "精选集上限 200，当前 \(names.count)")
         XCTAssertEqual(names.count, Set(names).count, "精选集内存在重复图标名")
     }
 

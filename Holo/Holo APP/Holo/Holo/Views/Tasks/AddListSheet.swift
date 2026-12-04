@@ -14,22 +14,13 @@ struct AddListSheet: View {
     let folder: TodoFolder?
     @Environment(\.dismiss) var dismiss
     @State private var name = ""
-    @State private var color: String = "#007AFF"
+    @State private var color: String = HoloEntityPalette.inkBlue.lightHex
     @State private var showDismissAlert: Bool = false
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "AddListSheet")
 
-    // 预设颜色
-    private let colors = [
-        "#007AFF",  // 蓝色
-        "#34C759",  // 绿色
-        "#FF9500",  // 橙色
-        "#FF3B30",  // 红色
-        "#AF52DE",  // 紫色
-        "#FF2D55",  // 粉色
-        "#5856D6",  // 靛蓝
-        "#00C7BE"   // 青色
-    ]
+    // 预设颜色（全 App 统一精选 12 色纸本双模调色盘）
+    private let colors = HoloEntityPalette.presetHexes
 
     var body: some View {
         NavigationStack {
@@ -83,30 +74,8 @@ struct AddListSheet: View {
                             .font(.holoLabel)
                             .foregroundColor(.holoTextSecondary)
 
-                        HStack(spacing: 8) {
-                            ForEach(colors, id: \.self) { c in
-                                Button {
-                                    color = c
-                                } label: {
-                                    ZStack {
-                                        Circle()
-                                            .fill(Color(hex: c))
-                                            .frame(width: 32, height: 32)
-
-                                        // 选中指示
-                                        if color == c {
-                                            Circle()
-                                                .strokeBorder(Color.white, lineWidth: 3)
-                                                .frame(width: 32, height: 32)
-
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 14, weight: .bold))
-                                                .foregroundColor(.white)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
+                        HoloColorPaletteGrid(selectedHex: color, dotSize: 34) { hex in
+                            color = hex
                         }
                     }
 

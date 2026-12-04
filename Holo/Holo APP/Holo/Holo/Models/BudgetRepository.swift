@@ -474,7 +474,7 @@ class BudgetRepository {
                     categoryId: budget.categoryId,
                     categoryName: category?.name ?? "未知分类",
                     categoryIcon: category?.icon ?? "questionmark.folder.fill",
-                    categoryColor: category?.color ?? "#64748B",
+                    categoryColor: category?.resolvedColorHex ?? HoloEntityPalette.warmStone.lightHex,
                     progress: status.progress,
                     isOverBudget: status.isOverBudget
                 ))
@@ -512,7 +512,7 @@ class BudgetRepository {
                 categoryId: categoryId,
                 categoryName: category?.name ?? "未知分类",
                 categoryIcon: category?.icon ?? "questionmark.folder.fill",
-                categoryColor: category?.color ?? "#64748B",
+                categoryColor: category?.resolvedColorHex ?? HoloEntityPalette.warmStone.lightHex,
                 statuses: statuses
             )
             return overview

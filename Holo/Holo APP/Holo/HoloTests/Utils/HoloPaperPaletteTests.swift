@@ -108,4 +108,63 @@ final class HoloPaperPaletteTests: XCTestCase {
         let dark = HoloPaperPalette.agedRGB(progress: 1, scheme: .dark)
         XCTAssertEqual(HoloPaperPalette.contrastRatio(dark.quiet, dark.paper), 6.54, accuracy: 0.02)
     }
+
+    // MARK: - 实体精选 12 色纸本双模调色盘（2026-12-04）
+
+    func test_实体精选调色盘含12色且日夜对比度达标() {
+        XCTAssertEqual(HoloEntityPalette.swatches.count, 12)
+        XCTAssertEqual(HoloEntityPalette.presetHexes.count, 12)
+        XCTAssertEqual(HabitColorPresets.colors, HoloEntityPalette.presetHexes)
+        // 日间对米白纸底(#FDFCF8) 与 夜间对炭黑表面(#18181B) 均具备清晰可读对比度（图形件 ≥ 3:1）
+        for swatch in HoloEntityPalette.swatches {
+            let lightHex = String(swatch.lightHex.dropFirst())
+            let darkHex = String(swatch.darkHex.dropFirst())
+            XCTAssertGreaterThanOrEqual(
+                HoloPaperPalette.contrastRatio(lightHex, "FDFCF8"), 2.9,
+                "\(swatch.name) 日间对纸底对比度过低"
+            )
+            XCTAssertGreaterThanOrEqual(
+                HoloPaperPalette.contrastRatio(darkHex, "18181B"), 4.2,
+                "\(swatch.name) 夜间对暗底对比度过低"
+            )
+        }
+    }
+
+    func test_系统默认分类旧色自动升级且用户自建分类颜色不变() {
+        // 系统默认居住旧蓝紫 #6366F1 → 墨蓝
+        XCTAssertEqual(
+            HoloEntityPalette.resolvedCategoryHex("#6366F1", isDefaultOrSystem: true),
+            HoloEntityPalette.inkBlue.lightHex
+        )
+        // 系统默认其他收入旧亮紫 #A855F7 → 青瓷
+        XCTAssertEqual(
+            HoloEntityPalette.resolvedCategoryHex("#A855F7", isDefaultOrSystem: true),
+            HoloEntityPalette.celadon.lightHex
+        )
+        // 用户自建分类哪怕选了 #A855F7 / #6366F1，绝不替换
+        XCTAssertEqual(
+            HoloEntityPalette.resolvedCategoryHex("#A855F7", isDefaultOrSystem: false),
+            "#A855F7"
+        )
+        XCTAssertEqual(
+            HoloEntityPalette.resolvedCategoryHex("#6366F1", isDefaultOrSystem: false),
+            "#6366F1"
+        )
+    }
+
+    func test_账户与纪念日默认色去紫且兼容老数据默认色识别() {
+        XCTAssertTrue(AccountType.bank.isDefaultColor("#6366F1"))
+        XCTAssertTrue(AccountType.bank.isDefaultColor(AccountType.bank.defaultColor))
+        XCTAssertFalse(AccountType.bank.isDefaultColor("#FF00AA"))
+
+        XCTAssertTrue(AnniversaryType.milestone.isDefaultColor("#C084FC"))
+        XCTAssertTrue(AnniversaryType.milestone.isDefaultColor(AnniversaryType.milestone.defaultColor))
+        XCTAssertFalse(AnniversaryType.milestone.isDefaultColor("#FF00AA"))
+
+        // 记账默认层级中彻底无旧高饱和紫色
+        let allSeedColors = Category.localizedExpenseHierarchy.map(\.color) + Category.localizedIncomeHierarchy.map(\.color)
+        XCTAssertFalse(allSeedColors.contains("#6366F1"))
+        XCTAssertFalse(allSeedColors.contains("#A855F7"))
+        XCTAssertFalse(allSeedColors.contains("#EC4899"))
+    }
 }

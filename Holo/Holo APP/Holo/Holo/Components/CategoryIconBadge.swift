@@ -9,6 +9,7 @@
 import SwiftUI
 
 struct CategoryIconBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
     let iconName: String
     let color: Color
     let diameter: CGFloat
@@ -16,14 +17,23 @@ struct CategoryIconBadge: View {
 
     /// 图标占圆形直径的比例（0.58 实测偏满，缩小 20% 到 0.46）
     static let iconRatio: CGFloat = 0.46
-    /// 默认底色透明度（统一，替代散落的 0.1/0.12/0.15）
+    /// 默认底色透明度（浅色 0.12，深色 0.16 让暗底圆形轮廓更通透）
     static let backgroundOpacity: Double = 0.12
+    static let darkBackgroundOpacity: Double = 0.16
     /// 选中态底色透明度
     static let selectedBackgroundOpacity: Double = 0.25
+    static let darkSelectedBackgroundOpacity: Double = 0.28
+
+    private var resolvedBackgroundOpacity: Double {
+        if isSelected {
+            return colorScheme == .dark ? Self.darkSelectedBackgroundOpacity : Self.selectedBackgroundOpacity
+        }
+        return colorScheme == .dark ? Self.darkBackgroundOpacity : Self.backgroundOpacity
+    }
 
     var body: some View {
         Circle()
-            .fill(color.opacity(isSelected ? Self.selectedBackgroundOpacity : Self.backgroundOpacity))
+            .fill(color.opacity(resolvedBackgroundOpacity))
             .frame(width: diameter, height: diameter)
             .overlay {
                 categoryIconGlyph(resolvedIconName,

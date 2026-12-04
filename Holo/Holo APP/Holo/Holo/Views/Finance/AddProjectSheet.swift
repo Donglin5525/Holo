@@ -24,7 +24,7 @@ struct AddProjectSheet: View {
 
     @State private var name: String = ""
     @State private var icon: String = "📁"
-    @State private var color: String = "#64748B"
+    @State private var color: String = HoloEntityPalette.warmStone.lightHex
     @State private var note: String = ""
     @State private var hasDateRange: Bool = false
     @State private var startDate: Date = Date()
@@ -33,11 +33,7 @@ struct AddProjectSheet: View {
     @State private var showIconPicker: Bool = false
     @State private var saveErrorMessage: String?
 
-    private let colorPresets = [
-        "#22C55E", "#07C160", "#1677FF", "#6366F1",
-        "#F59E0B", "#EF4444", "#EC4899", "#8B5CF6",
-        "#14B8A6", "#F97316", "#64748B", "#0EA5E9"
-    ]
+    private let colorPresets = HoloEntityPalette.presetHexes
 
     private var isEditMode: Bool {
         if case .edit = mode { return true }
@@ -111,7 +107,7 @@ struct AddProjectSheet: View {
                 Button {
                     showIconPicker = true
                 } label: {
-                    entityIconGlyph(icon, size: 26, color: Color(hex: color))
+                    entityIconGlyph(icon, size: 26, color: HoloEntityPalette.color(forHex: color))
                         .frame(width: 52, height: 52)
                         .background(Color.holoToolSurface)
                         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
@@ -141,24 +137,8 @@ struct AddProjectSheet: View {
                 .font(.holoLabel)
                 .foregroundColor(.holoToolTextSecondary)
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: HoloSpacing.sm), count: 6), spacing: HoloSpacing.sm) {
-                ForEach(colorPresets, id: \.self) { hex in
-                    Button {
-                        color = hex
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .frame(width: 36, height: 36)
-                            if color == hex {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(.white)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+            HoloColorPaletteGrid(selectedHex: color, dotSize: 36) { hex in
+                color = hex
             }
         }
     }

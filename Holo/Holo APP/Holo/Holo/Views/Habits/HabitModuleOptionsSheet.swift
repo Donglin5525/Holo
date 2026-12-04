@@ -272,10 +272,10 @@ private struct LifecycleListPage: View {
             } label: {
                 HStack(spacing: HoloSpacing.md) {
                     row.iconImage(size: 16)
-                        .foregroundColor(Color(hex: row.colorHex))
+                        .foregroundColor(HoloEntityPalette.color(forHex: row.colorHex))
                         .frame(width: 34, height: 34)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color(hex: row.colorHex).opacity(0.12)))
+                            .fill(HoloEntityPalette.color(forHex: row.colorHex).opacity(0.12)))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.name)
                             .font(.system(size: 13, weight: .medium))
@@ -301,11 +301,11 @@ private struct LifecycleListPage: View {
             } label: {
                 Text(isPausedList ? String(localized: "恢复") : String(localized: "取消归档"))
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(Color(hex: row.colorHex))
+                    .foregroundColor(HoloEntityPalette.color(forHex: row.colorHex))
                     .padding(.horizontal, 10)
                     .frame(minHeight: 40)
                     .background(
-                        Capsule().fill(Color(hex: row.colorHex).opacity(0.12))
+                        Capsule().fill(HoloEntityPalette.color(forHex: row.colorHex).opacity(0.12))
                     )
             }
             .buttonStyle(HoloPressStyle())
@@ -434,10 +434,10 @@ struct SortPage: View {
                 .foregroundColor(.holoToolTextSecondary.opacity(0.6))
 
             row.iconImage(size: 15)
-                .foregroundColor(Color(hex: row.colorHex))
+                .foregroundColor(HoloEntityPalette.color(forHex: row.colorHex))
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color(hex: row.colorHex).opacity(0.12)))
+                    .fill(HoloEntityPalette.color(forHex: row.colorHex).opacity(0.12)))
             Text(row.name)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(.holoToolText)
@@ -622,14 +622,14 @@ private struct VisibilityPage: View {
                 }
             ))
             .labelsHidden()
-            .tint(Color(hex: row.colorHex))
+            .tint(HoloEntityPalette.color(forHex: row.colorHex))
             .frame(width: 40)
 
             row.iconImage(size: 15)
-                .foregroundColor(Color(hex: row.colorHex))
+                .foregroundColor(HoloEntityPalette.color(forHex: row.colorHex))
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color(hex: row.colorHex).opacity(0.12)))
+                    .fill(HoloEntityPalette.color(forHex: row.colorHex).opacity(0.12)))
             HStack(spacing: 5) {
                 Text(row.name)
                     .font(.system(size: 13, weight: .medium))

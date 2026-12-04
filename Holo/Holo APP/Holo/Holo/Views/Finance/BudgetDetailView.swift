@@ -379,7 +379,7 @@ struct BudgetDetailView: View {
             HStack(spacing: HoloSpacing.md) {
                 CategoryIconBadge(
                     iconName: overview.categoryIcon,
-                    color: Color(hex: overview.categoryColor),
+                    color: HoloEntityPalette.color(forHex: overview.categoryColor),
                     diameter: 32
                 )
 

@@ -14,7 +14,7 @@ struct EditListSheet: View {
     let folders: [TodoFolder]
     @Environment(\.dismiss) var dismiss
     @State private var name: String = ""
-    @State private var color: String = "#007AFF"
+    @State private var color: String = HoloEntityPalette.inkBlue.lightHex
     @State private var selectedFolderId: UUID? = nil
     @State private var isEphemeral: Bool = false
     @State private var showDismissAlert: Bool = false
@@ -22,17 +22,8 @@ struct EditListSheet: View {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "EditListSheet")
 
-    // 预设颜色
-    private let colors = [
-        "#007AFF",  // 蓝色
-        "#34C759",  // 绿色
-        "#FF9500",  // 橙色
-        "#FF3B30",  // 红色
-        "#AF52DE",  // 紫色
-        "#FF2D55",  // 粉色
-        "#5856D6",  // 靛蓝
-        "#00C7BE"   // 青色
-    ]
+    // 预设颜色（全 App 统一精选 12 色纸本双模调色盘）
+    private let colors = HoloEntityPalette.presetHexes
 
     var body: some View {
         NavigationStack {
@@ -103,21 +94,8 @@ struct EditListSheet: View {
                             .font(.holoLabel)
                             .foregroundColor(.holoTextSecondary)
 
-                        HStack(spacing: 8) {
-                            ForEach(colors, id: \.self) { c in
-                                Button {
-                                    color = c
-                                } label: {
-                                    Circle()
-                                        .fill(Color(hex: c))
-                                        .frame(width: 32, height: 32)
-                                        .overlay(
-                                            Circle()
-                                                .stroke(Color.white, lineWidth: color == c ? 3 : 0)
-                                        )
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
+                        HoloColorPaletteGrid(selectedHex: color, dotSize: 34) { hex in
+                            color = hex
                         }
                     }
 

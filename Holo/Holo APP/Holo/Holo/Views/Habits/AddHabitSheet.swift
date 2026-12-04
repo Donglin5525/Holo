@@ -18,7 +18,7 @@ struct HabitPrefillDraft: Identifiable {
     let id = UUID()
     var name: String = ""
     var icon: String = "checkmark.circle"
-    var color: String = "#3B76C9"
+    var color: String = HoloEntityPalette.inkBlue.lightHex
     var goalId: UUID? = nil
     var folderID: UUID? = nil
 }
@@ -120,9 +120,14 @@ struct AddHabitSheet: View {
         "heart"
     ]
 
-    /// 原地色板抽屉快捷色（6 色暖化纸感色板；全量 12 色在完整图标选择器底部）
+    /// 原地色板抽屉快捷色（6 色精选纸本双模色；全量 12 色在完整图标选择器底部）
     private static let quickColors: [String] = [
-        "#3B76C9", "#D9662C", "#2FA360", "#8063CE", "#A87B0F", "#B84A3E"
+        HoloEntityPalette.inkBlue.lightHex,
+        HoloEntityPalette.terracotta.lightHex,
+        HoloEntityPalette.moss.lightHex,
+        HoloEntityPalette.celadon.lightHex,
+        HoloEntityPalette.wheat.lightHex,
+        HoloEntityPalette.vermilion.lightHex
     ]
 
     /// 数值档常用单位
@@ -671,10 +676,10 @@ struct AddHabitSheet: View {
                     .font(.system(size: 14.5))
                     .foregroundStyle(Color.holoToolText)
                 Spacer()
+                // 暖墨纸感开关：系统开关刷文字色 tint 在深色模式下会与纯白滑块撞色
                 Toggle("", isOn: $targetEnabled)
                     .labelsHidden()
-                    .tint(Color.holoToolText)
-                    .scaleEffect(0.86, anchor: .trailing)
+                    .toggleStyle(.holoPaper)
                     .accessibilityLabel(Text(String(localized: "设定目标")))
                     .accessibilityIdentifier("habit.edit.targetToggle")
             }
@@ -1207,6 +1212,12 @@ struct AddHabitSheet: View {
             onSave?()
             dismiss()
             HapticManager.success()
+            // 建完习惯是用户最有理由同意提醒的时刻：满足条件才出说明页（只一次），同意后才弹系统询问
+            NotificationPermissionCoordinator.shared.presentPrimerAfterHabitCreated(
+                isCheckInHabit: isCheckIn,
+                reminderMode: reminderMode,
+                soloTime: reminderTimeComponents
+            )
         } catch {
             logger.error("新增保存失败: \(error)")
             saveErrorMessage = pendingGoalLinkHabitId != nil
@@ -1301,7 +1312,7 @@ private struct HabitQuickColorDot: View {
         } label: {
             ZStack {
                 Circle()
-                    .fill(Color(hex: color))
+                    .fill(HoloEntityPalette.color(forHex: color))
                     .frame(width: dotSize, height: dotSize)
                     .scaleEffect(isSelected ? 1.1 : 1)
                 Circle()

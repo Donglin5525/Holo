@@ -63,7 +63,7 @@ struct HabitTodayVizCard: View {
         _selectedDay = State(initialValue: habitToday)
     }
 
-    private var accent: Color { Color(hex: row.colorHex) }
+    private var accent: Color { HoloEntityPalette.color(forHex: row.colorHex) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

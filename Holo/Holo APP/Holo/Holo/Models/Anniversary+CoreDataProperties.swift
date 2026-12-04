@@ -45,14 +45,29 @@ enum AnniversaryType: String, CaseIterable, Codable {
         }
     }
 
-    /// 默认主题色 hex
+    /// 默认主题色 hex（纸本双模色）
     nonisolated var defaultColor: String {
         switch self {
-        case .birthday: return "#F46D38"       // 品牌橙
-        case .anniversary: return "#EC4899"    // 粉红
-        case .countdown: return "#60A5FA"      // 蓝
-        case .milestone: return "#C084FC"      // 紫
+        case .birthday: return HoloEntityPalette.terracotta.lightHex
+        case .anniversary: return HoloEntityPalette.brickPink.lightHex
+        case .countdown: return HoloEntityPalette.lake.lightHex
+        case .milestone: return HoloEntityPalette.indigoGray.lightHex
         }
+    }
+
+    /// 历史默认主题色 hex（用于识别老用户未改过色的默认纪念日，平滑升级到新双模色，不碰用户手选色）
+    nonisolated var legacyDefaultColor: String {
+        switch self {
+        case .birthday: return "#F46D38"
+        case .anniversary: return "#EC4899"
+        case .countdown: return "#60A5FA"
+        case .milestone: return "#C084FC"
+        }
+    }
+
+    /// 判断给定 hex 是否仍为该场景的系统默认色（兼容新旧两代默认色）
+    nonisolated func isDefaultColor(_ hex: String) -> Bool {
+        HoloEntityPalette.isDefaultColor(hex, defaultHex: defaultColor, legacyDefaultHex: legacyDefaultColor)
     }
 }
 
