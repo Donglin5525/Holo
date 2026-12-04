@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Holo
 
@@ -192,5 +193,278 @@ final class MemoryInsightHealthSignalTests: XCTestCase {
         let avg = minutes.reduce(0, +) / minutes.count
         XCTAssertEqual(avg, 1_515)
         XCTAssertNotNil(MemoryInsightContextBuilder.lateBedtimeSignal(averageBedtimeMinutes: avg))
+    }
+}
+
+@MainActor
+final class HoloMemoryPendingMergerTests: XCTestCase {
+
+    private let baseNow = Date(timeIntervalSince1970: 1_764_600_000)
+
+    func testEmptyInputsReturnZeroAndNoMore() {
+        let merged = HoloMemoryPendingMerger.merge(
+            portraitStore: PortraitStore(),
+            worthConfirming: [],
+            now: baseNow
+        )
+        XCTAssertTrue(merged.recommendedItems.isEmpty)
+        XCTAssertTrue(merged.allItems.isEmpty)
+        XCTAssertNil(merged.clarification)
+        XCTAssertEqual(merged.badgeCount, 0)
+        XCTAssertFalse(merged.hasMore)
+    }
+
+    func testMergeOrdersCrossDomainPortraitFirstAndSeparatesCooledKnowledge() {
+        var store = PortraitStore()
+        store.entries["recent_work"] = makePortrait(
+            key: "recent_work",
+            dimension: .recentState,
+            statement: "近期高频加班",
+            updatedAt: baseNow.addingTimeInterval(-100)
+        )
+        store.entries["cross_coffee"] = makePortrait(
+            key: "cross_coffee",
+            dimension: .crossDomainInsight,
+            statement: "下午喝咖啡常伴随晚睡",
+            updatedAt: baseNow.addingTimeInterval(-500)
+        )
+        store.entries["confirmed_cat"] = makePortrait(
+            key: "confirmed_cat",
+            dimension: .identity,
+            confidence: .confirmed,
+            statement: "养猫",
+            isUserConfirmed: true,
+            updatedAt: baseNow
+        )
+        store.clarifications["gift_drop"] = PortraitClarification(
+            key: "gift_drop",
+            question: "最近减少了送礼支出，是社交圈子变了，还是单纯想省点钱？",
+            reason: "消费变化",
+            createdAt: baseNow
+        )
+
+        let activeKnowledge = makeKnowledge(
+            id: "k_active",
+            statement: "「猫咪换水」习惯进行中，期间有反复",
+            lastUpdatedAt: baseNow.addingTimeInterval(-50)
+        )
+        let cooledKnowledge = makeKnowledge(
+            id: "k_cooled",
+            statement: "「健身」习惯进行中，期间有反复",
+            cooldownUntil: baseNow.addingTimeInterval(86_400),
+            lastUpdatedAt: baseNow.addingTimeInterval(-20)
+        )
+
+        let merged = HoloMemoryPendingMerger.merge(
+            portraitStore: store,
+            worthConfirming: [activeKnowledge, cooledKnowledge],
+            recommendationLimit: 3,
+            now: baseNow
+        )
+
+        XCTAssertEqual(
+            merged.recommendedItems.map(\.id),
+            ["portrait:cross_coffee", "portrait:recent_work", "knowledge:k_active"],
+            "跨模块洞察排最前，其次其他推测画像，再次未冷却的知识候选；已确认画像与冷却中知识不进入推荐区"
+        )
+        XCTAssertEqual(
+            merged.allItems.map(\.id),
+            ["portrait:cross_coffee", "portrait:recent_work", "knowledge:k_active", "knowledge:k_cooled"]
+        )
+        XCTAssertTrue(merged.hasMore)
+        XCTAssertEqual(merged.clarification?.key, "gift_drop")
+        XCTAssertEqual(merged.badgeCount, 5, "4 条待确认卡片 + 1 条追问 = 5")
+    }
+
+    func testDeduplicatesPortraitAlreadyBridgedIntoWorthConfirming() {
+        var store = PortraitStore()
+        store.entries["sleep_late"] = makePortrait(
+            key: "sleep_late",
+            dimension: .recentState,
+            statement: "近期晚睡偏多",
+            updatedAt: baseNow
+        )
+        store.entries["night_snack"] = makePortrait(
+            key: "night_snack",
+            dimension: .longTermPattern,
+            statement: "加班后常在深夜点外卖",
+            updatedAt: baseNow.addingTimeInterval(-10)
+        )
+
+        let bridgedByAlias = makeKnowledge(
+            id: "k_bridged",
+            statement: "另一套说法但同别名",
+            legacyAliases: ["portrait-sleep_late"],
+            lastUpdatedAt: baseNow
+        )
+        let bridgedByStatement = makeKnowledge(
+            id: "k_same_text",
+            statement: "加班后常在深夜点外卖",
+            lastUpdatedAt: baseNow.addingTimeInterval(-20)
+        )
+
+        let merged = HoloMemoryPendingMerger.merge(
+            portraitStore: store,
+            worthConfirming: [bridgedByAlias, bridgedByStatement],
+            now: baseNow
+        )
+
+        XCTAssertEqual(merged.allItems.map(\.id), ["knowledge:k_bridged", "knowledge:k_same_text"])
+        XCTAssertEqual(merged.badgeCount, 2, "已桥接进知识库的画像不重复计入卡片或角标")
+    }
+
+    func testUnifiedWorthConfirmingCardsRenderInMixedState() throws {
+        let portrait = makePortrait(
+            key: "cross_coffee",
+            dimension: .crossDomainInsight,
+            statement: "下午喝咖啡的日子里，入睡时间普遍推迟约一小时",
+            evidenceSummary: "近 4 周 11 次下午咖啡消费后有 9 晚超过零点入睡",
+            updatedAt: baseNow
+        )
+        let knowledge = makeKnowledge(
+            id: "k_overtime",
+            statement: "用户近期处于高强度加班阶段，且该状态已持续一段时间并伴随明显的生理与心理疲惫感。",
+            eventCount: 47,
+            windowWeeks: 15,
+            lastUpdatedAt: baseNow
+        )
+        let clarification = PortraitClarification(
+            key: "gift_drop",
+            question: "最近减少了送礼支出，是社交圈子变了，还是单纯想省点钱？",
+            reason: "近 60 天送礼支出明显下降",
+            createdAt: baseNow
+        )
+
+        let preview = VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            HoloMemoryWorthConfirmingCard(
+                portrait: portrait,
+                onConfirm: {},
+                onInaccurate: {}
+            )
+            HoloMemoryWorthConfirmingCard(
+                knowledge: knowledge,
+                onConfirm: {},
+                onCorrect: {},
+                onInaccurate: {},
+                onDefer: {}
+            )
+            HoloMemoryClarificationCard(
+                clarification: clarification,
+                onOpenChat: {},
+                onIgnore: {}
+            )
+        }
+        .padding(HoloSpacing.page)
+        .frame(width: 393)
+        .background(Color.holoToolBackground)
+
+        #if canImport(UIKit)
+        let renderer = ImageRenderer(content: preview)
+        renderer.scale = 2.0
+        let image = try XCTUnwrap(renderer.uiImage, "统一待确认卡片混合态必须正常渲染")
+        XCTAssertGreaterThan(image.size.width, 300)
+        XCTAssertGreaterThan(image.size.height, 300)
+        #endif
+    }
+
+    // MARK: - Fixtures
+
+    private func makePortrait(
+        key: String,
+        dimension: PortraitDimension,
+        confidence: PortraitConfidence = .inferred,
+        statement: String,
+        evidenceSummary: String = "近 3 周多条记录一致",
+        isUserConfirmed: Bool = false,
+        updatedAt: Date
+    ) -> PortraitEntry {
+        PortraitEntry(
+            key: key,
+            dimension: dimension,
+            confidence: confidence,
+            statement: statement,
+            evidenceSummary: evidenceSummary,
+            sourceDomains: ["finance", "health"],
+            usageHint: "",
+            updatedAt: updatedAt,
+            isUserConfirmed: isUserConfirmed
+        )
+    }
+
+    private func makeKnowledge(
+        id: String,
+        statement: String,
+        eventCount: Int = 12,
+        windowWeeks: Int = 4,
+        cooldownUntil: Date? = nil,
+        legacyAliases: [String] = [],
+        lastUpdatedAt: Date
+    ) -> HoloResolvedKnowledge {
+        let semantic = HoloKnowledgeSemantic(
+            subjectRef: "self",
+            objectRef: id,
+            relation: "trend",
+            polarity: true,
+            objectValue: nil,
+            dimension: "habit",
+            qualifiers: [],
+            applicability: HoloKnowledgeApplicability(windowRule: .ongoing, conditionText: nil, exceptions: []),
+            allowedUses: [.backgroundUnderstanding],
+            formation: .behavioralInference,
+            evidenceForm: .independentEventSet,
+            displayText: statement,
+            aiUseText: statement,
+            prohibitedInferences: []
+        )
+        let snapshot = HoloKnowledgeEvidenceSnapshot(
+            supportRefs: [],
+            counterRefs: [],
+            observationWindowFrom: lastUpdatedAt.addingTimeInterval(-Double(windowWeeks) * 7 * 86_400),
+            observationWindowTo: lastUpdatedAt,
+            independentEventCount: eventCount,
+            coveragePercent: nil,
+            counterexampleSearch: .notSearched,
+            templateID: nil,
+            completePeriods: nil,
+            statsSummary: nil,
+            sourceRevisions: [:],
+            holdoutValidatedPeriods: 0,
+            capturedAt: lastUpdatedAt
+        )
+        let revision = HoloKnowledgeRevision.make(
+            semantic: semantic,
+            topicLabel: statement,
+            domains: [.habit],
+            sensitivity: .normal,
+            partition: .normal,
+            evidenceSnapshot: snapshot,
+            sourceAliases: legacyAliases,
+            origin: HoloKnowledgeOrigin(kind: .producer, producer: "test"),
+            createdAt: lastUpdatedAt
+        )
+        return HoloResolvedKnowledge(
+            propositionID: id,
+            topicID: revision.topicID,
+            topicLabel: statement,
+            domains: [.habit],
+            partition: .normal,
+            sensitivity: .normal,
+            currentRevision: nil,
+            proposedRevision: revision,
+            confirmedSemanticDigest: nil,
+            latestEvidenceSnapshot: snapshot,
+            decision: .worthConfirming,
+            decisionReasons: ["matureInference"],
+            sourceStatus: .verified,
+            allowedUses: [.sourceLinkForPreciseQuery],
+            controlGeneration: 1,
+            restrictingOperationIDs: [],
+            cooldownUntil: cooldownUntil,
+            formation: .behavioralInference,
+            confirmedAt: nil,
+            lastUpdatedAt: lastUpdatedAt,
+            legacyAliases: legacyAliases,
+            isLegacyRestricted: false
+        )
     }
 }

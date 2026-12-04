@@ -121,6 +121,58 @@ struct HoloMemoryConsumerPolicyIntegrationTests {
         let deniedSuppressionCount = await deniedSuppression.suppressionCount(consumer: .tool)
         expect(deniedSuppressionCount == 0, "关闭记忆辅助后 suppression 计数也不可读取")
 
+        // 来源失效核验：deadSourceRecordIDsProvider 命中的记忆不得注入，未命中的保留。
+        let liveRecord = try makeRecord(
+            state: .active,
+            summary: "来源仍然有效的记忆",
+            evidenceSummary: "LIVE_SOURCE_SECRET_DO_NOT_EXPOSE",
+            now: now,
+            anchorValue: "仍然有效"
+        )
+        let deadRecord = try makeRecord(
+            state: .active,
+            summary: "来源已删除的记忆",
+            evidenceSummary: "DEAD_SOURCE_SECRET_DO_NOT_EXPOSE",
+            now: now,
+            anchorValue: "来源已删除"
+        )
+        let deadFilteringStore = HoloMemoryConsumerQueryStore(records: [liveRecord, deadRecord])
+        let deadID = deadRecord.id
+        let deadFilteringService = HoloMemoryQueryService(
+            store: deadFilteringStore,
+            answeringAllowed: { _ in true },
+            refreshCoordinator: .init(handler: { _ in }),
+            deadSourceRecordIDsProvider: { records in
+                Set(records.map(\.id)).filter { $0 == deadID }
+            }
+        )
+        let filtered = try await deadFilteringService.query(
+            question: "我最近状态如何",
+            consumer: .chat,
+            now: now
+        )
+        expect(!filtered.records.contains(where: { $0.id == deadRecord.id }), "全部证据来源失效的记忆不得注入")
+        expect(filtered.records.map(\.id) == [liveRecord.id], "来源有效的记忆应保留")
+
+        let consumerSensitiveStore = HoloMemoryConsumerQueryStore(records: [active])
+        let consumerSensitiveService = HoloMemoryQueryService(
+            store: consumerSensitiveStore,
+            answeringAllowed: { $0 == .chat },
+            refreshCoordinator: .init(handler: { _ in })
+        )
+        let chatAllowedContext = try await consumerSensitiveService.query(
+            question: "我最近恢复状态如何",
+            consumer: .chat,
+            now: now
+        )
+        let toolDeniedContext = try await consumerSensitiveService.query(
+            question: "我最近恢复状态如何",
+            consumer: .tool,
+            now: now
+        )
+        expect(chatAllowedContext.records.map(\.id) == [active.id], "answeringAllowed 应真实收到 consumer（chat 允许）")
+        expect(toolDeniedContext.records.isEmpty, "answeringAllowed 应真实收到 consumer（tool 拒绝）")
+
         let toolSource = HoloMemoryToolPolicySource(
             records: [HoloMemoryToolRecord(
                 id: active.id,

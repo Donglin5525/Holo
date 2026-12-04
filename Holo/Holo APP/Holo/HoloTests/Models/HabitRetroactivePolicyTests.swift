@@ -107,6 +107,70 @@ final class HabitRetroactivePolicyTests: XCTestCase {
         }
     }
 
+    // MARK: - 撤销补录（记录回退 + 额度退回）
+
+    func test_撤销打卡补录翻回未完成且退回额度() throws {
+        let (repo, context) = try makeRepo()
+        let habit = try makeHabit(in: context)
+        try context.save()
+        setQuotaUsed(1)
+
+        let day = Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: Date()))!
+        _ = try repo.retroactiveCheckIn(for: habit, on: day)
+        XCTAssertEqual(HabitRetroactiveQuota.usedCount(), 2)
+
+        XCTAssertTrue(try repo.undoRetroactiveCheckIn(for: habit, on: day))
+        XCTAssertFalse(repo.hasCompletedRecord(for: habit, on: day), "撤销后该日不再是已完成")
+        XCTAssertNil(repo.retroactiveRecord(for: habit, on: day), "不再是补录记录")
+        XCTAssertTrue(repo.retroactiveEligibleDays(for: habit).contains(day), "撤销后该日重新成为可补的漏卡日")
+        XCTAssertTrue(repo.retroactiveDaysInWindow(for: habit).isEmpty)
+        XCTAssertEqual(HabitRetroactiveQuota.usedCount(), 1, "撤销退回一次额度")
+
+        // 没有可撤销的补录时不抛错、不再退额度
+        XCTAssertFalse(try repo.undoRetroactiveCheckIn(for: habit, on: day))
+        XCTAssertEqual(HabitRetroactiveQuota.usedCount(), 1)
+    }
+
+    func test_撤销数值补录删除记录且退回额度() throws {
+        let (repo, context) = try makeRepo()
+        let habit = try makeHabit(in: context, type: .numeric, aggregation: .sum)
+        try context.save()
+        setQuotaUsed(0)
+
+        let day = Calendar.current.date(byAdding: .day, value: -2, to: Calendar.current.startOfDay(for: Date()))!
+        _ = try repo.retroactiveCheckIn(for: habit, on: day, value: 3)
+        XCTAssertEqual(HabitRetroactiveQuota.usedCount(), 1)
+        XCTAssertEqual(repo.retroactiveDaysInWindow(for: habit), [day])
+
+        XCTAssertTrue(try repo.undoRetroactiveCheckIn(for: habit, on: day))
+        XCTAssertTrue(repo.records(for: habit, on: day).isEmpty, "撤销后该日记录被删除")
+        XCTAssertTrue(repo.retroactiveDaysInWindow(for: habit).isEmpty)
+        XCTAssertEqual(HabitRetroactiveQuota.usedCount(), 0)
+    }
+
+    func test_跨月撤销只动旧月计数() throws {
+        let suite = "HabitRetroQuotaRefundTest"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let lastMonth = Calendar.current.date(byAdding: .month, value: -1, to: Date())!
+        let oldKey = "habitRetroactiveQuota.used." + Self.monthKey(lastMonth)
+
+        HabitRetroactiveQuota.refund(consumedAt: lastMonth, defaults: defaults)
+        XCTAssertEqual(defaults.integer(forKey: oldKey), 0, "旧月没用过时不退成负数")
+
+        defaults.set(2, forKey: oldKey)
+        HabitRetroactiveQuota.refund(consumedAt: lastMonth, defaults: defaults)
+        XCTAssertEqual(defaults.integer(forKey: oldKey), 1)
+        XCTAssertEqual(defaults.integer(forKey: "habitRetroactiveQuota.used." + Self.monthKey(Date())), 0, "本月计数不受影响")
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    private static func monthKey(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM"
+        return formatter.string(from: date)
+    }
+
     // MARK: - 配额消费时机（R32/R12）
 
     func test_成功后才扣额度() throws {

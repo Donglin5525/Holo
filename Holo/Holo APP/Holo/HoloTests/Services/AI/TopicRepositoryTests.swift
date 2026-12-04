@@ -143,6 +143,29 @@ final class TopicRepositoryTests: XCTestCase {
         XCTAssertEqual(topic.title, "工作与事业")
     }
 
+    // MARK: - 改名推进 topicRevision（AI 语义层失效信号）
+
+    func test_分类主题改名topicRevision加一() throws {
+        let (repo, _) = try makeRepo()
+        let topic = try repo.createClassificationTopic(title: "工作与事业")
+        let before = topic.topicRevision
+
+        try repo.renameClassificationTopic(topic, to: "工作与创造")
+
+        XCTAssertEqual(topic.title, "工作与创造")
+        XCTAssertEqual(topic.topicRevision, before + 1)
+    }
+
+    func test_分类主题改成相同标题topicRevision不变() throws {
+        let (repo, _) = try makeRepo()
+        let topic = try repo.createClassificationTopic(title: "工作与事业")
+        let before = topic.topicRevision
+
+        try repo.renameClassificationTopic(topic, to: "工作与事业")
+
+        XCTAssertEqual(topic.topicRevision, before)
+    }
+
     // MARK: - 合并
 
     func test_merge合并thoughts到keeper并标记merged() throws {

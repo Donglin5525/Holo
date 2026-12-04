@@ -89,6 +89,23 @@ final class VisionExtractionContractTests: XCTestCase {
         XCTAssertEqual(tx.categoryCandidate, "瑞幸咖啡")
     }
 
+    func testMixedPaymentStatementDecodesIncomeTransferAndExpense() throws {
+        // 混合账单明细（微信零钱明细，2026-12-04）：payment_screenshot 中收入转账带 transfer，消费笔 transfer 为 null
+        let payload = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"payment_screenshot","confidence":0.95,"paymentStatus":"completed","paymentStatusOriginalText":null,"summary":"微信零钱明细","merchant":null,"paidAt":"2026-08-09","paymentChannel":"微信零钱","currency":"CNY","amountOriginalText":"+500.00","items":[],"transactions":[{"type":"income","amount":500,"note":"转账-来自阿姨","date":"2026-08-09","amountOriginalText":"+500.00","paymentChannel":"微信零钱","confidence":{"amount":0.98,"direction":0.97,"paymentStatus":0.96,"date":0.95,"merchant":0.95,"paymentChannel":0.96},"categoryCandidate":"阿姨","normalizedCategoryCandidate":"转入","semanticCategoryHint":"人情来往","transfer":{"kind":"transfer","counterparty":"阿姨","counterpartyAccount":null,"awaitingReceipt":false}},{"type":"expense","amount":33.19,"note":"滴滴出行","date":"2026-08-06","amountOriginalText":"-33.19","paymentChannel":"微信零钱","confidence":{"amount":0.98,"direction":0.98,"paymentStatus":0.96,"date":0.95,"merchant":0.96,"paymentChannel":0.96},"categoryCandidate":"滴滴出行","normalizedCategoryCandidate":"打车","semanticCategoryHint":"交通","transfer":null}],"rejectReason":null},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v1"}}
+        """
+        let r = try decode(payload)
+        XCTAssertEqual(r.understanding.imageType, "payment_screenshot")
+        XCTAssertEqual(r.understanding.transactions.count, 2)
+        let incomeTx = r.understanding.transactions[0]
+        XCTAssertTrue(incomeTx.isIncome, "收到转账必须算收入")
+        XCTAssertEqual(incomeTx.amount, 500)
+        XCTAssertEqual(incomeTx.transfer?.counterparty, "阿姨")
+        let expenseTx = r.understanding.transactions[1]
+        XCTAssertFalse(expenseTx.isIncome)
+        XCTAssertNil(expenseTx.transfer, "普通消费笔 transfer 为 nil")
+    }
+
     // MARK: - 请求包（HoloVisionExtractionRequest：能力声明字段）
 
     func testRequestEncodesCapabilityDeclaration() throws {

@@ -360,6 +360,57 @@ final class CategoryDeletionIntegrationTests: XCTestCase {
         XCTAssertEqual(rule.targetPrimary, "目标餐饮")
     }
 
+    // MARK: - 一级分类改名同步改写学习规则（updateCategory 改名同源路径）
+
+    func testPrimaryRenameRewritesSelfSubMappingRecord() throws {
+        // 无二级子分类的一级分类：targetSub == targetPrimary，改名需两者同步
+        let record = makeMappingRule(candidate: "山姆", targetPrimary: "A", targetSub: "A")
+        // 不同 transactionType 的同名规则不得被误伤
+        let incomeRecord = makeMappingRule(candidate: "山姆", targetPrimary: "A", targetSub: "A", type: "income")
+        try context.save()
+
+        try CategoryDeletionExecutor.rewriteLearnedRules(
+            typeRaw: "expense",
+            primaryRename: ["A": "B"],
+            subRename: [:],
+            deleteNames: [],
+            now: Date(),
+            in: context
+        )
+
+        XCTAssertEqual(record.targetPrimary, "B")
+        XCTAssertEqual(record.targetSub, "B")
+        XCTAssertEqual(incomeRecord.targetPrimary, "A", "不同交易类型的记录不被改写")
+        XCTAssertEqual(incomeRecord.targetSub, "A", "不同交易类型的记录不被改写")
+    }
+
+    func testPrimaryRenameKeepsSubNameOnInductionRule() throws {
+        // 归纳规则 targetPrimary="A"、targetSub="A-sub"：一级改名只动 targetPrimary，二级名保留
+        let rule = context.insertTestObject(CategoryInductionRuleEntity.self)
+        rule.ruleKey = "pattern-A"
+        rule.pattern = "A相关"
+        rule.matchType = "contains"
+        rule.transactionType = "expense"
+        rule.targetPrimary = "A"
+        rule.targetSub = "A-sub"
+        rule.sampleCount = 3
+        rule.createdAt = Date()
+        rule.updatedAt = Date()
+        try context.save()
+
+        try CategoryDeletionExecutor.rewriteLearnedRules(
+            typeRaw: "expense",
+            primaryRename: ["A": "B"],
+            subRename: [:],
+            deleteNames: [],
+            now: Date(),
+            in: context
+        )
+
+        XCTAssertEqual(rule.targetPrimary, "B")
+        XCTAssertEqual(rule.targetSub, "A-sub")
+    }
+
     // MARK: - 一并删除
 
     func testDeleteWithReferencesPutsEverythingInSameBatch() throws {

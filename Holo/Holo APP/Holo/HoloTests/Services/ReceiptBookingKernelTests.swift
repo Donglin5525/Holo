@@ -162,6 +162,15 @@ final class ReceiptBookingKernelTests: XCTestCase {
             .needsReview([.reviewMultipleTransactions, .reviewTransferConfirm]),
             "多笔转账同样带转账确认原因"
         )
+        let mixedStatement = [
+            ReceiptBookingPolicyTransaction(amount: 500, typeIsIncome: true, confidenceAmount: 0.99, confidenceDirection: 0.99, confidencePaymentStatus: 0.99, isTransfer: true),
+            ReceiptBookingPolicyTransaction(amount: Decimal(string: "33.19")!, typeIsIncome: false, confidenceAmount: 0.99, confidenceDirection: 0.99, confidencePaymentStatus: 0.99, isTransfer: false),
+        ]
+        XCTAssertEqual(
+            ReceiptBookingPolicy.evaluate(input: makeInput(imageType: "payment_screenshot", transactions: mixedStatement), mode: .autoWhenSafe),
+            .needsReview([.reviewMultipleTransactions, .reviewTransferConfirm]),
+            "混合账单明细含个人转账笔同样带转账确认原因"
+        )
     }
 
     func testEmptyPersonalTransferRejectsByStatus() {

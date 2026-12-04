@@ -68,6 +68,38 @@ final class TaskQuadrantDragUITests: XCTestCase {
         XCTAssertTrue(inRed.waitForExistence(timeout: 8), "格间拖拽后任务应落入优先处理格")
     }
 
+    func testQuadrantAddPresetsTheSelectedQuadrantOnFirstAndSecondOpen() throws {
+        try enterTaskModule()
+        let save = app.buttons["taskCreationSaveBar"]
+
+        let firstAdd = app.buttons["在优先处理中新增任务"]
+        XCTAssertTrue(firstAdd.waitForExistence(timeout: 8))
+        firstAdd.tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        XCTAssertEqual(save.label, "添加到「优先处理」")
+        XCTAssertFalse(save.isEnabled, "预填分类后仍需要输入标题")
+        app.buttons["关闭"].tap()
+        XCTAssertFalse(save.exists)
+
+        let secondAdd = app.buttons["在留出时间中新增任务"]
+        XCTAssertTrue(secondAdd.waitForExistence(timeout: 8))
+        secondAdd.tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        XCTAssertEqual(save.label, "添加到「留出时间」")
+
+        let title = "格内新增" + UUID().uuidString.prefix(6)
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText(title)
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+
+        let row = app.otherElements["quadrant.cell.scheduleTime"].buttons
+            .matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "任务应直接保存到所点象限")
+    }
+
     // MARK: 3. 完成撤回横条
 
     func testCompletionUndoBannerAppearsAndFades() throws {

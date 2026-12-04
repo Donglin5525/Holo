@@ -74,9 +74,9 @@ final class CloudAnswerTaskRoutingTests: XCTestCase {
 
     // MARK: - 场景元数据（AnalysisAnswerTaskV1 的客户端侧）
 
-    func test_七个分析场景_问句为疑问句且互不重复() {
+    func test_八个分析场景_问句为疑问句且互不重复() {
         let consuming = AnalysisScenario.allCases.filter(\.consumesAnalysisQuota)
-        XCTAssertEqual(consuming.count, 7, "消耗额度的分析场景应为 7 个")
+        XCTAssertEqual(consuming.count, 8, "消耗额度的分析场景应为 8 个")
         var seen = Set<String>()
         for scenario in consuming {
             XCTAssertTrue(
@@ -101,9 +101,10 @@ final class CloudAnswerTaskRoutingTests: XCTestCase {
         XCTAssertEqual(AnalysisScenario.longTermPattern.answerChecklist.count, 0, "长期模式不带分析清单")
     }
 
-    func test_默认时间窗_目标与长期模式不冻结_其余三十天() {
+    func test_默认时间窗_目标与长期模式不冻结_重心校准九十天_其余三十天() {
         XCTAssertNil(AnalysisScenario.goal.defaultRangeDays, "目标复盘看目标全程，不冻结 30 天窗")
         XCTAssertNil(AnalysisScenario.longTermPattern.defaultRangeDays)
+        XCTAssertEqual(AnalysisScenario.priorityDrift.defaultRangeDays, 90)
         for scenario in [.crossDomain, .finance, .habit, .health, .task, .thought] as [AnalysisScenario] {
             XCTAssertEqual(scenario.defaultRangeDays, 30, "\(scenario) 默认最近 30 天")
         }

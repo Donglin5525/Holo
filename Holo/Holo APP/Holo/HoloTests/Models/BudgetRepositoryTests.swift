@@ -211,6 +211,33 @@ final class BudgetRepositoryTests: XCTestCase {
         XCTAssertEqual(counter.count, 1, "编辑交易落库后应广播一次")
     }
 
+    // MARK: - 备注改写清空 AI 候选词
+
+    func test_noteRewrite_clearsAICandidate() async throws {
+        let tx = try await repo.addTransaction(
+            amount: 30, type: .expense, category: lunchCategory,
+            account: cashAccount, note: "咖啡",
+            aiSourceMessageId: "msg-1", aiCandidate: "咖啡"
+        )
+        XCTAssertEqual(tx.aiCandidate, "咖啡")
+
+        try await repo.updateTransaction(tx, updates: TransactionUpdates(note: "同事请客"))
+
+        XCTAssertNil(tx.aiCandidate, "备注被改写后旧 AI 候选词不再代表这笔：应一并清空")
+    }
+
+    func test_noteRewriteToSameText_keepsAICandidate() async throws {
+        let tx = try await repo.addTransaction(
+            amount: 30, type: .expense, category: lunchCategory,
+            account: cashAccount, note: "咖啡",
+            aiSourceMessageId: "msg-2", aiCandidate: "咖啡"
+        )
+
+        try await repo.updateTransaction(tx, updates: TransactionUpdates(note: "咖啡"))
+
+        XCTAssertEqual(tx.aiCandidate, "咖啡", "备注原样保存不算改写：候选词保留")
+    }
+
     func test_deleteTransaction_broadcastsOnce() async throws {
         let tx = try await addExpense(30, account: cashAccount)
 

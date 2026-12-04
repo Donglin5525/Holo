@@ -134,6 +134,8 @@ final class HoloProductAnalyticsTests: XCTestCase {
             "push_token_registered",
             "notification_settings_changed",
             "widget_engaged",
+            // v2.5（2026-12-02）：通知询问漏斗（后端白名单同步）
+            "notification_prompt",
         ]
         let actual = Set(HoloProductEventName.allCases.map(\.rawValue))
         XCTAssertEqual(actual, expected)
