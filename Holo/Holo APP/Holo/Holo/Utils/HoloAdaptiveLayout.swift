@@ -38,6 +38,30 @@ enum HoloAdaptiveLayout {
         sizeClass == .regular
     }
 
+    // MARK: - 设备与壳层判定（纸本工作台 v3；纯决策，可单测）
+
+    /// 当前设备是否为 iPad。与 size class 无关：iPad 分屏窄窗的 size class 会落到 compact，设备不变。
+    static var isPadDevice: Bool {
+        #if canImport(UIKit)
+        return UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        return false
+        #endif
+    }
+
+    /// iPad 侧边栏壳层判定（单一事实源，ContentView 与 HomeView 共用同一口径）。
+    /// iPad 设备恒 true——含 Split View 窄窗：size class 落到 compact 时若按宽度判定会误回 iPhone 路径，
+    /// 壳层已是侧边栏而业务侧不认侧边栏目的地，点侧边栏就无反应；其余设备看 regular 宽度。iPhone 恒 false。
+    static func usesSidebarShell(isPad: Bool, isRegularWidth: Bool) -> Bool {
+        isPad || isRegularWidth
+    }
+
+    /// 弹层限宽（`holoSheetWidth`）是否生效：iPad 设备无论 size class 都限宽居中，
+    /// 紧凑分屏下不退成全宽；iPhone / Mac 原生只在 regular 宽度生效。
+    static func constrainsSheetWidth(isPad: Bool, isRegularWidth: Bool) -> Bool {
+        isPad || isRegularWidth
+    }
+
     // MARK: - v2 宽度断点（docs/ipad-adaptation/v2-plan.md 阶段 1；
     // 2026-09-16 可用性改造升级为「内容宽」语义，见 plans/2026-09-16-Holo-iPad-完整可用性改造方案.md）
 
@@ -46,8 +70,8 @@ enum HoloAdaptiveLayout {
     /// ⚠️ 语义变更：2026-09-16 起本函数的输入必须是 `holoContentWidth`（主内容区实得宽，
     /// 已扣除侧边栏），禁止再传全窗口宽度——1024 窗口常驻侧边栏后仅 791.5，不得双栏。
     /// iPhone 路径不注入 contentWidth（nil）→ 恒 false，手机端零变化。
-    /// 实测档位：11 寸横屏 1194 常驻（961.5）双栏；11 寸竖屏 834（601.5）单列；
-    /// 13 寸竖屏 1024 常驻（791.5）单列、用户收起侧边栏（963.5）后双栏。
+    /// 实测档位：11 寸横屏 1194 常驻（969.5）双栏；11 寸竖屏 834 抽屉全宽 → 紧凑双栏；
+    /// 13 寸竖屏 1032 抽屉全宽 → 宽双栏；分屏窄窗 505 单列。
     static let expandedWidthThreshold: CGFloat = HoloLayoutPolicy.splitReadyWidth
 
     /// 侧边栏宽度（纸本工作台 v3；与 HoloLayoutPolicy 内的镜像常量必须同步修改）
@@ -201,7 +225,8 @@ extension View {
 
     /// 通宵冲刺 2026-09-08：iPad 弹层宽度政策（v2 计划阶段 3 欠账）。
     /// iPad 上 .sheet 的呈现宽度跟随内容理想宽度，给表单内容套上限即可得到
-    /// 居中的合理宽度弹窗；iPhone（compact）sheet 恒全宽，此修饰器无感。
+    /// 居中的合理宽度弹窗；iPad 紧凑分屏（size class 落到 compact）同样限宽，不退成全宽。
+    /// iPhone（compact）sheet 恒全宽，此修饰器无感。
     /// - form：常规表单（记账/筛选/确认类），560pt
     /// - wide：宽内容（图表/对照/编辑类），720pt
     func holoSheetWidth(_ kind: HoloSheetWidthKind = .form) -> some View {
@@ -247,9 +272,12 @@ struct HoloSheetWidthModifier: ViewModifier {
     let kind: HoloSheetWidthKind
 
     func body(content: Content) -> some View {
-        // iPhone 任意方向恒 compact（sheet 全宽直通）；iPad（regular）限宽居中。
-        // 用 size class 而非窗口宽度门控：iPhone 横屏宽度可达 932pt 也必须零变化。
-        if HoloAdaptiveLayout.isRegularWidth(horizontalSizeClass) {
+        // 用「设备 + size class」而非窗口宽度门控：iPhone 横屏宽度可达 932pt 也必须零变化。
+        // iPad 在紧凑分屏下 size class 落到 compact，但仍是 iPad——限宽照常生效，不退成全宽。
+        if HoloAdaptiveLayout.constrainsSheetWidth(
+            isPad: HoloAdaptiveLayout.isPadDevice,
+            isRegularWidth: HoloAdaptiveLayout.isRegularWidth(horizontalSizeClass)
+        ) {
             content
                 .frame(maxWidth: kind.maxWidth)
                 .frame(maxWidth: .infinity)
