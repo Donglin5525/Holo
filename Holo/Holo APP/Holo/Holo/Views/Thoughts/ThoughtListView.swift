@@ -553,22 +553,16 @@ struct ThoughtListView: View {
         }
     }
 
-    /// 无选中时的引导位（设计稿②：编辑器常驻，不留白板）
+    /// 无选中时的引导位（纸本稀疏空态：衬线短句 + 下划线引导）
     private var detailPlaceholder: some View {
-        VStack(spacing: HoloSpacing.sm) {
-            Image(systemName: "square.and.pencil")
-                .font(.system(size: 30))
-                .foregroundColor(.holoTextPlaceholder)
-            Text("选一条想法打开")
-                .font(ThoughtLayout.body)
-                .foregroundColor(.holoToolTextSecondary)
-            Text("在左侧轻点卡片，在这里展开编辑")
-                .font(ThoughtLayout.secondary)
-                .foregroundColor(.holoTextPlaceholder)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HoloPaneEmptyState(
+            title: "还没有打开的想法",
+            message: "左侧轻点一张卡片，在这里阅读和编辑。",
+            actionTitle: "写一条想法",
+            actionShortcut: "⌘N",
+            action: { HoloShortcutBus.shared.post(.newItemAtCurrentModule) }
+        )
         .background(Color.holoToolBackground)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: - AI 归纳状态条

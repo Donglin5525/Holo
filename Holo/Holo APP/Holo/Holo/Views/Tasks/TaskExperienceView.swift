@@ -1047,14 +1047,13 @@ struct TaskExperienceView: View {
             TaskDetailView(task: task, repository: repository, onBack: { detailSelection = nil })
                 .id(taskID)
         } else {
-            VStack(spacing: HoloSpacing.sm) {
-                Image(systemName: "checklist")
-                    .font(.system(size: 30))
-                    .foregroundColor(.holoTextPlaceholder)
-                Text("选一条任务查看")
-                    .font(.holoBody)
-                    .foregroundColor(.holoTextSecondary)
-            }
+            HoloPaneEmptyState(
+                title: "还没有打开的任务",
+                message: "左侧轻点一条，详情和编辑在这里展开。",
+                actionTitle: "新建任务",
+                actionShortcut: "⌘N",
+                action: { HoloShortcutBus.shared.post(.newItemAtCurrentModule) }
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.holoBackground)
         }
