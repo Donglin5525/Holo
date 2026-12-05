@@ -17,6 +17,7 @@ struct HabitModuleContainer: View {
     @Environment(\.holoDismiss) private var holoDismiss
     @Environment(\.holoContentWidth) private var holoContentWidth
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.holoMotionSurfaceIsActive) private var surfaceActive
     private var isExpandedWidth: Bool {
         HoloAdaptiveLayout.isExpandedWidth(holoContentWidth)
     }
@@ -245,6 +246,9 @@ struct HabitModuleContainer: View {
         .onAppear {
             model.warmUp()
             handleDeepLink(deepLinkState.pendingTarget)
+        }
+        .onChange(of: surfaceActive, initial: true) { _, visible in
+            model.setPresentationVisible(visible)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.refresh() }

@@ -125,6 +125,8 @@ struct ThoughtListView: View {
 
     /// 列表刷新节流任务（避免批量整理时通知风暴拖卡主线程）
     @State private var refreshTask: Task<Void, Never>?
+    /// 模块被常驻隐藏期间收到数据变更只标脏，恢复可见时再补刷
+    @State private var needsRefreshWhileHidden = false
     /// 标签 emoji 显示刷新 tick（2026-09-26 emoji 功能）
     @State private var emojiDisplayTick: Int = 0
     /// P0 卡片分级判定：用户认可标签集合（归一化 key），列表层一次查询避免逐卡片 N+1
@@ -483,6 +485,12 @@ struct ThoughtListView: View {
             // iCloud 云端数据到达：新设备上后台导入晚于首载，收到广播即刷新列表
             scheduleListRefreshAfterDataChange()
         }
+        .onChange(of: parentMotionSurfaceActive) { _, isActive in
+            if isActive && needsRefreshWhileHidden {
+                needsRefreshWhileHidden = false
+                scheduleListRefreshAfterDataChange()
+            }
+        }
         .onChange(of: drawerSelection) { _, newValue in
             // 外部筛选请求（如编辑器/详情页「查看标签」）只有想法列表能承载；
             // 用户停在知识树时先切回列表，再执行筛选重载。
@@ -745,6 +753,12 @@ struct ThoughtListView: View {
     /// 节流：批量整理每条完成都发通知，合并 500ms 后统一刷新，避免主线程卡顿；
     /// iCloud 云端数据到达广播也走同一条链路
     private func scheduleListRefreshAfterDataChange() {
+        guard parentMotionSurfaceActive else {
+            needsRefreshWhileHidden = true
+            refreshTask?.cancel()
+            return
+        }
+        needsRefreshWhileHidden = false
         refreshTask?.cancel()
         refreshTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)

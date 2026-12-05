@@ -79,6 +79,8 @@ final class TaskStatsViewModel: ObservableObject {
     private let service = TaskAnalyticsService.shared
     private let todayRepository = HoloTodayPlanRepository(context: CoreDataStack.shared.viewContext)
     private var cancellables: Set<AnyCancellable> = []
+    private var isPresentationVisible = true
+    private var needsReloadWhileHidden = false
 
     var calendar: Calendar { TaskAnalyticsPeriod.makeCalendar(firstWeekday: weekStartDay.rawValue) }
 
@@ -110,7 +112,14 @@ final class TaskStatsViewModel: ObservableObject {
         // 数据变化刷新（保存/完成/归档/删除/云端合并，§7.10）
         NotificationCenter.default.publisher(for: .todoDataDidChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reload(markUpdated: true) }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if self.isPresentationVisible {
+                    self.reload(markUpdated: true)
+                } else {
+                    self.needsReloadWhileHidden = true
+                }
+            }
             .store(in: &cancellables)
 
         #if canImport(UIKit)
@@ -120,8 +129,24 @@ final class TaskStatsViewModel: ObservableObject {
         #endif
         NotificationCenter.default.publisher(for: activeName)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reload(markUpdated: true) }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if self.isPresentationVisible {
+                    self.reload(markUpdated: true)
+                } else {
+                    self.needsReloadWhileHidden = true
+                }
+            }
             .store(in: &cancellables)
+    }
+
+    func setPresentationVisible(_ visible: Bool) {
+        guard visible != isPresentationVisible else { return }
+        isPresentationVisible = visible
+        if visible && needsReloadWhileHidden {
+            needsReloadWhileHidden = false
+            reload(markUpdated: true)
+        }
     }
 
     // MARK: - 加载

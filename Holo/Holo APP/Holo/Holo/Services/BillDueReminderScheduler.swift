@@ -104,7 +104,7 @@ final class BillDueReminderScheduler {
         ])
 
         NotificationCenter.default.publisher(for: .financeDataDidChange)
-            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .debounce(for: .milliseconds(2500), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.refresh()
             }

@@ -14,6 +14,7 @@
 //  都从当前时刻继续，不存在「转一半跳回起点」的相位重置。
 //
 
+import Combine
 import SwiftUI
 
 struct DailyKanbanEntryButton: View {
@@ -27,8 +28,6 @@ struct DailyKanbanEntryButton: View {
     /// 新版统一 ViewModel（HomeView 持有唯一实例；注入后才显示下方标题+摘要）。
     var todayViewModel: HoloTodayViewModel? = nil
 
-    @ObservedObject private var todoRepo = TodoRepository.shared
-    @ObservedObject private var habitRepo = HabitRepository.shared
     @ObservedObject private var displaySettings = HabitStatsDisplaySettings.shared
     @ObservedObject private var homeTemplate = HomeTemplateManager.shared
 
@@ -47,6 +46,8 @@ struct DailyKanbanEntryButton: View {
 
     /// 统一刷新三环进度（仅在数据变更时调用，而非每次 body 求值）
     private func refreshProgress() {
+        let todoRepo = TodoRepository.shared
+        let habitRepo = HabitRepository.shared
         let t = todoRepo.getDailyKanbanProgress()
         // 显式全部关闭（configured 标记）→ 看板进度归零，不回退成「显示全部」
         let h: (completed: Int, total: Int)
@@ -121,9 +122,13 @@ struct DailyKanbanEntryButton: View {
             refreshProgress()
         }
         // activeHabits 由 HomeView.task 异步 setup 加载，onAppear 时仍为空；
-        // 监听 count 变化，确保加载完成后能补刷新一次习惯进度
-        .onChange(of: habitRepo.activeHabits.count) { _, _ in
-            refreshProgress()
+        // 仅监听数量变化而非整个 HabitRepository.objectWillChange，避免隐藏期间打卡触发重绘
+        .onReceive(HabitRepository.shared.$activeHabits.map(\.count).removeDuplicates().dropFirst()) { _ in
+            if surfaceActive {
+                refreshProgress()
+            } else {
+                needsProgressRefresh = true
+            }
         }
         .onChange(of: cachedOverallPercent) { _, newValue in
             withAnimation(reduceMotion || !motionEnabled ? nil : .spring(response: 0.8, dampingFraction: 0.7)) {

@@ -114,4 +114,111 @@ final class ScrollAndMotionPerfGuardTests: XCTestCase {
         center.saved(targetID, domain: .finance)
         XCTAssertTrue(received.contains(expected), "保存记录后应向 subjectPublisher 定向投递对应 subject")
     }
+
+    // MARK: - 6. 隐藏常驻视图在不可见期间不触发后台全库重算
+
+    @MainActor
+    func testHoloTodayViewModelSkipsRefreshWhileHiddenAndFlushesWhenVisible() async {
+        let vm = HoloTodayViewModel()
+        CoreDataTestSupport.retain(vm)
+        vm.setPresentationVisible(false)
+
+        let baselineCount = vm.refreshExecutionCountForTesting
+        NotificationCenter.default.post(name: .habitDataDidChange, object: nil)
+        NotificationCenter.default.post(name: .todoDataDidChange, object: nil)
+        NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+
+        try? await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(vm.refreshExecutionCountForTesting, baselineCount, "隐藏期间收到多模块变更通知不应触发今日快照重算")
+
+        vm.setPresentationVisible(true)
+        try? await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(vm.refreshExecutionCountForTesting, baselineCount + 1, "恢复可见后应合并补刷一次")
+    }
+
+    @MainActor
+    func testHabitModuleViewModelSkipsFullRefreshWhileHidden() async throws {
+        let context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, ["Habit", "HabitRecord"])
+        let repository = HabitRepository(context: context, observesRemoteChanges: false)
+        repository.setup()
+        let model = HabitModuleViewModel(repository: repository)
+        CoreDataTestSupport.retain(repository, model)
+
+        model.refresh()
+        let baselineCount = model.fullRefreshCount
+        model.setPresentationVisible(false)
+
+        NotificationCenter.default.post(name: .habitDataDidChange, object: nil)
+        try? await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(model.fullRefreshCount, baselineCount, "习惯模块隐藏期间不应响应通知重扫全库")
+
+        model.setPresentationVisible(true)
+        XCTAssertEqual(model.fullRefreshCount, baselineCount + 1, "恢复可见后应立即补刷一次")
+    }
+
+    // MARK: - 7. GoalHabitSourceLink 批量副标题预计算与单条查询一致
+
+    @MainActor
+    func testGoalHabitSourceLinkBatchTileSublinesMatchesSingleQuery() throws {
+        let context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, ["Habit", "HabitRecord", "Goal", "GoalPlanRevisionMO"])
+
+        let habit = Habit.create(
+            in: context,
+            name: "控制体重",
+            icon: "scalemass",
+            color: "#4A8B62",
+            type: .numeric,
+            frequency: .daily,
+            targetCount: 1,
+            targetValue: nil,
+            unit: "kg",
+            aggregationType: .latest
+        )
+
+        let record = context.insertTestObject(HabitRecord.self)
+        record.id = UUID()
+        record.habitId = habit.id
+        record.habit = habit
+        record.date = Date()
+        record.createdAt = Date()
+        record.value = NSNumber(value: 72.4)
+        record.isCompleted = false
+        record.isRetroactive = false
+
+        let goal = Goal.create(
+            in: context,
+            title: "减重目标",
+            summary: nil,
+            domain: .health,
+            desiredOutcome: "减重",
+            motivation: nil,
+            deadline: nil,
+            allowAIContext: true
+        )
+        goal.goalKindEnum = .target
+        goal.goalStatus = .active
+        goal.metricSourceEnum = .habit
+        goal.sourceHabitId = habit.id
+        goal.metricTargetValueDouble = 65.0
+        goal.baselineValueDouble = 75.0
+        goal.metricUnit = "kg"
+        goal.baselineDate = Date().addingTimeInterval(-86_400 * 7)
+        try context.save()
+
+        let habitRepo = HabitRepository(context: context, observesRemoteChanges: false)
+        habitRepo.setup()
+        let goalRepo = GoalRepository(context: context)
+        CoreDataTestSupport.retain(habitRepo, goalRepo)
+
+        let emptyBatch = GoalHabitSourceLink.tileSublines(for: [], repository: goalRepo, habitRepository: habitRepo)
+        XCTAssertTrue(emptyBatch.isEmpty)
+
+        let unrelatedBatch = GoalHabitSourceLink.tileSublines(for: [UUID()], repository: goalRepo, habitRepository: habitRepo)
+        XCTAssertTrue(unrelatedBatch.isEmpty)
+
+        let matchedBatch = GoalHabitSourceLink.tileSublines(for: [habit.id], repository: goalRepo, habitRepository: habitRepo)
+        XCTAssertEqual(matchedBatch[habit.id], "离 65 kg 还差 7.4 kg")
+    }
 }

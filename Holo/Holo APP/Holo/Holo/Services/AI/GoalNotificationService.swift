@@ -38,7 +38,7 @@ final class GoalNotificationService {
         // 前台目标写操作（新增/编辑/删除/关联/状态切换）后延迟全量重排；
         // 目标打卡、任务完成等高频动作不经过 GoalRepository，不触发
         NotificationCenter.default.publisher(for: .goalDataDidChange)
-            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .debounce(for: .milliseconds(2500), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.rescheduleAll()
             }

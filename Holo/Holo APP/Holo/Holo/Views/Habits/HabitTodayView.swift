@@ -26,7 +26,6 @@ struct HabitTodayView: View {
 
     /// 完成事件在本层统一消费一次，再分发到行内点亮与页面级飞行
     @StateObject private var lightDirector = HabitLightDirector()
-    @ObservedObject private var motionCenter = HoloMotionFeedbackCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.holoMotionSurfaceIsActive) private var parentSurfaceActive
@@ -38,6 +37,14 @@ struct HabitTodayView: View {
     @State private var recordedHabitIds: Set<UUID> = []
     /// 数值/计数习惯对应的目标副标题缓存（页级批量预计算，避免滚动时每行主线程查 CoreData）
     @State private var goalSublines: [UUID: String] = [:]
+    /// 上一次数值/计数习惯状态指纹：普通打卡行变动时指纹不变，零次目标查库
+    @State private var lastNumericGoalFingerprint: [NumericGoalSublineFingerprint] = []
+
+    private struct NumericGoalSublineFingerprint: Equatable {
+        let id: UUID
+        let isRecorded: Bool
+        let todayValue: Double?
+    }
 
     private var lampMotionAllowed: Bool {
         completionMotionEnabled && !reduceMotion
@@ -140,25 +147,35 @@ struct HabitTodayView: View {
             .onAppear {
                 consumeFocus(proxy)
                 recordedHabitIds = currentRecordedHabitIds()
-                reloadGoalSublines()
+                reloadGoalSublines(force: true)
                 dispatchHabitLightEvents()
             }
             .onChange(of: focusHabitId) { _, _ in consumeFocus(proxy) }
-            .onChange(of: model.todayRows.map(\.id)) { _, _ in consumeFocus(proxy) }
-            // 同步分发：与数据更新落在同一次界面刷新里就压住页头小灯。
-            // 用 .task 会晚一拍，小灯会先亮一帧再被压住（模拟器连拍实抓）
-            .onChange(of: lightDelivery) { _, _ in
+            .onChange(of: model.todayRows.map(\.id)) { _, _ in
+                consumeFocus(proxy)
+                dispatchHabitLightEvents()
+            }
+            // 定向监听 .habit 域完成事件：在写入动作返回前同步压住页头小灯，同时避免订阅全 App 跨模块反馈
+            .onReceive(HoloMotionFeedbackCenter.shared.subjectPublisher) { subject in
+                guard subject.domain == .habit else { return }
+                dispatchHabitLightEvents()
+            }
+            .onChange(of: lightSurfaceActive) { _, _ in
+                dispatchHabitLightEvents()
+            }
+            .onChange(of: lampMotionAllowed) { _, _ in
                 dispatchHabitLightEvents()
             }
             .onChange(of: model.todayRows) { _, rows in
                 cancelLightsForUnrecorded(rows)
-                reloadGoalSublines()
+                reloadGoalSublines(force: false)
             }
             .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in
-                reloadGoalSublines()
+                reloadGoalSublines(force: true)
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { lightDirector.clearTransient() }
+                dispatchHabitLightEvents()
             }
         }
         .sheet(item: $presentedSheet) { route in
@@ -179,28 +196,10 @@ struct HabitTodayView: View {
 
     // MARK: 光归处：事件分发（一处消费，两路播放）
 
-    /// 事件投递信号：今天页各习惯的完成世代 + 三个门控，任一变化即重新评估
-    private struct HabitLightDelivery: Hashable {
-        var generations: [UUID: UUID]
-        var allowsMotion: Bool
-        var surfaceActive: Bool
-        var appActive: Bool
-    }
-
-    private var lightDelivery: HabitLightDelivery {
-        var generations: [UUID: UUID] = [:]
-        for row in model.todayRows {
-            generations[row.id] = motionCenter.generations[HoloMotionSubject(domain: .habit, id: row.id)]
-        }
-        return HabitLightDelivery(generations: generations,
-                                  allowsMotion: lampMotionAllowed,
-                                  surfaceActive: lightSurfaceActive,
-                                  appActive: scenePhase == .active)
-    }
-
     /// 事件分发：常规路径同步消费，与数据更新落在同一次界面刷新里；
     /// 只有「等弹层退出」这一种情况需要延迟。
     private func dispatchHabitLightEvents() {
+        let motionCenter = HoloMotionFeedbackCenter.shared
         guard lampMotionAllowed, scenePhase == .active else {
             // 关闭动效 / 后台：与 HoloRecordArrival 同口径，直接取走丢弃，重开不补播
             for row in model.todayRows {
@@ -229,6 +228,7 @@ struct HabitTodayView: View {
     /// 把账上的完成事件取走，分发行内点亮与飞行
     private func drainHabitLightEvents() {
         guard lampMotionAllowed, scenePhase == .active, lightSurfaceActive else { return }
+        let motionCenter = HoloMotionFeedbackCenter.shared
         for row in model.todayRows {
             let subject = HoloMotionSubject(domain: .habit, id: row.id)
             guard let event = motionCenter.consume(subject, enabled: true, isVisible: true) else { continue }
@@ -279,15 +279,14 @@ struct HabitTodayView: View {
         }
     }
 
-    private func reloadGoalSublines() {
-        var next: [UUID: String] = [:]
-        for row in model.todayRows where row.kind != .checkIn && !row.isBadHabit {
-            if let habit = HabitRepository.shared.findHabit(by: row.id),
-               !habit.isInvalidated,
-               let subline = GoalHabitSourceLink.tileSubline(for: habit) {
-                next[row.id] = subline
-            }
-        }
+    private func reloadGoalSublines(force: Bool = false) {
+        let fingerprint = model.todayRows
+            .filter { $0.kind != .checkIn && !$0.isBadHabit }
+            .map { NumericGoalSublineFingerprint(id: $0.id, isRecorded: $0.today.isRecorded, todayValue: $0.today.todayValue) }
+        guard force || fingerprint != lastNumericGoalFingerprint else { return }
+        lastNumericGoalFingerprint = fingerprint
+
+        let next = GoalHabitSourceLink.tileSublines(for: Set(fingerprint.map(\.id)))
         if next != goalSublines {
             goalSublines = next
         }

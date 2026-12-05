@@ -20,8 +20,17 @@ final class GoalMilestoneAnnouncer {
 
     static let shared = GoalMilestoneAnnouncer()
 
+    private enum TriggerDomain: Hashable {
+        case habit, finance, goal
+    }
+
     private let logger = Logger(subsystem: "com.holo.app", category: "GoalMilestoneAnnouncer")
-    private var cancellable: AnyCancellable?
+    private var cancellables: Set<AnyCancellable> = []
+    private var pendingDomains: Set<TriggerDomain> = []
+    private var pendingHabitIDs: Set<UUID> = []
+    private var requiresAllHabits = false
+    private var debounceTask: Task<Void, Never>?
+    private static let debounceDelay: Duration = .milliseconds(1800)
     private let defaults: UserDefaults
     private static let stateKeyPrefix = "holo.goal.milestoneState."
 
@@ -30,20 +39,72 @@ final class GoalMilestoneAnnouncer {
     }
 
     func startObserving() {
-        guard cancellable == nil else { return }
-        // 目标变化也要听：新建目标那一刻就记下起始状态（不说话），否则建完后的第一条记录会被当成「首次见到」而静默
-        cancellable = NotificationCenter.default.publisher(for: .habitDataDidChange)
-            .merge(with: NotificationCenter.default.publisher(for: .financeDataDidChange),
-                   NotificationCenter.default.publisher(for: .goalDataDidChange))
-            .debounce(for: .milliseconds(500), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.evaluateAll() }
+        guard cancellables.isEmpty else { return }
+        // 目标变化也要听：新建目标那一刻就记下起始状态（不说话），否则建完后的第一条记录会被当成「首次见到」而静默。
+        // 延迟 1.8s 合并评估：避让习惯 1.6s 光归处动效窗，且仅评估命中的目标域，避免无关目标重算。
+        NotificationCenter.default.publisher(for: .habitDataDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] note in
+                guard let self else { return }
+                self.pendingDomains.insert(.habit)
+                if let habitID = note.object as? UUID {
+                    self.pendingHabitIDs.insert(habitID)
+                } else {
+                    self.requiresAllHabits = true
+                }
+                self.scheduleEvaluation()
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .financeDataDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.pendingDomains.insert(.finance)
+                self?.scheduleEvaluation()
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .goalDataDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.pendingDomains.insert(.goal)
+                self?.scheduleEvaluation()
+            }
+            .store(in: &cancellables)
     }
 
-    private func evaluateAll(now: Date = Date()) {
-        var messages: [String] = []
+    private func scheduleEvaluation() {
+        debounceTask?.cancel()
+        debounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.debounceDelay)
+            guard !Task.isCancelled, let self else { return }
+            let domains = self.pendingDomains
+            let habitIDs = self.pendingHabitIDs
+            let allHabits = self.requiresAllHabits
+            self.pendingDomains.removeAll()
+            self.pendingHabitIDs.removeAll()
+            self.requiresAllHabits = false
+            self.evaluateAll(domains: domains, habitIDs: habitIDs, allHabits: allHabits)
+        }
+    }
+
+    private func evaluateAll(
+        now: Date = Date(),
+        domains: Set<TriggerDomain>,
+        habitIDs: Set<UUID>,
+        allHabits: Bool
+    ) {
         GoalRepository.shared.loadIfNeeded()
-        for goal in GoalRepository.shared.goals where !goal.isInvalidated && goal.deletedAt == nil && goal.goalStatus == .active {
-            if let message = evaluate(goal: goal, now: now) { messages.append(message) }
+        let activeGoals = GoalRepository.shared.goals.filter {
+            !$0.isInvalidated && $0.deletedAt == nil && $0.goalStatus == .active
+        }
+        guard !activeGoals.isEmpty else { return }
+
+        var messages: [String] = []
+        for goal in activeGoals {
+            if let message = evaluate(goal: goal, now: now, domains: domains, habitIDs: habitIDs, allHabits: allHabits) {
+                messages.append(message)
+            }
         }
         // 一次数据变化最多说一句（多个目标同时触发时取第一个，避免连环提示）
         if let first = messages.first {
@@ -51,10 +112,29 @@ final class GoalMilestoneAnnouncer {
         }
     }
 
-    private func evaluate(goal: Goal, now: Date) -> String? {
+    private func evaluate(
+        goal: Goal,
+        now: Date,
+        domains: Set<TriggerDomain>,
+        habitIDs: Set<UUID>,
+        allHabits: Bool
+    ) -> String? {
         guard let context = goal.managedObjectContext else { return nil }
         let configuration = GoalPlanResolver.resultConfiguration(goal: goal, in: context)
         guard let source = configuration.source, source.sourceType == .habit || source.sourceType == .ledger else { return nil }
+        if !domains.contains(.goal) {
+            switch source.sourceType {
+            case .habit:
+                guard domains.contains(.habit),
+                      allHabits || source.sourceID.map({ habitIDs.contains($0) }) == true else {
+                    return nil
+                }
+            case .ledger:
+                guard domains.contains(.finance) else { return nil }
+            default:
+                return nil
+            }
+        }
         let result = GoalEvaluationSnapshotBuilder.makeDefault()
             .resultObservation(goal: goal, source: source, reviewDays: configuration.reviewDays, now: now)
         guard result.status == .observed,

@@ -40,6 +40,10 @@ final class HoloTodayViewModel: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var debounceTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
+    private var isPresentationVisible = true
+    private var needsRefreshWhileHidden = false
+    /// 测试可观测：记录实际执行构建快照的次数
+    private(set) var refreshExecutionCountForTesting = 0
 
     /// 100ms 合并窗口：一次动作触发的多域通知折叠为一次 refresh。
     private let debounceInterval: UInt64 = 100_000_000
@@ -69,6 +73,8 @@ final class HoloTodayViewModel: ObservableObject {
     func refreshNow() async {
         debounceTask?.cancel()
         refreshTask?.cancel()
+        needsRefreshWhileHidden = false
+        refreshExecutionCountForTesting += 1
         let reference = Date()
         refreshTask = Task { [weak self] in
             guard let self else { return }
@@ -192,7 +198,25 @@ final class HoloTodayViewModel: ObservableObject {
         }
     }
 
+    func setPresentationVisible(_ visible: Bool) {
+        guard visible != isPresentationVisible else { return }
+        isPresentationVisible = visible
+        if visible {
+            if needsRefreshWhileHidden {
+                needsRefreshWhileHidden = false
+                scheduleDebouncedRefresh()
+            }
+        } else {
+            debounceTask?.cancel()
+            debounceTask = nil
+        }
+    }
+
     private func scheduleDebouncedRefresh() {
+        guard isPresentationVisible else {
+            needsRefreshWhileHidden = true
+            return
+        }
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: self?.debounceInterval ?? 100_000_000)

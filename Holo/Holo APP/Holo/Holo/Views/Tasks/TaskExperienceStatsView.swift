@@ -15,6 +15,7 @@ struct TaskExperienceStatsView: View {
     let onBack: () -> Void
 
     @StateObject private var model = TaskStatsViewModel()
+    @Environment(\.holoMotionSurfaceIsActive) private var surfaceActive
 
     /// 明细弹层状态
     @State private var drilldown: DrilldownKind? = nil
@@ -88,6 +89,9 @@ struct TaskExperienceStatsView: View {
         .task {
             await CoreDataStack.shared.waitUntilReady()
             model.reload()
+        }
+        .onChange(of: surfaceActive, initial: true) { _, visible in
+            model.setPresentationVisible(visible)
         }
         .onChange(of: model.period) { _, _ in
             selectedListSegmentID = nil

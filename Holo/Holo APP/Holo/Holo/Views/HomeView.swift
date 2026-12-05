@@ -210,6 +210,9 @@ struct HomeView: View {
                 .onChange(of: homeMotionIsVisible, initial: true) { _, visible in
                     scheduleService.setPresentationVisible(visible)
                 }
+                .onChange(of: todayViewModelIsVisible, initial: true) { _, visible in
+                    todayViewModel.setPresentationVisible(visible)
+                }
                 .zIndex(0)
 
             // 每个模块首次进入时挂载，之后仅隐藏、不销毁：侧边栏往返切换只翻转
@@ -1149,6 +1152,12 @@ struct HomeView: View {
 
     private var homeMotionIsVisible: Bool {
         activeScreen == nil && !showDailyKanban && !showSettingsView && !showPersonalView && !showSettingsPage && !showPersonalPage && !onboardingCoordinator.isPresented
+    }
+
+    /// 今日快照（HoloTodayViewModel）可见门：首页露面或打开今日看板时为 true；
+    /// 进入习惯/任务/财务/想法等常驻模块时置 false，避免在底层偷偷重扫全库抢占前台动画帧。
+    private var todayViewModelIsVisible: Bool {
+        homeMotionIsVisible || showDailyKanban
     }
 
     /// 首页自己是否正露在这层 ZStack 的最上面：没有常驻模块、也没有 iPad 侧栏的设置 / 个人页盖着。

@@ -69,7 +69,7 @@ final class CreditCardDueReminderScheduler {
     private init() {
         // 账户自身写入由 Repository 显式 refresh；这里兜回收站恢复等走财务广播的路径
         NotificationCenter.default.publisher(for: .financeDataDidChange)
-            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .debounce(for: .milliseconds(2500), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.refresh()
             }

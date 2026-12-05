@@ -30,7 +30,7 @@ class RollingNotificationScheduler {
 
         for name in dataChangeNotifications {
             NotificationCenter.default.publisher(for: name)
-                .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+                .debounce(for: .milliseconds(2500), scheduler: DispatchQueue.main)
                 .sink { [weak self] _ in
                     self?.refresh()
                 }

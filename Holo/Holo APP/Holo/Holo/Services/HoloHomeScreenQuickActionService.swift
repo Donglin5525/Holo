@@ -110,7 +110,7 @@ final class HoloHomeScreenQuickActionService {
     private var pendingRefreshTask: Task<Void, Never>?
     private var lastAppliedSnapshot: HoloHomeScreenQuickActionSnapshot?
 
-    private static let coalesceWindow: Duration = .milliseconds(300)
+    private static let coalesceWindow: Duration = .seconds(2)
 
     private init() {}
 
@@ -158,6 +158,20 @@ final class HoloHomeScreenQuickActionService {
                 }
             )
         }
+
+        // 退后台前若有待刷新快捷操作，立刻更新一次再挂起
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.pendingRefreshTask != nil else { return }
+                    self.refreshDynamicShortcuts()
+                }
+            }
+        )
 
         refreshDynamicShortcuts()
     }

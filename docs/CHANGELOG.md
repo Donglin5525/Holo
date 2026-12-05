@@ -435,6 +435,11 @@
 - **iOS**: 修复首页底部导航高亮残留——进入「记忆长廊」再退回首页，底部导航的「记忆长廊」一直保持选中态不消失。「个人」走 sheet 在 `onDismiss` 兜底复位，而「记忆长廊」走常驻导航栈，退回时无清理逻辑；改为在 `onChange(of: activeScreen)` 统一入口里「回到首页（activeScreen == nil）即复位 selectedTab」，覆盖所有常驻模块，不只是记忆长廊
 
 ### Improvements
+- **iOS**: 全 App 120Hz 交互防掉帧架构整治——隐藏常驻页零重算、后台联动避让动效窗与习惯页精准刷新（2026-12-05，纯客户端免后端发版）
+  - **隐藏常驻视图可见性门控**：`HoloTodayViewModel`（由 `HomeView` 按首页/今日看板可见态驱动）、`HabitModuleViewModel`（`HabitModuleContainer`）、`ThoughtListView`、`TaskStatsViewModel`（`TaskExperienceStatsView`）在隐藏期间收到 `*DataDidChange` 等刷新通知时一律只标记脏状态并跳过全库查算，恢复可见时补刷一次；`DailyKanbanEntryButton` 移除对 `TodoRepository` / `HabitRepository` 的全局 `@ObservedObject` 依赖，改为仅监听 `activeHabits.count` 并在可见时刷新
+  - **后台副作用避让 1.6s 动效窗 + 重查询离主线程**：`HoloWidgetSnapshotService` 合并窗口由 0.3s 延至 2.0s、`HoloHomeScreenQuickActionService` 延至 2.0s（均补 `willResignActive` 退后台前待刷即写盘），9 条本地通知排期器（`RollingNotificationScheduler` 家族与财务/目标提醒）防抖由 1.0s 延至 2.5s；`GoalMilestoneAnnouncer` 延至 1.8s 并按变动域与 `habitId` 精准过滤；`EffectiveRecordDayService` 加幂等守卫防重复挂载并设 2.0s 防抖与旧任务取消；小组件 80 天记忆长廊三表热力图扫描迁入 `CoreDataStack.performBackgroundTask` 轻量字典查询
+  - **习惯今天页精准增量刷新**：`GoalHabitSourceLink.tileSublines` 单趟批量匹配活跃目标；`HabitTodayView` 为数值/计数习惯加状态指纹门控，普通打卡变动不再触发数值习惯目标进度重算，并移除全局 `@ObservedObject HoloMotionFeedbackCenter` 改用 `subjectPublisher` 定向监听 `.habit` 域完成事件
+  - 验证：`ScrollAndMotionPerfGuardTests` 8/8（含 3 条新增回归测试）、`HoloHomeScreenQuickActionServiceTests` 5/5、`HabitTodayLightsTests` 4/4、`HoloWidgetSnapshotServiceTests` 1/1 全绿；审美/性能/耦合三项静态守门在本次改动文件上 0 新增违例
 - **iOS**: 全局深色模式去雾与冷门页面系统灰彻底清零（2026-12-03，纯客户端免后端发版）
   - 基础色板与别名批量压深：8 组深色表面/边框色板统一去雾（`CardBackground`/`ToolSurface`/`GallerySurface` `#2C2C2E → #18181B`、`NestedCardBackground` `#353538 → #1F1F23`、`ToolInset` `#3A3A3C → #222226`、边框/分割线同步收暗，同步更新 `docs/standards/设计规范.md`）；4 组跨平台系统灰别名（`holoSecondaryGroupedBackground`/`holoTertiaryGroupedBackground`/`holoSystemGray6`/`holoSystemBackground`）收口到 Holo 去雾令牌，一次覆盖全仓 800+ 处卡片与面板；浅/深各 40 组对比度检查全过
   - 弹层壳、脚手架与全量冷门页治理：`.holoSheetShell()` 追加 `.presentationBackground`、新增 `.holoFormSurface()`；`HoloSheetScaffold` 默认底栏由 `.ultraThinMaterial` 改为实体暗底 + 0.5pt 发丝线；`EmojiCatalogGrid` 嵌入表单态改透明底消除卡片内黑框；三轮全仓排查修复全部 45 处未去灰 `Form`/`List`（含分类管理/编辑分类、任务统计下钻、目标/习惯/想法设置、分类删除流等）、9 处漏设深色底的冷门二级弹层、4 处 `.roundedBorder` 系统灰输入框、5 处非照片场景毛玻璃顶/底栏及 `LegalDocumentSheet` 深色 CSS
