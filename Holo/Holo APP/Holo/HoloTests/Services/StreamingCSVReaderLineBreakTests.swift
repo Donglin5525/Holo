@@ -72,4 +72,38 @@ final class StreamingCSVReaderLineBreakTests: XCTestCase {
             XCTAssertEqual(result[1], line)
         }
     }
+
+    // MARK: - 非法字节不得静默丢数据
+
+    private func enumerate(bytes: Data) throws -> [String] {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("csv-badbytes-\(UUID().uuidString).csv")
+        try bytes.write(to: url)
+        tempURLs.append(url)
+        var result: [String] = []
+        try StreamingCSVReader.enumerateLines(in: url) { result.append($0) }
+        return result
+    }
+
+    /// 首块是合法 UTF-8（编码判为 UTF-8），第二块夹一个非法字节：必须报错，不能吞掉后面的内容
+    func testInvalidByteInLaterChunkThrowsInsteadOfDroppingRest() {
+        var data = Data((String(repeating: "a", count: 64 * 1024) + "\n").utf8)
+        data.append(Data("1,2\n".utf8))
+        data.append(0xFF)
+        data.append(Data("\n3,4\n5,6\n".utf8))
+        XCTAssertThrowsError(try enumerate(bytes: data))
+    }
+
+    /// 文件末尾残缺的多字节字符（"中" 只剩前两个字节）：必须报错，不能静默丢弃
+    func testTruncatedMultibyteTailThrows() {
+        var data = Data("a,b\n".utf8)
+        data.append(contentsOf: [0xE4, 0xB8])
+        XCTAssertThrowsError(try enumerate(bytes: data))
+    }
+
+    /// 多字节字符恰好被块边界切开仍应正常读出
+    func testMultibyteCharSplitAcrossChunkBoundaryStillWorks() throws {
+        let pad = String(repeating: "a", count: 64 * 1024 - 1)
+        XCTAssertEqual(try records(of: pad + "中\nx,y\n"), [pad + "中", "x,y"])
+    }
 }

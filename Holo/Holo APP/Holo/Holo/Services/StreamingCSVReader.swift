@@ -91,7 +91,11 @@ final class StreamingCSVReader {
             let chunk = fileHandle.readData(ofLength: chunkSize)
 
             if chunk.isEmpty {
-                // 文件结束，刷出缓冲剩余内容
+                // 文件结束：还有解不出来的残留字节说明文件末尾残缺，不能静默丢弃
+                if !pendingData.isEmpty {
+                    throw ImportError.encodingError
+                }
+                // 刷出缓冲剩余内容
                 if !pendingRecord.isEmpty {
                     try body(firstChunkDone ? pendingRecord : stripBOM(from: pendingRecord))
                 }
@@ -119,7 +123,12 @@ final class StreamingCSVReader {
                     }
                     pendingData = pendingData.suffix(pendingData.count - cut)
                 }
-                // cut == 0（整块都是残缺，极少见）→ 整块保留等下一块
+                // 去掉尾部残缺字节后剩余部分仍超过 maxPendingBytes，说明不是块边界截断，
+                // 而是文件中间有非法字节（混合编码/文件损坏）。继续攒只会让后面的内容
+                // 永远解不出来并被静默丢弃，必须立即报错。
+                if pendingData.count > maxPendingBytes {
+                    throw ImportError.encodingError
+                }
                 continue
             }
 
