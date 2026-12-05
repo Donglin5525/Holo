@@ -168,7 +168,8 @@ struct HabitTodayRecordSheet: View {
             }
             // macOS：宽屏下这个面板嵌在右栏里，导航栏内容会全部汇进窗口工具栏——
             // 空标题会把窗口标题清掉、日期徽章会和页签分段控件挤在一起。
-            // 嵌入态只在工具栏保留「生命周期」菜单；标题与日期徽章只在作为弹窗时才有意义
+            // 嵌入态这些都不放（「习惯管理」菜单贴到右栏习惯名行上，见 identityHeader）；
+            // 标题、日期徽章与「习惯管理」菜单只在作为弹窗打开时才进工具栏
             #if os(macOS)
             .modifier(ClearsNavigationTitleOnlyAsSheet(isEmbeddedInSplit: isEmbeddedInSplit))
             #else
@@ -181,21 +182,20 @@ struct HabitTodayRecordSheet: View {
             #endif
             .toolbar {
                 #if os(macOS)
+                // 嵌入态：「习惯管理」菜单已贴在右栏习惯名行上（见 identityHeader），工具栏不放
                 if !isEmbeddedInSplit {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "关闭")) { dismiss() }
                     }
-                }
-                if !isEmbeddedInSplit {
                     ToolbarItem(placement: .principal) {
                         Text(navDateBadgeText)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Color.holoToolTextSecondary)
                             .lineLimit(1)
                     }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    lifecycleMenu
+                    ToolbarItem(placement: .primaryAction) {
+                        lifecycleMenu
+                    }
                 }
                 #else
                 if !isEmbeddedInSplit {
@@ -345,6 +345,14 @@ struct HabitTodayRecordSheet: View {
             }
 
             Spacer(minLength: 0)
+
+            // macOS 嵌在右栏时，「习惯管理」菜单贴着它管的这条习惯（习惯名行的右端），
+            // 不再和模块级的「更多选项」一起挤在窗口工具栏——两个一模一样的「⋯」并排，分不清
+            #if os(macOS)
+            if isEmbeddedInSplit {
+                lifecycleMenu
+            }
+            #endif
         }
         .padding(.top, 2)
     }
