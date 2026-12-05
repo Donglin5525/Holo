@@ -253,22 +253,16 @@ struct TaskListView: View {
         }
     }
 
-    /// 无选中时的引导位（对齐想法右栏范式的文案风格）
+    /// 无选中时的引导位（纸本稀疏空态：衬线短句 + 下划线引导，不留大图标）
     private var taskDetailPlaceholder: some View {
-        VStack(spacing: HoloSpacing.sm) {
-            Image(systemName: "checklist")
-                .font(.system(size: 30))
-                .foregroundColor(.holoTextPlaceholder)
-            Text("选一条任务查看")
-                .font(.holoBody)
-                .foregroundColor(.holoTextSecondary)
-            Text("在左侧轻点任务，详情和编辑会在这里展开")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextPlaceholder)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HoloPaneEmptyState(
+            title: "还没有打开的任务",
+            message: "左侧轻点一条，详情和编辑在这里展开。",
+            actionTitle: "新建任务",
+            actionShortcut: "⌘N",
+            action: { HoloShortcutBus.shared.post(.newItemAtCurrentModule) }
+        )
         .background(Color.holoBackground)
-        .accessibilityElement(children: .combine)
     }
 
     var body: some View {
