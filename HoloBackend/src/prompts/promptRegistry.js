@@ -109,6 +109,8 @@ const PROMPT_VERSIONS = {
   // 判断句无数字，evidence 模板带 {slot} 空位由端侧回填。闸门=src/discovery/insightGate.js。
   // v2：补「平淡数据情绪化包装」反例（离线评测 04-all-bland 组实锤出伪洞察）。
   discovery_insight_v2: 2,
+  // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：仅输出平实自然人话与受控行动键。
+  today_daily_brief: 1,
 };
 const PROMPT_CONTRACT_APPENDICES = {
   system_prompt: [defaultPrompts._consumer_readable_answer_v1_contract],

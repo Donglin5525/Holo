@@ -92,6 +92,8 @@ const THOUGHT_CONTENT_PURPOSES = new Set([
   "matter_execution_plan",
   // 「今天减负」当日安排整理（2026-10-03 方案 §11.6）：请求含任务/日程/用户表达，metadata-only
   "today_relief_plan",
+  // 「新版今天」每日简报通道（2026-12-06 方案）：请求含当日理解简报快照与调整指令，metadata-only
+  "today_daily_brief",
   "thought_organization",
   "thought_tag_convergence",
   "thought_task_extraction",
@@ -3104,6 +3106,8 @@ function quotaTypeForPurpose(purpose) {
   if (purpose === "portrait_synthesis") return null; // 全局画像与跨模块洞察合成：后台桶
   // v4 洞察（2026-11-20）：每天一条的后台生成，不占会员池（route 另有 3 次/日兜量）。
   if (purpose === "discovery_insight_v2") return null;
+  // 新版今天简报（2026-12-06）：轻量 Flash 通道，route 另有 12 次/日兜量，不占会员聊天配额。
+  if (purpose === "today_daily_brief") return null;
   if (purpose === "personal_context_request" || purpose === "personal_context_planning") return QUOTA_TYPES.chat;
   // Matter 对账：用户交互路径，归 chat 池（route 另有独立限流桶与 maxTokens，成本独立统计）。
   if (purpose === "matter_reconciliation") return QUOTA_TYPES.chat;

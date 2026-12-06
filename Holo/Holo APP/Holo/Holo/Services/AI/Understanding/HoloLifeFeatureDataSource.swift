@@ -47,6 +47,66 @@ enum HoloLifeFeatureDataSource {
         )
     }
 
+    /// 构建供「今天」及跨消费面共用的每日确定性理解快照（含可控消费/习惯节律/活跃短期事件/画像黑名单）。
+    /// 仅在本地计算与落盘时不需要远端 AI 授权；云端模型调用仍由调用方严格检查 HoloAIDataProcessingConsent。
+    static func buildSharedSnapshot(
+        now: Date = Date(),
+        storageDirectory: URL? = nil
+    ) async -> HoloSharedUnderstandingSnapshot? {
+        let calendar = Calendar.current
+        let dir = storageDirectory ?? UnderstandingShadowRunner.storageDirectory()
+
+        let finance = await loadFinanceInputs(now: now, calendar: calendar)
+        let (sleep, _, _) = await loadHealthInputs(now: now, calendar: calendar)
+        let habits = loadHabitInputs(now: now, calendar: calendar)
+        let thoughts = loadThoughtInputs(now: now, calendar: calendar)
+        let todayTasks = loadOpenTodayTaskPromptItems()
+        let portraitStore = PortraitStore.load(directory: dir)
+        var ledger = HoloShortTermEventLedger.load(directory: dir, now: now)
+        HoloShortTermEventIngestor.syncRecentThoughts(thoughts, into: &ledger, now: now)
+        try? ledger.save(to: dir)
+
+        return HoloSharedUnderstandingSnapshotBuilder.build(
+            now: now,
+            calendar: calendar,
+            finance: finance,
+            sleep: sleep,
+            habits: habits,
+            ledger: ledger,
+            portraitStore: portraitStore,
+            tasks: todayTasks
+        )
+    }
+
+    private static func loadOpenTodayTaskPromptItems() -> [TodayTaskPromptItem] {
+        let todoRepo = TodoRepository.shared
+        let overdue = todoRepo.getOverdueTasks()
+        let dueToday = todoRepo.getDueTodayTasks()
+        var seen = Set<UUID>()
+        var items: [TodayTaskPromptItem] = []
+
+        func appendTasks(_ list: [TodoTask], isOverdue: Bool) {
+            for task in DuplicateRowFilter.deduplicatingCopies(list) {
+                guard !task.completed, task.deletedAt == nil, !task.archived else { continue }
+                guard seen.insert(task.id).inserted else { continue }
+                let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { continue }
+                items.append(TodayTaskPromptItem(
+                    taskID: task.id.uuidString,
+                    title: String(title.prefix(40)),
+                    isOverdue: isOverdue
+                ))
+                if items.count >= 5 { break }
+            }
+        }
+
+        appendTasks(overdue, isOverdue: true)
+        if items.count < 5 {
+            appendTasks(dueToday, isOverdue: false)
+        }
+        return items
+    }
+
     /// 导出特征包 JSON（供调试或 Phase 2 盲测核验使用），并落盘到本机影子目录。
     static func exportLatestPacketJSON(now: Date = Date()) async -> String? {
         guard let packet = await buildPacket(now: now),
@@ -78,6 +138,15 @@ enum HoloLifeFeatureDataSource {
             return []
         }
 
+        let context = CoreDataStack.shared.viewContext
+        var recurringProjectIDs = Set<UUID>()
+        context.performAndWait {
+            let req = NSFetchRequest<SpendingProject>(entityName: "SpendingProject")
+            if let projects = try? context.fetch(req) {
+                recurringProjectIDs = Set(projects.filter(\.isRecurring).map(\.id))
+            }
+        }
+
         let refundedTotals = (try? await repository.refundedTotalsByOriginal()) ?? [:]
         return transactions.compactMap { tx in
             guard tx.transactionType == .expense, !tx.isRefund,
@@ -91,12 +160,18 @@ enum HoloLifeFeatureDataSource {
             }
             let comps = calendar.dateComponents([.hour, .minute, .second], from: tx.date)
             let isMidnight = (comps.hour == 0 && comps.minute == 0 && comps.second == 0)
+            let isRecurringProject = tx.spendingProjectId.map { recurringProjectIDs.contains($0) } ?? false
+            let isFixed = tx.isInstallment
+                || tx.remark == FinanceTransactionOccurrencePolicy.recurringRemark
+                || isRecurringProject
             return FinanceFeatureInput(
                 id: tx.id.uuidString,
                 note: (note?.isEmpty == true) ? nil : note,
                 categoryName: categoryName,
                 occurredAt: tx.date,
-                isMidnightDefault: isMidnight
+                isMidnightDefault: isMidnight,
+                amount: NSDecimalNumber(decimal: tx.amountAsDecimal).doubleValue,
+                isFixedOrRecurring: isFixed
             )
         }
     }
@@ -155,10 +230,12 @@ enum HoloLifeFeatureDataSource {
             recordsReq.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
             recordsReq.fetchLimit = 2500
 
+            var seenHabitIDs = Set<UUID>()
             for record in ((try? context.fetch(recordsReq)) ?? []).reversed() {
                 guard let habit = habitByID[record.habitId] else { continue }
                 let name = habit.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty else { continue }
+                seenHabitIDs.insert(record.habitId)
                 result.append(HabitFeatureInput(
                     habitID: record.habitId.uuidString,
                     habitName: name,
@@ -167,7 +244,37 @@ enum HoloLifeFeatureDataSource {
                     isPaused: habit.isPaused,
                     date: record.date,
                     isCompleted: record.isCompleted,
-                    numericValue: record.valueDouble
+                    numericValue: record.valueDouble,
+                    createdAt: record.createdAt,
+                    isRetroactive: record.isRetroactive,
+                    isBadHabit: habit.isBadHabit,
+                    frequencyRaw: habit.frequency,
+                    targetValue: habit.targetValue?.doubleValue,
+                    targetCount: habit.targetCount?.intValue,
+                    aggregationTypeRaw: habit.aggregationType
+                ))
+            }
+
+            // 第 1 天尚无任何打卡记录的活跃习惯也须保留元数据进入今天节律，避免新用户空白
+            for habit in habits where !habit.isPaused && !seenHabitIDs.contains(habit.id) {
+                let name = habit.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { continue }
+                result.append(HabitFeatureInput(
+                    habitID: habit.id.uuidString,
+                    habitName: name,
+                    isNumeric: habit.type == HabitType.numeric.rawValue,
+                    unit: habit.unit,
+                    isPaused: habit.isPaused,
+                    date: .distantPast,
+                    isCompleted: false,
+                    numericValue: nil,
+                    createdAt: nil,
+                    isRetroactive: false,
+                    isBadHabit: habit.isBadHabit,
+                    frequencyRaw: habit.frequency,
+                    targetValue: habit.targetValue?.doubleValue,
+                    targetCount: habit.targetCount?.intValue,
+                    aggregationTypeRaw: habit.aggregationType
                 ))
             }
         }

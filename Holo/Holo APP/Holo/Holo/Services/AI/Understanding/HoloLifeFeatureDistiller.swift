@@ -24,6 +24,26 @@ nonisolated struct FinanceFeatureInput: Sendable, Equatable {
     var categoryName: String?
     var occurredAt: Date
     var isMidnightDefault: Bool
+    var amount: Double? = nil
+    var isFixedOrRecurring: Bool = false
+
+    init(
+        id: String,
+        note: String?,
+        categoryName: String?,
+        occurredAt: Date,
+        isMidnightDefault: Bool,
+        amount: Double? = nil,
+        isFixedOrRecurring: Bool = false
+    ) {
+        self.id = id
+        self.note = note
+        self.categoryName = categoryName
+        self.occurredAt = occurredAt
+        self.isMidnightDefault = isMidnightDefault
+        self.amount = amount
+        self.isFixedOrRecurring = isFixedOrRecurring
+    }
 }
 
 nonisolated struct HealthSleepFeatureInput: Sendable, Equatable {
@@ -47,6 +67,47 @@ nonisolated struct HabitFeatureInput: Sendable, Equatable {
     var date: Date
     var isCompleted: Bool
     var numericValue: Double?
+    var createdAt: Date? = nil
+    var isRetroactive: Bool = false
+    var isBadHabit: Bool = false
+    var frequencyRaw: String = "daily"
+    var targetValue: Double? = nil
+    var targetCount: Int? = nil
+    var aggregationTypeRaw: Int16 = 0
+
+    init(
+        habitID: String,
+        habitName: String,
+        isNumeric: Bool,
+        unit: String?,
+        isPaused: Bool,
+        date: Date,
+        isCompleted: Bool,
+        numericValue: Double?,
+        createdAt: Date? = nil,
+        isRetroactive: Bool = false,
+        isBadHabit: Bool = false,
+        frequencyRaw: String = "daily",
+        targetValue: Double? = nil,
+        targetCount: Int? = nil,
+        aggregationTypeRaw: Int16 = 0
+    ) {
+        self.habitID = habitID
+        self.habitName = habitName
+        self.isNumeric = isNumeric
+        self.unit = unit
+        self.isPaused = isPaused
+        self.date = date
+        self.isCompleted = isCompleted
+        self.numericValue = numericValue
+        self.createdAt = createdAt
+        self.isRetroactive = isRetroactive
+        self.isBadHabit = isBadHabit
+        self.frequencyRaw = frequencyRaw
+        self.targetValue = targetValue
+        self.targetCount = targetCount
+        self.aggregationTypeRaw = aggregationTypeRaw
+    }
 }
 
 nonisolated struct ThoughtFeatureInput: Sendable, Equatable {
@@ -147,6 +208,23 @@ nonisolated struct CheckinHabitTrend: Codable, Sendable, Equatable {
     var baseline21dCount: Int
     var total90dCount: Int
     var direction: String // up | down | flat
+    var isBadHabit: Bool?
+
+    init(
+        name: String,
+        recent21dCount: Int,
+        baseline21dCount: Int,
+        total90dCount: Int,
+        direction: String,
+        isBadHabit: Bool? = nil
+    ) {
+        self.name = name
+        self.recent21dCount = recent21dCount
+        self.baseline21dCount = baseline21dCount
+        self.total90dCount = total90dCount
+        self.direction = direction
+        self.isBadHabit = isBadHabit
+    }
 }
 
 nonisolated struct NumericHabitTrend: Codable, Sendable, Equatable {
@@ -227,11 +305,6 @@ nonisolated enum HoloLifeFeatureDistiller {
     static let healthRecentDays = 14
     static let healthBaselineDays = 60
     static let habitRecentDays = 21
-
-    private static let proxyKeywords = [
-        "帮朋友", "帮同事", "帮邻居", "帮家里", "帮妈", "帮爸",
-        "代买", "代购", "代付", "垫付", "报销", "公费", "公司报销", "团建"
-    ]
 
     private static let genericStopWords: Set<String> = [
         "消费", "支出", "付款", "支付", "微信", "支付宝", "转账",
@@ -316,14 +389,22 @@ nonisolated enum HoloLifeFeatureDistiller {
         calendar: Calendar
     ) -> FinanceFeatureSummary {
         let cutoff30 = now.addingTimeInterval(-30 * 86_400)
+        let classifications = HoloExpenseRigidityClassifier.classify(inputs, now: now, calendar: calendar)
         var excludedProxy = 0
         var grouped: [String: [FinanceFeatureInput]] = [:]
 
         for item in inputs {
             let trimmedNote = item.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if isProxyOrOrganization(trimmedNote) {
+            let rigidity = classifications[item.id] ?? .discretionary
+            switch rigidity {
+            case .proxyOrOrg:
                 excludedProxy += 1
                 continue
+            case .rigid:
+                // 刚性固定账单（房租/水电/分期/跨月周期账单）隔离，不进入可控重复消费特征簇。
+                continue
+            case .discretionary:
+                break
             }
             guard let concept = extractFinanceConcept(note: trimmedNote, category: item.categoryName) else {
                 continue
@@ -385,8 +466,7 @@ nonisolated enum HoloLifeFeatureDistiller {
     }
 
     private static func isProxyOrOrganization(_ note: String) -> Bool {
-        guard !note.isEmpty else { return false }
-        return proxyKeywords.contains { note.contains($0) }
+        HoloExpenseRigidityClassifier.isProxyOrOrganization(note)
     }
 
     /// 优先用简洁备注（保留「猫粮」「咖啡」等两字核心概念）；无备注时回退到具体子类目。
@@ -693,9 +773,10 @@ nonisolated enum HoloLifeFeatureDistiller {
                     recent21dCount: recentCount,
                     baseline21dCount: baselineCount,
                     total90dCount: completed.count,
-                    direction: direction
+                    direction: direction,
+                    isBadHabit: sample.isBadHabit ? true : nil
                 ))
-                if direction == "down" {
+                if direction == "down", !sample.isBadHabit {
                     anomalies.append(CrossDomainAnomalySignal(
                         code: "habit_drop",
                         domain: "habit",
@@ -718,14 +799,15 @@ nonisolated enum HoloLifeFeatureDistiller {
 
     private static func distillThoughts(_ inputs: [ThoughtFeatureInput], now: Date) -> [ThoughtExcerptFeature] {
         let sorted = inputs.sorted { $0.createdAt > $1.createdAt }
-        return sorted.prefix(12).compactMap { item in
+        return sorted.compactMap { item -> ThoughtExcerptFeature? in
             let trimmed = item.text
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
+            guard !trimmed.isEmpty,
+                  !HoloShortTermEventIngestor.isSingleShotTransient(trimmed) else { return nil }
             let daysAgo = max(0, Int(now.timeIntervalSince(item.createdAt) / 86_400))
             return ThoughtExcerptFeature(daysAgo: daysAgo, excerpt: String(trimmed.prefix(80)))
-        }
+        }.prefix(12).map { $0 }
     }
 
     private static func distillTasks(_ inputs: [TaskFeatureInput]) -> [String] {

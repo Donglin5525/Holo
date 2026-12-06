@@ -69,6 +69,8 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   discovery_topic_v1: "discovery_topic_v1",
   // v4 洞察化（2026-11-20 方案 02-B2）：走通用 chat 网关（缓冲校验+SSE 心跳，见 app.js）
   discovery_insight_v2: "discovery_insight_v2",
+  // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：共用理解快照→当日建议与温和提醒
+  today_daily_brief: "today_daily_brief",
 });
 
 // 多语言输出指令（一期繁体/二期英文）：客户端随请求传 x-holo-language，
@@ -105,6 +107,8 @@ const LANGUAGE_ALLOWED_PURPOSES = new Set([
   "discovery_topic_v1",
   // v4 洞察（2026-11-20）：headline/insight 用户直接阅读 → 多语言
   "discovery_insight_v2",
+  // 新版「今天」每日编排（2026-12-06）：openingLine/items/avoidNote 用户直接阅读 → 多语言
+  "today_daily_brief",
 ]);
 
 // 个人档案通道（2026-11-01 东林拍板「档案=通用指令而非备注」）：

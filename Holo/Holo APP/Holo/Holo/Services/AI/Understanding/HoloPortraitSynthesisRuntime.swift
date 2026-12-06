@@ -64,12 +64,13 @@ enum HoloPortraitSynthesisRuntime {
         try? store.save(to: dir)
     }
 
-    /// 用户一键否决某条画像或洞察（移出活跃态 + 写入黑名单永不复活）。
+    /// 用户一键否决某条画像或洞察（移出活跃态 + 写入黑名单永不复活），并失效今日编排缓存防继续引用。
     static func rejectEntry(key: String, reason: String? = nil, now: Date = Date()) {
         let dir = storeDirectory()
         var store = PortraitStore.load(directory: dir)
         store.reject(key: key, reason: reason, now: now)
         try? store.save(to: dir)
+        HoloTodayBriefCacheStore.invalidateToday(directory: dir, now: now)
     }
 
     /// 日常/按需运行一轮全局画像与跨模块洞察合成。

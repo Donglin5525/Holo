@@ -90,6 +90,7 @@ const DEFAULT_METADATA_ONLY_PURPOSES = [
   // 响应含候选/核验正文——一律 metadata_only，正文与 quote 不落任何日志/缓存/错误。
   'discovery_candidate_v1',
   'discovery_verify_v1',
+  'today_daily_brief',
 ];
 
 /** request 侧白名单：只有这些键允许进入 entry（metadata_only purpose）。 */
