@@ -70,9 +70,10 @@ struct MacModuleRootView: View {
         )
     }
 
-    /// 桌面侧边栏形态：窗口不够宽时自动收成图标条，否则跟随用户偏好
+    /// 桌面侧边栏形态：窗口不够宽时自动收成图标条，否则跟随用户偏好。
+    /// 折叠线是桌面自己的常量，不随 iPad 的常驻 / 抽屉分界线变动（桌面没有浮层抽屉）。
     private static func sidebarVisibility(windowWidth: CGFloat, collapsed: Bool) -> HoloLayoutPolicy.SidebarVisibility {
-        if windowWidth < HoloLayoutPolicy.persistentSidebarMinWindowWidth { return .rail }
+        if windowWidth < HoloLayoutPolicy.macSidebarAutoRailBelowWindowWidth { return .rail }
         return collapsed ? .rail : .persistent
     }
 
@@ -389,6 +390,9 @@ struct MacModuleRootView: View {
         case .switchToTasks:
             selectDestination(.tasks)
         case .searchInCurrentModule, .closeCurrentModule:
+            break
+        case .forceNewTransaction, .cycleModuleTab, .dismissTopLayer:
+            // iPad 纸本工作台 v3 的快捷键（⌘⇧N / ⌘[ ⌘] / Esc）：Mac 菜单不注册，无事件到达
             break
         }
     }

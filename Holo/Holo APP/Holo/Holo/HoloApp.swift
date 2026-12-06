@@ -29,6 +29,9 @@ struct HoloApp: App {
     /// 应用锁：isLocked 在冷启动首帧前同步确定，根部闸门层防内容闪现（方案 §5.3）
     @ObservedObject private var appLock = AppLockManager.shared
 
+    /// 外接硬件键盘在位状态：根部注入 `holoHasHardwareKeyboard` 环境（iPad 纸本工作台 v3 键盘模式地基）
+    @State private var keyboardMode = HoloKeyboardMode()
+
     /// APNs 推送（云端分析完成通知）：UIApplicationDelegateAdaptor 只为接收
     /// 远程通知 token 回调（didRegister/didFail），SwiftUI App 没有该回调入口。
     @UIApplicationDelegateAdaptor(HoloPushAppDelegate.self) private var pushAppDelegate
@@ -207,6 +210,9 @@ struct HoloApp: App {
     /// 业务根视图与启动链；hosted test 下不挂载（见 init 注释）。
     private var appRoot: some View {
         ContentView()
+            // 全局键盘模式（iPad 纸本工作台 v3）：外接硬件键盘在位状态从根部下发，
+            // 读取 `holoHasHardwareKeyboard` 的界面自行切换键盘工作态（弹层内容继承同一环境）
+            .environment(\.holoHasHardwareKeyboard, keyboardMode.hasHardwareKeyboard)
             .modifier(HoloGrowthFeedbackModifier())
             .preferredColorScheme(darkModeManager.colorScheme)
             .onOpenURL { url in
@@ -693,11 +699,23 @@ struct HoloIPadCommands: Commands {
             commandButton(String(localized: "设置"), key: ",") {
                 HoloShortcutBus.shared.post(.openSettings)
             }
+            Divider()
+            // ⌘[ / ⌘] 切当前模块子页签（纸本工作台 v3）：本批只发事件，消费方由后续批次在各模块接
+            commandButton(String(localized: "上一个子页签"), key: "[") {
+                HoloShortcutBus.shared.post(.cycleModuleTab(-1))
+            }
+            commandButton(String(localized: "下一个子页签"), key: "]") {
+                HoloShortcutBus.shared.post(.cycleModuleTab(1))
+            }
         }
 
         CommandMenu(String(localized: "文件")) {
             commandButton(String(localized: "新建"), key: "n") {
                 HoloShortcutBus.shared.post(.newItemAtCurrentModule)
+            }
+            // ⌘⇧N 强制记一笔：不看当前模块，直接打开记一笔
+            commandButton(String(localized: "强制记一笔"), key: "n", modifiers: [.command, .shift]) {
+                HoloShortcutBus.shared.post(.forceNewTransaction)
             }
             commandButton(String(localized: "关闭当前模块"), key: "w") {
                 HoloShortcutBus.shared.post(.closeCurrentModule)

@@ -52,16 +52,38 @@ struct HoloLayoutPolicyStandaloneTests {
     // MARK: - 侧边栏默认形态决策
 
     /// 真机尺寸对照：
-    /// iPad mini 竖 744 / 11 寸竖 834 / 11 寸横 1194 / 13 寸竖 1024 / 13 寸横 1366
+    /// iPad mini 竖 744 / 11 寸竖 834 / 12.9 寸竖 1024 / 13 寸竖 1032 /
+    /// mini 横 1133 / 11 寸横 1194 / 13 寸横 1366
     static func testSidebarPersistence() {
+        // 横屏常驻
         expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 1366), .persistent, "13寸横屏常驻侧边栏")
         expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 1194), .persistent, "11寸横屏常驻侧边栏")
-        expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 1024), .persistent, "13寸竖屏 1024 常驻侧边栏")
+        expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 1133), .persistent, "mini横屏 1133 常驻侧边栏")
+        // 竖屏与分屏抽屉
+        expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 1032), .drawer, "13寸竖屏 1032 走抽屉释放全宽")
+        expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 1024), .drawer, "12.9寸竖屏 1024 走抽屉释放全宽")
         expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 834), .drawer, "11寸竖屏 834 默认抽屉释放全宽")
         expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 744), .drawer, "mini 竖屏 744 默认抽屉")
         expectEqual(HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 505), .drawer, "分屏半窗 505 默认抽屉")
-        expect(HoloLayoutPolicy.prefersPersistentSidebar(windowWidth: 1024), "边界 1024 恰好常驻")
-        expect(!HoloLayoutPolicy.prefersPersistentSidebar(windowWidth: 1023), "边界 1023 走抽屉")
+        // 分界线必须落在「竖屏最宽 1032」与「横屏最窄 1133」之间，四档响应才只认这一条线
+        let boundary = HoloLayoutPolicy.persistentSidebarMinWindowWidth
+        expect(boundary > 1032 && boundary <= 1133,
+               "分界线落在竖屏最宽 1032 与横屏最窄 1133 之间", "实际 \(boundary)")
+        expect(HoloLayoutPolicy.prefersPersistentSidebar(windowWidth: boundary), "边界恰好常驻")
+        expect(!HoloLayoutPolicy.prefersPersistentSidebar(windowWidth: boundary - 1), "边界下 1pt 走抽屉")
+    }
+
+    /// 壳层偏好落盘（`ipad.sidebarVisibility` 存 rawValue）：往返一致，空串 / 认不出的值 = 未干预
+    static func testSidebarVisibilityRawValueRoundTrip() {
+        let all: [HoloLayoutPolicy.SidebarVisibility] = [.persistent, .rail, .drawer]
+        for visibility in all {
+            expectEqual(
+                HoloLayoutPolicy.SidebarVisibility(rawValue: visibility.rawValue),
+                visibility,
+                "rawValue 往返 \(visibility.rawValue)")
+        }
+        expectEqual(HoloLayoutPolicy.SidebarVisibility(rawValue: ""), nil, "空串（未干预）解析为 nil")
+        expectEqual(HoloLayoutPolicy.SidebarVisibility(rawValue: "legacy"), nil, "认不出的值解析为 nil")
     }
 
     // MARK: - 内容宽度推导
@@ -75,6 +97,18 @@ struct HoloLayoutPolicyStandaloneTests {
             HoloLayoutPolicy.contentWidth(windowWidth: 834, sidebar: .drawer),
             834,
             "834 抽屉形态释放完整 834 宽度")
+        expectEqual(
+            HoloLayoutPolicy.contentWidth(windowWidth: 1032, sidebar: .drawer),
+            1032,
+            "1032 抽屉形态释放完整 1032 宽度")
+        expectEqual(
+            HoloLayoutPolicy.contentWidth(windowWidth: 1032, sidebar: .persistent),
+            1032 - 224 - 0.5,
+            "1032 若常驻侧边栏只剩 807.5")
+        expectEqual(
+            HoloLayoutPolicy.contentWidth(windowWidth: 1194, sidebar: .rail),
+            1194 - 60 - 0.5,
+            "1194 收窄条后主内容 1133.5")
         expectEqual(
             HoloLayoutPolicy.contentWidth(windowWidth: 1024, sidebar: .rail),
             1024 - 60 - 0.5,
@@ -96,13 +130,22 @@ struct HoloLayoutPolicyStandaloneTests {
         expect(HoloLayoutPolicy.isSplitReady(
             contentWidth: HoloLayoutPolicy.contentWidth(windowWidth: 1194, sidebar: .persistent)),
                "11寸横屏 1194 常驻双栏")
-        // 13 寸竖屏 1024 常驻 → 799.5 < 820 → 单列；收起为抽屉后 1024 ≥ 820 → 双栏
-        expect(!HoloLayoutPolicy.isSplitReady(
-            contentWidth: HoloLayoutPolicy.contentWidth(windowWidth: 1024, sidebar: .persistent)),
-               "13寸竖屏 1024 常驻侧栏后 799.5 单列")
+        // 13 寸竖屏：默认走抽屉，全宽 ≥ 820 → 宽双栏；
+        // 若常驻只剩 807.5 < 820 会落回单列——这正是它改走抽屉的原因
         expect(HoloLayoutPolicy.isSplitReady(
-            contentWidth: HoloLayoutPolicy.contentWidth(windowWidth: 1024, sidebar: .drawer)),
-               "13寸竖屏 1024 收起侧栏后双栏")
+            contentWidth: HoloLayoutPolicy.contentWidth(
+                windowWidth: 1032, sidebar: HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 1032))),
+               "13寸竖屏 1032 默认形态下双栏")
+        expect(HoloLayoutPolicy.isSplitReady(
+            contentWidth: HoloLayoutPolicy.contentWidth(windowWidth: 1032, sidebar: .drawer)),
+               "13寸竖屏 1032 抽屉全宽双栏")
+        expect(!HoloLayoutPolicy.isSplitReady(
+            contentWidth: HoloLayoutPolicy.contentWidth(windowWidth: 1032, sidebar: .persistent)),
+               "13寸竖屏 1032 若常驻侧栏后 807.5 单列")
+        expect(HoloLayoutPolicy.isSplitReady(
+            contentWidth: HoloLayoutPolicy.contentWidth(
+                windowWidth: 1024, sidebar: HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: 1024))),
+               "12.9寸竖屏 1024 默认形态下双栏")
         // 分屏窄窗 505 抽屉 → 505 < 820 → 单列
         expect(!HoloLayoutPolicy.isSplitReady(
             contentWidth: HoloLayoutPolicy.contentWidth(windowWidth: 505, sidebar: .drawer)),
@@ -124,8 +167,16 @@ struct HoloLayoutPolicyStandaloneTests {
         expect(portraitDetail >= HoloLayoutPolicy.detailColumnMinWidth,
                "834 竖屏详情栏 ≥ 440", "实际 \(portraitDetail)")
 
+        // 13 寸竖屏抽屉全宽 1032pt：走宽双栏比例
+        let thirteenMaster = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: 1032)
+        let thirteenDetail = HoloLayoutPolicy.detailColumnWidth(forSplitWidth: 1032)
+        expect(thirteenMaster >= HoloLayoutPolicy.masterColumnMinWidth && thirteenMaster <= HoloLayoutPolicy.masterColumnMaxWidth,
+               "1032 竖屏左栏在 [360, 480]", "实际 \(thirteenMaster)")
+        expect(thirteenDetail >= HoloLayoutPolicy.detailColumnMinWidth,
+               "1032 竖屏详情栏 ≥ 440", "实际 \(thirteenDetail)")
+
         // 宽双栏区间
-        let probes: [CGFloat] = [940, 969.5, 1024, 1141.5, 1366]
+        let probes: [CGFloat] = [940, 969.5, 1024, 1032, 1141.5, 1366]
         for width in probes {
             let master = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: width)
             let detail = HoloLayoutPolicy.detailColumnWidth(forSplitWidth: width)
@@ -142,6 +193,7 @@ struct HoloLayoutPolicyStandaloneTests {
 
     static func main() {
         testSidebarPersistence()
+        testSidebarVisibilityRawValueRoundTrip()
         testContentWidth()
         testSplitReady()
         testColumnWidths()

@@ -18,26 +18,34 @@ import Foundation
 /// 布局决策纯函数集（输入输出可单测）
 enum HoloLayoutPolicy {
 
-    /// 侧边栏形态
-    enum SidebarVisibility: Equatable {
+    /// 侧边栏形态。rawValue 是壳层偏好落盘用的字符串（`ipad.sidebarVisibility`）。
+    enum SidebarVisibility: String, Equatable {
         /// 常驻全宽（224pt，图标+文字；11"/13" 横屏默认）
         case persistent
-        /// 收起为图标窄条（60pt，仅图标；用户手动收起可选）
+        /// 收起为图标窄条（60pt，仅图标；横屏常驻态下 ⌘⌥S 收起 / 再按展开，选择落盘记住）
         case rail
-        /// 收为左上角毛玻璃滑出抽屉（0pt 常驻占位；11" 竖屏 834pt 与分屏窄窗默认，把完整宽度还给内容）
+        /// 收为左上角毛玻璃滑出抽屉（0pt 常驻占位；竖屏 834 / 1032 与分屏窄窗默认，把完整宽度还给内容）
         case drawer
     }
 
     // MARK: - 常量（单一事实源；业务视图禁止散落这些数字）
 
-    /// 侧边栏常驻所需的最低窗口宽度（11" 横屏 1194 / 13" 横屏 1366 / 13" 竖屏 1024 常驻；
-    /// 11" 竖屏 834 / mini 744 / 分屏窄窗 505 走 .drawer 释放完整宽度给双栏或上下协同工作台）。
-    static let persistentSidebarMinWindowWidth: CGFloat = 1024
+    /// 侧边栏默认常驻所需的最低窗口宽度。
+    /// 分界线落在「竖屏最宽」与「横屏最窄」之间，四档响应只认这一条线：
+    /// - 横屏常驻：11" 1194 / 13" 1366（mini 1133）；
+    /// - 竖屏与分屏抽屉：13" 竖屏 1032 / 12.9" 竖屏 1024 / 11" 竖屏 834 / mini 744 / 分屏窄窗 505，
+    ///   把完整宽度还给内容（13" 竖屏若常驻只剩 807.5，会落回单列；抽屉后 1032 全宽走宽双栏）。
+    static let persistentSidebarMinWindowWidth: CGFloat = 1100
+
+    /// Mac 桌面侧栏的自动折叠线：窗口窄于 1024pt 时收成图标条（`MacModuleRootView`）。
+    /// 与上面 iPad 的常驻/抽屉分界线是两个决策——桌面没有浮层抽屉，不随 iPad 竖屏策略变动。
+    static let macSidebarAutoRailBelowWindowWidth: CGFloat = 1024
 
     /// 侧边栏收起窄条宽度（图标 20pt + 触控目标 ≥44pt）
     static let sidebarRailWidth: CGFloat = 60
 
-    /// 双栏就绪线：820pt（覆盖 11" 竖屏全宽 834pt → 325 列表 + 509 详情，
+    /// 双栏就绪线：820pt（覆盖 11" 竖屏抽屉全宽 834pt → 325 列表 + 509 详情、
+    /// 13" 竖屏抽屉全宽 1032pt → 454 列表 + 578 详情，
     /// 以及 11" 横屏常驻侧边栏后 969.5pt；500pt 分屏窄窗单列；iPhone nil 恒 false）。
     static let splitReadyWidth: CGFloat = 820
 
@@ -57,12 +65,12 @@ enum HoloLayoutPolicy {
 
     // MARK: - 侧边栏决策
 
-    /// 窗口是否宽到默认常驻侧边栏（≥1024pt）
+    /// 窗口是否宽到默认常驻侧边栏（≥1100pt）
     static func prefersPersistentSidebar(windowWidth: CGFloat) -> Bool {
         windowWidth >= persistentSidebarMinWindowWidth
     }
 
-    /// 给定窗口宽的默认侧边栏形态：横屏/13" 常驻，11" 竖屏与分屏窄窗收为浮层抽屉释放全宽
+    /// 给定窗口宽的默认侧边栏形态：横屏（11"/13"）常驻，竖屏（11"/13"）与分屏窄窗收为浮层抽屉释放全宽
     static func defaultSidebarVisibility(windowWidth: CGFloat) -> SidebarVisibility {
         prefersPersistentSidebar(windowWidth: windowWidth) ? .persistent : .drawer
     }

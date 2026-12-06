@@ -7,7 +7,11 @@
 //
 //  macOS 桌面增强（2026-12-05）：↑↓ 在结果间移动、回车执行当前选中项、首项默认选中——
 //  命令面板是键盘优先的入口，不能只能用鼠标点；条目收成单行（分类退到右侧灰字）。
-//  iPad 版的形态（双行条目、遮罩浓度、间距）逐字保留。
+//
+//  键盘选中（iPad 纸本工作台 v3）：iPad 与 macOS 共用同一套选中实现——
+//  选中下标、↑↓ 移动、回车执行、首项默认选中、移出可视区跟随滚动、指针扫过跟随选中。
+//  只有「按键从哪来」因平台而异：macOS 走 NSEvent 本地监视器（输入框会先消费方向键挪焦点，
+//  视图层收不到）；iPad 走输入框自身的 onKeyPress。条内排布保留各端形态：iPad 双行、macOS 单行。
 //
 
 import SwiftUI
@@ -33,7 +37,7 @@ struct HoloCommandPaletteView: View {
 
     @State private var query = ""
     @FocusState private var isSearchFocused: Bool
-    /// macOS：键盘选中项在过滤结果里的下标（输入变化回到首项）
+    /// 键盘选中项在过滤结果里的下标（输入变化回到首项）：↑↓ 移动、回车执行的就是这一项
     @State private var selectionIndex = 0
     #if os(macOS)
     @State private var arrowKeyMonitor: Any?
@@ -131,11 +135,11 @@ struct HoloCommandPaletteView: View {
             }
         }
         .accessibilityIdentifier("holo.commandPalette")
-        #if os(macOS)
         // 输入变化后结果列表整体换了一批：选中项回到首项
         .onChange(of: query) { _, _ in
             selectionIndex = 0
         }
+        #if os(macOS)
         .onAppear {
             installArrowKeyMonitor()
         }
@@ -192,13 +196,22 @@ struct HoloCommandPaletteView: View {
                 .focused($isSearchFocused)
                 .submitLabel(.go)
                 .onSubmit {
-                    #if os(macOS)
+                    // 回车执行当前选中项（未移动过即首项，与移动后一致）
                     runSelectedItem()
-                    #else
-                    filteredItems.first?.action()
-                    #endif
                 }
                 .accessibilityIdentifier("commandPalette.input")
+                #if os(iOS)
+                // ↑↓ 挂在输入框自身：输入框正持有焦点，方向键先到这里被接住，
+                // 不会被系统拿去在控件间挪焦点
+                .onKeyPress(.downArrow) {
+                    moveSelection(1)
+                    return .handled
+                }
+                .onKeyPress(.upArrow) {
+                    moveSelection(-1)
+                    return .handled
+                }
+                #endif
 
             Button(action: onDismiss) {
                 Text("Esc")
@@ -212,14 +225,20 @@ struct HoloCommandPaletteView: View {
                     )
             }
             .buttonStyle(.plain)
+            // 同一个快捷键只能绑一个按钮：iPad 的键盘 Esc 统一由外壳的「逐层关闭」响应
+            //（面板开着→关面板，否则抽屉开着→关抽屉），这里只保留点击关闭。
+            // 实测教训（2026-12-05，iPad 13 寸模拟器）：两处都绑定时面板在场会赢得按键，
+            // 面板关掉后按键不会交还给外壳那个常驻按钮，外壳 Esc 从此失效。
+            // macOS 外壳没有挂 Esc，仍由面板自己响应。
+            #if os(macOS)
             .keyboardShortcut(.escape, modifiers: [])
+            #endif
             .accessibilityLabel(String(localized: "关闭命令面板"))
         }
         .padding(.horizontal, HoloSpacing.md)
         .padding(.vertical, 14)
     }
 
-    #if os(macOS)
     /// 回车执行当前选中项（无结果时不动）
     private func runSelectedItem() {
         let items = filteredItems
@@ -234,10 +253,9 @@ struct HoloCommandPaletteView: View {
         guard count > 0 else { return }
         selectionIndex = ((selectionIndex + delta) % count + count) % count
     }
-    #endif
 
+    /// 结果列表。键盘选中项移出可视区时跟随滚动。
     private var commandList: some View {
-        #if os(macOS)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
@@ -248,77 +266,29 @@ struct HoloCommandPaletteView: View {
                             .padding(.vertical, 28)
                     } else {
                         ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, item in
-                            macCommandRow(item, index: index)
+                            commandRow(item, index: index)
                                 .id(item.id)
                         }
                     }
                 }
                 .padding(8)
             }
+            #if os(macOS)
             .frame(maxHeight: 380)
+            #else
+            .frame(maxHeight: 340)
+            #endif
             .onChange(of: selectionIndex) { _, newValue in
                 guard filteredItems.indices.contains(newValue) else { return }
                 proxy.scrollTo(filteredItems[newValue].id)
             }
         }
-        #else
-        ScrollView {
-            LazyVStack(spacing: 2) {
-                if filteredItems.isEmpty {
-                    Text(String(localized: "没有找到匹配的命令"))
-                        .font(.holoEditorialSerif(size: 15))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .padding(.vertical, 28)
-                } else {
-                    ForEach(filteredItems) { item in
-                        Button(action: item.action) {
-                            HStack(spacing: 12) {
-                                Image(systemName: item.icon)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundColor(.holoToolTextSecondary)
-                                    .frame(width: 20)
-
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(item.title)
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundColor(.holoToolText)
-                                    Text(item.subtitle)
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.holoToolTextSecondary)
-                                }
-
-                                Spacer(minLength: 0)
-
-                                if let hint = item.shortcutHint {
-                                    Text(hint)
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundColor(.holoToolTextSecondary)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                                .stroke(Color.holoToolBorder, lineWidth: 0.5)
-                                        )
-                                }
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(HoloPressStyle())
-                        .holoHover()
-                    }
-                }
-            }
-            .padding(8)
-        }
-        .frame(maxHeight: 340)
-        #endif
     }
 
-    #if os(macOS)
-    /// 桌面单行条目：分类退到右侧灰字；键盘选中项铺一层暖墨底
-    private func macCommandRow(_ item: CommandItem, index: Int) -> some View {
+    /// 结果条目。骨架两端共用：键盘选中项铺一层暖墨底，指针扫过即跟随选中
+    ///（键盘与指针指向同一个「当前项」，回车执行的就是眼看着的那条）。
+    /// 条内排布保留各端形态：macOS 单行（分类退到右侧灰字）；iPad 双行。
+    private func commandRow(_ item: CommandItem, index: Int) -> some View {
         let isSelected = index == selectionIndex
         return Button(action: item.action) {
             HStack(spacing: 12) {
@@ -327,6 +297,7 @@ struct HoloCommandPaletteView: View {
                     .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
                     .frame(width: 20)
 
+                #if os(macOS)
                 Text(item.title)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.holoToolText)
@@ -338,6 +309,18 @@ struct HoloCommandPaletteView: View {
                     .font(.system(size: 11))
                     .foregroundColor(.holoTextPlaceholder)
                     .lineLimit(1)
+                #else
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.holoToolText)
+                    Text(item.subtitle)
+                        .font(.system(size: 11))
+                        .foregroundColor(.holoToolTextSecondary)
+                }
+
+                Spacer(minLength: 0)
+                #endif
 
                 if let hint = item.shortcutHint {
                     Text(hint)
@@ -352,7 +335,11 @@ struct HoloCommandPaletteView: View {
                 }
             }
             .padding(.horizontal, 12)
+            #if os(macOS)
             .padding(.vertical, 7)
+            #else
+            .padding(.vertical, 9)
+            #endif
             .background {
                 if isSelected {
                     RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
@@ -361,14 +348,17 @@ struct HoloCommandPaletteView: View {
             }
             .contentShape(Rectangle())
         }
+        #if os(macOS)
         .buttonStyle(.plain)
+        #else
+        .buttonStyle(HoloPressStyle())
+        .holoHover()
+        #endif
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-        // 指针扫过即跟随选中：键盘与鼠标指向同一个「当前项」，回车执行的就是眼看着的那条
         .onHover { hovering in
             if hovering, selectionIndex != index {
                 selectionIndex = index
             }
         }
     }
-    #endif
 }

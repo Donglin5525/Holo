@@ -24,11 +24,20 @@ enum HoloShortcutAction: Equatable {
     case goToSidebar(HoloSidebarDestination)
     /// Cmd+K：打开全局快速命令面板（纸本工作台 v3）
     case openCommandPalette
-    /// Cmd+Option+S：展开/收起侧边栏或竖屏浮层抽屉（纸本工作台 v3）
+    /// Cmd+Option+S：横屏常驻态下在常驻/窄条间切换；竖屏与分屏窄窗开关浮层抽屉（纸本工作台 v3）
     case toggleSidebar
     /// Mac ⌘1/⌘2：工作台模块切换（2026-10-28 任务模块迁移；iOS 侧无订阅方，安全忽略）
     case switchToThoughts
     case switchToTasks
+    /// Cmd+Shift+N：强制记一笔——不看当前模块，直接打开记一笔（纸本工作台 v3；HomeView 响应）
+    case forceNewTransaction
+    /// Cmd+[ / Cmd+]：切当前模块的子页签。入参 +1 下一个、−1 上一个；
+    /// 消费方由后续批次在各模块接，本批只发事件（纸本工作台 v3）
+    case cycleModuleTab(Int)
+    /// Esc：逐层关闭，一次只关最上面一层，由该层的拥有者响应。
+    /// ⚠️ 广播没有「已被上层消费」的回执——目前只有壳层（ContentView）响应；
+    /// 后续批次要接更多层时，先解决层级仲裁，不要让多个订阅方同时响应同一次按键。
+    case dismissTopLayer
 }
 
 /// 快捷键事件：带自增 id，同一动作连按也能逐次触发订阅方。

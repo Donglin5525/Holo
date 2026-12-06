@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		8525930B0BEA56F072597641 /* Components/HoloPaneEmptyStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4350095AD62F4A0408961CB /* Components/HoloPaneEmptyStateTests.swift */; };
+		51E7844A654DA76E594892FF /* Utils/HoloAdaptiveLayoutDecisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B2BA478FB8A14E6497C2DCD /* Utils/HoloAdaptiveLayoutDecisionTests.swift */; };
+		F6ED923D489B279E20D2DA7B /* Utils/HoloKeyboardModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D7FA760373C929A2B84C48 /* Utils/HoloKeyboardModeTests.swift */; };
+		47CB69F25587157771927C07 /* IPadSidebarOrientationUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15FDD2944C95EAD281B545FC /* IPadSidebarOrientationUITests.swift */; };
 		6DDFBB89C64A545D660B1F22 /* Services/AI/Understanding/CrossSurfaceFusionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9260725C9B76D27039BD09C7 /* Services/AI/Understanding/CrossSurfaceFusionTests.swift */; };
 		0009867F6020999D115D66EB /* HoloLegacyMemoryStoreRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E45E5C115F57CB16E57702 /* HoloLegacyMemoryStoreRegressionTests.swift */; };
 		007279FB79A9BDA313BEACF5 /* Services/VisionCaptureContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61EF85EA0E5B251D3746A73 /* Services/VisionCaptureContractTests.swift */; };
@@ -673,6 +677,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B4350095AD62F4A0408961CB /* Components/HoloPaneEmptyStateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Components/HoloPaneEmptyStateTests.swift; sourceTree = "<group>"; };
+		4B2BA478FB8A14E6497C2DCD /* Utils/HoloAdaptiveLayoutDecisionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Utils/HoloAdaptiveLayoutDecisionTests.swift; sourceTree = "<group>"; };
+		A7D7FA760373C929A2B84C48 /* Utils/HoloKeyboardModeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Utils/HoloKeyboardModeTests.swift; sourceTree = "<group>"; };
+		15FDD2944C95EAD281B545FC /* IPadSidebarOrientationUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IPadSidebarOrientationUITests.swift; sourceTree = "<group>"; };
 		9260725C9B76D27039BD09C7 /* Services/AI/Understanding/CrossSurfaceFusionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/Understanding/CrossSurfaceFusionTests.swift; sourceTree = "<group>"; };
 		01D12F979B323B1B7D656B4D /* HoloMemoryConsumerPolicyIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryConsumerPolicyIntegrationTests.swift; sourceTree = "<group>"; };
 		01D1CD88D4AF51CCA9C5425C /* HoloConversationToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloConversationToolTests.swift; sourceTree = "<group>"; };
@@ -1919,6 +1927,9 @@
 		8D9FDE44AC903B6747A6C03F /* HoloTests */ = {
 			isa = PBXGroup;
 			children = (
+				B4350095AD62F4A0408961CB /* Components/HoloPaneEmptyStateTests.swift */,
+				4B2BA478FB8A14E6497C2DCD /* Utils/HoloAdaptiveLayoutDecisionTests.swift */,
+				A7D7FA760373C929A2B84C48 /* Utils/HoloKeyboardModeTests.swift */,
 				9260725C9B76D27039BD09C7 /* Services/AI/Understanding/CrossSurfaceFusionTests.swift */,
 				6913DD3869DA773C5F75E8C5 /* Services/Today/TodayDailyBriefContractTests.swift */,
 				AD7071D8DC9C5275F8CB9BDB /* Services/AI/Understanding/SharedUnderstandingBaseTests.swift */,
@@ -2309,6 +2320,7 @@
 		FE1000000000000000000004 /* HoloUITests */ = {
 			isa = PBXGroup;
 			children = (
+				15FDD2944C95EAD281B545FC /* IPadSidebarOrientationUITests.swift */,
 				7C2F88163D8EF134DB2E52FB /* GalleryPhotoStackWalkUITests.swift */,
 				4F9B2D85E6C37A81D20596BC /* CalendarTimelineSmokeUITests.swift */,
 				AA11BB22CC33DD44EE55FF1 /* RandomWalkWarmLightUITests.swift */,
@@ -2674,6 +2686,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8525930B0BEA56F072597641 /* Components/HoloPaneEmptyStateTests.swift in Sources */,
+				51E7844A654DA76E594892FF /* Utils/HoloAdaptiveLayoutDecisionTests.swift in Sources */,
+				F6ED923D489B279E20D2DA7B /* Utils/HoloKeyboardModeTests.swift in Sources */,
 				6DDFBB89C64A545D660B1F22 /* Services/AI/Understanding/CrossSurfaceFusionTests.swift in Sources */,
 				AEA25F39F154B26C042EF6DD /* Services/Today/TodayDailyBriefContractTests.swift in Sources */,
 				8D517D64B364FAD4ED159A5C /* Services/AI/Understanding/SharedUnderstandingBaseTests.swift in Sources */,
@@ -3253,6 +3268,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				47CB69F25587157771927C07 /* IPadSidebarOrientationUITests.swift in Sources */,
 				B538FBD010D59820B950EF65 /* GalleryPhotoStackWalkUITests.swift in Sources */,
 				FE1000000000000000000003 /* HoloAcceptanceUITests.swift in Sources */,
 				AA11BB22CC33DD44EE550002 /* HoloAcceptanceR4UITests.swift in Sources */,

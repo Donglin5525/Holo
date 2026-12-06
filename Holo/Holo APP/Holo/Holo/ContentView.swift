@@ -22,9 +22,19 @@ struct ContentView: View {
     /// iPad 侧边栏选中态
     @State private var sidebarSelection: HoloSidebarDestination = .today
 
-    /// iPad 侧边栏形态：用户手动收起/展开后的选择；nil = 未干预，跟随窗口自动策略
-    /// （≥1024 常驻，11" 竖屏 834 与分屏窄窗默认走 .drawer 释放完整宽度给内容）。
-    @State private var manualSidebarVisibility: HoloLayoutPolicy.SidebarVisibility?
+    /// iPad 侧边栏形态：用户手动收起/展开后的选择，落盘记住；空串 = 未干预，跟随窗口自动策略
+    /// （11"/13" 横屏常驻；竖屏与分屏窄窗默认走 .drawer，把完整宽度给内容）。
+    @AppStorage(Self.sidebarVisibilityKey) private var manualSidebarVisibilityRaw: String = ""
+
+    /// 侧边栏形态偏好的落盘键（值 = `HoloLayoutPolicy.SidebarVisibility.rawValue`）
+    private static let sidebarVisibilityKey = "ipad.sidebarVisibility"
+
+    /// 解析后的手动选择；认不出的值按「未干预」处理。
+    /// 写入只落 UserDefaults（不碰视图自身的存储），所以是非变更的，可在普通方法里赋值。
+    private var manualSidebarVisibility: HoloLayoutPolicy.SidebarVisibility? {
+        get { HoloLayoutPolicy.SidebarVisibility(rawValue: manualSidebarVisibilityRaw) }
+        nonmutating set { manualSidebarVisibilityRaw = newValue?.rawValue ?? "" }
+    }
 
     /// 竖屏/分屏抽屉形态下侧边栏是否展开
     @State private var isSidebarDrawerPresented = false
@@ -47,13 +57,12 @@ struct ContentView: View {
 
     /// iPad 壳层判定：iPad 设备（含 Split View 窄窗）或 regular 宽度统一走侧边栏壳层，
     /// 避免分屏缩放跨越 compact 边界时重建视图树丢失状态；iPhone 恒走三 Tab 零变化。
+    /// 与 HomeView 共用同一口径（单一事实源 `HoloAdaptiveLayout.usesSidebarShell`）。
     private var useIPadSidebar: Bool {
-        #if canImport(UIKit)
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            return true
-        }
-        #endif
-        return HoloAdaptiveLayout.isRegularWidth(horizontalSizeClass)
+        HoloAdaptiveLayout.usesSidebarShell(
+            isPad: HoloAdaptiveLayout.isPadDevice,
+            isRegularWidth: HoloAdaptiveLayout.isRegularWidth(horizontalSizeClass)
+        )
     }
 
     // MARK: - Body
@@ -222,7 +231,7 @@ struct ContentView: View {
             )
             .preferredColorScheme(DarkModeManager.shared.colorScheme)
         }
-        // 快捷键分发：⌘1…9 模块直跳 / ⌘K 全局命令面板 / ⌘⌥S 侧边栏切换
+        // 快捷键分发：⌘1…9 模块直跳 / ⌘K 全局命令面板 / ⌘⌥S 侧边栏切换 / Esc 逐层关闭
         .onReceive(HoloShortcutBus.shared.$lastEvent) { event in
             guard !onboardingCoordinator.isPresented else { return }
             guard let event else { return }
@@ -249,7 +258,12 @@ struct ContentView: View {
                 }
             case .toggleSidebar:
                 if useIPadSidebar {
-                    toggleIPadSidebar(windowWidth: HoloAdaptiveLayout.currentWindowWidth ?? 1024)
+                    // 取不到窗口宽时按 11" 横屏（常驻档）处理，与各模块 `?? 1194` 同口径
+                    toggleIPadSidebar(windowWidth: HoloAdaptiveLayout.currentWindowWidth ?? 1194)
+                }
+            case .dismissTopLayer:
+                if useIPadSidebar {
+                    dismissIPadTopLayer()
                 }
             default:
                 break
@@ -257,29 +271,37 @@ struct ContentView: View {
         }
     }
 
-    /// 切换侧边栏形态：横屏在常驻/抽屉间切换；竖屏/分屏开关浮层抽屉
+    /// 切换侧边栏形态：竖屏/分屏（自动抽屉）开关浮层抽屉；
+    /// 横屏常驻态在常驻 ↔ 窄条之间往返，手动选择落盘记住（旋转/重启后仍生效）。
     private func toggleIPadSidebar(windowWidth: CGFloat) {
         let autoVisibility = HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: windowWidth)
-        let current = manualSidebarVisibility ?? autoVisibility
         withAnimation(HoloAnimation.smooth) {
             if autoVisibility == .drawer {
                 isSidebarDrawerPresented.toggle()
-            } else {
-                if current == .persistent {
-                    manualSidebarVisibility = .drawer
-                    isSidebarDrawerPresented = false
-                } else {
-                    manualSidebarVisibility = .persistent
-                    isSidebarDrawerPresented = false
-                }
+                return
             }
+            let current = manualSidebarVisibility ?? autoVisibility
+            manualSidebarVisibility = (current == .rail) ? .persistent : .rail
+            isSidebarDrawerPresented = false
+        }
+    }
+
+    /// Esc 逐层关闭（纸本工作台 v3）：从最上面一层往下，一次只关一层。
+    /// 本批壳层拥有两层：⌘K 命令面板 → 浮层侧边栏抽屉。
+    /// 系统 sheet / popover 由系统自己响应 Esc，不在此拦截。
+    private func dismissIPadTopLayer() {
+        if isCommandPalettePresented {
+            withAnimation(HoloAnimation.quick) { isCommandPalettePresented = false }
+        } else if isSidebarDrawerPresented {
+            withAnimation(HoloAnimation.smooth) { isSidebarDrawerPresented = false }
         }
     }
 
     // MARK: - iPad 纸本侧边栏骨架（v3）
 
-    /// 左侧边栏（常驻/窄条/竖屏抽屉三态）+ 右侧宿主。
-    /// 竖屏 834pt 与分屏窄窗默认走 `.drawer`（不常驻占位），释放完整 834pt 给主内容区。
+    /// 左侧侧边栏（常驻/窄条/竖屏抽屉三态）+ 右侧宿主。
+    /// 竖屏 834 / 1032 与分屏窄窗默认走 `.drawer`（不常驻占位），释放完整宽度给主内容区；
+    /// 横屏常驻态可由用户收成 `.rail` 窄条。
     private func iPadSidebarShell(windowWidth: CGFloat) -> some View {
         let autoVisibility = HoloLayoutPolicy.defaultSidebarVisibility(windowWidth: windowWidth)
         let visibility: HoloLayoutPolicy.SidebarVisibility =
@@ -344,6 +366,16 @@ struct ContentView: View {
                             .zIndex(250)
                         }
 
+                        // Esc 逐层关闭：挂视图层透明按钮，经总线分发，由 dismissIPadTopLayer 按层级响应。
+                        // iPad 上键盘 Esc 只绑这一个按钮（命令面板自带的 Esc 在 iPad 上不绑快捷键）：
+                        // 同一键绑两处时面板在场会赢得按键，面板关掉后按键不会交还给这里。仅 iPad 壳层挂载。
+                        Button(String(localized: "关闭浮层")) { HoloShortcutBus.shared.post(.dismissTopLayer) }
+                            .keyboardShortcut(.escape, modifiers: [])
+                            .disabled(onboardingCoordinator.isPresented)
+                            .opacity(0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+
                         // Mac（为 iPad 设计）运行态直挂快捷键
                         if ProcessInfo.processInfo.isiOSAppOnMac {
                             Group {
@@ -364,10 +396,16 @@ struct ContentView: View {
                                     .keyboardShortcut(",", modifiers: .command)
                                 Button(String(localized: "新建")) { HoloShortcutBus.shared.post(.newItemAtCurrentModule) }
                                     .keyboardShortcut("n", modifiers: .command)
+                                Button(String(localized: "强制记一笔")) { HoloShortcutBus.shared.post(.forceNewTransaction) }
+                                    .keyboardShortcut("n", modifiers: [.command, .shift])
                                 Button(String(localized: "关闭当前模块")) { HoloShortcutBus.shared.post(.closeCurrentModule) }
                                     .keyboardShortcut("w", modifiers: .command)
                                 Button(String(localized: "在当前模块搜索")) { HoloShortcutBus.shared.post(.searchInCurrentModule) }
                                     .keyboardShortcut("f", modifiers: .command)
+                                Button(String(localized: "上一个子页签")) { HoloShortcutBus.shared.post(.cycleModuleTab(-1)) }
+                                    .keyboardShortcut("[", modifiers: .command)
+                                Button(String(localized: "下一个子页签")) { HoloShortcutBus.shared.post(.cycleModuleTab(1)) }
+                                    .keyboardShortcut("]", modifiers: .command)
                             }
                             .disabled(onboardingCoordinator.isPresented)
                             .opacity(0)

@@ -27,9 +27,14 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var homeSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// iPad v2 骨架：侧边栏是否在位（regular 宽度，即 iPad 全屏全部形态）
+    /// iPad v2 骨架：侧边栏是否在位。与 ContentView 同一口径（单一事实源 `HoloAdaptiveLayout.usesSidebarShell`）：
+    /// iPad 设备恒 true——分屏窄窗的 size class 落到 compact 时壳层仍是侧边栏，
+    /// 这里若按宽度判定会误回 iPhone 路径，侧边栏目的地就不路由；iPhone 恒 false。
     private var useIPadSidebar: Bool {
-        HoloAdaptiveLayout.isRegularWidth(homeSizeClass)
+        HoloAdaptiveLayout.usesSidebarShell(
+            isPad: HoloAdaptiveLayout.isPadDevice,
+            isRegularWidth: HoloAdaptiveLayout.isRegularWidth(homeSizeClass)
+        )
     }
 
     /// iPad 侧边栏选中的目的地（iPhone 下为常量绑定，不参与任何逻辑）
@@ -739,8 +744,19 @@ struct HomeView: View {
             // 见 docs/ipad-adaptation/plan.md §6.1
             break
 
-        case .goToSidebar, .openCommandPalette, .toggleSidebar:
-            // 由 ContentView 统一处理（iPad 改侧边栏选中态/命令面板/侧栏抽屉；iPhone 映射主 tab）
+        case .forceNewTransaction:
+            // ⌘⇧N 强制记一笔（iPad 纸本工作台 v3）：不看当前模块，直接走记一笔入口。
+            // iPhone 没有这条快捷键的消费语义，保持零变化。
+            if useIPadSidebar {
+                showAddTransactionSheet = true
+            }
+
+        case .cycleModuleTab:
+            // ⌘[ / ⌘] 切当前模块子页签：本批只发事件，消费方由后续批次在各模块接
+            break
+
+        case .goToSidebar, .openCommandPalette, .toggleSidebar, .dismissTopLayer:
+            // 由 ContentView 统一处理（iPad 改侧边栏选中态/命令面板/侧栏形态/Esc 逐层关闭；iPhone 映射主 tab）
             break
 
         case .switchToThoughts, .switchToTasks:
