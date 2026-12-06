@@ -305,9 +305,6 @@ final class HoloTodayViewModel: ObservableObject {
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: self?.debounceInterval ?? 100_000_000)
-            // 主线程治理（2026-12-06）：重建今日快照约 100~300ms，手指还在屏幕上时先让一让
-            //（短静默窗 + 最长 1.5s 兜底，页面不会因此显得没反应）
-            await HoloInteractionGate.shared.waitUntilIdle(quietInterval: 0.25, maxWait: 1.5)
             guard !Task.isCancelled else { return }
             await self?.refreshNow()
         }
