@@ -4115,6 +4115,16 @@
         }
       }
     },
+    "%@，进度 %lld / %lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@，进度 %2$lld / %3$lld"
+          }
+        }
+      }
+    },
     "%@，选择日期" : {
       "localizations" : {
         "en" : {
@@ -14380,6 +14390,22 @@
         }
       }
     },
+    "上一个子页签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous Tab"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一個子頁簽"
+          }
+        }
+      }
+    },
     "上一个月" : {
       "localizations" : {
         "en" : {
@@ -15183,6 +15209,22 @@
     },
     "下一个" : {
 
+    },
+    "下一个子页签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Tab"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一個子頁簽"
+          }
+        }
+      }
     },
     "下一个月" : {
       "localizations" : {
@@ -19811,6 +19853,9 @@
         }
       }
     },
+    "今天不做" : {
+
+    },
     "今天习惯完成了吗" : {
       "localizations" : {
         "en" : {
@@ -20216,6 +20261,9 @@
           }
         }
       }
+    },
+    "今天已花" : {
+
     },
     "今天已記錄 %lld 項" : {
       "extractionState" : "stale",
@@ -20848,6 +20896,9 @@
         }
       }
     },
+    "今天的日常都完成了" : {
+
+    },
     "今天的深度分析额度已用完，请在额度重置后再试" : {
       "localizations" : {
         "en" : {
@@ -21047,6 +21098,9 @@
         }
       }
     },
+    "今天要控制" : {
+
+    },
     "今天记得打卡" : {
       "localizations" : {
         "en" : {
@@ -21115,6 +21169,9 @@
           }
         }
       }
+    },
+    "今天还有" : {
+
     },
     "今天还未完成记录" : {
 
@@ -21523,6 +21580,9 @@
           }
         }
       }
+    },
+    "今日判断" : {
+
     },
     "今日剩余 %lld 项未完成" : {
 
@@ -26017,6 +26077,9 @@
     "保存确认" : {
 
     },
+    "保存记录" : {
+
+    },
     "保存附件失败" : {
       "localizations" : {
         "en" : {
@@ -29507,9 +29570,6 @@
         }
       }
     },
-    "关注中的目标" : {
-
-    },
     "关系已按原文核对" : {
       "localizations" : {
         "en" : {
@@ -30048,6 +30108,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "關閉智慧總結"
+          }
+        }
+      }
+    },
+    "关闭浮层" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss Overlay"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉浮層"
           }
         }
       }
@@ -43166,6 +43242,7 @@
 
     },
     "在左侧轻点任务，详情和编辑会在这里展开" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -43182,6 +43259,7 @@
       }
     },
     "在左侧轻点卡片，在这里展开编辑" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -49041,6 +49119,12 @@
 
     },
     "左侧、音量键上方" : {
+
+    },
+    "左侧轻点一张卡片，在这里阅读和编辑。" : {
+
+    },
+    "左侧轻点一条，详情和编辑在这里展开。" : {
 
     },
     "左右滑动，翻看下一张" : {
@@ -56569,6 +56653,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "張"
+          }
+        }
+      }
+    },
+    "强制记一笔" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Expense Anywhere"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "強制記一筆"
           }
         }
       }
@@ -72150,6 +72250,9 @@
     "日子里的小小积累" : {
 
     },
+    "日常" : {
+
+    },
     "日常习惯" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -72169,6 +72272,16 @@
     },
     "日常入口" : {
 
+    },
+    "日常完成 %lld / %lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "日常完成 %1$lld / %2$lld"
+          }
+        }
+      }
     },
     "日常开支控制在合理范围" : {
       "localizations" : {
@@ -80547,6 +80660,9 @@
         }
       }
     },
+    "来自 %@" : {
+
+    },
     "来自：%@" : {
       "localizations" : {
         "en" : {
@@ -83717,6 +83833,9 @@
         }
       }
     },
+    "正在梳理今天…" : {
+
+    },
     "正在检查 iCloud 状态" : {
 
     },
@@ -86443,6 +86562,9 @@
           }
         }
       }
+    },
+    "比如：晚上回得晚，留两件轻的" : {
+
     },
     "比如：这次是替朋友买的，我没养猫" : {
 
@@ -104005,6 +104127,9 @@
         }
       }
     },
+    "记录当前数值（直接覆盖当日最新测算）" : {
+
+    },
     "记录当前水平，进度取最新一条计算" : {
       "localizations" : {
         "en" : {
@@ -104174,6 +104299,9 @@
 
     },
     "记录本次数值" : {
+
+    },
+    "记录本次新增数量（自动累计到今日）" : {
 
     },
     "记录来源" : {
@@ -112675,6 +112803,9 @@
         }
       }
     },
+    "还差 %lld 个" : {
+
+    },
     "还是放回来" : {
       "localizations" : {
         "en" : {
@@ -113309,6 +113440,12 @@
         }
       }
     },
+    "还没有打开的任务" : {
+
+    },
+    "还没有打开的想法" : {
+
+    },
     "还没有收藏的报告" : {
       "localizations" : {
         "en" : {
@@ -113530,6 +113667,9 @@
 
     },
     "还没有记录大件物品" : {
+
+    },
+    "还没有设置日常习惯" : {
 
     },
     "还没有账户" : {
@@ -116204,6 +116344,9 @@
         }
       }
     },
+    "这条不适用我" : {
+
+    },
     "这条任务已被删除" : {
       "localizations" : {
         "en" : {
@@ -118814,6 +118957,7 @@
       }
     },
     "选一条任务查看" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -118830,6 +118974,7 @@
       }
     },
     "选一条想法打开" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -120817,6 +120962,9 @@
     "重心校准" : {
 
     },
+    "重排" : {
+
+    },
     "重新出现在今天" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -122024,6 +122172,9 @@
           }
         }
       }
+    },
+    "钱" : {
+
     },
     "钱包在休息的一周" : {
       "localizations" : {
@@ -125144,70 +125295,6 @@
     },
     "鼓掌" : {
 
-    },
-    "强制记一笔": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add Expense Anywhere"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "強制記一筆"
-          }
-        }
-      }
-    },
-    "上一个子页签": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previous Tab"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上一個子頁簽"
-          }
-        }
-      }
-    },
-    "下一个子页签": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Next Tab"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下一個子頁簽"
-          }
-        }
-      }
-    },
-    "关闭浮层": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dismiss Overlay"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "關閉浮層"
-          }
-        }
-      }
     }
   },
   "version" : "1.0"
