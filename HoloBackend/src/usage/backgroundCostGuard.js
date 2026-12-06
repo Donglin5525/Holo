@@ -25,6 +25,8 @@ export const BACKGROUND_PURPOSES = new Set([
   "discovery_topic_v1",
   // v4 洞察化（2026-11-20）：每天一条的洞察生成，后台成本桶（与画像合成同口径）。
   "discovery_insight_v2",
+  // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：每日首开 1 次后台轻量编排。
+  "today_daily_brief",
 ]);
 
 export const BACKGROUND_PATHS = {
