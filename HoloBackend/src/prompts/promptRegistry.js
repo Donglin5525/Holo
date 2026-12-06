@@ -110,7 +110,8 @@ const PROMPT_VERSIONS = {
   // v2：补「平淡数据情绪化包装」反例（离线评测 04-all-bland 组实锤出伪洞察）。
   discovery_insight_v2: 2,
   // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：仅输出平实自然人话与受控行动键。
-  today_daily_brief: 1,
+  // v2（2026-12-06 今天页重做）：输出契约加 claims，把 openingLine 中的事实短句绑定到输入实体，供客户端生成依据与纠错。
+  today_daily_brief: 2,
 };
 const PROMPT_CONTRACT_APPENDICES = {
   system_prompt: [defaultPrompts._consumer_readable_answer_v1_contract],
