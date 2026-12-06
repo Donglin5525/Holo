@@ -368,6 +368,9 @@
         }
       }
     },
+    " %@ " : {
+
+    },
     " %lld 时" : {
       "localizations" : {
         "en" : {
@@ -2562,9 +2565,6 @@
         }
       }
     },
-    "%@\n提醒你打卡？" : {
-
-    },
     "%@ - %@" : {
       "localizations" : {
         "en" : {
@@ -4020,6 +4020,23 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@，下一站 %2$lld %3$@"
+          }
+        }
+      }
+    },
+    "%@，修改时间" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, change time"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，修改時間"
           }
         }
       }
@@ -5853,6 +5870,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 分鐘"
+          }
+        }
+      }
+    },
+    "%lld 分钟 · 休息 %lld 分" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min · %lld min break"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分鐘 · 休息 %lld 分"
+          }
+        }
+      }
+    },
+    "%lld 分钟 · 休息 %lld 分 ›" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min · %lld min break ›"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分鐘 · 休息 %lld 分 ›"
           }
         }
       }
@@ -7862,6 +7913,7 @@
       }
     },
     "•" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10331,6 +10383,7 @@
 
     },
     "AI 整理" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -11992,9 +12045,6 @@
         }
       }
     },
-    "Holo 是什么" : {
-
-    },
     "Holo 是怎么看出来的" : {
 
     },
@@ -12373,6 +12423,9 @@
           }
         }
       }
+    },
+    "HoloAI" : {
+
     },
     "HoloAI Agent" : {
       "localizations" : {
@@ -13332,6 +13385,23 @@
         }
       }
     },
+    "一个习惯" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One habit"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一個習慣"
+          }
+        }
+      }
+    },
     "一个任务链接多个事项会在多个事项下重复计入" : {
       "localizations" : {
         "en" : {
@@ -13382,8 +13452,22 @@
         }
       }
     },
-    "一个把生活记录在一起的地方——念头、账单、待办、习惯，时间久了，汇成你的记忆。" : {
-
+    "一个目标" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One goal"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一個目標"
+          }
+        }
+      }
     },
     "一个问题已解决" : {
       "localizations" : {
@@ -13413,6 +13497,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一些微小而持續的完成，構成了這一天。"
+          }
+        }
+      }
+    },
+    "一件待办" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One task"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一件待辦"
           }
         }
       }
@@ -13448,6 +13549,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一句備註 · 未來翻到這頁時會心一笑的那種"
+          }
+        }
+      }
+    },
+    "一句话" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One thought"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一句話"
           }
         }
       }
@@ -13520,9 +13638,6 @@
           }
         }
       }
-    },
-    "一句话记录，不用先找入口" : {
-
     },
     "一句话记账、建待办额度大幅提升，开通后立即可用" : {
 
@@ -13979,6 +14094,23 @@
     },
     "一笔账、一个念头，或一次习惯打卡。" : {
 
+    },
+    "一笔钱" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One expense"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一筆錢"
+          }
+        }
+      }
     },
     "一级分类" : {
       "localizations" : {
@@ -15802,6 +15934,23 @@
     "不对就改，缺了就加" : {
 
     },
+    "不开启也能正常使用记账、待办、习惯、目标和想法等所有本地记录功能。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can keep using expenses, tasks, habits, goals, and thoughts locally even without turning AI on."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不開啟也能正常使用記帳、待辦、習慣、目標和想法等所有本機記錄功能。"
+          }
+        }
+      }
+    },
     "不开通知也不影响记账：快捷指令运行完会直接显示结果。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15901,6 +16050,7 @@
       }
     },
     "不授权也可以继续使用本地记账、待办、习惯和想法功能。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15983,6 +16133,23 @@
         }
       }
     },
+    "不用一次把所有功能都用起来——挑一件今天最顺手的小事记下，慢慢攒出属于你自己的人生数据库。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No need to use everything at once—start with one easy entry today and build your own personal database over time."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不用一次把所有功能都用起來——挑一件今天最順手的小事記下，慢慢攢出屬於你自己的人生資料庫。"
+          }
+        }
+      }
+    },
     "不用了" : {
       "localizations" : {
         "en" : {
@@ -16031,6 +16198,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不用想“該去哪記”——直接告訴 Holo 一件事，比如“午飯花了 35 元”，它會幫你記好。右邊是記憶長廊，你的記錄會自動匯成那裡。"
+          }
+        }
+      }
+    },
+    "不用每次重新介绍自己——它会记住你的近况和长期变化，越聊越懂你。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No need to reintroduce yourself—Holo remembers your recent shifts and long-term context."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不用每次重新介紹自己——它會記住你的近況和長期變化，越聊越懂你。"
           }
         }
       }
@@ -17250,6 +17434,7 @@
       }
     },
     "主题保存失败，请再试一次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17596,6 +17781,7 @@
 
     },
     "之后可以在 HoloAI 数据授权中随时开启或撤回，也可以单独关闭想法自动整理。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20117,6 +20303,23 @@
         }
       }
     },
+    "今天想先记点什么？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What would you like to jot down first?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天想先記點什麼？"
+          }
+        }
+      }
+    },
     "今天想起一条想法" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -20162,6 +20365,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "今天截止"
+          }
+        }
+      }
+    },
+    "今天打完卡就不会再打扰你，每周也会送你一份本周回顾。时间随时可以改，也可以在设置里关掉。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once checked in today, we won't nudge you again—plus you'll get a weekly recap. Change the time or turn it off anytime in Settings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天打完卡就不會再打擾你，每週也會送你一份本週回顧。時間隨時可以改，也可以在設定裡關掉。"
           }
         }
       }
@@ -24502,6 +24722,7 @@
       }
     },
     "你的人生数据库。帮你记下生活、安排事情，并慢慢看见自己的变化。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24960,6 +25181,23 @@
         }
       }
     },
+    "使用 HoloAI 对话、分析洞察、语音转文字，或自动整理想法时，为了完成这些功能，你本次输入的内容以及相关的财务、待办、习惯、想法、健康摘要或语音片段，会加密发送给第三方 AI 与语音服务处理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you use HoloAI chat, insights, voice-to-text, or automatic note organizing, your prompt along with relevant snippets (finance, tasks, habits, thoughts, health summaries, or voice clips) is sent encrypted to third-party AI and speech services."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 HoloAI 對話、分析洞察、語音轉文字，或自動整理想法時，為了完成這些功能，你本次輸入的內容以及相關的財務、待辦、習慣、想法、健康摘要或語音片段，會加密發送給第三方 AI 與語音服務處理。"
+          }
+        }
+      }
+    },
     "使用「" : {
 
     },
@@ -25098,6 +25336,7 @@
       }
     },
     "例如：小满" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -26274,6 +26513,23 @@
         }
       }
     },
+    "修改时间" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change time"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改時間"
+          }
+        }
+      }
+    },
     "修改期初余额" : {
       "localizations" : {
         "en" : {
@@ -27219,9 +27475,6 @@
         }
       }
     },
-    "像聊天一样，直接问自己的数据" : {
-
-    },
     "允许 AI 数据处理" : {
       "localizations" : {
         "en" : {
@@ -27346,6 +27599,23 @@
     "允许通知" : {
 
     },
+    "允许通知后，设了时间的待办会准时提醒你；平时不会乱发消息，随时可以在设置里关掉。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With notifications on, timed tasks remind you right on time—no noise otherwise, and you can turn it off anytime in Settings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許通知後，設了時間的待辦會準時提醒你；平時不會亂發訊息，隨時可以在設定裡關掉。"
+          }
+        }
+      }
+    },
     "元" : {
       "localizations" : {
         "en" : {
@@ -27377,6 +27647,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "先不歸檔"
+          }
+        }
+      }
+    },
+    "先不提醒，进入 Holo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not now, enter Holo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先不提醒，進入 Holo"
           }
         }
       }
@@ -27433,6 +27720,7 @@
 
     },
     "先不选，之后再说" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27669,6 +27957,23 @@
     "先放一放" : {
 
     },
+    "先放心用，用到提醒或 AI 时再问你。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feel free to explore—we'll only ask when you use reminders or AI."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先放心用，用到提醒或 AI 時再問你。"
+          }
+        }
+      }
+    },
     "先放着，等我回来" : {
 
     },
@@ -27838,6 +28143,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "先跳過這個問題"
+          }
+        }
+      }
+    },
+    "先逛逛，之后再说" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Look around first"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先逛逛，之後再說"
           }
         }
       }
@@ -30115,6 +30437,23 @@
         }
       }
     },
+    "再记一件" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record another"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再記一件"
+          }
+        }
+      }
+    },
     "再记一次看变化" : {
 
     },
@@ -31173,6 +31512,23 @@
         }
       }
     },
+    "最近想做成的一件事" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something you want to accomplish"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近想做成的一件事"
+          }
+        }
+      }
+    },
     "最近想法 · %@" : {
       "localizations" : {
         "en" : {
@@ -31823,6 +32179,23 @@
     "写给现在的自己一句话，比如重心已经转向了更让你充实的事…" : {
 
     },
+    "写给第一次打开 Holo 的你" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A note for your first time in Holo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寫給第一次打開 Holo 的你"
+          }
+        }
+      }
+    },
     "农历" : {
       "localizations" : {
         "en" : {
@@ -32212,6 +32585,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "減少"
+          }
+        }
+      }
+    },
+    "减少 5 分钟" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subtract 5 minutes"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "減少 5 分鐘"
           }
         }
       }
@@ -33114,6 +33504,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "剛剛記錄"
+          }
+        }
+      }
+    },
+    "刚花的一笔，或者昨天的都行" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something you just spent, or even from yesterday"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剛花的一筆，或者昨天的都行"
           }
         }
       }
@@ -35105,6 +35512,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "別斷了今天"
+          }
+        }
+      }
+    },
+    "别的 AI 读遍全世界，唯独没读过你。\nHolo 只读你写下的生活——越记越懂你。哪天它会冷不丁把你问住：你嘴上说无所谓的那件事，怎么写了十一回？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other AIs have read the whole world, but never you.\nHolo reads only what you write—and gets to know you over time. One day it may ask: that thing you say you don't care about—why have you written about it eleven times?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別的 AI 讀遍全世界，唯獨沒讀過你。\nHolo 只讀你寫下的生活——越記越懂你。哪天它會冷不丁把你問住：你嘴上說無所謂的那件事，怎麼寫了十一回？"
           }
         }
       }
@@ -38717,8 +39141,22 @@
         }
       }
     },
-    "只发打卡提醒，今天都完成了就不打扰。每周四晚上还会有一封本周回顾。随时可以在设置里关掉。" : {
-
+    "只发送完成当前功能所需的必要信息，不会把你的内容拿去做广告。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the information needed for the feature is sent—never used for advertising."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只發送完成目前功能所需的必要資訊，不會把你的內容拿去做廣告。"
+          }
+        }
+      }
     },
     "只在你使用相关 AI 功能，或主动开启自动形成记忆后处理必要数据。" : {
       "extractionState" : "stale",
@@ -38738,6 +39176,7 @@
       }
     },
     "只在你使用相关 AI 功能，或由想法自动整理（自动形成记忆，默认开启）处理必要数据。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39059,6 +39498,7 @@
 
     },
     "可以先选几个方向，也可以直接跳过——主题会从你的想法里长出来，Holo 攒够同类想法后会建议你建立主题。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39712,6 +40152,23 @@
         }
       }
     },
+    "合适的保留，不合适的拒绝" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the ones that fit and reject the rest"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合適的保留，不合適的拒絕"
+          }
+        }
+      }
+    },
     "同一时间安排了多项任务，点击查看各自详情。" : {
       "localizations" : {
         "en" : {
@@ -39750,7 +40207,25 @@
     "同意后回到这里再点「分析目标」即可；原计划不受影响。" : {
 
     },
+    "同意并开启" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agree & enable"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同意並開啟"
+          }
+        }
+      }
+    },
     "同意并开始使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -42526,6 +43001,23 @@
         }
       }
     },
+    "在 Holo 里可以记这些" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you can keep in Holo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Holo 裡可以記這些"
+          }
+        }
+      }
+    },
     "在 HoloAI 打开「一个发现」可以查看本机整理状态。点「对，记住」才会把规律保存为你确认过的记忆。" : {
 
     },
@@ -43506,6 +43998,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "增"
+          }
+        }
+      }
+    },
+    "增加 5 分钟" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add 5 minutes"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "增加 5 分鐘"
           }
         }
       }
@@ -44808,6 +45317,23 @@
         }
       }
     },
+    "如何使用 Holo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to use Holo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如何使用 Holo"
+          }
+        }
+      }
+    },
     "如何导出账单" : {
       "localizations" : {
         "en" : {
@@ -44889,6 +45415,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "如果只是不想影響回答，「不再使用」更合適"
+          }
+        }
+      }
+    },
+    "如果有 Apple Watch，可以开启苹果健康同步，让 Holo 结合你的睡眠和运动状态一起分析。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With an Apple Watch, sync Apple Health so Holo can weave your sleep and movement into insights."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果有 Apple Watch，可以開啟 Apple 健康同步，讓 Holo 結合你的睡眠和運動狀態一起分析。"
           }
         }
       }
@@ -46211,6 +46754,23 @@
         }
       }
     },
+    "定下想达成的目标，把相关的习惯、待办和进度连在一起看。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set the goals you want to reach and see related habits, tasks, and progress together."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定下想達成的目標，把相關的習慣、待辦和進度連在一起看。"
+          }
+        }
+      }
+    },
     "定个「%@」目标" : {
       "localizations" : {
         "en" : {
@@ -46544,6 +47104,7 @@
       }
     },
     "对 Holo 说一句话试试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50660,86 +51221,6 @@
         }
       }
     },
-    "样式" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Style"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "樣式"
-          }
-        }
-      }
-    },
-    "记录样式：%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record style: %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記錄樣式：%@"
-          }
-        }
-      }
-    },
-    "选择一条想法" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select a thought"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇一條想法"
-          }
-        }
-      }
-    },
-    "合适的保留，不合适的拒绝" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep the ones that fit and reject the rest"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "合適的保留，不合適的拒絕"
-          }
-        }
-      }
-    },
-    "视图" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "View"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "視圖"
-          }
-        }
-      }
-    },
     "已归档 · %lld 个" : {
       "localizations" : {
         "en" : {
@@ -53991,6 +54472,7 @@
       }
     },
     "已选择" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -54247,9 +54729,6 @@
         }
       }
     },
-    "希望我怎么称呼你？（可选）" : {
-
-    },
     "希望我怎么称呼你？（选填）" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -54397,6 +54876,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "幫我理一理"
+          }
+        }
+      }
+    },
+    "帮我理清一个想达成的目标" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help me clarify a goal I want to achieve"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "幫我理清一個想達成的目標"
           }
         }
       }
@@ -55366,6 +55862,40 @@
     "开启 7 天免费试用" : {
 
     },
+    "开启 AI 功能前，先向你说明" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before turning on AI features"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 AI 功能前，先向你說明"
+          }
+        }
+      }
+    },
+    "开启 AI 功能后，才能继续一起规划目标。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable AI features first to continue planning your goal together."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 AI 功能後，才能繼續一起規劃目標。"
+          }
+        }
+      }
+    },
     "开启 AI 图片识别" : {
       "localizations" : {
         "en" : {
@@ -55730,6 +56260,23 @@
         }
       }
     },
+    "开始了。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Started."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始了。"
+          }
+        }
+      }
+    },
     "开始使用" : {
       "localizations" : {
         "en" : {
@@ -55747,6 +56294,7 @@
       }
     },
     "开始前，确认一项授权" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -56089,22 +56637,6 @@
         }
       }
     },
-    "移出归档" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unarchive"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移出歸檔"
-          }
-        }
-      }
-    },
     "归档「%@」后，它会从今天隐藏，历史记录全部保留。" : {
       "localizations" : {
         "en" : {
@@ -56289,6 +56821,7 @@
       }
     },
     "当你使用 HoloAI、AI 洞察、语音转文字，或在保存想法后（想法自动整理默认开启），完成该功能所需的信息，以及财务、习惯、待办、想法、健康摘要或语音片段，会经 Holo 后端发送给第三方 AI 或语音服务处理。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57531,6 +58064,23 @@
     },
     "待办内容不够明确，请核对后存入收件箱。" : {
 
+    },
+    "待办到点时，\n要提醒你吗？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Want a reminder when tasks are due?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待辦到點時，\n要提醒你嗎？"
+          }
+        }
+      }
     },
     "待办加载失败" : {
       "localizations" : {
@@ -59652,6 +60202,7 @@
       }
     },
     "想从哪些方向开始？" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59759,6 +60310,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "想和你確認的"
+          }
+        }
+      }
+    },
+    "想坚持的一件小事" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A small routine you want to keep"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想堅持的一件小事"
           }
         }
       }
@@ -60332,6 +60900,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "憤怒"
+          }
+        }
+      }
+    },
+    "慢慢读，不用着急。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take your time."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "慢慢讀，不用著急。"
           }
         }
       }
@@ -62763,6 +63348,23 @@
     "把每一笔分期账单理得清清楚楚" : {
 
     },
+    "把每天的小事随手放在这里，慢慢攒成自己的生活记录；时间久了，Holo 会帮你看清自己的变化。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drop everyday moments here and slowly build a record of your life—over time, Holo helps you see how you change."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把每天的小事隨手放在這裡，慢慢攢成自己的生活記錄；時間久了，Holo 會幫你看清自己的變化。"
+          }
+        }
+      }
+    },
     "把每月预算与消费节奏握在手里" : {
 
     },
@@ -62804,6 +63406,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把祝福說出口"
+          }
+        }
+      }
+    },
+    "把要做的事记在这里，设好时间就会按时提醒你。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep what you need to do here—set a time and Holo will remind you right on schedule."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把要做的事記在這裡，設好時間就會按時提醒你。"
           }
         }
       }
@@ -63702,6 +64321,23 @@
         }
       }
     },
+    "按主题 %@ 浏览" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse by topic %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按主題 %@ 瀏覽"
+          }
+        }
+      }
+    },
     "按主题整理今天的习惯" : {
       "localizations" : {
         "en" : {
@@ -64454,6 +65090,23 @@
         }
       }
     },
+    "按标签 %@ 浏览" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse by tag %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按標籤 %@ 瀏覽"
+          }
+        }
+      }
+    },
     "按标签 %@ 筛选" : {
       "localizations" : {
         "en" : {
@@ -64466,38 +65119,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按標籤 %@ 篩選"
-          }
-        }
-      }
-    },
-    "按主题 %@ 浏览" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Browse by topic %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按主題 %@ 瀏覽"
-          }
-        }
-      }
-    },
-    "按标签 %@ 浏览" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Browse by tag %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按標籤 %@ 瀏覽"
           }
         }
       }
@@ -65754,6 +66375,9 @@
       }
     },
     "提醒与自动生成分别控制。提醒时间可在「通知设置」中调整。" : {
+
+    },
+    "提醒你打卡？" : {
 
     },
     "提醒我" : {
@@ -68495,6 +69119,23 @@
         }
       }
     },
+    "放进待办清单了，重要的小事不怕忘。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to your list—nothing important gets forgotten."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放進待辦清單了，重要的小事不怕忘。"
+          }
+        }
+      }
+    },
     "效率节律" : {
 
     },
@@ -70498,6 +71139,23 @@
         }
       }
     },
+    "方向定下来，剩下的日子一步步靠近就好。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With a clear direction, just take it one step at a time."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "方向定下來，剩下的日子一步步靠近就好。"
+          }
+        }
+      }
+    },
     "方案" : {
       "localizations" : {
         "en" : {
@@ -72497,6 +73155,23 @@
         }
       }
     },
+    "明天要做的一件事" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One thing to do tomorrow"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明天要做的一件事"
+          }
+        }
+      }
+    },
     "明暗模式" : {
 
     },
@@ -72668,6 +73343,7 @@
 
     },
     "昵称" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -73324,7 +74000,25 @@
         }
       }
     },
+    "暂不开启" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not now"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫不開啟"
+          }
+        }
+      }
+    },
     "暂不授权，先进入 Holo" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -75659,6 +76353,23 @@
     },
     "有些标签下的想法，可以只属于你自己。标记后它们不参与任何 AI 归类与分析。" : {
 
+    },
+    "有人这样记日子：\n细大必书，积玉碎金；\n一日不定几例，一事一条：\n所读何书，所见何人，所遇何事，\n皆日常直录——以记事为要，议论次之。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone kept days like this:\nwrite down everything, big or small;\none entry per moment, as many as the day holds:\nwhat you read, who you met, what happened—\nrecorded plainly as it was."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人這樣記日子：\n細大必書，積玉碎金；\n一日不定幾例，一事一條：\n所讀何書，所見何人，所遇何事，\n皆日常直錄——以記事為要，議論次之。"
+          }
+        }
+      }
     },
     "有今天到期的任务需要先确认放下风险。" : {
       "localizations" : {
@@ -80277,22 +80988,6 @@
     "查看全部任务" : {
 
     },
-    "查看待确认的主题归属" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review pending topic suggestions"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看待確認的主題歸屬"
-          }
-        }
-      }
-    },
     "查看全部来源" : {
 
     },
@@ -80571,6 +81266,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查看當前範圍逾期任務 %lld 項"
+          }
+        }
+      }
+    },
+    "查看待确认的主题归属" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review pending topic suggestions"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看待確認的主題歸屬"
           }
         }
       }
@@ -81549,6 +82261,23 @@
     "树木" : {
 
     },
+    "样式" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Style"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "樣式"
+          }
+        }
+      }
+    },
     "样式：" : {
 
     },
@@ -82134,6 +82863,23 @@
         }
       }
     },
+    "欢迎使用 Holo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Welcome to Holo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歡迎使用 Holo"
+          }
+        }
+      }
+    },
     "欢迎来到记忆长廊" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -82217,22 +82963,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在從 iCloud 恢復資料，稍等片刻就會顯示"
-          }
-        }
-      }
-    },
-    "正在打开 Holo…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opening Holo…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在開啟 Holo…"
           }
         }
       }
@@ -82648,6 +83378,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在想清楚"
+          }
+        }
+      }
+    },
+    "正在打开 Holo…" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening Holo…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在開啟 Holo…"
           }
         }
       }
@@ -83584,6 +84331,23 @@
         }
       }
     },
+    "此刻在想什么，一句就够" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whatever is on your mind right now—one line is enough"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此刻在想什麼，一句就夠"
+          }
+        }
+      }
+    },
     "此前 28 天" : {
 
     },
@@ -84369,8 +85133,93 @@
         }
       }
     },
+    "每周会提醒你回头翻翻这周记下的内容，平时不会打扰你，随时可以在设置里关掉。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A weekly nudge to look back on your notes—quiet otherwise, and you can turn it off anytime in Settings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每週會提醒你回頭翻翻這週記下的內容，平時不會打擾你，隨時可以在設定裡關掉。"
+          }
+        }
+      }
+    },
+    "每周会提醒你看看目标进度和这周的记录，平时不会打扰你，随时可以在设置里关掉。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A weekly nudge to check your goal progress and notes—quiet otherwise, and you can turn it off anytime in Settings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每週會提醒你看看目標進度和這週的記錄，平時不會打擾你，隨時可以在設定裡關掉。"
+          }
+        }
+      }
+    },
+    "每周会送你一份本周回顾，帮你看看这周的花销和记录；平时不会打扰你，随时可以在设置里关掉。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll get a weekly recap of your spending and notes—quiet the rest of the time, and you can turn it off anytime in Settings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每週會送你一份本週回顧，幫你看看這週的花銷和記錄；平時不會打擾你，隨時可以在設定裡關掉。"
+          }
+        }
+      }
+    },
     "每周最多 5 件「一个发现」" : {
 
+    },
+    "每周回头看看进度，\n要提醒你吗？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Want a weekly goal check-in reminder?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每週回頭看看進度，\n要提醒你嗎？"
+          }
+        }
+      }
+    },
+    "每周回看一次，\n要提醒你吗？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Want a weekly look-back reminder?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每週回看一次，\n要提醒你嗎？"
+          }
+        }
+      }
     },
     "每周回顾" : {
       "localizations" : {
@@ -84433,6 +85282,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每週完成率"
+          }
+        }
+      }
+    },
+    "每周帮你理一遍，\n要提醒你吗？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Want a weekly check-in reminder?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每週幫你理一遍，\n要提醒你嗎？"
           }
         }
       }
@@ -84664,6 +85530,23 @@
     },
     "每天%@" : {
 
+    },
+    "每天点一下就算数，漏了也没关系。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One tap a day counts—and missing a day is completely fine."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天點一下就算數，漏了也沒關係。"
+          }
+        }
+      }
     },
     "每天的最新值" : {
       "extractionState" : "stale",
@@ -85565,6 +86448,7 @@
 
     },
     "比如“午饭花了 35 元”" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -86299,22 +87183,6 @@
     },
     "没有找到相关想法" : {
 
-    },
-    "这里还没有想法" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No thoughts here yet"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這裡還沒有想法"
-          }
-        }
-      }
     },
     "没有找到相关支出" : {
 
@@ -90719,9 +91587,6 @@
     "生活观察" : {
 
     },
-    "生活轨迹串成时间线，方便回看" : {
-
-    },
     "生活闭环" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -93239,6 +94104,23 @@
         }
       }
     },
+    "知道了，去记第一件" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it, let's start"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知道了，去記第一件"
+          }
+        }
+      }
+    },
     "知道了，开始云端分析" : {
       "localizations" : {
         "en" : {
@@ -94258,6 +95140,23 @@
     "社交" : {
 
     },
+    "视图" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "視圖"
+          }
+        }
+      }
+    },
     "视图开关" : {
       "localizations" : {
         "en" : {
@@ -94545,6 +95444,23 @@
     },
     "移出后，Holo 不会再使用「%@」这条画像。" : {
 
+    },
+    "移出归档" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unarchive"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移出歸檔"
+          }
+        }
+      }
     },
     "移出文件夹" : {
       "localizations" : {
@@ -95357,6 +96273,23 @@
         }
       }
     },
+    "立好了。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goal set."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立好了。"
+          }
+        }
+      }
+    },
     "立春" : {
       "localizations" : {
         "en" : {
@@ -95742,6 +96675,7 @@
       }
     },
     "第 %lld 步，共 %lld 步" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99911,6 +100845,7 @@
 
     },
     "自定义主题" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -102543,8 +103478,42 @@
         }
       }
     },
+    "记上几笔之后，钱花去哪儿了就会一目了然。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After a few entries, you'll clearly see where your money goes."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記上幾筆之後，錢花去哪兒了就會一目瞭然。"
+          }
+        }
+      }
+    },
     "记下一个日子，\n以后每年回来写一句话。" : {
 
+    },
+    "记下了。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noted."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記下了。"
+          }
+        }
+      }
     },
     "记下每次的数值，例如体重、时长" : {
       "extractionState" : "stale",
@@ -103213,6 +104182,23 @@
     "记录样式" : {
 
     },
+    "记录样式：%@" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record style: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄樣式：%@"
+          }
+        }
+      }
+    },
     "记录检查" : {
       "localizations" : {
         "en" : {
@@ -103225,6 +104211,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "記錄檢查"
+          }
+        }
+      }
+    },
+    "记录每天想坚持的小事，打卡看得见，慢慢攒出自己的节奏。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Track the small daily habits you want to keep—check-ins stay visible and build your own rhythm."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄每天想堅持的小事，打卡看得見，慢慢攢出自己的節奏。"
           }
         }
       }
@@ -105770,6 +106773,7 @@
       }
     },
     "请先在「设置 → HoloAI 数据授权」开启授权，再回来继续。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -109047,6 +110051,7 @@
       }
     },
     "跳过引导" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -111259,9 +112264,6 @@
           }
         }
       }
-    },
-    "返回上一步" : {
-
     },
     "返回今天" : {
 
@@ -114116,6 +115118,23 @@
         }
       }
     },
+    "这句话会留着。日子久了翻回来，常会愣一下。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This thought stays safe. Looking back months later often surprises you."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這句話會留著。日子久了翻回來，常會愣一下。"
+          }
+        }
+      }
+    },
     "这句话里既有要办的事，又有整理今天的安排。先处理哪一个？回我「整理」或把要办的事再说一遍。" : {
       "localizations" : {
         "en" : {
@@ -116544,6 +117563,23 @@
         }
       }
     },
+    "这里还没有想法" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No thoughts here yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡還沒有想法"
+          }
+        }
+      }
+    },
     "这项%@还需要核对，请单独补充。" : {
 
     },
@@ -116568,6 +117604,23 @@
     },
     "这项记录的状态已变化，请重新核对目标。" : {
 
+    },
+    "进入 Holo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter Holo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進入 Holo"
+          }
+        }
+      }
     },
     "进入最近删除，30 天内可恢复" : {
       "localizations" : {
@@ -116600,9 +117653,6 @@
           }
         }
       }
-    },
-    "进入后有一篇欢迎笔记，带你逛完各个模块" : {
-
     },
     "进入统计分析页" : {
       "localizations" : {
@@ -117746,6 +118796,23 @@
         }
       }
     },
+    "选一件顺手的开始" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick whatever feels easiest to start"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選一件順手的開始"
+          }
+        }
+      }
+    },
     "选一条任务查看" : {
       "localizations" : {
         "en" : {
@@ -117995,6 +119062,23 @@
         }
       }
     },
+    "选择一条想法" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a thought"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇一條想法"
+          }
+        }
+      }
+    },
     "选择主题 ›" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -118149,6 +119233,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇引用"
+          }
+        }
+      }
+    },
+    "选择打卡提醒时间" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose reminder time"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇打卡提醒時間"
           }
         }
       }
@@ -121889,6 +122990,23 @@
         }
       }
     },
+    "随手记下当下的念头，用 #标签 和 @引用 把相关的想法串起来。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jot down thoughts on the spot and connect related ones with #tags and @mentions."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隨手記下當下的念頭，用 #標籤 和 @引用 把相關的想法串起來。"
+          }
+        }
+      }
+    },
     "随手记录时，Holo 根据想法内容归入已有主题，积累同一方向后自动形成新主题；这些功能默认开启，关闭后停止新的 AI 处理，已形成的主题和手动标签保留。处理时会将必要的脱敏正文和少量相关想法交给 AI 服务核对；需要你已授予 HoloAI 数据处理授权。" : {
 
     },
@@ -121905,6 +123023,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隨手記錄時，Holo 根據筆記內容把筆記歸入已有主題，積累同一方向後自動形成新主題；這些功能預設開啟，關閉後停止新的 AI 處理，已形成的主題和手動標籤保留。處理時會將必要的脫敏正文和少量相關筆記交給 AI 服務核對；需要你已授予 HoloAI 資料處理授權。"
+          }
+        }
+      }
+    },
+    "随手记账、管账户、看预算，每笔钱花在哪儿都清清楚楚。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Track expenses, accounts, and budgets effortlessly so every dollar has a place."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隨手記帳、管帳戶、看預算，每筆錢花在哪兒都清清楚楚。"
+          }
+        }
+      }
+    },
+    "随时可以在「设置 → HoloAI」里关闭授权，也可以单独关闭想法自动整理。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can turn this off anytime in Settings → HoloAI, or disable auto-organizing separately."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隨時可以在「設定 → HoloAI」裡關閉授權，也可以單獨關閉想法自動整理。"
           }
         }
       }
@@ -122217,6 +123369,7 @@
       }
     },
     "需要开启 AI 数据处理授权" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -123991,1077 +125144,6 @@
     },
     "鼓掌" : {
 
-    },
-    "%@，修改时间" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, change time"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@，修改時間"
-          }
-        }
-      }
-    },
-    "一个习惯" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One habit"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一個習慣"
-          }
-        }
-      }
-    },
-    "一个目标" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One goal"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一個目標"
-          }
-        }
-      }
-    },
-    "一件待办" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One task"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一件待辦"
-          }
-        }
-      }
-    },
-    "一句话" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One thought"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一句話"
-          }
-        }
-      }
-    },
-    "一笔钱" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One expense"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一筆錢"
-          }
-        }
-      }
-    },
-    "不开启也能正常使用记账、待办、习惯、目标和想法等所有本地记录功能。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can keep using expenses, tasks, habits, goals, and thoughts locally even without turning AI on."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不開啟也能正常使用記帳、待辦、習慣、目標和想法等所有本機記錄功能。"
-          }
-        }
-      }
-    },
-    "不用一次把所有功能都用起来——挑一件今天最顺手的小事记下，慢慢攒出属于你自己的人生数据库。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No need to use everything at once—start with one easy entry today and build your own personal database over time."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不用一次把所有功能都用起來——挑一件今天最順手的小事記下，慢慢攢出屬於你自己的人生資料庫。"
-          }
-        }
-      }
-    },
-    "不用每次重新介绍自己——它会记住你的近况和长期变化，越聊越懂你。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No need to reintroduce yourself—Holo remembers your recent shifts and long-term context."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不用每次重新介紹自己——它會記住你的近況和長期變化，越聊越懂你。"
-          }
-        }
-      }
-    },
-    "今天想先记点什么？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What would you like to jot down first?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天想先記點什麼？"
-          }
-        }
-      }
-    },
-    "今天打完卡就不会再打扰你，每周也会送你一份本周回顾。时间随时可以改，也可以在设置里关掉。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Once checked in today, we won't nudge you again—plus you'll get a weekly recap. Change the time or turn it off anytime in Settings."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天打完卡就不會再打擾你，每週也會送你一份本週回顧。時間隨時可以改，也可以在設定裡關掉。"
-          }
-        }
-      }
-    },
-    "使用 HoloAI 对话、分析洞察、语音转文字，或自动整理想法时，为了完成这些功能，你本次输入的内容以及相关的财务、待办、习惯、想法、健康摘要或语音片段，会加密发送给第三方 AI 与语音服务处理。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When you use HoloAI chat, insights, voice-to-text, or automatic note organizing, your prompt along with relevant snippets (finance, tasks, habits, thoughts, health summaries, or voice clips) is sent encrypted to third-party AI and speech services."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 HoloAI 對話、分析洞察、語音轉文字，或自動整理想法時，為了完成這些功能，你本次輸入的內容以及相關的財務、待辦、習慣、想法、健康摘要或語音片段，會加密發送給第三方 AI 與語音服務處理。"
-          }
-        }
-      }
-    },
-    "修改时间" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Change time"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "修改時間"
-          }
-        }
-      }
-    },
-    "允许通知后，设了时间的待办会准时提醒你；平时不会乱发消息，随时可以在设置里关掉。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "With notifications on, timed tasks remind you right on time—no noise otherwise, and you can turn it off anytime in Settings."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允許通知後，設了時間的待辦會準時提醒你；平時不會亂發訊息，隨時可以在設定裡關掉。"
-          }
-        }
-      }
-    },
-    "先不提醒，进入 Holo" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not now, enter Holo"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "先不提醒，進入 Holo"
-          }
-        }
-      }
-    },
-    "先放心用，用到提醒或 AI 时再问你。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Feel free to explore—we'll only ask when you use reminders or AI."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "先放心用，用到提醒或 AI 時再問你。"
-          }
-        }
-      }
-    },
-    "先逛逛，之后再说" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Look around first"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "先逛逛，之後再說"
-          }
-        }
-      }
-    },
-    "再记一件" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record another"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再記一件"
-          }
-        }
-      }
-    },
-    "写给第一次打开 Holo 的你" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A note for your first time in Holo"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "寫給第一次打開 Holo 的你"
-          }
-        }
-      }
-    },
-    "刚花的一笔，或者昨天的都行" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Something you just spent, or even from yesterday"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "剛花的一筆，或者昨天的都行"
-          }
-        }
-      }
-    },
-    "别的 AI 读遍全世界，唯独没读过你。\nHolo 只读你写下的生活——越记越懂你。哪天它会冷不丁把你问住：你嘴上说无所谓的那件事，怎么写了十一回？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Other AIs have read the whole world, but never you.\nHolo reads only what you write—and gets to know you over time. One day it may ask: that thing you say you don't care about—why have you written about it eleven times?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "別的 AI 讀遍全世界，唯獨沒讀過你。\nHolo 只讀你寫下的生活——越記越懂你。哪天它會冷不丁把你問住：你嘴上說無所謂的那件事，怎麼寫了十一回？"
-          }
-        }
-      }
-    },
-    "只发送完成当前功能所需的必要信息，不会把你的内容拿去做广告。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only the information needed for the feature is sent—never used for advertising."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只發送完成目前功能所需的必要資訊，不會把你的內容拿去做廣告。"
-          }
-        }
-      }
-    },
-    "同意并开启" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agree & enable"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同意並開啟"
-          }
-        }
-      }
-    },
-    "在 Holo 里可以记这些" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What you can keep in Holo"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Holo 裡可以記這些"
-          }
-        }
-      }
-    },
-    "如何使用 Holo" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How to use Holo"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如何使用 Holo"
-          }
-        }
-      }
-    },
-    "如果有 Apple Watch，可以开启苹果健康同步，让 Holo 结合你的睡眠和运动状态一起分析。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "With an Apple Watch, sync Apple Health so Holo can weave your sleep and movement into insights."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如果有 Apple Watch，可以開啟 Apple 健康同步，讓 Holo 結合你的睡眠和運動狀態一起分析。"
-          }
-        }
-      }
-    },
-    "定下想达成的目标，把相关的习惯、待办和进度连在一起看。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Set the goals you want to reach and see related habits, tasks, and progress together."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "定下想達成的目標，把相關的習慣、待辦和進度連在一起看。"
-          }
-        }
-      }
-    },
-    "帮我理清一个想达成的目标" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Help me clarify a goal I want to achieve"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "幫我理清一個想達成的目標"
-          }
-        }
-      }
-    },
-    "开启 AI 功能前，先向你说明" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Before turning on AI features"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟 AI 功能前，先向你說明"
-          }
-        }
-      }
-    },
-    "开启 AI 功能后，才能继续一起规划目标。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enable AI features first to continue planning your goal together."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟 AI 功能後，才能繼續一起規劃目標。"
-          }
-        }
-      }
-    },
-    "开始了。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Started."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開始了。"
-          }
-        }
-      }
-    },
-    "待办到点时，\n要提醒你吗？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Want a reminder when tasks are due?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待辦到點時，\n要提醒你嗎？"
-          }
-        }
-      }
-    },
-    "想坚持的一件小事" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A small routine you want to keep"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "想堅持的一件小事"
-          }
-        }
-      }
-    },
-    "慢慢读，不用着急。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take your time."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "慢慢讀，不用著急。"
-          }
-        }
-      }
-    },
-    "把每天的小事随手放在这里，慢慢攒成自己的生活记录；时间久了，Holo 会帮你看清自己的变化。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drop everyday moments here and slowly build a record of your life—over time, Holo helps you see how you change."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "把每天的小事隨手放在這裡，慢慢攢成自己的生活記錄；時間久了，Holo 會幫你看清自己的變化。"
-          }
-        }
-      }
-    },
-    "把要做的事记在这里，设好时间就会按时提醒你。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep what you need to do here—set a time and Holo will remind you right on schedule."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "把要做的事記在這裡，設好時間就會按時提醒你。"
-          }
-        }
-      }
-    },
-    "放进待办清单了，重要的小事不怕忘。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Added to your list—nothing important gets forgotten."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "放進待辦清單了，重要的小事不怕忘。"
-          }
-        }
-      }
-    },
-    "方向定下来，剩下的日子一步步靠近就好。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "With a clear direction, just take it one step at a time."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "方向定下來，剩下的日子一步步靠近就好。"
-          }
-        }
-      }
-    },
-    "明天要做的一件事" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One thing to do tomorrow"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "明天要做的一件事"
-          }
-        }
-      }
-    },
-    "暂不开启" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not now"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫不開啟"
-          }
-        }
-      }
-    },
-    "最近想做成的一件事" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Something you want to accomplish"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近想做成的一件事"
-          }
-        }
-      }
-    },
-    "有人这样记日子：\n细大必书，积玉碎金；\n一日不定几例，一事一条：\n所读何书，所见何人，所遇何事，\n皆日常直录——以记事为要，议论次之。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Someone kept days like this:\nwrite down everything, big or small;\none entry per moment, as many as the day holds:\nwhat you read, who you met, what happened—\nrecorded plainly as it was."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有人這樣記日子：\n細大必書，積玉碎金；\n一日不定幾例，一事一條：\n所讀何書，所見何人，所遇何事，\n皆日常直錄——以記事為要，議論次之。"
-          }
-        }
-      }
-    },
-    "欢迎使用 Holo" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Welcome to Holo"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "歡迎使用 Holo"
-          }
-        }
-      }
-    },
-    "此刻在想什么，一句就够" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Whatever is on your mind right now—one line is enough"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此刻在想什麼，一句就夠"
-          }
-        }
-      }
-    },
-    "每周会提醒你回头翻翻这周记下的内容，平时不会打扰你，随时可以在设置里关掉。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A weekly nudge to look back on your notes—quiet otherwise, and you can turn it off anytime in Settings."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每週會提醒你回頭翻翻這週記下的內容，平時不會打擾你，隨時可以在設定裡關掉。"
-          }
-        }
-      }
-    },
-    "每周会提醒你看看目标进度和这周的记录，平时不会打扰你，随时可以在设置里关掉。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A weekly nudge to check your goal progress and notes—quiet otherwise, and you can turn it off anytime in Settings."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每週會提醒你看看目標進度和這週的記錄，平時不會打擾你，隨時可以在設定裡關掉。"
-          }
-        }
-      }
-    },
-    "每周会送你一份本周回顾，帮你看看这周的花销和记录；平时不会打扰你，随时可以在设置里关掉。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You'll get a weekly recap of your spending and notes—quiet the rest of the time, and you can turn it off anytime in Settings."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每週會送你一份本週回顧，幫你看看這週的花銷和記錄；平時不會打擾你，隨時可以在設定裡關掉。"
-          }
-        }
-      }
-    },
-    "每周回头看看进度，\n要提醒你吗？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Want a weekly goal check-in reminder?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每週回頭看看進度，\n要提醒你嗎？"
-          }
-        }
-      }
-    },
-    "每周回看一次，\n要提醒你吗？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Want a weekly look-back reminder?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每週回看一次，\n要提醒你嗎？"
-          }
-        }
-      }
-    },
-    "每周帮你理一遍，\n要提醒你吗？" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Want a weekly check-in reminder?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每週幫你理一遍，\n要提醒你嗎？"
-          }
-        }
-      }
-    },
-    "每天点一下就算数，漏了也没关系。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One tap a day counts—and missing a day is completely fine."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每天點一下就算數，漏了也沒關係。"
-          }
-        }
-      }
-    },
-    "知道了，去记第一件" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Got it, let's start"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "知道了，去記第一件"
-          }
-        }
-      }
-    },
-    "立好了。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goal set."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "立好了。"
-          }
-        }
-      }
-    },
-    "记上几笔之后，钱花去哪儿了就会一目了然。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "After a few entries, you'll clearly see where your money goes."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記上幾筆之後，錢花去哪兒了就會一目瞭然。"
-          }
-        }
-      }
-    },
-    "记下了。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noted."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記下了。"
-          }
-        }
-      }
-    },
-    "记录每天想坚持的小事，打卡看得见，慢慢攒出自己的节奏。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Track the small daily habits you want to keep—check-ins stay visible and build your own rhythm."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記錄每天想堅持的小事，打卡看得見，慢慢攢出自己的節奏。"
-          }
-        }
-      }
-    },
-    "这句话会留着。日子久了翻回来，常会愣一下。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This thought stays safe. Looking back months later often surprises you."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這句話會留著。日子久了翻回來，常會愣一下。"
-          }
-        }
-      }
-    },
-    "进入 Holo" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter Holo"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "進入 Holo"
-          }
-        }
-      }
-    },
-    "选一件顺手的开始" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pick whatever feels easiest to start"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選一件順手的開始"
-          }
-        }
-      }
-    },
-    "选择打卡提醒时间" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose reminder time"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇打卡提醒時間"
-          }
-        }
-      }
-    },
-    "随手记下当下的念头，用 #标签 和 @引用 把相关的想法串起来。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jot down thoughts on the spot and connect related ones with #tags and @mentions."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隨手記下當下的念頭，用 #標籤 和 @引用 把相關的想法串起來。"
-          }
-        }
-      }
-    },
-    "随手记账、管账户、看预算，每笔钱花在哪儿都清清楚楚。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Track expenses, accounts, and budgets effortlessly so every dollar has a place."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隨手記帳、管帳戶、看預算，每筆錢花在哪兒都清清楚楚。"
-          }
-        }
-      }
-    },
-    "随时可以在「设置 → HoloAI」里关闭授权，也可以单独关闭想法自动整理。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can turn this off anytime in Settings → HoloAI, or disable auto-organizing separately."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隨時可以在「設定 → HoloAI」裡關閉授權，也可以單獨關閉想法自動整理。"
-          }
-        }
-      }
     }
   },
   "version" : "1.0"

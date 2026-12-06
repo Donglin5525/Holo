@@ -77,15 +77,32 @@ enum DiscoveryInsightFeedbackBridge {
     static func reject(card: DiscoveryTopicStore.QueuedCard, now: Date = Date(), directory: URL? = nil, topicStore: DiscoveryTopicStore = .shared) -> Outcome {
         guard topicStore.todayCard(now: now) == card else { return .unavailable }
         let refs = card.portraitRefs ?? []
+        let dir = directory ?? HoloPortraitSynthesisRuntime.storeDirectory()
+        var store = PortraitStore.load(directory: dir)
         if !refs.isEmpty {
-            let dir = directory ?? HoloPortraitSynthesisRuntime.storeDirectory()
-            var store = PortraitStore.load(directory: dir)
             for key in refs {
                 store.reject(key: key, reason: "发现卡「不太准」", now: now)
             }
-            do { try store.save(to: dir) }
-            catch { return .persistenceFailed }
+        } else {
+            // 纯特征洞察无现成画像引用：也把去数字核心判断写入黑名单，防止「今天」重复相同角度。
+            let angle = card.angleKey ?? card.topicKey
+            let blackKey = "discovery_reject_\(stableKey(for: angle))"
+            let rawText = card.insight ?? card.title
+            let statement = DiscoveryInsightCandidateBuilder.stripNumerals(String(rawText.prefix(60)))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !statement.isEmpty,
+               !store.rejectedBlacklist.contains(where: { $0.key.lowercased() == blackKey.lowercased() }) {
+                store.rejectedBlacklist.append(PortraitRejectedItem(
+                    key: blackKey,
+                    statement: statement,
+                    reason: "发现卡「不太准」",
+                    rejectedAt: now
+                ))
+            }
         }
+        do { try store.save(to: dir) }
+        catch { return .persistenceFailed }
+        HoloTodayBriefCacheStore.invalidateToday(directory: dir, now: now)
 
         // 先消费这张卡并写入当天标记，再把它的命题和角度加入拒绝记录。
         topicStore.consumeToday(card, now: now)

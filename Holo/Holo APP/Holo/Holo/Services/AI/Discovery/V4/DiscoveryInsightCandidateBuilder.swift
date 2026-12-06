@@ -29,7 +29,8 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
         recentTopics: [String],
         rejectedAngles: [String],
         windowDays: Int = 28,
-        now: Date = Date()
+        now: Date = Date(),
+        shortTermLedger: HoloShortTermEventLedger? = nil
     ) -> Output? {
         var features: [InsightInputPacket.FeatureItem] = []
         var slots = SlotValueTable()
@@ -81,9 +82,19 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
             }
 
         // 用户意图：目标（desiredOutcome 优先）> 想法摘录 > 想坚持的习惯；上限 10。
-        let intents = buildUserIntents(featurePacket)
+        let intents = buildUserIntents(featurePacket, shortTermLedger: shortTermLedger, now: now)
 
         guard portraitItems.count + features.count >= 3 else { return nil }
+
+        // 共用底座黑名单联动：合并「今天」或「画像」用户点「不适用我 / 不准」的规则摘要。
+        var mergedRejected = rejectedAngles
+        var seenRejected = Set(rejectedAngles)
+        for blocked in portraitStore.rejectedBlacklist {
+            let cleaned = stripNumerals(blocked.statement.trimmingCharacters(in: .whitespacesAndNewlines))
+            guard cleaned.count >= 2, seenRejected.insert(cleaned).inserted else { continue }
+            mergedRejected.append(cleaned)
+            if mergedRejected.count >= 30 { break }
+        }
 
         let packet = InsightInputPacket(
             schemaVersion: 1,
@@ -94,7 +105,7 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
             features: features,
             userIntents: Array(intents.prefix(InsightInputPacket.userIntentLimit)),
             recentTopics: Array(recentTopics.prefix(30)),
-            rejectedAngles: Array(rejectedAngles.prefix(30))
+            rejectedAngles: Array(mergedRejected.prefix(30))
         )
         return Output(packet: packet, slots: slots, teaserPhrases: keptPhrases)
     }
@@ -361,7 +372,23 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
 
     // MARK: - 用户意图（goal > thought > habit）
 
-    private static func buildUserIntents(_ packet: CrossDomainFeaturePacket) -> [InsightInputPacket.UserIntentItem] {
+    private static func buildUserIntents(
+        _ packet: CrossDomainFeaturePacket,
+        shortTermLedger: HoloShortTermEventLedger?,
+        now: Date
+    ) -> [InsightInputPacket.UserIntentItem] {
+        var suppressedSummaries: [String] = []
+        if let shortTermLedger {
+            for event in shortTermLedger.events.values where event.expiresAt > now {
+                let recentlyHandledOnToday = event.addressedRecords.contains { rec in
+                    rec.surface == .today && now.timeIntervalSince(rec.addressedAt) < 72 * 3600
+                }
+                if event.kind == .transientState || event.kind == .routineNote || recentlyHandledOnToday {
+                    suppressedSummaries.append(event.summary)
+                }
+            }
+        }
+
         var intents: [InsightInputPacket.UserIntentItem] = []
         for (index, goal) in packet.activeGoals.enumerated() where goal.status == "active" {
             let text = stripNumerals(String((goal.desiredOutcome ?? goal.title).prefix(40)))
@@ -369,12 +396,19 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
             intents.append(InsightInputPacket.UserIntentItem(id: "u_goal_\(index)", source: "goal", text: text))
         }
         for (index, thought) in packet.thoughts.enumerated() {
-            let text = stripNumerals(String(thought.excerpt.prefix(40)))
+            let excerpt = thought.excerpt
+            if HoloShortTermEventIngestor.isSingleShotTransient(excerpt) { continue }
+            let isSuppressed = suppressedSummaries.contains { summary in
+                summary.count >= 4 && excerpt.count >= 4
+                    && (summary.contains(excerpt) || excerpt.contains(summary))
+            }
+            if isSuppressed { continue }
+            let text = stripNumerals(String(excerpt.prefix(40)))
             guard text.count >= 2 else { continue }
             intents.append(InsightInputPacket.UserIntentItem(id: "u_thought_\(index)", source: "thought", text: text))
         }
-        // 习惯初衷：近期在下滑的打卡习惯（D4「回应」原料——用户想坚持但正在掉队）。
-        let struggling = packet.habits.checkins.filter { $0.direction == "down" }.prefix(3)
+        // 习惯初衷：近期在下滑的打卡习惯（D4「回应」原料——排除用户有意减少的坏习惯）。
+        let struggling = packet.habits.checkins.filter { $0.direction == "down" && $0.isBadHabit != true }.prefix(3)
         for (index, habit) in struggling.enumerated() {
             intents.append(InsightInputPacket.UserIntentItem(
                 id: "u_habit_\(index)", source: "habit",

@@ -67,6 +67,7 @@ struct DailyKanbanView: View {
     @State private var showGoalCreate = false
     @State private var goalPlanningTitle: String?
     @State private var showReliefSheet = false
+    @State private var numericEditingRow: HoloTodayHabitRow? = nil
     @FocusState private var isInputFocused: Bool
 
     /// 键盘高度：数值输入弹窗是手写 overlay（非系统 sheet），系统键盘避让管不到，
@@ -127,6 +128,11 @@ struct DailyKanbanView: View {
                     .padding(.horizontal, isExpandedWidth ? 32 : GoalJourneyStyle.pageInset)
                     .padding(.top, 8)
                 }
+                .sheet(item: $numericEditingRow) { row in
+                    TodayNumericInputSheet(row: row) { value in
+                        saveNumericHabit(row.id, value: value)
+                    }
+                }
                 }
             }
             #if canImport(UIKit)
@@ -157,10 +163,34 @@ struct DailyKanbanView: View {
             .sheet(isPresented: $showReliefSheet) {
                 TodayReliefSheet()
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                TodayQuickCaptureBar(
+                    onSubmit: { text in
+                        todayViewModel?.submitQuickCapture(text)
+                    },
+                    onOpenFinance: {
+                        if let onOpenFinance {
+                            dismiss()
+                            onOpenFinance()
+                        } else {
+                            DeepLinkState.shared.navigate(to: .finance)
+                        }
+                    },
+                    onOpenAI: {
+                        if let onOpenAI {
+                            dismiss()
+                            onOpenAI()
+                        } else {
+                            DeepLinkState.shared.navigate(to: .ai(voiceInput: false))
+                        }
+                    }
+                )
+            }
         }
         .swipeBackToDismiss { dismiss() }
         .task {
             await todayViewModel?.loadIfNeeded()
+            await todayViewModel?.loadDailyBriefIfNeeded()
             goalRepo.loadGoals()
         }
         .onChange(of: dispatcher.path) { _, newValue in
@@ -176,13 +206,46 @@ struct DailyKanbanView: View {
         return false
     }
 
-    /// 今天只汇总事实并定位原模块，不承接记录、打卡或任务完成。
+    /// 新版「今天」可读写编排页：共用理解底座今日建议 + 全量习惯就地读写 + 目标/安排与收支概览。
     @ViewBuilder
     private var todaySections: some View {
         Group {
             if case .ready(let snapshot) = todayViewModel?.state {
-                TodayReadOnlySection(snapshot: snapshot, onItem: { dispatcher.perform($0.action) })
-                    .transition(.opacity)
+                VStack(alignment: .leading, spacing: HoloSpacing.xl) {
+                    TodayBriefSection(
+                        brief: todayViewModel?.dailyBrief,
+                        isLoading: todayViewModel?.isLoadingBrief ?? false,
+                        habitRowsByID: habitRowsLookup(from: snapshot.routine.allHabitRows),
+                        onToggleHabit: { toggleHabitFromBrief($0) },
+                        onOpenTask: { taskUUID in
+                            dispatcher.perform(.openTask(taskUUID))
+                        },
+                        onReplan: { note in
+                            Task {
+                                await todayViewModel?.loadDailyBriefIfNeeded(force: true, userNote: note)
+                            }
+                        },
+                        onSkipToday: { item in
+                            todayViewModel?.skipBriefItemToday(item)
+                        },
+                        onNotApplicable: { item in
+                            todayViewModel?.markBriefItemNotApplicable(item)
+                        }
+                    )
+
+                    TodayHabitMatrixSection(
+                        routine: snapshot.routine,
+                        isWide: isExpandedWidth,
+                        onToggleCheckIn: { row in toggleCheckInHabit(row) },
+                        onSelectNumeric: { row in numericEditingRow = row },
+                        onOpenHabits: { DeepLinkState.shared.navigate(to: .habits) }
+                    )
+
+                    TodayGoalFocusSection()
+
+                    todayAgendaAndOverview(snapshot)
+                }
+                .transition(.opacity)
                 if let error = dispatcher.localErrorMessage {
                     Text(error).goalJourneyText(.supporting).foregroundStyle(Color.holoToolError)
                 }
@@ -193,6 +256,119 @@ struct DailyKanbanView: View {
             }
         }
         .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: isTodaySnapshotReady)
+    }
+
+    private func habitRowsLookup(from rows: [HoloTodayHabitRow]) -> [String: HoloTodayHabitRow] {
+        var lookup: [String: HoloTodayHabitRow] = [:]
+        for row in rows {
+            lookup[row.id.uuidString.lowercased()] = row
+        }
+        return lookup
+    }
+
+    @ViewBuilder
+    private func todayAgendaAndOverview(_ snapshot: HoloTodaySnapshot) -> some View {
+        let agendaItems = Array(HoloTodayReadOnlyProjection.agenda(snapshot).prefix(3))
+        if !agendaItems.isEmpty || (snapshot.overview.spentToday ?? 0) > 0 {
+            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+                HoloSectionHeader("日程与待办", showTopDivider: true) {
+                    Button("全部任务") {
+                        DeepLinkState.shared.navigate(to: .tasks)
+                    }
+                    .buttonStyle(.holoGhostInk)
+                }
+
+                ForEach(Array(agendaItems.enumerated()), id: \.element.id) { index, item in
+                    HoloCardlessRow(showsDivider: index < agendaItems.count - 1 || (snapshot.overview.spentToday ?? 0) > 0) {
+                        Button {
+                            dispatcher.perform(item.action)
+                        } label: {
+                            HStack(spacing: HoloSpacing.sm) {
+                                Text(item.title)
+                                    .holoText(.body)
+                                    .foregroundStyle(Color.holoToolText)
+                                    .lineLimit(1)
+                                Spacer()
+                                if let matterTitle = item.matterTitle {
+                                    Text(matterTitle)
+                                        .holoText(.metadata)
+                                        .foregroundStyle(Color.holoToolTextSecondary)
+                                        .lineLimit(1)
+                                }
+                                Image(systemName: "chevron.right")
+                                    .holoIconSize(.xs, weight: .medium)
+                                    .foregroundStyle(Color.holoToolTextSecondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if let spent = snapshot.overview.spentToday, spent > 0 {
+                    HoloCardlessRow(showsDivider: false) {
+                        Button {
+                            if let onOpenFinance {
+                                dismiss()
+                                onOpenFinance()
+                            } else {
+                                DeepLinkState.shared.navigate(to: .finance)
+                            }
+                        } label: {
+                            HStack {
+                                Text("今日支出")
+                                    .holoText(.body)
+                                    .foregroundStyle(Color.holoToolText)
+                                Spacer()
+                                Text(GoalJourneyNarrative.money(spent))
+                                    .holoText(.supporting)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.holoToolTextSecondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func toggleHabitFromBrief(_ row: HoloTodayHabitRow) {
+        if row.isMeasurable {
+            numericEditingRow = row
+        } else {
+            toggleCheckInHabit(row)
+        }
+    }
+
+    private func toggleCheckInHabit(_ row: HoloTodayHabitRow) {
+        guard habitRepo.findHabit(by: row.id) != nil else { return }
+        Task {
+            let result = await HabitActionCoordinator.shared.perform(.toggleCheckIn, habitId: row.id)
+            switch result {
+            case .confirmed, .unchanged:
+                HapticManager.light()
+                await todayViewModel?.refreshNow()
+            case .failed(let message):
+                habitOperationError = message
+            default:
+                habitOperationError = "当前无法打卡，请打开习惯核对状态后重试"
+            }
+        }
+    }
+
+    private func saveNumericHabit(_ habitID: UUID, value: Double) {
+        guard let habit = habitRepo.findHabit(by: habitID) else { return }
+        do {
+            let firstOfToday = habitRepo.getTodayValue(for: habit) == nil
+            _ = try habitRepo.addNumericRecord(for: habit, value: value)
+            if firstOfToday && !habit.isBadHabit {
+                HoloMotionFeedbackCenter.shared.completedHabit(habit.id)
+            }
+            HapticManager.light()
+            Task { await todayViewModel?.refreshNow() }
+        } catch {
+            habitOperationError = error.localizedDescription
+        }
     }
 
     private func refreshToday() {

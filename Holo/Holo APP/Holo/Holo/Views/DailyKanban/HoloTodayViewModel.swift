@@ -36,6 +36,9 @@ final class HoloTodayViewModel: ObservableObject {
 
     /// 本会话「稍后」的候选键（仅会话级降级，不持久化、不永久压制）。
     @Published private(set) var postponedKeys: Set<String> = []
+    /// 基于共用理解底座生成的「今日建议」（每日首开缓存 1 次 / 显式重排 / 离线兜底）。
+    @Published private(set) var dailyBrief: HoloTodayBriefRecord?
+    @Published private(set) var isLoadingBrief: Bool = false
 
     private var refreshTask: Task<Void, Never>?
     private var debounceTask: Task<Void, Never>?
@@ -85,6 +88,59 @@ final class HoloTodayViewModel: ObservableObject {
             self.state = .ready(self.applyPostpone(to: snapshot))
         }
         await refreshTask?.value
+    }
+
+    // MARK: - 每日编排与反馈闭环
+
+    func loadDailyBriefIfNeeded(force: Bool = false, userNote: String? = nil) async {
+        guard !isLoadingBrief else { return }
+        if !force,
+           let existing = dailyBrief,
+           existing.dayKey == HoloShortTermEventLedger.dayKey(for: Date()),
+           (userNote?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
+            return
+        }
+        isLoadingBrief = true
+        defer { isLoadingBrief = false }
+        let result = await HoloTodayBriefService.shared.loadOrGenerate(
+            userNote: userNote,
+            forceRefresh: force
+        )
+        dailyBrief = result.record
+    }
+
+    func skipBriefItemToday(_ item: HoloTodayBriefActionItem) {
+        let itemKey = item.habitID.map { "habit:\($0)" }
+            ?? item.taskID.map { "task:\($0)" }
+            ?? item.id
+        HoloTodayBriefService.shared.skipItemToday(itemKey: itemKey)
+        if var current = dailyBrief {
+            current.payload.items.removeAll { $0.id == item.id }
+            dailyBrief = current
+        }
+    }
+
+    func markBriefItemNotApplicable(_ item: HoloTodayBriefActionItem) {
+        let ruleKey = "today_rule_\(item.id)"
+        HoloTodayBriefService.shared.markItemNotApplicable(
+            key: ruleKey,
+            statement: item.title,
+            reason: item.reason,
+            itemKeyToRemove: item.id
+        )
+        if var current = dailyBrief {
+            current.payload.items.removeAll { $0.id == item.id }
+            dailyBrief = current
+        }
+    }
+
+    @discardableResult
+    func submitQuickCapture(_ rawText: String) -> String? {
+        let feedback = HoloTodayQuickCaptureRouter.capture(rawText)
+        if feedback != nil {
+            Task { await refreshNow() }
+        }
+        return feedback
     }
 
     // MARK: - 稍后
@@ -185,10 +241,18 @@ final class HoloTodayViewModel: ObservableObject {
         }
     }
 
-    /// scope 变化（跨午夜/时区）：清掉属于旧 scope 的会话级稍后键。
+    /// scope 变化（跨午夜/时区）：清掉属于旧 scope 的会话级稍后键，并刷新今日编排。
     private func invalidateSessionStateIfScopeChanged() {
+        let now = Date()
+        let todayKey = HoloShortTermEventLedger.dayKey(for: now)
+        if let brief = dailyBrief, brief.dayKey != todayKey {
+            dailyBrief = nil
+            Task { [weak self] in
+                await self?.loadDailyBriefIfNeeded()
+            }
+        }
         guard case .ready(let snapshot) = state else { return }
-        let current = HoloTodayDayScope.current(now: Date())
+        let current = HoloTodayDayScope.current(now: now)
         if current.scopeKey != HoloTodayDayScope(
             referenceTime: snapshot.referenceTime,
             calendar: Calendar.current,

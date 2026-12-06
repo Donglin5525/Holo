@@ -806,6 +806,8 @@ enum HoloBackendPurpose: String {
     case goalWorkshop = "goal_workshop"
     // 「今天减负」当日安排整理（2026-10-03 实施方案 §10.2）：proposal/clarification/cannotHelp 契约
     case todayReliefPlan = "today_relief_plan"
+    /// 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：仅走 Flash，共用理解快照 → 当日行动建议。
+    case todayDailyBrief = "today_daily_brief"
 
     /// 个人档案通道（2026-11-01 东林拍板「档案=通用指令而非备注」）：
     /// 「用户直接阅读输出」的 purpose 随请求携带 profileBrief（用户亲写档案原文），
@@ -822,7 +824,7 @@ enum HoloBackendPurpose: String {
              .memoryCrossDomainFusion, .financeActionParser, .taskActionParser, .thoughtOrganization,
              .thoughtTaskExtraction, .thoughtTagConvergence, .categoryPatternInduction,
              .personalContextExtraction, .personalContextVerification, .understandingProposal, .portraitSynthesis,
-             .discoveryInsightV2, .billColumnMapping, .billCategorization:
+             .discoveryInsightV2, .billColumnMapping, .billCategorization, .todayDailyBrief:
             return false
         }
     }

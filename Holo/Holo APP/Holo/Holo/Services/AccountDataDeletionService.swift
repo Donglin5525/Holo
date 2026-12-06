@@ -88,6 +88,8 @@ final class AccountDataDeletionService {
         if fileManager.fileExists(atPath: importFile.path) {
             try fileManager.removeItem(at: importFile)
         }
+
+        UnderstandingConsentSweeper.clearShadowArtifacts()
     }
 
     private func deleteKeychainItems() throws {

@@ -253,19 +253,43 @@ nonisolated struct HoloTodayPlanDeferredRow: Equatable, Sendable, Identifiable {
 
 // MARK: - 保持状态区块
 
-nonisolated struct HoloTodayRoutineSummary: Equatable, Sendable {    let habitCompleted: Int
+nonisolated struct HoloTodayRoutineSummary: Equatable, Sendable {
+    let habitCompleted: Int
     let habitTotal: Int
     /// 可展开快速打卡的行（仅未完成习惯；负向习惯只报告不鼓励打卡）。
     let habitRows: [HoloTodayHabitRow]
+    /// 当日全部活跃习惯（含已完成/未完成、打卡/数值，供新版「今天」方阵就地读写）。
+    var allHabitRows: [HoloTodayHabitRow] = []
     let sleepHours: Double?
     let steps: Int?
     let healthAuthorized: Bool
     let hasHealthData: Bool
 
+    init(
+        habitCompleted: Int,
+        habitTotal: Int,
+        habitRows: [HoloTodayHabitRow],
+        allHabitRows: [HoloTodayHabitRow] = [],
+        sleepHours: Double?,
+        steps: Int?,
+        healthAuthorized: Bool,
+        hasHealthData: Bool
+    ) {
+        self.habitCompleted = habitCompleted
+        self.habitTotal = habitTotal
+        self.habitRows = habitRows
+        self.allHabitRows = allHabitRows
+        self.sleepHours = sleepHours
+        self.steps = steps
+        self.healthAuthorized = healthAuthorized
+        self.hasHealthData = hasHealthData
+    }
+
     static let empty = HoloTodayRoutineSummary(
         habitCompleted: 0,
         habitTotal: 0,
         habitRows: [],
+        allHabitRows: [],
         sleepHours: nil,
         steps: nil,
         healthAuthorized: false,
@@ -282,6 +306,31 @@ nonisolated struct HoloTodayHabitRow: Equatable, Sendable, Identifiable {
     let isMeasurable: Bool
     /// 仓库侧已格式化的进度文本（如「2/3」或「1500/2000 ml」）。
     let progressText: String?
+    var unitText: String? = nil
+    var todayValue: Double? = nil
+    var isMeasurement: Bool = false
+
+    init(
+        id: UUID,
+        name: String,
+        isDone: Bool,
+        isNegative: Bool,
+        isMeasurable: Bool,
+        progressText: String?,
+        unitText: String? = nil,
+        todayValue: Double? = nil,
+        isMeasurement: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.isDone = isDone
+        self.isNegative = isNegative
+        self.isMeasurable = isMeasurable
+        self.progressText = progressText
+        self.unitText = unitText
+        self.todayValue = todayValue
+        self.isMeasurement = isMeasurement
+    }
 }
 
 // MARK: - 今日概况区块
