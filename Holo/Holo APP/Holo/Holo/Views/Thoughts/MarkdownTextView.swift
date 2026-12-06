@@ -20,11 +20,26 @@ typealias UIFont = NSFont
 typealias UIColor = NSColor
 typealias UIFontDescriptor = NSFontDescriptor
 
-/// macOS 无 UIFontMetrics（Dynamic Type 为 iOS 专属体系）：正文基线直接透传原字体
+/// macOS 无 UIFontMetrics（Dynamic Type 为 iOS 专属体系）：字号不缩放。
+/// 系统字体在这里显式换成苹方：带字体属性的文字在某些绘制路径下不会按语言选中文回退字体，
+/// 会掉到冬青黑体一类的备用字体（与 iPhone 上的苹方观感不一致），显式指定后不依赖回退。
 struct HoloMacFontMetrics {
     enum TextStyle { case body, callout, caption1 }
     init(forTextStyle style: TextStyle) {}
-    func scaledFont(for font: NSFont) -> NSFont { font }
+
+    func scaledFont(for font: NSFont) -> NSFont {
+        // 系统字体的字体名以「.」开头（.SFNS-Regular / .AppleSystemUIFont）
+        guard font.fontName.hasPrefix("."),
+              let pingFang = NSFont(name: "PingFangSC-Regular", size: font.pointSize) else { return font }
+        let traits = NSFontManager.shared.traits(of: font)
+        if traits.contains(.boldFontMask) {
+            return NSFontManager.shared.convert(pingFang, toHaveTrait: .boldFontMask)
+        }
+        if traits.contains(.italicFontMask) {
+            return NSFontManager.shared.convert(pingFang, toHaveTrait: .italicFontMask)
+        }
+        return pingFang
+    }
 }
 typealias UIFontMetrics = HoloMacFontMetrics
 #endif
@@ -38,10 +53,19 @@ enum MarkdownEditorAction: Equatable {
     case toggleBold
     case toggleItalic
     case toggleUnderline
+    case toggleStrikethrough
+    case toggleInlineCode
     /// 设置文字颜色；黑色也是普通颜色，不通过“清除颜色”表达
     case setColor(hex: String)
+    case setHeading(level: Int?)
     case insertUnorderedList
     case insertOrderedList
+    case toggleChecklist
+    case toggleBlockquote
+    case insertHorizontalRule
+    case indentList
+    case outdentList
+    case clearFormatting
     case insertText(String)
     case insertVoiceTranscript(VoiceTranscriptSubmission)
     case swapVoiceTranscript
@@ -84,6 +108,15 @@ fileprivate struct SemanticClipboardPayload {
     let plainText: String
 }
 
+// MARK: - ActiveListKind
+
+/// 光标当前所在的列表类型
+enum ActiveListKind: Equatable {
+    case unordered
+    case ordered
+    case checklist
+}
+
 // MARK: - TypingFormatState
 
 /// 当前光标处的格式状态，用于工具栏按钮高亮反馈
@@ -91,12 +124,20 @@ struct TypingFormatState: Equatable {
     var isBold: Bool = false
     var isItalic: Bool = false
     var isUnderline: Bool = false
+    var isStrikethrough: Bool = false
+    var isInlineCode: Bool = false
     /// 当前光标处文字颜色（nil = 无颜色）
     var colorHex: String? = nil
+    /// 当前段落标题级别（1/2/3，nil = 正文）
+    var headingLevel: Int? = nil
+    /// 当前段落列表类型（nil = 非列表）
+    var activeListKind: ActiveListKind? = nil
+    /// 当前段落是否为引用块
+    var isBlockquote: Bool = false
 
     /// 是否有任一格式处于激活态（工具栏「格式」入口据此高亮）
     var anyFormatActive: Bool {
-        isBold || isItalic || isUnderline || colorHex != nil
+        isBold || isItalic || isUnderline || isStrikethrough || isInlineCode || colorHex != nil
     }
 }
 
@@ -884,12 +925,27 @@ struct MarkdownTextView: UIViewRepresentable {
                 toggleInlineStyle(on: textView, attribute: .holoItalic, value: true)
             case .toggleUnderline:
                 toggleInlineStyle(on: textView, attribute: .holoUnderline, value: true)
+            case .toggleStrikethrough:
+                toggleInlineStyle(on: textView, attribute: .holoStrikethrough, value: true)
+            case .toggleInlineCode:
+                toggleInlineStyle(on: textView, attribute: .holoInlineCode, value: true)
             case .setColor(let hex):
                 setInlineColor(hex: hex, on: textView)
             case .insertUnorderedList:
                 insertAtLineStart("\u{2022} ", on: textView)
             case .insertOrderedList:
                 insertAtLineStart("1. ", on: textView)
+            case .toggleChecklist:
+                insertAtLineStart("- [ ] ", on: textView)
+            case .setHeading(let level):
+                let prefix = level.map { String(repeating: "#", count: max(1, min(3, $0))) + " " } ?? ""
+                if !prefix.isEmpty { insertAtLineStart(prefix, on: textView) }
+            case .toggleBlockquote:
+                insertAtLineStart("> ", on: textView)
+            case .insertHorizontalRule:
+                insertText("\n---\n", on: textView)
+            case .indentList, .outdentList, .clearFormatting:
+                break
             case .insertText(let text):
                 insertText(text, on: textView)
             case .insertVoiceTranscript(let draft):
@@ -1989,14 +2045,15 @@ struct MarkdownTextView: UIViewRepresentable {
 
             mutable.beginEditing()
             for range in editableRanges {
-                let attrs = mutable.attributes(at: range.location, effectiveRange: nil)
-                var updated = attrs
-                if shouldEnable {
-                    updated[attribute] = value
-                } else {
-                    updated.removeValue(forKey: attribute)
+                mutable.enumerateAttributes(in: range, options: []) { attrs, subrange, _ in
+                    var updated = attrs
+                    if shouldEnable {
+                        updated[attribute] = value
+                    } else {
+                        updated.removeValue(forKey: attribute)
+                    }
+                    MarkdownTextView.applyResolvedAttributes(updated, to: mutable, range: subrange)
                 }
-                MarkdownTextView.applyResolvedAttributes(updated, to: mutable, range: range)
             }
             mutable.endEditing()
 
@@ -2048,14 +2105,15 @@ struct MarkdownTextView: UIViewRepresentable {
             // 让用户把光标移到其他段落后继续输入时回到该处的上下文颜色。
             explicitColorHex = nil
 
-            // 有选区：给选区每个字符上色
+            // 有选区：逐 run 上色，保留各自既有的加粗/斜体/下划线等格式
             let mutable = NSMutableAttributedString(attributedString: textView.attributedText)
             mutable.beginEditing()
             for range in editableRanges {
-                let attrs = mutable.attributes(at: range.location, effectiveRange: nil)
-                var updated = attrs
-                updated[.holoColorHex] = hex
-                MarkdownTextView.applyResolvedAttributes(updated, to: mutable, range: range)
+                mutable.enumerateAttributes(in: range, options: []) { attrs, subrange, _ in
+                    var updated = attrs
+                    updated[.holoColorHex] = hex
+                    MarkdownTextView.applyResolvedAttributes(updated, to: mutable, range: subrange)
+                }
             }
             mutable.endEditing()
 
@@ -2324,6 +2382,8 @@ struct MarkdownTextView: UIViewRepresentable {
                 isBold: (typingAttributes[.holoBold] as? Bool) == true,
                 isItalic: (typingAttributes[.holoItalic] as? Bool) == true,
                 isUnderline: (typingAttributes[.holoUnderline] as? Bool) == true,
+                isStrikethrough: (typingAttributes[.holoStrikethrough] as? Bool) == true,
+                isInlineCode: (typingAttributes[.holoInlineCode] as? Bool) == true,
                 colorHex: typingAttributes[.holoColorHex] as? String
             ))
         }
@@ -2346,9 +2406,17 @@ extension MarkdownTextView {
         var isBold = false
         var isItalic = false
         var isUnderline = false
+        var isStrikethrough = false
+        var isInlineCode = false
+        var isCodeBlock = false
+        var isBlockquote = false
+        var isChecklistChecked: Bool? = nil
+        var headingLevel: Int? = nil
+        var linkURL: String? = nil
         var colorHex: String?
         /// 列表项使用悬挂缩进：首行保留项目符号，换行后正文与首行文字对齐。
         var listHeadIndent: CGFloat?
+        var listIndentLevel: Int = 0
     }
 
     /// 与想法阅读态和语音整理共用正文基线，随 Dynamic Type 缩放。
@@ -2364,6 +2432,27 @@ extension MarkdownTextView {
         // 固定成 light 深灰 → 深底深字不可见）。NSColor(named:) 从 bundle 资产加载，
         // 保留动态性随 appearance 切换（资产随 HoloMac/Assets.xcassets/Colors 打包）。
         return NSColor(named: "TextPrimary") ?? .labelColor
+        #endif
+    }()
+    static let baseSecondaryColor: UIColor = {
+        #if canImport(UIKit)
+        return UIColor(Color.holoTextSecondary)
+        #else
+        return NSColor(named: "TextSecondary") ?? .secondaryLabelColor
+        #endif
+    }()
+    static let codeBackgroundColor: UIColor = {
+        #if canImport(UIKit)
+        return UIColor(Color.holoToolInset)
+        #else
+        return NSColor(named: "ToolInset") ?? .controlBackgroundColor
+        #endif
+    }()
+    static let linkTextColor: UIColor = {
+        #if canImport(UIKit)
+        return UIColor(Color.holoPrimary)
+        #else
+        return NSColor(named: "Primary") ?? NSColor(Color.holoPrimary)
         #endif
     }()
     /// 列表缩进随正文 Dynamic Type 放大，默认字号保持约 24pt 的紧凑阅读基线。
@@ -2412,11 +2501,44 @@ extension MarkdownTextView {
         return mutable
     }
 
-    fileprivate static func paragraphStyle(forList isList: Bool) -> NSParagraphStyle {
+    static func paragraphStyle(forList isList: Bool, indentLevel: Int = 0) -> NSParagraphStyle {
+        let style = baseParagraphStyle().mutableCopy() as? NSMutableParagraphStyle
+            ?? NSMutableParagraphStyle()
+        if isList {
+            let level = max(0, min(4, indentLevel))
+            let baseIndent = CGFloat(level) * 20
+            style.firstLineHeadIndent = baseIndent
+            style.headIndent = baseIndent + listContentIndent
+        } else {
+            style.firstLineHeadIndent = 0
+            style.headIndent = 0
+        }
+        return style
+    }
+
+    static func paragraphStyle(forBlockquote isQuote: Bool) -> NSParagraphStyle {
+        let style = baseParagraphStyle().mutableCopy() as? NSMutableParagraphStyle
+            ?? NSMutableParagraphStyle()
+        style.firstLineHeadIndent = isQuote ? 16 : 0
+        style.headIndent = isQuote ? 16 : 0
+        return style
+    }
+
+    static func paragraphStyle(forHeadingLevel level: Int) -> NSParagraphStyle {
         let style = baseParagraphStyle().mutableCopy() as? NSMutableParagraphStyle
             ?? NSMutableParagraphStyle()
         style.firstLineHeadIndent = 0
-        style.headIndent = isList ? listContentIndent : 0
+        style.headIndent = 0
+        style.paragraphSpacingBefore = level == 1 ? 8 : (level == 2 ? 6 : 4)
+        style.paragraphSpacing = 4
+        return style
+    }
+
+    static func paragraphStyle(forCodeBlock: Bool) -> NSParagraphStyle {
+        let style = baseParagraphStyle().mutableCopy() as? NSMutableParagraphStyle
+            ?? NSMutableParagraphStyle()
+        style.firstLineHeadIndent = forCodeBlock ? 12 : 0
+        style.headIndent = forCodeBlock ? 12 : 0
         return style
     }
 
@@ -2428,7 +2550,7 @@ extension MarkdownTextView {
         let markdown = repairedMarkdownBoundaryMarkers(markdown)
 
         // MarkdownParser 会把空行当作块之间的分隔并直接跳过；如果整段文本一次性解析，
-        // 「第一段\n\n第二段」重渲染后会变成「第一段\n第二段」。按连续非空行分块解析，
+        // 「第一段\n\n第二段」重渲染后会变成「第一段\n第二段」。按连续非空行（含围栏代码块）分块解析，
         // 再把原始空行数量写回富文本，保证保存/重进不会改变用户的段落结构。
         let lines = markdown.components(separatedBy: "\n")
         let hasNonBlankLine = lines.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -2462,8 +2584,17 @@ extension MarkdownTextView {
             }
 
             let blockStart = index
-            while index < lines.count,
-                  !lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
+            var inCodeFence = false
+            while index < lines.count {
+                let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("```") {
+                    inCodeFence.toggle()
+                    index += 1
+                    continue
+                }
+                if !inCodeFence, trimmed.isEmpty {
+                    break
+                }
                 index += 1
             }
             let block = lines[blockStart..<index].joined(separator: "\n")
@@ -2509,9 +2640,12 @@ extension MarkdownTextView {
         }
 
         // 只有格式标记后紧跟换行，才说明它是旧版本错误包住段落边界的标记。
-        // 正常的「**行内文字**」不能被当成边界修复，否则会丢失闭合标记。
+        // 正常的「**行内文字**」或分割线「***」不能被当成边界修复，否则会误改结构。
         let leadingNewlineCount = leadingCandidate.prefix { $0 == "\n" }.count
-        if !leadingMarkers.isEmpty, leadingNewlineCount > 0 {
+        let isHorizontalRuleStars = !leadingMarkers.isEmpty
+            && leadingMarkers.allSatisfy({ $0 == "*" })
+            && leadingMarkers.count >= 3
+        if !leadingMarkers.isEmpty, leadingNewlineCount > 0, !isHorizontalRuleStars {
             let newlines = String(leadingCandidate.prefix(leadingNewlineCount))
             body = newlines + leadingMarkers + String(leadingCandidate.dropFirst(leadingNewlineCount))
         }
@@ -2559,6 +2693,21 @@ extension MarkdownTextView {
             nextStyle.isUnderline = true
             appendInlineNodes(underline.children, to: result, style: nextStyle)
 
+        case let strike as StrikethroughNode:
+            var nextStyle = style
+            nextStyle.isStrikethrough = true
+            appendInlineNodes(strike.children, to: result, style: nextStyle)
+
+        case let code as InlineCodeNode:
+            var nextStyle = style
+            nextStyle.isInlineCode = true
+            result.append(NSAttributedString(string: code.code, attributes: attributes(for: nextStyle)))
+
+        case let link as LinkNode:
+            var nextStyle = style
+            nextStyle.linkURL = link.url
+            result.append(NSAttributedString(string: link.title, attributes: attributes(for: nextStyle)))
+
         case let colored as ColoredNode:
             var nextStyle = style
             nextStyle.colorHex = colored.colorHex
@@ -2566,24 +2715,60 @@ extension MarkdownTextView {
 
         case let tag as InlineTagNode:
             var tagAttrs = attributes(for: style)
-            tagAttrs[.foregroundColor] = UIColor(Color.holoPrimary)
+            tagAttrs[.foregroundColor] = linkTextColor
             result.append(NSAttributedString(string: "#\(tag.tagName)", attributes: tagAttrs))
+
+        case let heading as HeadingNode:
+            var headingStyle = style
+            headingStyle.headingLevel = heading.level
+            appendInlineNodes(heading.children, to: result, style: headingStyle)
 
         case let item as UnorderedListItemNode:
             var listStyle = style
             listStyle.listHeadIndent = Self.listContentIndent
+            listStyle.listIndentLevel = item.indentLevel
             var bulletAttrs = attributes(for: listStyle)
-            bulletAttrs[.foregroundColor] = UIColor(Color.holoTextSecondary)
-            result.append(NSAttributedString(string: "\u{2022} ", attributes: bulletAttrs))
+            bulletAttrs[.foregroundColor] = baseSecondaryColor
+            let bullet = item.indentLevel == 0 ? "\u{2022} " : (item.indentLevel == 1 ? "◦ " : "▪ ")
+            result.append(NSAttributedString(string: bullet, attributes: bulletAttrs))
             appendInlineNodes(item.children, to: result, style: listStyle)
 
         case let item as OrderedListItemNode:
             var listStyle = style
             listStyle.listHeadIndent = Self.listContentIndent
+            listStyle.listIndentLevel = item.indentLevel
             var numberAttrs = attributes(for: listStyle)
-            numberAttrs[.foregroundColor] = UIColor(Color.holoTextSecondary)
+            numberAttrs[.foregroundColor] = baseSecondaryColor
             result.append(NSAttributedString(string: "\(item.index). ", attributes: numberAttrs))
             appendInlineNodes(item.children, to: result, style: listStyle)
+
+        case let item as ChecklistItemNode:
+            var listStyle = style
+            listStyle.listHeadIndent = Self.listContentIndent
+            listStyle.listIndentLevel = item.indentLevel
+            listStyle.isChecklistChecked = item.isChecked
+            var boxAttrs = attributes(for: listStyle)
+            boxAttrs[.strikethroughStyle] = 0
+            boxAttrs[.foregroundColor] = item.isChecked ? linkTextColor : baseSecondaryColor
+            let boxPrefix = item.isChecked ? "☑ " : "☐ "
+            result.append(NSAttributedString(string: boxPrefix, attributes: boxAttrs))
+            appendInlineNodes(item.children, to: result, style: listStyle)
+
+        case let quote as BlockquoteNode:
+            var quoteStyle = style
+            quoteStyle.isBlockquote = true
+            appendInlineNodes(quote.children, to: result, style: quoteStyle)
+
+        case is HorizontalRuleNode:
+            var hrAttrs = baseAttributes
+            hrAttrs[.holoHorizontalRule] = true
+            hrAttrs[.foregroundColor] = baseSecondaryColor.withAlphaComponent(0.45)
+            result.append(NSAttributedString(string: "────────────", attributes: hrAttrs))
+
+        case let codeBlock as CodeBlockNode:
+            var codeStyle = style
+            codeStyle.isCodeBlock = true
+            result.append(NSAttributedString(string: codeBlock.code, attributes: attributes(for: codeStyle)))
 
         default:
             break
@@ -2967,21 +3152,70 @@ extension MarkdownTextView {
             let lineLength = max(0, lineEnd - lineStart)
             guard lineLength > 0 else { continue }
 
-            let line = text.substring(with: NSRange(location: lineStart, length: lineLength))
+            let lineRange = NSRange(location: lineStart, length: lineLength)
+            let attrs = attributedText.attributes(at: lineStart, effectiveRange: nil)
+            if (attrs[.holoBlockquote] as? Bool) == true {
+                attributedText.addAttribute(
+                    .paragraphStyle,
+                    value: paragraphStyle(forBlockquote: true),
+                    range: lineRange
+                )
+                continue
+            }
+            if (attrs[.holoCodeBlock] as? Bool) == true {
+                attributedText.addAttribute(
+                    .paragraphStyle,
+                    value: paragraphStyle(forCodeBlock: true),
+                    range: lineRange
+                )
+                continue
+            }
+            if let headingLevel = attrs[.holoHeadingLevel] as? Int, (1...3).contains(headingLevel) {
+                attributedText.addAttribute(
+                    .paragraphStyle,
+                    value: paragraphStyle(forHeadingLevel: headingLevel),
+                    range: lineRange
+                )
+                continue
+            }
+
+            let line = text.substring(with: lineRange)
             let isUnordered = line.hasPrefix("• ")
+                || line.hasPrefix("◦ ")
+                || line.hasPrefix("▪ ")
                 || line.hasPrefix("- ")
                 || line.hasPrefix("* ")
+                || line.hasPrefix("+ ")
+                || line.hasPrefix("☐ ")
+                || line.hasPrefix("☑ ")
             let isOrdered = line.range(
                 of: "^\\d+\\. ",
                 options: .regularExpression
             ) != nil
-            let style = paragraphStyle(forList: isUnordered || isOrdered)
+            let indentLevel = (attrs[.holoListIndentLevel] as? Int) ?? 0
+            let style = paragraphStyle(forList: isUnordered || isOrdered, indentLevel: indentLevel)
             attributedText.addAttribute(
                 .paragraphStyle,
                 value: style,
-                range: NSRange(location: lineStart, length: lineLength)
+                range: lineRange
             )
         }
+    }
+
+    private static func visibleUnorderedPrefixLength(in line: String) -> Int? {
+        for prefix in ["• ", "◦ ", "▪ ", "- ", "* ", "+ "] where line.hasPrefix(prefix) {
+            return (prefix as NSString).length
+        }
+        return nil
+    }
+
+    private static func visibleOrderedPrefixLength(in line: String) -> Int? {
+        guard let regex = try? NSRegularExpression(pattern: "^\\d+\\. "),
+              let match = regex.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)),
+              match.range.location == 0 else {
+            return nil
+        }
+        return match.range.length
     }
 
     /// 富文本 → 节点模型：Token 属性区间还原为 Token 节点，普通区间按 Markdown 序列化合并为 text 节点
@@ -2994,6 +3228,7 @@ extension MarkdownTextView {
         var lastTokenNode: HoloContentNode?
         var lastTokenInstanceId: String?
         var lastTokenEnd = 0
+        var inCodeBlock = false
 
         func flushTextBuffer() {
             guard !textBuffer.isEmpty else { return }
@@ -3001,33 +3236,121 @@ extension MarkdownTextView {
             textBuffer = ""
         }
 
-        attributedText.enumerateAttributes(in: NSRange(location: 0, length: attributedText.length), options: []) { attrs, range, _ in
-            let text = attributedText.attributedSubstring(from: range).string
+        let nsString = attributedText.string as NSString
+        var lineStart = 0
 
-            if let tokenNode = makeTokenNode(from: attrs) {
-                flushTextBuffer()
-                // 一个 Token 可能因用户给其中一段加粗、改色或布局刷新而被拆成多个
-                // 属性区间。属性区间不是业务节点，连续且身份相同的区间必须合并，
-                // 否则保存时会把一次 @ 引用写成多条关系。
-                let tokenInstanceId = attrs[.holoTokenInstanceId] as? String
-                let sameTokenInstance = tokenInstanceId != nil
-                    ? tokenInstanceId == lastTokenInstanceId
-                    : lastTokenNode == tokenNode
-                if !sameTokenInstance || lastTokenEnd != range.location {
-                    nodes.append(tokenNode)
+        while true {
+            let remaining = nsString.length - lineStart
+            let newlineRange = remaining > 0
+                ? nsString.range(of: "\n", options: [], range: NSRange(location: lineStart, length: remaining))
+                : NSRange(location: NSNotFound, length: 0)
+            let lineEnd = newlineRange.location == NSNotFound ? nsString.length : newlineRange.location
+            let lineRange = NSRange(location: lineStart, length: lineEnd - lineStart)
+
+            if lineRange.length > 0 {
+                let firstAttrs = attributedText.attributes(at: lineRange.location, effectiveRange: nil)
+                let firstIsToken = firstAttrs[.holoTokenType] != nil
+
+                if !firstIsToken, (firstAttrs[.holoCodeBlock] as? Bool) == true {
+                    if !inCodeBlock {
+                        textBuffer += "```\n"
+                        inCodeBlock = true
+                    }
+                    textBuffer += nsString.substring(with: lineRange)
+                    lastTokenNode = nil
+                    lastTokenInstanceId = nil
+                    lastTokenEnd = 0
+                } else {
+                    if inCodeBlock {
+                        textBuffer += "```\n"
+                        inCodeBlock = false
+                    }
+
+                    if !firstIsToken, (firstAttrs[.holoHorizontalRule] as? Bool) == true {
+                        textBuffer += "---"
+                        lastTokenNode = nil
+                        lastTokenInstanceId = nil
+                        lastTokenEnd = 0
+                    } else {
+                        var bodyOffset = 0
+                        if !firstIsToken {
+                            let lineString = nsString.substring(with: lineRange)
+                            if let level = firstAttrs[.holoHeadingLevel] as? Int, (1...3).contains(level) {
+                                textBuffer += String(repeating: "#", count: level) + " "
+                            } else if (firstAttrs[.holoBlockquote] as? Bool) == true {
+                                textBuffer += "> "
+                            } else if let isChecked = firstAttrs[.holoChecklistState] as? Bool {
+                                let indentLevel = max(0, min(4, (firstAttrs[.holoListIndentLevel] as? Int) ?? 0))
+                                textBuffer += String(repeating: "  ", count: indentLevel) + (isChecked ? "- [x] " : "- [ ] ")
+                                if lineString.hasPrefix("☐ ") || lineString.hasPrefix("☑ ") {
+                                    bodyOffset = ("☐ " as NSString).length
+                                }
+                            } else if let prefixLen = visibleUnorderedPrefixLength(in: lineString) {
+                                let indentLevel = max(0, min(4, (firstAttrs[.holoListIndentLevel] as? Int) ?? 0))
+                                let rawPrefix = (lineString as NSString).substring(with: NSRange(location: 0, length: prefixLen))
+                                let normalizedPrefix = (rawPrefix == "◦ " || rawPrefix == "▪ ") ? "\u{2022} " : rawPrefix
+                                textBuffer += String(repeating: "  ", count: indentLevel) + normalizedPrefix
+                                bodyOffset = prefixLen
+                            } else if let prefixLen = visibleOrderedPrefixLength(in: lineString) {
+                                let indentLevel = max(0, min(4, (firstAttrs[.holoListIndentLevel] as? Int) ?? 0))
+                                let rawPrefix = (lineString as NSString).substring(with: NSRange(location: 0, length: prefixLen))
+                                textBuffer += String(repeating: "  ", count: indentLevel) + rawPrefix
+                                bodyOffset = prefixLen
+                            }
+                        }
+
+                        let bodyRange = NSRange(
+                            location: lineRange.location + bodyOffset,
+                            length: max(0, lineRange.length - bodyOffset)
+                        )
+                        if bodyRange.length > 0 {
+                            attributedText.enumerateAttributes(in: bodyRange, options: []) { attrs, range, _ in
+                                let text = attributedText.attributedSubstring(from: range).string
+                                if let tokenNode = makeTokenNode(from: attrs) {
+                                    flushTextBuffer()
+                                    let tokenInstanceId = attrs[.holoTokenInstanceId] as? String
+                                    let sameTokenInstance = tokenInstanceId != nil
+                                        ? tokenInstanceId == lastTokenInstanceId
+                                        : lastTokenNode == tokenNode
+                                    if !sameTokenInstance || lastTokenEnd != range.location {
+                                        nodes.append(tokenNode)
+                                    }
+                                    lastTokenNode = tokenNode
+                                    lastTokenInstanceId = tokenInstanceId
+                                    lastTokenEnd = NSMaxRange(range)
+                                } else {
+                                    if let linkURL = attrs[.holoLinkURL] as? String, !linkURL.isEmpty {
+                                        textBuffer += "[\(text)](\(linkURL))"
+                                    } else {
+                                        textBuffer += markdownFragment(for: attrs, text: text)
+                                    }
+                                    lastTokenNode = nil
+                                    lastTokenInstanceId = nil
+                                    lastTokenEnd = 0
+                                }
+                            }
+                        }
+                    }
                 }
-                lastTokenNode = tokenNode
-                lastTokenInstanceId = tokenInstanceId
-                lastTokenEnd = NSMaxRange(range)
-            } else {
-                textBuffer += markdownFragment(for: attrs, text: text)
-                lastTokenNode = nil
-                lastTokenInstanceId = nil
-                lastTokenEnd = 0
+            } else if inCodeBlock {
+                // 空行处于代码块内部时原样保留空行
+                textBuffer += ""
             }
+
+            if newlineRange.location == NSNotFound {
+                break
+            }
+            textBuffer += "\n"
+            lastTokenNode = nil
+            lastTokenInstanceId = nil
+            lastTokenEnd = 0
+            lineStart = lineEnd + 1
+        }
+
+        if inCodeBlock {
+            textBuffer += "\n```"
         }
         flushTextBuffer()
-
         return nodes
     }
 }
@@ -3119,10 +3442,7 @@ extension MarkdownTextView {
         #if canImport(UIKit)
         let result = NSMutableAttributedString(attachment: TaskLinkAttachment(displayText: displayText))
         #else
-        // macOS：无 NSTextAttachment 的 UIKit 渲染路径，任务标记降级为可见文本
-        let result = NSMutableAttributedString(
-            string: displayText.isEmpty ? String(localized: "任务") : displayText
-        )
+        let result = NSMutableAttributedString(attachment: MacTaskLinkAttachment(displayText: displayText))
         #endif
         result.addAttributes(attributes, range: NSRange(location: 0, length: result.length))
         return result
@@ -3234,15 +3554,32 @@ extension MarkdownTextView {
         return result.filter { $0.length > 0 }
     }
 
-    /// 单个属性区间的 Markdown 片段（含 ** / * / ++ / {color:} 标记还原）
+    /// 单个属性区间的 Markdown 片段（含 ** / * / ++ / ~~ / ` / {color:} 标记还原）
     static func markdownFragment(for attrs: [NSAttributedString.Key: Any], text: String) -> String {
+        if (attrs[.holoInlineCode] as? Bool) == true {
+            return "`\(text)`"
+        }
+
         let colorHex = attrs[.holoColorHex] as? String
         let isBold = (attrs[.holoBold] as? Bool) == true
         let isItalic = (attrs[.holoItalic] as? Bool) == true
         let isUnderline = (attrs[.holoUnderline] as? Bool) == true
+        let isStrikethrough = (attrs[.holoStrikethrough] as? Bool) == true
 
-        let prefix = markdownPrefix(isBold: isBold, isItalic: isItalic, isUnderline: isUnderline, colorHex: colorHex)
-        let suffix = markdownSuffix(isBold: isBold, isItalic: isItalic, isUnderline: isUnderline, colorHex: colorHex)
+        let prefix = markdownPrefix(
+            isBold: isBold,
+            isItalic: isItalic,
+            isUnderline: isUnderline,
+            isStrikethrough: isStrikethrough,
+            colorHex: colorHex
+        )
+        let suffix = markdownSuffix(
+            isBold: isBold,
+            isItalic: isItalic,
+            isUnderline: isUnderline,
+            isStrikethrough: isStrikethrough,
+            colorHex: colorHex
+        )
 
         guard text.contains("\n"), !prefix.isEmpty || !suffix.isEmpty else {
             return prefix + text + suffix
@@ -3260,7 +3597,13 @@ extension MarkdownTextView {
             .joined(separator: "\n")
     }
 
-    static func markdownPrefix(isBold: Bool, isItalic: Bool, isUnderline: Bool, colorHex: String?) -> String {
+    static func markdownPrefix(
+        isBold: Bool,
+        isItalic: Bool,
+        isUnderline: Bool,
+        isStrikethrough: Bool = false,
+        colorHex: String?
+    ) -> String {
         var prefix = ""
         if let colorHex {
             prefix += "{color:\(colorHex)}"
@@ -3271,16 +3614,28 @@ extension MarkdownTextView {
         if isUnderline {
             prefix += "++"
         }
+        if isStrikethrough {
+            prefix += "~~"
+        }
         if isItalic {
             prefix += "*"
         }
         return prefix
     }
 
-    static func markdownSuffix(isBold: Bool, isItalic: Bool, isUnderline: Bool, colorHex: String?) -> String {
+    static func markdownSuffix(
+        isBold: Bool,
+        isItalic: Bool,
+        isUnderline: Bool,
+        isStrikethrough: Bool = false,
+        colorHex: String?
+    ) -> String {
         var suffix = ""
         if isItalic {
             suffix += "*"
+        }
+        if isStrikethrough {
+            suffix += "~~"
         }
         if isUnderline {
             suffix += "++"
@@ -3296,12 +3651,21 @@ extension MarkdownTextView {
 
     fileprivate static func attributes(for style: RenderStyle) -> [NSAttributedString.Key: Any] {
         var attributes = baseAttributes
-        if let listHeadIndent = style.listHeadIndent,
-           let paragraphStyle = attributes[.paragraphStyle] as? NSParagraphStyle,
-           let mutableParagraphStyle = paragraphStyle.mutableCopy() as? NSMutableParagraphStyle {
-            mutableParagraphStyle.firstLineHeadIndent = 0
-            mutableParagraphStyle.headIndent = listHeadIndent
-            attributes[.paragraphStyle] = mutableParagraphStyle
+        if let headingLevel = style.headingLevel {
+            attributes[.holoHeadingLevel] = headingLevel
+            attributes[.paragraphStyle] = paragraphStyle(forHeadingLevel: headingLevel)
+        } else if style.isBlockquote {
+            attributes[.holoBlockquote] = true
+            attributes[.paragraphStyle] = paragraphStyle(forBlockquote: true)
+        } else if style.isCodeBlock {
+            attributes[.holoCodeBlock] = true
+            attributes[.paragraphStyle] = paragraphStyle(forCodeBlock: true)
+        } else if style.listHeadIndent != nil || style.listIndentLevel > 0 || style.isChecklistChecked != nil {
+            attributes[.holoListIndentLevel] = style.listIndentLevel
+            attributes[.paragraphStyle] = paragraphStyle(forList: true, indentLevel: style.listIndentLevel)
+        }
+        if let isChecked = style.isChecklistChecked {
+            attributes[.holoChecklistState] = isChecked
         }
         if style.isBold {
             attributes[.holoBold] = true
@@ -3313,14 +3677,36 @@ extension MarkdownTextView {
             attributes[.holoUnderline] = true
             attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
         }
+        if style.isStrikethrough {
+            attributes[.holoStrikethrough] = true
+        }
+        if style.isInlineCode {
+            attributes[.holoInlineCode] = true
+        }
+        if let linkURL = style.linkURL {
+            attributes[.holoLinkURL] = linkURL
+            attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        }
         if let colorHex = style.colorHex {
             attributes[.holoColorHex] = colorHex
             attributes[.foregroundColor] = resolvedTextColor(for: colorHex)
+        } else if let linkURL = style.linkURL, !linkURL.isEmpty {
+            attributes[.foregroundColor] = linkTextColor
+        } else if style.isBlockquote || style.isChecklistChecked == true {
+            attributes[.foregroundColor] = baseSecondaryColor
+        }
+        if style.isInlineCode || style.isCodeBlock {
+            attributes[.backgroundColor] = codeBackgroundColor
         }
         attributes[.font] = font(from: attributes)
         if attributes[.underlineStyle] == nil {
             attributes[.underlineStyle] = 0
         }
+        let hasStrike = style.isStrikethrough || style.isChecklistChecked == true
+        attributes[.strikethroughStyle] = hasStrike ? NSUnderlineStyle.single.rawValue : 0
+        #if !canImport(UIKit)
+        attributes[.obliqueness] = NSNumber(value: style.isItalic ? 0.2 : 0)
+        #endif
         return attributes
     }
 
@@ -3330,7 +3716,7 @@ extension MarkdownTextView {
             attributes[key] = value
         }
         attributes[.font] = font(from: attributes)
-        if (attributes[.holoUnderline] as? Bool) == true {
+        if (attributes[.holoUnderline] as? Bool) == true || attributes[.holoLinkURL] != nil {
             attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
         } else if !hasTaskUnderline(in: attributes) {
             // 任务作用范围使用 underlineStyle 展示，但不使用 holoUnderline，
@@ -3338,12 +3724,33 @@ extension MarkdownTextView {
             // 必须保留这条系统下划线，不能被统一样式清零。
             attributes[.underlineStyle] = 0
         }
+        let hasStrike = (attributes[.holoStrikethrough] as? Bool) == true
+            || (attributes[.holoChecklistState] as? Bool) == true
+        attributes[.strikethroughStyle] = hasStrike ? NSUnderlineStyle.single.rawValue : 0
+        #if !canImport(UIKit)
+        let isItalic = (attributes[.holoItalic] as? Bool) == true
+        attributes[.obliqueness] = NSNumber(value: isItalic ? 0.2 : 0)
+        #endif
         if let colorHex = attributes[.holoColorHex] as? String {
             attributes[.foregroundColor] = resolvedTextColor(for: colorHex)
         } else if attributes[.holoTokenType] == nil {
-            // Token 自带的前景色是关系身份视觉的一部分；没有用户颜色时不能被
-            // 普通正文基线覆盖。取消 Token 后 token 属性会先被剥离，再回到正文色。
-            attributes[.foregroundColor] = baseTextColor
+            if attributes[.holoLinkURL] != nil {
+                attributes[.foregroundColor] = linkTextColor
+            } else if (attributes[.holoBlockquote] as? Bool) == true
+                        || (attributes[.holoChecklistState] as? Bool) == true {
+                attributes[.foregroundColor] = baseSecondaryColor
+            } else {
+                // Token 自带的前景色是关系身份视觉的一部分；没有用户颜色时不能被
+                // 普通正文基线覆盖。取消 Token 后 token 属性会先被剥离，再回到正文色。
+                attributes[.foregroundColor] = baseTextColor
+            }
+        }
+        if attributes[.holoTokenType] == nil {
+            if (attributes[.holoInlineCode] as? Bool) == true || (attributes[.holoCodeBlock] as? Bool) == true {
+                attributes[.backgroundColor] = codeBackgroundColor
+            } else {
+                attributes.removeValue(forKey: .backgroundColor)
+            }
         }
         return attributes
     }
@@ -3371,22 +3778,49 @@ extension MarkdownTextView {
     static func font(from attributes: [NSAttributedString.Key: Any]) -> UIFont {
         let isBold = (attributes[.holoBold] as? Bool) == true
         let isItalic = (attributes[.holoItalic] as? Bool) == true
+        let isCode = (attributes[.holoInlineCode] as? Bool) == true
+            || (attributes[.holoCodeBlock] as? Bool) == true
+        let baseSize = baseFont.pointSize
 
-        // 直接用 weight 创建字体，避免 withSymbolicTraits 在 .medium base 上效果微弱
-        let weight: UIFont.Weight = isBold ? .bold : .regular
-        let base = UIFontMetrics(forTextStyle: .body)
-            .scaledFont(for: UIFont.systemFont(ofSize: 17, weight: weight))
+        if isCode {
+            return UIFont.monospacedSystemFont(
+                ofSize: max(12, baseSize - 1.5),
+                weight: isBold ? .semibold : .regular
+            )
+        }
 
-        guard isItalic else { return base }
+        let headingLevel = attributes[.holoHeadingLevel] as? Int
+        let targetSize: CGFloat
+        let weight: UIFont.Weight
+        switch headingLevel {
+        case 1:
+            targetSize = baseSize + 6
+            weight = .bold
+        case 2:
+            targetSize = baseSize + 3.5
+            weight = .bold
+        case 3:
+            targetSize = baseSize + 1.5
+            weight = .semibold
+        default:
+            targetSize = baseSize
+            weight = isBold ? .bold : .regular
+        }
 
         #if canImport(UIKit)
+        let base = headingLevel == nil
+            ? UIFontMetrics(forTextStyle: .callout).scaledFont(for: UIFont.systemFont(ofSize: ThoughtLayout.bodySize, weight: weight))
+            : UIFont.systemFont(ofSize: targetSize, weight: weight)
+        guard isItalic else { return base }
         var traits = base.fontDescriptor.symbolicTraits
         traits.insert(.traitItalic)
         guard let italicDescriptor = base.fontDescriptor.withSymbolicTraits(traits) else { return base }
-        return UIFont(descriptor: italicDescriptor, size: baseFont.pointSize)
+        return UIFont(descriptor: italicDescriptor, size: targetSize)
         #else
-        let italicDescriptor = base.fontDescriptor.withSymbolicTraits(.italic)
-        return NSFont(descriptor: italicDescriptor, size: baseFont.pointSize) ?? base
+        let base = NSFont.systemFont(ofSize: targetSize, weight: weight)
+        guard isItalic else { return base }
+        let italicDescriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.italic))
+        return NSFont(descriptor: italicDescriptor, size: targetSize) ?? base
         #endif
     }
 
@@ -3575,6 +4009,24 @@ extension MarkdownTextView {
         if let isUnderline = attrs[.holoUnderline] as? Bool, isUnderline {
             inline[.holoUnderline] = true
         }
+        if let isStrikethrough = attrs[.holoStrikethrough] as? Bool, isStrikethrough {
+            inline[.holoStrikethrough] = true
+        }
+        if let isInlineCode = attrs[.holoInlineCode] as? Bool, isInlineCode {
+            inline[.holoInlineCode] = true
+        }
+        if let headingLevel = attrs[.holoHeadingLevel] as? Int, (1...3).contains(headingLevel) {
+            inline[.holoHeadingLevel] = headingLevel
+        }
+        if let isBlockquote = attrs[.holoBlockquote] as? Bool, isBlockquote {
+            inline[.holoBlockquote] = true
+        }
+        if let isChecked = attrs[.holoChecklistState] as? Bool {
+            inline[.holoChecklistState] = isChecked
+        }
+        if let indentLevel = attrs[.holoListIndentLevel] as? Int, indentLevel > 0 {
+            inline[.holoListIndentLevel] = indentLevel
+        }
         if let colorHex = attrs[.holoColorHex] as? String {
             inline[.holoColorHex] = colorHex
             inline[.foregroundColor] = resolvedTextColor(for: colorHex)
@@ -3596,7 +4048,7 @@ extension MarkdownTextView {
             // macOS：深色模式沿用动态正文色，语义与 iOS 一致
             return NSColor(name: nil) { appearance in
                 appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
-                    ? NSColor(Color.holoTextPrimary)
+                    ? (NSColor(named: "TextPrimary") ?? .labelColor)
                     : NSColor.black
             }
             #endif
@@ -3605,10 +4057,7 @@ extension MarkdownTextView {
     }
 }
 
-private extension NSAttributedString.Key {
-    static let holoItalic = NSAttributedString.Key("holoMarkdownItalic")
-    static let holoUnderline = NSAttributedString.Key("holoMarkdownUnderline")
-}
+// 跨平台属性键（.holoItalic / .holoUnderline 等）统一定义在 HoloContentNode.swift
 
 // MARK: - Task token presentation
 
@@ -3678,6 +4127,49 @@ private final class TaskLinkAttachment: NSTextAttachment {
     private static var markerFont: UIFont {
         UIFontMetrics(forTextStyle: .caption1)
             .scaledFont(for: UIFont.systemFont(ofSize: 12, weight: .medium))
+    }
+}
+#else
+/// macOS 任务标记紧凑徽章附件（与 iOS TaskLinkAttachment 同视觉语言，避免把标题当普通文字拼回正文）
+private final class MacTaskLinkAttachment: NSTextAttachment {
+
+    init(displayText: String) {
+        super.init(data: nil, ofType: nil)
+        let image = Self.makeImage()
+        self.image = image
+        self.bounds = CGRect(x: 0, y: -3, width: image.size.width, height: image.size.height)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func makeImage() -> NSImage {
+        let font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        let label = String(localized: "任务") as NSString
+        let textAttrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor(named: "TextSecondary") ?? .secondaryLabelColor
+        ]
+        let textSize = label.size(withAttributes: textAttrs)
+        let size = CGSize(width: ceil(20 + textSize.width + 6), height: max(18, ceil(textSize.height + 2)))
+        return NSImage(size: size, flipped: false) { _ in
+            if let symbol = NSImage(systemSymbolName: "checklist", accessibilityDescription: nil) {
+                let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+                let configured = symbol.withSymbolConfiguration(config) ?? symbol
+                let tinted = NSImage(size: CGSize(width: 13, height: 13), flipped: false) { rect in
+                    configured.draw(in: rect)
+                    (NSColor(named: "Primary") ?? NSColor(Color.holoPrimary)).set()
+                    rect.fill(using: .sourceAtop)
+                    return true
+                }
+                tinted.draw(in: CGRect(x: 4, y: (size.height - 13) / 2, width: 13, height: 13))
+            }
+            label.draw(
+                at: CGPoint(x: 20, y: (size.height - textSize.height) / 2),
+                withAttributes: textAttrs
+            )
+            return true
+        }
     }
 }
 #endif

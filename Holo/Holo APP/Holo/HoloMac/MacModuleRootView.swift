@@ -19,6 +19,7 @@
 
 import SwiftUI
 import Combine
+import CoreData
 
 struct MacModuleRootView: View {
 
@@ -45,10 +46,14 @@ struct MacModuleRootView: View {
     /// 非想法模块下「快速记录」= 写一条想法：编辑窗由外壳承载，不打断当前模块
     @State private var quickCaptureRequest: MacThoughtEditorRequest?
 
-    /// 全局深链路由 + 应用锁状态 + 外观管理器
+    /// 全局深链路由 + 应用锁状态 + 外观管理器 + 付费墙 / AI 授权 / 新手引导 / Apple 登录
     @ObservedObject private var deepLinkState = DeepLinkState.shared
     @ObservedObject private var appLock = AppLockManager.shared
     @ObservedObject private var darkModeManager = DarkModeManager.shared
+    @ObservedObject private var plusActionCoordinator = HoloPlusActionCoordinator.shared
+    @ObservedObject private var aiConsentCoordinator = HoloAIConsentCoordinator.shared
+    @ObservedObject private var onboardingCoordinator = OnboardingDoorFlowCoordinator.shared
+    @ObservedObject private var authService = AppleSignInAuthService.shared
 
     private var activeDestination: HoloSidebarDestination {
         if let dest = HoloSidebarDestination(rawValue: activeDestinationRaw),
@@ -69,6 +74,21 @@ struct MacModuleRootView: View {
     private static func sidebarVisibility(windowWidth: CGFloat, collapsed: Bool) -> HoloLayoutPolicy.SidebarVisibility {
         if windowWidth < HoloLayoutPolicy.persistentSidebarMinWindowWidth { return .rail }
         return collapsed ? .rail : .persistent
+    }
+
+    private var paywallRequest: Binding<HoloPlusPaywallRequest?> {
+        Binding(
+            get: {
+                plusActionCoordinator.isPaywallPresented
+                    ? HoloPlusPaywallRequest(context: plusActionCoordinator.context)
+                    : nil
+            },
+            set: { newValue in
+                if newValue == nil {
+                    plusActionCoordinator.dismissPaywall()
+                }
+            }
+        )
     }
 
     var body: some View {
@@ -125,6 +145,23 @@ struct MacModuleRootView: View {
                 if appLock.isLocked || appLock.isShowingPrivacyShield {
                     AppLockOverlayView()
                 }
+
+                // 首次打开桌面引导（与 iPhone/iPad 同套「选一扇门」，叠加顶部 iCloud 同步感知条）
+                if onboardingCoordinator.isPresented {
+                    ZStack(alignment: .top) {
+                        OnboardingDoorHostOverlay(coordinator: onboardingCoordinator)
+
+                        if onboardingCoordinator.step == .doors {
+                            macOnboardingSyncBanner
+                        }
+                    }
+                    .zIndex(600)
+                    .transition(.opacity)
+                }
+
+                // 全局轻提示浮层（承接 HoloToastCenter 全部操作反馈）
+                HoloMacToastOverlay()
+                    .zIndex(700)
             }
             .background(Color.holoToolBackground.ignoresSafeArea())
             .environment(\.holoWindowWidth, windowWidth)
@@ -140,10 +177,76 @@ struct MacModuleRootView: View {
         }
         .onAppear {
             handleGlobalDeepLink(deepLinkState.pendingTarget)
+            evaluateMacInitialOnboarding()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .thoughtDataDidChange)) { _ in
+            handlePotentialICloudSyncDuringOnboarding()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
+            handlePotentialICloudSyncDuringOnboarding()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .todoDataDidChange)) { _ in
+            handlePotentialICloudSyncDuringOnboarding()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in
+            handlePotentialICloudSyncDuringOnboarding()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange)) { _ in
+            Task { @MainActor in
+                handlePotentialICloudSyncDuringOnboarding()
+            }
         }
         // 非想法模块的「快速记录」：写一条想法（保存后自动进入想法列表）
         .sheet(item: $quickCaptureRequest) { _ in
             MacThoughtEditorView(editingThoughtId: nil)
+        }
+        // Holo Plus 付费墙（与 iPhone / iPad 同一 StoreKit 2 购买与服务端同步链路）
+        .sheet(item: paywallRequest, onDismiss: {
+            plusActionCoordinator.paywallDidDismiss()
+        }) { request in
+            HoloPlusPaywallView(context: request.context)
+                .frame(minWidth: 520, idealWidth: 560, minHeight: 680, idealHeight: 740)
+        }
+        // 统一即时 AI 数据处理授权弹层
+        .sheet(item: $aiConsentCoordinator.activeRequest, onDismiss: {
+            aiConsentCoordinator.handleDismiss()
+        }) { _ in
+            HoloAIConsentSheet(
+                onGrant: { aiConsentCoordinator.accept() },
+                onDecline: { aiConsentCoordinator.decline() }
+            )
+            .frame(minWidth: 460, idealWidth: 500, minHeight: 520)
+        }
+        // 首次引导各门对应真实新建表单
+        .sheet(
+            item: $onboardingCoordinator.activeDoorSheet,
+            onDismiss: {
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .money)
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .task)
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .habit)
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .goal)
+            }
+        ) { doorSheet in
+            macOnboardingDoorSheet(doorSheet)
+        }
+        .sheet(
+            isPresented: $onboardingCoordinator.showThoughtCover,
+            onDismiss: {
+                onboardingCoordinator.handleDoorPresentationDismissed(for: .thought)
+            }
+        ) {
+            MacThoughtEditorView(
+                editingThoughtId: nil,
+                onSave: {
+                    NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                },
+                onCreated: { _ in
+                    Task {
+                        await onboardingCoordinator.handleDoorSaved(door: .thought)
+                    }
+                }
+            )
+            .preferredColorScheme(darkModeManager.colorScheme)
         }
     }
 
@@ -217,7 +320,8 @@ struct MacModuleRootView: View {
                 goalPlanningRequest: $pendingGoalPlanningRequest,
                 prefillText: chatPrefillText,
                 opensVoiceInputOnAppear: false,
-                inputFocusTrigger: $chatFocusTrigger
+                inputFocusTrigger: $chatFocusTrigger,
+                showsCloseButton: false
             )
 
         case .health:
@@ -338,5 +442,146 @@ struct MacModuleRootView: View {
 
     private func handlePersonalDeepLink(_ target: DeepLinkTarget) {
         handleGlobalDeepLink(target)
+    }
+
+    // MARK: - 首次打开引导与 iCloud 同步感知
+
+    @ViewBuilder
+    private var macOnboardingSyncBanner: some View {
+        if CloudKitRuntimeAvailability.isAvailable || !authService.isSignedIn {
+            HStack(spacing: 12) {
+                if CloudKitRuntimeAvailability.isAvailable {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("如果你已在 iPhone 上用过 Holo，正在从 iCloud 同步记录…")
+                        .font(.system(size: 12))
+                        .foregroundColor(.holoToolTextSecondary)
+                }
+
+                if !authService.isSignedIn {
+                    Button {
+                        onboardingCoordinator.chooseBrowseFirst()
+                        selectDestination(.settings)
+                    } label: {
+                        Text("已有会员？通过 Apple 登录同步")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.holoToolAction)
+                            .underline(color: .holoToolAction.opacity(0.5))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Color.holoToolInset.opacity(0.9))
+            .clipShape(Capsule())
+            .overlay {
+                Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+            }
+            .padding(.top, 14)
+        }
+    }
+
+    @ViewBuilder
+    private func macOnboardingDoorSheet(_ doorSheet: OnboardingDoorFlowCoordinator.ActiveDoorSheet) -> some View {
+        switch doorSheet {
+        case .money:
+            AddTransactionSheet(editingTransaction: nil) { saved in
+                NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+                guard saved != nil else { return }
+                Task {
+                    await onboardingCoordinator.handleDoorSaved(door: .money)
+                }
+            }
+            .frame(minWidth: 520, idealWidth: 560, minHeight: 580)
+            .preferredColorScheme(darkModeManager.colorScheme)
+
+        case .task:
+            TaskCreationSheet(repository: TodoRepository.shared) {
+                Task {
+                    await onboardingCoordinator.handleDoorSaved(door: .task)
+                }
+            }
+            .frame(minWidth: 500, idealWidth: 540, minHeight: 500)
+            .preferredColorScheme(darkModeManager.colorScheme)
+
+        case .habit:
+            AddHabitSheet(
+                onSave: {
+                    NotificationCenter.default.post(name: .habitDataDidChange, object: nil)
+                },
+                onCreatedReminderInfo: { habitId, isCheckIn, reminderMode, soloTime in
+                    let snapshot = OnboardingHabitReminderSnapshot(
+                        habitId: habitId,
+                        isCheckIn: isCheckIn,
+                        reminderMode: reminderMode,
+                        hour: soloTime.hour,
+                        minute: soloTime.minute
+                    )
+                    Task {
+                        await onboardingCoordinator.handleDoorSaved(door: .habit, habitReminder: snapshot)
+                    }
+                }
+            )
+            .frame(minWidth: 500, idealWidth: 540, minHeight: 540)
+            .preferredColorScheme(darkModeManager.colorScheme)
+
+        case .goal:
+            GoalManualCreateSheet(
+                initialDraft: nil,
+                onSaved: { _ in
+                    Task {
+                        await onboardingCoordinator.handleDoorSaved(door: .goal)
+                    }
+                },
+                onCancel: {},
+                onPlan: { seedTitle in
+                    onboardingCoordinator.chooseBrowseFirst()
+                    let trimmed = seedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    selectDestination(.ai)
+                    chatPrefillText = trimmed.isEmpty
+                        ? String(localized: "帮我理清一个想达成的目标")
+                        : trimmed
+                    chatFocusTrigger &+= 1
+                }
+            )
+            .frame(minWidth: 500, idealWidth: 540, minHeight: 520)
+            .preferredColorScheme(darkModeManager.colorScheme)
+        }
+    }
+
+    private func evaluateMacInitialOnboarding() {
+        if hasAnyLocalUserData() {
+            LightweightOnboardingSettings.markCompleted()
+            return
+        }
+        onboardingCoordinator.presentInitialIfNeeded(
+            deepLinkPending: deepLinkState.pendingTarget != nil
+        )
+    }
+
+    private func handlePotentialICloudSyncDuringOnboarding() {
+        guard onboardingCoordinator.isPresented,
+              onboardingCoordinator.step == .doors,
+              hasAnyLocalUserData() else {
+            return
+        }
+        onboardingCoordinator.chooseBrowseFirst()
+        HoloToastCenter.shared.show(String(localized: "已从 iCloud 同步你的记录"), type: .success)
+    }
+
+    private func hasAnyLocalUserData() -> Bool {
+        guard CoreDataStack.shared.isReady else { return false }
+        let context = CoreDataStack.shared.viewContext
+        let entityNames = ["Thought", "Transaction", "TodoTask", "Habit", "LifeGoal"]
+        for name in entityNames {
+            let request = NSFetchRequest<NSFetchRequestResult>(entityName: name)
+            request.includesSubentities = false
+            request.fetchLimit = 1
+            if let count = try? context.count(for: request), count > 0 {
+                return true
+            }
+        }
+        return false
     }
 }

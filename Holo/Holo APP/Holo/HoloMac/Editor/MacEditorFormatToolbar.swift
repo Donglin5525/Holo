@@ -2,43 +2,37 @@
 //  MacEditorFormatToolbar.swift
 //  HoloMac
 //
-//  想法模块 Mac 编辑器格式工具条（Phase C）
+//  想法模块 Mac 编辑器格式工具条
 //
-//  能力清单逐项对齐 iOS EditorFormatToolbar：# 标签 / @ 引用 / 插入图片 /
-//  加粗 / 斜体 / 下划线 / 文字颜色 / 无序列表 / 有序列表 / 完成键；
-//  快捷键 ⌘B ⌘I ⌘U 由 MacEditorTextView.performKeyEquivalent 接管，
-//  与工具栏按钮走同一条 MarkdownEditorAction 管线。
-//  Mac 不做：语音输入（iOS 依赖 AVAudioSession）、相机。
-//  Phase E：新增「…」更多操作菜单（转为任务，经 .convertToTask 动作管线）。
-//  「…」菜单另承载「删除想法」（仅已落库会话显示，二次确认由编辑器弹，
-//  对齐 iOS ThoughtEditorView.editorOptionsMenu 同一口径）。
+//  能力覆盖：# 标签 / @ 引用 / 插入图片 / 标题层级（H1-H3）/
+//  加粗 / 斜体 / 下划线 / 删除线 / 行内代码 / 文字颜色（带色块与中文名）/
+//  无序列表 / 有序列表 / 待办复选框 / 引用 / 分割线 / 更多操作 / 完成键。
 //
 
 import SwiftUI
+import AppKit
 
 struct MacEditorFormatToolbar: View {
 
-    /// 格式/插入动作（写入 pendingAction，由 MacRichTextEditor 消费）
     var onAction: (MarkdownEditorAction) -> Void
-    /// 「插入图片」：打开 macOS 文件选择器（多选）
     var onPickImage: () -> Void
-    /// 「完成」：保存并关闭编辑器
     var onDone: () -> Void
-    /// 新建会话显示纸飞机 / 编辑会话显示 ✔（与 iOS 同口径）
     var isComposingSession: Bool
-    /// 光标处格式状态（按钮高亮反馈）
     var formatState: TypingFormatState
-    /// 「删除想法」可用（仅已落库想法；新建未落库会话不显示，与 iOS 同口径）
     var canDeleteThought: Bool
-    /// 「删除想法」：编辑器弹二次确认后软删并关闭
     var onDeleteThought: () -> Void
+
+    private var hasCustomColor: Bool {
+        guard let hex = formatState.colorHex?.uppercased() else { return false }
+        return hex != "#000000" && hex != "000000"
+    }
 
     var body: some View {
         HStack(spacing: 2) {
-            toolButton("number", String(localized: "标签"), help: "插入 # 标签") {
+            toolButton("number", String(localized: "标签"), help: String(localized: "插入 # 标签")) {
                 onAction(.insertTriggerCharacter("#"))
             }
-            toolButton("at", String(localized: "引用想法"), help: "插入 @ 引用") {
+            toolButton("at", String(localized: "引用想法"), help: String(localized: "插入 @ 引用")) {
                 onAction(.insertTriggerCharacter("@"))
             }
             toolButton("photo", String(localized: "插入图片"), help: String(localized: "从文件选择图片")) {
@@ -46,6 +40,8 @@ struct MacEditorFormatToolbar: View {
             }
 
             separator
+
+            headingMenuButton
 
             toolButton(
                 "bold",
@@ -71,20 +67,68 @@ struct MacEditorFormatToolbar: View {
             ) {
                 onAction(.toggleUnderline)
             }
+            toolButton(
+                "strikethrough",
+                String(localized: "删除线"),
+                help: String(localized: "删除线（⌘⇧X）"),
+                active: formatState.isStrikethrough
+            ) {
+                onAction(.toggleStrikethrough)
+            }
+            toolButton(
+                "chevron.left.forwardslash.chevron.right",
+                String(localized: "行内代码"),
+                help: String(localized: "行内代码（⌘E）"),
+                active: formatState.isInlineCode
+            ) {
+                onAction(.toggleInlineCode)
+            }
             colorMenuButton
 
             separator
 
-            toolButton("list.bullet", String(localized: "无序列表"), help: String(localized: "无序列表")) {
+            toolButton(
+                "list.bullet",
+                String(localized: "无序列表"),
+                help: String(localized: "无序列表（⌘⇧8）"),
+                active: formatState.activeListKind == .unordered
+            ) {
                 onAction(.insertUnorderedList)
             }
-            toolButton("list.number", String(localized: "有序列表"), help: String(localized: "有序列表")) {
+            toolButton(
+                "list.number",
+                String(localized: "有序列表"),
+                help: String(localized: "有序列表（⌘⇧7）"),
+                active: formatState.activeListKind == .ordered
+            ) {
                 onAction(.insertOrderedList)
+            }
+            toolButton(
+                "checklist",
+                String(localized: "待办列表"),
+                help: String(localized: "待办列表（⌘⇧9）"),
+                active: formatState.activeListKind == .checklist
+            ) {
+                onAction(.toggleChecklist)
+            }
+            toolButton(
+                "text.quote",
+                String(localized: "引用"),
+                help: String(localized: "引用（⌘⇧.）"),
+                active: formatState.isBlockquote
+            ) {
+                onAction(.toggleBlockquote)
+            }
+            toolButton(
+                "minus",
+                String(localized: "分割线"),
+                help: String(localized: "插入分割线")
+            ) {
+                onAction(.insertHorizontalRule)
             }
 
             separator
 
-            // 「…」更多操作（Phase E）：先承载「转为任务」（选区/整篇由编辑器统一分流）
             moreMenu
 
             Spacer(minLength: 12)
@@ -100,25 +144,103 @@ struct MacEditorFormatToolbar: View {
         }
     }
 
+    // MARK: - 标题层级菜单
+
+    private var headingMenuButton: some View {
+        Menu {
+            Button {
+                onAction(.setHeading(level: 1))
+            } label: {
+                HStack {
+                    Text(String(localized: "一级标题（⌘⌥1）"))
+                    if formatState.headingLevel == 1 { Image(systemName: "checkmark") }
+                }
+            }
+            Button {
+                onAction(.setHeading(level: 2))
+            } label: {
+                HStack {
+                    Text(String(localized: "二级标题（⌘⌥2）"))
+                    if formatState.headingLevel == 2 { Image(systemName: "checkmark") }
+                }
+            }
+            Button {
+                onAction(.setHeading(level: 3))
+            } label: {
+                HStack {
+                    Text(String(localized: "三级标题（⌘⌥3）"))
+                    if formatState.headingLevel == 3 { Image(systemName: "checkmark") }
+                }
+            }
+            Divider()
+            Button {
+                onAction(.setHeading(level: nil))
+            } label: {
+                HStack {
+                    Text(String(localized: "正文（⌘⌥0）"))
+                    if formatState.headingLevel == nil { Image(systemName: "checkmark") }
+                }
+            }
+        } label: {
+            Text(formatState.headingLevel.map { "H\($0)" } ?? "H")
+                .font(.system(size: 13, weight: formatState.headingLevel != nil ? .bold : .medium))
+                .foregroundColor(formatState.headingLevel != nil ? .holoPrimary : .holoToolTextSecondary)
+                .frame(width: 32, height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(formatState.headingLevel != nil ? Color.holoPrimary.opacity(0.1) : .clear))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(String(localized: "标题层级（⌘⌥1/2/3）"))
+        .accessibilityLabel(String(localized: "标题层级"))
+    }
+
     // MARK: - 文字颜色
 
-    /// 预设色（与 iOS EditorFormatToolbar 同一组）
-    private static let presetHexes: [String] = [
-        "#000000", "#F46D38", "#60A5FA",
-        "#22C55E", "#EF4444", "#C084FC",
-        "#EC4899", "#10B981", "#8B5CF6"
+    private struct PresetColorOption: Identifiable {
+        let hex: String
+        let name: String
+        var id: String { hex }
+    }
+
+    private static let presetColors: [PresetColorOption] = [
+        PresetColorOption(hex: "#000000", name: String(localized: "默认黑色")),
+        PresetColorOption(hex: "#F46D38", name: String(localized: "暖橙")),
+        PresetColorOption(hex: "#60A5FA", name: String(localized: "晴蓝")),
+        PresetColorOption(hex: "#22C55E", name: String(localized: "翠绿")),
+        PresetColorOption(hex: "#EF4444", name: String(localized: "绯红")),
+        PresetColorOption(hex: "#C084FC", name: String(localized: "浅紫")),
+        PresetColorOption(hex: "#EC4899", name: String(localized: "玫粉")),
+        PresetColorOption(hex: "#10B981", name: String(localized: "青碧")),
+        PresetColorOption(hex: "#8B5CF6", name: String(localized: "靛紫"))
     ]
 
-    /// 颜色入口：下拉面板选色即关（Mac 用 Menu 承载，等效 iOS 色板浮层）
+    private static func swatchImage(for hex: String) -> NSImage {
+        let size = NSSize(width: 14, height: 14)
+        return NSImage(size: size, flipped: false) { rect in
+            let insetRect = rect.insetBy(dx: 1.5, dy: 1.5)
+            let path = NSBezierPath(ovalIn: insetRect)
+            NSColor(Color(hex: hex)).setFill()
+            path.fill()
+            NSColor.labelColor.withAlphaComponent(0.18).setStroke()
+            path.lineWidth = 0.75
+            path.stroke()
+            return true
+        }
+    }
+
     private var colorMenuButton: some View {
         Menu {
-            ForEach(Self.presetHexes, id: \.self) { hex in
+            ForEach(Self.presetColors) { option in
                 Button {
-                    onAction(.setColor(hex: hex))
+                    onAction(.setColor(hex: option.hex))
                 } label: {
                     HStack {
-                        Text(hex == "#000000" ? String(localized: "黑色") : String(localized: "颜色 \(hex)"))
-                        if formatState.colorHex == hex {
+                        Image(nsImage: Self.swatchImage(for: option.hex))
+                        Text(option.name)
+                        if formatState.colorHex?.uppercased() == option.hex {
                             Image(systemName: "checkmark")
                         }
                     }
@@ -127,13 +249,13 @@ struct MacEditorFormatToolbar: View {
         } label: {
             Image(systemName: "paintpalette")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(formatState.anyFormatActive ? .holoPrimary : .holoToolTextSecondary)
+                .foregroundColor(hasCustomColor ? .holoPrimary : .holoToolTextSecondary)
                 .frame(width: 32, height: 30)
                 .background(
                     RoundedRectangle(cornerRadius: 7)
-                        .fill(formatState.anyFormatActive ? Color.holoPrimary.opacity(0.1) : .clear))
+                        .fill(hasCustomColor ? Color.holoPrimary.opacity(0.1) : .clear))
                 .overlay(alignment: .bottomTrailing) {
-                    if let colorHex = formatState.colorHex {
+                    if let colorHex = formatState.colorHex, hasCustomColor {
                         Circle()
                             .fill(Color(hex: colorHex))
                             .frame(width: 7, height: 7)
@@ -145,17 +267,22 @@ struct MacEditorFormatToolbar: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .help(String(localized: "文字颜色"))
         .accessibilityLabel(String(localized: "文字颜色"))
     }
 
     // MARK: - 更多操作菜单
 
-    /// 「…」菜单：对齐 iOS 编辑器 editorOptionsMenu 的 Mac 对位。
-    /// 「转为任务」经 .convertToTask 动作进入编辑器——有选中文字转选中部分，
-    /// 无选中转整篇（分流在 MacRichTextEditor 内完成）。
-    /// 「删除想法」仅已落库会话显示（iOS 同口径：currentThoughtId == nil 不显示）。
     private var moreMenu: some View {
         Menu {
+            Button {
+                onAction(.clearFormatting)
+            } label: {
+                Label(String(localized: "清除格式（⌘\\）"), systemImage: "textformat")
+            }
+
+            Divider()
+
             Button {
                 onAction(.convertToTask)
             } label: {
@@ -222,7 +349,7 @@ struct MacEditorFormatToolbar: View {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundColor(active ? .holoPrimary : .holoToolTextSecondary)
-                .frame(width: 32, height: 30)
+                .frame(width: 30, height: 30)
                 .background(
                     RoundedRectangle(cornerRadius: 7)
                         .fill(active ? Color.holoPrimary.opacity(0.1) : .clear))
@@ -235,6 +362,6 @@ struct MacEditorFormatToolbar: View {
     private var separator: some View {
         Color.holoToolBorder.opacity(0.5)
             .frame(width: 0.5, height: 18)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 3)
     }
 }

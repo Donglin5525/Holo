@@ -113,6 +113,8 @@ struct ChatView: View {
     /// 外部入口「只聚焦不预填」信号（看板「对 Holo 说」/第一步行动卡），透传给输入栏；
     /// Binding 以便输入栏消费后归零，防 AI 页重建后重复触发
     var inputFocusTrigger: Binding<Int> = .constant(0)
+    /// 嵌入式桌面工作台（如 Mac 侧边栏直达 AI 页）无需左上角关闭钮
+    var showsCloseButton: Bool = true
 
     private var internalLogAction: ((ChatMessageViewData) -> Void)? {
         #if DEBUG || INTERNAL_DIAGNOSTICS
@@ -132,12 +134,14 @@ struct ChatView: View {
         goalPlanningRequest: Binding<GoalPlanningRequest?> = .constant(nil),
         prefillText: String? = nil,
         opensVoiceInputOnAppear: Bool = false,
-        inputFocusTrigger: Binding<Int> = .constant(0)
+        inputFocusTrigger: Binding<Int> = .constant(0),
+        showsCloseButton: Bool = true
     ) {
         self._goalPlanningRequest = goalPlanningRequest
         self.prefillText = prefillText
         self.opensVoiceInputOnAppear = opensVoiceInputOnAppear
         self.inputFocusTrigger = inputFocusTrigger
+        self.showsCloseButton = showsCloseButton
     }
 
     var body: some View {
@@ -408,6 +412,7 @@ struct ChatView: View {
                 activeSheet = .holoAIUserSettings
             }
             ChatNavBar(
+                showsCloseButton: showsCloseButton,
                 onClose: {
                     viewModel.clearContinuationDraft()
                     close()
@@ -1273,19 +1278,25 @@ private enum ChatPageTab {
 
 /// 顶部导航栏：关闭 / 标题 / 设置入口（DEBUG）
 private struct ChatNavBar: View {
+    var showsCloseButton: Bool = true
     let onClose: () -> Void
     let onOpenMemory: () -> Void
     let onOpenSettings: () -> Void
 
     var body: some View {
         HStack {
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.holoToolTextSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.holoToolTextSecondary.opacity(0.1))
-                    .cornerRadius(16)
+            if showsCloseButton {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 32, height: 32)
+                        .background(Color.holoToolTextSecondary.opacity(0.1))
+                        .cornerRadius(16)
+                }
+            } else {
+                // 保持中间「HOLO AI」标题在对称居中位置
+                Color.clear.frame(width: 76, height: 32)
             }
 
             Spacer()

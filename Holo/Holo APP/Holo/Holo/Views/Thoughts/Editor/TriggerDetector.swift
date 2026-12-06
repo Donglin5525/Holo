@@ -82,6 +82,12 @@ enum TriggerDetector {
             return nil
         }
 
+        // 连续 ## / ###（Markdown 标题输入）不弹出标签候选面板
+        if kind == .tag, triggerLocation > 0,
+           text.character(at: triggerLocation - 1) == UInt16(Character("#").asciiValue ?? 0) {
+            return nil
+        }
+
         let query = text.substring(with: NSRange(location: triggerLocation + 1, length: cursor - triggerLocation - 1))
 
         // 关键词非空时首字符必须是字母（排除 #123 等）

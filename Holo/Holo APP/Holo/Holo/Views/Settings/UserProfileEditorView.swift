@@ -82,12 +82,16 @@ struct UserProfileEditorView: View {
         .holoBottomActionSheet(
             isPresented: $showImageSourceMenu,
             title: String(localized: "更换头像"),
-            message: String(localized: "照片会先让你调整圆形裁剪范围，再保存到 Holo。")
+            message: avatarSheetMessage
         ) {
             var list: [HoloBottomAction] = [
-                HoloBottomAction(String(localized: "从相册选择")) { showPhotoPicker = true },
-                HoloBottomAction(String(localized: "拍照")) { requestCamera() }
+                HoloBottomAction(String(localized: "从相册选择")) { showPhotoPicker = true }
             ]
+            #if canImport(UIKit)
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                list.append(HoloBottomAction(String(localized: "拍照")) { requestCamera() })
+            }
+            #endif
             if avatarRepository.hasCustomAvatar {
                 list.append(HoloBottomAction(String(localized: "移除当前头像"), role: .destructive) {
                     showRemoveConfirmation = true
@@ -131,17 +135,7 @@ struct UserProfileEditorView: View {
             }
         }
         #else
-        .sheet(isPresented: $showCropEditor) {
-            // macOS：UIImage 裁剪器为 iOS 专属，头像裁剪走后续阶段；直接收起并清理
-            Text("Mac 版暂不支持头像裁剪")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .padding()
-                .onAppear {
-                    showCropEditor = false
-                    preparedCropData = nil
-                }
-        }
+        // macOS 直接按居中方形头像保存，不弹出不可用的裁剪提示页
         #endif
         .alert("移除头像？", isPresented: $showRemoveConfirmation) {
             Button("取消", role: .cancel) {}
@@ -310,12 +304,37 @@ struct UserProfileEditorView: View {
         isProcessing = false
     }
 
+    private var avatarSheetMessage: String {
+        #if canImport(UIKit)
+        String(localized: "照片会先让你调整圆形裁剪范围，再保存到 Holo。")
+        #else
+        String(localized: "选择一张图片后，会自动居中裁切为圆形头像。")
+        #endif
+    }
+
     private func prepareImage(_ data: Data, managesLoadingState: Bool = true) async {
         if managesLoadingState { isProcessing = true }
         defer { if managesLoadingState { isProcessing = false } }
         do {
-            preparedCropData = try await UserAvatarImageProcessor.prepareForCropping(data)
+            let prepared = try await UserAvatarImageProcessor.prepareForCropping(data)
+            #if canImport(UIKit)
+            preparedCropData = prepared
             showCropEditor = true
+            #else
+            let imageSize = UIImage(data: prepared)?.size ?? CGSize(width: 1, height: 1)
+            let selection = UserAvatarCropGeometry.selection(
+                imageSize: imageSize,
+                viewportSide: 320,
+                zoom: 1,
+                offset: .zero
+            )
+            let rendered = try await UserAvatarImageProcessor.renderAvatar(
+                preparedData: prepared,
+                selection: selection
+            )
+            try avatarRepository.saveAvatarData(rendered)
+            HoloToastCenter.shared.show(String(localized: "头像已更新"), type: .success)
+            #endif
         } catch {
             errorMessage = error.localizedDescription
         }

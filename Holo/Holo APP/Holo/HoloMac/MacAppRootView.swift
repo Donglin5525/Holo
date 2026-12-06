@@ -57,6 +57,8 @@ struct MacAppRootView: View {
                         Task {
                             await ThoughtSemanticChangeFeed.shared.reconcileAllThoughts()
                             await ThoughtSemanticPipeline.shared.kickQueue()
+                            await AppleSignInAuthService.shared.refreshCredentialState()
+                            await HoloSubscriptionService.shared.refreshStatus()
                         }
                     }
             }

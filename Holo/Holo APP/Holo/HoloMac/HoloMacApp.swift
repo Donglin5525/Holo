@@ -164,6 +164,10 @@ struct HoloMacApp: App {
         ThoughtOrganizationQueue.shared.startObservingNetwork()
         ThoughtOrganizationQueue.shared.rebuildFromDatabase(coldStart: true)
         Task {
+            await AppleSignInAuthService.shared.refreshCredentialState()
+            await HoloSubscriptionService.shared.refreshStatus()
+        }
+        Task {
             await CategoryLearningStore.shared.bootstrap()
             await ThoughtTagConvergenceJob.shared.resumePersistedJobIfNeeded()
         }

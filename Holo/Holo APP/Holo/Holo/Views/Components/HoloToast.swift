@@ -150,11 +150,53 @@ private final class ToastPassthroughWindow: UIWindow {
 
 /// Toast 展示视图（观察单例，顶层居中靠上）
 #else
-/// macOS：Toast 独立 overlay window 体系不适用（Phase A 骨架不做全局浮层）
+/// macOS：复用纸本主工作台顶层轻提示容器，统一承接全部 HoloToastCenter 反馈
 private final class OverlayWindowController {
     static let shared = OverlayWindowController()
     private init() {}
     func ensureInstalled() {}
+}
+
+struct HoloMacToastOverlay: View {
+    @ObservedObject private var center = HoloToastCenter.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let message = center.current {
+                HStack(spacing: HoloSpacing.sm) {
+                    Image(systemName: message.type.icon)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(message.type.tint)
+                    Text(message.text)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .padding(.horizontal, HoloSpacing.md)
+                .padding(.vertical, 8)
+                .background(Color.black.opacity(0.84))
+                .clipShape(Capsule())
+                .overlay {
+                    Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                }
+                .padding(.top, 14)
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+        .animation(
+            HoloAnimation.resolved(
+                HoloAnimation.snappy,
+                reduceMotion: reduceMotion,
+                fallback: HoloAnimation.reducedFade
+            ),
+            value: center.current
+        )
+    }
 }
 #endif
 

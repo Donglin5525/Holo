@@ -364,6 +364,7 @@ struct MacThoughtEditorView: View {
                         tokenMenuRect: $tokenMenuRect,
                         caretRect: $caretRect,
                         initialRichJSON: initialRichJSON,
+                        presentationStyle: selectedStyle,
                         autoFocus: !isEditing,
                         placeholder: String(localized: "写点什么吧…"),
                         reloadToken: editorReloadToken,
@@ -381,7 +382,8 @@ struct MacThoughtEditorView: View {
                         bottomContentInset: bottomInset,
                         onConvertToTask: { selectedText, selectedRange in
                             startTaskExtraction(selectedText: selectedText, selectedRange: selectedRange)
-                        })
+                        },
+                        onPasteImages: handlePastedImages)
                     // 候选浮层 + Token 操作菜单挂在纸面上（编辑器容器坐标）
                     .overlay(alignment: .topLeading) {
                         suggestionOverlay
@@ -1251,19 +1253,44 @@ struct MacThoughtEditorView: View {
         return saved + pending
     }
 
-    /// 文件选择器回调：编辑会话直接转正；新建会话 staged 落盘进暂存条
+    /// 文件选择器回调：统一走 ingestImageDatas（已保存正文直接入库，新建正文暂存落盘）
     private func loadSelectedImageFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        var rawDatas: [Data] = []
+        for url in urls {
+            // 沙盒外文件需要安全作用域访问；fileImporter 给出的 URL 按此约定读取
+            let didStart = url.startAccessingSecurityScopedResource()
+            defer {
+                if didStart { url.stopAccessingSecurityScopedResource() }
+            }
+            if let data = try? Data(contentsOf: url), !data.isEmpty {
+                rawDatas.append(data)
+            }
+        }
+        guard !rawDatas.isEmpty else {
+            showStatus(String(localized: "无法读取所选图片"), isError: true)
+            return
+        }
+        ingestImageDatas(rawDatas, sourceType: "filePicker")
+    }
+
+    private func handlePastedImages(_ datas: [Data]) {
+        ingestImageDatas(datas, sourceType: "paste")
+    }
+
+    private func ingestImageDatas(_ rawDatas: [Data], sourceType: String) {
+        let remaining = remainingAttachmentSlots
+        guard remaining > 0 else {
+            showStatus(String(localized: "最多可添加 9 张图片"), isError: true)
+            return
+        }
+        let accepted = Array(rawDatas.prefix(remaining))
+        let overflowCount = rawDatas.count - accepted.count
+
         Task { @MainActor in
             var loaded: [(Data, UIImage)] = []
-            for url in urls {
-                // 沙盒外文件需要安全作用域访问；fileImporter 给出的 URL 按此约定读取
-                let didStart = url.startAccessingSecurityScopedResource()
-                defer {
-                    if didStart { url.stopAccessingSecurityScopedResource() }
-                }
-                guard let data = try? Data(contentsOf: url),
-                      let image = UIImage(data: data) else { continue }
+            for data in accepted {
+                guard let image = UIImage(data: data) else { continue }
                 // macOS 压缩管线在转正时统一执行（processRawImageData），此处仅取展示预览
                 let preview = (await AttachmentFileManager.previewImageInBackground(
                     image, maxDimension: 1024)) ?? image
@@ -1276,11 +1303,11 @@ struct MacThoughtEditorView: View {
 
             if let thoughtId = currentThoughtId,
                let thought = try? thoughtRepository.fetchById(thoughtId) {
-                // 已落库：直接转正（与 iOS 编辑会话插图同链路）
                 var successCount = 0
                 for (data, _) in loaded {
                     do {
-                        _ = try await thoughtRepository.addAttachment(imageData: data, to: thought, sourceType: "filePicker")
+                        _ = try await thoughtRepository.addAttachment(
+                            imageData: data, to: thought, sourceType: sourceType)
                         successCount += 1
                     } catch {
                         Self.logger.error("添加附件失败：\(error.localizedDescription)")
@@ -1289,16 +1316,29 @@ struct MacThoughtEditorView: View {
                 refreshEditingAttachments()
                 if successCount < loaded.count {
                     showStatus(String(localized: "有 \(loaded.count - successCount) 张图片未保存成功"), isError: true)
+                } else {
+                    notifyImageIngested(count: successCount, overflowCount: overflowCount, sourceType: sourceType)
                 }
             } else {
-                // 未落库：staged 文件先行落盘 + 暂存条展示（与 iOS 新建会话同口径）
                 for (data, preview) in loaded {
                     let stagedName = UUID().uuidString + ".jpg"
                     await ThoughtEditorRecoveryStore.shared.writeStagedImage(data, fileName: stagedName)
                     pendingImageItems.append(
                         MacPendingImageItem(data: data, preview: preview, stagedFileName: stagedName))
                 }
+                notifyImageIngested(count: loaded.count, overflowCount: overflowCount, sourceType: sourceType)
             }
+        }
+    }
+
+    private func notifyImageIngested(count: Int, overflowCount: Int, sourceType: String) {
+        if overflowCount > 0 {
+            showStatus(String(localized: "已添加 \(count) 张图片（最多 9 张）"), isError: false)
+        } else if sourceType == "paste" {
+            let msg = count > 1
+                ? String(localized: "已粘贴 \(count) 张图片")
+                : String(localized: "已粘贴图片")
+            showStatus(msg, isError: false)
         }
     }
 

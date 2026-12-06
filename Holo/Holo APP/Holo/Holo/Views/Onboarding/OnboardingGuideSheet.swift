@@ -154,6 +154,9 @@ struct OnboardingGuideSheet: View {
         }
         .presentationDetents([.large])
         .presentationBackground(Color.holoToolBackground)
+        #if !canImport(UIKit)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 620, idealHeight: 680)
+        #endif
         .accessibilityIdentifier("onboarding.guide.sheet")
     }
 }

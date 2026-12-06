@@ -223,9 +223,10 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
 // MARK: - ReadOnlyRichTextPreview
 
 #else
-/// macOS：无 UITextView 渲染管线，用共享的节点渲染扩展 + AttributedString 直出
-/// （Token 点击交互不接入，Phase A 为只读骨架）
-struct ReadOnlyRichTextView: View {
+import AppKit
+
+/// macOS 阅读态富文本：自撑高只读 NSTextView，与编辑态共享同一排版与装饰管线
+struct ReadOnlyRichTextView: NSViewRepresentable {
     let nodes: [HoloContentNode]
     var deletedReferenceIds: Set<UUID> = []
     var onTokenTap: (HoloContentNode) -> Void
@@ -233,11 +234,120 @@ struct ReadOnlyRichTextView: View {
     var allowsTokenInteraction: Bool = true
     var presentationStyle: ThoughtStyle = .plain
 
-    var body: some View {
-        Text(AttributedString(
-            MarkdownTextView.makeAttributedText(from: nodes, deletedReferenceIds: deletedReferenceIds)
-        ))
-        .lineLimit(lineLimit)
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTokenTap: onTokenTap)
+    }
+
+    func makeNSView(context: Context) -> MacReadOnlyNSTextView {
+        let textView = MacReadOnlyNSTextView(frame: .zero)
+        textView.isEditable = false
+        textView.isSelectable = allowsTokenInteraction
+        textView.drawsBackground = false
+        textView.isRichText = true
+        textView.isVerticallyResizable = false
+        textView.isHorizontallyResizable = false
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.maximumNumberOfLines = lineLimit ?? 0
+        textView.textContainer?.lineBreakMode = lineLimit != nil ? .byTruncatingTail : .byWordWrapping
+        textView.allowsInteraction = allowsTokenInteraction
+        textView.onTokenTap = { node in
+            context.coordinator.onTokenTap(node)
+        }
+        applyRenderedContent(to: textView, context: context)
+        return textView
+    }
+
+    func updateNSView(_ textView: MacReadOnlyNSTextView, context: Context) {
+        context.coordinator.onTokenTap = onTokenTap
+        textView.allowsInteraction = allowsTokenInteraction
+        textView.isSelectable = allowsTokenInteraction
+        textView.textContainer?.maximumNumberOfLines = lineLimit ?? 0
+        textView.textContainer?.lineBreakMode = lineLimit != nil ? .byTruncatingTail : .byWordWrapping
+        textView.onTokenTap = { node in
+            context.coordinator.onTokenTap(node)
+        }
+
+        let inputsChanged = context.coordinator.lastPresentationStyle != presentationStyle
+            || context.coordinator.lastNodes != nodes
+            || context.coordinator.lastDeletedReferenceIds != deletedReferenceIds
+        if inputsChanged {
+            applyRenderedContent(to: textView, context: context)
+        }
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: MacReadOnlyNSTextView,
+        context: Context
+    ) -> CGSize? {
+        guard let width = proposal.width, width > 0 else { return nil }
+        let height = ReadOnlyRichTextLayoutMetrics.measuredTextKit2Height(
+            in: nsView,
+            width: width
+        )
+        return CGSize(width: width, height: max(1, height))
+    }
+
+    private func applyRenderedContent(to textView: MacReadOnlyNSTextView, context: Context) {
+        let rendered = ReadOnlyRichTextLayoutMetrics.renderedAttributedText(
+            nodes: nodes,
+            deletedReferenceIds: deletedReferenceIds,
+            presentationStyle: presentationStyle
+        )
+        textView.textStorage?.setAttributedString(rendered)
+        context.coordinator.lastNodes = nodes
+        context.coordinator.lastDeletedReferenceIds = deletedReferenceIds
+        context.coordinator.lastPresentationStyle = presentationStyle
+        textView.needsDisplay = true
+    }
+
+    final class Coordinator {
+        var onTokenTap: (HoloContentNode) -> Void
+        var lastNodes: [HoloContentNode] = []
+        var lastDeletedReferenceIds: Set<UUID> = []
+        var lastPresentationStyle: ThoughtStyle = .plain
+
+        init(onTokenTap: @escaping (HoloContentNode) -> Void) {
+            self.onTokenTap = onTokenTap
+        }
+    }
+}
+
+final class MacReadOnlyNSTextView: NSTextView {
+    var allowsInteraction: Bool = true
+    var onTokenTap: ((HoloContentNode) -> Void)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        allowsInteraction ? super.hitTest(point) : nil
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        MacEditorTextView.drawBlockDecorations(in: self, dirtyRect: rect)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard allowsInteraction else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let storage = editorStorage
+        if storage.length > 0 {
+            let charIndex = characterIndexForInsertion(at: point)
+            for probe in [charIndex, max(0, charIndex - 1)] where probe >= 0 && probe < storage.length {
+                let attrs = storage.attributes(at: probe, effectiveRange: nil)
+                if let node = MarkdownTextView.makeTokenNode(from: attrs) {
+                    onTokenTap?(node)
+                    return
+                }
+                if let urlString = attrs[.holoLinkURL] as? String,
+                   let url = URL(string: urlString) {
+                    NSWorkspace.shared.open(url)
+                    return
+                }
+            }
+        }
+        super.mouseDown(with: event)
     }
 }
 #endif
@@ -442,17 +552,62 @@ enum ReadOnlyRichTextLayoutMetrics {
         return ceil(fitted.height)
     }
     #else
-    /// macOS：无离屏 UITextView 同引擎测量，用 NSAttributedString.boundingRect 折行测量
+    private static let measuringMacTextView: NSTextView = {
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 10_000))
+        textView.isEditable = false
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.textContainer?.widthTracksTextView = false
+        return textView
+    }()
+
+    static func renderedAttributedText(
+        nodes: [HoloContentNode],
+        deletedReferenceIds: Set<UUID> = [],
+        presentationStyle: ThoughtStyle = .plain
+    ) -> NSAttributedString {
+        let base = MarkdownTextView.applyingEditorLineSpacing(
+            to: MarkdownTextView.makeAttributedText(from: nodes, deletedReferenceIds: deletedReferenceIds)
+        )
+        let styled = ThoughtEditorAppearance.attributed(base, style: presentationStyle)
+        return MacRichTextEditor.applyingMacHorizontalRuleAppearance(to: styled)
+    }
+
+    static func measuredTextKit2Height(in textView: NSTextView, width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 0 }
+        textView.textContainer?.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        guard let tlm = textView.textLayoutManager else {
+            return ceil(textView.editorStorage.boundingRect(
+                with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading]
+            ).height)
+        }
+        tlm.ensureLayout(for: tlm.documentRange)
+        var maxY: CGFloat = 0
+        tlm.enumerateTextLayoutFragments(from: tlm.documentRange.location, options: [.ensuresLayout]) { fragment in
+            maxY = max(maxY, fragment.layoutFragmentFrame.maxY)
+            return true
+        }
+        return ceil(maxY)
+    }
+
+    /// macOS：与 MacReadOnlyNSTextView 同引擎（TextKit 2）测量，遵循 maximumNumberOfLines
     private static func measuredHeight(
         for attributedText: NSAttributedString,
         width: CGFloat,
         maximumNumberOfLines: Int
     ) -> CGFloat {
-        let bounds = attributedText.boundingRect(
-            with: CGSize(width: max(1, width), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        let textView = measuringMacTextView
+        textView.textStorage?.setAttributedString(
+            MacRichTextEditor.applyingMacHorizontalRuleAppearance(
+                to: MarkdownTextView.applyingEditorLineSpacing(to: attributedText)
+            )
         )
-        return ceil(bounds.height)
+        textView.textContainer?.maximumNumberOfLines = maximumNumberOfLines
+        textView.textContainer?.lineBreakMode = maximumNumberOfLines > 0
+            ? .byTruncatingTail
+            : .byWordWrapping
+        return measuredTextKit2Height(in: textView, width: max(1, width))
     }
     #endif
 

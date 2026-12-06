@@ -140,7 +140,7 @@ struct OnboardingDoorsView: View {
             .padding(.bottom, 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .holoContentColumn(paintsBackground: false)
+        .holoContentColumn(maxWidth: 520, paintsBackground: false)
         .background(Color.holoToolBackground.ignoresSafeArea())
         .sheet(isPresented: $showGuideSheet) {
             OnboardingGuideSheet()

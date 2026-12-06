@@ -247,7 +247,16 @@ struct MacThoughtDetailView: View {
                 richJSON: thought.richContentJSON,
                 fallbackPlainText: thought.content),
             deletedReferenceIds: deletedNoteIds(thought),
-            onTokenTap: { _ in },
+            onTokenTap: { node in
+                switch node {
+                case .tag(_, let displayPath):
+                    onTagTap(displayPath)
+                case .reference(let noteId, _, _):
+                    onOpenThought(noteId)
+                case .taskMark, .text:
+                    break
+                }
+            },
             lineLimit: nil,
             presentationStyle: thought.appearanceStyle)
             .onTapGesture(count: 2) {

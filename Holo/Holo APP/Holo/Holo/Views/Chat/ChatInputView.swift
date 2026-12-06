@@ -160,6 +160,7 @@ struct ChatInputView: View {
                     .padding(.bottom, 2)
             }
 
+            #if canImport(UIKit)
             TextField(String(localized: "告诉 Holo 发生了什么…"), text: $viewModel.inputText, axis: .vertical)
                 .focused($isInputFocused)
                 .lineLimit(1...6)
@@ -174,11 +175,41 @@ struct ChatInputView: View {
                         onInputActivated()
                     }
                 )
-                .onSubmit {
-                    // 流式中发送按钮已切换为停止键；回车不允许并发发送第二条消息
-                    guard !viewModel.isStreaming else { return }
-                    Task { await viewModel.sendMessage() }
+            #else
+            // macOS：TextEditor 保留纯回车换行；发送统一走 ⌘+回车（与右下发送键快捷键一致）
+            ZStack(alignment: .topLeading) {
+                Text((viewModel.inputText.isEmpty ? " " : viewModel.inputText) + "\n")
+                    .holoText(.body)
+                    .lineLimit(1...6)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 10)
+                    .padding(.trailing, 6)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+
+                if viewModel.inputText.isEmpty {
+                    Text(String(localized: "告诉 Holo 发生了什么…"))
+                        .holoText(.body)
+                        .foregroundColor(.holoToolTextSecondary.opacity(0.65))
+                        .padding(.top, 10)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
                 }
+
+                TextEditor(text: $viewModel.inputText)
+                    .focused($isInputFocused)
+                    .holoText(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(.top, 6)
+                    .padding(.bottom, 6)
+                    .padding(.trailing, 6)
+                    .simultaneousGesture(
+                        TapGesture().onEnded {
+                            onInputActivated()
+                        }
+                    )
+            }
+            #endif
 
             // 工具行：左图片/语音，右发送（生成中切停止键），始终锚在舱底
             HStack(spacing: 4) {
