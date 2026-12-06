@@ -149,9 +149,12 @@ final class HoloWidgetSnapshotService {
         guard flushTask == nil else { return }
         flushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(Self.coalesceWindow))
+            // 主线程治理（2026-12-06）：固定延时之后还要等用户手停下来，且各刷新步骤之间让出主线程，
+            // 避免小组件快照（含想法正文解析、热力图重算）撞进动画/滑动里造成 60~250ms 连续占用
+            await HoloInteractionGate.shared.waitUntilIdle()
             guard !Task.isCancelled, let self else { return }
             self.flushTask = nil
-            self.flushPendingRefreshes()
+            await self.flushPendingRefreshesStaged()
         }
     }
 
@@ -160,6 +163,39 @@ final class HoloWidgetSnapshotService {
         flushTask?.cancel()
         flushTask = nil
         flushPendingRefreshes()
+    }
+
+    /// 分步版：每个刷新步骤之间让出主线程并重新确认用户仍然安静（退后台走下面的同步版立即落盘）
+    private func flushPendingRefreshesStaged() async {
+        let kinds = pendingKinds
+        pendingKinds.removeAll()
+        var steps: [() -> Void] = []
+        if kinds.contains(.thought) {
+            steps.append { self.refreshThoughtMemorySnapshot() }
+            steps.append { self.refreshMemorySnapshot() }
+        }
+        if kinds.contains(.habit) {
+            steps.append { self.refreshHabitSnapshot() }
+            steps.append { self.refreshMemorySnapshot() }
+        }
+        if kinds.contains(.todo) {
+            steps.append { self.refreshTodoSnapshot() }
+            steps.append { self.refreshMemorySnapshot() }
+        }
+        if kinds.contains(.goal) { steps.append { self.refreshGoalSnapshot() } }
+        if kinds.contains(.anniversary) { steps.append { self.refreshAnniversarySnapshot() } }
+        for step in steps {
+            guard !Task.isCancelled else { return }
+            await HoloInteractionGate.shared.waitUntilIdle()
+            step()
+            await Task.yield()
+        }
+        if kinds.contains(.finance) {
+            await HoloInteractionGate.shared.waitUntilIdle()
+            await refreshFinanceSnapshot()
+            await Task.yield()
+            refreshMemorySnapshot()
+        }
     }
 
     private func flushPendingRefreshes() {
@@ -188,19 +224,30 @@ final class HoloWidgetSnapshotService {
     }
 
     func refreshAllSnapshots() async {
+        // 主线程治理（2026-12-06）：全量刷新由一整段同步计算组成（冷启动实测连续占用主线程 400ms），
+        // 拆成一步一让：步间等用户安静并让出主线程，任何一步都不会连着下一步堵住触摸
+        let gate = HoloInteractionGate.shared
         refreshEntitlementSnapshot(
             isPlusActive: HoloEntitlementState.shared.isPlusActive,
             source: HoloEntitlementState.shared.source == .acceptance ? "acceptance" : "backend"
         )
         writeQuickActionsSnapshot()
+        await gate.waitUntilIdle()
         await refreshFinanceSnapshot()
+        await gate.waitUntilIdle()
         refreshThoughtMemorySnapshot()
+        await Task.yield()
+        await gate.waitUntilIdle()
         refreshHabitSnapshot()
+        await Task.yield()
         refreshTodoSnapshot()
+        await Task.yield()
         refreshGoalSnapshot()
         refreshAnniversarySnapshot()
+        await gate.waitUntilIdle()
         await refreshHealthSnapshot()
         refreshInsightSnapshot()
+        await gate.waitUntilIdle()
         await refreshMemorySnapshotAsync(force: true)
         WidgetCenter.shared.reloadAllTimelines()
     }

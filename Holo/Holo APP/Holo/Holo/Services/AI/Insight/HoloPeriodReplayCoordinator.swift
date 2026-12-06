@@ -475,12 +475,18 @@ final class HoloPeriodReplayCoordinator {
     /// 冷启动恢复。必须在 Core Data ready 后调用。
     func appDidLaunch() async {
         await CoreDataStack.shared.waitUntilReady()
+        // 主线程治理（2026-12-06）：恢复扫描要整表读取周期回放消息并解析 JSON（真机约 220ms），
+        // 不是用户当下要看的东西，等手停下来再做
+        await HoloInteractionGate.shared.waitUntilIdle()
         resumePendingJobs(reason: "launch")
     }
 
     /// App 回到前台后继续系统暂停或网络中断的任务。
     func appWillEnterForeground() {
-        resumePendingJobs(reason: "foreground")
+        Task { @MainActor in
+            await HoloInteractionGate.shared.waitUntilIdle()
+            resumePendingJobs(reason: "foreground")
+        }
     }
 
     /// 孤儿 streaming 清理时必须保留的周期回放消息。

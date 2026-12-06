@@ -60,8 +60,9 @@ extension FinanceRepository {
     func getDailySummaries(for month: Date) async throws -> [Date: DailySummary] {
         let txns = try await getStatisticsTransactions(for: month)
         var map: [Date: (exp: Decimal, inc: Decimal, cnt: Int)] = [:]
+        let calendar = Calendar.current
         for tx in txns {
-            let key = Calendar.current.startOfDay(for: tx.date)
+            let key = calendar.startOfDay(for: tx.date)
             var entry = map[key] ?? (0, 0, 0)
             // 统计口径：退款笔按负支出并入当日支出（冲到账当月当日），不进收入
             if tx.statisticsType == .expense { entry.exp += tx.statisticsAmount }

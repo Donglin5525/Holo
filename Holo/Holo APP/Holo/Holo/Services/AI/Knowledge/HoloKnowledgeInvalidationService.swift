@@ -123,19 +123,50 @@ final class HoloKnowledgeInvalidationService: NSObject {
             return (refs, deletedRefs, conservative)
         }
 
-        Task { @MainActor in
-            await self.applyInvalidation(
-                revisedRefs: extracted.refs.subtracting(extracted.deletedRefs),
-                deletedRefs: extracted.deletedRefs,
-                conservative: extracted.conservative,
-                now: Date()
-            )
-        }
+        enqueueInvalidation(
+            revised: extracted.refs.subtracting(extracted.deletedRefs),
+            deleted: extracted.deletedRefs,
+            conservative: extracted.conservative
+        )
     }
 
     @objc private func handleRemoteChange(_ note: Notification) {
-        Task { @MainActor in
-            await self.applyInvalidation(revisedRefs: [], deletedRefs: [], conservative: true, now: Date())
+        enqueueInvalidation(revised: [], deleted: [], conservative: true)
+    }
+
+    // MARK: - 合并与让路（主线程治理 2026-12-06）
+    //
+    // 原先每次业务保存/每个远端变更都立刻在主线程整库比对命题与来源（真机单次 150~290ms，
+    // 且记一笔习惯就会触发）。失效是幂等的收敛动作，不需要即时：窗口内的多次变更合并成一轮，
+    // 等用户手停下来再执行。
+
+    private var pendingRevised = Set<String>()
+    private var pendingDeleted = Set<String>()
+    private var pendingConservative = false
+    private var flushTask: Task<Void, Never>?
+    private static let coalesceDelay: Duration = .seconds(1.5)
+
+    private func enqueueInvalidation(revised: Set<String>, deleted: Set<String>, conservative: Bool) {
+        guard conservative || !revised.isEmpty || !deleted.isEmpty else { return }
+        pendingDeleted.formUnion(deleted)
+        pendingRevised.formUnion(revised)
+        pendingRevised.subtract(pendingDeleted)
+        pendingConservative = pendingConservative || conservative
+        guard flushTask == nil else { return }
+        flushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.coalesceDelay)
+            await HoloInteractionGate.shared.waitUntilIdle()
+            guard let self else { return }
+            let revised = self.pendingRevised
+            let deleted = self.pendingDeleted
+            let conservative = self.pendingConservative
+            self.pendingRevised = []
+            self.pendingDeleted = []
+            self.pendingConservative = false
+            self.flushTask = nil
+            await self.applyInvalidation(
+                revisedRefs: revised, deletedRefs: deleted, conservative: conservative, now: Date()
+            )
         }
     }
 

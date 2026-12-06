@@ -50,14 +50,41 @@ struct CoachMarkTargetFramesKey: PreferenceKey {
     }
 }
 
-extension View {
-    /// 把当前视图注册为导览高亮目标（导览进行中按 id 取其全局 frame 挖洞）
-    func coachMarkTarget(_ id: String) -> some View {
-        background(
-            GeometryReader { geo in
-                Color.clear.preference(key: CoachMarkTargetFramesKey.self, value: [id: geo.frame(in: .global)])
+/// 导览是否正在进行（由 coachMarkTour 宿主下发）。
+/// 2026-12-06 主线程治理：目标视图平时不再上报 frame——原先每个目标都常驻一个
+/// GeometryReader + 全局坐标 preference，滚动/布局的每一帧都要整棵树重新归约（真机录制里
+/// 这一项在全 App 累计约 370ms，单次最长 160ms），而导览只在新手期短暂出现。
+private struct CoachMarkReportingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var coachMarkReporting: Bool {
+        get { self[CoachMarkReportingKey.self] }
+        set { self[CoachMarkReportingKey.self] = newValue }
+    }
+}
+
+private struct CoachMarkTargetModifier: ViewModifier {
+    let id: String
+    @Environment(\.coachMarkReporting) private var isReporting
+
+    func body(content: Content) -> some View {
+        // 条件只放在 background 里，被修饰视图自身的身份与状态不受导览开关影响
+        content.background {
+            if isReporting {
+                GeometryReader { geo in
+                    Color.clear.preference(key: CoachMarkTargetFramesKey.self, value: [id: geo.frame(in: .global)])
+                }
             }
-        )
+        }
+    }
+}
+
+extension View {
+    /// 把当前视图注册为导览高亮目标（仅导览进行中才上报其全局 frame）
+    func coachMarkTarget(_ id: String) -> some View {
+        modifier(CoachMarkTargetModifier(id: id))
     }
 }
 
@@ -98,6 +125,7 @@ private struct CoachMarkTourModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.coachMarkReporting, isPresented)
             .onPreferenceChange(CoachMarkTargetFramesKey.self) { frames = $0 }
             .overlay {
                 if isPresented {

@@ -981,6 +981,22 @@ class HabitRepository: ObservableObject {
         records(for: habit, from: day, through: day)
     }
 
+    /// 该习惯全部「已完成」记录的归属日集合（一次 fetch）。
+    /// 主线程治理（2026-12-06）：连续天数倒查原先逐日 `hasCompletedRecord`，每天一次 Core Data
+    /// fetch，连续 N 天就是 N 次；真机录制里记一笔习惯光重算连续天数就占主线程约 360ms。
+    /// 口径与 `fetchRecords` 一致：同样的去重，实时记录按结算时间归属、整日坐标记录原样返回。
+    func completedDaySet(for habit: Habit) -> Set<Date> {
+        let calendar = Calendar.current
+        let dayEnd = habit.dayEndMinutes
+        var days = Set<Date>()
+        for row in getRecords(for: habit, in: nil) where row.isCompleted {
+            days.insert(dayEnd == 0
+                ? calendar.startOfDay(for: row.date)
+                : row.attributedDay(dayEndMinutes: dayEnd, calendar: calendar))
+        }
+        return days
+    }
+
     /// day 是否有完成打卡（连续天数逐日倒查、补签幂等共用）
     func hasCompletedRecord(for habit: Habit, on day: Date) -> Bool {
         records(for: habit, on: day).contains { $0.isCompleted }
@@ -1215,6 +1231,7 @@ class HabitRepository: ObservableObject {
         guard habit.isCheckInType else { return 0 }
 
         let calendar = Calendar.current
+        let completedDays = completedDaySet(for: habit)
         var streak = 0
         var checkDate = habit.currentDay(calendar: calendar)
 
@@ -1236,7 +1253,7 @@ class HabitRepository: ObservableObject {
                 let dayStart = checkDate
                 guard dayStart >= creationDay else { break }
 
-                if hasCompletedRecord(for: habit, on: dayStart) {
+                if completedDays.contains(calendar.startOfDay(for: dayStart)) {
                     // 有打卡记录（做了坏事）→ 中断连续控制
                     break
                 } else if habit.isDayPaused(dayStart) {
@@ -1267,7 +1284,7 @@ class HabitRepository: ObservableObject {
         for _ in 0..<maxLookback {
             let dayStart = checkDate
 
-            if hasCompletedRecord(for: habit, on: dayStart) {
+            if completedDays.contains(calendar.startOfDay(for: dayStart)) {
                 streak += 1
             } else if habit.isDayPaused(dayStart) {
                 // 冻结日：不算断、不计数，继续向前（暂停当天已打卡的场景在上方 hasRecord 分支正常计数）

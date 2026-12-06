@@ -188,6 +188,51 @@ extension TaskRecordSnapshot {
     }
 }
 
+// MARK: - 批量默认排序（主线程治理 2026-12-06）
+
+/// 批量排序用：把每个任务的紧急分/有效截止预先算好
+private struct TaskSortKeyed {
+    let item: TaskRecordSnapshot
+    let score: Int?
+    let due: Date?
+}
+
+extension Sequence where Element == TaskRecordSnapshot {
+
+    /// 与 `TaskRecordSnapshot.defaultOrder` 完全同序，但每个任务只算一次紧急分与有效截止。
+    /// 逐次比较的写法每比一对就要各重算两遍（含 Calendar 日期运算），象限看板这类每次 body
+    /// 重算都要排序的位置，真机录制里单次占用主线程最长 230ms。
+    func sortedByDefaultOrder(now: Date, calendar: Calendar) -> [TaskRecordSnapshot] {
+        let keyed = map {
+            TaskSortKeyed(item: $0,
+                  score: $0.urgencyScore(now: now, calendar: calendar),
+                  due: $0.effectiveDue(calendar: calendar))
+        }
+        return keyed.sorted { lhs, rhs in
+            switch (lhs.score, rhs.score) {
+            case let (l?, r?) where l != r:
+                return l > r
+            case (.some, .none):
+                return true
+            case (.none, .some):
+                return false
+            default:
+                switch (lhs.due, rhs.due) {
+                case let (l?, r?) where l != r:
+                    return l < r
+                case (.some, .none):
+                    return true
+                case (.none, .some):
+                    return false
+                default:
+                    if lhs.item.createdAt != rhs.item.createdAt { return lhs.item.createdAt < rhs.item.createdAt }
+                    return lhs.item.id.uuidString < rhs.item.id.uuidString
+                }
+            }
+        }.map { $0.item }
+    }
+}
+
 // MARK: - 快照集合读取（唯一副本 → 纯值）
 
 nonisolated enum TaskSnapshotReader {

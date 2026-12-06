@@ -177,9 +177,7 @@ nonisolated enum TaskPaperListLogic {
                 return TaskRecordSnapshot.defaultOrder(lhs, rhs, now: now, calendar: calendar)
             }
         case .allDay:
-            return members.sorted {
-                TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar)
-            }
+            return members.sortedByDefaultOrder(now: now, calendar: calendar)
         case .morning, .afternoon, .evening:
             return members.sorted { lhs, rhs in
                 let lRef = referenceClock(for: lhs) ?? .distantFuture

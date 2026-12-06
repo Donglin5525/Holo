@@ -399,9 +399,7 @@ final class TaskExperienceViewModel: ObservableObject {
     var groupedMembers: [(quadrant: TaskQuadrant, members: [TaskRecordSnapshot])] {
         let byQuadrant = Dictionary(grouping: displayMembers) { $0.quadrant(now: now, calendar: calendar) }
         return TaskQuadrant.overviewOrder.map { quadrant in
-            (quadrant, (byQuadrant[quadrant] ?? []).sorted {
-                TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar)
-            })
+            (quadrant, (byQuadrant[quadrant] ?? []).sortedByDefaultOrder(now: now, calendar: calendar))
         }
     }
 
@@ -409,7 +407,7 @@ final class TaskExperienceViewModel: ObservableObject {
     var unclassifiedMembers: [TaskRecordSnapshot] {
         displayMembers
             .filter { $0.quadrant(now: now, calendar: calendar) == .unclassified }
-            .sorted { TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar) }
+            .sortedByDefaultOrder(now: now, calendar: calendar)
     }
 
     // MARK: - 清单分组（新版列表组织层，多视图方案 §3.4）
@@ -434,9 +432,7 @@ final class TaskExperienceViewModel: ObservableObject {
             TaskListGroup(
                 listID: nil,
                 title: title,
-                members: subset.sorted {
-                    TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar)
-                }
+                members: subset.sortedByDefaultOrder(now: now, calendar: calendar)
             )
         }
 
@@ -450,9 +446,7 @@ final class TaskExperienceViewModel: ObservableObject {
             return [TaskListGroup(
                 listID: listID,
                 title: "",
-                members: members.sorted {
-                    TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar)
-                }
+                members: members.sortedByDefaultOrder(now: now, calendar: calendar)
             )]
         default:
             break
@@ -471,9 +465,7 @@ final class TaskExperienceViewModel: ObservableObject {
                     listID: list.id,
                     title: list.name,
                     colorHex: list.color,
-                    members: subset.sorted {
-                        TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar)
-                    }
+                    members: subset.sortedByDefaultOrder(now: now, calendar: calendar)
                 ))
             }
         }

@@ -399,8 +399,11 @@ struct HoloApp: App {
                 // 通知排期、小组件全量快照、历史标签归一化、记忆观测与语义对账不与首屏前 2.5s
                 // 的滑动交互争抢主线程，波次间让出 RunLoop 保持 120Hz 帧预算（≤8.3ms）。
                 Task { @MainActor in
+                    HoloInteractionGate.shared.installProbeIfNeeded()
                     try? await Task.sleep(for: .seconds(2.5))
                     guard !Task.isCancelled else { return }
+                    // 主线程治理（2026-12-06）：固定延时之外再看用户在不在操作，波次之间同样等安静
+                    await HoloInteractionGate.shared.waitUntilIdle()
 
                     // 目标风险通知 + 各模块滚动本地通知排期（波次间让出主线程）
                     GoalNotificationService.shared.rescheduleAll()
@@ -417,6 +420,7 @@ struct HoloApp: App {
 
                     try? await Task.sleep(for: .seconds(1.5))
                     guard !Task.isCancelled else { return }
+                    await HoloInteractionGate.shared.waitUntilIdle()
 
                     // 宣传图截图模式由 Seeder 全权提供可复现记忆数据；跳过迁移与候选重评估，
                     // 避免旧版本地记忆在启动时覆盖「待确认」演示状态。
@@ -425,7 +429,9 @@ struct HoloApp: App {
                         await HoloMemoryRuntime.shared.reconcilePendingCandidatesIfNeeded()
                         // 通用知识（v2.2）：存量分流迁移（幂等收据/断点续跑）必须先于新写入开放；
                         // 来源失效扇出挂业务保存/远端变更/授权变更信号。
+                            await HoloInteractionGate.shared.waitUntilIdle()
                         await HoloMemoryRuntime.shared.migrateKnowledgeIfNeeded()
+                        await HoloInteractionGate.shared.waitUntilIdle()
                         HoloMemoryRuntime.shared.startKnowledgeInvalidationFanout()
                     }
                     await HoloMemorySettings.shared.reconcileWithRepository()
@@ -568,6 +574,7 @@ struct HoloApp: App {
                 HoloBackgroundContinuationManager.shared.appDidEnterBackground()
             }
         case .active:
+            HoloInteractionGate.shared.installProbeIfNeeded()
             let isColdStart = !hasLoggedSession
             // 产品埋点：冷启动首激活记 cold 会话；inactive 抖动（拉下通知中心等）不重复记
             if isColdStart || lastScenePhase == .background {
@@ -606,6 +613,7 @@ struct HoloApp: App {
                 }
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(1.5))
+                    await HoloInteractionGate.shared.waitUntilIdle()
                     // 回前台滚动重排早报/习惯提醒/晨报：跨天驻留后文案快照已过期
                     await DailyBriefScheduler.shared.handleAppActivity()
                     await HabitReminderScheduler.shared.handleAppActivity()

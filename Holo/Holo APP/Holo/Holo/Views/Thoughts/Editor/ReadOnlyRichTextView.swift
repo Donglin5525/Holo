@@ -95,6 +95,7 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
 
         let rendered = MarkdownTextView.makeAttributedText(from: nodes, deletedReferenceIds: deletedReferenceIds)
         textView.attributedText = rendered
+        context.coordinator.invalidateFitHeights()
         if presentationStyle != .plain { ThoughtEditorAppearance.apply(presentationStyle, to: textView) }
         context.coordinator.lastPresentationStyle = presentationStyle
         textView.accessibilityLabel = String(localized: "想法内容")
@@ -128,10 +129,26 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
     ) -> CGSize? {
         guard let width = proposal.width, width > 0 else { return nil }
 
+        // 主线程治理（2026-12-06）：SwiftUI 一轮布局会对同一张卡片、同一宽度反复询问尺寸，
+        // 每次都让 TextKit 整篇重排（真机录制累计约 400ms，滚想法列表单次 127ms）。
+        // 内容/行数/字号/样式没变时同宽度直接复用上次的高度；这些输入一变，缓存即整体作废。
+        let signature = FitSignature(lineLimit: lineLimit, sizeCategory: sizeCategory, style: presentationStyle)
+        if let cached = context.coordinator.cachedFitHeight(width: width, signature: signature) {
+            return CGSize(width: width, height: cached)
+        }
         let fittedSize = uiView.sizeThatFits(
             CGSize(width: width, height: .greatestFiniteMagnitude)
         )
-        return CGSize(width: width, height: ceil(fittedSize.height))
+        let height = ceil(fittedSize.height)
+        context.coordinator.storeFitHeight(height, width: width, signature: signature)
+        return CGSize(width: width, height: height)
+    }
+
+    /// 版式输入签名：任一项变化，已缓存的高度全部作废
+    struct FitSignature: Equatable {
+        let lineLimit: Int?
+        let sizeCategory: ContentSizeCategory
+        let style: ThoughtStyle
     }
 
     // MARK: - Coordinator
@@ -150,6 +167,29 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
 
         init(onTokenTap: @escaping (HoloContentNode) -> Void) {
             self.onTokenTap = onTokenTap
+        }
+
+        // 排版高度缓存（宽度按 0.5pt 取整为键；内容或版式输入变化时整体清空）
+        private var fitHeights: [Int: CGFloat] = [:]
+        private var fitSignature: FitSignature?
+
+        func cachedFitHeight(width: CGFloat, signature: FitSignature) -> CGFloat? {
+            guard fitSignature == signature else { return nil }
+            return fitHeights[Int((width * 2).rounded())]
+        }
+
+        func storeFitHeight(_ height: CGFloat, width: CGFloat, signature: FitSignature) {
+            if fitSignature != signature {
+                fitHeights.removeAll()
+                fitSignature = signature
+            }
+            fitHeights[Int((width * 2).rounded())] = height
+        }
+
+        /// 正文被重新设置后调用：旧高度不再可信
+        func invalidateFitHeights() {
+            fitHeights.removeAll()
+            fitSignature = nil
         }
 
         func hasSameRenderInputs(

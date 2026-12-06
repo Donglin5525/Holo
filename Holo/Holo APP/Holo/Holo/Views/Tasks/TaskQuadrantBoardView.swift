@@ -283,14 +283,18 @@ struct TaskQuadrantBoardView: View {
 
     /// 2×2 四格：格间缝隙宽度不变（矩形命中依赖 cellGap），缝中画十字发丝线
     private var cells: some View {
-        VStack(spacing: TaskQuadrantMetrics.cellGap) {
+        // 主线程治理（2026-12-06）：分组排序与计数每次 body 只算一遍，四格共用；
+        // 原先每格各调一次 groupedMembers（整套分组+排序），一次重算等于做四遍
+        let grouped = Dictionary(model.groupedMembers.map { ($0.quadrant, $0.members) }, uniquingKeysWith: { first, _ in first })
+        let counts = model.quadrantCounts
+        return VStack(spacing: TaskQuadrantMetrics.cellGap) {
             HStack(spacing: TaskQuadrantMetrics.cellGap) {
-                quadrantCell(.doFirst)
-                quadrantCell(.scheduleTime)
+                quadrantCell(.doFirst, members: grouped[.doFirst] ?? [], count: counts[.doFirst] ?? 0)
+                quadrantCell(.scheduleTime, members: grouped[.scheduleTime] ?? [], count: counts[.scheduleTime] ?? 0)
             }
             HStack(spacing: TaskQuadrantMetrics.cellGap) {
-                quadrantCell(.batchHandle)
-                quadrantCell(.reviewLater)
+                quadrantCell(.batchHandle, members: grouped[.batchHandle] ?? [], count: counts[.batchHandle] ?? 0)
+                quadrantCell(.reviewLater, members: grouped[.reviewLater] ?? [], count: counts[.reviewLater] ?? 0)
             }
         }
         .overlay { crossHairlines }
@@ -324,11 +328,10 @@ struct TaskQuadrantBoardView: View {
         .accessibilityHidden(true)
     }
 
-    private func quadrantCell(_ quadrant: TaskQuadrant) -> some View {
-        let members = model.groupedMembers.first { $0.quadrant == quadrant }?.members ?? []
+    private func quadrantCell(_ quadrant: TaskQuadrant, members: [TaskRecordSnapshot], count: Int) -> some View {
         let isTarget = dragContext.hoverTarget == quadrant
         return VStack(spacing: 0) {
-            TaskQuadrantCellHeader(quadrant: quadrant, count: model.quadrantCounts[quadrant] ?? 0) {
+            TaskQuadrantCellHeader(quadrant: quadrant, count: count) {
                 onCreateInQuadrant(quadrant)
             }
             if members.isEmpty {

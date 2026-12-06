@@ -77,6 +77,8 @@ final class GoalMilestoneAnnouncer {
         debounceTask?.cancel()
         debounceTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.debounceDelay)
+            // 主线程治理（2026-12-06）：延时之后再等用户手停下来，避免评估撞进动画与滑动
+            await HoloInteractionGate.shared.waitUntilIdle()
             guard !Task.isCancelled, let self else { return }
             let domains = self.pendingDomains
             let habitIDs = self.pendingHabitIDs

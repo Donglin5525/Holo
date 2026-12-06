@@ -30,6 +30,18 @@
 
 ---
 
+## 🟡 主线程治理后续（2026-12-06）
+
+| 优先级 | 事项 | 说明 |
+| --- | --- | --- |
+| 高 | 第二批复测并对比三轮 | 用 `Time Profiler + SwiftUI` 同挂录制，`BuildScripts/perf_trace_report.py` 出表；第二批（来源失效合并/文字测量缓存/今天快照让路）装机未测 |
+| 高 | SwiftUI 持续渲染治理 | 主线程约 25.8s/4 分钟是框架自身渲染：首页光球与月相、拨轮、`DailyKanbanEntryButton` 常驻动画、页面整树重算；先看 SwiftUI 视图更新统计定位最勤快的视图 |
+| 中 | 其余实锤热点 | `HoloTodaySnapshotBuilder.build`（约 300~500ms）、`HealthView.refreshAll`（单次 197ms）、`CalendarState.ensureWeekMonthsLoaded`（约 370ms）、`HabitModuleViewModel.record`（仍约 300ms）、记忆库迁移 `migrateKnowledgeIfNeeded`、`MemorySignalDataAdapter` 在主线程取数 |
+| 中 | 衍生工作统一调度器 | 现为各处自接闸门；后续收敛为统一队列（按 key 合并、优先级、预算），并加 DEBUG 主线程卡顿探针 |
+| 低 | 日用包改 Release | 日用设备装的是 Debug（-Onone），本身比正式版慢数倍；评估日用改装 Release 对比体感 |
+
+---
+
 ## ⏸️ 暂缓
 
 | 项目 | 说明 | 规划文档 |
