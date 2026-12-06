@@ -3535,6 +3535,13 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         )
     }
 
+    private static let transactionSyncDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
+
     /// AddTransactionSheet 编辑保存后，将待确认卡片标记为"已确认"（不重复创建交易）
     func dismissPendingCardAfterEdit(
         from message: ChatMessageViewData,
@@ -3562,10 +3569,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             renderData["type"] = tx.type
             updatedIntent = tx.transactionType == .income ? .recordIncome : .recordExpense
 
-            let dateFormatter = DateFormatter()
-            dateFormatter.locale = Locale(identifier: "zh_CN")
-            dateFormatter.dateFormat = "yyyy-MM-dd HH:mm"
-            let dateString = dateFormatter.string(from: tx.date)
+            let dateString = Self.transactionSyncDateFormatter.string(from: tx.date)
             renderData["date"] = dateString
             renderData["transactionDate"] = dateString
 

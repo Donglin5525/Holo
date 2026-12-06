@@ -118,12 +118,16 @@ extension View {
 }
 
 extension FinanceRefundOriginSummary {
-    /// 菜单里的日期短格式（「8月3日 周一」）
-    static func dateText(_ date: Date) -> String {
+    private static let shortDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.setLocalizedDateFormatFromTemplate("MMMdEEE")
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    /// 菜单里的日期短格式（「8月3日 周一」）
+    static func dateText(_ date: Date) -> String {
+        shortDateFormatter.string(from: date)
     }
 }
 

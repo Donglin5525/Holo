@@ -746,10 +746,14 @@ struct TaskPaperCreationSheet: View {
         .buttonStyle(.plain)
     }
 
-    private var plannedRangeSummary: String {
+    private static let plannedTimeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
-        return "\(f.string(from: draft.plannedStart))–\(f.string(from: draft.plannedEnd))"
+        return f
+    }()
+
+    private var plannedRangeSummary: String {
+        "\(Self.plannedTimeFormatter.string(from: draft.plannedStart))–\(Self.plannedTimeFormatter.string(from: draft.plannedEnd))"
     }
 
     private var noteRow: some View {

@@ -63,7 +63,7 @@ final class FocusEngine: ObservableObject {
     }
 
     /// 引擎阶段
-    enum Stage: Equatable {
+    enum FocusStage: Equatable {
         case idle
         /// 专注或休息进行中（含暂停）
         case running(FocusTimerState)
@@ -75,7 +75,7 @@ final class FocusEngine: ObservableObject {
 
     // MARK: - 发布状态
 
-    @Published private(set) var stage: Stage = .idle
+    @Published private(set) var stage: FocusStage = .idle
     /// 用户偏好（开始弹层默认沿用上次）
     @Published var theme: FocusTheme { didSet { defaults.set(theme.rawValue, forKey: Keys.theme) } }
     @Published var plannedMinutes: Int { didSet { defaults.set(plannedMinutes, forKey: Keys.minutes) } }
@@ -227,7 +227,7 @@ final class FocusEngine: ObservableObject {
     /// 专注完成时的计时状态（休息阶段由它派生）
     private var pendingRestState: FocusTimerState?
 
-    private func apply(_ next: Stage, now: Date) {
+    private func apply(_ next: FocusStage, now: Date) {
         stage = next
         persist()
         scheduleTicker()
