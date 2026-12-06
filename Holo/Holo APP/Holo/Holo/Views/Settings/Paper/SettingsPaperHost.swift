@@ -168,6 +168,7 @@ struct SettingsPaperHost: View {
         .sheet(isPresented: $showFeedback) {
             FeedbackSheet()
         }
+        #if DEBUG
         .sheet(isPresented: $showDeveloperOptions) {
             NavigationStack {
                 ScrollView(showsIndicators: false) {
@@ -187,6 +188,7 @@ struct SettingsPaperHost: View {
                 }
             }
         }
+        #endif
         .alert("退出 Apple 登录？", isPresented: $showSignOutConfirmation) {
             Button("取消", role: .cancel) {}
             Button("退出登录", role: .destructive) {
