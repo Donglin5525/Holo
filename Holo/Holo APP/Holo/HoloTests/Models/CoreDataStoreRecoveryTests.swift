@@ -704,6 +704,7 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         "ChatMessage": "k8PzLmnOXfDd66YKDOymMmc6p5B4lYAvWYq18eXCkUw=",
         "CheckItem": "3nWdfd6a6vRzYdpnBVaPUNOiva5OaL8h/q7boT09ZBQ=",
         "FinanceProject": "sNx7xspijU0EKfDd3ivrxILuLyf+dFmCoVn9QkuJyGE=",
+        "FocusSession": "tYD5rB8tiCmCPt5hZZ/TI9fzFAqlauE5cCI+SHEGgNQ=",
         "Goal": "OctYDLr2+/DaVCrMO1R9Wa/tkZfW7vjhEOQZUCwgMr8=",
         "GoalMetricLog": "xuieECsr9ezrYOW+O2udaRnXD0G0r9yhuT6xCwEThoY=",
         "GoalPlanRevisionMO": "rYag1nJkfPRtCQdkWPfbDtajnruma0TiuvBlFsQJjgA=",

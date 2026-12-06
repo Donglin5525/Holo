@@ -20,6 +20,7 @@ struct HoloWidgetsBundle: WidgetBundle {
         HoloThoughtMemoryWidget()
         HoloGoalWidget()
         HoloAnniversaryWidget()
+        HoloFocusLiveActivity()
         if #available(iOS 18.0, *) {
             HoloVoiceControlWidget()
             HoloBookkeepingControlWidget()

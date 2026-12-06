@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>习惯行的专注入口 · 方案对比</title>
+<style>
+/* 问题：每个习惯行右下角都冒出「专注」胶囊，挤占了当月缝线（积累摘要）的空间，也让每行都多一个动作。
+   本稿对照市面做法给 4 个方案，每个方案都可以点着试。 */
+:root{--page:#EFE8DA;--paper:#F6F0E4;--home:#FDFBF6;--card:#fff;--ink:#33302B;--ink2:#8B8378;--ink3:#B8AE9D;--hair:rgba(51,48,43,.14);--orange:#F46D38;--inset:#F1EBDD;--serif:"Songti SC","STSong",serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--ink);font:14px/1.55 -apple-system,"PingFang SC",sans-serif;padding:26px}
+.wrap{max-width:1100px;margin:0 auto;display:flex;gap:34px;flex-wrap:wrap;align-items:flex-start}
+.left{width:420px}
+h1{font-size:21px}.sub{color:var(--ink2);margin:4px 0 14px;font-size:13px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{border:1px solid var(--hair);background:#fff;border-radius:99px;padding:5px 13px;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.tabs button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.tabs button.rec{border-color:var(--ink)}
+.box{background:var(--paper);border:1px solid var(--hair);border-radius:16px;padding:14px 16px;margin-bottom:12px;font-size:13px}
+.box h3{font-family:var(--serif);font-size:16px;margin-bottom:4px}
+.box b{color:var(--ink)}.box .k{color:var(--ink2)}
+.tag{font-size:11px;border:1px solid var(--ink);border-radius:99px;padding:0 9px;margin-left:6px}
+.tag.rec{background:var(--ink);color:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:12px;background:#fff;border:1px solid var(--hair);margin-bottom:12px}
+td,th{padding:6px 9px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}th{background:var(--paper)}
+.phone{width:350px;height:690px;border-radius:44px;border:8px solid #1c1c1e;background:var(--home);position:relative;overflow:hidden;box-shadow:0 14px 34px rgba(80,60,30,.2);flex:none}
+.notch{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:96px;height:26px;border-radius:99px;background:#000;z-index:20}
+.hd{padding:56px 18px 0}.hd .k{font-size:11px;color:var(--ink2);letter-spacing:1px}.hd .t{font-family:var(--serif);font-size:28px;font-weight:700}
+.sum{padding:10px 18px;font-size:12.5px;color:var(--ink2)}
+.row{position:relative;margin:0 14px;border-bottom:1px solid var(--hair);overflow:hidden}
+.row .in{background:var(--home);position:relative;z-index:2;transition:transform .25s;padding:10px 4px 6px}
+.row .top{display:flex;align-items:center;gap:11px}
+.ico{width:34px;height:34px;border-radius:11px;background:var(--inset);display:grid;place-items:center;font-size:15px}
+.nm{font-size:15px;font-weight:600}.st{font-size:11.5px;color:var(--ink2)}
+.flame{color:var(--orange)}
+.act{margin-left:auto;min-width:62px;height:34px;border-radius:99px;border:1px solid var(--hair);background:var(--inset);display:flex;align-items:center;justify-content:center;font-size:12.5px;gap:4px;cursor:pointer}
+.act.done{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.act.play{background:var(--ink);color:var(--paper);border-color:var(--ink);min-width:74px}
+.trail{display:flex;gap:2px;margin:8px 0 2px;align-items:center}
+.trail i{width:5px;height:5px;border-radius:50%;background:var(--ink);opacity:.8;flex:none}
+.trail i.o{background:none;border:1px solid var(--ink3);opacity:.7}
+.pill{margin-left:auto;display:inline-flex;gap:4px;align-items:center;border-radius:99px;background:var(--inset);padding:3px 10px;font-size:12px;flex:none}
+.swp{position:absolute;right:0;top:0;bottom:0;width:70px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-size:13px;z-index:1;cursor:pointer}
+.menu{position:absolute;background:#fff;border-radius:14px;box-shadow:0 8px 26px rgba(0,0,0,.2);width:170px;padding:4px 0;z-index:30;font-size:13px}
+.menu div{padding:10px 14px;cursor:pointer;display:flex;gap:8px}.menu div+div{border-top:1px solid var(--hair)}.menu .hl{font-weight:700}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--home);border-radius:26px 26px 0 0;padding:14px 18px 22px;z-index:30;box-shadow:0 -10px 30px rgba(0,0,0,.14)}
+.sheet h4{font-family:var(--serif);font-size:18px;margin-bottom:8px}
+.btn{display:inline-flex;gap:6px;align-items:center;border-radius:99px;padding:9px 18px;font-size:14px;background:var(--ink);color:var(--paper);cursor:pointer;border:none}
+.btn.g{background:none;color:var(--ink);border:1px solid var(--ink)}
+.hint{position:absolute;left:14px;right:14px;bottom:14px;background:var(--ink);color:var(--paper);border-radius:12px;padding:8px 12px;font-size:12px;z-index:25}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chip{border-radius:99px;background:#fff;border:1px solid var(--hair);padding:5px 12px;font-size:12.5px;cursor:pointer}
+.chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:62px;background:#fff;border-top:1px solid var(--hair);display:flex;justify-content:space-around;padding-top:8px;font-size:10.5px;color:var(--ink2);z-index:10}
+.tabbar div{text-align:center;cursor:default}.tabbar .on{color:var(--ink);font-weight:700}
+.card{background:#fff;border:1px solid var(--hair);border-radius:18px;padding:14px;margin:0 14px 12px;text-align:center}
+.bad{position:absolute;right:16px;top:8px;font-size:11px;color:#B84A3E;z-index:5}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <div class="left">
+  <h1>习惯行的专注入口 · 方案对比</h1>
+  <p class="sub">先看问题，再看市面上怎么做，最后是 4 个可以点着试的方案。右边手机上直接操作。</p>
+  <div class="tabs" id="tabs"></div>
+  <div id="desc"></div>
+  <div class="box"><h3>市面上的做法（已查证）</h3>
+   <table>
+    <tr><th>产品</th><th>习惯与计时怎么连</th></tr>
+    <tr><td><b>TickTick</b></td><td>习惯行上<b>没有</b>任何计时按钮。进习惯详情 → 右上「···」→「开始专注」；或进专注页签，开始前选择关联的习惯/任务。</td></tr>
+    <tr><td><b>Habitify</b></td><td>行右侧只有<b>一个</b>「智能按钮」，随目标类型变：✓（一次）/ +1（计次）/ <b>计时</b>（目标单位是分钟或小时）。打卡型、计次型习惯根本没有计时入口。另有 Live Activity、手表、快捷指令。</td></tr>
+    <tr><td><b>Focus To-Do / 类 Mindwtr</b></td><td>任务行上有播放键（桌面端悬停才显示），点一下关联并开始；这是任务清单工具的路子，习惯 App 很少这么做。</td></tr>
+    <tr><td><b>Forest</b></td><td>计时是独立页面，开始前选标签；习惯和计时完全分开。</td></tr>
+   </table>
+   <div class="k">共同点：<b>不会给每个习惯行都加一个计时按钮</b>。要么放进详情/菜单（TickTick），要么只给「时长型」习惯一个会变形的主按钮（Habitify），要么走独立的计时页（Forest）。</div>
+  </div>
+ </div>
+ <div class="phone" id="phone"></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const OPT=[
+ {k:'now',n:'现状（有问题）',d:`<div class="box"><h3>现状：每行都有「专注」胶囊</h3><b>问题</b>：①挤占当月缝线那一行；②每行多一个动作，打卡的视觉重心被分走；③打卡型、计次型习惯（运动、喝水）加专注意义不大。市面上没有产品这么做。</div>`},
+ {k:'a',n:'A 时长型习惯的主按钮变形 ★',rec:1,d:`<div class="box"><h3>A · 只有「时长型」习惯，主按钮变成 ▶<span class="tag rec">推荐</span></h3><b>做法</b>（Habitify 的智能按钮）：单位是「分钟」的习惯，行右侧原来的打卡/记录按钮变成「▶ 25′」；点一下直接开始（预绑定该习惯），长按或点行进入记录弹层可手动补记时长。其他习惯行<b>一点都不变</b>。<br><b>好处</b>：缝线不被挤；只在真正有意义的习惯上出现；手感和「打卡」同一位置同一量级。<br><b>代价</b>：这类习惯的「手动记录」要多一步（进弹层）。</div>`},
+ {k:'b',n:'B 长按菜单 + 记录弹层',d:`<div class="box"><h3>B · 长按菜单、「今天的记录」弹层里放「开始专注」</h3><b>做法</b>（TickTick 的路子）：行上什么都不加。长按习惯行的菜单里多一项「开始专注」；点行打开的「今天的记录」弹层底部也有「开始专注」。<br><b>好处</b>：行 100% 干净，零改动风险。<br><b>代价</b>：发现性低，要靠用户长按或进弹层。</div>`},
+ {k:'c',n:'C 左滑出现「专注」',d:`<div class="box"><h3>C · 习惯行左滑露出「专注」</h3><b>做法</b>：行向左滑，右侧露出墨色「专注」按钮（项目里已有滑动行为组件，任务行也可以复用同一手势）。<br><b>好处</b>：行干净，进入只要一滑；任务、习惯手势一致。<br><b>代价</b>：隐藏入口，首次要靠引导；习惯行已有左滑动作的话会拥挤。</div>`},
+ {k:'d',n:'D 专注页签里的「今日习惯」快选',d:`<div class="box"><h3>D · 在「专注」页签里一点选习惯</h3><b>做法</b>（Forest 开始前选标签的路子）：专注页签开始页，按钮上方是<b>一行可横滑的习惯卡片</b>（图标 + 名称 + 今日状态，选中描边），点一张就预绑定，再点「开始专注」直接开始；点下方「25 分钟 · 休息 5 分 ›」才打开弹层调整。<br><b>好处</b>：习惯页完全不动；用户本来就是为了专注才进这个页签。<br><b>代价</b>：从习惯页过去多一次切页签。</div>`}
+];
+let cur='a',menuOpen=false,sheetOpen=false,swiped=false,picked=null;
+function tabs(){$('#tabs').innerHTML=OPT.map(o=>`<button class="${cur===o.k?'on':''} ${o.rec?'rec':''}" data-k="${o.k}">${o.n}</button>`).join('');$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b){cur=b.dataset.k;menuOpen=sheetOpen=swiped=false;picked=null;render()}}}
+const trail=(n,t)=>`<div class="trail">${Array.from({length:31},(_,i)=>`<i class="${i<n?'':'o'}"></i>`).join('')}</div>`;
+function rowH(id,ico,name,sub,actHTML,n,extra=''){return `<div class="row" data-id="${id}"><div class="swp" data-act="swipeGo">专注</div><div class="in" data-id="${id}" ${swiped&&id==='h1'?'style="transform:translateX(-70px)"':''}><div class="top"><div class="ico">${ico}</div><div><div class="nm">${name}</div><div class="st">${sub}</div></div>${actHTML}</div><div class="trail">${Array.from({length:31},(_,i)=>`<i class="${i<n?'':'o'}"></i>`).join('')}${extra}</div></div></div>`}
+function habits(){
+ const now=cur==='now',A=cur==='a';
+ const pill=now?`<span class="pill">◔ 专注</span>`:'';
+ const h1act=A?`<div class="act play" data-act="start" data-id="h1">▶ 25′</div>`:`<div class="act" data-act="open" data-id="h1">记录</div>`;
+ const h2act=`<div class="act" data-act="noop">打卡</div>`;
+ const h3act=`<div class="act" data-act="noop">+1</div>`;
+ const h4act=A?`<div class="act play" data-act="start" data-id="h4">▶ 10′</div>`:`<div class="act" data-act="open" data-id="h4">记录</div>`;
+ return rowH('h1','📖','阅读 30 分钟','<span class="flame">🔥</span> 连续 12 天 · 今日 0/30 分',h1act,22,pill)+
+  rowH('h2','🏃','运动','<span class="flame">🔥</span> 连续 5 天 · 今天还没打卡',h2act,19,pill)+
+  rowH('h3','💧','喝水 8 杯','今日 3/8 杯',h3act,25,pill)+
+  rowH('h4','🧘','冥想 10 分钟','连续 3 天 · 今日 0/10 分',h4act,12,pill);
+}
+function focusTab(){
+ const list=[['📖','阅读 30 分钟','今天还没做'],['🏃','运动','今天还没做'],['🧘','冥想 10 分钟','今天还没做'],['💧','喝水 8 杯','今天已完成']];
+ const tile=(i,n,sub,key)=>`<div data-act="pick" data-n="${key}" style="flex:none;width:104px;height:92px;border-radius:16px;padding:10px;text-align:left;cursor:pointer;background:${picked===key?'var(--inset)':'#fff'};border:${picked===key?'1.5px solid var(--ink)':'1px solid var(--hair)'}"><div style="width:30px;height:30px;border-radius:9px;background:var(--inset);display:grid;place-items:center;font-size:15px;margin-bottom:4px">${i}</div><div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${n}</div><div style="font-size:10.5px;color:var(--ink2)">${sub}</div></div>`;
+ return `<div class="hd"><div class="k">12月5日 · 星期六</div><div class="t">专注</div></div>
+ <div style="padding:10px 14px"><div class="card" style="padding:16px 14px;text-align:left"><div style="text-align:center"><svg width="70" height="70" viewBox="0 0 86 86"><circle cx="43" cy="43" r="38" fill="none" stroke="#33302B" stroke-opacity=".3"/><path d="M43 5 A38 38 0 0 1 43 81 A14 38 0 0 0 43 5Z" fill="#33302B"/></svg></div>
+ <div style="font-size:12px;margin:10px 0 6px"><b>关联到</b> <span style="color:var(--ink2)">今天要做的习惯，点一个就关联</span></div>
+ <div style="display:flex;gap:10px;overflow-x:auto;padding:2px;scrollbar-width:none">${tile('◌','不关联','单纯专注','')}${list.map(l=>tile(l[0],l[1],l[2],l[1])).join('')}</div>
+ <div style="margin-top:14px;text-align:center"><span class="btn" style="width:100%;justify-content:center">${picked?'开始专注 · '+picked:'开始专注'}</span></div>
+ <div style="text-align:center;font-size:12px;color:var(--ink2);margin-top:6px">25 分钟 · 休息 5 分 ›</div></div></div>`;
+}
+function render(){
+ const o=OPT.find(x=>x.k===cur);$('#desc').innerHTML=o.d;
+ let body='';
+ if(cur==='d')body=focusTab();
+ else body=`<div class="hd"><div class="k">12月5日 · 星期六 · 第 49 周</div><div class="t">习惯</div></div><div class="sum">今天点亮了 0 / 4</div>${habits()}`;
+ let over='';
+ if(cur==='b'&&menuOpen)over=`<div class="menu" style="left:70px;top:150px"><div>编辑习惯</div><div class="hl">◔ 开始专注</div><div>暂停</div><div>归档</div></div>`;
+ if(cur==='b'&&!menuOpen&&!sheetOpen)over+=`<div class="hint">试试：<u data-act="longp" style="cursor:pointer">长按「阅读」</u>，或<u data-act="open" data-id="h1" style="cursor:pointer">点一下「阅读」</u>看记录弹层</div>`;
+ if(cur==='c')over+=`<div class="hint">试试：<u data-act="swipe" style="cursor:pointer">${swiped?'收回':'左滑「阅读」'}</u>，露出「专注」</div>`;
+ if(cur==='a')over+=`<div class="hint">「阅读」「冥想」是时长型，按钮变成 ▶；运动、喝水不变。点 ▶ 试试，点「记录」之外的行体进弹层补记。</div>`;
+ if(cur==='now')over+=`<div class="hint" style="background:#B84A3E">缝线那一行被「◔ 专注」挤占了；每行都多一个动作。</div>`;
+ if(sheetOpen)over+=`<div class="sheet"><h4>阅读 30 分钟 · 今天的记录</h4><div style="font-size:12.5px;color:var(--ink2);margin-bottom:12px">今天还没有记录。可以手动补记时长，或直接开始专注。</div><div style="display:flex;gap:8px"><span class="btn g" data-act="close">手动记录</span>${cur==='b'||cur==='a'?'<span class="btn" data-act="start" data-id="h1">◔ 开始专注</span>':''}</div></div>`;
+ $('#phone').innerHTML=`<div class="notch"></div>${body}${over}<div class="tabbar"><div class="${cur==='d'?'':'on'}">☀<br>今天</div><div class="${cur==='d'?'on':''}">◐<br>专注</div><div>◔<br>回顾</div></div>`;
+}
+$('#phone').onclick=e=>{
+ const el=e.target.closest('[data-act]');
+ if(el){const a=el.dataset.act;
+  if(a==='pick'){picked=picked===el.dataset.n?null:el.dataset.n}
+  if(a==='longp'){menuOpen=true}
+  if(a==='open'){sheetOpen=true;menuOpen=false}
+  if(a==='close'){sheetOpen=false}
+  if(a==='swipe'){swiped=!swiped}
+  if(a==='start'||a==='swipeGo'){alert('→ 打开「开始专注」弹层，已预绑定：'+(el.dataset.id==='h4'?'冥想 10 分钟':'阅读 30 分钟'));sheetOpen=false;swiped=false;menuOpen=false}
+  render();return}
+ const row=e.target.closest('.in');
+ if(row&&cur==='b'&&row.dataset.id==='h1'){sheetOpen=true;render()}
+};
+$('#phone').addEventListener('contextmenu',e=>{if(cur==='b'&&e.target.closest('.in')){e.preventDefault();menuOpen=true;render()}});
+tabs();render();
+</script>
+</body>
+</html>

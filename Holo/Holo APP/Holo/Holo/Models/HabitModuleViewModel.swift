@@ -17,13 +17,17 @@ final class HabitModuleViewModel: ObservableObject {
 
     // MARK: 页签
 
+    /// 页签顺序（2026-12-04 全模块统一）：日常功能在左 → 数据分析在右。
+    /// 「专注」自带「开始 | 统计」二级切换，位于今天与回顾之间。
     enum Tab: String, CaseIterable {
         case today
+        case focus
         case review
 
         var displayName: String {
             switch self {
             case .today: return String(localized: "今天")
+            case .focus: return String(localized: "专注")
             case .review: return String(localized: "回顾")
             }
         }
@@ -31,6 +35,7 @@ final class HabitModuleViewModel: ObservableObject {
         var icon: String {
             switch self {
             case .today: return "checkmark.circle.fill"
+            case .focus: return "moonphase.first.quarter"
             case .review: return "calendar"
             }
         }

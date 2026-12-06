@@ -27,6 +27,9 @@ struct HabitRowView: View {
     var onIncrement: () -> Void
     var onDecrement: () -> Void
     var onMeasureRecord: () -> Void
+    /// 时长型习惯的专注智能按钮（nil = 不是时长型，行内不出现任何专注元素；2026-12-05 东林验收后改版）
+    var focusBinding: FocusBinding? = nil
+    var onQuickFocus: ((FocusBinding) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(HoloMotionRollout.completionKey) private var completionMotionEnabled = true
@@ -231,12 +234,29 @@ struct HabitRowView: View {
             if snapshot.prefersQuantityInput {
                 HStack(spacing: 10) {
                     if snapshot.today.isRecorded { decrementButton }
-                    measureButton
+                    measureOrFocus
                 }
             } else {
                 countControls
             }
         case .measure:
+            measureOrFocus
+        }
+    }
+
+    /// 时长型习惯：没记录时主按钮就是 ▶（点行进「今天的记录」可手动补记）；已有记录时 ▶ 缩成小圆钮，旁边保留「再记录」
+    @ViewBuilder
+    private var measureOrFocus: some View {
+        if let focusBinding, let onQuickFocus {
+            if snapshot.today.isRecorded {
+                HStack(spacing: 8) {
+                    HabitFocusPlayButton(binding: focusBinding, compact: true, onQuickStart: onQuickFocus)
+                    measureButton
+                }
+            } else {
+                HabitFocusPlayButton(binding: focusBinding, onQuickStart: onQuickFocus)
+            }
+        } else {
             measureButton
         }
     }

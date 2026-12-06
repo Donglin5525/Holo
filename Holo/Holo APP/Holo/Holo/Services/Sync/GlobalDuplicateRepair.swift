@@ -227,6 +227,7 @@ extension GlobalDuplicateRepair {
         "Habit": .habitDataDidChange,
         "HabitFolder": .habitDataDidChange,
         "HabitRecord": .habitDataDidChange,
+        "FocusSession": .focusDataDidChange,
         // 想法域
         "Thought": .thoughtDataDidChange,
         "ThoughtAttachment": .thoughtDataDidChange,

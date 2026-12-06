@@ -14,8 +14,9 @@ extension View {
     /// 今天页行卡长按菜单：编辑 + 生命周期动作（暂停/恢复、归档/取消归档、删除）
     func habitRowLifecycleMenu(_ row: HabitRowSnapshot,
                                onEdit: @escaping (UUID) -> Void,
+                               onStartFocus: (() -> Void)? = nil,
                                onMoveToFolder: @escaping () -> Void) -> some View {
-        modifier(HabitRowLifecycleMenuModifier(row: row, onEdit: onEdit, onMoveToFolder: onMoveToFolder))
+        modifier(HabitRowLifecycleMenuModifier(row: row, onEdit: onEdit, onStartFocus: onStartFocus, onMoveToFolder: onMoveToFolder))
     }
 }
 
@@ -23,6 +24,8 @@ private struct HabitRowLifecycleMenuModifier: ViewModifier {
 
     let row: HabitRowSnapshot
     let onEdit: (UUID) -> Void
+    /// 「开始专注」（nil = 该习惯不适合专注，菜单不出这一项）
+    let onStartFocus: (() -> Void)?
     let onMoveToFolder: () -> Void
 
     /// 暂停弹层目标（Plus 契约确认后置位）
@@ -63,6 +66,12 @@ private struct HabitRowLifecycleMenuModifier: ViewModifier {
 
     @ViewBuilder
     private var menuItems: some View {
+        if let onStartFocus {
+            Button(action: onStartFocus) {
+                Label(String(localized: "开始专注"), systemImage: "moonphase.first.quarter")
+            }
+            Divider()
+        }
         Button {
             onEdit(row.id)
         } label: {

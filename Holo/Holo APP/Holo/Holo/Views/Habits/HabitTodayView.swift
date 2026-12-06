@@ -11,7 +11,11 @@ import Combine
 struct HabitTodayView: View {
 
     @ObservedObject var model: HabitModuleViewModel
+    /// 左滑露出「专注」的那一行（同一时间只展开一行）
+    @State private var swipedFocusRowID: UUID?
     let onOpenAddHabit: (UUID?) -> Void
+    /// 开始专注（nil = 不提供入口）。第二个参数 true = 直接按上次设置开始（时长型习惯的 ▶），false = 打开弹层可调整（菜单、左滑）。
+    var onStartFocus: ((FocusBinding, Bool) -> Void)? = nil
     /// 打开「今天的记录」弹层
     var onOpenTodayRecords: (UUID) -> Void
     /// 打开习惯编辑表单（长按菜单「编辑习惯」，容器接 AddHabitSheet 编辑态）
@@ -292,6 +296,29 @@ struct HabitTodayView: View {
         }
     }
 
+    /// 能不能关联专注：未暂停/归档、非坏习惯，且打卡型或单位是分钟的数值型
+    private func focusEligible(_ row: HabitRowSnapshot) -> Bool {
+        guard onStartFocus != nil, row.allowsTodayRecord, !row.isBadHabit else { return false }
+        return row.kind == .checkIn || isDurationHabit(row)
+    }
+
+    /// 时长型：不是打卡型，且单位是分钟（行内 ▶ 智能按钮只给它们）
+    private func isDurationHabit(_ row: HabitRowSnapshot) -> Bool {
+        guard row.kind != .checkIn else { return false }
+        let unit = row.unit.lowercased()
+        return unit.contains("分") || unit.contains("min")
+    }
+
+    private func focusBinding(_ row: HabitRowSnapshot) -> FocusBinding {
+        .habit(id: row.id, title: row.name)
+    }
+
+    /// 菜单 / 左滑：打开开始弹层（预绑定该习惯）
+    private func openFocusSheet(_ row: HabitRowSnapshot) -> (() -> Void)? {
+        guard focusEligible(row), let onStartFocus else { return nil }
+        return { onStartFocus(focusBinding(row), false) }
+    }
+
     private func habitRow(_ row: HabitRowSnapshot) -> some View {
         HabitRowView(
             snapshot: row,
@@ -317,11 +344,14 @@ struct HabitTodayView: View {
             },
             onMeasureRecord: {
                 presentedSheet = .numeric(row)
-            }
+            },
+            focusBinding: (focusEligible(row) && isDurationHabit(row)) ? focusBinding(row) : nil,
+            onQuickFocus: { binding in onStartFocus?(binding, true) }
         )
-        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings) {
+        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings, onStartFocus: openFocusSheet(row)) {
             presentedSheet = .move(row)
         }
+        .modifier(HabitFocusSwipe(row: row, swipedId: $swipedFocusRowID, action: openFocusSheet(row)))
     }
 
     // MARK: 头部（日期已上移到页面头刊头；这里只留今日的灯 + 补录文字入口）
@@ -561,7 +591,7 @@ struct HabitTodayView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(accent.opacity(0.25), lineWidth: 1)
         )
-        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings) {
+        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings, onStartFocus: openFocusSheet(row)) {
             presentedSheet = .move(row)
         }
     }
@@ -1038,4 +1068,34 @@ final class PendingRetroactiveOpener: ObservableObject {
     static let shared = PendingRetroactiveOpener()
     @Published var habitId: UUID?
     func open(habitId: UUID) { self.habitId = habitId }
+}
+
+
+// MARK: - 习惯行左滑「专注」
+
+/// 习惯行左滑露出墨色「专注」键。action 为 nil（不适合专注的习惯）时原样返回，不挂任何手势。
+private struct HabitFocusSwipe: ViewModifier {
+    let row: HabitRowSnapshot
+    @Binding var swipedId: UUID?
+    let action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let action {
+            SwipeActionView(
+                isRevealed: Binding(
+                    get: { swipedId == row.id },
+                    set: { revealed in
+                        if revealed { swipedId = row.id } else if swipedId == row.id { swipedId = nil }
+                    }
+                ),
+                customAction: SwipeCustomAction(
+                    title: String(localized: "专注"),
+                    systemImage: "moonphase.first.quarter",
+                    action: action
+                )
+            ) { content }
+        } else {
+            content
+        }
+    }
 }

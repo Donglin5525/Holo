@@ -242,6 +242,11 @@ struct TaskDetailView: View {
                                 sourceThoughtSection(thought)
                             }
 
+                            // 专注（2026-12-04）：累计次数与时长、开始按钮；只对已创建的任务显示
+                            if let task = existingTask {
+                                TaskFocusSection(taskID: task.id, taskTitle: task.title, isCompleted: task.completed)
+                            }
+
                             TaskDetailChecklistSection(
                                 repository: repository,
                                 existingTask: existingTask,

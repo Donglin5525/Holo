@@ -40,6 +40,9 @@ struct HabitModuleContainer: View {
     @State private var selectedSplitHabitId: UUID? = nil
     /// 更多选项弹层
     @State private var showOptionsSheet = false
+    /// 开始专注请求（习惯行「◔ 专注」与专注页签共用；流程挂在独立背景节点上）
+    @State private var focusStartRequest: FocusStartRequest? = nil
+    @State private var focusSessionUp = false
     /// 更多弹层打开后直接进入的二级页（今天页「已暂停 N 项」→ 名单）
     @State private var optionsInitialPage: HabitModuleOptionsSheetInitial? = nil
     /// 补签弹层目标
@@ -51,7 +54,8 @@ struct HabitModuleContainer: View {
     @State private var measureSheetTarget: HabitRowSnapshot? = nil
     @State private var pendingMeasureHabitId: UUID? = nil
 
-    var body: some View {
+    /// 页面骨架（拆出来是为了让 body 的修饰符链不超过类型推断上限）
+    private var contentWithChrome: some View {
         VStack(spacing: 0) {
             header
 
@@ -68,6 +72,7 @@ struct HabitModuleContainer: View {
                             HabitTodayView(
                                 model: model,
                                 onOpenAddHabit: { addHabitDraft = HabitPrefillDraft(folderID: $0) },
+                                onStartFocus: { binding, immediately in focusStartRequest = FocusStartRequest(binding: binding, startsImmediately: immediately) },
                                 onOpenTodayRecords: { selectedSplitHabitId = $0 },
                                 onOpenHabitSettings: { openSettingsAfterSheetDismiss($0) },
                                 onOpenLifecycleList: {
@@ -109,6 +114,7 @@ struct HabitModuleContainer: View {
                         HabitTodayView(
                             model: model,
                             onOpenAddHabit: { addHabitDraft = HabitPrefillDraft(folderID: $0) },
+                                onStartFocus: { binding, immediately in focusStartRequest = FocusStartRequest(binding: binding, startsImmediately: immediately) },
                             onOpenTodayRecords: { todayRecordTarget = $0 },
                             // 长按菜单「编辑习惯」（§9 同款节拍：菜单收起后再开编辑表单）
                             onOpenHabitSettings: { openSettingsAfterSheetDismiss($0) },
@@ -120,6 +126,8 @@ struct HabitModuleContainer: View {
                             onFocusConsumed: { focusHabitId = nil }
                         )
                     }
+                case .focus:
+                    focusTabContent
                 case .review:
                     reviewStack
                 }
@@ -130,9 +138,10 @@ struct HabitModuleContainer: View {
         // 该页期间整层失效穿透，由单习惯页自己的右滑手势接管「返回回顾整体」——
         // 否则让位判断找不到导航栈恒失效，子页右滑会把整个模块滑出去直达首页
         .swipeBackToDismiss(isEnabled: !isSingleReviewShown, isResidentScreenRoot: true) { close() }
+        .background(Color.clear.focusFlow(request: $focusStartRequest, isSessionPresented: $focusSessionUp))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isExpandedWidth, !isSingleReviewShown {
-                tabBar
+                bottomBarWithFocusStrip
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -146,6 +155,10 @@ struct HabitModuleContainer: View {
                 #endif
             }
         }
+    }
+
+    var body: some View {
+        contentWithChrome
         #if os(macOS)
         .toolbar {
             if isSingleReviewShown {
@@ -247,7 +260,9 @@ struct HabitModuleContainer: View {
             model.warmUp()
             handleDeepLink(deepLinkState.pendingTarget)
         }
-        .onChange(of: surfaceActive, initial: true) { _, visible in
+        // 专注中全屏页盖在习惯模块上时视同隐藏：iCloud 导入触发的习惯刷新不再在专注动画期间抢主线程，
+        // 退出专注页后补刷一次
+        .onChange(of: surfaceActive && !focusSessionUp, initial: true) { _, visible in
             model.setPresentationVisible(visible)
         }
         .onChange(of: scenePhase) { _, phase in
@@ -386,6 +401,21 @@ struct HabitModuleContainer: View {
                 }
             }
             .holoHover()
+        } else if model.selectedTab == .focus {
+            Button {
+                focusStartRequest = FocusStartRequest(binding: .none)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.holoToolOnAction)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color.holoToolAction))
+            }
+            .frame(width: 44, height: 44)
+            .buttonStyle(HoloPressStyle())
+            .holoHover()
+            .accessibilityIdentifier("habit.focus.start")
+            .accessibilityLabel(Text(String(localized: "开始专注")))
         } else if model.selectedTab == .today {
             Button {
                 addHabitDraft = HabitPrefillDraft()
@@ -411,7 +441,11 @@ struct HabitModuleContainer: View {
 
     private var headerTitle: String {
         if isSingleReviewShown { return String(localized: "习惯回顾") }
-        return model.selectedTab == .today ? String(localized: "习惯") : String(localized: "回顾")
+        switch model.selectedTab {
+        case .today: return String(localized: "习惯")
+        case .focus: return String(localized: "专注")
+        case .review: return String(localized: "回顾")
+        }
     }
 
     private var moreButton: some View {
@@ -421,6 +455,22 @@ struct HabitModuleContainer: View {
         }
         .holoHover()
         .accessibilityIdentifier("habit.more")
+    }
+
+    // MARK: 专注页签（拆成独立属性，避免 body 类型推断超时）
+
+    private var focusTabContent: some View {
+        FocusModuleView { binding, immediately in
+            focusStartRequest = FocusStartRequest(binding: binding, startsImmediately: immediately)
+        }
+    }
+
+    /// 专注进行中时，细条叠在底栏上方
+    private var bottomBarWithFocusStrip: some View {
+        VStack(spacing: 0) {
+            FocusActiveStrip()
+            tabBar
+        }
     }
 
     // MARK: 底部导航

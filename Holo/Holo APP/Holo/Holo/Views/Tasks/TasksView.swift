@@ -12,10 +12,12 @@ import Combine
 // MARK: - Todo Tab 枚举
 
 /// 待办模块底部 Tab 枚举
+/// 顺序规则（2026-12-04 东林拍板，全模块统一）：日常功能在左 → 数据分析在右 → 设置最右。
+/// 页签顺序由 allCases 决定，rawValue 不变，不影响深链与持久化。
 enum TodoTab: String, CaseIterable {
-    case stats
     case tasks
     case anniversary
+    case stats
 
     /// Tab 显示文案
     var displayName: String {

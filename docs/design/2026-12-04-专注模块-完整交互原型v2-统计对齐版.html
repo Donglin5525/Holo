@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holo 专注 · 完整交互原型</title>
+<style>
+/* 专注 = 习惯模块的第三个页签（今天 · 专注 · 回顾）。与习惯、任务双向打通，带一套「留痕画布」统计看板。
+   规则：一页一橙（朱砂只点最重要的一处）；休息墨蓝；衬线数字；发丝线；无发光、无庆祝腔。 */
+:root{
+  --page:#EFE8DA; --paper:#F6F0E4; --home:#FDFBF6; --card:#fff; --ink:#33302B; --ink2:#8B8378; --ink3:#B8AE9D;
+  --hair:rgba(51,48,43,.14); --orange:#F46D38; --blue:#40546B; --blue-lt:#A9B8CC; --moon:#F2E8D2; --night:#26211C;
+  --serif:"Songti SC","STSong",serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--page);color:var(--ink);font:14px/1.5 -apple-system,"PingFang SC",sans-serif;padding:24px}
+.layout{display:flex;gap:36px;align-items:flex-start;flex-wrap:wrap;max-width:1180px;margin:0 auto}
+.side{width:340px;flex:none;position:sticky;top:20px}
+.side h1{font-size:21px}
+.side .sub{color:var(--ink2);font-size:13px;margin:4px 0 14px}
+.box{background:var(--paper);border:1px solid var(--hair);border-radius:16px;padding:12px 14px;margin-bottom:12px;font-size:12.5px}
+.box h4{font-size:12.5px;margin-bottom:6px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button,.go button{border:1px solid var(--hair);background:#fff;border-radius:99px;padding:4px 11px;cursor:pointer;font-size:12px;color:var(--ink)}
+.seg button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.go{display:flex;flex-direction:column;gap:6px}
+.go button{text-align:left;border-radius:10px;padding:6px 10px}
+.go button b{color:var(--orange)}
+.side ol{margin-left:16px;color:var(--ink2)}
+.side ol li{margin-bottom:3px}
+.stage{flex:none}
+.frame{zoom:.88;width:390px;height:844px;border-radius:56px;border:9px solid #1c1c1e;background:var(--home);position:relative;overflow:hidden;box-shadow:0 18px 44px rgba(80,60,30,.22)}
+.frame.paper{background:var(--paper)}
+.frame.night{background:linear-gradient(170deg,#3b2f28,#1b1815);color:var(--moon)}
+.abs{position:absolute}
+.sb{position:absolute;top:0;left:0;right:0;height:52px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 34px 6px;font-size:14px;font-weight:600;z-index:30;pointer-events:none}
+.night .sb,.sb.l{color:var(--moon)}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);height:34px;width:122px;border-radius:20px;background:#000;z-index:40;color:var(--moon);overflow:hidden;transition:width .28s,height .28s,border-radius .28s;cursor:default}
+.island.live{width:206px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:0 14px}
+.island.open{width:364px;height:150px;border-radius:38px;display:block;padding:16px 20px}
+.island .t{font-family:var(--serif);font-weight:600;font-variant-numeric:tabular-nums;font-size:15px}
+.isl-top{display:flex;justify-content:space-between;font-size:12px;opacity:.75;margin-top:14px}
+.isl-big{font-family:var(--serif);font-weight:600;font-size:34px;margin:2px 0 4px;font-variant-numeric:tabular-nums}
+.isl-b{display:flex;gap:22px;font-size:13px;margin-top:8px}
+.isl-b span{border-bottom:1px solid rgba(242,232,210,.3);cursor:pointer}
+.scroll{position:absolute;left:0;right:0;top:52px;bottom:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.hd{display:flex;align-items:flex-end;justify-content:space-between;padding:10px 20px 8px}
+.hd .back{width:34px;height:34px;display:grid;place-items:center;font-size:20px;color:var(--ink2);cursor:pointer;margin-left:-8px}
+.hd .k{font-size:11px;color:var(--ink2);letter-spacing:1px}
+.hd .t{font-family:var(--serif);font-size:28px;font-weight:700;line-height:1.15}
+.rb{display:flex;gap:8px}
+.ib{width:38px;height:38px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.08);display:grid;place-items:center;cursor:pointer;font-size:15px;color:var(--ink2)}
+.ib.dk{background:var(--ink);color:var(--paper)}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:84px;background:rgba(255,255,255,.94);border-top:1px solid var(--hair);display:flex;justify-content:space-around;padding-top:9px;z-index:20}
+.tabbar div{width:90px;text-align:center;font-size:11px;color:var(--ink2);cursor:pointer}
+.tabbar i{display:block;font-style:normal;font-size:19px;height:24px}
+.tabbar .on{color:var(--ink);font-weight:700}
+.tabbar .live-dot{color:var(--orange)}
+.strip{position:absolute;bottom:104px;left:50%;transform:translateX(-50%);z-index:25;background:var(--ink);color:var(--paper);border-radius:99px;padding:7px 16px;font-size:12px;display:flex;gap:8px;align-items:center;cursor:pointer;white-space:nowrap}
+.strip .d{width:6px;height:6px;border-radius:50%;background:var(--orange)}
+.tm{font-family:var(--serif);font-weight:600;font-variant-numeric:tabular-nums}
+.sec{padding:0 20px}
+.card{background:#fff;border:1px solid var(--hair);border-radius:18px;padding:14px 16px;margin-bottom:12px}
+.card.flat{background:transparent;border:none;padding:0 0 12px}
+.card h5{font-size:13px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:baseline}
+.card h5 small{font-weight:400;color:var(--ink2);font-size:11px}
+.small{font-size:11px;color:var(--ink2)}
+.serif{font-family:var(--serif)}
+.hair{height:1px;background:var(--hair);margin:10px 0}
+.row{display:flex;align-items:center;gap:10px}
+.hrow{background:#fff;border:1px solid var(--hair);border-radius:16px;padding:12px 14px;display:flex;align-items:center;gap:12px;margin-bottom:9px;cursor:pointer}
+.ck{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--ink3);display:grid;place-items:center;font-size:12px;color:#fff;flex:none;cursor:pointer}
+.ck.on{background:var(--ink);border-color:var(--ink)}
+.hrow .n{font-size:14.5px;font-weight:600}
+.fbtn{margin-left:auto;display:flex;align-items:center;gap:4px;border:1px solid var(--hair);border-radius:99px;padding:4px 10px;font-size:11.5px;background:var(--paper);cursor:pointer;color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:99px;padding:9px 20px;font-size:14px;border:1px solid var(--ink);background:none;cursor:pointer;color:var(--ink)}
+.btn.fill{background:var(--ink);color:var(--paper)}
+.btn.sm{padding:5px 13px;font-size:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{padding:5px 12px;border-radius:99px;background:#fff;border:1px solid var(--hair);font-size:12px;cursor:pointer;color:var(--ink)}
+.chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.chip.pp{background:#F1EBDD}
+.chip.pp.on{background:var(--ink)}
+.segc{display:flex;background:#EAE3D3;border-radius:12px;padding:3px;gap:2px}
+.segc div{flex:1;text-align:center;font-size:13px;padding:6px 0;border-radius:9px;cursor:pointer;color:var(--ink2)}
+.segc div.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.num3{display:flex}
+.num3>div{flex:1;text-align:center}
+.num3 .v{font-family:var(--serif);font-size:21px;font-weight:700;line-height:1.3;white-space:nowrap}
+.bar{height:4px;background:rgba(51,48,43,.09);border-radius:2px;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:2px}
+.src{margin-bottom:11px;cursor:pointer;padding:2px 0}
+.src.dim{opacity:.35}
+.src .l{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px}
+.tg{font-size:10px;border:1px solid var(--hair);border-radius:99px;padding:0 7px;margin-left:6px;color:var(--ink2)}
+.ins{border-left:2px solid var(--ink);padding:2px 0 2px 12px;margin-bottom:12px}
+.ins .a{font-family:var(--serif);font-size:15px;font-weight:700;line-height:1.4}
+.ins .b{font-size:11.5px;color:var(--ink2);margin-top:2px}
+.sheet-bg{position:absolute;inset:0;background:rgba(30,24,16,.36);z-index:50;display:flex;align-items:flex-end}
+.sheet-bg.c{align-items:center;justify-content:center;padding:24px}
+.sheet{background:var(--home);width:100%;border-radius:30px 30px 0 0;padding:14px 20px 26px;max-height:88%;overflow-y:auto;scrollbar-width:none}
+.sheet.c{border-radius:26px;padding:22px 22px 20px}
+.sheet h3{font-family:var(--serif);font-size:19px;margin-bottom:10px}
+.grab{width:38px;height:4px;border-radius:2px;background:var(--hair);margin:0 auto 12px}
+.lbl{font-size:11.5px;color:var(--ink2);margin:14px 0 6px}
+.step{display:flex;align-items:center;justify-content:space-between;background:#F1EBDD;border-radius:14px;padding:6px 10px;margin-top:8px}
+.step b{font-family:var(--serif);font-size:20px}
+.step button{width:32px;height:32px;border-radius:50%;border:none;background:#fff;font-size:17px;cursor:pointer}
+.bl{max-height:150px;overflow-y:auto;margin-top:8px;scrollbar-width:none}
+.bi{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:12px;background:#fff;border:1px solid var(--hair);margin-bottom:6px;font-size:13px;cursor:pointer}
+.bi.on{border-color:var(--ink);background:#F1EBDD}
+.toast{position:absolute;left:50%;bottom:104px;transform:translateX(-50%);background:var(--ink);color:var(--paper);border-radius:99px;padding:8px 16px;font-size:12.5px;z-index:70;white-space:nowrap}
+.mono{font-variant-numeric:tabular-nums}
+.dpill{flex:1;display:flex;justify-content:space-between;align-items:center;border:1px solid var(--hair);background:#fff;border-radius:99px;padding:7px 16px;font-size:14px;font-weight:600}
+.dpill .ar{color:var(--ink2);cursor:pointer;padding:0 4px;font-size:16px}
+.segc.sm{background:#EAE3D3;border-radius:10px;padding:2px;flex:none}
+.segc.sm div{flex:none;padding:4px 12px;font-size:12px;border-radius:8px}
+.rep{padding:16px 0 14px;border-top:1px solid var(--hair)}
+.rep:first-of-type{border-top:none;padding-top:0}
+.stt{font-size:17px;font-weight:700}
+.hero{font-family:var(--serif);font-weight:700;line-height:1.15;margin:4px 0 12px}
+.hero .hn{font-size:40px;letter-spacing:.5px}.hero .hu{font-size:15px;margin:0 6px 0 2px;color:var(--ink2);font-weight:400}
+.m3{display:flex;gap:6px}.m3>div{flex:1}.m3 .small{display:block;margin-bottom:2px}.m3 b{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.rk{display:flex;gap:12px;padding:9px 0;cursor:pointer;align-items:flex-start}
+.rk.dim{opacity:.35}
+.rk .ric{width:34px;height:34px;border-radius:50%;background:#EFE7D6;display:grid;place-items:center;color:var(--ink);flex:none}
+.rk .rn{font-size:14.5px}
+.note2{background:#EFE7D6;border-radius:12px;padding:11px 14px;font-size:12.5px;color:var(--ink2);line-height:1.6;margin-top:6px}
+.note2 b{color:var(--ink)}
+
+.line{height:2px;background:rgba(242,232,210,.2);position:relative;border-radius:1px}
+.line i{position:absolute;left:0;top:0;bottom:0;background:var(--orange);border-radius:1px}
+.line b{position:absolute;top:-2px;width:6px;height:6px;border-radius:50%;background:var(--orange);margin-left:-3px}
+.rest .line i,.rest .line b{background:var(--blue-lt)}
+.la{position:absolute;left:14px;right:14px;top:300px;border-radius:26px;background:rgba(246,240,228,.10);border:1px solid rgba(246,240,228,.14);padding:16px 18px;color:var(--moon)}
+.la .mid{display:flex;justify-content:space-between;align-items:center;margin:8px 0 12px}
+.la .tt{font-family:var(--serif);font-size:42px;font-weight:600;font-variant-numeric:tabular-nums}
+.la .btns{display:flex;gap:22px;margin-top:14px;font-size:13px}
+.la .btns span{border-bottom:1px solid rgba(242,232,210,.3);cursor:pointer}
+.notes{max-width:1180px;margin:40px auto 0}
+.notes h2{font-family:var(--serif);font-size:20px;margin-bottom:8px}
+.tbl{border-collapse:collapse;font-size:12.5px;background:#fff;border:1px solid var(--hair);margin-bottom:24px;width:100%}
+.tbl td,.tbl th{padding:8px 12px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}
+.tbl th{background:var(--paper)}
+.mod{position:absolute;width:48px;height:48px;border-radius:16px;background:#fff;box-shadow:0 1px 8px rgba(0,0,0,.08);display:grid;place-items:center;color:#D9602F;cursor:pointer}
+.modl{position:absolute;font-size:11px;color:var(--ink2);width:60px;text-align:center}
+.orb{position:absolute;border-radius:50%;background:radial-gradient(circle at 30% 25%,#FDBE8B,#F46D38 78%);box-shadow:0 10px 30px rgba(244,109,56,.28)}
+.hnav{position:absolute;left:24px;right:24px;bottom:26px;height:64px;border-radius:32px;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.09);display:flex;align-items:center;justify-content:space-around;font-size:12px;color:var(--ink2)}
+.hnav .star{width:44px;height:44px;border-radius:50%;background:var(--orange);color:#fff;display:grid;place-items:center;font-size:19px}
+.pill{background:#fff;border-radius:99px;padding:8px 18px;font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.07);display:flex;gap:7px;align-items:center}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:#E8A25C}
+.share{background:var(--paper);border-radius:22px;padding:22px 20px;border:1px solid var(--hair)}
+@media(max-width:900px){.side{position:static;width:100%}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <filter id="bleed" x="-25%" y="-25%" width="150%" height="150%"><feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="26"/><feGaussianBlur stdDeviation=".7"/></filter>
+  <filter id="bleedS" x="-50%" y="-50%" width="200%" height="200%"><feTurbulence type="fractalNoise" baseFrequency="0.12" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="5"/></filter>
+</svg>
+
+<div class="layout">
+  <div class="side">
+    <h1>Holo 专注 · 完整交互原型</h1>
+    <p class="sub">右边的手机可以直接点。数据是示意数据（一年的专注记录），你完成一次新专注，看板会真的更新。</p>
+    <div class="box"><h4>在手机上看</h4><div class="seg" id="modeSeg"></div></div>
+    <div class="box"><h4>演示控制</h4><div class="seg" id="ctl"></div><div class="small" style="margin-top:6px">专注 1 秒 ≈ 1 分钟，25 分钟只要 25 秒。</div></div>
+    <div class="box"><h4>直接跳到</h4><div class="go" id="jumps"></div></div>
+    <div class="box"><h4>推荐走一遍</h4><ol>
+      <li>首页点「习惯」，进入习惯模块</li>
+      <li>在「阅读」右边点「◔ 专注」开始一次</li>
+      <li>等它结束，点「顺手打卡」</li>
+      <li>去「专注 → 统计」，看数据变化，点柱子、点「花在哪」试试</li>
+      <li>切到「锁屏」，点灵动岛展开</li>
+      <li>从首页进「任务」，看底部页签新顺序</li></ol></div>
+  </div>
+  <div class="stage"><div class="frame" id="frame"></div></div>
+</div>
+
+<div class="notes" id="notes"></div>
+
+<script>
+/* ================= 基础 ================= */
+const INK='#33302B', MOON='#F2E8D2', BL='#A9B8CC', BLUE='#40546B', OR='#F46D38';
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const pad=n=>String(n).padStart(2,'0');
+const TODAY=new Date(2026,11,4);
+const dkey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const WD='日一二三四五六';
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let x=Math.imul(a^a>>>15,1|a);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296}}
+const fmtDur=m=>m<60?`${m} 分`:(m%60?`${Math.floor(m/60)} 时 ${m%60} 分`:`${m/60} 时`);
+const clock=()=>{const n=new Date();return `${pad(n.getHours())}:${pad(n.getMinutes())}`};
+
+function moon(cx,cy,r,p,fill,wane){ if(p<=.001)return''; if(p>=.999)return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/>`;
+  const rx=r*Math.abs(1-2*p), sw=p<.5?0:1;
+  return `<path d="M ${cx} ${cy-r} A ${r} ${r} 0 0 1 ${cx} ${cy+r} A ${rx} ${r} 0 0 ${sw} ${cx} ${cy-r} Z" fill="${fill}" ${wane?`transform="translate(${2*cx},0) scale(-1,1)"`:''}/>`;}
+const moonIco=(c=INK,s=14)=>`<svg width="${s}" height="${s}" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.6" fill="none" stroke="${c}" stroke-width="1.1"/><path d="M7 1.4 A5.6 5.6 0 0 1 7 12.6 A3 5.6 0 0 0 7 1.4Z" fill="${c}"/></svg>`;
+function ringPath(cx,cy,r,seed,amp=1){const g=rng(seed);let d='';const N=64,ph=[g()*6,g()*6,g()*6];
+  for(let i=0;i<=N;i++){const a=i/N*Math.PI*2-Math.PI/2,w=amp*(Math.sin(a*3+ph[0])*.6+Math.sin(a*5+ph[1])*.4);d+=(i?' L ':'M ')+(cx+(r+w)*Math.cos(a)).toFixed(1)+' '+(cy+(r+w)*Math.sin(a)).toFixed(1)}return d+' Z'}
+
+/* ================= 皮肤 ================= */
+const SK={
+ incense:{name:'线香',unit:'一炷香',done:'一炷香燃尽',gave:'香熄了',cap:'一炷香'},
+ moon:{name:'月相',unit:'一轮月盈',done:'月圆了',gave:'月未满',cap:'一轮月盈'},
+ ink:{name:'墨晕',unit:'一滴墨',done:'墨晕开了',gave:'墨未干',cap:'一滴墨'},
+ tide:{name:'潮汐',unit:'一次涨潮',done:'潮涨满了',gave:'潮退了',cap:'一次涨潮'},
+ ring:{name:'年轮',unit:'长一圈',done:'年轮合上了',gave:'这圈没合上',cap:'长一圈'}
+};
+const SKINS=Object.keys(SK);
+const symb=(k,col)=>({
+ incense:`<svg width="16" height="22" viewBox="0 0 16 22"><line x1="8" y1="6" x2="8" y2="21" stroke="${MOON}" stroke-width="1.6"/><circle cx="8" cy="5" r="3" fill="${col}"/></svg>`,
+ moon:`<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="9" fill="none" stroke="${MOON}" stroke-opacity=".5"/>${moon(11,11,9,.5,col==BL?BL:MOON)}</svg>`,
+ ink:`<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="${MOON}" opacity=".85"/><circle cx="11" cy="11" r="2.4" fill="${col}"/></svg>`,
+ tide:`<svg width="22" height="22" viewBox="0 0 22 22"><path d="M1 10 Q4 6 7 10 T13 10 T21 10" fill="none" stroke="${MOON}" stroke-width="1.3"/><path d="M1 15 Q4 11 7 15 T13 15 T21 15" fill="none" stroke="${MOON}" stroke-opacity=".5" stroke-width="1.3"/><circle cx="15" cy="6" r="2" fill="${col}"/></svg>`,
+ ring:`<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="3" fill="none" stroke="${MOON}" stroke-opacity=".7"/><circle cx="11" cy="11" r="6.5" fill="none" stroke="${MOON}" stroke-opacity=".55"/><circle cx="11" cy="11" r="9.5" fill="none" stroke="${col}" stroke-width="1.6" stroke-dasharray="40 60" transform="rotate(-90 11 11)"/></svg>`
+})[k];
+
+/* 专注页皮肤图形（p：0→1 进度；f：专注/休息） */
+function art(k,p,f,t){
+  const col=f?OR:BLUE;
+  if(k==='incense'){const H=270,base=340,len=f?H*(1-p):H*p,top=base-len;
+    const smoke=f?`<path class="smk" d="M 150 ${top-6} c -10 -22 12 -34 0 -58 c -8 -16 8 -30 2 -46" fill="none" stroke="${INK}" stroke-opacity=".28" stroke-width="1.2" stroke-dasharray="3 5"/>`:'';
+    return `<svg width="300" height="370" viewBox="0 0 300 370">${smoke}<line x1="150" y1="${top}" x2="150" y2="${base}" stroke="${f?INK:BLUE}" stroke-width="2.2"/><circle cx="150" cy="${top}" r="${f?3.8:2.8}" fill="${col}"/><line x1="112" y1="${base}" x2="188" y2="${base}" stroke="${INK}" stroke-opacity=".55" stroke-width="1.2"/>${f?`<path d="M ${140-p*30} ${base} Q 150 ${base-6-p*10} ${160+p*30} ${base}" fill="none" stroke="#B8AE9D" stroke-width="1.8"/>`:''}</svg>`;}
+  if(k==='moon'){const lit=f?MOON:BL;const m=f?moon(150,150,118,p,lit):moon(150,150,118,1-p,lit,true);
+    return `<svg width="300" height="300" viewBox="0 0 300 300"><circle cx="150" cy="150" r="118" fill="rgba(242,232,210,.06)" stroke="rgba(242,232,210,.28)"/>${m}</svg>`;}
+  if(k==='ink'){const r=f?14+p*128:142-p*128,c=f?INK:BLUE,op=f?.92:.55*(1-p*.4);
+    return `<svg width="300" height="300" viewBox="0 0 300 300"><g filter="url(#bleed)"><circle cx="150" cy="150" r="${r*1.1}" fill="${c}" opacity="${f?.1:.08}"/><circle cx="150" cy="150" r="${r}" fill="${c}" opacity="${op}"/></g>${f?`<circle cx="150" cy="150" r="3.6" fill="${OR}"/>`:''}</svg>`;}
+  if(k==='ring'){let s=`<svg width="300" height="300" viewBox="0 0 300 300">`;const past=8,cur=16+past*11;
+    for(let i=0;i<past;i++)s+=`<path d="${ringPath(150,150,16+i*11,i+11)}" fill="none" stroke="${INK}" stroke-opacity="${.3+i*.06}" stroke-width="${1.2+((i*7)%3)*.3}"/>`;
+    s+=`<circle cx="150" cy="150" r="3" fill="${INK}" opacity=".7"/>`;
+    if(f){s+=`<path d="${ringPath(150,150,cur,99)}" fill="none" stroke="${INK}" stroke-opacity=".14"/><path d="${ringPath(150,150,cur,99)}" pathLength="1" fill="none" stroke="${OR}" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="${p} 1"/>`}
+    else{s+=`<path d="${ringPath(150,150,cur,99)}" fill="none" stroke="${INK}" stroke-opacity=".75" stroke-width="2.2"/><path d="${ringPath(150,150,cur+11,100)}" fill="none" stroke="${BLUE}" stroke-opacity=".18"/><path d="${ringPath(150,150,cur+11,100)}" pathLength="1" fill="none" stroke="${BLUE}" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="${p} 1"/>`}
+    return s+'</svg>';}
+  if(k==='tide'){const W=374,H=828,lvl=H*(1-(f?.05+p*.62:.67-p*.62)),ph=t*1.4;
+    const wy=(x,a,j)=>lvl+a*Math.sin(x/(22+j*6)+ph*(j?-.8:1)+j);
+    const wave=(a,j)=>{let d=`M 0 ${wy(0,a,j)}`;for(let x=6;x<=W;x+=6)d+=` L ${x} ${wy(x,a,j)}`;return d};
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><path d="${wave(6,1)} L ${W} ${H} L 0 ${H} Z" fill="${BLUE}" opacity=".10"/><path d="${wave(5,0)} L ${W} ${H} L 0 ${H} Z" fill="${BLUE}" opacity=".17"/><path d="${wave(5,0)}" fill="none" stroke="${INK}" stroke-opacity=".55"/>${f?`<circle cx="250" cy="${wy(250,5,0)-7}" r="5" fill="${OR}"/>`:''}</svg>`;}
+}
+
+/* ================= 数据 ================= */
+const HABITS=[
+ {id:'h1',name:'阅读 30 分钟',focus:true},{id:'h2',name:'英语听力 20 分钟',focus:true},{id:'h3',name:'冥想 10 分钟',focus:true},
+ {id:'h4',name:'运动 30 分钟',focus:false},{id:'h5',name:'喝水 8 杯',focus:false},{id:'h6',name:'23:30 前睡觉',focus:false}];
+const TASKS=[
+ {id:'t1',name:'写周报',meta:'今天 18:00 前',focus:true},{id:'t2',name:'论文第三章',meta:'本周五',focus:true},
+ {id:'t3',name:'整理发票',meta:'今天',focus:true},{id:'t4',name:'给妈妈打电话',meta:'今天',focus:false},{id:'t5',name:'买菜',meta:'明天',focus:false}];
+const objName=b=>!b?'未绑定':(b.t==='habit'?HABITS:TASKS).find(x=>x.id===b.id)?.name||'未绑定';
+const same=(a,b)=>(!a&&!b)||(a&&b&&a.t===b.t&&a.id===b.id);
+
+function seedData(){
+  const g=rng(2026),S=[];let id=1;
+  const fh=HABITS.filter(h=>h.focus).map(h=>h.id), ft=TASKS.filter(t=>t.focus).map(t=>t.id);
+  for(let i=364;i>=1;i--){
+    const d=addDays(TODAY,-i),wd=d.getDay(),ramp=.55+.45*(365-i)/365;
+    if(g()>((wd===0||wd===6)?.55:.8)*ramp)continue;
+    const n=1+Math.floor(g()*g()*4)+(g()<.3?1:0);
+    for(let k=0;k<n;k++){
+      const r=g(),h=r<.35?9+Math.floor(g()*3):r<.6?14+Math.floor(g()*3):20+Math.floor(g()*3);
+      const r2=g(),bind=r2<.45?{t:'habit',id:fh[Math.floor(g()*fh.length)]}:r2<.8?{t:'task',id:ft[Math.floor(g()*ft.length)]}:null;
+      S.push({id:id++,date:dkey(d),h,m:Math.floor(g()*60),min:[25,25,25,45,15,25][Math.floor(g()*6)],done:g()<.92,bind});
+    }
+  }
+  const td=dkey(TODAY);
+  S.push({id:id++,date:td,h:9,m:10,min:25,done:true,bind:{t:'habit',id:'h2'}},
+         {id:id++,date:td,h:10,m:30,min:25,done:true,bind:{t:'task',id:'t1'}},
+         {id:id++,date:td,h:14,m:20,min:25,done:true,bind:null});
+  const ck=new Set();
+  for(let i=120;i>=1;i--){const d=addDays(TODAY,-i),k=dkey(d);
+    HABITS.forEach(h=>{const bound=S.some(s=>s.date===k&&s.done&&s.bind&&s.bind.t==='habit'&&s.bind.id===h.id);
+      const any=S.some(s=>s.date===k&&s.done),p=bound?.95:(any?(h.focus?.72:.66):(h.focus?.34:.42)); if(g()<p)ck.add(k+'|'+h.id);});}
+  ['h2','h4'].forEach(h=>ck.add(td+'|'+h));
+  return {sessions:S,nextId:id,checks:ck,taskDone:new Set(['t4']),nextSid:id};
+}
+
+/* ================= 状态 ================= */
+let D=seedData();
+const ST={
+  screen:'home', stack:[], habitTab:'today', focusSub:'start', taskOpen:null,
+  skin:'moon', minutes:25, rest:5, bind:{t:'habit',id:'h1'}, goal:4,
+  period:'month', offset:0, filter:null, metric:'min', selBar:null, srcKind:'all', taskTab:'tasks',
+  sheet:null, mode:'app', islandOpen:false, session:null, toast:null, bindType:'habit'
+};
+
+/* 统计 */
+function range(period,off){
+  if(period==='day'){const d=addDays(TODAY,off);return {a:d,b:d,label:off===0?'今天':`${d.getMonth()+1}月${d.getDate()}日`};}
+  if(period==='week'){const wd=(TODAY.getDay()+6)%7,m=addDays(TODAY,-wd+off*7),e=addDays(m,6);
+    return {a:m,b:e,label:off===0?'本周':`${m.getMonth()+1}/${m.getDate()} – ${e.getMonth()+1}/${e.getDate()}`};}
+  if(period==='month'){const m=new Date(TODAY.getFullYear(),TODAY.getMonth()+off,1),e=new Date(m.getFullYear(),m.getMonth()+1,0);
+    return {a:m,b:e,label:off===0?'本月':`${m.getFullYear()}年${m.getMonth()+1}月`};}
+  const y=TODAY.getFullYear()+off;return {a:new Date(y,0,1),b:new Date(y,11,31),label:off===0?'今年':`${y} 年`};
+}
+const inRange=(s,r)=>s.date>=dkey(r.a)&&s.date<=dkey(r.b);
+const sess=(r,flt=ST.filter)=>D.sessions.filter(s=>inRange(s,r)&&(!flt||(flt.t==='none'?!s.bind:same(s.bind,flt))));
+const doneOf=a=>a.filter(s=>s.done);
+const minOf=a=>doneOf(a).reduce((x,s)=>x+s.min,0);
+function streak(){let n=0,d=new Date(TODAY);while(D.sessions.some(s=>s.date===dkey(d)&&s.done)){n++;d=addDays(d,-1)}return n}
+function todayCount(){const k=dkey(TODAY);return D.sessions.filter(s=>s.date===k&&s.done).length}
+
+/* ================= 统计数据（版式对齐 Holo 财务统计） ================= */
+function series(period,off,flt){
+  const r=range(period,off),all=sess(r,flt),items=[];
+  if(period==='year'){for(let m=0;m<12;m++){const a=new Date(r.a.getFullYear(),m,1),b=new Date(r.a.getFullYear(),m+1,0),l=all.filter(e=>e.date>=dkey(a)&&e.date<=dkey(b));
+    items.push({label:`${r.a.getFullYear()}年${m+1}月`,tick:`${m+1}`,min:minOf(l),cnt:doneOf(l).length,ab:l.length-doneOf(l).length,fut:a>TODAY,cur:a.getMonth()===TODAY.getMonth()&&r.a.getFullYear()===TODAY.getFullYear()})}}
+  else{const n=Math.round((r.b-r.a)/864e5)+1;for(let i=0;i<n;i++){const d=addDays(r.a,i),k=dkey(d),l=all.filter(e=>e.date===k);
+    items.push({label:`${d.getMonth()+1}月${d.getDate()}日 周${WD[d.getDay()]}`,tick:period==='week'?WD[d.getDay()]:(i===0||(i+1)%9===0?`${d.getMonth()+1}/${d.getDate()}`:''),min:minOf(l),cnt:doneOf(l).length,ab:l.length-doneOf(l).length,fut:d>TODAY,cur:k===dkey(TODAY)})}}
+  return {r,all,items};
+}
+const niceMax=(v,steps)=>steps.find(x=>x>=v)||Math.ceil(v/steps[steps.length-1])*steps[steps.length-1];
+function chart(items,metric,sel){
+  const W=332,H=150,pl=0,pr=34,pb=20,pt=8,iw=W-pr,ih=H-pb-pt;
+  const vals=items.map(x=>metric==='min'?x.min:x.cnt),mx=niceMax(Math.max(...vals,1),metric==='min'?[30,60,120,180,240,300,480,900,1800,3600,7200]:[4,8,12,20,40,80,160,320,640]);
+  const lab=v=>metric==='min'?(v===0?'0':v>=60?(v/60)+'时':v+'分'):String(v);
+  const bw=iw/items.length;let g='';
+  [0,.5,1].forEach(k=>{const y=pt+ih*(1-k);g+=`<line x1="0" y1="${y}" x2="${iw}" y2="${y}" stroke="${INK}" stroke-opacity="${k===0?.22:.08}" stroke-width=".7"/><text x="${W}" y="${y+3}" text-anchor="end" font-size="9" fill="#B8AE9D">${lab(mx*k)}</text>`});
+  items.forEach((x,i)=>{const v=vals[i],h=v?Math.max(2,ih*v/mx):0,bwid=Math.max(2,Math.min(bw*.62,16)),cx=i*bw+bw/2;
+    const on=sel===i;
+    if(v)g+=`<rect x="${cx-bwid/2}" y="${pt+ih-h}" width="${bwid}" height="${h}" rx="1.6" fill="${on?OR:INK}" opacity="${on?1:(x.fut?.2:.72)}"/>`;
+    else if(!x.fut)g+=`<circle cx="${cx}" cy="${pt+ih-1}" r="1.2" fill="${INK}" opacity=".3"/>`;
+    if(x.tick)g+=`<text x="${cx}" y="${H-5}" text-anchor="middle" font-size="9" fill="${x.cur?'#33302B':'#8B8378'}" ${x.cur?'font-weight="700"':''}>${x.tick}</text>`;
+    g+=`<rect x="${i*bw}" y="0" width="${bw}" height="${H-pb}" fill="transparent" data-act="bar" data-i="${i}"/>`;});
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${g}</svg>`;
+}
+function hourHist(list){
+  const hr=Array(24).fill(0);doneOf(list).forEach(s=>hr[s.h]+=s.min);
+  const mx=Math.max(...hr,1),best=hr.indexOf(Math.max(...hr)),sum=hr.reduce((a,b)=>a+b,0),W=332,H=84,bw=(W-10)/24;let g='';
+  hr.forEach((v,h)=>{const bh=v?Math.max(2,56*v/mx):0;g+=`<rect x="${h*bw+bw*.2}" y="${64-bh}" width="${bw*.6}" height="${bh||1}" rx="1" fill="${INK}" opacity="${v?(h===best?.9:.38):.12}"/>`});
+  [0,6,12,18,24].forEach(h=>g+=`<text x="${h*bw}" y="80" text-anchor="${h===24?'end':h===0?'start':'middle'}" font-size="9" fill="#8B8378">${h}</text>`);
+  return {svg:`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><line x1="0" y1="64" x2="${W-10}" y2="64" stroke="${INK}" stroke-opacity=".22" stroke-width=".7"/>${g}</svg>`,best,sum};
+}
+function insightLine(){
+  let fd=[0,0],nf=[0,0];
+  for(let i=1;i<=90;i++){const k=dkey(addDays(TODAY,-i)),has=D.sessions.some(s=>s.date===k&&s.done);
+    const c=HABITS.filter(h=>D.checks.has(k+'|'+h.id)).length;(has?fd:nf)[0]+=c/HABITS.length;(has?fd:nf)[1]++;}
+  return {a:fd[1]?Math.round(fd[0]/fd[1]*100):0,b:nf[1]?Math.round(nf[0]/nf[1]*100):0};
+}
+const hm=m=>{const h=Math.floor(m/60),mm=m%60;return (h?`<span class="hn">${h}</span><span class="hu">时</span>`:'')+`<span class="hn">${mm}</span><span class="hu">分</span>`};
+const IC={habit:'<svg width="15" height="15" viewBox="0 0 24 24"><path d="M5 19C5 10 10 5 19 5c0 9-5 14-14 14z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',task:'<svg width="15" height="15" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 12l3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',none:'<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3 3"/></svg>'};
+
+/* ================= 渲染：各屏 ================= */
+function islandHTML(){
+  const s=ST.session;
+  if(!s||s.phase==='focusDone')return `<div class="island"></div>`;
+  const f=s.phase==='focus',col=f?OR:BL,left=Math.max(0,s.total-s.elapsed),skin=s.skin;
+  if(!ST.islandOpen)return `<div class="island live" data-act="island">${symb(skin,col)}<span class="t isl-t" style="color:${col}">${tleft(left)}</span></div>`;
+  return `<div class="island live open" data-act="island"><div class="isl-top"><span>${f?'专注':'休息'}</span><span>${s.bind?objName(s.bind):'未绑定'}</span></div><div class="isl-big isl-t" style="color:${f?MOON:BL}">${tleft(left)}</div>
+    <div class="line ${f?'':'rest'}"><i class="isl-bar" style="width:${s.elapsed/s.total*100}%"></i></div>
+    <div class="isl-b"><span data-act="pause">${s.paused?'继续':'暂停'}</span><span data-act="giveup">${f?'放下':'跳过休息'}</span></div></div>`;
+}
+const tleft=m=>{const t=Math.round(m*60);return pad(Math.floor(t/60))+':'+pad(t%60)};
+function stripHTML(){
+  const s=ST.session;if(!s||s.phase==='focusDone'||ST.screen==='session')return '';
+  const left=Math.max(0,s.total-s.elapsed);
+  return `<div class="strip" data-act="openSession"><span class="d"></span>${s.phase==='focus'?'专注中':'休息中'} <span class="tm mini-t">${tleft(left)}</span> · ${s.bind?objName(s.bind):SK[s.skin].cap}</div>`;
+}
+function header(title,{back=false,right='',kicker=''}={}){
+  return `<div class="hd"><div>${back?`<div class="back" data-act="back">‹</div>`:''}<div class="k">${kicker}</div><div class="t">${title}</div></div><div class="rb">${right}</div></div>`;
+}
+const dateKicker=()=>`${TODAY.getMonth()+1}月${TODAY.getDate()}日 周${WD[TODAY.getDay()]}`;
+
+/* 首页 */
+function screenHome(){
+  const cx=195,cy=410,R=128,mods=[['任务',-90,'task','goTask'],['财务',-18,'fin',''],['习惯',54,'hab','goHabit'],['健康',126,'hea',''],['想法',198,'idea','']];
+  const ic={task:'<path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 12l3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.6"/>',fin:'<rect x="3" y="6" width="18" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 10h18" stroke="currentColor" stroke-width="1.6"/>',hab:'<path d="M5 19C5 10 10 5 19 5c0 9-5 14-14 14z" fill="none" stroke="currentColor" stroke-width="1.6"/>',hea:'<path d="M12 19S4 14 4 9a4 4 0 0 1 8-2 4 4 0 0 1 8 2c0 5-8 10-8 10z" fill="none" stroke="currentColor" stroke-width="1.6"/>',idea:'<circle cx="12" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 18h5" stroke="currentColor" stroke-width="1.6"/>'};
+  const m=mods.map(([n,a,g,act])=>{const r=a*Math.PI/180,x=cx+R*Math.cos(r),y=cy+R*Math.sin(r);
+    return `<div class="mod" style="left:${x-24}px;top:${y-24}px" ${act?`data-act="${act}"`:'data-act="toast" data-msg="原型里只做了任务和习惯"'}><svg width="24" height="24" viewBox="0 0 24 24">${ic[g]}</svg></div><div class="modl" style="left:${x-30}px;top:${y+27}px">${n}</div>`}).join('');
+  const s=ST.session,live=s&&s.phase!=='focusDone';
+  return `<div class="abs" style="left:24px;top:76px"><div class="small" style="letter-spacing:1px">Holo</div><div style="font-size:23px;font-weight:700">晚上好，东林</div></div>
+  <div class="abs" style="right:20px;top:78px"><div class="ib">⚙</div></div>
+  <div class="abs" style="left:0;right:0;top:168px;display:flex;justify-content:center">${live?'':`<div class="pill"><span class="dot"></span>有 4 个任务待完成</div>`}</div>
+  <div style="position:absolute;left:${cx-R}px;top:${cy-R}px;width:${2*R}px;height:${2*R}px;border-radius:50%;border:1px dashed rgba(146,112,64,.22)"></div>
+  ${m}<div class="orb" style="left:${cx-78}px;top:${cy-78}px;width:156px;height:156px"></div>
+  <div class="abs" style="left:${cx-78}px;width:156px;top:${cy+34}px;text-align:center;font-size:12px;color:#fff;letter-spacing:1px">今天有 4 项安排</div>
+  <div class="hnav"><span>个人</span><span class="star">✦</span><span>记忆长廊</span></div>`;
+}
+
+/* 习惯模块 */
+function habitTabs(){
+  const s=ST.session,live=s&&s.phase!=='focusDone';
+  const t=(k,i,n)=>`<div class="${ST.habitTab===k?'on':''}" data-act="tab" data-tab="${k}"><i>${i}</i>${n}${k==='focus'&&live?'<span class="live-dot"> ●</span>':''}</div>`;
+  return `<div class="tabbar">${t('today','☀','今天')}${t('focus',moonIco(ST.habitTab==='focus'?INK:'#8B8378',20),'专注')}${t('review','◔','回顾')}</div>`;
+}
+function screenHabitToday(){
+  const k=dkey(TODAY),done=HABITS.filter(h=>D.checks.has(k+'|'+h.id)).length;
+  const rows=HABITS.map(h=>{const on=D.checks.has(k+'|'+h.id),streakN=(()=>{let n=0,d=new Date(TODAY);if(!on)d=addDays(d,-1);while(D.checks.has(dkey(d)+'|'+h.id)){n++;d=addDays(d,-1)}return n})();
+    const mins=minOf(D.sessions.filter(s=>s.date===k&&s.bind&&s.bind.t==='habit'&&s.bind.id===h.id));
+    return `<div class="hrow" data-act="habitOpen" data-id="${h.id}"><div class="ck ${on?'on':''}" data-act="toggleHabit" data-id="${h.id}">${on?'✓':''}</div><div><div class="n">${h.name}</div><div class="small">${streakN?`连续 ${streakN} 天`:'今天还没开始'}${mins?` · 今日专注 ${mins} 分`:''}</div></div>
+      ${h.focus?`<div class="fbtn" data-act="openStart" data-bt="habit" data-bid="${h.id}">${moonIco(INK,12)} 专注</div>`:''}</div>`}).join('');
+  return header('习惯',{kicker:dateKicker(),back:true,right:`<div class="ib dk">＋</div><div class="ib">⋯</div>`})+
+    `<div class="sec"><div class="small" style="margin:2px 0 12px">今日 ${done}/${HABITS.length} 完成 · 专注 ${todayCount()} 次</div>${rows}</div>`;
+}
+function screenHabitReview(){
+  const a=addDays(TODAY,-29),rows=HABITS.map(h=>{let c=0;for(let i=0;i<30;i++)if(D.checks.has(dkey(addDays(a,i))+'|'+h.id))c++;
+    const m=h.focus?minOf(D.sessions.filter(s=>s.date>=dkey(a)&&s.bind&&s.bind.t==='habit'&&s.bind.id===h.id)):0;
+    return `<div class="card" style="padding:12px 14px"><div class="row"><div style="font-weight:600">${h.name}</div><div class="small" style="margin-left:auto">近 30 天 ${c} 天</div></div>
+      <svg width="320" height="22" viewBox="0 0 320 22" style="margin-top:6px">${Array.from({length:30},(_,i)=>`<circle cx="${6+i*10.4}" cy="11" r="3.4" fill="${D.checks.has(dkey(addDays(a,i))+'|'+h.id)?INK:'none'}" stroke="${INK}" stroke-opacity="${D.checks.has(dkey(addDays(a,i))+'|'+h.id)?1:.2}"/>`).join('')}</svg>
+      ${h.focus?`<div class="small" style="margin-top:4px">${moonIco(INK,10)} 近 30 天专注 ${fmtDur(m)} · <span style="text-decoration:underline;cursor:pointer" data-act="filterGo" data-t="habit" data-id="${h.id}">在统计里查看</span></div>`:''}</div>`}).join('');
+  return header('回顾',{kicker:dateKicker(),back:true,right:`<div class="ib">⋯</div>`})+`<div class="sec">${rows}</div>`;
+}
+
+/* 专注页签：开始 / 看板 */
+function focusHeader(){
+  return header('专注',{kicker:dateKicker(),back:true,right:`<div class="ib" data-act="openStart" data-bt="" data-bid="">＋</div><div class="ib">⋯</div>`})+
+   `<div class="sec" style="margin-bottom:12px"><div class="segc"><div class="${ST.focusSub==='start'?'on':''}" data-act="sub" data-sub="start">开始</div><div class="${ST.focusSub==='board'?'on':''}" data-act="sub" data-sub="board">统计</div></div></div>`;
+}
+function goalDots(){const n=todayCount();return Array.from({length:ST.goal},(_,i)=>`<circle cx="${10+i*22}" cy="10" r="7" fill="${i<n?INK:'none'}" stroke="${INK}" stroke-opacity="${i<n?1:.3}"/>`).join('')}
+function screenFocusStart(){
+  const s=ST.session,live=s&&s.phase!=='focusDone',sk=ST.skin;
+  const recent=D.sessions.filter(e=>e.date===dkey(TODAY)).sort((a,b)=>b.h*60+b.m-a.h*60-a.m).slice(0,3);
+  const hp=live?s.elapsed/s.total:null;
+  const heroSk=sk==='tide'?`<svg width="300" height="120" viewBox="0 0 300 120"><path d="M0 70 Q37 54 75 70 T150 70 T225 70 T300 70 L300 120 L0 120Z" fill="${BLUE}" opacity=".14"/><path d="M0 70 Q37 54 75 70 T150 70 T225 70 T300 70" fill="none" stroke="${INK}" stroke-opacity=".5"/><circle cx="215" cy="${live?58:60}" r="5" fill="${OR}"/></svg>`
+    :sk==='moon'?`<svg width="300" height="300" viewBox="0 0 300 300"><circle cx="150" cy="150" r="118" fill="none" stroke="${INK}" stroke-opacity=".3"/>${moon(150,150,118,hp??.5,INK)}</svg>`
+    :art(sk,hp??(sk==='ink'?.35:sk==='ring'?.6:.3),true,0);
+  const night=false;
+  return focusHeader()+`<div class="sec">
+   <div class="card" style="padding:18px 16px 16px;text-align:center">
+     <div style="height:${sk==='incense'?230:sk==='tide'?120:200}px;display:flex;justify-content:center;overflow:hidden">
+       <div style="transform:scale(${sk==='incense'?.62:sk==='tide'?1:.62});transform-origin:top center">${heroSk}</div></div>
+     <div class="chips" style="justify-content:center;margin:8px 0 12px">${SKINS.map(k=>`<div class="chip pp ${sk===k?'on':''}" data-act="skin" data-k="${k}">${SK[k].name}</div>`).join('')}</div>
+     ${live?`<div class="btn fill" data-act="openSession">回到专注 · <span class="tm mini-t">${tleft(Math.max(0,s.total-s.elapsed))}</span></div>`
+       :`<div class="small" style="margin-bottom:10px">${ST.minutes} 分钟 · ${ST.bind?'绑定「'+objName(ST.bind)+'」':'不绑定'} · 休息 ${ST.rest} 分</div><div class="btn fill" data-act="openStart" data-bt="${ST.bind?ST.bind.t:''}" data-bid="${ST.bind?ST.bind.id:''}">开始专注</div>`}</div>
+   <div class="card"><div class="row"><div><div class="small">今日目标</div><svg width="${ST.goal*22}" height="20" viewBox="0 0 ${ST.goal*22} 20" style="margin-top:4px">${goalDots()}</svg></div>
+     <div style="margin-left:auto;text-align:right"><div class="small">连续专注</div><div class="serif" style="font-family:var(--serif);font-size:22px;font-weight:700">${streak()} 天</div></div></div></div>
+   <div class="card"><h5>今天的记录 <small data-act="sub" data-sub="board" style="cursor:pointer;text-decoration:underline">统计 ›</small></h5>
+     ${recent.map(e=>`<div class="row" style="margin-bottom:8px"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.2" fill="${e.done?INK:'none'}" stroke="${INK}" stroke-opacity="${e.done?1:.4}" ${e.done?'':'stroke-dasharray="2 2"'}/></svg><div><div style="font-size:13px">${objName(e.bind)}</div><div class="small">${pad(e.h)}:${pad(e.m)} · ${e.done?e.min+' 分':'放下'}${e.bind?' · '+(e.bind.t==='habit'?'习惯':'任务'):''}</div></div></div>`).join('')||'<div class="small">今天还没有</div>'}</div></div><div style="height:96px"></div>`;
+}
+
+/* 统计（专注页签 · 右侧） */
+function screenBoard(){
+  const per=['week','month','year'],pn={week:'周',month:'月',year:'年'};
+  if(!per.includes(ST.period))ST.period='month';
+  const {r,all,items}=series(ST.period,ST.offset,ST.filter),dn=doneOf(all),ab=all.length-dn.length;
+  const total=Math.round((r.b-r.a)/864e5)+1,passed=ST.offset===0?Math.min(total,Math.round((TODAY-r.a)/864e5)+1):total;
+  const noun={week:'本周',month:'本月',year:'今年'}[ST.period];
+  const kicker=ST.offset===0?`${noun}专注 · 已过 ${passed}/${total} 天`:`${r.label}专注`;
+  const avg=Math.round(minOf(all)/passed);
+  const sel=ST.selBar!=null&&items[ST.selBar]?items[ST.selBar]:null;
+  const src={};doneOf(sess(r,null)).forEach(e=>{const k=e.bind?e.bind.t+':'+e.bind.id:'none';src[k]=(src[k]||0)+e.min});
+  let list=Object.entries(src).sort((a,b)=>b[1]-a[1]);
+  if(ST.srcKind!=='all')list=list.filter(([k])=>k.startsWith(ST.srcKind));
+  const sum=list.reduce((a,x)=>a+x[1],0)||1,mxs=Math.max(...list.map(x=>x[1]),1);
+  const hh=hourHist(all),ins=insightLine();
+  const seg=(items,cur,act,key)=>`<div class="segc sm">${items.map(([v,n])=>`<div class="${cur===v?'on':''}" data-act="${act}" data-v="${v}">${n}</div>`).join('')}</div>`;
+  return focusHeader()+`<div class="sec">
+   <div class="row" style="gap:8px;margin-bottom:12px"><div class="dpill"><span data-act="shift" data-d="-1" class="ar">‹</span><span>${r.label}</span><span data-act="shift" data-d="1" class="ar" style="${ST.offset>=0?'opacity:.25':''}">›</span></div>
+     ${seg(per.map(p=>[p,pn[p]]),ST.period,'period')}</div>
+   ${ST.filter?`<div class="chips" style="margin-bottom:10px"><div class="chip on" data-act="clearFilter">只看：${objName(ST.filter)} ✕</div></div>`:''}
+   <div class="rep"><div class="row small" style="justify-content:space-between"><span>${kicker}</span><span>${dn.length} 次</span></div>
+     <div class="hero">${hm(minOf(all))}</div>
+     <div class="m3"><div><span class="small">完成</span><b>${dn.length} 次</b></div><div><span class="small">日均</span><b>${avg} 分</b></div><div><span class="small">放下</span><b>${ab} 次</b></div></div></div>
+   <div class="rep"><div class="row" style="justify-content:space-between"><div class="stt">专注走势</div>${seg([['min','时长'],['cnt','次数']],ST.metric,'metric')}</div>
+     <div class="row small" style="justify-content:space-between;margin:8px 0 2px;min-height:16px"><span style="${sel?'color:#33302B':''}">${sel?`${sel.label} · ${sel.min} 分 · ${sel.cnt} 次`:`截止今日（${TODAY.getMonth()+1}/${TODAY.getDate()}）`}</span><span>${sel?'':'点柱看当天'}</span></div>
+     ${chart(items,ST.metric,ST.selBar)}</div>
+   <div class="rep"><div class="row" style="justify-content:space-between"><div class="stt">花在哪</div>${seg([['all','全部'],['habit','习惯'],['task','任务']],ST.srcKind,'srcKind')}</div>
+     <div class="small" style="margin:6px 0 4px">点一项，只看它的走势</div>
+     ${list.length?list.map(([k,v])=>{const [t,id]=k.split(':'),b=k==='none'?null:{t,id},on=ST.filter&&(b?same(ST.filter,b):ST.filter.t==='none'),dim=ST.filter&&!on;
+      return `<div class="rk ${dim?'dim':''}" data-act="filter" data-t="${b?b.t:''}" data-id="${b?b.id:''}"><div class="ric">${IC[b?b.t:'none']}</div><div style="flex:1"><div class="row" style="justify-content:space-between"><span class="rn">${objName(b)}</span><b class="mono">${fmtDur(v)}</b></div><div class="bar" style="margin:6px 0 3px"><i style="width:${v/mxs*100}%"></i></div><div class="small" style="text-align:right">${Math.round(v/sum*100)}%</div></div></div>`}).join(''):'<div class="small" style="padding:10px 0">这段时间没有记录</div>'}</div>
+   <div class="rep"><div class="row" style="justify-content:space-between"><div class="stt">一天里的时段</div><span class="small">${hh.sum?'黄金时段 '+hh.best+':00 前后':''}</span></div><div style="margin-top:8px">${hh.svg}</div></div>
+   <div class="note2">有专注的日子，习惯完成率 <b>${ins.a}%</b>；没专注的日子 <b>${ins.b}%</b>（近 90 天）。</div>
+  </div><div style="height:100px"></div>`;
+}
+
+/* 任务（待办模块，页签顺序按统一规则：功能在左，分析靠右） */
+function tasksTabs(){
+  const t=(k,i,n)=>`<div class="${ST.taskTab===k?'on':''}" data-act="ttab" data-v="${k}"><i>${i}</i>${n}</div>`;
+  return `<div class="tabbar">${t('tasks','☑','任务')}${t('anniv','♡','纪念日')}${t('stats','▥','统计')}</div>`;
+}
+function screenTasks(){
+  if(ST.taskTab==='anniv')return header('纪念日',{kicker:dateKicker(),back:true})+`<div class="sec"><div class="small" style="padding:30px 0;text-align:center">纪念日页内容本次不画。<br>它的位置：待办模块中间页签。</div></div>`;
+  if(ST.taskTab==='stats')return header('统计',{kicker:dateKicker(),back:true})+`<div class="sec"><div class="small" style="padding:30px 0;text-align:center">待办统计页内容本次不动。<br>只是把它从最左边移到最右边，和习惯回顾、记忆洞察、财务统计的位置规则一致。</div></div>`;
+  return header('任务',{kicker:dateKicker(),back:true,right:`<div class="ib dk">＋</div>`})+`<div class="sec" style="margin-top:6px">${TASKS.map(t=>{const on=D.taskDone.has(t.id),m=minOf(D.sessions.filter(s=>s.bind&&s.bind.t==='task'&&s.bind.id===t.id));
+    return `<div class="hrow" data-act="taskOpen" data-id="${t.id}"><div class="ck ${on?'on':''}" data-act="toggleTask" data-id="${t.id}">${on?'✓':''}</div><div><div class="n" style="${on?'text-decoration:line-through;color:#8B8378':''}">${t.name}</div><div class="small">${t.meta}${m?` · 已专注 ${fmtDur(m)}`:''}</div></div></div>`}).join('')}</div>`;
+}
+function screenTaskDetail(){
+  const t=TASKS.find(x=>x.id===ST.taskOpen),L=D.sessions.filter(s=>s.bind&&s.bind.t==='task'&&s.bind.id===t.id).sort((a,b)=>(b.date+pad(b.h)+pad(b.m)).localeCompare(a.date+pad(a.h)+pad(a.m)));
+  const dn=doneOf(L);
+  return header(t.name,{kicker:'任务详情',back:true,right:`<div class="ib">⋯</div>`})+`<div class="sec"><div class="small" style="margin-bottom:12px">${t.meta} · ${D.taskDone.has(t.id)?'已完成':'进行中'}</div>
+    ${t.focus?`<div class="card"><div class="row"><div style="flex:1"><div style="font-weight:700">专注</div><div class="small">累计 ${dn.length} 次 · ${fmtDur(minOf(L))}</div></div><div class="btn fill sm" data-act="openStart" data-bt="task" data-bid="${t.id}">开始</div></div>
+      ${L.length?`<div class="hair"></div>${L.slice(0,4).map(e=>`<div class="row small" style="justify-content:space-between;margin-bottom:5px"><span>${e.date===dkey(TODAY)?'今天':e.date.slice(5)} ${pad(e.h)}:${pad(e.m)}</span><span>${e.done?e.min+' 分':'放下'}</span></div>`).join('')}`:''}</div>`:''}
+    <div class="card"><div class="small">备注</div>整理本周进展，附数据截图</div>
+    <div class="btn" data-act="toggleTask" data-id="${t.id}" style="width:100%">${D.taskDone.has(t.id)?'标记为未完成':'标记完成'}</div></div>`;
+}
+function screenHabitDetail(){
+  const h=HABITS.find(x=>x.id===ST.taskOpen),L=D.sessions.filter(s=>s.bind&&s.bind.t==='habit'&&s.bind.id===h.id).sort((a,b)=>(b.date+pad(b.h)+pad(b.m)).localeCompare(a.date+pad(a.h)+pad(a.m)));
+  const k=dkey(TODAY);
+  return header(h.name,{kicker:'习惯详情',back:true,right:`<div class="ib">⋯</div>`})+`<div class="sec"><div class="small" style="margin-bottom:12px">今天 ${D.checks.has(k+'|'+h.id)?'已打卡':'未打卡'}</div>
+   ${h.focus?`<div class="card"><div class="row"><div style="flex:1"><div style="font-weight:700">专注</div><div class="small">累计 ${doneOf(L).length} 次 · ${fmtDur(minOf(L))}</div></div><div class="btn fill sm" data-act="openStart" data-bt="habit" data-bid="${h.id}">开始</div></div>
+     ${L.length?`<div class="hair"></div>${L.slice(0,4).map(e=>`<div class="row small" style="justify-content:space-between;margin-bottom:5px"><span>${e.date===k?'今天':e.date.slice(5)} ${pad(e.h)}:${pad(e.m)}</span><span>${e.done?e.min+' 分':'放下'}</span></div>`).join('')}`:''}</div>`:''}
+   <div class="btn" data-act="toggleHabit" data-id="${h.id}" style="width:100%">${D.checks.has(k+'|'+h.id)?'取消今天打卡':'今天打卡'}</div></div>`;
+}
+
+/* 专注中全屏 */
+function screenSession(){
+  const s=ST.session;if(!s)return '';
+  const f=s.phase==='focus'||s.phase==='focusDone',left=Math.max(0,s.total-s.elapsed),p=s.elapsed/s.total,sk=s.skin,night=(sk==='moon');
+  const tc=night?(f?MOON:BL):(f?INK:BLUE);
+  const bleed=sk==='tide';
+  return `${bleed?`<div class="abs" id="art" style="left:0;top:0;z-index:1">${art(sk,p,f,performance.now()/1000)}</div>`:''}
+   <div class="abs" style="left:0;right:0;top:78px;text-align:center;font-size:12.5px;color:${night?'rgba(242,232,210,.6)':'#8B8378'};z-index:3">${f?'专注':'休息'} · ${s.bind?objName(s.bind):SK[sk].cap}</div>
+   <div class="abs" style="left:18px;top:70px;z-index:4;font-size:22px;cursor:pointer;color:${night?'rgba(242,232,210,.7)':'#8B8378'}" data-act="minimize">‹</div>
+   <div class="abs" style="left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:2;padding-bottom:20px">
+     ${bleed?'':`<div id="art">${art(sk,p,f,0)}</div>`}
+     <div class="tm" id="s-time" style="font-size:58px;letter-spacing:1px;color:${tc};margin-top:${bleed?0:6}px">${tleft(left)}</div>
+     <div class="small" style="margin-top:4px;color:${night?'rgba(242,232,210,.6)':'#8B8378'}">${f?SK[sk].unit:SK[sk].unit+' · 休息'}${s.paused?' · 已暂停':''}</div></div>
+   <div class="abs" style="left:0;right:0;bottom:58px;display:flex;justify-content:center;gap:34px;z-index:3;font-size:15px">
+     <span data-act="pause" style="cursor:pointer;color:${night?'rgba(242,232,210,.75)':'#8B8378'};border-bottom:1px solid ${night?'rgba(242,232,210,.25)':'rgba(51,48,43,.2)'}">${s.paused?'继续':'暂停'}</span>
+     <span data-act="giveup" style="cursor:pointer;color:${night?MOON:INK};border-bottom:1px solid ${night?MOON:INK}">${f?'放下':'跳过休息'}</span></div>`;
+}
+
+/* 锁屏 */
+function screenLock(){
+  const s=ST.session,live=s&&s.phase!=='focusDone',f=live&&s.phase==='focus',left=live?Math.max(0,s.total-s.elapsed):0;
+  return `<div class="abs" style="left:0;right:0;top:92px;text-align:center"><div class="small" style="color:rgba(242,232,210,.7);font-size:14px">12月4日 周五</div><div class="serif" style="font-family:var(--serif);font-size:84px;font-weight:200;line-height:1.1">${clock()}</div></div>
+   ${live?`<div class="la ${f?'':'rest'}"><div class="row small" style="color:rgba(242,232,210,.7);gap:8px">${symb(s.skin,f?OR:BL)}<span>${f?'专注':'休息'}</span><span style="margin-left:auto">${s.bind?objName(s.bind):SK[s.skin].cap}</span></div>
+     <div class="mid"><div class="la-t tt">${tleft(left)}</div><div class="small" style="color:rgba(242,232,210,.6);text-align:right">${f?'之后休息 '+s.restMin+' 分钟':'休息后可再来一个'}</div></div>
+     <div class="line"><i class="la-bar" style="width:${s.elapsed/s.total*100}%"></i></div>
+     <div class="btns"><span data-act="pause">${s.paused?'继续':'暂停'}</span><span data-act="giveup">${f?'放下':'跳过休息'}</span></div></div>`
+   :`<div class="abs" style="left:30px;right:30px;top:320px;text-align:center;color:rgba(242,232,210,.6);font-size:13px">还没有进行中的专注。<br>回到「App」开始一次，再来看锁屏卡片。</div>`}
+   <div class="abs" style="left:46px;bottom:60px;width:56px;height:56px;border-radius:50%;background:rgba(242,232,210,.16);display:grid;place-items:center">${moonIco(MOON,22)}</div>
+   <div class="abs" style="right:46px;bottom:60px;width:56px;height:56px;border-radius:50%;background:rgba(242,232,210,.16);display:grid;place-items:center;font-size:20px">¥</div>`;
+}
+
+/* 弹层 */
+function sheetHTML(){
+  const sh=ST.sheet;if(!sh)return '';
+  if(sh==='start'){
+    const lst=ST.bindType==='habit'?HABITS.filter(h=>h.focus):ST.bindType==='task'?TASKS.filter(t=>t.focus&&!D.taskDone.has(t.id)):[];
+    return `<div class="sheet-bg" data-act="closeSheet"><div class="sheet" data-act="stop"><div class="grab"></div><h3>开始专注</h3>
+     <div class="lbl" style="margin-top:2px">时长</div><div class="chips">${[15,25,45,60].map(m=>`<div class="chip ${ST.minutes===m?'on':''}" data-act="setMin" data-v="${m}">${m}</div>`).join('')}</div>
+     <div class="step"><button data-act="stepMin" data-d="-5">−</button><b>${ST.minutes} 分钟</b><button data-act="stepMin" data-d="5">＋</button></div>
+     <div class="lbl">休息</div><div class="chips">${[0,5,10].map(m=>`<div class="chip ${ST.rest===m?'on':''}" data-act="setRest" data-v="${m}">${m?m+' 分钟':'不休息'}</div>`).join('')}</div>
+     <div class="lbl">关联到</div><div class="segc"><div class="${ST.bindType==='habit'?'on':''}" data-act="bindType" data-v="habit">习惯</div><div class="${ST.bindType==='task'?'on':''}" data-act="bindType" data-v="task">任务</div><div class="${ST.bindType===''?'on':''}" data-act="bindType" data-v="">不关联</div></div>
+     <div class="bl">${lst.map(x=>`<div class="bi ${ST.bind&&ST.bind.t===ST.bindType&&ST.bind.id===x.id?'on':''}" data-act="setBind" data-t="${ST.bindType}" data-id="${x.id}">${x.name}<span class="small" style="margin-left:auto">${ST.bind&&ST.bind.id===x.id&&ST.bind.t===ST.bindType?'✓':''}</span></div>`).join('')||`<div class="small" style="padding:8px 2px">${ST.bindType===''?'这一次不计入任何习惯或任务。':'没有可关联的项目'}</div>`}</div>
+     <div class="lbl">皮肤</div><div class="chips">${SKINS.map(k=>`<div class="chip pp ${ST.skin===k?'on':''}" data-act="skin" data-k="${k}">${SK[k].name}</div>`).join('')}</div>
+     <div class="btn fill" style="width:100%;margin-top:18px;padding:13px" data-act="startSession">开始</div></div></div>`;}
+  if(sh==='giveup'){const s=ST.session,sp=Math.round(s.elapsed);
+    return `<div class="sheet-bg c" data-act="closeSheet"><div class="sheet c" data-act="stop"><h3>${s.phase==='focus'?'放下这一次？':'跳过休息？'}</h3><div class="small" style="font-size:13px;line-height:1.6;margin-bottom:16px">${s.phase==='focus'?`已专注 ${sp} 分钟。会记为一次「放下」，${SK[s.skin].gave}，不影响习惯打卡，也不会扣什么。`:'直接结束这次休息。'}</div>
+      <div class="row" style="justify-content:flex-end;gap:10px"><div class="btn sm" data-act="closeSheet">继续</div><div class="btn fill sm" data-act="confirmGiveup">${s.phase==='focus'?'放下':'跳过'}</div></div></div></div>`;}
+  if(sh==='result'){const s=ST.session,b=s.bind,k=dkey(TODAY),punched=b&&b.t==='habit'&&D.checks.has(k+'|'+b.id),tdone=b&&b.t==='task'&&D.taskDone.has(b.id);
+    return `<div class="sheet-bg c"><div class="sheet c" data-act="stop" style="text-align:center"><div class="small">${SK[s.skin].unit}</div><h3 style="font-size:24px;margin:4px 0 2px">${SK[s.skin].done}</h3><div class="small">${s.minutes} 分钟${b?' · '+objName(b):''}</div>
+      <div style="margin:14px 0 6px;display:flex;justify-content:center">${doneArt(s.skin)}</div>
+      ${b&&b.t==='habit'?`<div class="card" style="margin:14px 0 8px;text-align:left"><div class="row"><div style="flex:1;font-size:13px">习惯「${objName(b)}」<div class="small">${punched?'今天已打卡':'要顺手打卡吗？'}</div></div>${punched?'<div class="small">✓ 已打卡</div>':'<div class="btn fill sm" data-act="punch">顺手打卡</div>'}</div></div>`:''}
+      ${b&&b.t==='task'?`<div class="card" style="margin:14px 0 8px;text-align:left"><div class="row"><div style="flex:1;font-size:13px">任务「${objName(b)}」<div class="small">已计入实际耗时 +${s.minutes} 分</div></div>${tdone?'<div class="small">✓ 已完成</div>':'<div class="btn fill sm" data-act="markTask">标记完成</div>'}</div></div>`:''}
+      <div class="small" style="margin:8px 0 14px">今日 ${todayCount()}/${ST.goal} · 连续 ${streak()} 天</div>
+      <div class="row" style="justify-content:center;gap:10px">${s.restMin?`<div class="btn fill sm" data-act="startRest">休息 ${s.restMin} 分钟</div>`:''}<div class="btn sm" data-act="again">再来一个</div><div class="btn sm" data-act="endAll">结束</div></div></div></div>`;}
+  if(sh==='restDone'){return `<div class="sheet-bg c"><div class="sheet c" data-act="stop" style="text-align:center"><h3>休息结束</h3><div class="small" style="margin-bottom:14px">要接着来一个吗？</div><div class="row" style="justify-content:center;gap:10px"><div class="btn fill sm" data-act="again">再来一个</div><div class="btn sm" data-act="endAll">结束</div></div></div></div>`;}
+  return '';
+}
+function doneArt(k){
+  const m={incense:`<line x1="14" y1="64" x2="72" y2="64" stroke="${INK}" stroke-opacity=".5"/><path d="M 30 64 Q 43 56 56 64" fill="none" stroke="#B8AE9D" stroke-width="2"/>`,
+    moon:`<circle cx="43" cy="40" r="26" fill="${INK}"/>`,
+    ink:`<g filter="url(#bleedS)"><circle cx="43" cy="40" r="24" fill="${INK}" opacity=".88"/></g>`,
+    tide:`<path d="M10 44 Q 22 36 34 44 T 58 44 T 82 44 L 82 66 L 10 66Z" fill="${BLUE}" opacity=".25"/><path d="M10 44 Q 22 36 34 44 T 58 44 T 82 44" fill="none" stroke="${INK}" stroke-opacity=".55"/>`,
+    ring:[0,1,2,3].map(i=>`<circle cx="43" cy="40" r="${8+i*8}" fill="none" stroke="${INK}" stroke-opacity="${.35+.15*i}"/>`).join('')}[k];
+  return `<svg width="86" height="80" viewBox="0 0 86 80">${m}</svg>`;
+}
+
+/* 总渲染 */
+function render(){
+  const fr=$('#frame'),sc=$('.scroll',fr),top=sc?sc.scrollTop:0,prevScreen=fr.dataset.sig;
+  const s=ST.screen;
+  let inner='',tabs='',cls='';
+  if(ST.mode==='lock'){cls='night';inner=`<div class="abs" style="inset:0">${screenLock()}</div>`;}
+  else if(s==='home')inner=`<div class="abs" style="inset:0">${screenHome()}</div>`;
+  else if(s==='session'){const sk=ST.session?.skin;cls=sk==='moon'?'night':'paper';inner=`<div class="abs" style="inset:0">${screenSession()}</div>`;}
+  else{
+    cls='paper';
+    let body='';
+    if(s==='habit'){body=ST.habitTab==='today'?screenHabitToday():ST.habitTab==='review'?screenHabitReview():(ST.focusSub==='start'?screenFocusStart():screenBoard());tabs=habitTabs();}
+    else if(s==='tasks'){body=screenTasks();tabs=tasksTabs();}
+    else if(s==='taskDetail')body=screenTaskDetail();
+    else if(s==='habitDetail')body=screenHabitDetail();
+    inner=`<div class="scroll">${body}${s==='habit'?'':''}</div>${tabs}`;
+  }
+  fr.className='frame '+cls;fr.dataset.sig=s+ST.habitTab+ST.focusSub+ST.mode;
+  fr.innerHTML=`<div class="sb ${cls==='night'?'l':''}"><span>${clock()}</span><span>▮▮▮</span></div>${islandHTML()}${inner}${ST.mode==='app'?stripHTML():''}${sheetHTML()}${ST.toast?`<div class="toast">${ST.toast}</div>`:''}`;
+  const sc2=$('.scroll',fr);if(sc2&&fr.dataset.sig===prevScreen)sc2.scrollTop=top;
+  renderSide();
+}
+let toastT;
+function toast(m){ST.toast=m;render();clearTimeout(toastT);toastT=setTimeout(()=>{ST.toast=null;render()},1600)}
+
+/* ================= 动作 ================= */
+function push(s,extra){ST.stack.push({screen:ST.screen,habitTab:ST.habitTab,focusSub:ST.focusSub,taskOpen:ST.taskOpen});Object.assign(ST,{screen:s},extra||{})}
+function startSession(){
+  const sk=ST.skin;
+  ST.session={phase:'focus',skin:sk,total:ST.minutes,minutes:ST.minutes,restMin:ST.rest,elapsed:0,paused:false,bind:ST.bind?{...ST.bind}:null};
+  ST.sheet=null;ST.screen='session';ST.islandOpen=false;ST.mode='app';render();
+}
+function completeFocus(){
+  const s=ST.session,n=new Date();
+  D.sessions.push({id:D.nextSid++,date:dkey(TODAY),h:n.getHours(),m:n.getMinutes(),min:s.minutes,done:true,bind:s.bind});
+  s.phase='focusDone';ST.sheet='result';ST.islandOpen=false;render();
+}
+function act(a,d){
+  switch(a){
+    case 'stop':return;
+    case 'goHabit':push('habit',{habitTab:'today'});break;
+    case 'goTask':push('tasks',{taskTab:'tasks'});break;
+    case 'back':{const p=ST.stack.pop();if(p)Object.assign(ST,p);else ST.screen='home';break}
+    case 'tab':ST.habitTab=d.tab;if(d.tab==='focus')ST.focusSub=ST.focusSub||'start';break;
+    case 'sub':ST.focusSub=d.sub;break;
+    case 'habitOpen':push('habitDetail',{taskOpen:d.id});break;
+    case 'taskOpen':push('taskDetail',{taskOpen:d.id});break;
+    case 'toggleHabit':{const k=dkey(TODAY)+'|'+d.id;D.checks.has(k)?D.checks.delete(k):D.checks.add(k);break}
+    case 'toggleTask':D.taskDone.has(d.id)?D.taskDone.delete(d.id):D.taskDone.add(d.id);break;
+    case 'toast':return toast(d.msg||'');
+    case 'openStart':{ST.bindType=d.bt||'';ST.bind=d.bt?{t:d.bt,id:d.bid}:null;ST.sheet='start';break}
+    case 'closeSheet':ST.sheet=null;break;
+    case 'setMin':ST.minutes=+d.v;break;
+    case 'stepMin':ST.minutes=Math.max(5,Math.min(180,ST.minutes+ +d.d));break;
+    case 'setRest':ST.rest=+d.v;break;
+    case 'bindType':ST.bindType=d.v;ST.bind=null;break;
+    case 'setBind':ST.bind={t:d.t,id:d.id};break;
+    case 'skin':ST.skin=d.k;break;
+    case 'startSession':return startSession();
+    case 'openSession':ST.screen='session';break;
+    case 'minimize':{ST.screen='habit';ST.habitTab='focus';ST.focusSub='start';ST.stack=[];break}
+    case 'pause':if(ST.session)ST.session.paused=!ST.session.paused;break;
+    case 'giveup':ST.sheet='giveup';break;
+    case 'confirmGiveup':{const s=ST.session;
+      if(s.phase==='focus'){const n=new Date();D.sessions.push({id:D.nextSid++,date:dkey(TODAY),h:n.getHours(),m:n.getMinutes(),min:s.minutes,done:false,bind:s.bind});}
+      ST.session=null;ST.sheet=null;ST.islandOpen=false;ST.screen='habit';ST.habitTab='focus';ST.focusSub='start';break}
+    case 'punch':{const b=ST.session.bind;D.checks.add(dkey(TODAY)+'|'+b.id);break}
+    case 'markTask':D.taskDone.add(ST.session.bind.id);break;
+    case 'startRest':{const s=ST.session;Object.assign(s,{phase:'rest',total:s.restMin,elapsed:0,paused:false});ST.sheet=null;break}
+    case 'again':{ST.sheet=null;return startSession()}
+    case 'endAll':ST.session=null;ST.sheet=null;ST.screen='habit';ST.habitTab='focus';ST.focusSub='board';ST.period='month';ST.offset=0;ST.selBar=null;ST.stack=[];break;
+    case 'island':ST.islandOpen=!ST.islandOpen;break;
+    case 'period':ST.period=d.v;ST.offset=0;ST.selBar=null;break;
+    case 'metric':ST.metric=d.v;break;
+    case 'srcKind':ST.srcKind=d.v;break;
+    case 'bar':ST.selBar=ST.selBar===+d.i?null:+d.i;break;
+    case 'ttab':ST.taskTab=d.v;break;
+    case 'shift':{const v=ST.offset+ +d.d;if(v<=0)ST.offset=v;ST.selBar=null;break}
+    case 'filter':{const b=d.t?{t:d.t,id:d.id}:{t:'none',id:'none'};ST.filter=(ST.filter&&ST.filter.t===b.t&&ST.filter.id===b.id)?null:b;ST.selBar=null;break}
+    case 'clearFilter':ST.filter=null;break;
+    case 'filterGo':ST.filter={t:d.t,id:d.id};ST.habitTab='focus';ST.focusSub='board';ST.period='month';ST.offset=0;break;
+  }
+  render();
+}
+
+/* 计时 */
+let last=performance.now();
+setInterval(()=>{
+  const now=performance.now(),dt=(now-last)/1000;last=now;
+  const s=ST.session;if(!s||s.paused||s.phase==='focusDone'||ST.sheet==='giveup'||ST.sheet==='result'||ST.sheet==='restDone')return;
+  s.elapsed+=dt*(+SPEED);
+  if(s.elapsed>=s.total){s.elapsed=s.total;if(s.phase==='focus')return completeFocus();ST.session=null;ST.screen='habit';ST.habitTab='focus';ST.focusSub='start';ST.sheet='restDone';return render();}
+  paint();
+},100);
+let SPEED=1;
+function paint(){
+  const s=ST.session;if(!s)return;const f=s.phase==='focus',left=Math.max(0,s.total-s.elapsed),p=s.elapsed/s.total,tt=tleft(left);
+  $$('#s-time,.isl-t,.la-t,.mini-t').forEach(e=>e.textContent=tt);
+  $$('.isl-bar,.la-bar').forEach(e=>e.style.width=(p*100)+'%');
+  const a=$('#art');if(a&&ST.screen==='session')a.innerHTML=art(s.skin,p,f,performance.now()/1000);
+}
+
+/* ================= 侧栏 ================= */
+function renderSide(){
+  $('#modeSeg').innerHTML=[['app','App'],['lock','锁屏']].map(([k,n])=>`<button class="${ST.mode===k?'on':''}" data-m="${k}">${n}</button>`).join('');
+  $('#ctl').innerHTML=`<button data-c="ff">⏩ 快进到最后</button><button data-c="speed">${SPEED===1?'1 秒 = 1 分钟':SPEED===3?'1 秒 = 3 分钟':'1 秒 = 1 分钟'}</button><button data-c="reset">重置数据</button>`;
+  $('#jumps').innerHTML=[['home','首页'],['today','习惯 · 今天（点「◔ 专注」开始）'],['start','习惯 · 专注页签 · 开始'],['board','<b>习惯 · 专注页签 · 统计</b>'],['review','习惯 · 回顾（看打通）'],['task','任务详情 · 写周报'],['tasks','<b>待办模块（新页签顺序）</b>']].map(([k,n])=>`<button data-j="${k}">${n}</button>`).join('');
+}
+$('#modeSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;ST.mode=b.dataset.m;render()};
+$('#ctl').onclick=e=>{const b=e.target.closest('button');if(!b)return;const c=b.dataset.c;
+  if(c==='ff'){const s=ST.session;if(s&&s.phase!=='focusDone')s.elapsed=Math.max(s.elapsed,s.total-0.15);}
+  if(c==='speed')SPEED=SPEED===1?3:1;
+  if(c==='reset'){D=seedData();ST.session=null;ST.sheet=null;ST.filter=null;ST.selBar=null;ST.screen='home';ST.stack=[];}
+  render()};
+$('#jumps').onclick=e=>{const b=e.target.closest('button');if(!b)return;const j=b.dataset.j;ST.mode='app';ST.sheet=null;ST.stack=[];
+  if(j==='home')ST.screen='home';
+  else if(j==='task'){ST.screen='taskDetail';ST.taskOpen='t1';ST.stack=[{screen:'home'}]}
+  else if(j==='tasks'){ST.screen='tasks';ST.taskTab='tasks';ST.stack=[{screen:'home'}]}
+  else{ST.screen='habit';ST.stack=[{screen:'home'}];ST.habitTab=j==='today'?'today':j==='review'?'review':'focus';if(j==='start')ST.focusSub='start';if(j==='board'){ST.focusSub='board';ST.period='month';ST.offset=0;ST.selBar=null;}}
+  render()};
+$('#frame').addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;e.stopPropagation();act(el.dataset.act,el.dataset)});
+
+/* ================= 页面下方说明 ================= */
+const tabsMini=(list,hi,cls='')=>`<div style="display:flex;gap:4px;flex-wrap:wrap">${list.map((n,i)=>`<span style="padding:3px 10px;border-radius:8px;font-size:12px;border:1px solid var(--hair);background:${i===hi?'var(--ink)':'#fff'};color:${i===hi?'var(--paper)':'var(--ink)'}">${n}</span>`).join('')}</div>`;
+const T=(l,h)=>tabsMini(l,h);
+$('#notes').innerHTML=`<h2>一、页签顺序统一：功能在左，数据分析在右</h2>
+<p class="small" style="margin-bottom:10px;max-width:900px">我查了代码里各模块底部页签的顺序，确实不一致：待办把「统计」放在最左，而习惯的「回顾」、记忆长廊的「洞察」都在右边，财务的「统计」夹在中间。多数模块已经是「日常功能在左、分析在右」，所以我按多数统一：<b>日常功能在左 → 数据分析在右 → 设置在最右</b>。</p>
+<table class="tbl"><tr><th style="width:90px">模块</th><th>现在（代码里）</th><th>统一后</th><th>改动</th></tr>
+<tr><td>习惯</td><td>${T(['今天','回顾'],-1)}</td><td>${T(['今天','专注','回顾'],1)}</td><td>已符合规则；新增的「专注」放中间，它本身是「开始」在左、「统计」在右</td></tr>
+<tr><td>待办</td><td>${T(['统计','任务','纪念日'],0)}<div class="small" style="margin-top:3px">分析在最左，与别的模块相反</div></td><td>${T(['任务','纪念日','统计'],2)}</td><td>调整页签顺序（TodoTab 枚举）；需确认默认落地页签仍是「任务」</td></tr>
+<tr><td>财务</td><td>${T(['账户','账本','统计','固定支出','设置'],2)}<div class="small" style="margin-top:3px">分析在中间，后面还有功能页签</div></td><td>${T(['账户','账本','固定支出','统计','设置'],3)}</td><td>只把「统计」和「固定支出」互换；账本仍是默认落地</td></tr>
+<tr><td>记忆长廊</td><td>${T(['日历','洞察'],1)}</td><td>${T(['日历','洞察'],1)}</td><td>不变</td></tr>
+<tr><td>专注（新）</td><td>—</td><td>${T(['开始','统计'],1)}</td><td>页签内二级切换同一规则</td></tr></table>
+<p class="small" style="margin:-10px 0 24px;max-width:900px">取舍说明：这会改变待办、财务老用户的页签位置肌肉记忆，所以放在你确认之后、单独一次改动里做，并且不影响深链（深链按枚举找页签，不按位置）。如果你更想要「分析在左」，整套反过来也行，告诉我即可。原型里「任务」模块的底部页签已经按新顺序画出来了。</p>
+<h2>二、专注统计：只保留一种，和 Holo 财务统计同一套版式</h2>
+<table class="tbl"><tr><th>财务统计里的版式</th><th>专注统计里的对应</th></tr>
+<tr><td>顶部日期胶囊 ‹ ›</td><td>同样的胶囊；右边是 周 / 月 / 年</td></tr>
+<tr><td>一个衬线大数字 + 三个小读数（总收入、净结余、日均）</td><td>本月专注时长 + 完成、日均、放下</td></tr>
+<tr><td>收支走势：细线刻度、右侧标尺、点柱看当日、右上角小切换</td><td>专注走势：同样的刻度和点柱，右上角「时长 / 次数」小切换</td></tr>
+<tr><td>支出排行：图标圆 + 名称 + 金额 + 细进度条 + 百分比，点进下钻</td><td>花在哪：图标圆（习惯 / 任务）+ 名称 + 时长 + 细进度条 + 百分比，点一项只看它的走势</td></tr>
+<tr><td>无卡片、纸底、发丝线分段、一页一橙</td><td>同样；只有「选中的那根柱子」用朱砂橙</td></tr></table>
+<p class="small" style="margin:-10px 0 14px;max-width:900px"><b>这一版删掉了</b>：5 种皮肤的留痕画布和皮肤切换、专注时钟圆环、里程碑、分享卡。皮肤只管「专注中」那一屏的样子，不再进统计。多出来的只有两样，都很轻：「一天里的时段」小柱图，和最底下一句「有专注的日子习惯完成率更高」的洞察（需要专注、习惯、任务打通才算得出来）。</p>
+<h2>三、打通关系（不变）</h2>
+<table class="tbl"><tr><th>你的思路</th><th>原型里怎么落地</th></tr>
+<tr><td>加在习惯里面</td><td>习惯模块底部页签：今天 · 专注 · 回顾（HabitModuleViewModel.Tab 加一个 case）</td></tr>
+<tr><td>和习惯打通</td><td>习惯行「◔ 专注」一键开始并预绑定；结束问「顺手打卡吗」；习惯回顾和详情里有专注时长</td></tr>
+<tr><td>和任务打通</td><td>任务详情有专注卡；结束后时长计入实际耗时，并可标记完成；统计里习惯、任务并列</td></tr></table>
+<p class="small" style="margin-bottom:60px">说明：图中数字都是示意数据；「有专注的日子习惯完成率」是用这份示意数据算出来的，上线后用用户自己的数据。</p>`;
+
+function boot(){
+  const q=new URLSearchParams(location.search),g=q.get('go');if(!g)return;
+  if(q.get('skin'))ST.skin=q.get('skin');if(q.get('period'))ST.period=q.get('period');if(q.get('off'))ST.offset=+q.get('off');
+  if(q.get('bar'))ST.selBar=+q.get('bar');if(q.get('metric'))ST.metric=q.get('metric');
+  ST.stack=[{screen:'home'}];
+  if(g==='home'){ST.screen='home';}
+  else if(g==='task'){ST.screen='taskDetail';ST.taskOpen='t1';}
+  else if(g==='tasks'){ST.screen='tasks';ST.taskTab=q.get('ttab')||'tasks';}
+  else if(g==='session'||g==='lock'||g==='result'||g==='start2'){
+    if(g==='start2'){ST.screen='habit';ST.habitTab='today';ST.sheet='start';ST.bindType='habit';ST.bind={t:'habit',id:'h1'};}
+    else{startSession();ST.session.elapsed=ST.session.total*(+q.get('p')||.4);if(q.get('rest')){ST.session.phase='rest';ST.session.total=5;ST.session.elapsed=2;}if(g==='lock')ST.mode='lock';if(g==='result'){ST.sheet='result';ST.session.phase='focusDone';ST.session.bind={t:'habit',id:'h1'};}}
+  }
+  else{ST.screen='habit';ST.habitTab=g==='today'?'today':g==='review'?'review':'focus';ST.focusSub=g==='board'?'board':'start';}
+  if(q.get('open')==='island'&&ST.session)ST.islandOpen=true;
+}
+
+/* ================= 自测 ================= */
+if(location.search.includes('selftest')){(function(){
+  const log=[];let ok=true;const chk=(n,c)=>{log.push((c?'✓ ':'✗ ')+n);if(!c)ok=false};
+  try{
+    const click=s=>{const el=$(s,$('#frame'));if(!el)throw new Error('找不到 '+s);act(el.dataset.act,el.dataset)};
+    render();chk('首页渲染',$('#frame').innerHTML.includes('晚上好'));
+    click('[data-act="goHabit"]');
+    const before=D.sessions.length,before2=todayCount();
+    click('[data-act="openStart"][data-bid="h1"]');chk('开始弹层',ST.sheet==='start'&&ST.bind.id==='h1');
+    click('[data-act="startSession"]');chk('进入专注中',ST.screen==='session');
+    ST.session.elapsed=ST.session.total-.05;
+    return setTimeout(()=>{
+      chk('自动完成并弹结算',ST.sheet==='result'&&D.sessions.length===before+1&&todayCount()===before2+1);
+      click('[data-act="punch"]');chk('顺手打卡',D.checks.has(dkey(TODAY)+'|h1'));
+      click('[data-act="endAll"]');chk('结束后进统计',ST.focusSub==='board'&&ST.period==='month');
+      for(const p of ['week','month','year']){click(`[data-act="period"][data-v="${p}"]`);chk('统计 '+p,$('#frame').innerHTML.includes('专注走势'));}
+      click('[data-act="metric"][data-v="cnt"]');click('[data-act="bar"][data-i="2"]');chk('点柱',ST.selBar===2);
+      click('[data-act="srcKind"][data-v="habit"]');click('[data-act="filter"][data-t="habit"]');chk('筛选',!!ST.filter);
+      click('[data-act="shift"][data-d="-1"]');chk('翻到上一期',ST.offset===-1);
+      ST.mode='lock';render();chk('锁屏',true);ST.mode='app';ST.screen='habit';ST.habitTab='review';render();chk('回顾',true);
+      ST.screen='tasks';ST.taskTab='tasks';render();click('[data-act="ttab"][data-v="stats"]');chk('待办页签',$('#frame').innerHTML.includes('统计页内容'));
+      ST.screen='taskDetail';ST.taskOpen='t1';render();chk('任务详情',true);
+      document.title=(ok?'SELFTEST OK':'SELFTEST FAIL')+' | '+log.join(' ; ');
+    },400);
+  }catch(err){document.title='SELFTEST ERROR '+err.message+' | '+log.join(' ; ')}
+})()}else{boot();render();const q=new URLSearchParams(location.search);if(q.get('scroll')){const sc=$('.scroll');if(sc)sc.scrollTop=+q.get('scroll');}}
+</script>
+</body>
+</html>

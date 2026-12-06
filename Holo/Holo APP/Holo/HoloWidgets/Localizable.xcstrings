@@ -990,7 +990,31 @@
     "一个发现配置" : {
 
     },
+    "一圈年轮慢慢长满" : {
+
+    },
+    "一次涨潮" : {
+
+    },
+    "一滴墨" : {
+
+    },
+    "一滴墨在宣纸上慢慢晕开" : {
+
+    },
+    "一炷香" : {
+
+    },
+    "一炷香慢慢烧短，灰落下来" : {
+
+    },
+    "一炷香燃尽" : {
+
+    },
     "一般" : {
+
+    },
+    "一轮月盈" : {
 
     },
     "一键打开 Holo 新想法编辑器。" : {
@@ -1085,6 +1109,38 @@
     },
     "不重要" : {
 
+    },
+    "专注" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Focus"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專注"
+          }
+        }
+      }
+    },
+    "专注中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Focusing"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "專注中"
+          }
+        }
+      }
     },
     "东京之行出发" : {
       "extractionState" : "stale",
@@ -1581,6 +1637,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "從過往想法裡帶回一條關聯回憶。"
+          }
+        }
+      }
+    },
+    "休息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Break"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "休息"
+          }
+        }
+      }
+    },
+    "休息后可再来一个" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start another after your break"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "休息後可再來一個"
           }
         }
       }
@@ -2424,6 +2512,12 @@
     "已递交同步请求，结果稍后显示在这里" : {
 
     },
+    "年轮" : {
+
+    },
+    "年轮合上了" : {
+
+    },
     "廿%@" : {
 
     },
@@ -2699,6 +2793,38 @@
         }
       }
     },
+    "放下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set aside"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放下"
+          }
+        }
+      }
+    },
+    "放下这一次专注" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set this focus session aside"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放下這一次專注"
+          }
+        }
+      }
+    },
     "效率节律" : {
 
     },
@@ -2827,6 +2953,38 @@
     "晚睡日" : {
 
     },
+    "暂停" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫停"
+          }
+        }
+      }
+    },
+    "暂停或继续专注" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause or resume focus"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫停或繼續專注"
+          }
+        }
+      }
+    },
     "暂无进行中习惯" : {
 
     },
@@ -2846,6 +3004,18 @@
 
     },
     "月" : {
+
+    },
+    "月亮从新月走到满月" : {
+
+    },
+    "月圆了" : {
+
+    },
+    "月未满" : {
+
+    },
+    "月相" : {
 
     },
     "有新安排时，随时在 Holo 记上一笔" : {
@@ -3134,6 +3304,9 @@
     "每隔 %lld 年" : {
 
     },
+    "水位缓缓涨起，休息时退潮" : {
+
+    },
     "永不" : {
 
     },
@@ -3147,6 +3320,15 @@
 
     },
     "湖青" : {
+
+    },
+    "潮汐" : {
+
+    },
+    "潮涨满了" : {
+
+    },
+    "潮退了" : {
 
     },
     "状态佳" : {
@@ -3475,6 +3657,9 @@
     "累计当日总数（如抽烟次数）" : {
 
     },
+    "线香" : {
+
+    },
     "结婚纪念日" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3516,6 +3701,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "給媽媽打電話"
+          }
+        }
+      }
+    },
+    "继续" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續"
           }
         }
       }
@@ -3828,6 +4029,22 @@
     "跟随每日汇总" : {
 
     },
+    "跳过休息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip break"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳過休息"
+          }
+        }
+      }
+    },
     "达标型" : {
 
     },
@@ -4023,6 +4240,9 @@
         }
       }
     },
+    "这圈没合上" : {
+
+    },
     "这项习惯已有数值记录。请沿用原单位，或用新单位另建习惯。" : {
 
     },
@@ -4144,6 +4364,9 @@
           }
         }
       }
+    },
+    "长一圈" : {
+
     },
     "闪念速记" : {
 
@@ -4361,10 +4584,22 @@
         }
       }
     },
+    "香熄了" : {
+
+    },
     "高" : {
 
     },
     "麦金" : {
+
+    },
+    "墨晕" : {
+
+    },
+    "墨晕开了" : {
+
+    },
+    "墨未干" : {
 
     },
     "墨蓝" : {

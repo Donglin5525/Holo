@@ -49,6 +49,7 @@ final class FullScreenCoverEdgeSwipeBackAuditTests: XCTestCase {
     /// 不在此登记，否则反向核对（登记但无使用）会误报。
     private static let pagesNeedingSwipe: [String] = [
         "ReportFavoritesView",     // 报告收藏夹
+        "FocusSessionView",        // 专注中全屏页（右滑 = 收起，专注继续计时）
         "FinanceSearchView",       // 财务数据依据/交易检索页（2026-09-01 事故页）
         "AnniversaryDetailView",   // 纪念日详情
         "AttachmentGalleryView",   // 任务附件画廊

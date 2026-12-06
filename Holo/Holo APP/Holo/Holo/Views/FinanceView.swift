@@ -17,13 +17,14 @@ import AppKit
 // MARK: - Finance Tab 枚举
 
 /// 财务模块底部 Tab 枚举
-/// 顺序：账户 → 账本（默认落地）→ 统计 → 固定支出 → 设置
+/// 顺序：账户 → 账本（默认落地）→ 固定支出 → 统计 → 设置
+/// 顺序规则（2026-12-04 东林拍板，全模块统一）：日常功能在左 → 数据分析在右 → 设置最右
 /// 纯 UI 枚举（未持久化）：rawValue 用英文标识，中文文案走 displayName
 enum FinanceTab: String, CaseIterable {
     case accounts
     case ledger
-    case analysis
     case spending
+    case analysis
     case settings
 
     /// Tab 显示名（进词表）

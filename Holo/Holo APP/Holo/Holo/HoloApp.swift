@@ -109,6 +109,8 @@ struct HoloApp: App {
         TaskExecutionMigration.runIfNeeded()
         TodoListEphemeralMigration.runIfNeeded()
         HoloWidgetSnapshotService.shared.startObserving()
+        // 专注：触碰单例即安装锁屏 / 灵动岛按钮的指令处理，并恢复被系统杀掉前正在进行的专注
+        _ = FocusEngine.shared
         HoloHomeScreenQuickActionService.shared.startObserving()
         GoalMilestoneAnnouncer.shared.startObserving()
         HoloReplayDigestObserver.startObserving()
