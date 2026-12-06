@@ -164,25 +164,18 @@ struct DailyKanbanView: View {
                 TodayReliefSheet()
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                TodayQuickCaptureBar(
-                    onSubmit: { text in
+                TodayAskBar(
+                    onSendToHolo: { text in
+                        // 关闭今天 → HomeView 消费 .chat：切到 AI 页并把文字预填到对话输入框（不自动发送）
+                        dismiss()
+                        DeepLinkState.shared.navigate(to: .chat(prefill: text))
+                    },
+                    onSaveLocally: { text in
                         todayViewModel?.submitQuickCapture(text)
                     },
-                    onOpenFinance: {
-                        if let onOpenFinance {
-                            dismiss()
-                            onOpenFinance()
-                        } else {
-                            DeepLinkState.shared.navigate(to: .finance)
-                        }
-                    },
-                    onOpenAI: {
-                        if let onOpenAI {
-                            dismiss()
-                            onOpenAI()
-                        } else {
-                            DeepLinkState.shared.navigate(to: .ai(voiceInput: false))
-                        }
+                    onVoice: {
+                        dismiss()
+                        DeepLinkState.shared.navigate(to: .ai(voiceInput: true))
                     }
                 )
             }
@@ -212,25 +205,40 @@ struct DailyKanbanView: View {
         Group {
             if case .ready(let snapshot) = todayViewModel?.state {
                 VStack(alignment: .leading, spacing: HoloSpacing.xl) {
-                    TodayBriefSection(
+                    let liveFacts = HoloTodayBriefFactBook(todaySnapshot: snapshot)
+                    TodayJudgmentSection(
                         brief: todayViewModel?.dailyBrief,
                         isLoading: todayViewModel?.isLoadingBrief ?? false,
-                        habitRowsByID: habitRowsLookup(from: snapshot.routine.allHabitRows),
-                        onToggleHabit: { toggleHabitFromBrief($0) },
-                        onOpenTask: { taskUUID in
-                            dispatcher.perform(.openTask(taskUUID))
-                        },
+                        liveFacts: liveFacts,
                         onReplan: { note in
                             Task {
                                 await todayViewModel?.loadDailyBriefIfNeeded(force: true, userNote: note)
                             }
                         },
-                        onSkipToday: { item in
-                            todayViewModel?.skipBriefItemToday(item)
+                        onClaimFeedback: { claim, reason in
+                            todayViewModel?.applyClaimFeedback(claim, reason: reason)
+                                ?? HoloTodayClaimFeedbackOutcome(message: "", reviewTarget: nil)
                         },
-                        onNotApplicable: { item in
-                            todayViewModel?.markBriefItemNotApplicable(item)
+                        onReview: { ref in
+                            switch ref {
+                            case .habit: DeepLinkState.shared.navigate(to: .habits)
+                            case .task: DeepLinkState.shared.navigate(to: .tasks)
+                            case .event: break
+                            }
                         }
+                    )
+
+                    TodayDoSection(
+                        items: todayViewModel?.dailyBrief?.payload.items ?? [],
+                        snapshot: snapshot,
+                        habitRowsByID: habitRowsLookup(from: snapshot.routine.allHabitRows),
+                        liveFacts: liveFacts,
+                        onToggleHabit: { toggleHabitFromBrief($0) },
+                        onCompleteTask: { requestTaskCompletion($0) },
+                        onOpenTask: { dispatcher.perform(.openTask($0)) },
+                        onOpenMatter: { dispatcher.perform($0) },
+                        onSkipToday: { todayViewModel?.skipBriefItemToday($0) },
+                        onNotApplicable: { todayViewModel?.markBriefItemNotApplicable($0) }
                     )
 
                     TodayHabitMatrixSection(
@@ -266,67 +274,58 @@ struct DailyKanbanView: View {
         return lookup
     }
 
+    /// 「今天还有」：日程与未被 AI 挑进「今天做这几件」的待办（最多 3 行，不与上面重复）；其后是钱。
     @ViewBuilder
     private func todayAgendaAndOverview(_ snapshot: HoloTodaySnapshot) -> some View {
-        let agendaItems = Array(HoloTodayReadOnlyProjection.agenda(snapshot).prefix(3))
-        if !agendaItems.isEmpty || (snapshot.overview.spentToday ?? 0) > 0 {
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                HoloSectionHeader("日程与待办", showTopDivider: true) {
-                    Button("全部任务") {
-                        DeepLinkState.shared.navigate(to: .tasks)
+        let shownTaskIDs = Set((todayViewModel?.dailyBrief?.payload.items ?? []).compactMap { $0.taskID?.lowercased() })
+        let agendaItems = Array(HoloTodayReadOnlyProjection.agenda(snapshot).filter { item in
+            if case .openTask(let id) = item.action { return !shownTaskIDs.contains(id.uuidString.lowercased()) }
+            return true
+        }.prefix(3))
+        VStack(alignment: .leading, spacing: HoloSpacing.xl) {
+            if !agendaItems.isEmpty {
+                VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+                    HoloSectionHeader("今天还有", showTopDivider: true) {
+                        Button("全部任务") {
+                            DeepLinkState.shared.navigate(to: .tasks)
+                        }
+                        .buttonStyle(.holoGhostInk)
                     }
-                    .buttonStyle(.holoGhostInk)
-                }
 
-                ForEach(Array(agendaItems.enumerated()), id: \.element.id) { index, item in
-                    HoloCardlessRow(showsDivider: index < agendaItems.count - 1 || (snapshot.overview.spentToday ?? 0) > 0) {
-                        Button {
-                            dispatcher.perform(item.action)
-                        } label: {
-                            HStack(spacing: HoloSpacing.sm) {
-                                Text(item.title)
-                                    .holoText(.body)
-                                    .foregroundStyle(Color.holoToolText)
-                                    .lineLimit(1)
-                                Spacer()
-                                if let matterTitle = item.matterTitle {
-                                    Text(matterTitle)
-                                        .holoText(.metadata)
-                                        .foregroundStyle(Color.holoToolTextSecondary)
+                    ForEach(Array(agendaItems.enumerated()), id: \.element.id) { index, item in
+                        HoloCardlessRow(showsDivider: index < agendaItems.count - 1) {
+                            Button {
+                                dispatcher.perform(item.action)
+                            } label: {
+                                HStack(spacing: HoloSpacing.sm) {
+                                    Text(item.title)
+                                        .holoText(.body)
+                                        .foregroundStyle(Color.holoToolText)
                                         .lineLimit(1)
+                                    Spacer()
+                                    if let matterTitle = item.matterTitle {
+                                        Text(matterTitle)
+                                            .holoText(.metadata)
+                                            .foregroundStyle(Color.holoToolTextSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    Image(systemName: "chevron.right")
+                                        .holoIconSize(.xs, weight: .medium)
+                                        .foregroundStyle(Color.holoToolTextSecondary)
                                 }
-                                Image(systemName: "chevron.right")
-                                    .holoIconSize(.xs, weight: .medium)
-                                    .foregroundStyle(Color.holoToolTextSecondary)
                             }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
+            }
 
-                if let spent = snapshot.overview.spentToday, spent > 0 {
-                    HoloCardlessRow(showsDivider: false) {
-                        Button {
-                            if let onOpenFinance {
-                                dismiss()
-                                onOpenFinance()
-                            } else {
-                                DeepLinkState.shared.navigate(to: .finance)
-                            }
-                        } label: {
-                            HStack {
-                                Text("今日支出")
-                                    .holoText(.body)
-                                    .foregroundStyle(Color.holoToolText)
-                                Spacer()
-                                Text(GoalJourneyNarrative.money(spent))
-                                    .holoText(.supporting)
-                                    .monospacedDigit()
-                                    .foregroundStyle(Color.holoToolTextSecondary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
+            TodayMoneySection(overview: snapshot.overview) {
+                if let onOpenFinance {
+                    dismiss()
+                    onOpenFinance()
+                } else {
+                    DeepLinkState.shared.navigate(to: .finance)
                 }
             }
         }
@@ -461,6 +460,10 @@ struct DailyKanbanView: View {
     /// 完成任务（真实回执 + 3 秒撤回，统一走完成协调层；落库延迟到 confirm）。
     private func completeTask(_ item: HoloTodayAgendaItem) {
         guard case .openTask(let taskID) = item.action else { return }
+        requestTaskCompletion(taskID)
+    }
+
+    private func requestTaskCompletion(_ taskID: UUID) {
         completionCoordinator.requestCompletion(taskID: taskID, source: .todayAgenda, in: todoRepo)
         HapticManager.light()
     }

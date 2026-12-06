@@ -67,6 +67,8 @@ final class HoloTodayViewModel: ObservableObject {
             #endif
         #if DEBUG
         TodayReliefUITestSeeder.seedIfNeeded()
+        TodayJudgmentUITestSeeder.seedIfNeeded()
+        await TodayJudgmentUITestSeeder.seedSpendingIfNeeded()
         #endif
         TodoRepository.shared.seedDailyRitualsForToday()
         await refreshNow()
@@ -118,6 +120,25 @@ final class HoloTodayViewModel: ObservableObject {
             current.payload.items.removeAll { $0.id == item.id }
             dailyBrief = current
         }
+    }
+
+    /// 判断短句纠错：执行后把该实体的短句与建议条目一并从当前显示中摘掉（缓存已由服务层同步修剪）。
+    func applyClaimFeedback(
+        _ claim: HoloTodayBriefClaim,
+        reason: HoloTodayClaimFeedbackReason
+    ) -> HoloTodayClaimFeedbackOutcome {
+        let outcome = HoloTodayBriefClaimFeedback.apply(
+            reason, claim: claim, entityName: claim.entityName ?? "这件事")
+        if var current = dailyBrief {
+            let key = claim.fact.lowercased()
+            current.payload.claims.removeAll { $0.fact.lowercased() == key }
+            current.payload.items.removeAll { item in
+                (item.habitID.map { "habit:\($0)".lowercased() == key } ?? false)
+                    || (item.taskID.map { "task:\($0)".lowercased() == key } ?? false)
+            }
+            dailyBrief = current
+        }
+        return outcome
     }
 
     func markBriefItemNotApplicable(_ item: HoloTodayBriefActionItem) {
@@ -284,6 +305,9 @@ final class HoloTodayViewModel: ObservableObject {
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: self?.debounceInterval ?? 100_000_000)
+            // 主线程治理（2026-12-06）：重建今日快照约 100~300ms，手指还在屏幕上时先让一让
+            //（短静默窗 + 最长 1.5s 兜底，页面不会因此显得没反应）
+            await HoloInteractionGate.shared.waitUntilIdle(quietInterval: 0.25, maxWait: 1.5)
             guard !Task.isCancelled else { return }
             await self?.refreshNow()
         }

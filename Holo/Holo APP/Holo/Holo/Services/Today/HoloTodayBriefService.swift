@@ -188,8 +188,13 @@ final class HoloTodayBriefService {
         let activeTaskIDs = Set(snapshot.todayTasks.map { $0.taskID.lowercased() })
         let skippedKeys = Set(snapshot.temporarilySkippedKeys.map { $0.lowercased() })
 
+        let habitCandidates = snapshot.habitRhythms.map { HoloTodayBriefLinkGuard.Candidate(id: $0.habitID, name: $0.habitName) }
+        let taskCandidates = snapshot.todayTasks.map { HoloTodayBriefLinkGuard.Candidate(id: $0.taskID, name: $0.title) }
+
         var verifiedItems: [HoloTodayBriefActionItem] = []
-        for var item in payload.items {
+        for rawItem in payload.items {
+            // 先对齐「文字 ↔ 勾选对象」，再做已完成/跳过过滤，避免用错的 ID 过滤或展示
+            var item = HoloTodayBriefLinkGuard.reconcile(rawItem, habits: habitCandidates, tasks: taskCandidates)
             if let habitID = item.habitID?.lowercased(), completedHabitIDs.contains(habitID) {
                 continue
             }
@@ -239,7 +244,13 @@ final class HoloTodayBriefService {
             schemaVersion: payload.schemaVersion,
             openingLine: openingCheck.sanitizedText,
             items: verifiedItems,
-            avoidNote: verifiedAvoid
+            avoidNote: verifiedAvoid,
+            // 事实短句只保留站得住的（逐字在正文、实体存在且仍待做、数字属于该实体），其余当普通文字
+            claims: HoloTodayBriefClaimResolver.sanitize(
+                claims: payload.claims,
+                openingLine: openingCheck.sanitizedText,
+                facts: HoloTodayBriefFactBook(snapshot: snapshot)
+            )
         )
     }
 
@@ -305,6 +316,8 @@ final class HoloTodayBriefService {
                     || (item.taskID.map { "task:\($0)" == matchingKey || $0 == matchingKey } ?? false)
                     || "today_rule_\(item.id)" == matchingKey
             }
+            // 同一实体被纠错/略过后，判断正文里指向它的事实短句也要摘掉（不再可点、不再当事实陈述）
+            record.payload.claims.removeAll { $0.fact.lowercased() == matchingKey.lowercased() }
             cache.recordsByKey[cacheKey] = record
         }
         try? cache.save(to: directory)

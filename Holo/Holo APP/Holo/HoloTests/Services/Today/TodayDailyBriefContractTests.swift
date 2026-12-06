@@ -381,6 +381,31 @@ final class TodayDailyBriefContractTests: XCTestCase {
         XCTAssertEqual(discoveryIDs, ["ev_ignored"])
     }
 
+    // 12. claims 只保留站得住的：正文逐字、实体存在、数字属于该实体；其余静默剥离为普通文字
+    @MainActor
+    func testBriefService_KeepsOnlyVerifiableClaims() async {
+        let cal = makeCalendar()
+        let now = makeDate(day: 6, hour: 9, calendar: cal)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TodayClaimsService-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let stub = StubBriefClient(response: """
+        {"schemaVersion":2,"openingLine":"晚上做20个俯卧撑，其余顺手就好。","items":[{"id":"habit:h_pushup","title":"晚间做 20 个俯卧撑","reason":"常态节奏","kind":"habit","habitID":"h_pushup"}],"avoidNote":null,
+         "claims":[{"text":"晚上做20个俯卧撑","fact":"habit:h_pushup"},{"text":"其余顺手","fact":"habit:ghost"},{"text":"根本不在正文里","fact":"habit:h_pushup"}]}
+        """)
+        let result = await HoloTodayBriefService.shared.loadOrGenerate(
+            now: now, calendar: cal, storageDirectory: dir,
+            snapshotOverride: makeSampleSnapshot(now: now, calendar: cal), client: stub, aiEnabledOverride: true
+        )
+        XCTAssertEqual(result.record.source, .aiFlash)
+        let claims = result.record.payload.claims
+        XCTAssertEqual(claims.map(\.fact), ["habit:h_pushup"])
+        XCTAssertEqual(claims.first?.text, "晚上做20个俯卧撑")
+        XCTAssertEqual(claims.first?.entityName, "俯卧撑")
+        XCTAssertEqual(claims.first?.evidence?.source, "习惯记录", "依据必须由本地真值写入")
+    }
+
     // 11. 重排结果持久记忆：用户「调整一下」后再次进入「今天」直接延续最新重排方案，不退回旧默认版
     @MainActor
     func testBriefService_PersistsLatestReplanAcrossRevisits() async {
@@ -478,5 +503,72 @@ private actor StubBriefClient: HoloTodayBriefModelClient {
     func generateBrief(requestJSON: String) async throws -> String {
         callCount += 1
         return response
+    }
+}
+
+/// 后端 today_daily_brief v2（2026-12-06）新增 claims：旧解析器必须无损兼容（后端先发版、客户端后上线）。
+final class TodayDailyBriefV2ForwardCompatTests: XCTestCase {
+    func test_v2PayloadWithClaims_parsesWithoutError() throws {
+        let raw = #"""
+        {"schemaVersion":2,"openingLine":"周报今天截止，维生素这周偏少。",
+         "items":[{"id":"task:t1","title":"提交周报","reason":"今天截止","kind":"task","habitID":null,"taskID":"t1"}],
+         "avoidNote":null,
+         "claims":[{"text":"周报今天截止","fact":"task:t1"}]}
+        """#
+        let payload = try HoloTodayBriefParser.parse(from: raw)
+        XCTAssertEqual(payload.openingLine, "周报今天截止，维生素这周偏少。")
+        XCTAssertEqual(payload.items.count, 1)
+        XCTAssertEqual(payload.items.first?.taskID, "t1")
+    }
+}
+
+/// 建议条目「显示的文字」与「勾选的对象」必须是同一件事（2026-12-06 验收：点「给猫换水」却勾掉了「维生素」）。
+final class HoloTodayBriefLinkGuardTests: XCTestCase {
+
+    private let habits: [HoloTodayBriefLinkGuard.Candidate] = [
+        .init(id: "h_vitamin", name: "维生素"),
+        .init(id: "h_cat", name: "给猫换水")
+    ]
+    private let tasks: [HoloTodayBriefLinkGuard.Candidate] = [
+        .init(id: "t_report", name: "提交周报")
+    ]
+
+    private func item(_ title: String, kind: HoloTodayBriefItemKind = .habit,
+                      habitID: String? = nil, taskID: String? = nil) -> HoloTodayBriefActionItem {
+        HoloTodayBriefActionItem(id: "i", title: title, reason: "", kind: kind, habitID: habitID, taskID: taskID)
+    }
+
+    func test_matchingHabitID_isKept() {
+        let r = HoloTodayBriefLinkGuard.reconcile(item("顺手给猫换水", habitID: "h_cat"), habits: habits, tasks: tasks)
+        XCTAssertEqual(r.habitID, "h_cat")
+    }
+
+    func test_wrongHabitID_isReboundToHabitNamedInTitle() {
+        let r = HoloTodayBriefLinkGuard.reconcile(item("顺手给猫换水", habitID: "h_vitamin"), habits: habits, tasks: tasks)
+        XCTAssertEqual(r.habitID, "h_cat")
+    }
+
+    func test_wrongHabitID_withNoMatchingName_isUnlinked() {
+        let r = HoloTodayBriefLinkGuard.reconcile(item("出门走走", habitID: "h_vitamin"), habits: habits, tasks: tasks)
+        XCTAssertNil(r.habitID)
+    }
+
+    func test_unknownHabitID_isUnlinked() {
+        let r = HoloTodayBriefLinkGuard.reconcile(item("出门走走", habitID: "h_ghost"), habits: habits, tasks: tasks)
+        XCTAssertNil(r.habitID)
+    }
+
+    func test_habitKindWithoutID_isBoundWhenTitleNamesHabit() {
+        let r = HoloTodayBriefLinkGuard.reconcile(item("别忘了维生素"), habits: habits, tasks: tasks)
+        XCTAssertEqual(r.habitID, "h_vitamin")
+    }
+
+    func test_wrongTaskID_isReboundOrUnlinked() {
+        let rebound = HoloTodayBriefLinkGuard.reconcile(
+            item("先把提交周报搞定", kind: .task, taskID: "t_other"), habits: habits, tasks: tasks)
+        XCTAssertEqual(rebound.taskID, "t_report")
+        let unlinked = HoloTodayBriefLinkGuard.reconcile(
+            item("整理桌面", kind: .task, taskID: "t_report"), habits: habits, tasks: tasks)
+        XCTAssertNil(unlinked.taskID)
     }
 }

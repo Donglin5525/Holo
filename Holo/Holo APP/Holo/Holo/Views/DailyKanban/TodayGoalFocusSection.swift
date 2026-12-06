@@ -16,6 +16,8 @@ struct TodayGoalFocusSection: View {
     }
     var body: some View {
         if let goal = selected {
+            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            HoloSectionHeader("目标", showTopDivider: true)
             TodayFocusedGoalCard(goal: goal, onDelete: { id, cascading in
                 do {
                     try repository.deleteGoal(id: id, deletingOwnedEntities: cascading)
@@ -25,6 +27,7 @@ struct TodayGoalFocusSection: View {
                 .alert("操作失败", isPresented: Binding(get: { operationError != nil }, set: { if !$0 { operationError = nil } })) {
                     Button("知道了", role: .cancel) {}
                 } message: { Text(operationError ?? "") }
+            }
         }
     }
 }
@@ -43,7 +46,6 @@ private struct TodayFocusedGoalCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 NavigationLink { detailView } label: {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("关注中的目标").goalJourneyText(.metadata).foregroundStyle(Color.holoToolTextSecondary)
                         Text(goal.title).goalJourneyText(.heading).foregroundStyle(Color.holoToolText)
                         if model.error == nil, let snapshot = model.state?.snapshot {
                             metrics(snapshot)
@@ -61,8 +63,7 @@ private struct TodayFocusedGoalCard: View {
                     }.goalJourneyText(.metadata).foregroundStyle(GoalJourneyStyle.action).padding(.top, 2)
                         .frame(minHeight: 32).contentShape(Rectangle())
                 }.buttonStyle(.plain)
-            }.padding(19).frame(maxWidth: .infinity, alignment: .leading)
-                .background(GoalJourneyStyle.inset, in: RoundedRectangle(cornerRadius: 18))
+            }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
             .task {
                 model.load(goal)
                 await GoalHealthKitCache.shared.refreshIfNeeded(for: goal)

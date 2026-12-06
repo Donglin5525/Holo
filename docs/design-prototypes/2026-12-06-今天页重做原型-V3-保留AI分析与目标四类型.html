@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holo「今天」页 V3 · 保留 AI 分析与目标四类型</title>
+<style>
+  :root{--holo:#F46D38;--ink:#3D3229;--soft:#8A7A6A;--paper:#FDFCF8;--line:#E6DFD2;--stage:#E9E4DB;--sand:#F4EEE3;
+    --serif:"Songti SC","Noto Serif SC","New York",Georgia,serif;--sans:"PingFang SC",-apple-system,sans-serif}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:var(--sans);background:var(--stage);color:var(--ink);padding:40px 24px 90px}
+  .wrap{max-width:1240px;margin:0 auto}
+  h1{font-size:24px;font-weight:800}
+  .sub{font-size:13.5px;color:#7A6E5F;line-height:1.8;margin-top:8px;max-width:900px}
+  .row{display:flex;gap:44px;flex-wrap:wrap;margin-top:28px;align-items:flex-start}
+  .cap{font-size:13px;font-weight:800;margin-bottom:4px}
+  .cap2{font-size:12px;color:#7A6E5F;margin-bottom:10px;max-width:350px;line-height:1.7}
+  .phone{width:360px;height:760px;border-radius:44px;background:#111;padding:9px;box-shadow:0 22px 44px rgba(61,50,41,.25)}
+  .screen{width:342px;height:742px;border-radius:36px;overflow:hidden;background:var(--paper);display:flex;flex-direction:column}
+  .body{flex:1;overflow-y:auto;padding:56px 18px 12px;scrollbar-width:none}
+  .body::-webkit-scrollbar{display:none}
+  .top{display:flex;justify-content:space-between;align-items:baseline}
+  .top .t{font-family:var(--serif);font-size:26px;font-weight:700}
+  .top .d{font-size:12px;color:var(--soft)}
+  .h{font-size:11px;letter-spacing:2px;color:var(--soft);font-weight:700;margin:22px 0 8px;display:flex;justify-content:space-between}
+  .h a{letter-spacing:0;color:var(--holo);font-weight:600;cursor:pointer}
+
+  /* AI 分析头 */
+  .ai{border-top:1.5px solid var(--ink);padding-top:12px;margin-top:10px}
+  .ai .badge{font-size:10.5px;color:var(--holo);font-weight:700;letter-spacing:1px;display:flex;justify-content:space-between}
+  .ai .badge a{color:var(--soft);font-weight:500;cursor:pointer}
+  .ai .say{font-family:var(--serif);font-size:17px;line-height:1.65;margin:8px 0 10px}
+  .ai .say em{font-style:normal;background:linear-gradient(transparent 62%,#FBD9C6 62%)}
+  .avoid{font-size:12.5px;color:var(--soft);display:flex;gap:6px;align-items:center;padding:8px 0;border-top:1px dashed var(--line)}
+  .avoid b{color:var(--ink);font-weight:600}
+  .replan{display:none;margin-top:6px}
+  .replan.on{display:block}
+  .moods{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .moods span{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:5px 11px;cursor:pointer;background:#fff}
+  .moods span.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .rp-res{font-size:12.5px;color:var(--holo);min-height:18px}
+
+  /* 行动条 */
+  .acts{margin-top:4px}
+  .act{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start}
+  .ck{width:24px;height:24px;border-radius:50%;border:1.5px solid #b9ad9c;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:transparent;background:#fff;margin-top:1px}
+  .done .ck{background:var(--holo);border-color:var(--holo);color:#fff}
+  .done .nm{text-decoration:line-through;color:var(--soft)}
+  .act .nm{font-size:15px;font-weight:600}
+  .act .why{font-size:12px;color:var(--soft);margin-top:2px}
+  .act .src{font-size:10.5px;color:var(--soft);border:1px solid var(--line);border-radius:99px;padding:1px 7px;margin-left:auto;white-space:nowrap}
+
+  /* 日常：一行点阵 */
+  .dots{display:flex;gap:8px;flex-wrap:wrap}
+  .dots .d{display:flex;align-items:center;gap:6px;font-size:12.5px;background:var(--sand);padding:6px 11px 6px 8px;border-radius:99px;cursor:pointer}
+  .dots .d i{width:14px;height:14px;border-radius:50%;border:1.5px solid #b9ad9c;background:#fff;display:block}
+  .dots .d.done{background:#FBE6DA}.dots .d.done i{background:var(--holo);border-color:var(--holo)}
+  .prog{height:4px;background:var(--line);border-radius:9px;overflow:hidden;margin:2px 0 10px}
+  .prog i{display:block;height:100%;background:var(--holo);transition:.3s}
+  .hl{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px}
+  .hl span{color:var(--soft)}
+
+  /* 目标四类型 */
+  .gtabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+  .gtabs span{font-size:11.5px;border:1px solid var(--line);border-radius:99px;padding:4px 10px;cursor:pointer;background:#fff}
+  .gtabs span.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .goal{background:var(--sand);border-radius:16px;padding:14px;display:none}
+  .goal.on{display:block}
+  .goal .gt{font-size:13px;font-weight:700;display:flex;justify-content:space-between}
+  .goal .gt span{font-weight:400;color:var(--soft);font-size:11px}
+  .goal .big{font-family:var(--serif);font-size:28px;font-weight:700;margin:8px 0 2px}
+  .goal .big small{font-size:13px;font-weight:400;color:var(--soft)}
+  .goal .line{font-size:12.5px;color:#5d5144;line-height:1.7;margin-top:8px;padding-top:8px;border-top:1px solid #E6DFD2}
+  .goal .line b{color:var(--holo)}
+  .bar2{height:8px;background:#E6DFD2;border-radius:9px;position:relative;margin-top:8px}
+  .bar2 i{position:absolute;left:0;top:0;bottom:0;border-radius:9px;background:var(--holo)}
+  .bar2 u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+  .bar2 s{position:absolute;top:-16px;font-size:9.5px;color:var(--soft);text-decoration:none;transform:translateX(-50%)}
+  .band{height:34px;border-radius:8px;position:relative;margin-top:10px;background:#E6DFD2;overflow:hidden}
+  .band .ok{position:absolute;left:0;width:62%;top:0;bottom:0;background:#E3E9DC}
+  .band .pt{position:absolute;left:46%;top:6px;bottom:6px;width:3px;background:var(--ink);border-radius:2px}
+  .spark{display:block;margin-top:8px}
+  .steps{margin-top:8px;font-size:12.5px}
+  .steps div{display:flex;gap:8px;padding:5px 0;align-items:center}
+  .steps i{width:14px;height:14px;border-radius:50%;border:1.5px solid #b9ad9c;display:block;background:#fff}
+  .steps .y i{background:var(--holo);border-color:var(--holo)}
+
+  /* 正在推进 + 钱 */
+  .matter{border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;cursor:pointer}
+  .matter .nm{font-size:14px;font-weight:600}
+  .matter .sm{font-size:12px;color:var(--soft);margin-top:2px}
+  .matter .pg{margin-left:auto;font-family:var(--serif);font-size:15px}
+  .money{display:flex;gap:18px;align-items:flex-end;margin-top:4px}
+  .money .v{font-family:var(--serif);font-size:22px;font-weight:700}
+  .money .k{font-size:11px;color:var(--soft)}
+  .money .st{margin-left:auto;font-size:12px;color:var(--soft)}
+
+  .bar{border-top:1px solid var(--line);padding:10px 14px 18px;background:var(--paper);display:flex;gap:10px;align-items:center}
+  .in{flex:1;border:1px solid var(--line);border-radius:99px;padding:10px 16px;font-size:14px;color:#a99d8c;background:#fff}
+  .ico{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:16px;background:#fff}
+  .notes{flex:1;min-width:300px;max-width:430px;font-size:13.5px;line-height:1.9;color:#5d5144}
+  .notes h3{font-size:15px;margin:16px 0 4px}
+  .notes li{margin-left:18px}
+  .notes table{border-collapse:collapse;font-size:12.5px;margin-top:6px}
+  .notes td,.notes th{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>「今天」页 V3 · 保留 AI 分析，目标按四种类型显示</h1>
+  <p class="sub">这版回到「这页的价值是 AI 替你看清今天」：顶部是 AI 的判断，不是清单。任务清单不再是主角（那是任务模块的事），这里只放 AI 挑出的 3 件事。目标卡有四种形态，点上方标签切换看。「调整一下」可点：选一个状态，看 AI 重排的反馈。</p>
+
+  <div class="row">
+    <div>
+      <div class="cap">V3 · 完整一页（可上下滑）</div>
+      <div class="cap2">顺序：AI 判断 → 今天 3 件事 → 日常进度 → 目标 → 正在推进 → 钱。</div>
+      <div class="phone"><div class="screen">
+        <div class="body">
+          <div class="top"><div class="t">今天</div><div class="d">12月6日 周日</div></div>
+
+          <div class="ai">
+            <div class="badge"><span>✦ HOLO 今日判断</span><a onclick="document.getElementById('rp').classList.toggle('on')">调整一下</a></div>
+            <div class="say">周末节奏放缓。<em>周报是唯一有截止的事</em>，做完这件，剩下的随意；维生素这周只吃了 3 天，晚饭后顺手补上。</div>
+            <div class="avoid"><span>🚫</span><span><b>今天别碰：</b>别在晚上 9 点后处理评审意见，上周这样睡得晚。</span></div>
+            <div class="replan" id="rp">
+              <div class="moods" id="moods">
+                <span onclick="mood(this,'累了：我把评审意见挪到明天，今天只留周报和维生素。')">累了</span>
+                <span onclick="mood(this,'有空档：我加了「读 20 页」，目标进度今天能追回一点。')">有空档</span>
+                <span onclick="mood(this,'晚上不在家：猫换水提前到下午，其余不变。')">晚上不在家</span>
+              </div>
+              <div class="rp-res" id="rpres">也可以直接在下方输入框跟我说</div>
+            </div>
+          </div>
+
+          <div class="h">今天做这 3 件 <a>全部任务 ›</a></div>
+          <div class="acts">
+            <div class="act" onclick="tg(this)"><div class="ck">✓</div><div><div class="nm">提交周报</div><div class="why">今天截止；你周日下午效率最高</div></div><span class="src">任务</span></div>
+            <div class="act" onclick="tg(this)"><div class="ck">✓</div><div><div class="nm">维生素</div><div class="why">本周 3/7，偏后</div></div><span class="src">习惯</span></div>
+            <div class="act" onclick="tg(this)"><div class="ck">✓</div><div><div class="nm">与房东通电话</div><div class="why">15:00 日程</div></div><span class="src">日程</span></div>
+          </div>
+
+          <div class="h">日常 <a>全部习惯 ›</a></div>
+          <div class="hl"><b id="hc">3 / 7 已完成</b><span>连续 12 天有记录</span></div>
+          <div class="prog"><i id="hp" style="width:43%"></i></div>
+          <div class="dots" id="dots">
+            <div class="d done" onclick="th(this)"><i></i>喝水</div>
+            <div class="d done" onclick="th(this)"><i></i>拉伸</div>
+            <div class="d done" onclick="th(this)"><i></i>阅读</div>
+            <div class="d" onclick="th(this)"><i></i>维生素</div>
+            <div class="d" onclick="th(this)"><i></i>给猫换水</div>
+            <div class="d" onclick="th(this)"><i></i>冥想</div>
+            <div class="d" onclick="th(this)"><i></i>早睡</div>
+          </div>
+
+          <div class="h">关注的目标 <a>全部目标 ›</a></div>
+          <div class="gtabs" id="gt">
+            <span class="sel" onclick="gs(0)">累积型</span><span onclick="gs(1)">达标型</span><span onclick="gs(2)">保持型</span><span onclick="gs(3)">过程型</span>
+          </div>
+          <div class="goal on">
+            <div class="gt">跑步累计 300 km<span>累积型 · 苹果健康</span></div>
+            <div class="big">126.5 <small>/ 300 km</small></div>
+            <div class="bar2"><i style="width:42%"></i><u style="left:50%"></u><s style="left:50%">应在这</s></div>
+            <div class="line">按进度你<b>落后约 24 km</b>。本周跑 2 次、每次 6 km 能追平。</div>
+          </div>
+          <div class="goal">
+            <div class="gt">体重降到 70 kg<span>达标型 · 手动记录</span></div>
+            <div class="big">74.2 <small>kg · 目标 70</small></div>
+            <svg class="spark" width="100%" height="56" viewBox="0 0 300 56"><polyline fill="none" stroke="#F46D38" stroke-width="2.2" points="0,8 40,12 80,14 120,20 160,22 200,30 240,32 300,38"/><line x1="0" y1="50" x2="300" y2="50" stroke="#3D3229" stroke-dasharray="4 3"/></svg>
+            <div class="line">近 4 周平均每周降 <b>0.4 kg</b>，照这个速度 <b>1 月底</b>到 70。</div>
+          </div>
+          <div class="goal">
+            <div class="gt">体重保持在 65 kg 以下<span>保持型 · 苹果健康</span></div>
+            <div class="big">63.8 <small>kg · 在范围内</small></div>
+            <div class="band"><div class="ok"></div><div class="pt"></div></div>
+            <div class="line">已连续 <b>41 天</b>在范围内，离上限还有 1.2 kg 缓冲。</div>
+          </div>
+          <div class="goal">
+            <div class="gt">发布个人网站<span>过程型 · 任务 + 习惯</span></div>
+            <div class="big">3 <small>/ 8 步完成</small></div>
+            <div class="steps"><div class="y"><i></i>确定内容结构</div><div class="y"><i></i>买域名</div><div><i></i><b>今天：写首页文案</b></div></div>
+            <div class="line">这周还差 <b>2 步</b> 就按计划走；今天的下一步已列在上面的 3 件里。</div>
+          </div>
+
+          <div class="h">正在推进 <a>全部 ›</a></div>
+          <div class="matter"><div><div class="nm">搬家</div><div class="sm">下一步：确认搬家公司报价</div></div><div class="pg">4/9</div></div>
+
+          <div class="h">钱 <a>记账 ›</a></div>
+          <div class="money"><div><div class="v">¥86</div><div class="k">今日支出</div></div><div><div class="v">¥2,140</div><div class="k">本月剩余预算</div></div><div class="st">预算正常</div></div>
+          <div style="height:10px"></div>
+        </div>
+        <div class="bar"><div class="in">对 Holo 说点什么，或记一笔…</div><div class="ico">¥</div></div>
+      </div></div>
+    </div>
+
+    <div class="notes">
+      <h3>相对上一轮，这版改了什么</h3>
+      <ul>
+        <li><b>AI 分析回到顶部当主角</b>：开场判断、「今天别碰」、「调整一下」三样全保留，判断里直接带你的数据（周报截止、维生素 3 天）。</li>
+        <li><b>待办清单被压成 3 件</b>：每行带一句 AI 的理由，右侧标来源（任务/习惯/日程）。完整清单在任务模块，不在这里重复。</li>
+        <li><b>习惯九宫格 → 进度条 + 药丸</b>：能一眼看完成度，点药丸就打卡。</li>
+        <li><b>目标按真实类型显示</b>（点标签切换）：</li>
+      </ul>
+      <table>
+        <tr><th>类型</th><th>首页画什么</th></tr>
+        <tr><td>累积型</td><td>当前量 / 总量 + 「应在这」的节奏标记</td></tr>
+        <tr><td>达标型</td><td>当前值 + 趋势小线 + 预计达成时间</td></tr>
+        <tr><td>保持型</td><td>是否在范围内的色带 + 连续天数</td></tr>
+        <tr><td>过程型</td><td>已完成几步 + 今天的下一步</td></tr>
+      </table>
+      <ul style="margin-top:8px">
+        <li>数据来源（手动/习惯/账本/苹果健康）和「调整一下」都沿用目标自己的评估结果，不在首页重新算一套。</li>
+        <li>不同目标只显示其中一个（沿用现在的「关注中的目标」），不会同时四张。</li>
+        <li>「正在推进」「钱」「对 Holo 说」功能全保留，只是换成更紧凑的排法。</li>
+      </ul>
+      <h3>还没做的事，先说清</h3>
+      <ul>
+        <li>目标判断那句话（「落后约 24 km」）现在由目标模块生成，我会直接复用，不是新写。</li>
+        <li>其余显示什么、没有目标/没有习惯时的空状态，确认方向后补。</li>
+      </ul>
+    </div>
+  </div>
+</div>
+<script>
+function tg(el){el.classList.toggle('done')}
+function th(el){el.classList.toggle('done');
+  const all=[...document.querySelectorAll('#dots .d')];const n=all.filter(x=>x.classList.contains('done')).length;
+  document.getElementById('hc').textContent=n+' / '+all.length+' 已完成';
+  document.getElementById('hp').style.width=(n/all.length*100)+'%'}
+function gs(i){
+  document.querySelectorAll('.goal').forEach((g,k)=>g.classList.toggle('on',k===i));
+  document.querySelectorAll('#gt span').forEach((s,k)=>s.classList.toggle('sel',k===i))}
+function mood(el,t){
+  document.querySelectorAll('#moods span').forEach(s=>s.classList.remove('sel'));el.classList.add('sel');
+  document.getElementById('rpres').textContent=t}
+</script>
+</body>
+</html>

@@ -528,14 +528,19 @@ enum HoloTodaySnapshotBuilder {
             let calendar2 = Calendar.current
             let start = calendar2.startOfDay(for: referenceTime)
             let end = calendar2.date(byAdding: .day, value: 1, to: start) ?? start
-            let transactions = try await FinanceRepository.shared.getStatisticsTransactions(from: start, to: end)
-            let spent = transactions
-                .filter { $0.statisticsType == .expense }
-                .reduce(Decimal.zero) { $0 + $1.statisticsAmount }
+            let historyStart = calendar2.date(byAdding: .day, value: -13, to: start) ?? start
+            // 一次取 14 天：今日支出与柱图同源同口径（退款冲减），避免「数字」和「图」对不上
+            let transactions = try await FinanceRepository.shared.getStatisticsTransactions(from: historyStart, to: end)
+            let series = HoloTodaySpendSeries.buckets(
+                entries: transactions.map {
+                    HoloTodaySpendEntry(date: $0.date, amount: $0.statisticsAmount, isExpense: $0.statisticsType == .expense)
+                },
+                endingOn: referenceTime, days: 14, calendar: calendar2)
             overview = HoloTodayOverview(
-                spentToday: spent,
+                spentToday: series.last ?? 0,
                 budgetAtRisk: budgetSummary?.isOverBudget == true,
-                budgetConfigured: budgetSummary != nil
+                budgetConfigured: budgetSummary != nil,
+                recentDailySpend: series
             )
             sectionStates[.overview] = .content
         } catch {

@@ -50,6 +50,55 @@ nonisolated struct HoloTodayBriefPayload: Codable, Sendable, Equatable {
     var openingLine: String
     var items: [HoloTodayBriefActionItem]
     var avoidNote: String?
+    /// openingLine 中可点开看依据/纠错的事实短句（后端 today_daily_brief v2）。旧缓存没有该键 → 空数组。
+    var claims: [HoloTodayBriefClaim]
+
+    init(
+        schemaVersion: Int,
+        openingLine: String,
+        items: [HoloTodayBriefActionItem],
+        avoidNote: String?,
+        claims: [HoloTodayBriefClaim] = []
+    ) {
+        self.schemaVersion = schemaVersion
+        self.openingLine = openingLine
+        self.items = items
+        self.avoidNote = avoidNote
+        self.claims = claims
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, openingLine, items, avoidNote, claims
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        openingLine = try c.decode(String.self, forKey: .openingLine)
+        items = try c.decode([HoloTodayBriefActionItem].self, forKey: .items)
+        avoidNote = try c.decodeIfPresent(String.self, forKey: .avoidNote)
+        claims = try c.decodeIfPresent([HoloTodayBriefClaim].self, forKey: .claims) ?? []
+    }
+}
+
+nonisolated struct HoloTodayBriefClaim: Codable, Sendable, Equatable {
+    /// 必须逐字出现在 openingLine 中。
+    var text: String
+    /// "habit:<id>" / "task:<id>"（event 暂不支持：页面渲染时无法对照实时状态）。
+    var fact: String
+    /// 以下两项由本地在生成时从真值写入（绝不来自模型）：依据与实体名。
+    var evidence: HoloTodayBriefClaimEvidence? = nil
+    var entityName: String? = nil
+
+    init(text: String, fact: String, evidence: HoloTodayBriefClaimEvidence? = nil, entityName: String? = nil) {
+        self.text = text
+        self.fact = fact
+        self.evidence = evidence
+        self.entityName = entityName
+    }
+
+    /// 模型返回里只认 text/fact；evidence/entityName 若被模型塞进来也一律不采信。
+    private enum CodingKeys: String, CodingKey { case text, fact, evidence, entityName }
 }
 
 nonisolated struct HoloTodayBriefRecord: Codable, Sendable, Equatable {
@@ -113,6 +162,7 @@ nonisolated enum HoloTodayBriefParser {
         var openingLine: String?
         var items: [RawItem]?
         var avoidNote: String?
+        var claims: [HoloTodayBriefClaim]?
     }
 
     private struct RawItem: Decodable {
@@ -180,7 +230,8 @@ nonisolated enum HoloTodayBriefParser {
             schemaVersion: envelope.schemaVersion ?? 1,
             openingLine: String(opening.prefix(80)),
             items: parsedItems,
-            avoidNote: avoid
+            avoidNote: avoid,
+            claims: Array((envelope.claims ?? []).prefix(8)).map { HoloTodayBriefClaim(text: $0.text, fact: $0.fact) }
         )
     }
 }
@@ -245,5 +296,50 @@ nonisolated struct HoloTodayBriefCacheStore: Codable, Sendable, Equatable {
         store.recordsByKey = [:]
         store.activeKeyByDay = [:]
         try? store.save(to: directory)
+    }
+}
+
+/// 建议条目的「文字 ↔ 勾选对象」一致性守卫。
+/// AI 自己写标题、又自己填 habitID/taskID，两者可能对不上（点「给猫换水」却勾掉「维生素」）。
+/// 规则：绑定对象的名字必须出现在标题里；对不上就改绑标题里真正提到的那一项，找不到就解除绑定（只当建议文字，不可勾选）。
+nonisolated enum HoloTodayBriefLinkGuard {
+
+    struct Candidate: Equatable, Sendable {
+        let id: String
+        let name: String
+    }
+
+    static func reconcile(
+        _ item: HoloTodayBriefActionItem,
+        habits: [Candidate],
+        tasks: [Candidate]
+    ) -> HoloTodayBriefActionItem {
+        var result = item
+        if item.habitID != nil || item.kind == .habit {
+            result.habitID = resolve(title: item.title, currentID: item.habitID, in: habits)
+        }
+        if item.taskID != nil || item.kind == .task {
+            result.taskID = resolve(title: item.title, currentID: item.taskID, in: tasks)
+        }
+        return result
+    }
+
+    private static func resolve(title: String, currentID: String?, in candidates: [Candidate]) -> String? {
+        let current = currentID?.lowercased()
+        if let current,
+           let hit = candidates.first(where: { $0.id.lowercased() == current }),
+           mentions(title, hit.name) {
+            return hit.id
+        }
+        // 取标题里提到的、名字最长的一项（避免短名误吞长名）
+        return candidates
+            .filter { mentions(title, $0.name) }
+            .max(by: { $0.name.count < $1.name.count })?.id
+    }
+
+    private static func mentions(_ title: String, _ name: String) -> Bool {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard n.count >= 2 else { return false }
+        return title.contains(n) || n.contains(title)
     }
 }

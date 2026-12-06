@@ -343,6 +343,8 @@ nonisolated struct HoloTodayOverview: Equatable, Sendable {
     /// 是否设置了总预算；nil = 未知（旧快照/读取不可用）。
     /// nil 不能当「已设置」——没设预算时不得显示「预算正常」（2026-10-04 体检 U04）。
     let budgetConfigured: Bool?
+    /// 最近 14 天每日支出（统计口径，最旧→今天）；nil = 取数失败/不可用。
+    var recentDailySpend: [Decimal]? = nil
 
     static let unavailable = HoloTodayOverview(spentToday: nil, budgetAtRisk: false, budgetConfigured: nil)
 }
