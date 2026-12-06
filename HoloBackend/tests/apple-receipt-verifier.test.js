@@ -229,3 +229,41 @@ test("production：苹果凭据缺失→503（部署配置错误不应伪装成�
   });
   await assertGatewayError(verifier.verify({ signedTransactionInfo: DEVICE_JWS }), "SUBSCRIPTION_VERIFICATION_UNAVAILABLE", 503);
 });
+
+test("production：支持配置 Mac bundleId 并拒绝未授权 bundleId", async () => {
+  const macPayload = Buffer.from(JSON.stringify({ bundleId: "com.tangyuxuan.holo-app.mac" })).toString("base64url");
+  const macJws = `eyJhbGciOiJFUzI1NiJ9.${macPayload}.sig`;
+  const otherPayload = Buffer.from(JSON.stringify({ bundleId: "com.example.untrusted" })).toString("base64url");
+  const otherJws = `eyJhbGciOiJFUzI1NiJ9.${otherPayload}.sig`;
+
+  const seenClientBundles = [];
+  const verifier = createAppleReceiptVerifier(
+    productionConfig({ bundleIds: ["com.tangyuxuan.holo-app", "com.tangyuxuan.holo-app.mac"] }),
+    {
+      makeVerifier: (environment, bundleId) => ({
+        async verifyAndDecodeTransaction(jws) {
+          if (environment === "Production" && bundleId === "com.tangyuxuan.holo-app.mac" && jws === macJws) {
+            return decodedTransaction({ bundleId: "com.tangyuxuan.holo-app.mac" });
+          }
+          throw new Error("VERIFICATION_FAILURE");
+        },
+      }),
+      makeClient: () => (environment, bundleId) => ({
+        async getTransactionInfo() {
+          seenClientBundles.push(`${bundleId}:${environment}`);
+          return { signedTransactionInfo: macJws };
+        },
+      }),
+    },
+  );
+
+  const verified = await verifier.verify({ signedTransactionInfo: macJws });
+  assert.equal(verified.tier, "plus");
+  assert.deepEqual(seenClientBundles, ["com.tangyuxuan.holo-app.mac:Production"]);
+
+  await assertGatewayError(
+    verifier.verify({ signedTransactionInfo: otherJws }),
+    "INVALID_TRANSACTION",
+    401,
+  );
+});

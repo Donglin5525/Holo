@@ -340,6 +340,18 @@ const DEFAULT_CONFIG = {
         perDay: Number(process.env.HOLO_PORTRAIT_SYNTHESIS_REQUESTS_PER_DAY ?? 10),
       },
     },
+    // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：仅走 flash 档，每日首开 1 次 + 受控重排。
+    today_daily_brief: {
+      provider: process.env.HOLO_TODAY_DAILY_BRIEF_PROVIDER ?? process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER ?? process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+      model: process.env.HOLO_TODAY_DAILY_BRIEF_MODEL ?? process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL ?? process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      temperature: Number(process.env.HOLO_TODAY_DAILY_BRIEF_TEMPERATURE ?? 0.3),
+      maxTokens: Number(process.env.HOLO_TODAY_DAILY_BRIEF_MAX_TOKENS ?? 1200),
+      reasoningEffort: process.env.HOLO_TODAY_DAILY_BRIEF_REASONING_EFFORT ?? "none",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_TODAY_DAILY_BRIEF_REQUESTS_PER_MINUTE ?? 4),
+        perDay: Number(process.env.HOLO_TODAY_DAILY_BRIEF_REQUESTS_PER_DAY ?? 12),
+      },
+    },
     personal_context_extraction: {
       provider: process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
       model: process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
@@ -843,7 +855,12 @@ const DEFAULT_CONFIG = {
     // 密钥来自 App Store Connect 的 In-App Purchase key（.p8），二选一：内联 PEM 或文件路径。
     apple: {
       bundleId: process.env.HOLO_APPLE_BUNDLE_ID ?? "com.tangyuxuan.holo-app",
+      bundleIds: parseAllowedAppleBundleIds(
+        process.env.HOLO_APPLE_BUNDLE_IDS,
+        process.env.HOLO_APPLE_BUNDLE_ID ?? "com.tangyuxuan.holo-app",
+      ),
       appAppleId: Number(process.env.HOLO_APPLE_APP_APPLE_ID ?? 0) || 0,
+      macAppAppleId: Number(process.env.HOLO_APPLE_MAC_APP_APPLE_ID ?? 0) || 0,
       issuerId: process.env.HOLO_APPLE_ISSUER_ID ?? "",
       keyId: process.env.HOLO_APPLE_KEY_ID ?? "",
       privateKeyPem: process.env.HOLO_APPLE_PRIVATE_KEY_PEM ?? "",
@@ -1268,4 +1285,12 @@ export function loadConfig(overrides = {}) {
     logRetentionDays: Number(process.env.HOLO_LOG_RETENTION_DAYS ?? 30),
     dbPath: process.env.HOLO_DB_PATH ?? "/data/holo-backend.db",
   };
+}
+
+function parseAllowedAppleBundleIds(rawValue, primaryBundleId) {
+  if (typeof rawValue === "string" && rawValue.trim()) {
+    const parsed = rawValue.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parsed.length > 0) return [...new Set(parsed)];
+  }
+  return [...new Set([primaryBundleId, "com.tangyuxuan.holo-app.mac"].filter(Boolean))];
 }

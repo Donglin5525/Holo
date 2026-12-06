@@ -55,5 +55,24 @@ enum HoloAuthSessionStandaloneTestRunner {
             identityToken: nil
         )
         assertEqual(fallbackSession.displayName, "Apple 用户", "displayName should fall back when name is blank")
+
+        #if HOLO_XCTEST_BRIDGE
+        // 跨端接口契约测试：响应形状真源在 HoloBackend/src/app.js
+        // POST /v1/auth/apple/link-device -> { ok: true, linked: true }
+        // DELETE /v1/auth/apple/link-device -> { ok: true, linked: false }
+        do {
+            let linkedData = Data(#"{"ok":true,"linked":true}"#.utf8)
+            let linked = try JSONDecoder().decode(AppleDeviceLinkResponse.self, from: linkedData)
+            XCTAssertTrue(linked.ok)
+            XCTAssertTrue(linked.linked)
+
+            let unlinkedData = Data(#"{"ok":true,"linked":false}"#.utf8)
+            let unlinked = try JSONDecoder().decode(AppleDeviceLinkResponse.self, from: unlinkedData)
+            XCTAssertTrue(unlinked.ok)
+            XCTAssertFalse(unlinked.linked)
+        } catch {
+            XCTFail("AppleDeviceLinkResponse 契约解码失败：\(error)")
+        }
+        #endif
     }
 }

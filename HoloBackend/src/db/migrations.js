@@ -528,6 +528,21 @@ const MIGRATIONS = [
         ON install_attribution (install_source, first_seen_at);
     `,
   },
+  {
+    // 跨端 Apple 账号与设备绑定表（2026-12-06）：同一 Apple ID 下的 iPhone / iPad / Mac 共享 Plus 权益
+    id: 28,
+    description: 'Apple 账号与设备绑定表 apple_device_links（跨端会员互通）',
+    up: `
+      CREATE TABLE IF NOT EXISTS apple_device_links (
+        device_id TEXT PRIMARY KEY,
+        apple_sub TEXT NOT NULL,
+        linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_apple_device_links_sub
+        ON apple_device_links(apple_sub);
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

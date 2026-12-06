@@ -17,8 +17,9 @@ export function createAppleRevokeService(options = {}) {
     return Boolean(teamId && keyId && clientId && privateKeyPem);
   }
 
-  async function buildClientSecret(now = new Date()) {
-    if (!isConfigured()) {
+  async function buildClientSecret(now = new Date(), overrideClientId = "") {
+    const effectiveClientId = overrideClientId || clientId;
+    if (!teamId || !keyId || !effectiveClientId || !privateKeyPem) {
       throw new Error("Apple revoke credentials are not configured");
     }
     const key = await importPKCS8(privateKeyPem, "ES256");
@@ -29,23 +30,24 @@ export function createAppleRevokeService(options = {}) {
       .setIssuedAt(issuedAt)
       .setExpirationTime(issuedAt + CLIENT_SECRET_TTL_SECONDS)
       .setAudience(APPLE_AUDIENCE)
-      .setSubject(clientId)
+      .setSubject(effectiveClientId)
       .sign(key);
   }
 
   // P02（2026-10-04 体检）：撤销接口只认 access/refresh token——此前误传
   // identity token + id_token hint，撤销从未真正生效。现在撤销一律用
   // 登录时授权码换来的 refresh token（见 exchangeAuthorizationCode）。
-  async function revoke(refreshToken) {
+  async function revoke(refreshToken, options = {}) {
     if (typeof refreshToken !== "string" || refreshToken.length === 0) {
       throw new Error("Apple refresh token is required");
     }
-    if (!isConfigured()) {
+    const effectiveClientId = options.clientId || clientId;
+    if (!teamId || !keyId || !effectiveClientId || !privateKeyPem) {
       throw new Error("APPLE_REVOKE_NOT_CONFIGURED");
     }
-    const clientSecret = await buildClientSecret();
+    const clientSecret = await buildClientSecret(new Date(), effectiveClientId);
     const body = new URLSearchParams({
-      client_id: clientId,
+      client_id: effectiveClientId,
       client_secret: clientSecret,
       token: refreshToken,
       token_type_hint: "refresh_token",
@@ -63,18 +65,19 @@ export function createAppleRevokeService(options = {}) {
 
   // 登录时用授权码换 token 对（TN3194：账号删除撤销链路的凭证来源）。
   // refresh_token 长期有效且可撤销，由 appleTokenStore 加密留存。
-  async function exchangeAuthorizationCode(authorizationCode) {
+  async function exchangeAuthorizationCode(authorizationCode, options = {}) {
     if (typeof authorizationCode !== "string" || authorizationCode.length === 0) {
       throw new Error("Apple authorization code is required");
     }
-    if (!isConfigured()) {
+    const effectiveClientId = options.clientId || clientId;
+    if (!teamId || !keyId || !effectiveClientId || !privateKeyPem) {
       throw new Error("APPLE_REVOKE_NOT_CONFIGURED");
     }
-    const clientSecret = await buildClientSecret();
+    const clientSecret = await buildClientSecret(new Date(), effectiveClientId);
     const body = new URLSearchParams({
       grant_type: "authorization_code",
       code: authorizationCode,
-      client_id: clientId,
+      client_id: effectiveClientId,
       client_secret: clientSecret,
     });
     const response = await fetchImpl(APPLE_TOKEN_URL, {

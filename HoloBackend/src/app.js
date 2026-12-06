@@ -24,6 +24,7 @@ import { createDatabase } from "./db/database.js";
 import { createAppleIdentityVerifier } from "./auth/appleIdentityVerifier.js";
 import { createAppleRevokeService } from "./auth/appleRevokeService.js";
 import { createAppleTokenStore } from "./auth/appleTokenStore.js";
+import { createAppleDeviceLinkStore } from "./auth/appleDeviceLinkStore.js";
 import { createHoloSessionService } from "./auth/holoSession.js";
 import { createDeviceSessionService } from "./auth/deviceSession.js";
 import { requireInternalDiagnostics } from "./auth/internalDiagnosticsAuth.js";
@@ -92,6 +93,8 @@ const THOUGHT_CONTENT_PURPOSES = new Set([
   "matter_execution_plan",
   // 「今天减负」当日安排整理（2026-10-03 方案 §11.6）：请求含任务/日程/用户表达，metadata-only
   "today_relief_plan",
+  // 新版「今天」每日编排（2026-12-06）：请求含短期事件与习惯节律摘要，metadata-only
+  "today_daily_brief",
   "thought_organization",
   "thought_tag_convergence",
   "thought_task_extraction",
@@ -186,7 +189,13 @@ export function createApp(overrides = {}) {
   const usageStore = config.usageStore ?? createSqliteUsageStore(database.db);
   const entitlementStore = config.entitlementStore ?? createEntitlementStore(database.db);
   const acceptanceStore = config.acceptanceStore ?? createAcceptanceStore(database.db);
-  const entitlementResolver = createEntitlementResolver({ entitlementStore, acceptanceStore });
+  const appleDeviceLinkStore =
+    config.appleDeviceLinkStore ?? createAppleDeviceLinkStore(database.db);
+  const entitlementResolver = createEntitlementResolver({
+    entitlementStore,
+    acceptanceStore,
+    appleDeviceLinkStore,
+  });
   const featureFlagStore = config.featureFlagStore ?? createFeatureFlagStore(database.db);
   const quotaActionLedgerStore =
     config.quotaActionLedgerStore ?? createQuotaActionLedgerStore(database.db);
@@ -604,6 +613,35 @@ export function createApp(overrides = {}) {
     }
   });
 
+  app.post("/v1/auth/apple/link-device", async (context) => {
+    try {
+      const deviceId = await getDeviceId(context, config);
+      const request = await readJson(context);
+      let identity;
+      try {
+        identity = await appleIdentityVerifier.verify(request.identityToken);
+      } catch {
+        throw new GatewayError("INVALID_APPLE_IDENTITY", "Apple identity token is invalid", 401);
+      }
+      appleDeviceLinkStore.link(deviceId, identity.sub);
+      context.header("Cache-Control", "no-store");
+      return context.json({ ok: true, linked: true });
+    } catch (error) {
+      return createErrorResponse(context, error);
+    }
+  });
+
+  app.delete("/v1/auth/apple/link-device", async (context) => {
+    try {
+      const deviceId = await getDeviceId(context, config);
+      appleDeviceLinkStore.unlink(deviceId);
+      context.header("Cache-Control", "no-store");
+      return context.json({ ok: true, linked: false });
+    } catch (error) {
+      return createErrorResponse(context, error);
+    }
+  });
+
   // App Store Guideline 5.1.1v / TN3194：账号删除时撤销 Sign in with Apple 凭证。
   // P02（2026-10-04 体检）：撤销接口只认 access/refresh token——此前误传 identity
   // token（hint=id_token），撤销从未真正生效。现在：登录时客户端把授权码报到
@@ -619,11 +657,21 @@ export function createApp(overrides = {}) {
       } catch {
         throw new GatewayError("INVALID_APPLE_IDENTITY", "Apple identity token is invalid", 401);
       }
+      // 携带有效设备会话时顺手关联该设备与 Apple 账号（支持跨端权益同步）
+      try {
+        const deviceId = await getDeviceId(context, config);
+        appleDeviceLinkStore.link(deviceId, identity.sub);
+      } catch {
+        // 兼容未带设备会话的独立撤销注册调用
+      }
       if (!appleRevokeService.isConfigured() || !appleTokenStore.configured) {
         throw new GatewayError("APPLE_REVOKE_NOT_CONFIGURED", "Apple credential revocation is not configured", 503);
       }
       try {
-        const { refreshToken } = await appleRevokeService.exchangeAuthorizationCode(request.authorizationCode);
+        const { refreshToken } = await appleRevokeService.exchangeAuthorizationCode(
+          request.authorizationCode,
+          { clientId: identity.audience },
+        );
         appleTokenStore.save(identity.sub, refreshToken);
       } catch (error) {
         throw new GatewayError(
@@ -655,7 +703,10 @@ export function createApp(overrides = {}) {
       if (typeof request.authorizationCode === "string" && request.authorizationCode.length > 0
         && appleTokenStore.configured) {
         try {
-          const { refreshToken } = await appleRevokeService.exchangeAuthorizationCode(request.authorizationCode);
+          const { refreshToken } = await appleRevokeService.exchangeAuthorizationCode(
+            request.authorizationCode,
+            { clientId: identity.audience },
+          );
           appleTokenStore.save(identity.sub, refreshToken);
         } catch {
           // 换取失败不阻断撤销——继续用已留存的 token
@@ -663,11 +714,12 @@ export function createApp(overrides = {}) {
       }
       const storedToken = appleTokenStore.lookup(identity.sub);
       if (!storedToken) {
+        appleDeviceLinkStore.removeByAppleSub(identity.sub);
         context.header("Cache-Control", "no-store");
         return context.json({ ok: false, reason: "REFRESH_TOKEN_UNAVAILABLE" });
       }
       try {
-        await appleRevokeService.revoke(storedToken);
+        await appleRevokeService.revoke(storedToken, { clientId: identity.audience });
       } catch (error) {
         throw new GatewayError(
           "APPLE_REVOKE_FAILED",
@@ -677,6 +729,7 @@ export function createApp(overrides = {}) {
       }
       // 撤销成功即焚：SIWA 凭证已吊销，留存凭证完成使命
       appleTokenStore.remove(identity.sub);
+      appleDeviceLinkStore.removeByAppleSub(identity.sub);
       context.header("Cache-Control", "no-store");
       return context.json({ ok: true });
     } catch (error) {
@@ -3104,6 +3157,8 @@ function quotaTypeForPurpose(purpose) {
   if (purpose === "portrait_synthesis") return null; // 全局画像与跨模块洞察合成：后台桶
   // v4 洞察（2026-11-20）：每天一条的后台生成，不占会员池（route 另有 3 次/日兜量）。
   if (purpose === "discovery_insight_v2") return null;
+  // 新版「今天」每日编排（2026-12-06）：每日首开 1 次，不占对话额度，route 另有 12 次/日兜量。
+  if (purpose === "today_daily_brief") return null;
   if (purpose === "personal_context_request" || purpose === "personal_context_planning") return QUOTA_TYPES.chat;
   // Matter 对账：用户交互路径，归 chat 池（route 另有独立限流桶与 maxTokens，成本独立统计）。
   if (purpose === "matter_reconciliation") return QUOTA_TYPES.chat;

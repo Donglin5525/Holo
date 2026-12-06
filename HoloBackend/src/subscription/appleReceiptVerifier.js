@@ -75,36 +75,51 @@ function verifyTestTransaction(input) {
 
 /** production 模式：在线验证组件懒加载（首次 verify 才构建），配置缺失表现为 503 而不是启动崩溃。 */
 function createProductionVerifier(apple, deps = {}) {
+  const allowedBundleIds = uniqueBundleIds(
+    apple.bundleIds?.length ? apple.bundleIds : [apple.bundleId],
+  );
+  if (allowedBundleIds.length === 0) {
+    allowedBundleIds.push("com.tangyuxuan.holo-app");
+  }
+
   const makeVerifier =
     deps.makeVerifier ??
-    ((environment) =>
-      new SignedDataVerifier(
+    ((environment, bundleId) => {
+      const targetBundleId = bundleId || apple.bundleId;
+      const targetAppAppleId =
+        targetBundleId === "com.tangyuxuan.holo-app.mac"
+          ? apple.macAppAppleId
+          : apple.appAppleId;
+      return new SignedDataVerifier(
         [readFileSync(ROOT_CERT_PATH)],
         true,
         environment,
-        apple.bundleId,
-        apple.appAppleId > 0 ? apple.appAppleId : undefined,
-      ));
+        targetBundleId,
+        targetAppAppleId > 0 ? targetAppAppleId : undefined,
+      );
+    });
 
   let verifiers = null;
   let clients = null;
   let clientFactory = null;
 
-  function verifierFor(environment) {
+  function verifierFor(environment, bundleId) {
+    const key = `${bundleId}:${environment}`;
     verifiers ??= {};
-    verifiers[environment] ??= makeVerifier(environment);
-    return verifiers[environment];
+    verifiers[key] ??= makeVerifier(environment, bundleId);
+    return verifiers[key];
   }
 
-  function clientFor(environment) {
+  function clientFor(environment, bundleId) {
     if (!clientFactory) {
       clientFactory = deps.makeClient
         ? deps.makeClient()
         : buildConfiguredClientFactory(apple);
     }
+    const key = `${bundleId}:${environment}`;
     clients ??= {};
-    clients[environment] ??= clientFactory(environment);
-    return clients[environment];
+    clients[key] ??= clientFactory(environment, bundleId);
+    return clients[key];
   }
 
   return {
@@ -114,16 +129,21 @@ function createProductionVerifier(apple, deps = {}) {
         throw new GatewayError("INVALID_TRANSACTION", "signedTransactionInfo is required", 400);
       }
 
-      let decoded = await decodeTransaction(jws);
+      const { decoded, bundleId: verifiedBundleId } = await decodeTransaction(jws);
+      if (decoded.bundleId && !allowedBundleIds.includes(decoded.bundleId)) {
+        throw new GatewayError("INVALID_TRANSACTION", "Transaction verification failed", 401);
+      }
       if (tierForProductId(decoded.productId ?? "") !== "plus") {
         throw new GatewayError("INVALID_PRODUCT_ID", "Product is not supported", 400);
       }
 
+      const effectiveBundleId = decoded.bundleId || verifiedBundleId || allowedBundleIds[0];
       const environment = decoded.environment === "Sandbox" ? "Sandbox" : "Production";
       // client 构建即校验凭据：缺失/配置错误在这里抛 503，
       // 不落入下方「对账通道抖动」的容错兜底
-      const primaryClient = clientFor(environment);
-      const sandboxFallbackClient = environment === "Sandbox" ? null : clientFor("Sandbox");
+      const primaryClient = clientFor(environment, effectiveBundleId);
+      const sandboxFallbackClient =
+        environment === "Sandbox" ? null : clientFor("Sandbox", effectiveBundleId);
       let authoritative = decoded;
       try {
         let signedInfo;
@@ -136,7 +156,8 @@ function createProductionVerifier(apple, deps = {}) {
           // Production 查不到 → 回落 Sandbox（TestFlight / App Store 审核的沙盒购买）
           signedInfo = await sandboxFallbackClient.getTransactionInfo(String(decoded.transactionId));
         }
-        authoritative = await decodeTransaction(signedInfo.signedTransactionInfo);
+        const reVerified = await decodeTransaction(signedInfo.signedTransactionInfo, effectiveBundleId);
+        authoritative = reVerified.decoded;
       } catch (error) {
         if (isNotFound(error)) {
           // 苹果签名过的交易在两个环境都查不到：无法确认归属，拒绝
@@ -161,16 +182,53 @@ function createProductionVerifier(apple, deps = {}) {
     },
   };
 
-  async function decodeTransaction(jws) {
-    try {
-      return await verifierFor("Production").verifyAndDecodeTransaction(jws);
-    } catch {
+  async function decodeTransaction(jws, preferredBundleId = null) {
+    const hintedBundleId = extractUnverifiedBundleId(jws);
+    if (hintedBundleId && !allowedBundleIds.includes(hintedBundleId)) {
+      throw new GatewayError("INVALID_TRANSACTION", "Transaction verification failed", 401);
+    }
+    const candidates = hintedBundleId
+      ? [hintedBundleId]
+      : (preferredBundleId && allowedBundleIds.includes(preferredBundleId)
+          ? [preferredBundleId, ...allowedBundleIds.filter((id) => id !== preferredBundleId)]
+          : allowedBundleIds);
+
+    for (const bundleId of candidates) {
       try {
-        return await verifierFor("Sandbox").verifyAndDecodeTransaction(jws);
+        return {
+          decoded: await verifierFor("Production", bundleId).verifyAndDecodeTransaction(jws),
+          bundleId,
+        };
       } catch {
-        throw new GatewayError("INVALID_TRANSACTION", "Transaction verification failed", 401);
+        try {
+          return {
+            decoded: await verifierFor("Sandbox", bundleId).verifyAndDecodeTransaction(jws),
+            bundleId,
+          };
+        } catch {
+          // 继续尝试下一个允许的 bundleId
+        }
       }
     }
+    throw new GatewayError("INVALID_TRANSACTION", "Transaction verification failed", 401);
+  }
+}
+
+function uniqueBundleIds(values) {
+  return [...new Set((values ?? []).map((v) => String(v ?? "").trim()).filter(Boolean))];
+}
+
+function extractUnverifiedBundleId(jws) {
+  const parts = String(jws).split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const json = Buffer.from(parts[1], "base64url").toString("utf8");
+    const parsed = JSON.parse(json);
+    return typeof parsed?.bundleId === "string" && parsed.bundleId.trim()
+      ? parsed.bundleId.trim()
+      : null;
+  } catch {
+    return null;
   }
 }
 
@@ -184,7 +242,7 @@ function loadPrivateKey(apple) {
   return "";
 }
 
-/** 凭据齐备时返回 environment → AppStoreServerAPIClient 的工厂；缺失时抛 503。 */
+/** 凭据齐备时返回 (environment, bundleId) → AppStoreServerAPIClient 的工厂；缺失时抛 503。 */
 function buildConfiguredClientFactory(apple) {
   const privateKey = loadPrivateKey(apple);
   if (!privateKey || !apple.keyId || !apple.issuerId || !apple.bundleId) {
@@ -194,8 +252,14 @@ function buildConfiguredClientFactory(apple) {
       503,
     );
   }
-  return (environment) =>
-    new AppStoreServerAPIClient(privateKey, apple.keyId, apple.issuerId, apple.bundleId, environment);
+  return (environment, targetBundleId) =>
+    new AppStoreServerAPIClient(
+      privateKey,
+      apple.keyId,
+      apple.issuerId,
+      targetBundleId || apple.bundleId,
+      environment,
+    );
 }
 
 /** .p8 直接放入环境变量时换行常被转义成字面 \n */
