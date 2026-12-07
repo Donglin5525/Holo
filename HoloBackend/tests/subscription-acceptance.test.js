@@ -9,6 +9,7 @@ const INTERNAL_HEADERS = {
   authorization: "Bearer internal-test-token",
   "content-type": "application/json",
   "x-holo-device-id": DEVICE_ID,
+  "x-holo-quota-mode": "credits",
 };
 
 function createTestApp(overrides = {}) {
@@ -22,6 +23,10 @@ function createTestApp(overrides = {}) {
       },
     },
     ...overrides,
+    limits: {
+      chatRequestsPerMinute: 100,
+      ...(overrides.limits ?? {}),
+    },
   });
   return { app, database };
 }
@@ -38,7 +43,10 @@ async function setMode(app, mode) {
 
 async function getStatus(app) {
   const response = await app.request("/v1/subscription/status", {
-    headers: { "x-holo-device-id": DEVICE_ID },
+    headers: {
+      "x-holo-device-id": DEVICE_ID,
+      "x-holo-quota-mode": "credits",
+    },
   });
   assert.equal(response.status, 200);
   return response.json();
@@ -50,6 +58,7 @@ async function chat(app, usageActionId, extra = {}) {
     headers: {
       "content-type": "application/json",
       "x-holo-device-id": DEVICE_ID,
+      "x-holo-quota-mode": "credits",
     },
     body: JSON.stringify({
       purpose: "chat",
@@ -91,27 +100,37 @@ test("free and plus acceptance modes use isolated quotas and followPurchase rest
   assert.equal(free.tier, "free");
   assert.equal(free.source, "acceptance");
   assert.equal(free.acceptanceMode, "free");
-  assert.equal(free.quotas.chat.limit, 15);
+  assert.equal(free.quotas.credits.limit, 60);
+  assert.equal(free.quotas.credits.period, "month");
+  assert.equal(free.quotas.chat.limit, 30);
   assert.equal(free.quotas.deepAnalysis.limit, 1);
-  assert.equal(free.quotas.naturalLanguageTask.limit, 20);
+  assert.equal(free.quotas.vision.limit, 20);
+  assert.equal(free.quotas.naturalLanguageTask.limit, 60);
 
   assert.equal((await chat(app, "free-action-1")).status, 200);
-  assert.equal((await getStatus(app)).quotas.chat.used, 1);
+  const freeAfterChat = await getStatus(app);
+  assert.equal(freeAfterChat.quotas.credits.used, 2);
+  assert.equal(freeAfterChat.quotas.chat.used, 1);
 
   const plus = await setMode(app, "plus");
   assert.equal(plus.tier, "plus");
-  assert.equal(plus.quotas.chat.limit, 30);
+  assert.equal(plus.quotas.credits.limit, 1000);
+  assert.equal(plus.quotas.chat.limit, 500);
   assert.equal(plus.quotas.chat.used, 0);
   assert.equal((await chat(app, "plus-action-1")).status, 200);
-  assert.equal((await getStatus(app)).quotas.chat.used, 1);
+  const plusAfterChat = await getStatus(app);
+  assert.equal(plusAfterChat.quotas.credits.used, 2);
+  assert.equal(plusAfterChat.quotas.chat.used, 1);
 
   const freeAgain = await setMode(app, "free");
+  assert.equal(freeAgain.quotas.credits.used, 2);
   assert.equal(freeAgain.quotas.chat.used, 1);
 
   const purchase = await setMode(app, "followPurchase");
   assert.equal(purchase.source, "backend");
   assert.equal(purchase.acceptanceMode, "followPurchase");
   assert.equal(purchase.tier, "free");
+  assert.equal(purchase.quotas.credits.used, 0);
   assert.equal(purchase.quotas.chat.used, 0);
 });
 
@@ -147,21 +166,23 @@ test("same action id is idempotent and only successful actions consume quota", a
   assert.equal((await getStatus(successApp)).quotas.chat.used, 1);
 });
 
-test("free chat quota blocks the action beyond the daily limit with structured details", async () => {
+test("free chat quota blocks the action beyond the monthly credit limit with structured details", async () => {
   const { app } = createTestApp();
   await setMode(app, "free");
 
-  for (let index = 0; index < 15; index += 1) {
+  for (let index = 0; index < 30; index += 1) {
     assert.equal((await chat(app, `free-limit-${index}`)).status, 200);
   }
-  const blocked = await chat(app, "free-limit-15");
+  const blocked = await chat(app, "free-limit-30");
   assert.equal(blocked.status, 429);
   const error = (await blocked.json()).error;
   assert.equal(error.code, "QUOTA_EXCEEDED");
   assert.equal(error.quotaType, "chat");
   assert.equal(error.tier, "free");
-  assert.equal(error.limit, 15);
-  assert.equal(error.used, 15);
+  assert.equal(error.period, "month");
+  assert.equal(error.limit, 60);
+  assert.equal(error.used, 60);
+  assert.equal(error.remaining, 0);
   assert.equal(error.upgradeAvailable, true);
 });
 
@@ -190,7 +211,10 @@ test("ASR duration and successful action count follow the active tier", async ()
   tooLong.append("usageActionId", "asr-too-long");
   const blocked = await app.request("/v1/asr/transcriptions", {
     method: "POST",
-    headers: { "x-holo-device-id": DEVICE_ID },
+    headers: {
+      "x-holo-device-id": DEVICE_ID,
+      "x-holo-quota-mode": "credits",
+    },
     body: tooLong,
   });
   assert.equal(blocked.status, 429);
@@ -205,14 +229,17 @@ test("ASR duration and successful action count follow the active tier", async ()
   valid.append("usageActionId", "asr-valid");
   const accepted = await app.request("/v1/asr/transcriptions", {
     method: "POST",
-    headers: { "x-holo-device-id": DEVICE_ID },
+    headers: {
+      "x-holo-device-id": DEVICE_ID,
+      "x-holo-quota-mode": "credits",
+    },
     body: valid,
   });
   assert.equal(accepted.status, 200);
   assert.equal((await getStatus(app)).quotas.asr.used, 1);
 });
 
-test("multiple Agent steps in one run consume one deepAnalysis action, not chat", async () => {
+test("multiple Agent steps in one run consume one deepAnalysis action (40 credits)", async () => {
   const { app } = createTestApp();
   await setMode(app, "free");
   for (const step of ["step-1", "step-2"]) {
@@ -224,19 +251,22 @@ test("multiple Agent steps in one run consume one deepAnalysis action, not chat"
     });
     assert.equal(response.status, 200);
   }
-  assert.equal((await getStatus(app)).quotas.deepAnalysis.used, 1);
-  assert.equal((await getStatus(app)).quotas.chat.used, 0);
+  const quotas = (await getStatus(app)).quotas;
+  assert.equal(quotas.credits.used, 40);
+  assert.equal(quotas.credits.remaining, 20);
+  assert.equal(quotas.deepAnalysis.used, 1);
 });
 
-test("weekly plan generation consumes the lifePlan pool instead of chat", async () => {
+test("weekly plan generation consumes 2 credits from the unified monthly pool", async () => {
   const { app } = createTestApp();
   await setMode(app, "free");
   const response = await chat(app, "weekly-plan-action", { purpose: "weekly_plan_generation" });
   assert.equal(response.status, 200);
   const quotas = (await getStatus(app)).quotas;
+  assert.equal(quotas.credits.used, 2);
+  assert.equal(quotas.credits.remaining, 58);
   assert.equal(quotas.lifePlan.used, 1);
-  assert.equal(quotas.lifePlan.limit, 1);
-  assert.equal(quotas.chat.used, 0);
+  assert.equal(quotas.lifePlan.limit, 30);
 });
 
 test("acceptance override with expiry stops granting tier after it lapses", async () => {

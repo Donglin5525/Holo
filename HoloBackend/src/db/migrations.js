@@ -543,6 +543,13 @@ const MIGRATIONS = [
         ON apple_device_links(apple_sub);
     `,
   },
+  {
+    id: 29,
+    description: '会员额度账本增加单次动作积分权重列 cost（统一月度积分池）',
+    up: `
+      ALTER TABLE quota_action_ledger ADD COLUMN cost INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

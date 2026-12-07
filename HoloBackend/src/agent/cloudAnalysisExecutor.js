@@ -663,6 +663,7 @@ export function createCloudAnalysisExecutor({
   // writer/checker 两条路由由 app.js 注入，缺省时该分支直接失败（不静默降级旧引擎）
   deepReportRoutes = null,
   profileBriefMaxBytes = 12 * 1024,
+  defaultQuotaMode = "legacy",
   log = (...args) => console.log("[cloud-analysis]", ...args),
 } = {}) {
   const engine = createCloudAnalysisQueryEngine();
@@ -894,7 +895,7 @@ export function createCloudAnalysisExecutor({
     }
   }
 
-  async function runPeriodReplay(taskId, task) {
+  async function runPeriodReplay(taskId, task, quotaMode = defaultQuotaMode) {
     const contextJSON = typeof task.snapshot === "string" ? task.snapshot.trim() : "";
     if (!contextJSON) {
       taskStore.fail({ id: taskId, reason: "回放素材缺失或为空" });
@@ -912,6 +913,7 @@ export function createCloudAnalysisExecutor({
         tier: entitlement.tier,
         quotaType: "memoryInsight",
         actionId: `cloud-period-replay-${taskId}`,
+        mode: quotaMode,
       });
       if (!attempt.allowed) {
         taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "洞察额度已用完" });
@@ -1017,7 +1019,7 @@ export function createCloudAnalysisExecutor({
    * - 额度消耗 chat 池（与同步路径同一池）：预订-提交，失败自动释放
    * - 阶段推进写 stage 列（cloudPlanning→draftReady/failed），revision 服务端单调
    */
-  async function runContextPlan(taskId, task) {
+  async function runContextPlan(taskId, task, quotaMode = defaultQuotaMode) {
     // 快照列是 JSON 对象（上传路由强制），prompt 在 .prompt 字段；
     // profileBrief（个人档案通道）与 prompt 平级上行
     let prompt = "";
@@ -1054,6 +1056,7 @@ export function createCloudAnalysisExecutor({
         tier: entitlement.tier,
         quotaType: "chat",
         actionId: `cloud-context-plan-${taskId}`,
+        mode: quotaMode,
       });
       if (!attempt.allowed) {
         taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "AI 额度已用完" });
@@ -1208,7 +1211,7 @@ export function createCloudAnalysisExecutor({
    * 返回最终状态；所有异常落 fail() 不上抛（fire-and-forget 调用安全）。
    */
   /** 深度报告引擎任务（task_type=deep_report）：额度/终态/推送与旧路径同壳 */
-  async function runDeepReport(taskId, task, snapshot) {
+  async function runDeepReport(taskId, task, snapshot, quotaMode = defaultQuotaMode) {
     let reservation = null;
     try {
       const writerRoute = deepReportRoutes?.writer;
@@ -1235,6 +1238,7 @@ export function createCloudAnalysisExecutor({
           tier: entitlement.tier,
           quotaType: "deepAnalysis",
           actionId: `cloud-deep-report-${taskId}`,
+          mode: quotaMode,
         });
         if (!attempt.allowed) {
           taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "今日深度分析额度已用完" });
@@ -1343,7 +1347,7 @@ export function createCloudAnalysisExecutor({
     }
   }
 
-  async function run(taskId) {
+  async function run(taskId, { quotaMode = defaultQuotaMode } = {}) {
     let reservation = null;
     try {
       const task = taskStore.getDecrypted(taskId, ["question", "snapshot"]);
@@ -1358,13 +1362,13 @@ export function createCloudAnalysisExecutor({
       // 不走 Agent 循环）；replay_digest = 回放摘要归纳（同单轮范式）；
       // 其余 = 深度分析多轮循环。
       if (task.task_type === "period_replay") {
-        return await runPeriodReplay(taskId, task);
+        return await runPeriodReplay(taskId, task, quotaMode);
       }
       if (task.task_type === "replay_digest") {
         return await runReplayDigest(taskId, task);
       }
       if (task.task_type === "context_plan") {
-        return await runContextPlan(taskId, task);
+        return await runContextPlan(taskId, task, quotaMode);
       }
       let snapshot;
       try {
@@ -1380,7 +1384,7 @@ export function createCloudAnalysisExecutor({
       // 深度报告 C 方案：事实清单 + 自由写作 + 双道核对（设计 2026-11-07）。
       // 与旧路径共享任务外壳（额度/推送/完成即焚），报告生成逻辑在 deepReport/engine.js
       if (task.task_type === "deep_report") {
-        return await runDeepReport(taskId, task, snapshot);
+        return await runDeepReport(taskId, task, snapshot, quotaMode);
       }
       // 目标闭环（§6.4）：goalScope 防御性二次校验（app.js 上传时已拒绝非法值）；
       // 非法即降级为普通深度分析并留痕，不中断任务
@@ -1404,6 +1408,7 @@ export function createCloudAnalysisExecutor({
           tier: entitlement.tier,
           quotaType: "deepAnalysis",
           actionId: `cloud-deep-analysis-${taskId}`,
+          mode: quotaMode,
         });
         if (!attempt.allowed) {
           taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "今日深度分析额度已用完" });

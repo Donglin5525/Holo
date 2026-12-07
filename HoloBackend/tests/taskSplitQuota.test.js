@@ -47,6 +47,7 @@ function createTestApp(adminLogStore) {
   return createApp({
     database: createDatabase({ dbPath: ":memory:" }),
     auth: { enforceAppAttest: false },
+    limits: { chatRequestsPerMinute: 100 },
     holoSessionService: {
       async verify() {
         return { internalDiagnostics: true };
@@ -85,6 +86,7 @@ async function generateSplitPlan(app, usageActionId) {
     headers: {
       "content-type": "application/json",
       "x-holo-device-id": DEVICE_ID,
+      "x-holo-quota-mode": "credits",
     },
     body: JSON.stringify({
       purpose: "matter_execution_plan",
@@ -97,7 +99,10 @@ async function generateSplitPlan(app, usageActionId) {
 
 async function fetchStatus(app) {
   const response = await app.request("/v1/subscription/status", {
-    headers: { "x-holo-device-id": DEVICE_ID },
+    headers: {
+      "x-holo-device-id": DEVICE_ID,
+      "x-holo-quota-mode": "credits",
+    },
   });
   assert.equal(response.status, 200);
   return response.json();
@@ -117,22 +122,22 @@ test("月窗口：periodKey 按上海自然月，resetAt 为下月一号零点",
   assert.equal(midnight.resetAt, "2026-11-01T00:00:00+08:00");
 });
 
-test("拆解额度独立成池：免费 5 次/月，第 6 次拒绝且报 taskSplit 池", async () => {
+test("任务拆解走统一月度积分池：免费 60 分（2 分/次共 30 次），第 31 次拒绝", async () => {
   const app = createTestApp(createRecordingAdminLogStore());
   await setFreeMode(app);
 
-  for (let index = 1; index <= 5; index += 1) {
+  for (let index = 1; index <= 30; index += 1) {
     assert.equal((await generateSplitPlan(app, `split-${index}`)).status, 200);
   }
 
-  const blocked = await generateSplitPlan(app, "split-6");
+  const blocked = await generateSplitPlan(app, "split-31");
   assert.equal(blocked.status, 429);
   const error = (await blocked.json()).error;
   assert.equal(error.code, "QUOTA_EXCEEDED");
   assert.equal(error.quotaType, "taskSplit");
   assert.equal(error.period, "month");
-  assert.equal(error.limit, 5);
-  assert.equal(error.used, 5);
+  assert.equal(error.limit, 60);
+  assert.equal(error.used, 60);
   assert.equal(error.remaining, 0);
 });
 
@@ -140,28 +145,29 @@ test("同一 usageActionId 只扣一次：澄清追问与修复重试不重复�
   const app = createTestApp(createRecordingAdminLogStore());
   await setFreeMode(app);
 
-  // 同一拆解流程的三次调用（初次/追问回答/修复重试）共用一个 usageActionId
+  // 同一拆解流程的三次调用（初次/追问回答/修复重试）共用一个 usageActionId（仅扣 2 积分）
   for (let index = 0; index < 3; index += 1) {
     assert.equal((await generateSplitPlan(app, "flow-1")).status, 200);
   }
-  // 再来四个独立流程：5 次月额度恰好用满（1 + 4）
-  for (let index = 2; index <= 5; index += 1) {
+  // 再来 29 个独立流程：共 30 次 × 2 = 60 积分用满
+  for (let index = 2; index <= 30; index += 1) {
     assert.equal((await generateSplitPlan(app, `flow-${index}`)).status, 200);
   }
-  const blocked = await generateSplitPlan(app, "flow-6");
+  const blocked = await generateSplitPlan(app, "flow-31");
   assert.equal(blocked.status, 429);
 });
 
-test("拆解改挂 taskSplit 池后不再消耗 chat 池", async () => {
+test("拆解在统一月度积分池内按单次权重精准扣除", async () => {
   const app = createTestApp(createRecordingAdminLogStore());
   await setFreeMode(app);
 
   assert.equal((await generateSplitPlan(app, "split-1")).status, 200);
 
   const status = await fetchStatus(app);
-  assert.equal(status.quotas.taskSplit.quotaType ?? "taskSplit", "taskSplit");
+  assert.equal(status.quotas.credits.limit, 60);
+  assert.equal(status.quotas.credits.used, 2);
+  assert.equal(status.quotas.credits.remaining, 58);
   assert.equal(status.quotas.taskSplit.used, 1);
-  assert.equal(status.quotas.taskSplit.limit, 5);
+  assert.equal(status.quotas.taskSplit.limit, 30);
   assert.equal(status.quotas.taskSplit.period, "month");
-  assert.equal(status.quotas.chat.used, 0, "拆解不应再扣 chat 池");
 });

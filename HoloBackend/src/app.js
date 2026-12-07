@@ -41,7 +41,7 @@ import { createEntitlementResolver } from "./subscription/entitlementResolver.js
 import { createAppleReceiptVerifier } from "./subscription/appleReceiptVerifier.js";
 import { HOLO_PLUS_PRODUCT_IDS } from "./subscription/productIds.js";
 import { createQuotaActionLedgerStore } from "./usage/quotaActionLedgerStore.js";
-import { getQuotaRule, QUOTA_TYPES } from "./usage/quotaPolicy.js";
+import { getQuotaRule, LEGACY_QUOTA_TYPES, QUOTA_TYPES } from "./usage/quotaPolicy.js";
 import {
   completionReplayKey,
   createCompletionReplayCache,
@@ -333,6 +333,7 @@ export function createApp(overrides = {}) {
         // 个人档案通道总闸与体积上限（snapshot.profileBrief 注入深度分析/回放/规划）
         profileChannelEnabled: config.profileChannel?.enabled,
         profileBriefMaxBytes: config.limits?.profileBriefMaxBytes,
+        defaultQuotaMode: config.quotaModeDefault,
       });
     } catch (error) {
       console.error("[holo-backend] 云端分析执行器创建失败（任务将停留在 queued）:", error?.message ?? error);
@@ -894,9 +895,9 @@ export function createApp(overrides = {}) {
     }
   });
 
-  const subscriptionStatusFor = (deviceId) => {
+  const subscriptionStatusFor = (deviceId, quotaMode = config.quotaModeDefault) => {
     const entitlement = entitlementResolver.resolve(deviceId);
-    const status = buildSubscriptionStatus(entitlement, quotaActionLedgerStore);
+    const status = buildSubscriptionStatus(entitlement, quotaActionLedgerStore, { quotaMode });
     // 服务端可控行为开关（admin 改完即生效，客户端下次刷新订阅状态时应用）
     status.featureFlags = featureFlagStore.getAll();
     return status;
@@ -906,7 +907,7 @@ export function createApp(overrides = {}) {
     try {
       const deviceId = await getDeviceId(context, config);
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(deviceId));
+      return context.json(subscriptionStatusFor(deviceId, resolveQuotaMode(context, config)));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -939,7 +940,7 @@ export function createApp(overrides = {}) {
       }
       entitlementStore.upsertVerified(deviceId, verified);
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(deviceId));
+      return context.json(subscriptionStatusFor(deviceId, resolveQuotaMode(context, config)));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -958,7 +959,7 @@ export function createApp(overrides = {}) {
         throw new GatewayError("INVALID_ACCEPTANCE_MODE", "Unsupported acceptance mode", 400);
       }
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(deviceId));
+      return context.json(subscriptionStatusFor(deviceId, resolveQuotaMode(context, config)));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -978,7 +979,7 @@ export function createApp(overrides = {}) {
       }
       quotaActionLedgerStore.reset(entitlement.usageSubjectId);
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(deviceId));
+      return context.json(subscriptionStatusFor(deviceId, resolveQuotaMode(context, config)));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -1029,9 +1030,11 @@ export function createApp(overrides = {}) {
           tier: entitlement.tier,
           quotaType,
           actionId: quotaActionId,
+          mode: resolveQuotaMode(context, config),
         };
         const reservation = quotaActionLedgerStore.reserve(quotaReservation);
         if (!reservation.allowed) {
+          quotaReservation = null;
           const quotaError = quotaExceededError(reservation);
           if (captureAiCallLogs) {
             const quotaLogId = adminLogStore.startAiCall({
@@ -1055,6 +1058,7 @@ export function createApp(overrides = {}) {
           }
           throw quotaError;
         }
+        quotaReservation = { ...quotaReservation, actionId: reservation.actionId, cost: reservation.cost };
         context.header("X-Holo-Quota-Type", quotaType);
       }
 
@@ -1805,9 +1809,15 @@ export function createApp(overrides = {}) {
         tier: entitlement.tier,
         quotaType: QUOTA_TYPES.asr,
         actionId: normalizedActionId(formData.get("usageActionId")?.toString()) ?? randomUUID(),
+        durationSeconds,
+        mode: resolveQuotaMode(context, config),
       };
       const reservation = quotaActionLedgerStore.reserve(quotaReservation);
-      if (!reservation.allowed) throw quotaExceededError(reservation);
+      if (!reservation.allowed) {
+        quotaReservation = null;
+        throw quotaExceededError(reservation);
+      }
+      quotaReservation = { ...quotaReservation, actionId: reservation.actionId, cost: reservation.cost };
       context.header("X-Holo-Quota-Type", QUOTA_TYPES.asr);
 
       const logId = captureAiCallLogs
@@ -1923,6 +1933,7 @@ export function createApp(overrides = {}) {
   async function handleVisionRoute(context, { purpose, buildPromptMessages, handleOutput }) {
     let logId = null;
     let logFinished = false;
+    let quotaReservation = null;
     const finishLog = (payload) => {
       if (logId && !logFinished) {
         logFinished = true;
@@ -1940,6 +1951,7 @@ export function createApp(overrides = {}) {
       }
 
       const deviceId = await getDeviceId(context, config);
+      const entitlement = entitlementResolver.resolve(deviceId);
       const request = await readJson(context);
       const caption = typeof request.text === "string" ? request.text.trim().slice(0, 500) : "";
 
@@ -1971,6 +1983,26 @@ export function createApp(overrides = {}) {
         if (!moderationResult.passed) {
           throw new GatewayError("CONTENT_BLOCKED", "Caption failed content moderation", 400);
         }
+      }
+
+      // 仅新版客户端（x-holo-quota-mode: credits）将截图识别纳入月度 AI 积分池；
+      // 老版本（<=1.2.1）保持原样不扣分、不拦截。
+      const quotaMode = resolveQuotaMode(context, config);
+      if (quotaMode === "credits") {
+        quotaReservation = {
+          subjectId: entitlement.usageSubjectId,
+          tier: entitlement.tier,
+          quotaType: QUOTA_TYPES.vision,
+          actionId: normalizedActionId(request.usageActionId) ?? randomUUID(),
+          mode: quotaMode,
+        };
+        const reservation = quotaActionLedgerStore.reserve(quotaReservation);
+        if (!reservation.allowed) {
+          quotaReservation = null;
+          throw quotaExceededError(reservation);
+        }
+        quotaReservation = { ...quotaReservation, actionId: reservation.actionId, cost: reservation.cost };
+        context.header("X-Holo-Quota-Type", QUOTA_TYPES.vision);
       }
 
       const serverPrompt = buildPromptMessages({ request, caption });
@@ -2014,8 +2046,16 @@ export function createApp(overrides = {}) {
         throw new GatewayError("UPSTREAM_ERROR", error?.message ?? "vision upstream failed", 502);
       }
       const content = result?.choices?.[0]?.message?.content ?? "";
-      return handleOutput({ content, request, result, finishLog });
+      return handleOutput({
+        content,
+        request,
+        result,
+        finishLog,
+        commitVisionQuota: () => commitQuota(quotaActionLedgerStore, quotaReservation),
+        releaseVisionQuota: () => releaseQuota(quotaActionLedgerStore, quotaReservation),
+      });
     } catch (error) {
+      releaseQuota(quotaActionLedgerStore, quotaReservation);
       finishLog({ status: "error", error: serializeError(error) });
       return createErrorResponse(context, error);
     }
@@ -2033,7 +2073,7 @@ export function createApp(overrides = {}) {
         serverPrompt.messages[0].content[0].text += captionLine;
         return serverPrompt;
       },
-      handleOutput: ({ content, request, result, finishLog }) => {
+      handleOutput: ({ content, request, result, finishLog, commitVisionQuota, releaseVisionQuota }) => {
         // v4 个人转账/红包：客户端声明能力 + 服务端总闸，两者都满足才放行（老客户端恒降级）
         const { allowPersonalTransfer } = resolveVisionCapabilities(request, {
           personalTransferEnabled: config.visionPersonalTransfer.enabled,
@@ -2049,6 +2089,12 @@ export function createApp(overrides = {}) {
             "Vision model returned unparseable output",
             502,
           );
+        }
+        // 无关图片未产生有效记账意图时不扣分
+        if (understanding.imageType === "unrelated") {
+          releaseVisionQuota();
+        } else {
+          commitVisionQuota();
         }
         finishLog({
           status: "success",
@@ -2093,7 +2139,7 @@ export function createApp(overrides = {}) {
         serverPrompt.messages[0].content[0].text += domainLine + captionLine;
         return serverPrompt;
       },
-      handleOutput: ({ content, request, result, finishLog }) => {
+      handleOutput: ({ content, request, result, finishLog, commitVisionQuota, releaseVisionQuota }) => {
         const { allowPersonalTransfer } = resolveVisionCapabilities(request, {
           personalTransferEnabled: config.visionPersonalTransfer.enabled,
         });
@@ -2112,6 +2158,12 @@ export function createApp(overrides = {}) {
             "Vision capture model returned unparseable output",
             502,
           );
+        }
+        // 无可捕捉内容（captureIntent=reject）不扣分
+        if (capture.captureIntent === "reject") {
+          releaseVisionQuota();
+        } else {
+          commitVisionQuota();
         }
         finishLog({
           status: "success",
@@ -2311,7 +2363,10 @@ export function createApp(overrides = {}) {
       }
       // 快照齐备即触发云端执行（fire-and-forget：状态轮询与即焚语义都在 store 内闭环）
       if (cloudAnalysisExecutor) {
-        cloudAnalysisExecutor.run(task.id).catch((error) => console.error("[holo-backend] 云端分析任务执行异常:", task.id, error?.message ?? error));
+        const quotaMode = resolveQuotaMode(context, config);
+        cloudAnalysisExecutor
+          .run(task.id, { quotaMode })
+          .catch((error) => console.error("[holo-backend] 云端分析任务执行异常:", task.id, error?.message ?? error));
       }
       return context.json({ ok: true, status: "queued" });
     } catch (error) {
@@ -3112,14 +3167,23 @@ function streamChat(context, provider, request, options = {}) {
   });
 }
 
-function buildSubscriptionStatus(entitlement, quotaStore) {
+function resolveQuotaMode(context, config) {
+  const header = context.req.header("x-holo-quota-mode")?.trim().toLowerCase();
+  if (header === "credits") return "credits";
+  if (header === "legacy") return "legacy";
+  return config?.quotaModeDefault === "credits" ? "credits" : "legacy";
+}
+
+function buildSubscriptionStatus(entitlement, quotaStore, { quotaMode = "legacy" } = {}) {
+  const keys = quotaMode === "credits" ? Object.values(QUOTA_TYPES) : LEGACY_QUOTA_TYPES;
   const quotas = Object.fromEntries(
-    Object.values(QUOTA_TYPES).map((quotaType) => [
+    keys.map((quotaType) => [
       quotaType,
       quotaStore.peek({
         subjectId: entitlement.usageSubjectId,
         tier: entitlement.tier,
         quotaType,
+        mode: quotaMode,
       }),
     ]),
   );

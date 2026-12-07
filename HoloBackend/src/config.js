@@ -53,11 +53,11 @@ const DEFAULT_CONFIG = {
     webAttributionWindowHours: Number(process.env.HOLO_WEB_ATTRIBUTION_WINDOW_HOURS ?? 24),
     // 单张反馈图片解码后上限（App 端压缩承诺 ≤1MB，留余量），最多 3 张由路由校验。
     feedbackMaxImageBytes: Number(process.env.HOLO_FEEDBACK_MAX_IMAGE_BYTES ?? 1536 * 1024),
-    // 截图识别记账（2026-09-09 方案 §5）：单张图片上限与反馈对齐；识别不占会员池，
-    // 独立限流桶 20/天兜量（拍板 3：上线后测算成本再定额度策略）。
+    // 截图识别记账 & 全能截图捕捉：单张图片上限与反馈对齐；
+    // 商业额度由统一月度积分池把关，此处防刷限流放宽到 150/天避免误杀高频 Plus 用户。
     visionMaxImageBytes: Number(process.env.HOLO_VISION_MAX_IMAGE_BYTES ?? 1536 * 1024),
-    visionRequestsPerMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 5),
-    visionRequestsPerDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 20),
+    visionRequestsPerMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 10),
+    visionRequestsPerDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 150),
     // Agent 遥测批量上报：低频（前台化/冷却时 diff 上报），单批 ≤100 条由路由校验。
     agentTelemetryUploadsPerMinute: Number(process.env.HOLO_AGENT_TELEMETRY_UPLOADS_PER_MINUTE ?? 10),
     agentTelemetryUploadsPerDay: Number(process.env.HOLO_AGENT_TELEMETRY_UPLOADS_PER_DAY ?? 500),
@@ -604,8 +604,8 @@ const DEFAULT_CONFIG = {
       // 实测关思考快 2-3 倍质量不掉）。与生产 env 对齐，env 仍可调档。
       reasoningEffort: process.env.HOLO_VISION_EXTRACTION_REASONING_EFFORT ?? "none",
       requestLimits: {
-        perMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 5),
-        perDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 20),
+        perMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 10),
+        perDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 150),
       },
     },
     // 全能截图捕捉（2026-11-30）：账单 + 任务待办 + 想法灵感统一端点；
@@ -617,8 +617,8 @@ const DEFAULT_CONFIG = {
       maxTokens: Number(process.env.HOLO_VISION_CAPTURE_MAX_TOKENS ?? 4000),
       reasoningEffort: process.env.HOLO_VISION_CAPTURE_REASONING_EFFORT ?? "none",
       requestLimits: {
-        perMinute: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_MINUTE ?? process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 5),
-        perDay: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_DAY ?? process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 20),
+        perMinute: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_MINUTE ?? process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 10),
+        perDay: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_DAY ?? process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 150),
       },
     },
     // 深度报告 C 方案（2026-11-07 设计）：writer/checker 与 agent_loop 同档；
@@ -1244,6 +1244,10 @@ export function loadConfig(overrides = {}) {
     agentTelemetryStore: overrides.agentTelemetryStore,
     productEventStore: overrides.productEventStore,
     webAnalytics: overrides.webAnalytics,
+    quotaModeDefault:
+      String(overrides.quotaModeDefault ?? process.env.HOLO_QUOTA_MODE_DEFAULT ?? "legacy").toLowerCase() === "credits"
+        ? "credits"
+        : "legacy",
     cloudAnalysisTaskStore: overrides.cloudAnalysisTaskStore,
     cloudAnalysisExecutor: overrides.cloudAnalysisExecutor,
     deviceTokenStore: overrides.deviceTokenStore,
