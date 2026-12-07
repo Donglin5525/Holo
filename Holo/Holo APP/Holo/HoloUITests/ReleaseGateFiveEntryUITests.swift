@@ -80,6 +80,7 @@ final class ReleaseGateFiveEntryUITests: XCTestCase {
     func testChatConsentKeepsNavigationAtTop() {
         app.launchArguments += [
             "-AppleLanguages", "(zh-Hans)",
+            "-holoHomeTemplateStyle", "moonPhase",
             "-holo_onboarding_lightweight_v1_completed", "YES",
             "-holo_ai_dataProcessingConsentGranted", "NO"
         ]
