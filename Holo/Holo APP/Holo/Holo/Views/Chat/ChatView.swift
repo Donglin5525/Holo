@@ -1380,6 +1380,8 @@ private struct ChatUnconfiguredView: View {
             }
         }
         .padding()
+        // 授权提示与服务异常页都占满导航栏下方的空间，避免整列随内容高度居中。
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
