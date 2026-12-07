@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方向 A 刻度留痕（24h 真实采样轨）— Holo 身体负荷原型</title>
+<style>
+:root {
+  --board-bg: #EAE5DC;
+  --board-surface: #F5F2EB;
+  --board-ink: #1F1C18;
+  --board-sub: #544F47;
+  --board-line: rgba(31,28,24,0.16);
+
+  --app-bg: #FDFCF8;
+  --app-surface: #FFFFFF;
+  --app-inset: #F7F1EA;
+  --app-text: #2C2925;
+  --app-text2: #5C5750;
+  --app-border: #E5DFD3;
+  --app-action: #C2410C;
+  --app-action-text: #B23806;
+  --app-relax: #2F6642;
+  --app-steady: #36495E;
+  --app-tense: #8A3F08;
+  --app-high: #A8382B;
+  --app-sleep: #4980AC;
+  --serif: "Songti SC", "STSong", "New York", Georgia, serif;
+  --sans: -apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+
+body.dark-theme {
+  --board-bg: #121214;
+  --board-surface: #1B1B1F;
+  --board-ink: #F2EFE9;
+  --board-sub: #B0ABA3;
+  --board-line: rgba(242,239,233,0.16);
+
+  --app-bg: #0E0E10;
+  --app-surface: #18181B;
+  --app-inset: #222226;
+  --app-text: #F5F5F5;
+  --app-text2: #B3B3B8;
+  --app-border: #2C2C30;
+  --app-action: #FF8A5C;
+  --app-action-text: #FF986E;
+  --app-relax: #86C399;
+  --app-steady: #A5B9CF;
+  --app-tense: #FFBE6A;
+  --app-high: #EDA49B;
+  --app-sleep: #73ABDA;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  background: var(--board-bg);
+  color: var(--board-ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 28px 24px 64px;
+  -webkit-font-smoothing: antialiased;
+  transition: background .2s ease, color .2s ease;
+}
+.container { max-width: 1420px; margin: 0 auto; }
+
+.board-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 20px;
+  border-bottom: 1.5px solid var(--board-ink);
+}
+.dir-pill {
+  display: inline-block;
+  background: var(--app-action);
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+body.dark-theme .dir-pill { color: #161618; }
+.board-title {
+  font-family: var(--serif);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.22;
+}
+.board-desc {
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--board-sub);
+  max-width: 780px;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.seg-box {
+  display: inline-flex;
+  background: rgba(31,28,24,0.08);
+  padding: 3px;
+  border-radius: 10px;
+  gap: 2px;
+}
+body.dark-theme .seg-box { background: rgba(255,255,255,0.09); }
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--board-sub);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.seg-btn.active {
+  background: var(--app-surface);
+  color: var(--board-ink);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+.nav-switch {
+  display: inline-flex;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.nav-link {
+  text-decoration: none;
+  font-size: 13.5px;
+  color: var(--board-ink);
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--board-line);
+  background: var(--board-surface);
+}
+.nav-link.current {
+  border-color: var(--app-action-text);
+  color: var(--app-action-text);
+  font-weight: 600;
+}
+
+/* 原生 1:1 清晰尺寸主次错落构图（不加 CSS zoom 避免字号缩水失真） */
+.board-stage {
+  margin-top: 30px;
+  display: grid;
+  grid-template-columns: 398px 418px 398px;
+  gap: 26px;
+  justify-content: center;
+  align-items: start;
+}
+@media (max-width: 1300px) {
+  .board-stage { grid-template-columns: 1fr; justify-items: center; }
+}
+.stage-col { display: flex; flex-direction: column; gap: 16px; }
+.stage-col.side-left { margin-top: 26px; }
+.stage-col.center-hero { margin-top: 0; }
+.stage-col.side-right { margin-top: 18px; }
+
+.screen-caption h3 {
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--board-ink);
+}
+.screen-caption p {
+  font-size: 14px;
+  color: var(--board-sub);
+  margin-top: 3px;
+}
+
+/* 局部特写放大卡（修正标题单行不掉寡字） */
+.loupe-card {
+  background: var(--app-bg);
+  border: 1px solid var(--app-border);
+  border-radius: 22px;
+  padding: 18px 20px;
+  color: var(--app-text);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.06);
+}
+.loupe-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.loupe-head b { font-family: var(--serif); font-size: 16px; white-space: nowrap; }
+.loupe-head span { font-size: 12.5px; color: var(--app-text2); white-space: nowrap; }
+.loupe-note {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--app-text2);
+  line-height: 1.6;
+}
+
+/* iPhone 外壳（1:1 真实字号渲染） */
+.ios-wrapper {
+  display: inline-block;
+  padding: 11px;
+  background: #000;
+  border-radius: 56px;
+  box-shadow: 0 0 0 2px #27272a, 0 22px 54px rgba(0,0,0,0.22);
+  position: relative;
+}
+.center-hero .ios-wrapper {
+  padding: 12px;
+  border-radius: 60px;
+  box-shadow: 0 0 0 2px #27272a, 0 28px 64px rgba(0,0,0,0.28);
+}
+.ios-screen {
+  position: relative;
+  width: 374px;
+  height: 812px;
+  border-radius: 46px;
+  overflow: hidden;
+  background: var(--app-bg);
+  color: var(--app-text);
+  font-family: var(--sans);
+}
+.center-hero .ios-screen {
+  width: 393px;
+  height: 852px;
+  border-radius: 48px;
+}
+.ios-statusbar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  font-size: 15px;
+  font-weight: 600;
+  z-index: 20;
+  pointer-events: none;
+  color: var(--app-text);
+}
+.ios-island {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 122px;
+  height: 35px;
+  background: #000;
+  border-radius: 999px;
+  z-index: 30;
+}
+.ios-icons { display: flex; align-items: center; gap: 6px; }
+.sig-bars { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+.sig-bar { width: 3px; background: currentColor; border-radius: 1px; }
+.bat-box {
+  width: 25px; height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  padding: 1.5px;
+  position: relative;
+}
+.bat-fill { width: 82%; height: 100%; background: currentColor; border-radius: 1px; }
+.ios-content {
+  position: absolute;
+  top: 54px; left: 0; right: 0; bottom: 28px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 18px 24px;
+  scrollbar-width: none;
+}
+.ios-content::-webkit-scrollbar { display: none; }
+.ios-home-ind {
+  position: absolute;
+  bottom: 9px; left: 50%; transform: translateX(-50%);
+  width: 136px; height: 5px;
+  background: rgba(128,128,128,0.42);
+  border-radius: 999px;
+  z-index: 25;
+}
+
+.app-topbar {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  margin-top: 4px;
+}
+.circle-btn {
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--app-text);
+  font-size: 16px;
+  cursor: pointer;
+  flex: none;
+}
+.page-h1 {
+  font-size: 26px;
+  font-weight: 700;
+  margin-left: 10px;
+}
+.sync-btn { margin-left: auto; }
+
+.date-nav {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  margin: 4px 0 10px;
+  gap: 8px;
+}
+.date-text { font-size: 15px; font-weight: 600; }
+.today-chip {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--app-action-text);
+  background: var(--app-inset);
+  padding: 4px 11px;
+  border-radius: 999px;
+}
+.step-arrows {
+  display: inline-flex;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  height: 32px;
+  align-items: center;
+}
+.step-arrows button {
+  border: none; background: transparent; color: var(--app-text2);
+  width: 32px; height: 32px; cursor: pointer; font-size: 14px;
+}
+
+.holo-surface {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.today-upper {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 15px;
+}
+.rings-mini { width: 78px; height: 78px; flex: none; }
+.today-verdict b { font-size: 15px; font-weight: 600; display: block; }
+.today-verdict p { font-size: 14px; color: var(--app-text2); margin-top: 3px; line-height: 1.45; }
+.today-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--app-border);
+}
+.m-cell {
+  padding: 9px 12px;
+  border-right: 1px solid var(--app-border);
+  border-bottom: 1px solid var(--app-border);
+}
+.m-cell:nth-child(2n) { border-right: none; }
+.m-cell:nth-child(n+3) { border-bottom: none; }
+.m-cell-top { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--app-text2); }
+.m-badge-ok { color: var(--app-relax); font-weight: 600; font-size: 12px; }
+.m-badge-gap { color: var(--app-tense); font-weight: 600; font-size: 12px; }
+.m-val { font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.m-val small { font-size: 12px; font-weight: 400; color: var(--app-text2); margin-left: 2px; }
+
+.load-card {
+  padding: 15px 16px;
+  cursor: pointer;
+}
+.load-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.load-title-row { display: flex; align-items: baseline; gap: 8px; }
+.load-card-name { font-size: 15px; font-weight: 600; color: var(--app-text); }
+.load-sub-meta { font-size: 12.5px; color: var(--app-text2); font-variant-numeric: tabular-nums; }
+
+.load-hero-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-top: 9px;
+}
+.load-status-serif {
+  font-family: var(--serif);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.status-relax { color: var(--app-relax); }
+.status-steady { color: var(--app-steady); }
+.status-tense { color: var(--app-tense); }
+.status-high { color: var(--app-high); }
+
+.morning-pill {
+  font-size: 12.5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--app-inset);
+  color: var(--app-text);
+}
+
+.load-summary-line {
+  font-size: 14px;
+  color: var(--app-text2);
+  margin-top: 7px;
+  line-height: 1.5;
+}
+
+.ruler-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--app-border);
+}
+.ruler-svg { width: 100%; height: 56px; display: block; }
+.ruler-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--app-text2);
+  font-variant-numeric: tabular-nums;
+  margin-top: 3px;
+}
+.ruler-legend {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--app-text2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.leg-dot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 4px; }
+
+.quick-cal-bar {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--app-inset);
+  border-radius: 12px;
+}
+.quick-cal-q { font-size: 14px; color: var(--app-text); font-weight: 500; margin-bottom: 8px; }
+.cal-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-chip {
+  border: 1px solid var(--app-border);
+  background: var(--app-surface);
+  color: var(--app-text);
+  font-size: 12.5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.cal-chip.selected {
+  background: var(--app-action);
+  border-color: var(--app-action);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+body.dark-theme .cal-chip.selected { color: #161618; }
+
+.detail-hero {
+  padding: 10px 0 16px;
+  border-bottom: 1px solid var(--app-border);
+}
+.detail-serif-big {
+  font-family: var(--serif);
+  font-size: 32px;
+  font-weight: 700;
+  margin-top: 6px;
+}
+.detail-sec {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--app-border);
+}
+.sec-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+.sec-h h4 { font-size: 15px; font-weight: 600; }
+.sec-h span { font-size: 12.5px; color: var(--app-text2); }
+
+.clue-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 8px 0;
+  font-size: 14px;
+  border-bottom: 1px dashed var(--app-border);
+}
+.clue-row:last-child { border-bottom: none; }
+.clue-time { font-variant-numeric: tabular-nums; color: var(--app-text2); font-size: 12.5px; width: 48px; flex: none; }
+.clue-body { flex: 1; color: var(--app-text); }
+.clue-tag { font-size: 12.5px; color: var(--app-text2); }
+
+.vital-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--app-border);
+}
+.vital-line:last-child { border-bottom: none; }
+.vital-name { font-size: 14px; font-weight: 500; }
+.vital-base { font-size: 12.5px; color: var(--app-text2); margin-top: 2px; }
+.vital-num { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+
+.ghost-link-btn {
+  margin-top: 12px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 8px 0;
+  color: var(--app-text2);
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.bottom-sheet-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(15,14,12,0.46);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.bottom-sheet {
+  background: var(--app-surface);
+  border-top: 1px solid var(--app-border);
+  border-radius: 24px 24px 0 0;
+  padding: 18px 20px 34px;
+}
+.sheet-handle {
+  width: 36px; height: 4px; border-radius: 99px;
+  background: var(--app-border);
+  margin: 0 auto 14px;
+}
+.sheet-title { font-family: var(--serif); font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+.sheet-p { font-size: 14px; color: var(--app-text2); line-height: 1.6; margin-bottom: 12px; }
+.thought-draft {
+  background: var(--app-inset);
+  border-radius: 12px;
+  padding: 11px 13px;
+  font-size: 14px;
+  color: var(--app-text);
+  margin-bottom: 14px;
+  line-height: 1.55;
+}
+.sheet-actions { display: flex; gap: 10px; }
+.btn-secondary, .btn-primary {
+  flex: 1;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+}
+.btn-secondary { background: var(--app-inset); color: var(--app-text); }
+.btn-primary { background: var(--app-action); color: #FFFFFF; }
+body.dark-theme .btn-primary { color: #161618; }
+
+.foot-note {
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--app-text2);
+  padding: 12px 0 8px;
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="board-header">
+    <div>
+      <div class="dir-pill">方向 A 推荐方案</div>
+      <h1 class="board-title">刻度留痕（24 小时真实采样轨）</h1>
+      <p class="board-desc">
+        形态源自手表离散测量的真实物理时间：夜间睡眠是一段连续恢复底带，白天只在手表真正采样的时刻立起垂直刻度针，未测时段坦诚留白、绝不连假折线。每台手机均可直接点击切换状态、进退详情或体验一秒体感校准。
+      </p>
+      <nav class="nav-switch">
+        <a class="nav-link" href="index.html">返回三方向总览</a>
+        <a class="nav-link current" href="direction-a-scale.html">方向 A 刻度留痕</a>
+        <a class="nav-link" href="direction-b-editorial.html">方向 B 晨间查房笺</a>
+        <a class="nav-link" href="direction-c-ledger.html">方向 C 恢复与消耗双栏</a>
+      </nav>
+    </div>
+    <div class="toolbar">
+      <div class="seg-box" id="stateControls">
+        <button class="seg-btn active" data-scene="tense">下午偏紧绷</button>
+        <button class="seg-btn" data-scene="relax">全天放松充沛</button>
+        <button class="seg-btn" data-scene="cold">前 7 天积累期</button>
+        <button class="seg-btn" data-scene="sparse">白天仅 2 次采样</button>
+      </div>
+      <div class="seg-box">
+        <button class="seg-btn active" id="lightBtn">浅色纸本</button>
+        <button class="seg-btn" id="darkBtn">深色静谧</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="board-stage">
+    <section class="stage-col side-left">
+      <div class="screen-caption">
+        <h3>健康首页（平行主卡片落位）</h3>
+        <p>紧随「今天」三环卡之后，点击卡片可推入详情页</p>
+      </div>
+      <div id="phoneLeft"></div>
+    </section>
+
+    <section class="stage-col center-hero">
+      <div class="screen-caption">
+        <h3>身体负荷详情（体感校准与生活对照）</h3>
+        <p>点击校准胶囊可弹出底锚定「记入想法」浮层；底部收口三项体征</p>
+      </div>
+      <div id="phoneCenter"></div>
+    </section>
+
+    <section class="stage-col side-right">
+      <div class="loupe-card">
+        <div class="loupe-head">
+          <b>离散刻度尺特写</b>
+          <span>不连假线 / 运动自动排除</span>
+        </div>
+        <div id="loupeGraphic"></div>
+        <p class="loupe-note">
+          白天即使只有 2～5 个采样点，落在 24 小时发丝轴上也像腕表刻度一样利落；跑步与快走区间以斜纹标灰排除，避免把运动心率误判成身体紧绷。
+        </p>
+      </div>
+
+      <div class="screen-caption">
+        <h3>冷启动积累期与采样间隔说明</h3>
+        <p>前 7 天只记事实不下结论；可点底部查看高频采样技巧</p>
+      </div>
+      <div id="phoneRight"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+const SCENES = {
+  tense: {
+    dateLabel: "12月7日 周一",
+    status: "偏紧绷",
+    statusClass: "status-tense",
+    morningBadge: "晨起恢复平稳",
+    summary: "昨晚睡眠恢复尚可；15:20 与 16:45 两次安静采样高于近 30 天常态。",
+    detailLead: "下午连续 2 次安静采样偏高，已排除 12:30 步行活动。",
+    samples: [
+      { hour: 8.5, level: 0.36, tier: "steady", label: "08:30 平稳" },
+      { hour: 11.2, level: 0.44, tier: "steady", label: "11:12 平稳" },
+      { hour: 15.3, level: 0.80, tier: "tense", label: "15:20 偏紧绷" },
+      { hour: 16.75, level: 0.88, tier: "high", label: "16:45 高负荷" },
+      { hour: 19.4, level: 0.50, tier: "steady", label: "19:24 回落平稳" }
+    ],
+    workoutBand: { start: 12.4, end: 13.2, label: "午间快走已排除" },
+    showCalibration: true,
+    clues: [
+      { time: "01:18", text: "昨晚入睡比平时晚 45 分钟", module: "睡眠" },
+      { time: "14:15", text: "账本记入「Manner 冰美式 ¥20」", module: "财务" },
+      { time: "全天", text: "今日排期 8 项待办，已完成 3 项", module: "任务" }
+    ],
+    vitals: [
+      { name: "心率变异性 (HRV)", base: "常态 46–58 ms，今日 5 次采样", val: "34 ms", note: "下午偏低" },
+      { name: "安静心率", base: "30 天常态 58–63 bpm", val: "68 bpm", note: "略高于常态" },
+      { name: "夜间呼吸频率", base: "昨晚主睡眠区间均值", val: "15.2 次/分", note: "常态范围内" }
+    ]
+  },
+  relax: {
+    dateLabel: "12月6日 周日",
+    status: "放松",
+    statusClass: "status-relax",
+    morningBadge: "晨起恢复充沛",
+    summary: "昨晚 7 小时 46 分睡眠恢复充分，白天 5 次安静采样均落在放松与平稳区间。",
+    detailLead: "整晚心率波动充沛，日间无持续紧绷时段。",
+    samples: [
+      { hour: 8.2, level: 0.24, tier: "relax", label: "08:12 放松" },
+      { hour: 10.8, level: 0.30, tier: "relax", label: "10:48 放松" },
+      { hour: 14.2, level: 0.38, tier: "steady", label: "14:10 平稳" },
+      { hour: 17.5, level: 0.28, tier: "relax", label: "17:30 放松" },
+      { hour: 21.0, level: 0.25, tier: "relax", label: "21:00 放松" }
+    ],
+    workoutBand: { start: 16.0, end: 16.8, label: "户外慢跑已排除" },
+    showCalibration: false,
+    clues: [
+      { time: "23:25", text: "昨晚按目标时段入睡", module: "睡眠" },
+      { time: "16:00", text: "户外慢跑 38 分钟（已从负荷剔除）", module: "运动" },
+      { time: "全天", text: "休息日仅安排 2 项轻松习惯", module: "习惯" }
+    ],
+    vitals: [
+      { name: "心率变异性 (HRV)", base: "常态 46–58 ms，今日 5 次采样", val: "62 ms", note: "恢复充沛" },
+      { name: "安静心率", base: "30 天常态 58–63 bpm", val: "56 bpm", note: "平稳偏低" },
+      { name: "夜间呼吸频率", base: "昨晚主睡眠区间均值", val: "14.6 次/分", note: "常态范围内" }
+    ]
+  },
+  cold: {
+    dateLabel: "接入第 4 天",
+    status: "建立常态中",
+    statusClass: "status-steady",
+    morningBadge: "已积累 4 / 7 天",
+    summary: "每个人的日常生理节律差异很大。再积累 3 晚记录即可生成专属于你的身体负荷档位。",
+    detailLead: "前 7 天只如实展示手表采样点，不套用大众均值下结论。",
+    samples: [
+      { hour: 9.0, level: 0.42, tier: "steady", label: "09:00 已采样" },
+      { hour: 13.8, level: 0.55, tier: "steady", label: "13:48 已采样" },
+      { hour: 18.2, level: 0.48, tier: "steady", label: "18:12 已采样" }
+    ],
+    workoutBand: null,
+    showCalibration: false,
+    clues: [
+      { time: "进度", text: "已有 4 晚睡眠与 14 个日间采样点", module: "健康" },
+      { time: "规则", text: "满 7 天开启个人常态比较，满 14 天开启生活关联", module: "说明" }
+    ],
+    vitals: [
+      { name: "心率变异性 (HRV)", base: "已记录 4 天，暂不判定偏离", val: "49 ms", note: "采样正常" },
+      { name: "安静心率", base: "已记录 4 天，暂不判定偏离", val: "61 bpm", note: "采样正常" },
+      { name: "夜间呼吸频率", base: "昨晚主睡眠区间均值", val: "15.0 次/分", note: "采样正常" }
+    ]
+  },
+  sparse: {
+    dateLabel: "12月5日 周六",
+    status: "平稳",
+    statusClass: "status-steady",
+    morningBadge: "晨起恢复平稳",
+    summary: "昨晚睡眠恢复完整；今天手腕活动较多，Apple Watch 在安静间隙记录到 2 次平稳采样。",
+    detailLead: "未采样时段保持留白，不脑补中间变化。",
+    samples: [
+      { hour: 9.6, level: 0.35, tier: "relax", label: "09:36 放松" },
+      { hour: 19.8, level: 0.45, tier: "steady", label: "19:48 平稳" }
+    ],
+    workoutBand: null,
+    showCalibration: false,
+    clues: [
+      { time: "07:20", text: "整晚主睡眠 7 小时 18 分，恢复平稳", module: "睡眠" },
+      { time: "日间", text: "白天仅 2 次安静采样，其余时段手腕处于活动态", module: "采样" }
+    ],
+    vitals: [
+      { name: "心率变异性 (HRV)", base: "常态 46–58 ms，今日 2 次采样", val: "51 ms", note: "常态范围内" },
+      { name: "安静心率", base: "30 天常态 58–63 bpm", val: "60 bpm", note: "常态范围内" },
+      { name: "夜间呼吸频率", base: "昨晚主睡眠区间均值", val: "14.8 次/分", note: "常态范围内" }
+    ]
+  }
+};
+
+function tierColor(tier) {
+  if (tier === "relax") return "var(--app-relax)";
+  if (tier === "tense") return "var(--app-tense)";
+  if (tier === "high") return "var(--app-high)";
+  return "var(--app-steady)";
+}
+
+function renderRulerSVG(scene, height = 56) {
+  const w = 318;
+  const h = height;
+  const baseLineY = h - 8;
+  const sleepW = (7.25 / 24) * w;
+  let workoutRect = "";
+  if (scene.workoutBand) {
+    const wx = (scene.workoutBand.start / 24) * w;
+    const ww = ((scene.workoutBand.end - scene.workoutBand.start) / 24) * w;
+    workoutRect = `<rect x="${wx.toFixed(1)}" y="8" width="${ww.toFixed(1)}" height="${baseLineY - 8}" fill="url(#diagHatch)" rx="3" />`;
+  }
+  const ticks = scene.samples.map(s => {
+    const x = (s.hour / 24) * w;
+    const barH = Math.max(12, Math.round(s.level * (baseLineY - 10)));
+    const y = baseLineY - barH;
+    const col = tierColor(s.tier);
+    return `
+      <line x1="${x.toFixed(1)}" y1="${baseLineY}" x2="${x.toFixed(1)}" y2="${y}" stroke="${col}" stroke-width="2.6" stroke-linecap="round" />
+      <circle cx="${x.toFixed(1)}" cy="${y}" r="3.4" fill="${col}" />
+    `;
+  }).join("");
+
+  const hourMarks = [0, 6, 12, 18, 24].map(hr => {
+    const x = Math.min(w - 1, Math.max(1, (hr / 24) * w));
+    return `<line x1="${x}" y1="${baseLineY}" x2="${x}" y2="${baseLineY + 4}" stroke="var(--app-border)" stroke-width="1"/>`;
+  }).join("");
+
+  return `
+    <svg viewBox="0 0 ${w} ${h}" class="ruler-svg" aria-label="24小时真实采样刻度尺">
+      <defs>
+        <pattern id="diagHatch" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+          <line x1="0" y1="0" x2="0" y2="6" stroke="var(--app-text2)" stroke-opacity="0.3" stroke-width="1.5" />
+        </pattern>
+      </defs>
+      <line x1="0" y1="${Math.round(baseLineY * 0.52)}" x2="${w}" y2="${Math.round(baseLineY * 0.52)}" stroke="var(--app-border)" stroke-dasharray="3 3" stroke-width="1" />
+      <rect x="0" y="${baseLineY - 22}" width="${sleepW.toFixed(1)}" height="22" rx="4" fill="var(--app-sleep)" fill-opacity="0.16" />
+      <line x1="0" y1="${baseLineY - 22}" x2="${sleepW.toFixed(1)}" y2="${baseLineY - 22}" stroke="var(--app-sleep)" stroke-width="1.8" />
+      ${workoutRect}
+      ${ticks}
+      <line x1="0" y1="${baseLineY}" x2="${w}" y2="${baseLineY}" stroke="var(--app-border)" stroke-width="1" />
+      ${hourMarks}
+    </svg>
+  `;
+}
+
+function wrapIosFrame(innerHtml, sheetHtml = "") {
+  return `
+    <div class="ios-wrapper">
+      <div class="ios-screen">
+        <div class="ios-statusbar">
+          <span>9:41</span>
+          <div class="ios-icons">
+            <div class="sig-bars">
+              <div class="sig-bar" style="height:4px"></div>
+              <div class="sig-bar" style="height:6px"></div>
+              <div class="sig-bar" style="height:9px"></div>
+              <div class="sig-bar" style="height:11px"></div>
+            </div>
+            <div class="bat-box"><div class="bat-fill"></div></div>
+          </div>
+        </div>
+        <div class="ios-island"></div>
+        <div class="ios-content">${innerHtml}</div>
+        ${sheetHtml}
+        <div class="ios-home-ind"></div>
+      </div>
+    </div>
+  `;
+}
+
+class PhoneController {
+  constructor(mountId, options) {
+    this.mount = document.getElementById(mountId);
+    this.view = options.initialView;
+    this.sceneKey = options.sceneKey;
+    this.selectedTag = options.defaultTag || null;
+    this.savedThought = false;
+    this.modal = null;
+    this.render();
+  }
+
+  setScene(key) {
+    this.sceneKey = key;
+    this.selectedTag = null;
+    this.savedThought = false;
+    this.modal = null;
+    this.render();
+  }
+
+  renderHome(scene) {
+    const calBlock = scene.showCalibration ? `
+      <div class="quick-cal-bar" onclick="event.stopPropagation()">
+        <div class="quick-cal-q">
+          ${this.savedThought ? "已校准并存入「想法」：下午连开两场评审会" : "15:20–16:45 身体偏紧绷，当时体感更接近？"}
+        </div>
+        <div class="cal-chips">
+          ${["事多心累", "专注亢奋", "刚喝咖啡/动完", "身体不适"].map(t => `
+            <button class="cal-chip ${this.selectedTag === t ? "selected" : ""}" data-act="pickTag" data-tag="${t}">${t}</button>
+          `).join("")}
+        </div>
+      </div>
+    ` : "";
+
+    return `
+      <div class="app-topbar">
+        <button class="circle-btn" aria-label="返回">‹</button>
+        <div class="page-h1">健康</div>
+        <button class="circle-btn sync-btn" aria-label="同步">↻</button>
+      </div>
+      <div class="date-nav">
+        <span class="date-text">${scene.dateLabel}</span>
+        <span class="today-chip">今天</span>
+        <div class="step-arrows">
+          <button data-act="prevScene" title="切换上一状态">‹</button>
+          <button data-act="nextScene" title="切换下一状态">›</button>
+        </div>
+      </div>
+
+      <div class="holo-surface">
+        <div class="today-upper">
+          <svg class="rings-mini" viewBox="0 0 84 84">
+            <circle cx="42" cy="42" r="35" fill="none" stroke="var(--app-border)" stroke-width="6"/>
+            <circle cx="42" cy="42" r="35" fill="none" stroke="#EA580C" stroke-width="6" stroke-dasharray="165 220" stroke-linecap="round" transform="rotate(-90 42 42)"/>
+            <circle cx="42" cy="42" r="26" fill="none" stroke="var(--app-border)" stroke-width="6"/>
+            <circle cx="42" cy="42" r="26" fill="none" stroke="var(--app-sleep)" stroke-width="6" stroke-dasharray="132 164" stroke-linecap="round" transform="rotate(-90 42 42)"/>
+            <circle cx="42" cy="42" r="17" fill="none" stroke="var(--app-border)" stroke-width="6"/>
+            <circle cx="42" cy="42" r="17" fill="none" stroke="var(--app-relax)" stroke-width="6" stroke-dasharray="78 108" stroke-linecap="round" transform="rotate(-90 42 42)"/>
+          </svg>
+          <div class="today-verdict">
+            <b>两项已达标</b>
+            <p>睡眠 7 小时 12 分已达标；步数还差 1,420 步。</p>
+          </div>
+        </div>
+        <div class="today-grid">
+          <div class="m-cell">
+            <div class="m-cell-top"><span>步数</span><span class="m-badge-gap">差 1,420</span></div>
+            <div class="m-val">6,580<small>步</small></div>
+          </div>
+          <div class="m-cell">
+            <div class="m-cell-top"><span>睡眠</span><span class="m-badge-ok">达标</span></div>
+            <div class="m-val">7.2<small>小时</small></div>
+          </div>
+          <div class="m-cell">
+            <div class="m-cell-top"><span>运动</span><span class="m-badge-ok">达标</span></div>
+            <div class="m-val">32<small>分钟</small></div>
+          </div>
+          <div class="m-cell">
+            <div class="m-cell-top"><span>站立</span><span class="m-badge-ok">达标</span></div>
+            <div class="m-val">10<small>小时</small></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="holo-surface load-card" data-act="goDetail">
+        <div class="load-head">
+          <div class="load-title-row">
+            <span class="load-card-name">身体负荷</span>
+            <span class="load-sub-meta">较近 30 天常态</span>
+          </div>
+          <span class="load-sub-meta">详情 ›</span>
+        </div>
+        <div class="load-hero-row">
+          <div class="load-status-serif ${scene.statusClass}">${scene.status}</div>
+          <div class="morning-pill">${scene.morningBadge}</div>
+        </div>
+        <p class="load-summary-line">${scene.summary}</p>
+        <div class="ruler-box">
+          ${renderRulerSVG(scene, 56)}
+          <div class="ruler-axis">
+            <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+          </div>
+          <div class="ruler-legend">
+            <span><i class="leg-dot" style="background:var(--app-sleep);opacity:.65"></i>睡眠恢复段</span>
+            <span><i class="leg-dot" style="background:var(--app-tense)"></i>安静采样 (${scene.samples.length})</span>
+            ${scene.workoutBand ? `<span><i class="leg-dot" style="background:var(--app-border)"></i>运动排除</span>` : ""}
+          </div>
+        </div>
+        ${calBlock}
+      </div>
+
+      <div class="holo-surface" style="padding:14px 16px">
+        <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:600">
+          <span>近 14 天作息回顾</span>
+          <span style="font-size:12.5px;color:var(--app-text2);font-weight:400">11月23日–12月6日</span>
+        </div>
+        <p style="font-size:14px;color:var(--app-text2);margin-top:6px">近 14 天有 12 晚记录，典型入睡 23:45 ›</p>
+      </div>
+      <div class="foot-note">数据来自 Apple 健康，与个人基线比较</div>
+    `;
+  }
+
+  renderDetail(scene) {
+    return `
+      <div class="app-topbar">
+        <button class="circle-btn" data-act="goHome" aria-label="返回健康首页">‹</button>
+        <div class="page-h1" style="font-size:20px">身体负荷</div>
+        <span style="margin-left:auto;font-size:13.5px;color:var(--app-text2)">${scene.dateLabel}</span>
+      </div>
+
+      <div class="detail-hero">
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <span style="font-size:14px;color:var(--app-text2)">与个人 30 天常态对比</span>
+          <span class="morning-pill">${scene.morningBadge}</span>
+        </div>
+        <div class="detail-serif-big ${scene.statusClass}">${scene.status}</div>
+        <p class="load-summary-line">${scene.detailLead}</p>
+
+        <div style="margin-top:14px">
+          ${renderRulerSVG(scene, 72)}
+          <div class="ruler-axis">
+            <span>00:00 睡眠</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-sec">
+        <div class="sec-h">
+          <h4>体感校准</h4>
+          <span>${this.savedThought ? "已存入想法" : "区分生理兴奋与真实心累"}</span>
+        </div>
+        <div class="cal-chips">
+          ${["事多心累", "专注亢奋", "刚喝咖啡/动完", "身体不适"].map(t => `
+            <button class="cal-chip ${this.selectedTag === t ? "selected" : ""}" data-act="pickTag" data-tag="${t}">${t}</button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="detail-sec">
+        <div class="sec-h">
+          <h4>同日生活记录对照</h4>
+          <span>仅列可核对事实</span>
+        </div>
+        ${scene.clues.map(c => `
+          <div class="clue-row">
+            <span class="clue-time">${c.time}</span>
+            <span class="clue-body">${c.text}</span>
+            <span class="clue-tag">${c.module}</span>
+          </div>
+        `).join("")}
+      </div>
+
+      <div class="detail-sec" style="border-bottom:none">
+        <div class="sec-h">
+          <h4>底层生理依据</h4>
+          <span>近 30 天个人基线</span>
+        </div>
+        ${scene.vitals.map(v => `
+          <div class="vital-line">
+            <div>
+              <div class="vital-name">${v.name}</div>
+              <div class="vital-base">${v.base}</div>
+            </div>
+            <div>
+              <div class="vital-num">${v.val}</div>
+              <div class="vital-base" style="text-align:right">${v.note}</div>
+            </div>
+          </div>
+        `).join("")}
+
+        <button class="ghost-link-btn" data-act="openTip">
+          <span>为什么白天采样有间隔？如何加密记录</span>
+          <span>查看说明 ›</span>
+        </button>
+      </div>
+    `;
+  }
+
+  renderModal() {
+    if (this.modal === "thought") {
+      return `
+        <div class="bottom-sheet-mask" data-act="closeModal">
+          <div class="bottom-sheet" onclick="event.stopPropagation()">
+            <div class="sheet-handle"></div>
+            <div class="sheet-title">顺手记入「想法」</div>
+            <p class="sheet-p">已将 15:20–16:45 标记为「事多心累」。是否同时留下一条简短想法，方便日后周报回看？</p>
+            <div class="thought-draft">
+              下午连开两场评审会，待办还剩 5 项没收尾，手腕记录到下午连续偏紧绷。
+            </div>
+            <div class="sheet-actions">
+              <button class="btn-secondary" data-act="closeModal">仅保存校准</button>
+              <button class="btn-primary" data-act="saveThought">存入想法</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    if (this.modal === "samplingTip") {
+      return `
+        <div class="bottom-sheet-mask" data-act="closeModal">
+          <div class="bottom-sheet" onclick="event.stopPropagation()">
+            <div class="sheet-handle"></div>
+            <div class="sheet-title">关于 Apple Watch 采样频率</div>
+            <p class="sheet-p">
+              默认情况下，Apple Watch 在夜间睡眠期间采样最连续，白天每隔约 2～4 小时在手腕安静时自动测一次，因此时间尺上的空白代表未采样而非异常。
+            </p>
+            <p class="sheet-p">
+              如果你希望白天每 15～30 分钟就有一条记录，可在系统「健康 → 心脏 → 房颤历史记录」中开启高频监测（手表每日续航约多消耗 5%～8%，按需自选）。
+            </p>
+            <div class="sheet-actions">
+              <button class="btn-primary" data-act="closeModal">知道了</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    return "";
+  }
+
+  render() {
+    const scene = SCENES[this.sceneKey];
+    const bodyHtml = this.view === "home" ? this.renderHome(scene) : this.renderDetail(scene);
+    this.mount.innerHTML = wrapIosFrame(bodyHtml, this.renderModal());
+
+    this.mount.querySelectorAll("[data-act]").forEach(el => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const act = el.getAttribute("data-act");
+        if (act === "goDetail") { this.view = "detail"; this.render(); }
+        else if (act === "goHome") { this.view = "home"; this.render(); }
+        else if (act === "pickTag") {
+          const tag = el.getAttribute("data-tag");
+          this.selectedTag = tag;
+          if (tag === "事多心累") this.modal = "thought";
+          this.render();
+        }
+        else if (act === "saveThought") {
+          this.savedThought = true;
+          this.modal = null;
+          this.render();
+        }
+        else if (act === "openTip") { this.modal = "samplingTip"; this.render(); }
+        else if (act === "closeModal") { this.modal = null; this.render(); }
+        else if (act === "nextScene" || act === "prevScene") {
+          const keys = Object.keys(SCENES);
+          const idx = keys.indexOf(this.sceneKey);
+          const next = act === "nextScene" ? (idx + 1) % keys.length : (idx - 1 + keys.length) % keys.length;
+          this.setScene(keys[next]);
+        }
+      });
+    });
+  }
+}
+
+const pLeft = new PhoneController("phoneLeft", { initialView: "home", sceneKey: "tense" });
+const pCenter = new PhoneController("phoneCenter", { initialView: "detail", sceneKey: "tense", defaultTag: "事多心累" });
+const pRight = new PhoneController("phoneRight", { initialView: "home", sceneKey: "cold" });
+
+function updateLoupe(sceneKey) {
+  const sc = SCENES[sceneKey];
+  document.getElementById("loupeGraphic").innerHTML = renderRulerSVG(sc, 82);
+}
+updateLoupe("tense");
+
+document.querySelectorAll("#stateControls .seg-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#stateControls .seg-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const sc = btn.getAttribute("data-scene");
+    pLeft.setScene(sc);
+    pCenter.setScene(sc);
+    pRight.setScene(sc === "cold" ? "sparse" : "cold");
+    updateLoupe(sc);
+  });
+});
+
+document.getElementById("lightBtn").addEventListener("click", () => {
+  document.body.classList.remove("dark-theme");
+  document.getElementById("lightBtn").classList.add("active");
+  document.getElementById("darkBtn").classList.remove("active");
+});
+document.getElementById("darkBtn").addEventListener("click", () => {
+  document.body.classList.add("dark-theme");
+  document.getElementById("darkBtn").classList.add("active");
+  document.getElementById("lightBtn").classList.remove("active");
+});
+</script>
+</body>
+</html>

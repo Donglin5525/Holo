@@ -153,6 +153,7 @@
 		5F8FEF3F1EB3415985F0CEA5 /* ProfileChannelContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BC9F24FA03A4472B58097FE /* ProfileChannelContractTests.swift */; };
 		616846A4AB8C2BD03630E7EB /* HoloMemoryReceiptCompatibilityStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72B9CAF239FD35D854D2D22D /* HoloMemoryReceiptCompatibilityStandaloneTests.swift */; };
 		61F2256F97865940EC4FCC46 /* Models/FinanceAnalysisNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64F94EB2952B0CCA36C6B378 /* Models/FinanceAnalysisNavigationTests.swift */; };
+		6219CED88B9AEFFAC93BDB36 /* Models/HealthBodyLoadAnalyzerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 366AFAEDA8F599CD168245EB /* Models/HealthBodyLoadAnalyzerTests.swift */; };
 		64CC2125D96E17D2B2A5C4E8 /* CategoryDefaultIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38047768B578BCEBA8BE74EE /* CategoryDefaultIconTests.swift */; };
 		652421C6301F2A4060B5EDE1 /* Services/Sync/HabitDuplicateRepairStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42BEC2189B60B6640B992358 /* Services/Sync/HabitDuplicateRepairStandaloneTests.swift */; };
 		652EEDA318B8772BE29CB8CF /* Support/PersonalContextIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C122AAA9832F244EDA5D9F1 /* Support/PersonalContextIntegrationTests.swift */; };
@@ -758,6 +759,7 @@
 		34F2DF19F8AC5F811DDF1D2F /* HoloHealthToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloHealthToolTests.swift; sourceTree = "<group>"; };
 		35DF3831A1CDAB1DDE30A5D8 /* HoloMemorySimulatorValidationEnvironmentTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemorySimulatorValidationEnvironmentTests.swift; sourceTree = "<group>"; };
 		360EBE545A6C4372B98F9216 /* CloudRepullServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CloudRepullServiceTests.swift; sourceTree = "<group>"; };
+		366AFAEDA8F599CD168245EB /* Models/HealthBodyLoadAnalyzerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/HealthBodyLoadAnalyzerTests.swift; sourceTree = "<group>"; };
 		371AC1CB73E45FA0F14D5920 /* HoloHabitToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloHabitToolTests.swift; sourceTree = "<group>"; };
 		378FF226E3950F02CDACD309 /* HoloClaimVerifierTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloClaimVerifierTests.swift; sourceTree = "<group>"; };
 		3800B15B8F9B668AB8F1A6C9 /* ThoughtTagConvergenceJobTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThoughtTagConvergenceJobTests.swift; sourceTree = "<group>"; };
@@ -1938,6 +1940,7 @@
 			isa = PBXGroup;
 			children = (
 				FBB06BEFAA95E7A374E7FB6C /* Services/Today/HoloTodaySpendInsightTests.swift */,
+				366AFAEDA8F599CD168245EB /* Models/HealthBodyLoadAnalyzerTests.swift */,
 				A6BD1C72073EBAF49B8EBA0A /* Services/Today/HoloTodayBriefClaimFeedbackTests.swift */,
 				B3003EDC548A6DBEA7948BFC /* Services/Today/HoloTodayBriefClaimsTests.swift */,
 				AFCAF5688C5918BAEE811C7C /* Performance/MainThreadGovernanceTests.swift */,
@@ -2702,6 +2705,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B715ACA4BD6CA07E8B281645 /* Services/Today/HoloTodaySpendInsightTests.swift in Sources */,
+				6219CED88B9AEFFAC93BDB36 /* Models/HealthBodyLoadAnalyzerTests.swift in Sources */,
 				F4C6A12796C135913F0E4F0D /* Services/Today/HoloTodayBriefClaimFeedbackTests.swift in Sources */,
 				3C3FE4B5F14EFAA9AFCA4F06 /* Services/Today/HoloTodayBriefClaimsTests.swift in Sources */,
 				6FEF56F9ED099A5398910BA6 /* Performance/MainThreadGovernanceTests.swift in Sources */,

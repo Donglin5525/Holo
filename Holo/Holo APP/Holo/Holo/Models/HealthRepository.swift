@@ -2184,6 +2184,163 @@ class HealthRepository: ObservableObject {
         }
     }
 
+    // MARK: - 身体负荷（方向 A · 刻度留痕）
+
+    /// 获取指定日期的「身体负荷」快照：复用主睡眠、运动排除、30 天个人基线与当日离散 HRV/心率采样。
+    func fetchBodyLoadSnapshot(
+        for date: Date,
+        nightRecord: HealthNightSleepRecord?,
+        workouts: [WorkoutSessionData],
+        vitals30Days: [DailyVitals]
+    ) async -> BodyLoadDaySnapshot {
+        let calendar = Calendar.current
+        let dayStart = calendar.startOfDay(for: date)
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86400)
+        let mainSession = nightRecord?.mainSession
+
+        if useMockData {
+            var nightVitals: HealthNightVitals?
+            if let mainSession, case .value(let vitals) = await fetchNightVitals(for: mainSession) {
+                nightVitals = vitals
+            }
+            let mock = Self.mockBodyLoadInputs(for: dayStart, calendar: calendar)
+            let effectiveWorkouts = mock.workouts ?? workouts
+            return HealthBodyLoadAnalyzer.analyze(
+                date: dayStart,
+                sleepSession: mainSession,
+                nightVitals: nightVitals,
+                daytimeHRVSamples: mock.hrv,
+                daytimeHeartRates: mock.heartRates,
+                workoutSessions: effectiveWorkouts,
+                baselineDailyVitals: vitals30Days,
+                calendar: calendar
+            )
+        }
+
+        let span = HealthSleepSampleAggregator.Interval(start: dayStart, end: dayEnd)
+        async let hrvOutcome = fetchQuantitySamples(
+            .heartRateVariabilitySDNN,
+            unit: HKUnit.secondUnit(with: .milli),
+            in: span
+        )
+        async let hrOutcome = fetchQuantitySamples(
+            .heartRate,
+            unit: HKUnit.count().unitDivided(by: .minute()),
+            in: span
+        )
+        let nightVitals: HealthNightVitals?
+        if let mainSession, case .value(let resolved) = await fetchNightVitals(for: mainSession) {
+            nightVitals = resolved
+        } else {
+            nightVitals = nil
+        }
+
+        let (resolvedHRV, resolvedHR) = await (hrvOutcome, hrOutcome)
+        let hrvSamples: [HealthVitalSample] = {
+            if case .value(let items) = resolvedHRV { return items }
+            return []
+        }()
+        let hrSamples: [HealthVitalSample] = {
+            if case .value(let items) = resolvedHR { return items }
+            return []
+        }()
+
+        return HealthBodyLoadAnalyzer.analyze(
+            date: dayStart,
+            sleepSession: mainSession,
+            nightVitals: nightVitals,
+            daytimeHRVSamples: hrvSamples,
+            daytimeHeartRates: hrSamples,
+            workoutSessions: workouts,
+            baselineDailyVitals: vitals30Days,
+            calendar: calendar
+        )
+    }
+
+    /// 模拟器确定性身体负荷采样（与真实分析器共用同一套逻辑，按日期稳定演示紧绷/放松/稀疏三种日常态）。
+    nonisolated private static func mockBodyLoadInputs(
+        for dayStart: Date,
+        calendar: Calendar
+    ) -> (hrv: [HealthVitalSample], heartRates: [HealthVitalSample], workouts: [WorkoutSessionData]?) {
+        let todayStart = calendar.startOfDay(for: Date())
+        let daysAgo = calendar.dateComponents([.day], from: dayStart, to: todayStart).day ?? 0
+        func at(_ hour: Int, _ minute: Int) -> Date {
+            calendar.date(bySettingHour: hour, minute: minute, second: 0, of: dayStart)
+                ?? dayStart.addingTimeInterval(TimeInterval(hour * 3600 + minute * 60))
+        }
+
+        let pattern = ((daysAgo % 3) + 3) % 3
+        switch pattern {
+        case 0:
+            // 今天：上午平稳、午间步行排除、15:20 与 16:45 两次紧绷、晚间回落
+            let walk = WorkoutSessionData(
+                id: UUID(),
+                start: at(12, 24),
+                end: at(13, 12),
+                activityTypeRaw: HKWorkoutActivityType.walking.rawValue,
+                typeName: "步行",
+                distanceMeters: 2800,
+                kilocalories: 135,
+                averageHeartRate: 108,
+                maxHeartRate: 122,
+                sourceName: "Apple Watch"
+            )
+            return (
+                hrv: [
+                    HealthVitalSample(date: at(8, 30), value: 49),
+                    HealthVitalSample(date: at(11, 12), value: 46),
+                    HealthVitalSample(date: at(15, 20), value: 35),
+                    HealthVitalSample(date: at(16, 45), value: 29),
+                    HealthVitalSample(date: at(19, 24), value: 47)
+                ],
+                heartRates: [
+                    HealthVitalSample(date: at(8, 30), value: 60),
+                    HealthVitalSample(date: at(15, 20), value: 74),
+                    HealthVitalSample(date: at(16, 45), value: 78)
+                ],
+                workouts: [walk]
+            )
+        case 1:
+            // 昨天：充沛恢复 + 全天放松/平稳
+            let run = WorkoutSessionData(
+                id: UUID(),
+                start: at(16, 0),
+                end: at(16, 38),
+                activityTypeRaw: HKWorkoutActivityType.running.rawValue,
+                typeName: "跑步",
+                distanceMeters: 6200,
+                kilocalories: 390,
+                averageHeartRate: 148,
+                maxHeartRate: 168,
+                sourceName: "Apple Watch"
+            )
+            return (
+                hrv: [
+                    HealthVitalSample(date: at(8, 12), value: 60),
+                    HealthVitalSample(date: at(10, 48), value: 57),
+                    HealthVitalSample(date: at(14, 10), value: 50),
+                    HealthVitalSample(date: at(17, 30), value: 56),
+                    HealthVitalSample(date: at(21, 0), value: 59)
+                ],
+                heartRates: [
+                    HealthVitalSample(date: at(8, 12), value: 56),
+                    HealthVitalSample(date: at(14, 10), value: 62)
+                ],
+                workouts: [run]
+            )
+        default:
+            // 前天：仅 2 次采样（验证空白留白）
+            return (
+                hrv: [
+                    HealthVitalSample(date: at(9, 36), value: 52),
+                    HealthVitalSample(date: at(19, 48), value: 47)
+                ],
+                heartRates: [],
+                workouts: []
+            )
+        }
+    }
+
 }
 
 // MARK: - HealthError

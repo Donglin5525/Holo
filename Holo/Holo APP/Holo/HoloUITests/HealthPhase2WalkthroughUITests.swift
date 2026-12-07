@@ -35,20 +35,26 @@ final class HealthPhase2WalkthroughUITests: XCTestCase {
         return app.descendants(matching: .any).matching(NSPredicate(format: subs)).firstMatch
     }
 
-    /// 指标卡（详情入口）：label 形如「睡眠、7.3、目标 8.0h」，以「名称、」开头。
-    /// 不能用 CONTAINS 裸名称：看板底部近 7 天趋势区还有同名「睡眠/步数」切换标签，
-    /// firstMatch 曾误中底部标签导致点击不跳详情（2026-09-20 验收定性后修正定位口径）。
+    /// 指标卡（详情入口）：顶部四宫格按钮的 label 为指标名且带 value（如「7.1 小时」），
+    /// 底部近 7 天趋势切换分段按钮无 value（2026-12-07 兼容新旧无障碍结构）。
     private func metricChip(_ variants: [String]) -> XCUIElement {
-        let subs = variants.map { "label BEGINSWITH '" + $0 + "、'" }.joined(separator: " OR ")
-        return app.buttons.matching(NSPredicate(format: subs)).firstMatch
+        let exactWithValue = variants.map { "(label == '" + $0 + "' AND value != nil)" }.joined(separator: " OR ")
+        let legacyPrefix = variants.map { "label BEGINSWITH '" + $0 + "、'" }.joined(separator: " OR ")
+        return app.buttons.matching(NSPredicate(format: "\(exactWithValue) OR \(legacyPrefix)")).firstMatch
     }
 
-    /// 首页 → 健康看板（以「身体状态」入口出现为达位判据）
+    /// 首页 → 健康看板（以「身体负荷」主卡片出现为达位判据）
     private func openHealthDashboard() {
         let health = button(labelContains: ["健康"])
         _ = health.waitForExistence(timeout: 12)
         health.tap()
-        _ = button(labelContains: ["身体状态", "身體狀態"]).waitForExistence(timeout: 12)
+        _ = bodyLoadCard().waitForExistence(timeout: 12)
+    }
+
+    private func bodyLoadCard() -> XCUIElement {
+        let byId = app.buttons["health.bodyLoad.card"]
+        if byId.exists { return byId }
+        return button(labelContains: ["身体负荷", "身體負荷"])
     }
 
     private func attach(_ name: String) {
@@ -62,9 +68,10 @@ final class HealthPhase2WalkthroughUITests: XCTestCase {
 
     func test_phase2_dashboard_showsVitalsEntry() throws {
         openHealthDashboard()
-        XCTAssertTrue(button(labelContains: ["身体状态", "身體狀態"]).exists, "看板应有身体状态窄入口")
+        XCTAssertTrue(bodyLoadCard().exists, "看板应有身体负荷平行主卡片")
+        XCTAssertFalse(button(labelContains: ["身体状态", "身體狀態"]).exists, "旧底部身体状态窄入口应已合并移除")
         sleep(1)
-        attach("01_dashboard_vitals_entry")
+        attach("01_dashboard_body_load_card")
     }
 
     func test_phase2_sleepDetail_showsTimelineCard() throws {
@@ -95,13 +102,18 @@ final class HealthPhase2WalkthroughUITests: XCTestCase {
 
     func test_phase2_vitalsView_showsThreeVitals() throws {
         openHealthDashboard()
-        button(labelContains: ["身体状态", "身體狀態"]).tap()
+        bodyLoadCard().tap()
+        let calibration = anyElement(labelContains: ["体感校准", "體感校準"])
+        XCTAssertTrue(calibration.waitForExistence(timeout: 12), "身体负荷详情页应有体感校准区")
+        attach("04_body_load_detail_top")
+
+        app.scrollViews.firstMatch.swipeUp()
         let resting = anyElement(labelContains: ["静息心率", "靜息心率"])
-        XCTAssertTrue(resting.waitForExistence(timeout: 12), "身体状态页应有静息心率行")
+        XCTAssertTrue(resting.waitForExistence(timeout: 12), "身体负荷详情页底部应合并展示静息心率行")
         XCTAssertTrue(anyElement(labelContains: ["心率变异性", "心率變異性"]).exists, "应有 HRV 行")
         XCTAssertTrue(anyElement(labelContains: ["呼吸频率", "呼吸頻率"]).exists, "应有呼吸频率行")
         sleep(1)
-        attach("04_vitals_view")
+        attach("04_body_load_detail_vitals")
     }
 
     // MARK: - 边缘右滑返回（2026-09-16 睡眠详情黑屏事故回归锁定）
@@ -144,10 +156,9 @@ final class HealthPhase2WalkthroughUITests: XCTestCase {
 
         // 必须断言 isHittable：事故路径里整个模块被 .offset 滑出屏外后元素仍留在
         // AX 树上（offset 只挪渲染不挪 AX 存在性），只断言 existence 会假绿。
-        let vitalsEntry = button(labelContains: ["身体状态", "身體狀態"])
-        XCTAssertTrue(vitalsEntry.waitForExistence(timeout: 8), "睡眠详情页边缘右滑应返回健康看板")
+        let loadCard = bodyLoadCard()
+        XCTAssertTrue(loadCard.waitForExistence(timeout: 8), "睡眠详情页边缘右滑应返回健康看板")
         attach("sleep_edge_back_dashboard")
-        // 身体状态入口已移到看板下方；检查屏内睡眠卡，仍能拦截整层被滑出屏幕的事故。
         XCTAssertTrue(waitHittable(metricChip(["睡眠"])), "返回后的睡眠指标卡应在屏幕内可交互")
         XCTAssertFalse(
             anyElement(labelContains: ["整晚睡眠时间轴", "整晚睡眠時間軸"]).exists,
@@ -185,9 +196,9 @@ final class HealthPhase2WalkthroughUITests: XCTestCase {
     /// 方向约定与产品一致：右滑 = 手指向右移动 = 切前一天；左滑 = 手指向左移动 = 切后一天。
     /// （2026-09-20 验收修正：原实现方向写反，标称「右滑」实际手指向左，在今天封顶下必失败）
     /// dy 取 0.82：避开指标卡（误触会进详情）与底部趋势标签，落在无点击行为的内容区。
-    private func horizontalContentDrag(rightward: Bool) {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: rightward ? 0.3 : 0.7, dy: 0.82))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: rightward ? 0.7 : 0.3, dy: 0.82))
+    private func horizontalContentDrag(rightward: Bool, dy: CGFloat = 0.82) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: rightward ? 0.3 : 0.7, dy: dy))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: rightward ? 0.7 : 0.3, dy: dy))
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 
@@ -261,18 +272,18 @@ final class HealthPhase2WalkthroughUITests: XCTestCase {
             "应已进入睡眠详情页"
         )
 
-        // 详情页右滑 → 前一天
-        horizontalContentDrag(rightward: true)
+        // 详情页右滑 → 前一天（dy = 0.30 落在顶部摘要区，避开下方带 .daySwipeExcluded() 的时间轴卡）
+        horizontalContentDrag(rightward: true, dy: 0.30)
         XCTAssertTrue(todayQuickButton().waitForExistence(timeout: 5), "详情页右滑应切到前一天")
 
         // 左滑 → 回今天
-        horizontalContentDrag(rightward: false)
+        horizontalContentDrag(rightward: false, dy: 0.30)
         XCTAssertTrue(button(labelContains: ["今天 ·"]).waitForExistence(timeout: 5), "详情页左滑应切回今天")
 
         // 边缘右滑只应返回看板，不应顺带切天（看板日期仍是今天）
         edgeSwipeRight()
-        let vitalsEntry = button(labelContains: ["身体状态", "身體狀態"])
-        XCTAssertTrue(vitalsEntry.waitForExistence(timeout: 8), "详情页边缘右滑应返回健康看板")
+        let loadCard = bodyLoadCard()
+        XCTAssertTrue(loadCard.waitForExistence(timeout: 8), "详情页边缘右滑应返回健康看板")
         XCTAssertTrue(waitHittable(metricChip(["睡眠"])), "返回后的睡眠指标卡应在屏幕内可交互")
         XCTAssertTrue(
             button(labelContains: ["今天 ·"]).waitForExistence(timeout: 5),
@@ -331,31 +342,45 @@ final class HoloPolishHealthUITests: XCTestCase {
     func testDateNavigatorLight() throws { try verifyDateNavigator(dark: false, large: false) }
     func testDateNavigatorDarkAccessibilitySize() throws { try verifyDateNavigator(dark: true, large: true) }
 
+    private func openBodyLoadDetail(in app: XCUIApplication) {
+        let entry = app.buttons["health.bodyLoad.card"].firstMatch
+        let fallback = app.buttons.matching(NSPredicate(format: "label CONTAINS '身体负荷'")).firstMatch
+        let target = entry.exists ? entry : fallback
+        if !target.isHittable { app.swipeUp() }
+        XCTAssertTrue(target.waitForExistence(timeout: 8))
+        target.tap()
+    }
+
     func testSparseVitalsHasReadableUnitAndRealPointCount() throws {
         let app = launch(points: 1)
-        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS '身体状态'")).firstMatch
-        if !entry.isHittable { app.swipeUp() }
-        XCTAssertTrue(entry.waitForExistence(timeout: 8))
-        entry.tap()
+        openBodyLoadDetail(in: app)
+        XCTAssertTrue(app.staticTexts["与个人 30 天常态对比"].waitForExistence(timeout: 10))
+        app.scrollViews.firstMatch.swipeUp()
+        if !app.staticTexts["静息心率"].isHittable {
+            app.scrollViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(app.staticTexts["静息心率"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'bpm'")).firstMatch.exists,
                       "最新值必须连同单位展示")
         let trend = app.descendants(matching: .any).matching(identifier: "health.vitals.trend").firstMatch
         XCTAssertTrue(trend.waitForExistence(timeout: 5))
-        capture(app, "精修-身体状态-单点稀疏态")
+        capture(app, "精修-身体负荷-单点稀疏态")
         XCTAssertEqual(trend.value as? String, "1 条记录", "最稀疏状态保留真实单点，不填零或伪造基线")
     }
 
     func testEmptyVitalsShowsAuthorizationExit() throws {
         let app = launch(points: 0)
-        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS '身体状态'")).firstMatch
-        if !entry.isHittable { app.swipeUp() }
-        entry.tap()
+        openBodyLoadDetail(in: app)
+        XCTAssertTrue(app.staticTexts["与个人 30 天常态对比"].waitForExistence(timeout: 10))
+        app.scrollViews.firstMatch.swipeUp()
+        if !app.buttons["重新授权健康数据"].isHittable {
+            app.scrollViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(app.staticTexts["暂无体征数据"].waitForExistence(timeout: 10))
         let authorize = app.buttons["重新授权健康数据"]
         XCTAssertTrue(authorize.exists)
         XCTAssertTrue(authorize.isHittable)
-        capture(app, "精修-身体状态-空态")
+        capture(app, "精修-身体负荷-空态")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '0 bpm'")).firstMatch.exists)
     }
 }

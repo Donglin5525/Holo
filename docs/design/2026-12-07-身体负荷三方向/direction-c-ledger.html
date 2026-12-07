@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方向 C 恢复与消耗双栏（精力账本派）— Holo 身体负荷原型</title>
+<style>
+:root {
+  --board-bg: #0C0C0E;
+  --board-surface: #17171B;
+  --board-ink: #F2EFE9;
+  --board-sub: #B2ADA5;
+  --board-line: rgba(242,239,233,0.16);
+
+  --app-bg: #0E0E10;
+  --app-surface: #18181B;
+  --app-inset: #222226;
+  --app-text: #F5F5F5;
+  --app-text2: #B3B3B8;
+  --app-border: #2C2C30;
+  --app-action: #FF8A5C;
+  --app-on-action: #141417;
+  --app-relax: #86C399;
+  --app-steady: #A5B9CF;
+  --app-tense: #FFBE6A;
+  --app-high: #EDA49B;
+  --app-sleep: #73ABDA;
+  --serif: "Songti SC", "STSong", "New York", Georgia, serif;
+  --sans: -apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+
+body.light-theme {
+  --board-bg: #E5E7EB;
+  --board-surface: #F3F4F6;
+  --board-ink: #1C1917;
+  --board-sub: #524E4A;
+  --board-line: rgba(28,25,23,0.16);
+
+  --app-bg: #FDFCF8;
+  --app-surface: #FFFFFF;
+  --app-inset: #F7F1EA;
+  --app-text: #2C2925;
+  --app-text2: #5C5750;
+  --app-border: #E5DFD3;
+  --app-action: #C2410C;
+  --app-on-action: #FFFFFF;
+  --app-relax: #2F6642;
+  --app-steady: #36495E;
+  --app-tense: #8A3F08;
+  --app-high: #A8382B;
+  --app-sleep: #4980AC;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  background: var(--board-bg);
+  color: var(--board-ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 28px 24px 48px;
+  -webkit-font-smoothing: antialiased;
+}
+.container { max-width: 1440px; margin: 0 auto; }
+
+.top-manifesto {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 20px;
+  border-bottom: 1.5px solid var(--board-line);
+}
+.dir-pill {
+  display: inline-block;
+  background: var(--app-action);
+  color: var(--app-on-action);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+.board-title {
+  font-family: var(--serif);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.22;
+}
+.board-desc {
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--board-sub);
+  max-width: 780px;
+}
+.nav-switch { display: inline-flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.nav-link {
+  text-decoration: none;
+  font-size: 13.5px;
+  color: var(--board-ink);
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--board-line);
+  background: var(--board-surface);
+}
+.nav-link.current { border-color: var(--app-action); color: var(--app-action); font-weight: 600; }
+
+.ctrl-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.seg-box {
+  display: inline-flex;
+  background: rgba(255,255,255,0.09);
+  padding: 3px;
+  border-radius: 10px;
+  gap: 2px;
+}
+body.light-theme .seg-box { background: rgba(0,0,0,0.08); }
+.seg-btn {
+  border: none; background: transparent; color: var(--board-sub);
+  font-size: 13.5px; font-weight: 500; padding: 6px 12px; border-radius: 7px; cursor: pointer;
+}
+.seg-btn.active { background: var(--app-surface); color: var(--app-text); }
+
+/* 原生 1:1 三屏错落矩阵（无 zoom 缩放） */
+.matrix-stage {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(3, 398px);
+  gap: 28px;
+  justify-content: center;
+  align-items: start;
+}
+@media (max-width: 1300px) { .matrix-stage { grid-template-columns: 1fr; justify-items: center; } }
+.m-col { display: flex; flex-direction: column; gap: 12px; }
+.m-col:nth-child(2) { margin-top: 24px; }
+.m-head b { font-family: var(--serif); font-size: 18px; display: block; }
+.m-head span { font-size: 14px; color: var(--board-sub); }
+
+.ios-wrapper {
+  display: inline-block; padding: 11px; background: #000; border-radius: 56px;
+  box-shadow: 0 0 0 2px #2e2e33, 0 24px 60px rgba(0,0,0,0.48); position: relative;
+}
+body.light-theme .ios-wrapper { box-shadow: 0 0 0 2px #27272a, 0 20px 48px rgba(0,0,0,0.18); }
+.ios-screen {
+  position: relative; width: 376px; height: 808px; border-radius: 46px;
+  overflow: hidden; background: var(--app-bg); color: var(--app-text);
+}
+.ios-statusbar {
+  position: absolute; top: 0; left: 0; right: 0; height: 54px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 32px; font-size: 15px; font-weight: 600; z-index: 20; pointer-events: none;
+}
+.ios-island {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  width: 122px; height: 35px; background: #000; border-radius: 999px; z-index: 30;
+}
+.ios-icons { display: flex; align-items: center; gap: 6px; }
+.sig-bars { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+.sig-bar { width: 3px; background: currentColor; border-radius: 1px; }
+.bat-box { width: 25px; height: 12px; border: 1.5px solid currentColor; border-radius: 3px; padding: 1.5px; }
+.bat-fill { width: 64%; height: 100%; background: currentColor; border-radius: 1px; }
+.ios-content {
+  position: absolute; top: 54px; left: 0; right: 0; bottom: 28px;
+  overflow-y: auto; padding: 0 18px 24px; scrollbar-width: none;
+}
+.ios-content::-webkit-scrollbar { display: none; }
+.ios-home-ind {
+  position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%);
+  width: 136px; height: 5px; background: rgba(160,160,168,0.45); border-radius: 999px;
+}
+
+.app-topbar { display: flex; align-items: center; height: 48px; margin-top: 4px; }
+.circle-btn {
+  width: 40px; height: 40px; border-radius: 50%; background: var(--app-surface);
+  border: 1px solid var(--app-border); display: flex; align-items: center; justify-content: center;
+  color: var(--app-text); font-size: 16px; cursor: pointer;
+}
+.page-h1 { font-size: 26px; font-weight: 700; margin-left: 10px; }
+.date-nav { display: flex; align-items: center; height: 38px; margin: 4px 0 10px; }
+.date-text { font-size: 15px; font-weight: 600; }
+.today-chip {
+  margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--app-action);
+  background: var(--app-inset); padding: 4px 11px; border-radius: 999px;
+}
+
+.holo-surface {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.ledger-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 14px 16px 11px;
+}
+.ledger-head b { font-size: 15px; font-weight: 600; }
+.ledger-head span { font-size: 12.5px; color: var(--app-text2); }
+
+.ledger-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--app-border);
+  border-bottom: 1px solid var(--app-border);
+}
+.l-col { padding: 14px 15px; }
+.l-col:first-child { border-right: 1px solid var(--app-border); }
+.l-kicker { font-size: 12.5px; color: var(--app-text2); }
+.l-big {
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 700;
+  margin-top: 5px;
+  line-height: 1.15;
+}
+.l-sub {
+  font-size: 14px;
+  color: var(--app-text2);
+  margin-top: 5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-foot { padding: 12px 16px 14px; }
+.balance-row {
+  display: flex; justify-content: space-between; font-size: 13.5px; margin-bottom: 6px;
+}
+.balance-bar {
+  height: 6px; border-radius: 99px; background: var(--app-inset); overflow: hidden;
+}
+.balance-fill { height: 100%; border-radius: 99px; transition: width .25s ease; }
+
+.todo-synergy {
+  margin-top: 11px;
+  padding: 10px 12px;
+  background: var(--app-inset);
+  border-radius: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.todo-synergy p { font-size: 14px; color: var(--app-text); white-space: nowrap; }
+.synergy-btn {
+  flex: none;
+  border: none;
+  background: var(--app-action);
+  color: var(--app-on-action);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.task-pick-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--app-border);
+  font-size: 14px;
+  cursor: pointer;
+}
+.task-check {
+  width: 22px; height: 22px; border-radius: 6px;
+  border: 1.5px solid var(--app-border);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px;
+}
+.task-check.checked {
+  background: var(--app-action);
+  border-color: var(--app-action);
+  color: var(--app-on-action);
+  font-weight: 700;
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="top-manifesto">
+    <div>
+      <div class="dir-pill">方向 C 精力账本派（默认深色演示）</div>
+      <h1 class="board-title">恢复进账 × 日间消耗（双栏身体余量）</h1>
+      <p class="board-desc">
+        借用 Holo 记账用户熟悉的「收支平衡」直觉：左边看昨晚睡醒补充了多少底子（进账），右边看白天安静时段消耗了多少神经紧绷度（出账），直接服务于「今天待办要不要减负」。
+      </p>
+      <nav class="nav-switch">
+        <a class="nav-link" href="index.html">返回三方向对比总览</a>
+        <a class="nav-link" href="direction-a-scale.html">方向 A 刻度留痕</a>
+        <a class="nav-link" href="direction-b-editorial.html">方向 B 晨间查房笺</a>
+        <a class="nav-link current" href="direction-c-ledger.html">方向 C 恢复与消耗双栏</a>
+      </nav>
+    </div>
+
+    <div class="ctrl-row">
+      <div class="seg-box" id="cStateSeg">
+        <button class="seg-btn active" data-st="overload">底子弱 + 待办满</button>
+        <button class="seg-btn" data-st="good">进大于出（充沛）</button>
+      </div>
+      <div class="seg-box">
+        <button class="seg-btn active" id="cDarkBtn">Holo 深色</button>
+        <button class="seg-btn" id="cLightBtn">Holo 浅色</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="matrix-stage">
+    <div class="m-col">
+      <div class="m-head">
+        <b>健康首页（双栏收支主卡片）</b>
+        <span>左看晨起恢复，右看日间负荷，点击卡片即可交互</span>
+      </div>
+      <div id="cPhone1"></div>
+    </div>
+
+    <div class="m-col">
+      <div class="m-head">
+        <b>跨模块联动（一键顺延非急待办）</b>
+        <span>当身体余量吃紧且待办 ≥6 项时，勾选两件挪到明天</span>
+      </div>
+      <div id="cPhone2"></div>
+    </div>
+
+    <div class="m-col">
+      <div class="m-head">
+        <b>双栏详情（采样明细与三项体征）</b>
+        <span>拆分夜间与日间采样依据，并收口原 30 天体征趋势</span>
+      </div>
+      <div id="cPhone3"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+function cFrame(inner) {
+  return `
+    <div class="ios-wrapper">
+      <div class="ios-screen">
+        <div class="ios-statusbar">
+          <span>21:15</span>
+          <div class="ios-icons">
+            <div class="sig-bars">
+              <div class="sig-bar" style="height:4px"></div>
+              <div class="sig-bar" style="height:6px"></div>
+              <div class="sig-bar" style="height:9px"></div>
+              <div class="sig-bar" style="height:11px"></div>
+            </div>
+            <div class="bat-box"><div class="bat-fill"></div></div>
+          </div>
+        </div>
+        <div class="ios-island"></div>
+        <div class="ios-content">${inner}</div>
+        <div class="ios-home-ind"></div>
+      </div>
+    </div>
+  `;
+}
+
+let cState = "overload";
+let deferredTasks = [true, true, false, false];
+let deferConfirmed = false;
+let cReason = "事多心累";
+
+function renderC1() {
+  const over = cState === "overload";
+  const html = `
+    <div class="app-topbar">
+      <button class="circle-btn">‹</button>
+      <div class="page-h1">健康</div>
+      <button class="circle-btn" style="margin-left:auto">↻</button>
+    </div>
+    <div class="date-nav">
+      <span class="date-text">${over ? "12月7日 周一" : "12月6日 周日"}</span>
+      <span class="today-chip">今天</span>
+    </div>
+
+    <div class="holo-surface" style="padding:13px 16px">
+      <div style="display:flex;align-items:center;gap:12px">
+        <svg width="56" height="56" viewBox="0 0 56 56">
+          <circle cx="28" cy="28" r="22" fill="none" stroke="var(--app-border)" stroke-width="5"/>
+          <circle cx="28" cy="28" r="22" fill="none" stroke="var(--app-action)" stroke-width="5" stroke-dasharray="${over ? "68 140" : "118 140"}" stroke-linecap="round" transform="rotate(-90 28 28)"/>
+          <circle cx="28" cy="28" r="14" fill="none" stroke="var(--app-border)" stroke-width="5"/>
+          <circle cx="28" cy="28" r="14" fill="none" stroke="var(--app-sleep)" stroke-width="5" stroke-dasharray="${over ? "52 88" : "78 88"}" stroke-linecap="round" transform="rotate(-90 28 28)"/>
+        </svg>
+        <div>
+          <b style="font-size:15px">${over ? "一项已达标" : "三项已达标"}</b>
+          <p style="font-size:14px;color:var(--app-text2);margin-top:2px">
+            ${over ? "主睡眠 5 小时 50 分（差 1.2 小时）" : "主睡眠 7 小时 46 分，运动 38 分钟"}
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div class="holo-surface" id="cMainCard" style="cursor:pointer">
+      <div class="ledger-head">
+        <b>身体负荷</b>
+        <span>较近 30 天常态 ›</span>
+      </div>
+      <div class="ledger-cols">
+        <div class="l-col">
+          <div class="l-kicker">晨起恢复（睡眠底子）</div>
+          <div class="l-big" style="color:${over ? "var(--app-tense)" : "var(--app-relax)"}">${over ? "偏弱" : "充沛"}</div>
+          <div class="l-sub">${over ? "夜间 HRV 38 ms<br>低于平时 (46–58)" : "夜间 HRV 61 ms<br>高于平时常态"}</div>
+        </div>
+        <div class="l-col">
+          <div class="l-kicker">日间负荷（安静采样）</div>
+          <div class="l-big" style="color:${over ? "var(--app-high)" : "var(--app-relax)"}">${over ? "高负荷" : "放松"}</div>
+          <div class="l-sub">${over ? "4 次采样中 2 次紧绷<br>峰值出现在 16:45" : "5 次安静采样平稳<br>慢跑时段已排除"}</div>
+        </div>
+      </div>
+
+      <div class="ledger-foot">
+        <div class="balance-row">
+          <span style="color:var(--app-text2)">今日身体余量</span>
+          <span style="font-weight:600;color:${over ? "var(--app-tense)" : "var(--app-relax)"}">${over ? "余量紧缺（宜早休）" : "余量充裕"}</span>
+        </div>
+        <div class="balance-bar">
+          <div class="balance-fill" style="width:${over ? "28%" : "82%"};background:${over ? "var(--app-tense)" : "var(--app-relax)"}"></div>
+        </div>
+
+        ${over ? `
+          <div class="todo-synergy" onclick="event.stopPropagation()">
+            <p>${deferConfirmed ? "已顺延 2 项非紧急待办" : "剩 6 项待办，恢复偏慢"}</p>
+            <button class="synergy-btn" id="cQuickDefer">${deferConfirmed ? "已减负" : "挑两件挪后"}</button>
+          </div>
+        ` : ""}
+      </div>
+    </div>
+
+    <div class="holo-surface" style="padding:14px 16px">
+      <b style="font-size:15px">近 14 天作息回顾</b>
+      <p style="font-size:14px;color:var(--app-text2);margin-top:5px">近两周入睡时间比此前晚约 35 分钟 ›</p>
+    </div>
+  `;
+  const mount = document.getElementById("cPhone1");
+  mount.innerHTML = cFrame(html);
+  const qBtn = mount.querySelector("#cQuickDefer");
+  if (qBtn) {
+    qBtn.addEventListener("click", () => {
+      deferConfirmed = !deferConfirmed;
+      renderAllC();
+    });
+  }
+  mount.querySelector("#cMainCard").addEventListener("click", () => {
+    cState = cState === "overload" ? "good" : "overload";
+    renderAllC();
+  });
+}
+
+function renderC2() {
+  const tasks = [
+    { name: "整理季度订阅账单分类", tag: "非紧急（财务）" },
+    { name: "备份相册旧截图归档", tag: "非紧急（日常）" },
+    { name: "确认明天早会提纲", tag: "今日必做" },
+    { name: "回复客户合同修订稿", tag: "今日必做" }
+  ];
+  const count = deferredTasks.filter(Boolean).length;
+  const html = `
+    <div class="app-topbar">
+      <button class="circle-btn">‹</button>
+      <div class="page-h1" style="font-size:20px">今日待办减负</div>
+    </div>
+
+    <div class="holo-surface" style="padding:15px 16px;margin-top:8px">
+      <div style="font-size:13px;color:var(--app-text2)">联动原因</div>
+      <div style="font-family:var(--serif);font-size:20px;font-weight:700;margin-top:4px;color:var(--app-tense)">
+        昨晚恢复偏弱 + 下午高负荷
+      </div>
+      <p style="font-size:14px;color:var(--app-text2);margin-top:6px;line-height:1.55">
+        近 30 天记录显示，当你带着高负荷熬夜清任务时，次日入睡普遍推迟 50 分钟以上。挑两件不急的事挪到明天：
+      </p>
+    </div>
+
+    <div class="holo-surface" style="padding:6px 16px">
+      ${tasks.map((t, idx) => `
+        <div class="task-pick-row" data-tidx="${idx}" style="${idx === tasks.length - 1 ? "border-bottom:none" : ""}">
+          <div>
+            <div style="font-weight:500">${t.name}</div>
+            <div style="font-size:12.5px;color:var(--app-text2);margin-top:2px">${t.tag}</div>
+          </div>
+          <div class="task-check ${deferredTasks[idx] ? "checked" : ""}">${deferredTasks[idx] ? "✓" : ""}</div>
+        </div>
+      `).join("")}
+    </div>
+
+    <button id="confirmDeferBtn" style="width:100%;height:44px;border:none;border-radius:12px;background:var(--app-action);color:var(--app-on-action);font-size:14.5px;font-weight:600;cursor:pointer;margin-top:6px">
+      ${deferConfirmed ? "已顺延至明天上午" : `将选中的 ${count} 项顺延至明天`}
+    </button>
+  `;
+  const mount = document.getElementById("cPhone2");
+  mount.innerHTML = cFrame(html);
+  mount.querySelectorAll("[data-tidx]").forEach(row => {
+    row.addEventListener("click", () => {
+      const i = Number(row.getAttribute("data-tidx"));
+      deferredTasks[i] = !deferredTasks[i];
+      deferConfirmed = false;
+      renderC2();
+    });
+  });
+  mount.querySelector("#confirmDeferBtn").addEventListener("click", () => {
+    deferConfirmed = true;
+    renderAllC();
+  });
+}
+
+function renderC3() {
+  const tags = ["事多心累", "专注亢奋", "刚喝咖啡/动完", "身体不适"];
+  const html = `
+    <div class="app-topbar">
+      <button class="circle-btn">‹</button>
+      <div class="page-h1" style="font-size:20px">恢复与负荷明细</div>
+    </div>
+
+    <div class="holo-surface" style="margin-top:8px">
+      <div class="ledger-cols" style="border-top:none">
+        <div class="l-col">
+          <div class="l-kicker">夜间睡眠采样 (8 点)</div>
+          <div class="l-big" style="color:var(--app-tense)">38 ms</div>
+          <div class="l-sub">01:40–07:30 主睡眠<br>常态 46–58 ms</div>
+        </div>
+        <div class="l-col">
+          <div class="l-kicker">日间安静采样 (4 点)</div>
+          <div class="l-big" style="color:var(--app-high)">2 次紧绷</div>
+          <div class="l-sub">10:15 平稳 / 14:50 紧绷<br>16:45 高负荷 / 20:10 回落</div>
+        </div>
+      </div>
+      <div style="padding:12px 16px">
+        <div style="font-size:14px;color:var(--app-text2);margin-bottom:8px">校准 16:45 高负荷体感：</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          ${tags.map(t => `
+            <button data-ctag="${t}" style="border:1px solid var(--app-border);background:${cReason === t ? "var(--app-action)" : "var(--app-inset)"};color:${cReason === t ? "var(--app-on-action)" : "var(--app-text)"};font-size:12.5px;font-weight:${cReason === t ? "600" : "400"};padding:5px 10px;border-radius:999px;cursor:pointer">${t}</button>
+          `).join("")}
+        </div>
+      </div>
+    </div>
+
+    <div class="holo-surface" style="padding:14px 16px">
+      <b style="font-size:15px">近 30 天三项体征基线（原身体状态并入）</b>
+      <svg viewBox="0 0 300 46" style="width:100%;height:46px;margin:8px 0 4px">
+        <rect x="0" y="12" width="300" height="20" rx="4" fill="var(--app-inset)"/>
+        <polyline fill="none" stroke="var(--app-steady)" stroke-width="2" points="8,24 62,18 118,22 174,19 232,34 288,38"/>
+        <circle cx="288" cy="38" r="3.5" fill="var(--app-high)"/>
+      </svg>
+      <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--app-border);font-size:14px">
+        <span>安静心率</span><span style="font-variant-numeric:tabular-nums">68 bpm（常态 58–63）</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--app-border);font-size:14px">
+        <span>心率变异性</span><span style="font-variant-numeric:tabular-nums">34 ms（常态 46–58）</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px">
+        <span>夜间呼吸频率</span><span style="font-variant-numeric:tabular-nums">15.4 次/分（常态内）</span>
+      </div>
+    </div>
+
+    <p style="font-size:14px;color:var(--app-text2);line-height:1.6;padding:4px 4px">
+      提示：前 7 天积累期仅记录数值不作偏离判定；重度手表用户可在苹果健康开启房颤历史记录以获得每 15 分钟一次的高密采样。
+    </p>
+  `;
+  const mount = document.getElementById("cPhone3");
+  mount.innerHTML = cFrame(html);
+  mount.querySelectorAll("[data-ctag]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      cReason = btn.getAttribute("data-ctag");
+      renderC3();
+    });
+  });
+}
+
+function renderAllC() {
+  renderC1();
+  renderC2();
+  renderC3();
+}
+renderAllC();
+
+document.querySelectorAll("#cStateSeg .seg-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#cStateSeg .seg-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    cState = btn.getAttribute("data-st");
+    renderAllC();
+  });
+});
+
+document.getElementById("cDarkBtn").addEventListener("click", () => {
+  document.body.classList.remove("light-theme");
+  document.getElementById("cDarkBtn").classList.add("active");
+  document.getElementById("cLightBtn").classList.remove("active");
+});
+document.getElementById("cLightBtn").addEventListener("click", () => {
+  document.body.classList.add("light-theme");
+  document.getElementById("cLightBtn").classList.add("active");
+  document.getElementById("cDarkBtn").classList.remove("active");
+});
+</script>
+</body>
+</html>
