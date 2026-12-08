@@ -201,7 +201,7 @@ extension FinanceRepository {
         )
         if let legacy = try? context.fetch(legacyRequest).first {
             legacy.name = FinancePendingCategory.currentName
-            legacy.icon = "questionmark.circle.fill"
+            legacy.icon = "cat_other_exp"
             legacy.color = HoloEntityPalette.wheat.lightHex
             legacy.isSystem = true
             try? context.save()
@@ -229,7 +229,7 @@ extension FinanceRepository {
             parentId = Category.create(
                 in: context,
                 name: parentName,
-                icon: Category.parentIconMapping[parentName] ?? "questionmark.folder.fill",
+                icon: Category.parentIconMapping[parentName] ?? "cat_other_exp",
                 color: type == .expense ? HoloEntityPalette.warmStone.lightHex : HoloEntityPalette.celadon.lightHex,
                 type: type.rawValue,
                 isDefault: true,
@@ -241,7 +241,7 @@ extension FinanceRepository {
         let category = Category.create(
             in: context,
             name: FinancePendingCategory.currentName,
-            icon: "questionmark.circle.fill",
+            icon: "cat_other_exp",
             color: HoloEntityPalette.wheat.lightHex,
             type: type.rawValue,
             isDefault: false,

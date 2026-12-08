@@ -407,7 +407,7 @@ struct TransactionRowView: View {
 
     /// 分类图标
     private var categoryIcon: some View {
-        let iconName = transaction.category?.icon ?? "questionmark.folder.fill"
+        let iconName = transaction.category?.icon ?? "cat_other_exp"
         return CategoryIconBadge(iconName: iconName, color: categoryColor, diameter: (isCompact || ledgerStyle) ? 40 : 48)
     }
 
@@ -446,13 +446,13 @@ struct TransactionRowView: View {
     /// （2026-10-30 性能审计 C9；缓存范式同 TaskQuadrantBoardView）
     private static let sameYearFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("MMMdHHmm")
+        f.setLocalizedDateFormatFromTemplate("MMMd")
         return f
     }()
 
     private static let crossYearFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("yMMMdHHmm")
+        f.setLocalizedDateFormatFromTemplate("yMMMd")
         return f
     }()
 

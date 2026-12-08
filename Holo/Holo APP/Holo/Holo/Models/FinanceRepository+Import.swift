@@ -93,7 +93,7 @@ extension FinanceRepository {
                         parentCategory = Category.create(
                             in: context,
                             name: item.primaryCategory,
-                            icon: "questionmark.folder.fill",
+                            icon: "cat_other_exp",
                             color: "#64748B",
                             type: typeStr,
                             isDefault: false,
@@ -107,7 +107,7 @@ extension FinanceRepository {
                     let childCategory = Category.create(
                         in: context,
                         name: item.subCategory,
-                        icon: "questionmark.circle.fill",
+                        icon: "cat_other_exp",
                         color: parentCategory.color,
                         type: typeStr,
                         isDefault: false,
@@ -278,7 +278,7 @@ extension FinanceRepository {
                             parentCategory = Category.create(
                                 in: context,
                                 name: item.primaryCategory,
-                                icon: "questionmark.folder.fill",
+                                icon: "cat_other_exp",
                                 color: "#64748B",
                                 type: typeStr,
                                 isDefault: false,
@@ -292,7 +292,7 @@ extension FinanceRepository {
                         let childCategory = Category.create(
                             in: context,
                             name: item.subCategory,
-                            icon: "questionmark.circle.fill",
+                            icon: "cat_other_exp",
                             color: parentCategory.color,
                             type: typeStr,
                             isDefault: false,
@@ -585,7 +585,7 @@ extension FinanceRepository {
                         parentCategory = Category.create(
                             in: bgContext,
                             name: item.primaryCategory,
-                            icon: "questionmark.folder.fill",
+                            icon: "cat_other_exp",
                             color: "#64748B",
                             type: typeStr,
                             isDefault: false,
@@ -600,7 +600,7 @@ extension FinanceRepository {
                     let childCategory = Category.create(
                         in: bgContext,
                         name: item.subCategory,
-                        icon: "questionmark.circle.fill",
+                        icon: "cat_other_exp",
                         color: parentCategory.color,
                         type: typeStr,
                         isDefault: false,
@@ -998,7 +998,7 @@ extension FinanceRepository {
             (["居住", "房租", "水费", "电费", "燃气", "物业", "网费"], "house.fill", "#6366F1"),
             (["医疗", "药", "看病", "体检", "健康"], "stethoscope", "#F43F5E"),
             (["学习", "课程", "教材", "考试", "培训", "教育"], "book.closed.fill", "#06B6D4"),
-            (["社交", "宠物", "理发", "洗衣", "维修", "保险"], "questionmark.folder.fill", "#64748B"),
+            (["社交", "宠物", "理发", "洗衣", "维修", "保险"], "cat_other_exp", "#64748B"),
         ]
 
         // 收入分类颜色映射
@@ -1020,7 +1020,7 @@ extension FinanceRepository {
         }
 
         // 默认值
-        return (type == .expense ? "questionmark.folder.fill" : "plus.circle.fill", "#64748B")
+        return (type == .expense ? "cat_other_exp" : "income_other", "#64748B")
     }
 
     // MARK: - 导入辅助方法

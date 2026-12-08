@@ -48,11 +48,15 @@ struct UnifiedIconGrid: View {
     /// 自适应列宽：iPhone 竖屏自然 5 列，iPad 宽屏/分屏自动扩展至 7–10 列，避免宽屏下图标磁贴被拉稀
     private let columns = [GridItem(.adaptive(minimum: 56, maximum: 72), spacing: 12)]
 
-    /// 当前图标既不是 emoji 也不在精选集（存量 SF Symbol / 历史资产），顶部单独展示避免「看不见自己选了什么」
+    /// 当前图标既不是 emoji 也不在精选集（存量未收录 SF Symbol / 历史资产），顶部单独展示避免「看不见自己选了什么」
+    private var resolvedCurrentIcon: String {
+        UnifiedIconCatalog.resolvedIconName(currentIcon)
+    }
+
     private var needsFallback: Bool {
-        !currentIcon.isEmpty
-            && !EmojiCatalog.isEmojiIcon(currentIcon)
-            && !UnifiedIconCatalog.contains(currentIcon)
+        !resolvedCurrentIcon.isEmpty
+            && !EmojiCatalog.isEmojiIcon(resolvedCurrentIcon)
+            && !UnifiedIconCatalog.contains(resolvedCurrentIcon)
     }
 
     var body: some View {
@@ -102,7 +106,7 @@ struct UnifiedIconGrid: View {
                     VStack(alignment: .leading, spacing: HoloSpacing.md) {
                         sectionHeader(title: String(localized: "当前图标"), icon: "circle.dashed")
                         LazyVGrid(columns: columns, spacing: 10) {
-                            iconCell(name: currentIcon, label: String(localized: "当前"), isAsset: UnifiedIconCatalog.isAssetIcon(currentIcon))
+                            iconCell(name: resolvedCurrentIcon, label: String(localized: "当前"), isAsset: UnifiedIconCatalog.isAssetIcon(resolvedCurrentIcon))
                         }
                     }
                 }
@@ -126,7 +130,7 @@ struct UnifiedIconGrid: View {
     private func sectionHeader(title: String, icon: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 14, weight: .regular))
                 .foregroundColor(.holoPrimary)
             Text(title)
                 .font(.holoLabel)
@@ -135,7 +139,7 @@ struct UnifiedIconGrid: View {
     }
 
     private func iconCell(name: String, label: String, isAsset: Bool) -> some View {
-        let isSelected = currentIcon == name
+        let isSelected = resolvedCurrentIcon == name
         return Button {
             onSelect(name)
         } label: {
@@ -145,7 +149,7 @@ struct UnifiedIconGrid: View {
                         .fill(isSelected ? Color.holoPrimary.opacity(0.14) : Color.holoCardBackground)
                         .frame(width: 52, height: 52)
 
-                    entityIconGlyph(name, size: 22, color: isSelected ? .holoPrimary : .holoTextPrimary)
+                    entityIconGlyph(name, size: 25, color: isSelected ? .holoPrimary : .holoTextPrimary)
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: HoloRadius.md)

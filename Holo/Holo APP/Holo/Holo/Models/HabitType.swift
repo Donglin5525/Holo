@@ -174,12 +174,16 @@ enum HabitDateRange: String, CaseIterable, Identifiable {
 
 // MARK: - 图标资产识别
 
-/// 实体图标名是否为 Asset Catalog 自绘资产（finance_ / income_ / cat_ / habit_ 前缀）。
+/// 实体图标名是否为 Asset Catalog 自绘资产（finance_ / income_ / cat_ / habit_ / entity_ 前缀）。
 /// 定义在本文件而非 UnifiedIconCatalog：Habit.swift 随本文件一同被 HoloWidgets 扩展编译，
 /// 而统一图标目录只在主 App target；UnifiedIconCatalog.isAssetIcon 转发到这里，保持单一事实源。
 nonisolated enum EntityIconAsset {
     static func isAsset(_ name: String) -> Bool {
-        name.hasPrefix("finance_") || name.hasPrefix("income_") || name.hasPrefix("cat_") || name.hasPrefix("habit_")
+        name.hasPrefix("finance_")
+            || name.hasPrefix("income_")
+            || name.hasPrefix("cat_")
+            || name.hasPrefix("habit_")
+            || name.hasPrefix("entity_")
     }
 }
 

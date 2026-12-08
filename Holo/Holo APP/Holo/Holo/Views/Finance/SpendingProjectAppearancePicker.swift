@@ -215,6 +215,10 @@ struct SpendingProjectAppearancePicker: View {
         }
     }
 
+    private var resolvedCurrentIcon: String? {
+        currentIcon.map { UnifiedIconCatalog.resolvedIconName($0) }
+    }
+
     private var classicIconGrid: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: HoloSpacing.lg) {
@@ -223,7 +227,7 @@ struct SpendingProjectAppearancePicker: View {
                         HoloSectionHeader(LocalizedStringKey(section.title))
                         LazyVGrid(columns: classicColumns, spacing: 10) {
                             ForEach(section.items) { item in
-                                let isSelected = currentIcon == item.name
+                                let isSelected = resolvedCurrentIcon == item.name
                                 Button {
                                     HapticManager.light()
                                     onSelect(.icon(item.name))
@@ -232,7 +236,7 @@ struct SpendingProjectAppearancePicker: View {
                                     VStack(spacing: 4) {
                                         entityIconGlyph(
                                             item.name,
-                                            size: 20,
+                                            size: 23,
                                             color: isSelected ? .holoToolAction : .holoToolText
                                         )
                                         .frame(width: 50, height: 50)

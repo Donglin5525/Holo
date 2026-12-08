@@ -35,7 +35,7 @@ enum AccountType: String, CaseIterable {
         case .digital: return "wallet.pass"
         case .bank: return "building.columns"
         case .card: return "creditcard"
-        case .creditCard: return "creditcard.fill"
+        case .creditCard: return "creditcard.and.123"
         case .other: return "ellipsis.circle"
         }
     }

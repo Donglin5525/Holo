@@ -15,8 +15,8 @@ struct CategoryIconBadge: View {
     let diameter: CGFloat
     var isSelected: Bool = false
 
-    /// 图标占圆形直径的比例（0.58 实测偏满，缩小 20% 到 0.46）
-    static let iconRatio: CGFloat = 0.46
+    /// 图标占圆形直径的比例（线性图标画布带留白，从 0.46 校准至 0.50 让小徽章内更舒展清晰）
+    static let iconRatio: CGFloat = 0.50
     /// 默认底色透明度（浅色 0.12，深色 0.16 让暗底圆形轮廓更通透）
     static let backgroundOpacity: Double = 0.12
     static let darkBackgroundOpacity: Double = 0.16
@@ -48,9 +48,9 @@ struct CategoryIconBadge: View {
             }
     }
 
-    /// 兼容旧 `icon_` 前缀自定义分类（回退 tag.fill），与原 transactionCategoryIcon 行为一致
+    /// 兼容旧 `icon_` 前缀自定义分类（回退统一线性标签资产），与原 transactionCategoryIcon 行为一致
     private var resolvedIconName: String {
-        iconName.hasPrefix("icon_") ? "tag.fill" : iconName
+        iconName.hasPrefix("icon_") ? "entity_tag" : iconName
     }
 
     init(iconName: String, color: Color, diameter: CGFloat, isSelected: Bool = false) {

@@ -82,9 +82,12 @@ public class Account: NSManagedObject {
         billingDayInt != nil
     }
 
-    /// 账户图标（优先使用自定义图标，空则回退到 AccountType 默认）
+    /// 账户图标（优先使用自定义图标，空或历史默认实心信用卡图标则回退到 AccountType 线性默认）
     var icon: String {
-        customIcon.isEmpty ? accountType.icon : customIcon
+        if customIcon.isEmpty || (accountType == .creditCard && customIcon == "creditcard.fill") {
+            return accountType.icon
+        }
+        return customIcon
     }
 
     /// SwiftUI 颜色（color 为空时回退到 slate 灰蓝；非法 hex 由 Color(hex:) 兜底为红色以暴露问题）

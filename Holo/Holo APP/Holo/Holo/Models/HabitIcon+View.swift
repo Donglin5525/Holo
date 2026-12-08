@@ -3,10 +3,15 @@
 //  Holo
 //
 //  习惯图标统一渲染协议
-//  集中处理 emoji、SF Symbol 和自定义 Asset Catalog 图标的渲染分支
+//  集中处理 emoji、统一线性资产、存量 SF Symbol 映射桥与兜底线描符号的渲染分支
 //
 
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - 协议定义
 
@@ -18,6 +23,9 @@ protocol HabitIconRenderable {
 // MARK: - 统一渲染方法
 
 extension HabitIconRenderable {
+    /// 256×256 线性矢量资产画布自带约 18% 留白，适度放大保证习惯行/磁贴中的视觉尺寸协调
+    private static var assetScaleRatio: CGFloat { 1.12 }
+
     @ViewBuilder
     func iconImage(size: CGFloat) -> some View {
         if EmojiCatalog.isEmojiIcon(icon) {
@@ -27,20 +35,37 @@ extension HabitIconRenderable {
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 .allowsTightening(true)
-        } else if isCustomIcon {
-            Image(icon)
+        } else if let assetName = resolvedAssetName {
+            let scaled = size * Self.assetScaleRatio
+            Image(assetName)
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
-                .frame(width: size, height: size)
+                .frame(width: scaled, height: scaled)
         } else {
-            Image(systemName: icon)
-                .font(.system(size: size, weight: .medium))
+            Image(systemName: outlineSystemSymbolName(for: icon))
+                .font(.system(size: size, weight: .regular))
         }
+    }
+
+    private var resolvedAssetName: String? {
+        if UnifiedIconCatalog.isAssetIcon(icon) || isCustomIcon {
+            return icon
+        }
+        return UnifiedIconCatalog.linearAssetName(forSFSymbol: icon)
+    }
+
+    private func outlineSystemSymbolName(for name: String) -> String {
+        guard name.hasSuffix(".fill") else { return name }
+        let candidate = String(name.dropLast(".fill".count))
+        #if canImport(UIKit)
+        return UIImage(systemName: candidate) != nil ? candidate : name
+        #else
+        return NSImage(systemSymbolName: candidate, accessibilityDescription: nil) != nil ? candidate : name
+        #endif
     }
 }
 
 // MARK: - 协议实现
 
 extension Habit: HabitIconRenderable {}
-

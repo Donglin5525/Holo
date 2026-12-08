@@ -17,7 +17,7 @@ import os.log
 struct HabitPrefillDraft: Identifiable {
     let id = UUID()
     var name: String = ""
-    var icon: String = "checkmark.circle"
+    var icon: String = "entity_check_circle"
     var color: String = HoloEntityPalette.inkBlue.lightHex
     var goalId: UUID? = nil
     var folderID: UUID? = nil
@@ -55,7 +55,7 @@ struct AddHabitSheet: View {
     /// 习惯描述草稿（上限 Habit.descriptionLimit，输入时截断）
     @State private var habitDescription: String = ""
     @State private var selectedType: HabitType = .checkIn
-    @State private var selectedIcon: String = "checkmark.circle"
+    @State private var selectedIcon: String = "entity_check_circle"
     @State private var selectedColor: String = Self.quickColors[0]
     @State private var selectedFrequency: HabitFrequency = .daily
     @State private var targetCount: String = ""
@@ -111,16 +111,16 @@ struct AddHabitSheet: View {
         return Calendar.current.date(from: comps) ?? Date()
     }()
 
-    /// 原地色板抽屉快捷图标（8 个精选常用图标；完整图标库走「全部图标 ›」）
+    /// 原地色板抽屉快捷图标（8 个精选常用线性资产；完整图标库走「全部图标 ›」）
     private static let quickIcons: [String] = [
-        "checkmark.circle",
-        "sun.max",
-        "drop",
-        "book",
-        "figure.run",
-        "moon.stars",
-        "cup.and.saucer",
-        "heart"
+        "entity_check_circle",
+        "entity_sun",
+        "finance_water",
+        "finance_books",
+        "finance_gym",
+        "entity_moon_stars",
+        "entity_hot_cup",
+        "entity_heart"
     ]
 
     /// 原地色板抽屉快捷色（6 色精选纸本双模色；全量 12 色在完整图标选择器底部）
@@ -322,7 +322,7 @@ struct AddHabitSheet: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Self.quickIcons, id: \.self) { iconName in
-                        let isSelected = selectedIcon == iconName
+                        let isSelected = UnifiedIconCatalog.resolvedIconName(selectedIcon) == iconName
                         Button {
                             selectedIcon = iconName
                             HapticManager.selection()

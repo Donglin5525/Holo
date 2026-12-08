@@ -216,7 +216,7 @@ extension Category {
             (term: SeedTerm(hans: "探望", hant: "探望", english: "Visits"), icon: "finance_visit"),
             (term: SeedTerm(hans: "育儿", hant: "育兒", english: "Childcare"), icon: "finance_child"),
             (term: SeedTerm(hans: "赡养", hant: "贍養", english: "Family Support"), icon: "finance_support"),
-            (term: FinanceSeedVocabulary.other, icon: "ellipsis.circle.fill"),
+            (term: FinanceSeedVocabulary.other, icon: "finance_other_exp"),
         ]),
         // ━━━━━━━━━━ 9. 其他（暖石 #7A756E / #A8A29A）━━━━━━━━━━
         (term: FinanceSeedVocabulary.other, color: HoloEntityPalette.warmStone.lightHex, children: [
@@ -236,7 +236,7 @@ extension Category {
             (term: SeedTerm(hans: "快递", hant: "快遞", english: "Express Delivery"), icon: "finance_delivery"),
             (term: SeedTerm(hans: "捐赠", hant: "捐贈", english: "Donation"), icon: "finance_donation"),
             (term: SeedTerm(hans: "捐赠", hant: "捐贈", english: "Donation"), icon: "finance_charity"),
-            (term: FinanceSeedVocabulary.other, icon: "questionmark.folder.fill"),
+            (term: FinanceSeedVocabulary.other, icon: "cat_other_exp"),
             (term: FinanceSeedVocabulary.otherExpense, icon: "finance_other_exp"),
             (term: SeedTerm(hans: "快递费", hant: "快遞費", english: "Shipping Fees"), icon: "finance_delivery"),
             (term: SeedTerm(hans: "慈善", hant: "慈善", english: "Charity"), icon: "finance_charity"),
@@ -650,6 +650,7 @@ extension Category {
     private static let iconRefreshMigrationFlag = "hasMigratedRefreshedCategoryIcons_v1"
     private static let financeV3IconMigrationFlag = "hasMigratedFinanceV3CategoryIcons_v1"
     private static let financeV4IconMigrationFlag = "hasMigratedFinanceV4CategoryIcons_v1"
+    private static let financeV5IconMigrationFlag = "hasMigratedFinanceV5CategoryIcons_v1"
 
     /// 财务图标 v3 的默认科目映射；仅作用于系统默认分类，不覆盖用户自定义分类。
     private static let financeV3IconByCategoryName: [String: String] = [
@@ -728,6 +729,9 @@ extension Category {
 
         // v6: 财务图标 v4（一级分类、收入图标和新增科目）全量替换
         migrateFinanceV4CategoryIcons(in: context)
+
+        // v7: 财务图标 v5（收口残余实心默认/兜底系统图标为同源线性资产）
+        migrateFinanceV5CategoryIcons(in: context)
     }
 
     /// 修复无效的 SF Symbol 名称（v1 迁移使用了不存在的图标名）
@@ -908,6 +912,46 @@ extension Category {
             } catch { }
         } else {
             UserDefaults.standard.set(true, forKey: financeV4IconMigrationFlag)
+        }
+    }
+
+    /// v5：将残余默认/系统兜底科目（人情→其他、其他→其他、待分类）的实心 SF Symbol 升级为同源线性资产，不触碰用户自定义图标。
+    private static func migrateFinanceV5CategoryIcons(in context: NSManagedObjectContext) {
+        guard !UserDefaults.standard.bool(forKey: financeV5IconMigrationFlag) else { return }
+
+        let request = Category.fetchRequest()
+        request.includesSubentities = false
+        guard let all = try? context.fetch(request) else { return }
+
+        let legacyFallbackIcons: Set<String> = [
+            "ellipsis.circle.fill",
+            "questionmark.folder.fill",
+            "questionmark.circle.fill",
+        ]
+        var migrated = false
+        for category in all where (category.isDefault || category.isSystem) && legacyFallbackIcons.contains(category.icon) {
+            let parentName = category.parentId.flatMap { parentID in
+                all.first { $0.id == parentID }?.name
+            }
+            let targetIcon: String
+            if let mapped = defaultIconName(name: category.name, type: category.transactionType, parentName: parentName) {
+                targetIcon = mapped
+            } else {
+                targetIcon = category.icon == "ellipsis.circle.fill" ? "finance_other_exp" : "cat_other_exp"
+            }
+            if category.icon != targetIcon {
+                category.icon = targetIcon
+                migrated = true
+            }
+        }
+
+        if migrated {
+            do {
+                try context.save()
+                UserDefaults.standard.set(true, forKey: financeV5IconMigrationFlag)
+            } catch { }
+        } else {
+            UserDefaults.standard.set(true, forKey: financeV5IconMigrationFlag)
         }
     }
 
