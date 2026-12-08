@@ -192,23 +192,23 @@ nonisolated enum HoloMatterIdempotencyKey {
 
 // MARK: - JSON 编解码辅助
 
-extension JSONEncoder {
+nonisolated extension JSONEncoder {
     /// Matter 域统一编码器：ISO8601 日期，稳定输出。
-    static let holoMatter: JSONEncoder = {
+    static var holoMatter: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
         return encoder
-    }()
+    }
 }
 
-extension JSONDecoder {
+nonisolated extension JSONDecoder {
     /// Matter 域统一解码器。未知字段忽略；未知枚举由调用方用 `decodeMatterEnum` 兜底。
-    static let holoMatter: JSONDecoder = {
+    static var holoMatter: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
-    }()
+    }
 }
 
 /// 解码可能含未知 raw 值的枚举：未知值回落到 fallback，不启动崩溃（方案 §15.4）。

@@ -14,13 +14,13 @@
 import Foundation
 import CoreData
 
-nonisolated actor HoloTodayPlanService {
+actor HoloTodayPlanService {
 
-    nonisolated static let shared = HoloTodayPlanService(container: CoreDataStack.shared.persistentContainer)
+    static let shared = HoloTodayPlanService(container: CoreDataStack.shared.persistentContainer)
 
     private let container: NSPersistentContainer
 
-    nonisolated init(container: NSPersistentContainer) {
+    init(container: NSPersistentContainer) {
         self.container = container
     }
 

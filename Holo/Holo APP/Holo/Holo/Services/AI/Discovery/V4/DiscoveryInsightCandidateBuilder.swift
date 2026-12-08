@@ -451,7 +451,7 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
     }
 
     private static func textDirection(_ proposal: HoloKnowledgeRevision) -> String {
-        let text = proposal.semantic.displayText ?? ""
+        let text = proposal.semantic.displayText
         if text.contains("高于") || text.contains("更多") || text.contains("变多") { return "up" }
         if text.contains("低于") || text.contains("更少") || text.contains("变少") { return "down" }
         return "stable"

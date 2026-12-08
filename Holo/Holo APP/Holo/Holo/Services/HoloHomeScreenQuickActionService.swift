@@ -152,8 +152,9 @@ final class HoloHomeScreenQuickActionService {
                     object: nil,
                     queue: .main
                 ) { [weak self] _ in
+                    let owner = self
                     Task { @MainActor in
-                        self?.scheduleRefresh()
+                        owner?.scheduleRefresh()
                     }
                 }
             )
@@ -166,9 +167,10 @@ final class HoloHomeScreenQuickActionService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    guard let self, self.pendingRefreshTask != nil else { return }
-                    self.refreshDynamicShortcuts()
+                    guard let owner, owner.pendingRefreshTask != nil else { return }
+                    owner.refreshDynamicShortcuts()
                 }
             }
         )

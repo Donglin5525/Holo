@@ -118,14 +118,15 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
 
     init(
         defaults: UserDefaults = .standard,
-        notificationCoordinator: NotificationPermissionCoordinator = .shared,
+        notificationCoordinator: NotificationPermissionCoordinator? = nil,
         primerAvailabilityCheck: (@MainActor () async -> Bool)? = nil,
         habitReminderTimeUpdater: (@MainActor (OnboardingHabitReminderSnapshot, Int, Int) -> Void)? = nil
     ) {
         self.defaults = defaults
-        self.notificationCoordinator = notificationCoordinator
+        let resolvedNotificationCoordinator = notificationCoordinator ?? .shared
+        self.notificationCoordinator = resolvedNotificationCoordinator
         self.primerAvailabilityCheck = primerAvailabilityCheck ?? {
-            await notificationCoordinator.shouldShowOnboardingPrimer()
+            await resolvedNotificationCoordinator.shouldShowOnboardingPrimer()
         }
         self.habitReminderTimeUpdater = habitReminderTimeUpdater ?? Self.defaultHabitReminderTimeUpdater
     }

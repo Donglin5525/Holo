@@ -13,7 +13,7 @@ import UIKit
 #endif
 
 /// 线程安全的条件快照（TimelineSchedule 在非主线程迭代，主线程写入）
-final class FocusMotionBox: @unchecked Sendable {
+nonisolated final class FocusMotionBox: @unchecked Sendable {
     private let lock = NSLock()
     private var context = FocusPowerContext()
     private var lastInteraction = Date()

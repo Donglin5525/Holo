@@ -248,7 +248,7 @@ enum DiscoveryInsightService {
     }
 
     /// 默认客户端：走后端网关（SSE 心跳 + 最终 chunk），累积为完整 JSON 文本。
-    private struct RealInsightClient: InsightClient {
+    private nonisolated struct RealInsightClient: InsightClient {
         func stream(messages: [ChatMessageDTO]) async throws -> String {
             let provider = await MainActor.run { HoloBackendAIProvider() }
             var accumulated = ""

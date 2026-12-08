@@ -484,7 +484,7 @@ final class ReceiptBookingCoordinator {
     }
 
     /// 文本金额 → Decimal（复核确认用；容忍「19.90」「¥19.90」「1,234.50」）
-    static func decimal(fromText text: String) -> Decimal? {
+    nonisolated static func decimal(fromText text: String) -> Decimal? {
         let cleaned = text
             .replacingOccurrences(of: "¥", with: "")
             .replacingOccurrences(of: ",", with: "")
@@ -516,7 +516,7 @@ final class ReceiptBookingCoordinator {
         Decimal(string: value.description) ?? Decimal(value)
     }
 
-    static func formatAmount(_ amount: Decimal) -> String {
+    nonisolated static func formatAmount(_ amount: Decimal) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = 2

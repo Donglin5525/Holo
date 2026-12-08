@@ -190,7 +190,7 @@ final class GoalPlanRevisionStore {
     }
 }
 
-extension GoalPlanRevisionMO {
+nonisolated extension GoalPlanRevisionMO {
     /// 解码 v2 计划 payload；旧行（仅 v1 摘要）返回 .legacyDecisionSummary
     var planPayloadDecodeResult: GoalPlanPayloadDecodeResult {
         guard let planPayloadJSON, !planPayloadJSON.isEmpty else {

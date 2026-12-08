@@ -193,7 +193,7 @@ final class VisualAssetRepository {
                   let mutationID = row.value(forKey: "mutationID") as? UUID,
                   let payloadJSON = row.value(forKey: "payloadJSON") as? String,
                   let payloadHash = row.value(forKey: "payloadHash") as? String,
-                  let revisionID = row.value(forKey: "id") as? UUID else {
+                  (row.value(forKey: "id") as? UUID) != nil else {
                 sawIncomplete = true
                 continue
             }

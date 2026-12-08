@@ -61,7 +61,7 @@ enum GoalQuickAdjustService {
 
     /// 改目标值后同步更新标题里的旧数字（例如「本月读书 600 分钟」改到 500 →「本月读书 500 分钟」）。
     /// 仅当旧数字在标题里按数字边界唯一出现一次时替换；未出现或出现多次（有歧义）则原样保留。
-    static func updatedTitle(_ title: String, oldTarget: Double, newTarget: Double) -> String {
+    nonisolated static func updatedTitle(_ title: String, oldTarget: Double, newTarget: Double) -> String {
         guard oldTarget.isFinite, newTarget.isFinite, abs(oldTarget - newTarget) > 1e-9 else { return title }
         let plainOld = GoalMetricEvaluator.formatValue(oldTarget)
         let plainNew = GoalMetricEvaluator.formatValue(newTarget)
@@ -86,7 +86,7 @@ enum GoalQuickAdjustService {
         return title
     }
 
-    private static func groupedNumber(_ value: Double) -> String? {
+    private nonisolated static func groupedNumber(_ value: Double) -> String? {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.locale = Locale(identifier: "en_US_POSIX")

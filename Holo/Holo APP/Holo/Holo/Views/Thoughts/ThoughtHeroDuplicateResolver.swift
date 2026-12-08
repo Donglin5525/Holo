@@ -14,7 +14,7 @@ import CoreData
 import CoreGraphics
 import ImageIO
 
-enum ThoughtHeroPhotoFingerprint {
+nonisolated enum ThoughtHeroPhotoFingerprint {
     static let side = 24
     /// 比对前的取样精度：太粗（≤32px）时同一张照片重编码后也只有 0.995，与「略有差别的另一张」分不开
     static let sampleMaxPixelSize = 256

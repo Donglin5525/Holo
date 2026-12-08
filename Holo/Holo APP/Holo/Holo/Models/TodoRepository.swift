@@ -13,7 +13,7 @@ import os.log
 
 // MARK: - 通知名称
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 待办数据变更通知（新增/编辑/删除任务、清单、文件夹时发送）
     static let todoDataDidChange = Notification.Name("todoDataDidChange")
 }

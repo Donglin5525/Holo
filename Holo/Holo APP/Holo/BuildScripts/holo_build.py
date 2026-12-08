@@ -59,6 +59,7 @@ NICE = shlex.split(os.environ.get("HOLO_BUILD_NICE", "nice -n 10"))   # 让路�
 DEFAULT_DEST = "platform=iOS Simulator,name=iPhone 17"   # 具体机型；generic 会把每个文件编两遍
 FOREIGN_WAIT_SECONDS = 30 * 60                # 等别人裸跑的 xcodebuild 的上限
 GC_DAYS_DEFAULT = 14                          # 产物目录闲置多少天后回收
+CACHE_MAX_GB_DEFAULT = 20                     # CompilationCache.noindex 单目录上限（超出时按旧到新裁剪）
 
 
 DEFAULT_ARCHIVE_DEST = "generic/platform=iOS"
@@ -158,15 +159,51 @@ def cmd_ls():
     print("合计 %.1f GB；gc 回收 %d 天没用过的目录" % (total, GC_DAYS_DEFAULT))
 
 
-def cmd_gc(days):
+def trim_compile_cache(dd, max_gb):
+    """CompilationCache.noindex 超过 max_gb 时按最旧访问/修改时间裁剪至一半容量。"""
+    cache_dir = os.path.join(dd, "CompilationCache.noindex")
+    if not os.path.isdir(cache_dir) or max_gb <= 0:
+        return 0.0
+    cur_gb = size_gb(cache_dir)
+    if cur_gb <= max_gb:
+        return 0.0
+    target_bytes = int((max_gb * 0.5) * 1073741824)
+    cur_bytes = int(cur_gb * 1073741824)
+    entries = []
+    for root, _dirs, files in os.walk(cache_dir):
+        for fn in files:
+            p = os.path.join(root, fn)
+            try:
+                st = os.stat(p)
+                entries.append((st.st_mtime, st.st_size, p))
+            except OSError:
+                pass
+    entries.sort(key=lambda x: x[0])
+    removed_bytes = 0
+    for _mtime, sz, p in entries:
+        if cur_bytes - removed_bytes <= target_bytes:
+            break
+        try:
+            os.remove(p)
+            removed_bytes += sz
+        except OSError:
+            pass
+    freed_gb = removed_bytes / 1073741824
+    if freed_gb > 0:
+        print("holo_gc: 裁剪编译缓存 %s，释放 %.1f GB（上限 %.0f GB）" % (cache_dir, freed_gb, max_gb))
+    return freed_gb
+
+
+def cmd_gc(days, max_cache_gb=CACHE_MAX_GB_DEFAULT):
     freed = 0.0
     for d in dd_dirs():
         idle = days_idle(d)
-        if idle < days:
-            continue
-        freed += size_gb(d)
-        shutil.rmtree(d, ignore_errors=True)
-        print("已回收 %s（闲置 %.0f 天）" % (d, idle))
+        if idle >= days:
+            freed += size_gb(d)
+            shutil.rmtree(d, ignore_errors=True)
+            print("已回收 %s（闲置 %.0f 天）" % (d, idle))
+        else:
+            freed += trim_compile_cache(d, max_cache_gb)
     print("holo_gc: 回收 %.1f GB；保留 %d 份在用目录" % (freed, len(dd_dirs())))
 
 
@@ -227,6 +264,8 @@ def main():
     ap.add_argument("--workers", type=int, default=4,
                     help="并行测试 worker 数（默认 4；0=串行）")
     ap.add_argument("--days", type=int, default=14, help="gc：回收多少天没用过的产物目录")
+    ap.add_argument("--max-cache-gb", type=float, default=CACHE_MAX_GB_DEFAULT,
+                    help="gc：单份 CompilationCache.noindex 超过多少 GB 时自动裁剪（默认 20）")
     ap.add_argument("--log", help="把 xcodebuild 完整输出落盘到该路径（诊断用）")
     ap.add_argument("--archive-path", default=None, help="archive：归档包路径（默认存到 Xcode 归档目录）")
     args = ap.parse_args()
@@ -236,7 +275,7 @@ def main():
         cmd_ls()
         return
     if args.mode == "gc":
-        cmd_gc(args.days)
+        cmd_gc(args.days, args.max_cache_gb)
         return
 
     is_archive = args.mode == "archive"

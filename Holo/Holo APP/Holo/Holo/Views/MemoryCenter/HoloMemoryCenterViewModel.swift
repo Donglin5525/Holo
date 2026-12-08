@@ -171,7 +171,7 @@ final class HoloMemoryCenterViewModel: ObservableObject {
     @Published private(set) var worthConfirming: [HoloResolvedKnowledge] = []
     @Published var showsAllWorthConfirming = false
 
-    static let worthConfirmingRecommendationLimit = 3
+    nonisolated static let worthConfirmingRecommendationLimit = 3
 
     /// 推荐区：排除冷却中的（暂不处理 30 天仍可在「全部」里主动查到），按新增信息排序。
     var recommendedWorthConfirming: [HoloResolvedKnowledge] {
@@ -496,7 +496,8 @@ final class HoloMemoryCenterViewModel: ObservableObject {
         }
     }
 
-    init(settings: HoloMemorySettings = .shared) {
+    init(settings: HoloMemorySettings? = nil) {
+        let settings = settings ?? .shared
         self.settings = settings
         self.automaticMemoryEnabled = settings.automaticMemoryEnabled
         self.answeringEnabled = settings.memoryAssistedAnsweringEnabled

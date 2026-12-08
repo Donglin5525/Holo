@@ -88,7 +88,7 @@ struct SleepStagesCard: View {
     }
 
     /// 小时数格式化为本地化时长。
-    static func formatHours(_ hours: Double) -> String {
+    nonisolated static func formatHours(_ hours: Double) -> String {
         let totalMinutes = max(Int((hours * 60).rounded()), 0)
         let hourPart = totalMinutes / 60
         let minutePart = totalMinutes % 60

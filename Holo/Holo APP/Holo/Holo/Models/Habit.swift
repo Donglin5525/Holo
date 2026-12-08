@@ -54,7 +54,7 @@ public class Habit: NSManagedObject {
     // MARK: - Computed Properties
     
     /// 习惯类型枚举
-    var habitType: HabitType {
+    nonisolated var habitType: HabitType {
         get { HabitType(rawValue: type) ?? .checkIn }
         set { type = newValue.rawValue }
     }
@@ -76,13 +76,13 @@ public class Habit: NSManagedObject {
     }
 
     /// 打卡提醒模式（原始值不认识时回落 follow，仅打卡型参与提醒）
-    var habitReminderMode: HabitReminderMode {
+    nonisolated var habitReminderMode: HabitReminderMode {
         get { HabitReminderMode(rawValue: reminderMode) ?? .follow }
         set { reminderMode = newValue.rawValue }
     }
 
     /// 单独提醒时间（solo 模式使用）
-    var reminderTime: (hour: Int, minute: Int) {
+    nonisolated var reminderTime: (hour: Int, minute: Int) {
         get { (Int(reminderHour), Int(reminderMinute)) }
         set {
             reminderHour = Int16(newValue.hour)
@@ -91,7 +91,7 @@ public class Habit: NSManagedObject {
     }
     
     /// 是否为打卡型习惯
-    var isCheckInType: Bool {
+    nonisolated var isCheckInType: Bool {
         habitType == .checkIn
     }
 
@@ -100,7 +100,7 @@ public class Habit: NSManagedObject {
     /// 结算时刻距零点的分钟数；0 = 凌晨 0 点结算（自然日，默认）
     var dayEndMinutes: Int { Int(dayEndHour) * 60 + Int(dayEndMinute) }
 
-    var dayEndTime: (hour: Int, minute: Int) {
+    nonisolated var dayEndTime: (hour: Int, minute: Int) {
         get { (Int(dayEndHour), Int(dayEndMinute)) }
         set {
             dayEndHour = Int16(newValue.hour)

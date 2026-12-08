@@ -13,7 +13,8 @@ import Foundation
 enum GoalHabitSourceLink {
 
     /// 以该习惯为结果来源的进行中目标（最早截止优先）
-    static func goals(usingHabit habitID: UUID, repository: GoalRepository = .shared) -> [Goal] {
+    static func goals(usingHabit habitID: UUID, repository: GoalRepository? = nil) -> [Goal] {
+        let repository = repository ?? .shared
         repository.loadIfNeeded()
         return repository.goals
             .filter { goal in
@@ -28,10 +29,12 @@ enum GoalHabitSourceLink {
     /// 批量计算多个习惯的目标副标题（单次遍历活跃目标，避免每行重复全表扫描与目标解码）
     static func tileSublines(
         for habitIDs: Set<UUID>,
-        repository: GoalRepository = .shared,
-        habitRepository: HabitRepository = .shared,
+        repository: GoalRepository? = nil,
+        habitRepository: HabitRepository? = nil,
         now: Date = Date()
     ) -> [UUID: String] {
+        let repository = repository ?? .shared
+        let habitRepository = habitRepository ?? .shared
         guard !habitIDs.isEmpty else { return [:] }
         repository.loadIfNeeded()
         var bestByHabit: [UUID: (goal: Goal, source: GoalPlanResultSourceV2, reviewDays: Int)] = [:]

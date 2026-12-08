@@ -33,7 +33,7 @@ struct WeeklyGoalRow: Identifiable, Equatable {
 @MainActor
 enum WeeklyGoalDigest {
 
-    static let visibleLimit = 6
+    nonisolated static let visibleLimit = 6
 
     static func rows(weekStart: Date, now: Date = Date(), calendar: Calendar = .current) -> [WeeklyGoalRow] {
         GoalRepository.shared.loadIfNeeded()

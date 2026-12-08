@@ -64,7 +64,3 @@ public class Category: NSManagedObject {
         managedObjectContext?.delete(self)
     }
 }
-
-// MARK: - Concurrency
-/// 允许在并发闭包中安全捕获 Category（当前场景下使用）
-extension Category: @unchecked Sendable {}

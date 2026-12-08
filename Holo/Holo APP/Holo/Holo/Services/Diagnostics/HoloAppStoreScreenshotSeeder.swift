@@ -1625,7 +1625,12 @@ enum HoloAppStoreScreenshotSeeder {
         let repository = ThoughtRepository(context: context)
         for name in photoNames {
             #if canImport(UIKit)
-            guard let image = UIImage(named: name),
+            let image: UIImage? = Bundle.main.path(
+                forResource: name,
+                ofType: "jpg",
+                inDirectory: "ScreenshotSeedPhotos"
+            ).flatMap(UIImage.init(contentsOfFile:)) ?? UIImage(named: name)
+            guard let image,
                   let imageData = image.jpegData(compressionQuality: 0.9) else {
                 throw ScreenshotSeedError.missingMemoryPhoto(name)
             }
@@ -1991,7 +1996,7 @@ enum HoloAppStoreScreenshotSeeder {
             existing.startDate = monthStart
             existing.updatedAt = now
         } else {
-            Budget.create(
+            _ = Budget.create(
                 in: context,
                 accountId: account.id,
                 amount: NSDecimalNumber(value: 1_800),

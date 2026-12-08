@@ -14,7 +14,7 @@ import SwiftUI
 
 /// 分析场景目录。问句是我们自己预填的，词表封闭——
 /// 档案场景归类（关键词匹配）与此处同源，未来意图识别出场景字段可零成本切换。
-enum AnalysisScenario: String, CaseIterable, Identifiable {
+nonisolated enum AnalysisScenario: String, CaseIterable, Identifiable, Sendable {
     case crossDomain
     case priorityDrift
     case finance

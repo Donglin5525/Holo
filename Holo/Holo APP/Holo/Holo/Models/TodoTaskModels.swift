@@ -79,7 +79,7 @@ enum MonthlyRepeatMode: String, Codable, CaseIterable {
 /// 两种模式：
 /// - 相对模式：`triggerDate == nil`，按 `offsetMinutes` 相对截止时间推算（如「截止前 15 分钟」）
 /// - 绝对模式：`triggerDate != nil`，直接在指定时刻触发（不依赖截止时间，可独立提醒）
-struct TaskReminder: Identifiable, Codable, Hashable {
+nonisolated struct TaskReminder: Identifiable, Codable, Hashable, Sendable {
     let id: UUID
     var offsetMinutes: Int // 相对于截止时间的分钟数（负数表示提前）
     var triggerDate: Date? // 绝对触发时间（非 nil 时优先使用，脱离截止日）

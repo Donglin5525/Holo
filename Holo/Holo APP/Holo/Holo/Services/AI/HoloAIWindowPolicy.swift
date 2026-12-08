@@ -7,7 +7,7 @@ import Foundation
 ///
 /// 时区语义：历史上游按北京时间计费，这里钉 `Asia/Shanghai`；beijingCalendar
 /// 与测试时钟注入点保留，供既有测试与诊断复用。
-enum HoloAIWindowPolicy {
+nonisolated enum HoloAIWindowPolicy {
     static let beijingTimeZone = TimeZone(identifier: "Asia/Shanghai")!
 
     /// 测试时钟注入点：生产恒为真实时钟，仅测试替换以脱离真实时刻。

@@ -9,7 +9,7 @@
 import Foundation
 import CoreData
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 专注数据变更（新增/删除）
     static let focusDataDidChange = Notification.Name("focusDataDidChange")
 }

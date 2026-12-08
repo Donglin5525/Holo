@@ -246,14 +246,12 @@ private final class RulerTrackView: UIView {
         backgroundColor = .clear
         isOpaque = false
         contentMode = .redraw
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (view: RulerTrackView, _) in
+            view.setNeedsDisplay()
+        }
     }
 
     required init?(coder: NSCoder) { nil }
-
-    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-        super.traitCollectionDidChange(previous)
-        setNeedsDisplay()
-    }
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }

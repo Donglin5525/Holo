@@ -301,7 +301,7 @@ final class ChatViewModel: ObservableObject {
         pendingScenarioIntent = scenario
         lastScenarioPrefill = (title: scenario.title, question: scenario.question)
         // 用户点开场景即关注额度余量，顺手刷新一次（面板经 @ObservedObject 实时更新）
-        Task { [weak self] in
+        Task {
             await HoloSubscriptionService.shared.refreshStatus()
         }
     }
@@ -1194,7 +1194,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
         currentTask = Task { [weak self] in
             guard let self = self else { return }
-            var keepsAgentMessageActive = false
+            let keepsAgentMessageActive = false
 
             do {
                 // 仅构建意图识别最小上下文（<10ms），避免全库串行无用功；
@@ -1605,95 +1605,6 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     progressPoller.cancel()
                     self.concludeStreamingSession(aiMessageId: aiMessageId)
                     return
-                    let rendered = await self.analysisService.runAnalysis(
-                        question: isWeeklyPlanning
-                            ? "汇总我最近一周的生活数据快照：任务完成与逾期、习惯打卡、支出结构、睡眠与活动、想法主题；列出其中显著的变化与异常（附数据依据）。不需要深挖单个域，快照汇总即可，供制定本周生活计划使用"
-                            : text,
-                        trigger: isWeeklyPlanning ? .weeklyPlanning : .userQuestion,
-                        sourceMessageID: aiMessageId,
-                        continuation: isWeeklyPlanning ? nil : continuation?.request
-                    )
-                    progressPoller.cancel()
-                    try Task.checkCancellation()
-                    // 额度耗尽走专属卡片（与普通聊天路径一致）：档位限制不是系统错误，
-                    // 渲染 QuotaExhaustedChatCard + "了解 Holo Plus"入口，不写 agentResultJSON。
-                    if case .quotaExhausted(let userMessage)? = rendered.failure {
-                        self.chatRepo?.finalizeMessage(
-                            aiMessageId,
-                            finalContent: userMessage,
-                            intent: processResult.firstIntent?.rawValue,
-                            extractedDataJSON: nil,
-                            parsedBatchJSON: nil,
-                            executionBatchJSON: nil,
-                            analysisContextJSON: nil,
-                            rawLogJSON: nil,
-                            agentResultJSON: nil,
-                            messageType: .quotaExhausted
-                        )
-                    } else if case .continuationUnavailable(let userMessage)? = rendered.failure {
-                        // 父结果不可用时不能降级成普通聊天后声称已经承接；
-                        // 诚实告知用户需要重新分析。
-                        self.chatRepo?.finalizeMessage(
-                            aiMessageId,
-                            finalContent: userMessage,
-                            intent: processResult.firstIntent?.rawValue,
-                            extractedDataJSON: nil,
-                            parsedBatchJSON: nil,
-                            executionBatchJSON: nil,
-                            analysisContextJSON: nil,
-                            rawLogJSON: nil,
-                            agentResultJSON: nil
-                        )
-                    } else if case .executionSuspended = rendered.failure {
-                        // 系统结束的是后台执行租约，不是用户任务本身。保留同一条 Agent 消息和
-                        // 停止入口，等待前台恢复链从 checkpoint 继续；不得额外发普通 chat。
-                        let preserved = await self.analysisService.syncRecoverableChatMessages(repository: self.chatRepo)
-                        // 恢复代次可能已在原请求返回前完成。只有同步后仍是活跃态才继续转圈；
-                        // completed 已回填为卡片时必须立即结束 streaming，避免 UI 假性卡住。
-                        keepsAgentMessageActive = preserved.contains(aiMessageId)
-                    } else if case .analysisFailed = rendered.failure {
-                        // 深度分析失败必须诚实落为可重试的 Agent 卡片。普通 chat 没有同一套
-                        // 数据读取与证据校验能力，拿它兜底会制造“看似回答、实际无依据”的双答案。
-                        let fallbackText = [rendered.title, rendered.summary]
-                            .filter { !$0.isEmpty }
-                            .joined(separator: "\n")
-                        self.chatRepo?.finalizeMessage(
-                            aiMessageId,
-                            finalContent: fallbackText,
-                            intent: processResult.firstIntent?.rawValue,
-                            extractedDataJSON: nil,
-                            parsedBatchJSON: nil,
-                            executionBatchJSON: nil,
-                            analysisContextJSON: nil,
-                            rawLogJSON: nil,
-                            agentResultJSON: Self.encodeAgentResult(rendered)
-                        )
-                    } else if isWeeklyPlanning {
-                        // 周计划：Agent 分析完成 → 生成服务组装结构化计划 → 计划卡消息
-                        await self.finalizeWeeklyPlanning(
-                            aiMessageId: aiMessageId,
-                            rendered: rendered,
-                            intent: processResult.firstIntent?.rawValue,
-                            userContext: userContext
-                        )
-                    } else {
-                        // 不再拍扁成单段文本：结构化存 agentResultJSON，由 AgentDeepAnalysisCard 渲染
-                        // fallback 文本用于历史回看/解码失败时退化展示（标题 + 摘要）
-                        let fallbackText = [rendered.title, rendered.summary]
-                            .filter { !$0.isEmpty }
-                            .joined(separator: "\n")
-                        self.chatRepo?.finalizeMessage(
-                            aiMessageId,
-                            finalContent: fallbackText,
-                            intent: processResult.firstIntent?.rawValue,
-                            extractedDataJSON: nil,
-                            parsedBatchJSON: nil,
-                            executionBatchJSON: nil,
-                            analysisContextJSON: nil,
-                            rawLogJSON: nil,
-                            agentResultJSON: Self.encodeAgentResult(rendered)
-                        )
-                    }
                 } else if processResult.shouldStreamChat {
                     // 发前预检：chat 池余量为 0 时不再发起流式请求（省一次必败的
                     // 网络往返和转圈等待），直接落额度卡片。余量缺失（nil）放行，
@@ -3133,7 +3044,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             HoloPlusActionCoordinator.shared.requirePlus(
                 context: .financeInstallment,
                 resume: { [weak self] in
-                    await self?.confirmPendingTransaction(from: message, itemID: itemID)
+                    self?.confirmPendingTransaction(from: message, itemID: itemID)
                 }
             )
             return

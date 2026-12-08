@@ -80,7 +80,7 @@ enum HoloChartFormat {
         formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter
     }
-    static func number(_ value: Double) -> String {
+    nonisolated static func number(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "zh_CN")))
     }
 

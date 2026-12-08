@@ -401,7 +401,7 @@ actor HoloMemoryLiveObservationCoordinator {
                         result.rejections.map(\.rawValue)
                     )
                     await HoloMemoryQualityMetrics.shared.recordUseLevels(
-                        result.validRecords.map { useLevelName($0) }
+                        result.validRecords.map { self.useLevelName($0) }
                     )
                     guard result.rejections.isEmpty else {
                         #if DEBUG

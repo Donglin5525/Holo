@@ -105,7 +105,7 @@ struct BodyLoadSleepBand: Equatable, Sendable {
 }
 
 /// 个人近 30 天基线统计（仅与自己比较，不套用人群均值）
-struct BodyLoadBaseline: Equatable, Sendable {
+nonisolated struct BodyLoadBaseline: Equatable, Sendable {
     let recordedDays: Int
     let requiredDays: Int
     let hrvMedian: Double?

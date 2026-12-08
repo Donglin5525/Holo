@@ -548,7 +548,7 @@ nonisolated struct HoloMemoryDecisionMetadataV2: Codable, Equatable, Sendable {
 }
 
 /// 任意 JSON 的无损捕获（仅用于未知版本载荷原样保留），本文件私有，避免 MemoryCore 反向依赖个人情境模型。
-private enum HoloMemoryOpaqueJSONValue: Codable {
+nonisolated private enum HoloMemoryOpaqueJSONValue: Codable {
     case null
     case bool(Bool)
     case number(Double)

@@ -11,7 +11,7 @@
 
 import Foundation
 
-struct GoalBudgetConfirmation: Equatable, Identifiable {
+nonisolated struct GoalBudgetConfirmation: Equatable, Identifiable {
     var id: UUID
     var isSelected: Bool
     var title: String
@@ -27,7 +27,7 @@ struct GoalBudgetConfirmation: Equatable, Identifiable {
     var isReady: Bool { accountID != nil && amount > 0 }
 }
 
-struct GoalConstraintConfirmation: Equatable, Identifiable {
+nonisolated struct GoalConstraintConfirmation: Equatable, Identifiable {
     /// 即 bindingID
     var id: UUID
     var isSelected: Bool
@@ -42,7 +42,7 @@ struct GoalConstraintConfirmation: Equatable, Identifiable {
     var effectiveThrough: Date?
 }
 
-struct GoalPlanConfirmation: Equatable {
+nonisolated struct GoalPlanConfirmation: Equatable {
     var originalWish: String?
     var successCriteria: String
     var resultSource: GoalPlanResultSourceV2?
@@ -107,7 +107,9 @@ struct GoalPlanConfirmation: Equatable {
             constraints: []
         )
     }
+}
 
+extension GoalPlanConfirmation {
     /// 共创草案 → 确认页初始状态：模型建议映射成授权 ID 与可编辑项；用户可逐项取消/编辑
     static func from(plan: GoalWorkshopPlan,
                      candidates: GoalWorkshopAuthorizedCandidates,

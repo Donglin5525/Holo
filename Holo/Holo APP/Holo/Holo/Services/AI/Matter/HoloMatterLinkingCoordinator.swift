@@ -39,9 +39,9 @@ final class HoloMatterLinkingCoordinator {
     static func linkCreatedTasks(
         contextPlanMessageID: UUID,
         taskIDs: [UUID],
-        repository: HoloMatterRepository = .shared
+        repository: HoloMatterRepository? = nil
     ) async -> [UUID] {
-        await HoloMatterLinkingCoordinator(repository: repository).linkCreatedTasksInternal(
+        await HoloMatterLinkingCoordinator(repository: repository ?? .shared).linkCreatedTasksInternal(
             contextPlanMessageID: contextPlanMessageID,
             taskIDs: taskIDs
         )
@@ -85,9 +85,9 @@ final class HoloMatterLinkingCoordinator {
         taskFinder: @MainActor (UUID) -> TodoTask?,
         aiSourceFinder: @MainActor (String, String) -> TodoTask?,
         receipts: [String: HoloContextPlanTaskReceiptV2],
-        repository: HoloMatterRepository = .shared
+        repository: HoloMatterRepository? = nil
     ) async throws -> [UUID] {
-        try await HoloMatterLinkingCoordinator(repository: repository).linkExistingTasksInternal(
+        try await HoloMatterLinkingCoordinator(repository: repository ?? .shared).linkExistingTasksInternal(
             matterID: matterID,
             contextPlanMessageID: contextPlanMessageID,
             taskFinder: taskFinder,
@@ -139,9 +139,9 @@ final class HoloMatterLinkingCoordinator {
     static func createTaskFromOpenLoop(
         matterID: UUID,
         openLoopID: UUID,
-        repository: HoloMatterRepository = .shared
+        repository: HoloMatterRepository? = nil
     ) async throws -> TodoTask {
-        try await HoloMatterLinkingCoordinator(repository: repository)
+        try await HoloMatterLinkingCoordinator(repository: repository ?? .shared)
             .createTaskFromOpenLoopInternal(matterID: matterID, openLoopID: openLoopID)
     }
 

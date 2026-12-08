@@ -108,7 +108,7 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
     }
 }
 
-extension TaskRecordSnapshot {
+nonisolated extension TaskRecordSnapshot {
 
     /// 未完成子任务数（进度环与展开态共用派生口径）
     var pendingCheckItemCount: Int {
@@ -118,7 +118,7 @@ extension TaskRecordSnapshot {
 
 // MARK: - 快照派生规则
 
-extension TaskRecordSnapshot {
+nonisolated extension TaskRecordSnapshot {
 
     /// 有效截止时刻（全天按当天 23:59:59；与所有新读路径同一规则，方案 §2/§3.2）
     func effectiveDue(calendar: Calendar) -> Date? {
@@ -191,13 +191,13 @@ extension TaskRecordSnapshot {
 // MARK: - 批量默认排序（主线程治理 2026-12-06）
 
 /// 批量排序用：把每个任务的紧急分/有效截止预先算好
-private struct TaskSortKeyed {
+private nonisolated struct TaskSortKeyed {
     let item: TaskRecordSnapshot
     let score: Int?
     let due: Date?
 }
 
-extension Sequence where Element == TaskRecordSnapshot {
+nonisolated extension Sequence where Element == TaskRecordSnapshot {
 
     /// 与 `TaskRecordSnapshot.defaultOrder` 完全同序，但每个任务只算一次紧急分与有效截止。
     /// 逐次比较的写法每比一对就要各重算两遍（含 Calendar 日期运算），象限看板这类每次 body

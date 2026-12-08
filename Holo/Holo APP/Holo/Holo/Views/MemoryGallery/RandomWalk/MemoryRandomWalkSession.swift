@@ -222,7 +222,7 @@ final class MemoryRandomWalkSession: ObservableObject {
     private func prepareArrival(requestID: UUID) async throws -> Arrival {
         let index = try await ensureIndex()
         let today = calendar.startOfDay(for: now())
-        var candidates = index.candidateDays(before: now(), calendar: calendar)
+        let candidates = index.candidateDays(before: now(), calendar: calendar)
 
         // 首次漫步没有任何旧日：区分「确实空」与「来源未读完」。
         if candidates.isEmpty {

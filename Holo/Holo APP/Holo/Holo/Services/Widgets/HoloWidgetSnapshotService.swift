@@ -34,8 +34,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.finance)
+                    owner?.scheduleRefresh(.finance)
                 }
             }
         )
@@ -46,8 +47,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.thought)
+                    owner?.scheduleRefresh(.thought)
                 }
             }
         )
@@ -59,8 +61,9 @@ final class HoloWidgetSnapshotService {
                     object: nil,
                     queue: .main
                 ) { [weak self] _ in
+                    let owner = self
                     Task { @MainActor in
-                        self?.scheduleRefresh(.habit)
+                        owner?.scheduleRefresh(.habit)
                     }
                 }
             )
@@ -72,8 +75,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.todo)
+                    owner?.scheduleRefresh(.todo)
                 }
             }
         )
@@ -84,8 +88,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.goal)
+                    owner?.scheduleRefresh(.goal)
                 }
             }
         )
@@ -96,8 +101,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.anniversary)
+                    owner?.scheduleRefresh(.anniversary)
                 }
             }
         )
@@ -114,8 +120,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.flushImmediatelyIfPending()
+                    owner?.flushImmediatelyIfPending()
                 }
             }
         )

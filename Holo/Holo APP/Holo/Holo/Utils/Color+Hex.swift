@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-extension Color {
+nonisolated extension Color {
     /// 从十六进制字符串创建颜色（支持 3/6/8 位格式）
     /// - Parameter hex: 十六进制颜色字符串（如 "#FF6B6B"、"FFF"、"FF6B6BFF"）
     init(hex: String) {

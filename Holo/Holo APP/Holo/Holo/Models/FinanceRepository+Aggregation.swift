@@ -13,7 +13,7 @@ import CoreData
 /// 统计维度筛选：账户/项目切片（统计分析页下钻用）。
 /// nil = 该维度不筛选取全部；两维度同时设置时取交集。
 /// 所有取数函数默认 .all，既有消费点（日历/看板/Widget/AI）行为不变。
-struct StatisticsScope: Equatable {
+nonisolated struct StatisticsScope: Equatable, Sendable {
     var accountId: UUID?
     var financeProjectId: UUID?
 

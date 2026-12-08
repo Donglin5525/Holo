@@ -615,10 +615,11 @@ struct TaskExperienceStatsView: View {
                     segments: segments,
                     selectedSegmentID: selectedListSegmentID,
                     colors: colors,
-                    centerIdleText: String(localized: "\(analytics.completedCount) 件")
-                ) { segment in
-                    selectedListSegmentID = segment?.id
-                }
+                    centerIdleText: String(localized: "\(analytics.completedCount) 件"),
+                    onSelectSegment: { segment in
+                        selectedListSegmentID = segment?.id
+                    }
+                )
 
                 ForEach(Array(analytics.listBreakdown.enumerated()), id: \.element.id) { index, stat in
                     Button {

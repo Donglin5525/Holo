@@ -340,14 +340,14 @@ final class RecycleBinService: ObservableObject {
 
     /// 立即清除指定批次（不等 30 天）
     func purgeBatch(_ batchId: UUID, now: Date = Date()) async throws {
-        _ = try await Self.purgeEntities(matching: NSPredicate(format: "deletedBatchId == %@", batchId as CVarArg), modules: nil, batchIds: [batchId])
+        _ = try await Self.purgeEntities(scope: .inBatch(batchId), modules: nil, batchIds: [batchId])
         await reloadBatches()
     }
 
     /// 清空整个回收站
     func purgeAll(now: Date = Date()) async throws {
         let allBatchIds = batches.map(\.id)
-        _ = try await Self.purgeEntities(matching: NSPredicate(format: "deletedBatchId != nil"), modules: nil, batchIds: allBatchIds)
+        _ = try await Self.purgeEntities(scope: .allBatched, modules: nil, batchIds: allBatchIds)
         await reloadBatches()
     }
 
@@ -358,7 +358,7 @@ final class RecycleBinService: ObservableObject {
     func purgeExpired(now: Date = Date()) async -> Int {
         let cutoff = now.addingTimeInterval(-TimeInterval(RecycleBinBatchInfo.retentionDays) * 86400)
         do {
-            let removed = try await Self.purgeEntities(matching: NSPredicate(format: "deletedAt != nil AND deletedAt < %@", cutoff as NSDate), modules: nil, batchIds: [])
+            let removed = try await Self.purgeEntities(scope: .deletedBefore(cutoff), modules: nil, batchIds: [])
             if removed > 0 {
                 logger.info("回收站过期清理：物理删除 \(removed) 个对象")
                 await reloadBatches()
@@ -431,8 +431,25 @@ final class RecycleBinService: ObservableObject {
 
     // MARK: - 物理删除核心
 
-    /// 物理删除匹配谓词的软删对象，并连带清理附件文件、取消任务通知、删除空批次
-    static func purgeEntities(matching predicate: NSPredicate, modules: Set<RecycleBinModule>?, batchIds: [UUID]) async throws -> Int {
+    private nonisolated enum PurgeScope: Sendable {
+        case inBatch(UUID)
+        case allBatched
+        case deletedBefore(Date)
+
+        func makePredicate() -> NSPredicate {
+            switch self {
+            case .inBatch(let batchId):
+                return NSPredicate(format: "deletedBatchId == %@", batchId as CVarArg)
+            case .allBatched:
+                return NSPredicate(format: "deletedBatchId != nil")
+            case .deletedBefore(let cutoff):
+                return NSPredicate(format: "deletedAt != nil AND deletedAt < %@", cutoff as NSDate)
+            }
+        }
+    }
+
+    /// 物理删除匹配条件的软删对象，并连带清理附件文件、取消任务通知、删除空批次
+    private static func purgeEntities(scope: PurgeScope, modules: Set<RecycleBinModule>?, batchIds: [UUID]) async throws -> Int {
         // 先收集附件/通知所需的轻量信息，再删对象
         struct PurgePlan {
             var taskAttachmentIds: [UUID] = []
@@ -443,6 +460,7 @@ final class RecycleBinService: ObservableObject {
 
         let plan: PurgePlan = try await CoreDataStack.shared.performBackgroundTask { context in
             var p = PurgePlan()
+            let predicate = scope.makePredicate()
             for entityName in allSoftDeletableEntityNames {
                 let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
                 request.predicate = predicate
@@ -490,7 +508,7 @@ final class RecycleBinService: ObservableObject {
             cancelTaskNotifications(taskIds: plan.taskNotificationIds)
         }
         // 敏感库同步清理（谓词口径一致）
-        try await purgeSensitiveMemory(matching: predicate)
+        try await purgeSensitiveMemory(scope: scope)
 
         // 空批次自删
         try await deleteEmptyBatches(batchIds: batchIds)
@@ -498,7 +516,7 @@ final class RecycleBinService: ObservableObject {
     }
 
     /// 物理删除全部软删实体名清单（与 SoftDeletable.swift 声明保持一致）
-    static let allSoftDeletableEntityNames: [String] = [
+    nonisolated static let allSoftDeletableEntityNames: [String] = [
         "Transaction", "Account", "Category", "Budget", "SpendingProject", "FinanceProject",
         "Thought", "ThoughtTag", "Topic",
         "TodoTask", "TodoList", "TodoFolder", "TodoTag",
@@ -539,7 +557,7 @@ final class RecycleBinService: ObservableObject {
     }
 
     /// 批量打软删标记（只处理 deletedAt == nil 的正常数据），分批 save 控制内存
-    static func markAllDeleted(entityName: String, batchId: UUID, at date: Date, context: NSManagedObjectContext) throws {
+    nonisolated static func markAllDeleted(entityName: String, batchId: UUID, at date: Date, context: NSManagedObjectContext) throws {
         let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
         request.predicate = NSPredicate(format: "deletedAt == nil")
         request.includesSubentities = false
@@ -675,9 +693,10 @@ extension RecycleBinService {
         }
     }
 
-    static func purgeSensitiveMemory(matching predicate: NSPredicate) async throws {
+    private static func purgeSensitiveMemory(scope: PurgeScope) async throws {
         guard let context = await sensitiveMemoryContext() else { return }
         try await context.perform {
+            let predicate = scope.makePredicate()
             for entityName in RecycleBinModule.memory.entityNames {
                 let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
                 request.predicate = predicate

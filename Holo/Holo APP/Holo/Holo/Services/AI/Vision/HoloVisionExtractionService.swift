@@ -173,7 +173,7 @@ struct HoloVisionGuard: Decodable {
 
 // MARK: - 图片管线
 
-enum HoloVisionImagePipeline {
+nonisolated enum HoloVisionImagePipeline {
 
     /// 上行标准：长边 2000 像素起步 + 循环降质 ≤1MB，重绘剥离 EXIF/GPS（隐私红线：不上传位置元数据）。
     /// 不复用 AttachmentFileManager.compressImage：它按「点」降采样，在 scale 3 屏上

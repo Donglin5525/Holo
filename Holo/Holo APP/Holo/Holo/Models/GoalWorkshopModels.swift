@@ -14,7 +14,7 @@ import Foundation
 
 // MARK: - 预算（§2.3）
 
-enum GoalWorkshopBudget {
+nonisolated enum GoalWorkshopBudget {
     /// 最多追问 3 个会改变目标或路径的问题（事实已足够时零追问）
     static let maxDecisionQuestions = 3
     /// 一个完整会话最多 8 次模型请求。
@@ -26,7 +26,7 @@ enum GoalWorkshopBudget {
 
 // MARK: - 阶段（§2.1）
 
-enum GoalWorkshopPhase: String, Codable, Equatable, Sendable {
+nonisolated enum GoalWorkshopPhase: String, Codable, Equatable, Sendable {
     /// 澄清：模型一次一个问题补关键缺口
     case understanding
     /// 路线：呈现 2–3 条实质不同的路径供比较
@@ -45,7 +45,7 @@ enum GoalWorkshopPhase: String, Codable, Equatable, Sendable {
 
 // MARK: - 事实（§2.1）
 
-enum GoalWorkshopFactProvenance: String, Codable, Equatable, Sendable {
+nonisolated enum GoalWorkshopFactProvenance: String, Codable, Equatable, Sendable {
     /// 本轮用户原话（最高优先级）
     case userStated
     /// 用户授权打开的既有记录（P0 仅目标快照；P2 扩展）
@@ -56,7 +56,7 @@ enum GoalWorkshopFactProvenance: String, Codable, Equatable, Sendable {
     case unknown
 }
 
-struct GoalWorkshopFact: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalWorkshopFact: Codable, Equatable, Identifiable, Sendable {
     let id: String
     var text: String
     var provenance: GoalWorkshopFactProvenance
@@ -85,7 +85,7 @@ struct GoalWorkshopFact: Codable, Equatable, Identifiable, Sendable {
 
 /// 外部输入边界：模型响应里的 facts 不带 sourceID/sourceRevision/isRetracted，
 /// 解码缺键回退默认值，不阻断链路
-extension GoalWorkshopFact {
+nonisolated extension GoalWorkshopFact {
     enum CodingKeys: String, CodingKey {
         case id, text, provenance, sourceID, sourceRevision, isRetracted
     }
@@ -113,12 +113,12 @@ extension GoalWorkshopFact {
 
 // MARK: - 路径与问题（§2.2）
 
-struct GoalWorkshopQuestion: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopQuestion: Codable, Equatable, Sendable {
     let text: String
     let whyItMatters: String
 }
 
-struct GoalRouteOption: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalRouteOption: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let title: String
     /// 什么情况下这条路更合适
@@ -133,7 +133,7 @@ struct GoalRouteOption: Codable, Equatable, Identifiable, Sendable {
 
 // MARK: - 目标定义（理解收敛后的核心）
 
-struct GoalWorkshopGoalDefinition: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopGoalDefinition: Codable, Equatable, Sendable {
     var title: String
     var desiredOutcome: String?
     var motivation: String?
@@ -142,14 +142,14 @@ struct GoalWorkshopGoalDefinition: Codable, Equatable, Sendable {
 
 // MARK: - 计划（§2.2 kind=plan）
 
-struct GoalWorkshopMilestone: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalWorkshopMilestone: Codable, Equatable, Identifiable, Sendable {
     let id: String
     var title: String
     /// 严格 yyyy-MM-dd（用户时区），nil = 无日期节点
     var dateText: String?
 }
 
-struct GoalWorkshopPlan: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopPlan: Codable, Equatable, Sendable {
     /// 复用现有草案类型；量化字段沿用 GoalEditForm 同一口径
     var draft: GoalDraft
     /// 怎么观察「成了」
@@ -180,7 +180,7 @@ struct GoalWorkshopPlan: Codable, Equatable, Sendable {
 
 // MARK: - 授权候选（客户端维护；模型只能引用其中 ID，未授权来源不进模型）
 
-struct GoalWorkshopHabitCandidate: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalWorkshopHabitCandidate: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let name: String
     /// "checkIn" / "numeric"
@@ -193,7 +193,7 @@ struct GoalWorkshopHabitCandidate: Codable, Equatable, Identifiable, Sendable {
     var ref: String { "habit:\(id.uuidString)" }
 }
 
-struct GoalWorkshopAccountCandidate: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalWorkshopAccountCandidate: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let name: String
     /// AccountType.rawValue
@@ -204,7 +204,7 @@ struct GoalWorkshopAccountCandidate: Codable, Equatable, Identifiable, Sendable 
     var ref: String { "account:\(id.uuidString)" }
 }
 
-struct GoalWorkshopAuthorizedCandidates: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopAuthorizedCandidates: Codable, Equatable, Sendable {
     var habits: [GoalWorkshopHabitCandidate] = []
     var accounts: [GoalWorkshopAccountCandidate] = []
 
@@ -242,7 +242,7 @@ struct GoalWorkshopAuthorizedCandidates: Codable, Equatable, Sendable {
 
 // MARK: - 计划 v2 扩展载荷
 
-struct GoalWorkshopResultSourceDraft: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopResultSourceDraft: Codable, Equatable, Sendable {
     /// GoalResultSourceKind.rawValue：manual / habit / ledger
     var sourceType: String
     /// GoalLedgerScopeKind.rawValue：whole_ledger_delta / account_delta / account_balance（仅 ledger）
@@ -262,13 +262,13 @@ struct GoalWorkshopResultSourceDraft: Codable, Equatable, Sendable {
     var isPending: Bool?
 }
 
-struct GoalWorkshopFundInstallmentDraft: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopFundInstallmentDraft: Codable, Equatable, Sendable {
     /// 严格 yyyy-MM-dd
     var dueDateText: String
     var amount: Double
 }
 
-struct GoalWorkshopBudgetDraft: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopBudgetDraft: Codable, Equatable, Sendable {
     var isSelected: Bool
     var amount: Double
     /// BudgetPeriod.rawValue：week / month / year
@@ -279,7 +279,7 @@ struct GoalWorkshopBudgetDraft: Codable, Equatable, Sendable {
     var note: String?
 }
 
-struct GoalWorkshopConstraintDraft: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalWorkshopConstraintDraft: Codable, Equatable, Identifiable, Sendable {
     let id: String
     var isSelected: Bool
     var title: String
@@ -294,7 +294,7 @@ struct GoalWorkshopConstraintDraft: Codable, Equatable, Identifiable, Sendable {
 
 // MARK: - 响应契约（§2.2）
 
-struct GoalWorkshopResponseV1: Equatable, Sendable {
+nonisolated struct GoalWorkshopResponseV1: Equatable, Sendable {
     enum Kind: String, Codable, Equatable, Sendable {
         case question
         case options
@@ -336,7 +336,7 @@ struct GoalWorkshopResponseV1: Equatable, Sendable {
     }
 }
 
-extension GoalWorkshopResponseV1: Codable {
+nonisolated extension GoalWorkshopResponseV1: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaVersion, sessionID, revision, kind, assistantText
         case question, options, recommendedOptionID, plan, facts
@@ -383,14 +383,14 @@ extension GoalWorkshopResponseV1: Codable {
 
 // MARK: - 请求契约（§2.2）
 
-struct GoalWorkshopContextRef: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopContextRef: Codable, Equatable, Sendable {
     /// 经授权的既有记录引用（P0：用户打开的目标快照）
     let sourceID: String
     let sourceRevision: Int
     let summary: String
 }
 
-struct GoalWorkshopSessionSnapshotV1: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopSessionSnapshotV1: Codable, Equatable, Sendable {
     let phase: GoalWorkshopPhase
     let questionsAsked: Int
     let originalText: String
@@ -403,7 +403,7 @@ struct GoalWorkshopSessionSnapshotV1: Codable, Equatable, Sendable {
     let today: String
 }
 
-struct GoalWorkshopRequestV1: Codable, Equatable, Sendable {
+nonisolated struct GoalWorkshopRequestV1: Codable, Equatable, Sendable {
     enum Operation: String, Codable, Equatable, Sendable {
         case understand
         case proposeOptions = "propose_options"
@@ -443,7 +443,7 @@ struct GoalWorkshopRequestV1: Codable, Equatable, Sendable {
 
 // MARK: - 状态机错误
 
-enum GoalWorkshopStateError: Error, Equatable {
+nonisolated enum GoalWorkshopStateError: Error, Equatable {
     /// 用户操作发生在不允许的阶段
     case phaseDoesNotAllow(GoalWorkshopPhase, String)
     case noRecommendedRouteToSkip
@@ -454,7 +454,7 @@ enum GoalWorkshopStateError: Error, Equatable {
 
 // MARK: - 会话（§2.1）
 
-struct GoalWorkshopSessionV1: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalWorkshopSessionV1: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     /// P0：已有目标入口只给建议不写回，goalID 仅作引用；新建时 nil
     var goalID: UUID?

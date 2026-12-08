@@ -257,6 +257,7 @@ final class ThoughtSemanticChangeFeed {
         var enqueued = 0
         let pageSize = 500
         while true {
+            let currentOffset = offset
             let page: [(id: UUID, hash: String)] = await bgContext.perform {
                 let request = Thought.fetchRequest()
                 // 「不参与 AI」标签的想法不入队（embed/relate 都不碰）
@@ -264,7 +265,7 @@ final class ThoughtSemanticChangeFeed {
                     NSPredicate(format: "deletedAt == nil AND isArchived == NO"))
                 request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
                 request.fetchLimit = pageSize
-                request.fetchOffset = offset
+                request.fetchOffset = currentOffset
                 // 块内解出值类型快照：托管对象不能跨线程进 Task（行缓存被合并/清理后
                 // 取值得到 nil，非可选 UUID 强桥接直接崩，2026-09-13 真机 SIGTRAP 实证）
                 let thoughts = (try? bgContext.fetch(request)) ?? []
@@ -367,7 +368,7 @@ final class ThoughtSemanticChangeFeed {
     /// 补上编辑期间被「编辑中不入队」闸住的版本。删除/归档/排除想法查询自然落空，跳过。
     /// 编辑中途被杀（没有走到这里）由启动对账 reconcileAllThoughts 兜底。
     func handleEditingEnded(thoughtID: UUID) async {
-        guard ThoughtSemanticFeatureFlags.index != .off, let store else { return }
+        guard ThoughtSemanticFeatureFlags.index != .off, store != nil else { return }
         let bgContext = CoreDataStack.shared.persistentContainer.newBackgroundContext()
         let finalHash: String? = await bgContext.perform {
             let request = Thought.fetchRequest()

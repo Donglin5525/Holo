@@ -1246,7 +1246,8 @@ final class IntentRouter {
 
     /// 严格目标匹配（log_metric_value 专用）：goalId 精确 / targetHint 模糊，
     /// 不做「唯一活跃目标」兜底——用户没指名目标时优先按习惯名匹配
-    private func matchGoalStrict(from data: [String: String]?, repo: GoalRepository = .shared) -> GoalMatchResult {
+    private func matchGoalStrict(from data: [String: String]?, repo: GoalRepository? = nil) -> GoalMatchResult {
+        let repo = repo ?? .shared
         let activeGoals = repo.activeGoals()
 
         if let idStr = data?["goalId"], let uuid = UUID(uuidString: idStr),
@@ -2248,19 +2249,19 @@ nonisolated enum TaskPendingDefaults {
     }
 }
 
-extension DateFormatter {
+nonisolated extension DateFormatter {
     /// 用户覆盖截止时间的固定格式（en_US_POSIX 保证不随设备区域变）
-    static let holoUserDueDateTime: DateFormatter = {
+    static var holoUserDueDateTime: DateFormatter {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm"
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
-    }()
+    }
 
-    static let holoUserDueDateDay: DateFormatter = {
+    static var holoUserDueDateDay: DateFormatter {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
-    }()
+    }
 }

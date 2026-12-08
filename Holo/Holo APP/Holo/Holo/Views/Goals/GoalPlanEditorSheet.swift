@@ -400,7 +400,7 @@ enum GoalPlanEditPresentation {
         for binding in new.bindings {
             let previous = old.bindings.first { $0.id == binding.id }
             guard previous != binding else { continue }
-            result.append((binding.displayTitle ?? "来源") + "：" + (previous.map(summary) ?? "未关联") + " → " + summary(binding))
+            result.append((binding.displayTitle ?? "来源") + "：" + (previous.map { summary($0) } ?? "未关联") + " → " + summary(binding))
         }
         for (index, installment) in new.fundSchedule.enumerated() where old.fundSchedule.indices.contains(index) && old.fundSchedule[index] != installment {
             result.append(GoalAnalysisSection.dayText(installment.dueDate) + "计划存入：" + GoalJourneyNarrative.money(old.fundSchedule[index].amount) + " → " + GoalJourneyNarrative.money(installment.amount))

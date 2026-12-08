@@ -53,7 +53,8 @@ enum FocusIntegration {
     }
 
     /// 今天是否已经打过卡（打卡型看完成记录；数值型看今天有无记录）
-    static func isPunchedToday(_ habit: Habit, repository: HabitRepository = .shared) -> Bool {
+    static func isPunchedToday(_ habit: Habit, repository: HabitRepository? = nil) -> Bool {
+        let repository = repository ?? .shared
         if habit.isCheckInType {
             return repository.findTodayCheckInRecord(for: habit)?.isCompleted ?? false
         }
@@ -61,17 +62,19 @@ enum FocusIntegration {
     }
 
     /// 按 id 判断（结算页只有 id，没有 Habit 对象）
-    static func canPunch(forHabitID id: UUID, repository: HabitRepository = .shared) -> Bool {
-        repository.findHabit(by: id).map(canPunch) ?? false
+    static func canPunch(forHabitID id: UUID, repository: HabitRepository? = nil) -> Bool {
+        (repository ?? .shared).findHabit(by: id).map(canPunch) ?? false
     }
 
-    static func isPunchedToday(forHabitID id: UUID, repository: HabitRepository = .shared) -> Bool {
-        repository.findHabit(by: id).map { isPunchedToday($0, repository: repository) } ?? false
+    static func isPunchedToday(forHabitID id: UUID, repository: HabitRepository? = nil) -> Bool {
+        let repository = repository ?? .shared
+        return repository.findHabit(by: id).map { isPunchedToday($0, repository: repository) } ?? false
     }
 
     /// 顺手打卡。返回是否真的写入了记录。
     @discardableResult
-    static func punchHabit(id: UUID, minutes: Int, repository: HabitRepository = .shared) -> Bool {
+    static func punchHabit(id: UUID, minutes: Int, repository: HabitRepository? = nil) -> Bool {
+        let repository = repository ?? .shared
         guard let habit = repository.findHabit(by: id), canPunch(habit), !isPunchedToday(habit, repository: repository) else {
             return false
         }
@@ -90,7 +93,8 @@ enum FocusIntegration {
     // MARK: - 候选对象（开始弹层的「关联到」列表）
 
     /// 可关联的习惯：未归档、未暂停，且专注能顺手打卡的
-    static func habitCandidates(repository: HabitRepository = .shared) -> [FocusBinding] {
+    static func habitCandidates(repository: HabitRepository? = nil) -> [FocusBinding] {
+        let repository = repository ?? .shared
         if !repository.isReady { repository.setup() }
         return repository.activeHabits
             .filter { !$0.isArchived && !$0.isPaused && canPunch($0) }
@@ -98,7 +102,8 @@ enum FocusIntegration {
     }
 
     /// 可关联的任务：未完成，按截止时间近的在前，最多 40 条
-    static func taskCandidates(repository: TodoRepository = .shared) -> [FocusBinding] {
+    static func taskCandidates(repository: TodoRepository? = nil) -> [FocusBinding] {
+        let repository = repository ?? .shared
         if !repository.isReady { repository.loadActiveTasks() }
         return repository.activeTasks
             .filter { !$0.completed }
@@ -110,7 +115,8 @@ enum FocusIntegration {
     // MARK: - 开始页「今日习惯」卡片
 
     /// 今天要做的习惯在前（还没打卡的），已完成的在后；最多 12 张
-    static func habitTiles(repository: HabitRepository = .shared) -> [FocusHabitTile] {
+    static func habitTiles(repository: HabitRepository? = nil) -> [FocusHabitTile] {
+        let repository = repository ?? .shared
         if !repository.isReady { repository.setup() }
         let tiles = repository.activeHabits
             .filter { !$0.isArchived && !$0.isPaused && canPunch($0) }
@@ -126,8 +132,8 @@ enum FocusIntegration {
         return Array((tiles.filter { !$0.isDoneToday } + tiles.filter(\.isDoneToday)).prefix(12))
     }
 
-    static func punchKind(forHabitID id: UUID, repository: HabitRepository = .shared) -> FocusPunchKind {
-        guard let habit = repository.findHabit(by: id), canPunch(habit) else { return .none }
+    static func punchKind(forHabitID id: UUID, repository: HabitRepository? = nil) -> FocusPunchKind {
+        guard let habit = (repository ?? .shared).findHabit(by: id), canPunch(habit) else { return .none }
         return habit.isCheckInType ? .checkIn : .recordMinutes
     }
 
@@ -138,8 +144,9 @@ enum FocusIntegration {
         days: Int = 90,
         now: Date = Date(),
         calendar: Calendar = .current,
-        repository: HabitRepository = .shared
+        repository: HabitRepository? = nil
     ) -> [Date: Double] {
+        let repository = repository ?? .shared
         if !repository.isReady { repository.setup() }
         let habits = repository.activeHabits.filter { !$0.isArchived && !$0.isPaused && !$0.isBadHabit }
         let last = calendar.startOfDay(for: now)
@@ -159,8 +166,9 @@ enum FocusIntegration {
     // MARK: - 任务
 
     /// 把本次专注时长累计进任务的实际耗时
-    static func addTaskDuration(id: UUID, minutes: Int, repository: TodoRepository = .shared) {
-        guard let task = repository.findTask(by: id) else { return }
+    static func addTaskDuration(id: UUID, minutes: Int, repository: TodoRepository? = nil) {
+        guard let task = (repository ?? .shared).findTask(by: id) else { return }
+        let repository = repository ?? .shared
         let current = task.actualDurationMinutes?.intValue ?? 0
         do {
             try repository.setActualDuration(task, minutes: current + minutes)
@@ -170,7 +178,8 @@ enum FocusIntegration {
     }
 
     /// 顺手把任务标记完成
-    static func completeTask(id: UUID, repository: TodoRepository = .shared) {
+    static func completeTask(id: UUID, repository: TodoRepository? = nil) {
+        let repository = repository ?? .shared
         guard let task = repository.findTask(by: id), !task.completed else { return }
         do {
             try repository.completeTask(task)

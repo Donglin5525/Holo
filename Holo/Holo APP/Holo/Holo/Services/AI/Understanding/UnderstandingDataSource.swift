@@ -46,8 +46,8 @@ nonisolated enum UnderstandingDataSource {
                 id: transaction.id.uuidString,
                 note: (note?.isEmpty == true) ? nil : note,
                 occurredAt: transaction.date,
-                recordedAt: transaction.createdAt ?? transaction.date,
-                updatedAt: transaction.updatedAt ?? transaction.date,
+                recordedAt: transaction.createdAt,
+                updatedAt: transaction.updatedAt,
                 isRefund: false,
                 categoryName: categoryNames
             )
@@ -68,7 +68,7 @@ nonisolated enum UnderstandingDataSource {
             guard thought.updatedAt >= windowStart else { return nil }
             let text = thought.content.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
-            let created = thought.createdAt ?? thought.updatedAt
+            let created = thought.createdAt
             return ThoughtObservationInput(
                 id: thought.id.uuidString,
                 text: text,
@@ -117,7 +117,7 @@ extension UnderstandingDataSource {
                         note: record.note,
                         isPaused: habit.isPaused,
                         occurredAt: date,
-                        updatedAt: record.createdAt ?? date
+                        updatedAt: record.createdAt
                     ))
                 }
             }

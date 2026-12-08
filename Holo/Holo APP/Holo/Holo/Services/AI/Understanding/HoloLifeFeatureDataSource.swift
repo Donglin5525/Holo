@@ -288,7 +288,7 @@ enum HoloLifeFeatureDataSource {
         let all = (try? ThoughtRepository().fetchAll(limit: 200)) ?? []
         let visible = ThoughtAIAudience.aiVisibleOnly(all)
         return visible.compactMap { thought in
-            let created = thought.createdAt ?? thought.updatedAt
+            let created = thought.createdAt
             guard created >= windowStart else { return nil }
             let text = thought.content.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }

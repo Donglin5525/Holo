@@ -10,7 +10,7 @@ import SwiftUI
 
 // MARK: - 年轮快照（视图只持值类型，不持托管对象，避免跨端同步删除后访问已失效对象）
 
-struct AnniversaryRingSnapshot: Identifiable, Equatable {
+nonisolated struct AnniversaryRingSnapshot: Identifiable, Equatable {
     let id: UUID
     let cycleIndex: Int
     let text: String

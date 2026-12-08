@@ -11,7 +11,7 @@ import CoreData
 // MARK: - 纪念日类型枚举
 
 /// 纪念日类型（预设模板，影响默认图标/重复/正倒数倾向）
-enum AnniversaryType: String, CaseIterable, Codable {
+nonisolated enum AnniversaryType: String, CaseIterable, Codable, Sendable {
     case birthday = "birthday"       // 生日
     case anniversary = "anniversary" // 纪念日（恋爱/结婚/入职等）
     case countdown = "countdown"     // 倒数日（未来某天）

@@ -131,7 +131,7 @@ extension Color {
                                                     dark: HoloDynamicColor(red: 0.91, green: 0.72, blue: 0.45, alpha: 1))
 
     /// 双模式色构造：语义色走 Asset Catalog，此工具用于少量品牌衍生色。
-    static func holoDynamic(light: HoloDynamicColor, dark: HoloDynamicColor) -> Color {
+    nonisolated static func holoDynamic(light: HoloDynamicColor, dark: HoloDynamicColor) -> Color {
         #if canImport(UIKit)
         Color(UIColor { trait in
             trait.userInterfaceStyle == .dark ? dark : light
@@ -752,7 +752,7 @@ enum HoloAnimation {
     /// 光点从习惯行飞到页头「今日的灯」
     static let lightFlightDuration: TimeInterval = 0.7
     /// 光点在点亮后多久起飞（与灯芯最亮时刻对齐）
-    static let lightFlightDelay: TimeInterval = 0.25
+    nonisolated static let lightFlightDelay: TimeInterval = 0.25
     /// 页头灯落入后的轻跳时长（scale 1 → 1.7 → 1）
     static let lightLandDuration: TimeInterval = 0.7
     /// 页头灯落入后的轻跳

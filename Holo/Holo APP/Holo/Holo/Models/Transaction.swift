@@ -171,7 +171,7 @@ enum RefundSemantics {
 /// 深度分析的退款净额口径（2026-12-02）：支出 1000、退款 300 → 实际支出 700。
 /// 退款折回原支出那一天（不随到账月漂移），退款笔本身不再单独出现；
 /// 全额退掉的支出不算一次消费行为。统计页/预算仍按「退款到账当月冲减」的 statisticsAmount 口径，互不影响。
-enum RefundNetting {
+nonisolated enum RefundNetting {
     /// 实际支出 = 原额 − 累计已退（下限 0）
     static func net(gross: Decimal, refunded: Decimal) -> Decimal {
         max(gross - refunded, 0)

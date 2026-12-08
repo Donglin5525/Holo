@@ -140,7 +140,7 @@ final class GoalAdjustmentCommitService {
 
     // MARK: - 单事务核心（隔离 context；只写，不读 MainActor 服务）
 
-    static func performCommit(
+    nonisolated static func performCommit(
         input: GoalAdjustmentCommitInput,
         facts: PreparedFacts,
         in context: NSManagedObjectContext
@@ -280,7 +280,7 @@ final class GoalAdjustmentCommitService {
 
     // MARK: - 逐项应用
 
-    private static func apply(_ op: GoalAdjustmentOperationV2,
+    private nonisolated static func apply(_ op: GoalAdjustmentOperationV2,
                               to payload: inout GoalPlanPayloadV2,
                               goal: Goal,
                               recomputedSchedule: [GoalFundInstallmentV2]?,
@@ -459,7 +459,7 @@ final class GoalAdjustmentCommitService {
         }
     }
 
-    private static func applyCriteriaChange(_ change: GoalAdjustmentCriteriaChangeV2,
+    private nonisolated static func applyCriteriaChange(_ change: GoalAdjustmentCriteriaChangeV2,
                                             to payload: inout GoalPlanPayloadV2,
                                             goal: Goal) {
         if let raw = change.newSuccessCriteria, let criteria = raw.nilIfBlank {
@@ -484,7 +484,7 @@ final class GoalAdjustmentCommitService {
 
     // MARK: - 绑定辅助
 
-    private static func upsertBinding(_ payload: inout GoalPlanPayloadV2, _ binding: GoalPlanBindingV2) {
+    private nonisolated static func upsertBinding(_ payload: inout GoalPlanPayloadV2, _ binding: GoalPlanBindingV2) {
         if let index = payload.bindings.firstIndex(where: {
             $0.id == binding.id || ($0.entityID == binding.entityID && $0.entityType == binding.entityType)
         }) {
@@ -500,7 +500,7 @@ final class GoalAdjustmentCommitService {
         }
     }
 
-    private static func touchBinding(_ payload: inout GoalPlanPayloadV2,
+    private nonisolated static func touchBinding(_ payload: inout GoalPlanPayloadV2,
                                      entityType: GoalPlanBindingEntityType,
                                      entityID: UUID,
                                      mutate: (inout GoalPlanBindingV2) -> Void) {
@@ -520,42 +520,42 @@ final class GoalAdjustmentCommitService {
 
     // MARK: - 取数
 
-    private static func require<T>(_ value: T?, _ op: GoalAdjustmentOperationV2) throws -> T {
+    private nonisolated static func require<T>(_ value: T?, _ op: GoalAdjustmentOperationV2) throws -> T {
         guard let value else {
             throw GoalAdjustmentCommitError.validation(String(localized: "操作 \(op.id) 缺少必要参数"))
         }
         return value
     }
 
-    static func fetchGoal(id: UUID, in context: NSManagedObjectContext) -> Goal? {
+    nonisolated static func fetchGoal(id: UUID, in context: NSManagedObjectContext) -> Goal? {
         let request = NSFetchRequest<Goal>(entityName: "Goal")
         request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", id as CVarArg)
         request.fetchLimit = 1
         return (try? context.fetch(request))?.first
     }
 
-    static func fetchTask(id: UUID, in context: NSManagedObjectContext) -> TodoTask? {
+    nonisolated static func fetchTask(id: UUID, in context: NSManagedObjectContext) -> TodoTask? {
         let request = NSFetchRequest<TodoTask>(entityName: "TodoTask")
         request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil AND archived == NO", id as CVarArg)
         request.fetchLimit = 1
         return (try? context.fetch(request))?.first
     }
 
-    static func fetchHabit(id: UUID, in context: NSManagedObjectContext) -> Habit? {
+    nonisolated static func fetchHabit(id: UUID, in context: NSManagedObjectContext) -> Habit? {
         let request = NSFetchRequest<Habit>(entityName: "Habit")
         request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil AND isArchived == NO", id as CVarArg)
         request.fetchLimit = 1
         return (try? context.fetch(request))?.first
     }
 
-    static func fetchBudget(id: UUID, in context: NSManagedObjectContext) -> Budget? {
+    nonisolated static func fetchBudget(id: UUID, in context: NSManagedObjectContext) -> Budget? {
         let request = NSFetchRequest<Budget>(entityName: "Budget")
         request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", id as CVarArg)
         request.fetchLimit = 1
         return (try? context.fetch(request))?.first
     }
 
-    static func fetchBudget(accountID: UUID, categoryID: UUID?, period: String, in context: NSManagedObjectContext) -> Budget? {
+    nonisolated static func fetchBudget(accountID: UUID, categoryID: UUID?, period: String, in context: NSManagedObjectContext) -> Budget? {
         let request = NSFetchRequest<Budget>(entityName: "Budget")
         if let categoryID {
             request.predicate = NSPredicate(format: "accountId == %@ AND period == %@ AND categoryId == %@ AND deletedAt == nil",
@@ -569,7 +569,7 @@ final class GoalAdjustmentCommitService {
     }
 }
 
-private extension String {
+private nonisolated extension String {
     var nilIfBlank: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed

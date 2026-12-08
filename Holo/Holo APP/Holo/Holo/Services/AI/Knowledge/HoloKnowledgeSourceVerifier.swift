@@ -124,8 +124,9 @@ nonisolated final class HoloKnowledgeCoreDataSourceVerifier: HoloKnowledgeSource
                 let chunk = rows[index..<min(index + chunkLimit, rows.count)]
                 index += chunkLimit
                 let chunkArray = Array(chunk)
-                let uuidArguments = chunkArray.map { $0.uuid as NSUUID } as NSArray
+                let uuids = chunkArray.map(\.uuid)
                 let checked: [String: HoloKnowledgeSourceStatus] = await context.perform {
+                    let uuidArguments = uuids.map { $0 as NSUUID } as NSArray
                     let request = NSFetchRequest<NSManagedObject>(entityName: entity)
                     request.predicate = NSPredicate(format: "id IN %@", uuidArguments)
                     do {

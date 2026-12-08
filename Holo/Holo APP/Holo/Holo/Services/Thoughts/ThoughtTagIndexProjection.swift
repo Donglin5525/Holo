@@ -16,7 +16,7 @@ import CryptoKit
 // MARK: - 快照值类型
 
 /// ThoughtTag 的索引语义快照（从托管对象一次性读出）
-struct ThoughtTagIndexSnapshot: Equatable {
+nonisolated struct ThoughtTagIndexSnapshot: Equatable {
     let id: UUID
     let name: String
     let semanticName: String?

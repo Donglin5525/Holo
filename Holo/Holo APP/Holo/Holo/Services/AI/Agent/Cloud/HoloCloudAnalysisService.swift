@@ -91,10 +91,10 @@ final class HoloCloudAnalysisService {
 
     init(
         client: HoloCloudAnalysisClient? = nil,
-        repository: ChatMessageRepository = .shared
+        repository: ChatMessageRepository? = nil
     ) {
         self.client = client ?? HoloCloudAnalysisClient()
-        self.repository = repository
+        self.repository = repository ?? .shared
     }
 
     static var consentVersion: Int {

@@ -164,7 +164,7 @@ nonisolated struct HoloWidgetSnapshotStore {
     }()
 }
 
-extension HoloWidgetSnapshotStore {
+nonisolated extension HoloWidgetSnapshotStore {
     /// 桌面卡片应显示的那条想法：当天手动换过→手选那条；否则→当日主推；
     /// 候选池缺失（旧版本写入的数据）时回落单条快照。
     func resolvedThoughtWalkItem(on date: Date = Date()) -> HoloWidgetThoughtMemorySnapshot? {

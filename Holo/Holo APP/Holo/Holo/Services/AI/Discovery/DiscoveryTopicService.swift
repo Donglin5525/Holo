@@ -41,7 +41,7 @@ enum DiscoveryTopicService {
     @discardableResult
     static func refreshIfNeeded(
         proposals: [HoloKnowledgeRevision],
-        language: String = Locale.current.identifier.hasPrefix("zh-Hant") ? "zh-Hant" : (Locale.current.languageCode == "en" ? "en" : "zh-Hans"),
+        language: String = Locale.current.identifier.hasPrefix("zh-Hant") ? "zh-Hant" : (Locale.current.language.languageCode?.identifier == "en" ? "en" : "zh-Hans"),
         now: Date = Date()
     ) async -> Bool {
         let store = DiscoveryTopicStore.shared
@@ -235,7 +235,7 @@ enum DiscoveryTopicService {
     }
 
     private static func directionOf(_ proposal: HoloKnowledgeRevision) -> String {
-        let text = proposal.semantic.displayText ?? ""
+        let text = proposal.semantic.displayText
         if text.contains("高于") || text.contains("更多") || text.contains("变多") { return "higher" }
         if text.contains("低于") || text.contains("更少") || text.contains("变少") { return "lower" }
         return "contrast"

@@ -485,7 +485,7 @@ struct HoloMemoryClarificationCard: View {
 /// 完整数据卡（「看数据」展开态，原型 ④）：窗口、记录数、覆盖、例外、
 /// 反例检索、组成记录清单；数据字段全部保留，不删数据只收层级。
 /// 知识层（值得确认卡）与记录层（详情页规律型）共用同一展示。
-struct HoloMemoryEvidenceStatsData {
+nonisolated struct HoloMemoryEvidenceStatsData {
     var windowFrom: Date?
     var windowTo: Date?
     var eventCount: Int

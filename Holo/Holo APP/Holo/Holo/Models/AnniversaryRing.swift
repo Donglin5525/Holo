@@ -31,7 +31,7 @@ class AnniversaryRing: NSManagedObject, Identifiable {
 // MARK: - 仪式分量档位
 
 /// 当天开场的分量：稀缺才有仪式感，只有首个周年与逢五的整年才隆重
-enum AnniversaryCeremonyTier: Equatable {
+nonisolated enum AnniversaryCeremonyTier: Equatable {
     case standard
     case major
 

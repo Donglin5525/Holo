@@ -11,7 +11,7 @@ import Combine
 
 // MARK: - 通知名称
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 目标数据变更通知（新增/编辑/删除/关联/状态切换时发送）
     static let goalDataDidChange = Notification.Name("goalDataDidChange")
 }
@@ -515,7 +515,7 @@ extension GoalRepository {
 
     /// 构造任务并挂到目标：不保存、不发通知（保存成功后统一发）
     @discardableResult
-    static func makeTask(from draft: GoalTaskDraft, goal: Goal, in context: NSManagedObjectContext) -> TodoTask {
+    nonisolated static func makeTask(from draft: GoalTaskDraft, goal: Goal, in context: NSManagedObjectContext) -> TodoTask {
         let task = TodoTask.create(
             in: context,
             title: draft.title,
@@ -534,7 +534,7 @@ extension GoalRepository {
 
     /// 构造习惯并挂到目标：不保存、不入看板（保存成功后统一入）
     @discardableResult
-    static func makeHabit(from draft: GoalHabitDraft, goal: Goal, in context: NSManagedObjectContext) -> Habit {
+    nonisolated static func makeHabit(from draft: GoalHabitDraft, goal: Goal, in context: NSManagedObjectContext) -> Habit {
         let request = NSFetchRequest<Habit>(entityName: "Habit")
         let maxSortOrder = (try? context.count(for: request)) != nil
             ? ((try? context.fetch(request))?.map { $0.sortOrder }.max() ?? -1)

@@ -328,7 +328,7 @@ enum HabitValueText {
             if u.isEmpty { return String(localized: "\(count) 次") }
             return valueText(numbers.reduce(0, +), unit: unit)
         }
-        if let last = values.compactMap { $0 }.filter(\.isFinite).last {
+        if let last = values.compactMap({ $0 }).filter(\.isFinite).last {
             return valueText(last, unit: unit)
         }
         return String(localized: "\(count) 次")

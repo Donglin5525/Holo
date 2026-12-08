@@ -11,7 +11,7 @@ import ImageIO
 import UIKit
 #endif
 
-enum UserAvatarImageProcessor {
+nonisolated enum UserAvatarImageProcessor {
 
     static let preparationMaximumPixelSize = 2_048
     static let outputPixelSize = 512

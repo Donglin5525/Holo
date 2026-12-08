@@ -191,7 +191,7 @@ final class HabitLightFlightStore: ObservableObject {
 final class HabitLightDirector: ObservableObject {
 
     /// 落地兜底：光点起飞后无论是否落地，到时都放行页头小灯（默认 1.2s）
-    private static let defaultLandingTimeout: TimeInterval = 1.2
+    private nonisolated static let defaultLandingTimeout: TimeInterval = 1.2
     /// 点亮令牌的生命周期：动画播完后即清空，行被 LazyVStack 回收重挂时不重播
     /// （光晕时长 + 收尾余量）
     private static let ignitionLifetime: TimeInterval = HoloAnimation.lampHaloDuration + 0.1

@@ -16,11 +16,11 @@ final class ScreenshotCaptureNotificationService {
 
     static let shared = ScreenshotCaptureNotificationService()
 
-    static let categoryIdentifier = "SCREENSHOT_CAPTURE"
-    static let actionViewIdentifier = "SCREENSHOT_CAPTURE_VIEW"
-    static let actionConvertToTaskIdentifier = "SCREENSHOT_CAPTURE_CONVERT_TASK"
-    static let actionConvertToThoughtIdentifier = "SCREENSHOT_CAPTURE_CONVERT_THOUGHT"
-    static let actionUndoIdentifier = "SCREENSHOT_CAPTURE_UNDO"
+    nonisolated static let categoryIdentifier = "SCREENSHOT_CAPTURE"
+    nonisolated static let actionViewIdentifier = "SCREENSHOT_CAPTURE_VIEW"
+    nonisolated static let actionConvertToTaskIdentifier = "SCREENSHOT_CAPTURE_CONVERT_TASK"
+    nonisolated static let actionConvertToThoughtIdentifier = "SCREENSHOT_CAPTURE_CONVERT_THOUGHT"
+    nonisolated static let actionUndoIdentifier = "SCREENSHOT_CAPTURE_UNDO"
 
     private let logger = Logger(subsystem: "com.holo.app", category: "ScreenshotCaptureNotify")
 

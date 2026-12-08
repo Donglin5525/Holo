@@ -11,7 +11,7 @@ import CoreData
 extension Account {
 
     /// 创建 fetch request
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<Account> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<Account> {
         return NSFetchRequest<Account>(entityName: "Account")
     }
 
@@ -49,7 +49,7 @@ extension Account {
     // MARK: - Default Accounts
 
     /// 预设账户列表（新用户种子数据，词条形态：名字三语按固化种子语言落库）
-    static let localizedDefaultAccounts: [(term: SeedTerm, type: AccountType, icon: String, color: String)] = [
+    nonisolated static let localizedDefaultAccounts: [(term: SeedTerm, type: AccountType, icon: String, color: String)] = [
         (FinanceSeedVocabulary.cash, .cash, "dollarsign", "#22C55E"),
         (FinanceSeedVocabulary.weChatPay, .digital, "wallet.pass", "#07C160"),
         (FinanceSeedVocabulary.alipay, .digital, "wallet.pass", "#1677FF"),
@@ -58,7 +58,7 @@ extension Account {
     ]
 
     /// 按固化种子语言解析后的预设账户（种子与 SeedRevivalRepair 保留名单同一数据源）
-    static var defaultAccounts: [(name: String, type: AccountType, icon: String, color: String)] {
+    nonisolated static var defaultAccounts: [(name: String, type: AccountType, icon: String, color: String)] {
         let language = SeedLanguage.seedLanguage
         return localizedDefaultAccounts.map { ($0.term.value(for: language), $0.type, $0.icon, $0.color) }
     }

@@ -11,7 +11,7 @@ import CoreData
 extension Transaction {
     
     /// 创建 fetch request
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<Transaction> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<Transaction> {
         return NSFetchRequest<Transaction>(entityName: "Transaction")
     }
 }

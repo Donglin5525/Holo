@@ -12,7 +12,7 @@ import os.log
 
 /// 一条编辑会话的恢复记录。
 /// sessionId 是编辑器会话身份（与 thoughtId 解耦：未落库的草稿没有稳定 thoughtId）。
-struct ThoughtEditorRecoveryDraft: Codable, Identifiable, Equatable {
+nonisolated struct ThoughtEditorRecoveryDraft: Codable, Identifiable, Equatable {
     var id: String { sessionId.uuidString }
     let sessionId: UUID
     /// 关联的想法 ID；nil = 从未落库的纯草稿
@@ -36,8 +36,8 @@ actor ThoughtEditorRecoveryStore {
 
     private let logger = Logger(subsystem: "com.holo.app", category: "ThoughtEditorRecovery")
     private let rootDirectory: URL
-    private var draftsDirectory: URL { rootDirectory.appendingPathComponent("drafts", isDirectory: true) }
-    private var stagedDirectory: URL { rootDirectory.appendingPathComponent("staged", isDirectory: true) }
+    nonisolated private var draftsDirectory: URL { rootDirectory.appendingPathComponent("drafts", isDirectory: true) }
+    nonisolated private var stagedDirectory: URL { rootDirectory.appendingPathComponent("staged", isDirectory: true) }
 
     init(rootDirectory: URL? = nil) {
         if let rootDirectory {

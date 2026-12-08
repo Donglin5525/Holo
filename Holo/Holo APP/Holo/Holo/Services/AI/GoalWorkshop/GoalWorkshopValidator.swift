@@ -11,7 +11,7 @@
 
 import Foundation
 
-enum GoalWorkshopValidationError: Error, Equatable {
+nonisolated enum GoalWorkshopValidationError: Error, Equatable {
     case sessionIDMismatch(expected: UUID, actual: UUID)
     /// 迟到/重复响应：会话 revision 已前进
     case staleResponse(sessionRevision: Int, responseRevision: Int)
@@ -44,7 +44,7 @@ enum GoalWorkshopValidationError: Error, Equatable {
     case valueOutOfBounds(field: String)
 }
 
-enum GoalWorkshopValidator {
+nonisolated enum GoalWorkshopValidator {
 
     /// 严格 yyyy-MM-dd（用户时区）：位数不足、非法日历日、带时间均失败
     static let strictDayFormatter: DateFormatter = {

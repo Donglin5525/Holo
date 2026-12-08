@@ -13,8 +13,8 @@ import OSLog
 
 enum ThoughtTopicLinkBackfillBootstrap {
 
-    private static let onceKey = "thoughtSemanticV3.topicLinkBackfillDone"
-    private static let logger = Logger(subsystem: "com.holo.Holo", category: "ThoughtTopicLink")
+    private nonisolated static let onceKey = "thoughtSemanticV3.topicLinkBackfillDone"
+    private nonisolated static let logger = Logger(subsystem: "com.holo.Holo", category: "ThoughtTopicLink")
 
     /// App 启动后台调用（幂等，per 设备一次）。失败不打标记，下次启动重试。
     static func performIfNeeded() {

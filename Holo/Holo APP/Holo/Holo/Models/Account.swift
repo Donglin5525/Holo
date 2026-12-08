@@ -103,7 +103,3 @@ public class Account: NSManagedObject {
         managedObjectContext?.delete(self)
     }
 }
-
-// MARK: - Concurrency
-/// 允许在并发闭包中安全捕获 Account（当前场景下使用）
-extension Account: @unchecked Sendable {}

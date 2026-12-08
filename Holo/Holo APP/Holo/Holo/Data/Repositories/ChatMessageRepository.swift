@@ -58,7 +58,7 @@ final class ChatMessageRepository: ObservableObject {
 
     /// 同 id 消息字典行去重（CloudKit 副本行），保留首个。
     /// 字典结果类型拿不到 objectID/物理行号；fetch 均按时间倒序，首个即最新的一行。
-    private static func uniqueById(_ rows: [[String: Any]]) -> [[String: Any]] {
+    nonisolated private static func uniqueById(_ rows: [[String: Any]]) -> [[String: Any]] {
         var seen = Set<UUID>()
         return rows.filter { row in
             guard let id = row["id"] as? UUID else { return true }
@@ -1934,7 +1934,7 @@ final class ChatMessageRepository: ObservableObject {
     /// 报告档案行的轻量 DTO：只携带列表所需字段。
     /// 深度分析的完整结果（含证据链的大 JSON）在后台解码为摘要后立即丢弃，
     /// 完整报告延迟到进详情页时再按消息 ID 取。
-    struct ReportArchiveDTO: Identifiable, Equatable, Sendable {
+    nonisolated struct ReportArchiveDTO: Identifiable, Equatable, Sendable {
         enum Kind: String, Sendable {
             case deepAnalysis
             case periodReplay
@@ -2249,13 +2249,13 @@ final class ChatMessageRepository: ObservableObject {
 
     /// 档案场景归类（目标闭环 §6.4）：goalScope 权威优先，其次才是问句关键词推断。
     /// 独立成函数供回归测试直接断言（存钱类目标报告不得被「预算/存」关键词归到财务）。
-    static func archiveScenarioTag(rendered: HoloRenderedAgentResult, question: String?) -> ReportScenarioTag {
+    nonisolated static func archiveScenarioTag(rendered: HoloRenderedAgentResult, question: String?) -> ReportScenarioTag {
         rendered.goalScope != nil ? .goal : ReportScenarioTag.classify(question: question)
     }
 
     /// 档案行字典 → DTO 的唯一出口（列表/搜索/收藏/追问共用）：
     /// 深度分析走 agentResultJSON 解码，回放走 content/extratedData。
-    private static func makeArchiveDTO(
+    nonisolated private static func makeArchiveDTO(
         id: UUID?,
         timestamp: Date?,
         messageType: String?,
@@ -2320,7 +2320,7 @@ final class ChatMessageRepository: ObservableObject {
         return ChatMessageViewData(message: message)
     }
 
-    private static func makeReplayArchiveDTO(
+    nonisolated private static func makeReplayArchiveDTO(
         id: UUID,
         timestamp: Date,
         jobJSON: String?,
@@ -2351,7 +2351,7 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 搜索命中判定：回放对 content 精确匹配；深度分析解码后对报告字段匹配。
-    private static func archiveSearchHit(
+    nonisolated private static func archiveSearchHit(
         messageType: String?,
         agentResultJSON: String?,
         content: String?,
@@ -2368,7 +2368,7 @@ final class ChatMessageRepository: ObservableObject {
         return reportMatches(rendered, keyword: keyword)
     }
 
-    private static func cleanOptionalText(_ text: String?) -> String? {
+    nonisolated private static func cleanOptionalText(_ text: String?) -> String? {
         guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty else { return nil }
         return trimmed
@@ -2434,7 +2434,7 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 报告文本匹配范围：提问 / 标题 / 摘要三级 / 正文（观察小节标题+全文）。
-    private static func reportMatches(_ rendered: HoloRenderedAgentResult, keyword: String) -> Bool {
+    nonisolated private static func reportMatches(_ rendered: HoloRenderedAgentResult, keyword: String) -> Bool {
         var haystacks: [String] = [
             rendered.question ?? "",
             rendered.rootUserQuestion ?? "",
@@ -2452,7 +2452,7 @@ final class ChatMessageRepository: ObservableObject {
 
     /// 回放档案卡称谓：按真实起止日期生成相对词，不再按 periodType 套固定标签——
     /// 旧逻辑对任何 monthly 回放都说「上月」，10 月看「上月 · 10/1–10/8」自相矛盾。
-    private static func replayPeriodLabel(_ job: HoloPeriodReplayJob) -> String {
+    nonisolated private static func replayPeriodLabel(_ job: HoloPeriodReplayJob) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "M/d"
         let range = "\(formatter.string(from: job.periodStart))–\(formatter.string(from: job.periodEnd))"
@@ -2493,7 +2493,7 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 回放去重键的天粒度日期格式（POSIX 固定格式，避免随系统语言漂移）
-    private static let replayDayKeyFormatter: DateFormatter = {
+    nonisolated private static let replayDayKeyFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
@@ -2501,11 +2501,11 @@ final class ChatMessageRepository: ObservableObject {
     }()
 
     /// 回放去重键：起始日|结束日（天粒度），同键报告在档案列表只展示最新一份
-    private static func replayDedupeKey(_ job: HoloPeriodReplayJob) -> String {
+    nonisolated private static func replayDedupeKey(_ job: HoloPeriodReplayJob) -> String {
         "\(replayDayKeyFormatter.string(from: job.periodStart))|\(replayDayKeyFormatter.string(from: job.periodEnd))"
     }
 
-    private static func emptyReasonText(_ reason: HoloAgentEmptyReason) -> String {
+    nonisolated private static func emptyReasonText(_ reason: HoloAgentEmptyReason) -> String {
         switch reason {
         case .noData:
             return "所选范围内没有可用数据"

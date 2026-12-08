@@ -1083,7 +1083,7 @@ struct DiscoveryRunFreeze: Codable, Equatable, Sendable {
 
 /// 进入模型材料包的最小证据单元。
 /// 原文和状态是证据；模型摘要、发现正文、旧报告、模型自述不是独立证据。
-struct DiscoveryFactAtom: Codable, Equatable, Sendable {
+nonisolated struct DiscoveryFactAtom: Codable, Equatable, Sendable {
 
     /// 类型＋本地 ID；不出日志或成本库
     struct SourceRef: Codable, Equatable, Hashable, Sendable {

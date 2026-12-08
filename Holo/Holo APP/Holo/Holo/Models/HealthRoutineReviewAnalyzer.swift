@@ -24,7 +24,7 @@ import Foundation
 // MARK: - 结果模型
 
 /// 当地钟点（分钟，0..<1440），按展示时区
-struct HealthClockMinute: Equatable, Sendable {
+nonisolated struct HealthClockMinute: Equatable, Sendable {
     let minutes: Int
 
     init(minutes: Int) {
@@ -33,13 +33,13 @@ struct HealthClockMinute: Equatable, Sendable {
 }
 
 /// 归属日区间（含首尾，startOfDay）
-struct HealthDateRange: Equatable, Sendable {
+nonisolated struct HealthDateRange: Equatable, Sendable {
     let start: Date
     let end: Date
 }
 
 /// 作息回顾结果（同一份结构化结果供首页、详情与「今日」消费）
-struct HealthRoutineReview: Equatable, Sendable {
+nonisolated struct HealthRoutineReview: Equatable, Sendable {
     enum Metric: String, Sendable, CaseIterable {
         case duration   // 主睡眠时长
         case onset      // 入睡时间

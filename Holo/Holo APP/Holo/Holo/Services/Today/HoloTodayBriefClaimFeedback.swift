@@ -35,8 +35,9 @@ enum HoloTodayBriefClaimFeedback {
         now: Date = Date(),
         calendar: Calendar = .current,
         storageDirectory: URL? = nil,
-        service: HoloTodayBriefService = .shared
+        service: HoloTodayBriefService? = nil
     ) -> HoloTodayClaimFeedbackOutcome {
+        let service = service ?? .shared
         let name = entityName.trimmingCharacters(in: .whitespacesAndNewlines)
         switch reason {
         case .notToday:

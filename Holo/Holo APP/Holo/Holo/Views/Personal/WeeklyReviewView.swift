@@ -21,8 +21,8 @@ struct WeeklyReviewView: View {
     private let calendar: Calendar
     private let showsBackButton: Bool
 
-    init(aggregator: WeeklyReviewAggregator = .shared, calendar: Calendar = .current, showsBackButton: Bool = true) {
-        self.aggregator = aggregator
+    init(aggregator: WeeklyReviewAggregator? = nil, calendar: Calendar = .current, showsBackButton: Bool = true) {
+        self.aggregator = aggregator ?? .shared
         self.calendar = calendar
         self.showsBackButton = showsBackButton
     }

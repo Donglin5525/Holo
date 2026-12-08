@@ -47,7 +47,7 @@ extension HoloBackendAIProvider: HoloContextEmbeddingCalling {
 // MARK: - 向量缓存文件持久化
 
 /// 本机受保护 JSON（与 ThoughtEmbeddingStore 同目录范式；损坏丢弃重建）。
-nonisolated actor HoloContextEmbeddingFilePersistence: HoloContextEmbeddingPersisting {
+actor HoloContextEmbeddingFilePersistence: HoloContextEmbeddingPersisting {
     private let fileURL: URL
     private var cache: [HoloContextEmbeddingEntry]?
     private let queueLimit = 512
@@ -233,11 +233,11 @@ nonisolated struct HoloContextSemanticSearchProvider: HoloContextSemanticSearchP
 @MainActor
 struct HoloContextThoughtRawFallbackProvider: HoloContextRawFallbackProviding {
     /// 回查的证据来源上限（段数/字符预算另由协调器钳制）。
-    static let sourceLimit = 4
+    nonisolated static let sourceLimit = 4
 
     let repository: ThoughtRepository
 
-    func rawSegments(
+    nonisolated func rawSegments(
         for result: HoloContextRetrievalResult,
         frame: HoloPlanningRequestFrame
     ) async throws -> [HoloContextSegment] {
@@ -249,23 +249,24 @@ struct HoloContextThoughtRawFallbackProvider: HoloContextRawFallbackProviding {
             if sourceIDs.count >= Self.sourceLimit { break }
         }
 
-        var segments: [HoloContextSegment] = []
-        for sourceID in sourceIDs {
-            guard let uuid = UUID(uuidString: sourceID),
-                  let thought = try? repository.fetchById(uuid) else { continue }
-            let snapshot = HoloContextSourceSnapshot(
-                sourceID: sourceID,
-                sourceDomain: "thought",
-                sourceKind: "userNote",
-                revisionDigest: HoloThoughtContextSourcePaging.revisionDigest(thought),
-                sourceCreatedAt: thought.createdAt,
-                sourceUpdatedAt: thought.updatedAt,
-                plainText: HoloContextPlainTextNormalizer.normalize(thought.content).plainText,
-                sensitivity: .normal,
-                accessGeneration: 1
-            )
-            segments.append(contentsOf: HoloContextSegmenter.segments(for: snapshot))
+        let collectedSourceIDs = sourceIDs
+        let snapshots = await MainActor.run {
+            collectedSourceIDs.compactMap { sourceID -> HoloContextSourceSnapshot? in
+                guard let uuid = UUID(uuidString: sourceID),
+                      let thought = try? repository.fetchById(uuid) else { return nil }
+                return HoloContextSourceSnapshot(
+                    sourceID: sourceID,
+                    sourceDomain: "thought",
+                    sourceKind: "userNote",
+                    revisionDigest: HoloThoughtContextSourcePaging.revisionDigest(thought),
+                    sourceCreatedAt: thought.createdAt,
+                    sourceUpdatedAt: thought.updatedAt,
+                    plainText: HoloContextPlainTextNormalizer.normalize(thought.content).plainText,
+                    sensitivity: .normal,
+                    accessGeneration: 1
+                )
+            }
         }
-        return segments
+        return snapshots.flatMap { HoloContextSegmenter.segments(for: $0) }
     }
 }

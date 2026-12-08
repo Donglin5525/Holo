@@ -31,7 +31,7 @@ enum ReceiptBookingForegroundPresenter {
 
     /// 「刚识别完」的判定窗口：草案创建在该窗口内才允许回前台自动弹出。
     /// 覆盖「识别完马上回 Holo」的正常路径；更早的草案交给复核列表与兜底通知。
-    static let freshDraftPresentationWindow: TimeInterval = 10 * 60
+    nonisolated static let freshDraftPresentationWindow: TimeInterval = 10 * 60
 
     /// 弹出指定草案的复核页。
     /// 所有自动触达（回前台兜底 / opensIntent / 通知点击 / 前台直弹）统一走这里。

@@ -42,6 +42,3 @@ public class Budget: NSManagedObject {
         managedObjectContext?.delete(self)
     }
 }
-
-// MARK: - Concurrency
-extension Budget: @unchecked Sendable {}

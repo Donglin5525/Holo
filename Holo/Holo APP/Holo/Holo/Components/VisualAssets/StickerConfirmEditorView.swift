@@ -120,10 +120,10 @@ struct StickerConfirmEditorView: View {
             pinchBase = model.scale
             model.schedulePreviewRender()
         }
-        .onChange(of: model.previewInputsStamp) { _ in model.schedulePreviewRender() }
-        .onChange(of: model.borderStyle) { _ in model.schedulePreviewRender() }
-        .onChange(of: model.borderWeight) { _ in model.schedulePreviewRender() }
-        .onChange(of: model.showOriginal) { _ in }
+        .onChange(of: model.previewInputsStamp) { model.schedulePreviewRender() }
+        .onChange(of: model.borderStyle) { model.schedulePreviewRender() }
+        .onChange(of: model.borderWeight) { model.schedulePreviewRender() }
+        .onChange(of: model.showOriginal) { }
     }
 
     /// 修边画布几何真源：工作图像素尺寸（mask 与工作图同尺寸）
@@ -378,7 +378,7 @@ struct StickerConfirmEditorView: View {
         .background {
             GeometryReader { g in
                 Color.clear.onAppear { previewSize = g.size }
-                    .onChange(of: g.size) { previewSize = $0 }
+                    .onChange(of: g.size) { _, newSize in previewSize = newSize }
             }
         }
         .overlay(alignment: .topTrailing) {

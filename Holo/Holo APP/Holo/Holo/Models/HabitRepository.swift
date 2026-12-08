@@ -13,7 +13,7 @@ import os.log
 
 // MARK: - 通知名称
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 习惯数据变更通知（新增/编辑/删除习惯或记录时发送）
     static let habitDataDidChange = Notification.Name("habitDataDidChange")
 

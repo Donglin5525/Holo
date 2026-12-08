@@ -235,18 +235,18 @@ nonisolated final class HoloProductAnalytics {
             forName: .holoHabitCheckinDidRecord,
             object: nil,
             queue: nil
-        ) { [weak self] notification in
+        ) { [queue] notification in
             let kind = (notification.userInfo?["kind"] as? String) ?? "check"
             let source = (notification.userInfo?["source"] as? String) ?? "manual"
-            self?.track(.habitCheckin, ["kind": kind, "source": source])
+            Self.enqueueEvent(.habitCheckin, ["kind": kind, "source": source], into: queue)
         }
         NotificationCenter.default.addObserver(
             forName: .holoHabitDidCreate,
             object: nil,
             queue: nil
-        ) { [weak self] notification in
+        ) { [queue] notification in
             let type = (notification.userInfo?["type"] as? String) ?? "checkIn"
-            self?.track(.habitCreated, ["type": type])
+            Self.enqueueEvent(.habitCreated, ["type": type], into: queue)
         }
     }
 
@@ -288,6 +288,14 @@ nonisolated final class HoloProductAnalytics {
 
     /// 记录一条事件；fire-and-forget，任何失败静默——埋点绝不影响调用方主流程。
     func track(_ name: HoloProductEventName, _ params: [String: String] = [:]) {
+        Self.enqueueEvent(name, params, into: queue)
+    }
+
+    private static func enqueueEvent(
+        _ name: HoloProductEventName,
+        _ params: [String: String],
+        into queue: HoloProductEventQueue
+    ) {
         guard Self.isCollecting else { return }
         let event = HoloProductPendingEvent(
             id: UUID().uuidString,
@@ -408,9 +416,10 @@ nonisolated final class HoloProductAnalytics {
 
     @MainActor func beginForegroundFlushLoop() {
         endForegroundFlushLoop()
+        let interval = foregroundFlushInterval
         foregroundFlushTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(foregroundFlushInterval))
+                try? await Task.sleep(for: .seconds(interval))
                 guard !Task.isCancelled else { return }
                 await self?.uploadIfNeeded()
             }

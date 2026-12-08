@@ -566,7 +566,7 @@ struct GoalEditForm: View {
     }
     #endif
 
-    private static func inputText(_ value: Double) -> String {
+    nonisolated private static func inputText(_ value: Double) -> String {
         value.formatted(.number.locale(Locale(identifier: "zh_CN")).grouping(.never).precision(.fractionLength(0...10)))
     }
 
@@ -717,7 +717,7 @@ struct GoalEditForm: View {
 
     // MARK: - 日期与草案
 
-    static func shortDayText(_ date: Date) -> String {
+    nonisolated static func shortDayText(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M/d"

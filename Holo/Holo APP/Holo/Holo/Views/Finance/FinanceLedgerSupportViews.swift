@@ -26,7 +26,8 @@ enum FinanceRefundOriginState: Equatable {
     case deleted
 
     @MainActor
-    static func resolve(for refund: Transaction, repository: FinanceRepository = .shared) -> FinanceRefundOriginState? {
+    static func resolve(for refund: Transaction, repository: FinanceRepository? = nil) -> FinanceRefundOriginState? {
+        let repository = repository ?? .shared
         guard refund.isRefund, let originalID = refund.refundOfTransactionId else { return nil }
         guard let original = repository.findTransaction(by: originalID) else { return .deleted }
         let rawName = original.note?.trimmingCharacters(in: .whitespacesAndNewlines)

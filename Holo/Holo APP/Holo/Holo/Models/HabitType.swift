@@ -14,7 +14,7 @@ import SwiftUI
 /// 习惯类型
 /// - checkIn: 打卡型，记录完成/未完成状态
 /// - numeric: 数值型，记录具体数值（如体重、抽烟次数）
-enum HabitType: Int16, CaseIterable, Identifiable {
+nonisolated enum HabitType: Int16, CaseIterable, Identifiable {
     case checkIn = 0   // 打卡型
     case numeric = 1   // 数值型
     
@@ -41,7 +41,7 @@ enum HabitType: Int16, CaseIterable, Identifiable {
 
 /// 习惯频率
 /// 决定目标周期和统计维度
-enum HabitFrequency: String, CaseIterable, Identifiable {
+nonisolated enum HabitFrequency: String, CaseIterable, Identifiable {
     case daily = "daily"     // 每日
     case weekly = "weekly"   // 每周
     case monthly = "monthly" // 每月
@@ -105,7 +105,7 @@ struct HabitStreak: Equatable {
 /// 数值型习惯的聚合方式
 /// - sum: 求和聚合（计数类，如抽烟次数）
 /// - latest: 取最新值（测量类，如体重）
-enum HabitAggregationType: Int16, CaseIterable, Identifiable {
+nonisolated enum HabitAggregationType: Int16, CaseIterable, Identifiable {
     case sum = 0     // 求和（计数类）
     case latest = 1  // 取最新值（测量类）
     

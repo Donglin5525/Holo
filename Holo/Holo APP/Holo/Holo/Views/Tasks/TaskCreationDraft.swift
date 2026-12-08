@@ -10,7 +10,7 @@ import Foundation
 import Combine
 
 /// 新增入口上下文（方案 §5.2 各入口预填表；多视图 §7.1 补计划时段）
-struct TaskCreationContext: Equatable {
+nonisolated struct TaskCreationContext: Equatable {
     /// 重要性预填（象限新增时非 unknown）
     var importance: TaskImportance = .unknown
     /// 紧急方式预填（象限新增为手动；普通新增双未判断 → 待确认，2026-11-05）

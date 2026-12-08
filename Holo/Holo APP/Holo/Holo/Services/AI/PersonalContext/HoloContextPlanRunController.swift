@@ -175,7 +175,7 @@ final class HoloContextPlanRunController: @unchecked Sendable {
         return String(data: data, encoding: .utf8)
     }
 
-    static func decode(_ json: String?) -> HoloContextPlanRunEnvelope? {
+    nonisolated static func decode(_ json: String?) -> HoloContextPlanRunEnvelope? {
         guard let json, let data = json.data(using: .utf8) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

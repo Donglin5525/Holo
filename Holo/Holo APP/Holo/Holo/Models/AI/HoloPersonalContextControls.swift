@@ -14,7 +14,7 @@
 import Foundation
 
 /// 通用情境能力的控制快照：所有输入显式注入，闸门规则集中在此，便于确定性测试。
-struct HoloPersonalContextControlSnapshot: Codable, Equatable, Sendable {
+nonisolated struct HoloPersonalContextControlSnapshot: Codable, Equatable, Sendable {
     /// 四个 kill 键（true = 允许；默认 true，用 UserDefaults 关闭以应急回退）。
     var extractionKillEnabled: Bool
     var retrievalKillEnabled: Bool

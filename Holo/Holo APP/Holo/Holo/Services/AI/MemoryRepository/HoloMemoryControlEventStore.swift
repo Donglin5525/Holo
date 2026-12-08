@@ -138,7 +138,7 @@ final class HoloMemoryControlEventStore: @unchecked Sendable {
 
     // MARK: - MO ↔ 领域映射
 
-    private static func write(_ event: HoloMemoryUserControlEvent, into mo: HoloMemoryControlEventMO) {
+    private nonisolated static func write(_ event: HoloMemoryUserControlEvent, into mo: HoloMemoryControlEventMO) {
         mo.id = event.id
         mo.targetRecordID = event.targetRecordID
         mo.kind = event.kind.rawValue
@@ -153,7 +153,7 @@ final class HoloMemoryControlEventStore: @unchecked Sendable {
         mo.schemaVersion = 1
     }
 
-    private static func read(from mo: HoloMemoryControlEventMO) -> HoloMemoryUserControlEvent {
+    private nonisolated static func read(from mo: HoloMemoryControlEventMO) -> HoloMemoryUserControlEvent {
         let priorIDs: Set<String> = {
             guard let data = mo.priorEventIDsJSON.data(using: .utf8),
                   let ids = try? JSONDecoder().decode([String].self, from: data) else {

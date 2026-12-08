@@ -49,7 +49,7 @@ nonisolated struct HoloKnowledgeResolutionSnapshot: Sendable {
 /// sourceLinked / behavioralInference 的证据来源失效即停用当前用途。
 extension HoloKnowledgeSourceStatus {
     /// 尚未核验（历史数据/未接线来源）：对 sourceLinked/inference 阻断，对直接陈述不阻断。
-    static let notVerifiedUsageNeutral = HoloKnowledgeSourceStatus.unknown
+    nonisolated static let notVerifiedUsageNeutral = HoloKnowledgeSourceStatus.unknown
 }
 
 // MARK: - 解析器

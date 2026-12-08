@@ -918,7 +918,6 @@ struct ReceiptReviewDetailView: View {
             )
 
             var committedID: UUID?
-            var duplicateCount = 0
             do {
                 let result = try FinanceTransactionCommandService.shared.commit(
                     draft: draftToCommit, postNotification: false
@@ -931,8 +930,6 @@ struct ReceiptReviewDetailView: View {
                         draftID: draft.id,
                         transactionID: result.transactionID
                     )
-                } else {
-                    duplicateCount = 1
                 }
             } catch {
                 errorMessage = String(localized: "保存失败，请稍后重试。")

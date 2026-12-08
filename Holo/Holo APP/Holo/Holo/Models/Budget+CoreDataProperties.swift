@@ -11,14 +11,14 @@ import CoreData
 extension Budget {
 
     /// 创建 fetch request
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<Budget> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<Budget> {
         return NSFetchRequest<Budget>(entityName: "Budget")
     }
 
     // MARK: - Factory Methods
 
     /// 创建新的预算
-    static func create(
+    nonisolated static func create(
         in context: NSManagedObjectContext,
         accountId: UUID,
         amount: NSDecimalNumber,

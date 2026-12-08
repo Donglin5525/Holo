@@ -21,7 +21,7 @@ enum GoalWorkshopStoreError: Error, Equatable {
 }
 
 /// 会话 payload 信封：schemaVersion 参与 Codable，未知版本由 Store 隔离
-struct GoalWorkshopSessionPayload: Codable, Equatable {
+nonisolated struct GoalWorkshopSessionPayload: Codable, Equatable, Sendable {
     var schemaVersion: Int
     var session: GoalWorkshopSessionV1
 
@@ -52,7 +52,7 @@ final class GoalWorkshopSessionMO: NSManagedObject, Identifiable {
 
     // MARK: - 类型化访问
 
-    var phase: GoalWorkshopPhase {
+    nonisolated var phase: GoalWorkshopPhase {
         get { GoalWorkshopPhase(rawValue: phaseRaw) ?? .abandoned }
         set { phaseRaw = newValue.rawValue }
     }

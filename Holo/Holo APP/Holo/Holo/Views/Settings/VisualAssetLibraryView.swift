@@ -234,8 +234,8 @@ struct VisualAssetLibraryView: View {
             Text(String(localized: "所有使用位置都会失去这些贴纸并回退到默认图标，此操作不可撤销。"))
         }
         .task { reload() }
-        .onChange(of: filter) { _ in reload() }
-        .onChange(of: searchText) { _ in reload() }
+        .onChange(of: filter) { reload() }
+        .onChange(of: searchText) { reload() }
         .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in
             reload()
         }

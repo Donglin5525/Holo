@@ -19,7 +19,7 @@ import Foundation
 
 // MARK: - sourceKey 规范（§3.1）
 
-enum HoloLifeSourceKeys {
+nonisolated enum HoloLifeSourceKeys {
     static let financePrefix = "finance:"
     static let taskPrefix = "task:"
     static let habitPrefix = "habit:"
@@ -497,8 +497,9 @@ enum HoloLifeSourceObservation {
     static func currentRevisionDigests(
         sourceKeys: [String],
         context: NSManagedObjectContext = CoreDataStack.shared.viewContext,
-        thoughtRepository: ThoughtRepository = ThoughtRepository()
+        thoughtRepository: ThoughtRepository? = nil
     ) -> [String: String] {
+        let thoughtRepository = thoughtRepository ?? ThoughtRepository()
         var revisions: [String: String] = [:]
         for sourceKey in sourceKeys {
             guard let uuid = UUID(uuidString: HoloLifeSourceKeys.entityID(of: sourceKey)) else {

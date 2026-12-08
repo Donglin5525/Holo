@@ -7,7 +7,7 @@
 
 import Foundation
 
-extension HoloMatter {
+nonisolated extension HoloMatter {
 
     /// 当前投影。损坏或版本不识别时返回 nil（UI 走确定性降级，不崩）。
     var projection: HoloMatterProjectionV1? {

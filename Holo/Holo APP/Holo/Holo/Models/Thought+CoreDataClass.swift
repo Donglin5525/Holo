@@ -10,7 +10,7 @@ import CoreData
 
 @objc(Thought)
 class Thought: NSManagedObject {
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<Thought> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<Thought> {
         NSFetchRequest<Thought>(entityName: "Thought")
     }
 

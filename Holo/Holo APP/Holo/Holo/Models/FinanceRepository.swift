@@ -1968,7 +1968,7 @@ final class SpendingProjectBackgroundService {
 
 // MARK: - Notification Name
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 财务数据发生变化时发送此通知，账本列表监听后刷新
     static let financeDataDidChange = Notification.Name("financeDataDidChange")
 }

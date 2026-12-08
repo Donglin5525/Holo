@@ -14,7 +14,7 @@ import os.log
 
 /// 分类学习存储仓库
 /// 线程安全：NSLock 保护内存缓存；CoreData 读写走独占 background context。
-nonisolated final class CategoryLearningStore {
+nonisolated final class CategoryLearningStore: @unchecked Sendable {
 
     static let shared = CategoryLearningStore()
 
@@ -26,7 +26,7 @@ nonisolated final class CategoryLearningStore {
     /// 归纳规则缓存
     nonisolated(unsafe) private var rulesCache: [CategoryLearnedMapping.InductionRule] = []
 
-    nonisolated(unsafe) private let context: NSManagedObjectContext
+    private let context: NSManagedObjectContext
 
     private var remoteChangeObserver: NSObjectProtocol?
     /// UserDefaults → 同步实体的迁移标记（迁移成功后落 UserDefaults，防止重复搬运）
@@ -355,6 +355,7 @@ nonisolated final class CategoryLearningStore {
                 self.lock.unlock()
 
                 // 搬运成功：清理 UserDefaults 旧数据（归纳样本/交易候选暂存保留本地）
+                let defaults = UserDefaults.standard
                 defaults.removeObject(forKey: "categoryLearnedMappings")
                 defaults.removeObject(forKey: "categoryInductionRules")
                 defaults.set(true, forKey: Self.legacyMigrationDoneKey)

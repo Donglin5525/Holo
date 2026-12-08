@@ -12,7 +12,7 @@ import CoreData
 extension Category {
     
     /// 创建 fetch request
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<Category> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<Category> {
         return NSFetchRequest<Category>(entityName: "Category")
     }
     

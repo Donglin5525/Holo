@@ -58,7 +58,7 @@ actor ThoughtFollowupCoordinator {
         let generation = await MainActor.run { ThoughtSemanticFeatureFlags.consentGeneration }
         activeRun = Task {
             await runOne(store: store, scopeID: scopeID, generation: generation)
-            await finishActiveRun()
+            finishActiveRun()
         }
     }
 

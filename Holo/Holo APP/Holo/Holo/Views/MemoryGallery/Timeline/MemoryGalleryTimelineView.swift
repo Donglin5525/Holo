@@ -831,7 +831,7 @@ enum MemoryGalleryThumbnailCache {
 
     /// 长廊图片最大显示宽≈345pt（3x=1035px）；横幅 fill 裁切只显示图的一部分，
     /// 长边 2400 对常见手机照片/截图都保住显示区清晰度，同时把位图压回可缓存的大小。
-    static let maxPixelSize = 2400
+    nonisolated static let maxPixelSize = 2400
 
     private static func key(for data: Data) -> NSString {
         NSString(string: String(data.hashValue) + "-" + String(data.count))

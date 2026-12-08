@@ -494,9 +494,9 @@ class FinanceAnalysisState: ObservableObject {
     }
 
     /// 从周期桶与分类聚合映射成瀑布项（薄封装：字段搬运 + 期初回推）
-    nonisolated static func cashflowItems(points: [ChartDataPoint],
-                                          expenseAggregations: [CategoryAggregation],
-                                          incomeAggregations: [CategoryAggregation]) -> [HoloWaterfallItem] {
+    static func cashflowItems(points: [ChartDataPoint],
+                              expenseAggregations: [CategoryAggregation],
+                              incomeAggregations: [CategoryAggregation]) -> [HoloWaterfallItem] {
         guard let first = points.first, let last = points.last else { return [] }
         let opening = first.balance - first.income + first.expense
         return cashflowItems(

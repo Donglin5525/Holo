@@ -118,7 +118,7 @@ struct ScreenshotCaptureCommitReceipt: Codable, Sendable, Equatable {
 }
 
 /// 复核草案快照
-struct ScreenshotCaptureReviewSnapshot: Codable, Sendable, Equatable, Identifiable, Hashable {
+nonisolated struct ScreenshotCaptureReviewSnapshot: Codable, Sendable, Equatable, Identifiable, Hashable {
     var id: UUID { draftID }
     let draftID: UUID
     let captureIntent: String

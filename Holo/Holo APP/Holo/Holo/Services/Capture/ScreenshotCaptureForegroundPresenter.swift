@@ -13,7 +13,7 @@ import Foundation
 enum ScreenshotCaptureForegroundPresenter {
 
     private static let lastPresentedKey = "screenshotCaptureLastAutoPresentedDraftID"
-    static let freshDraftPresentationWindow: TimeInterval = 10 * 60
+    nonisolated static let freshDraftPresentationWindow: TimeInterval = 10 * 60
 
     static func present(draftID: UUID) {
         ReceiptBookingPagePresenter.shared.present(.captureReview(draftID: draftID))

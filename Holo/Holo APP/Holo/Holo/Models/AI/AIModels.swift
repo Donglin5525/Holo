@@ -370,7 +370,7 @@ nonisolated struct ChatMessageDTO: Codable, Equatable {
 }
 
 /// JSON Mode 响应格式控制
-struct ResponseFormat: Codable, Equatable {
+nonisolated struct ResponseFormat: Codable, Equatable, Sendable {
     let type: String
 
     static let jsonObject = ResponseFormat(type: "json_object")

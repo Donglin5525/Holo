@@ -20,7 +20,7 @@ import CoreGraphics
 
 // MARK: - 角色（04 §5.3 role 参数表）
 
-enum VisualRenderRole {
+nonisolated enum VisualRenderRole {
     case icon        // 44pt 列表图标位
     case calendar    // 32pt 月历格
     case list        // 160pt 列表头图
@@ -107,13 +107,14 @@ struct VisualAssetRenderSnapshot: Sendable {
 
 // MARK: - 渲染器
 
-enum StickerRenderer {
+nonisolated enum StickerRenderer {
 
     /// 缓存与渲染管线的版本号：像素管线变更时 +1 使全量派生缓存失效
     static let rendererVersion = 2
 
     /// 从素材像素产出显示图（含纸边/投影）。photo 走完整显示或按 presentation 取景，
     /// 不加纸边（04 §5.1：带背景照片是完整画面，不套白边）。
+    @MainActor
     static func renderDisplayImage(asset: VisualAsset,
                                    role: VisualRenderRole,
                                    appearance: ColorScheme,
@@ -143,6 +144,7 @@ enum StickerRenderer {
     }
 
     /// 导出透明 PNG：固定浅色导出配置（用户显式选纯白/无边则遵从）
+    @MainActor
     static func renderExportImage(asset: VisualAsset,
                                   borderStyle: VisualPlacementPayload.Presentation.BorderStyle,
                                   borderWeight: VisualPlacementPayload.Presentation.BorderWeight? = nil,
@@ -310,7 +312,7 @@ enum VisualRenderCache {
     }
 
     /// presentation 确定性摘要：量化到百分位/十分位，微小浮点差不产生新 key
-    static func presentationKey(_ p: VisualPlacementPayload.Presentation) -> String {
+    nonisolated static func presentationKey(_ p: VisualPlacementPayload.Presentation) -> String {
         "f\(p.fit.rawValue)"
             + "-x\(Int((p.focusX * 100).rounded()))"
             + "-y\(Int((p.focusY * 100).rounded()))"

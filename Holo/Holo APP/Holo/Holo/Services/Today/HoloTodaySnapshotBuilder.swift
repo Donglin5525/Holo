@@ -397,13 +397,8 @@ enum HoloTodaySnapshotBuilder {
             matters: matterCandidates,
             plan: planContext
         )
-        var focus: HoloTodayFocus?
-        do {
-            focus = HoloTodayFocusResolver.resolve(input: focusInput)
-            sectionStates[.focus] = .content
-        } catch {
-            sectionStates[.focus] = .failed(lastSuccessfulAt: nil)
-        }
+        let focus = HoloTodayFocusResolver.resolve(input: focusInput)
+        sectionStates[.focus] = .content
 
         // INV-06（全 App 只有一个「当下一步」）：Focus 已占用的任务从 Agenda 移除。
         if case .openTask(let focusTaskID) = focus?.action {

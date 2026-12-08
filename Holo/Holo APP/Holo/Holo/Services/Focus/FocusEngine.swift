@@ -103,13 +103,13 @@ final class FocusEngine: ObservableObject {
 
     init(
         defaults: UserDefaults = .standard,
-        repository: @escaping () -> FocusSessionRepository = { FocusSessionRepository.shared },
+        repository: (() -> FocusSessionRepository)? = nil,
         notifier: FocusPhaseNotifying? = nil,
         activity: FocusActivityControlling? = nil,
         enablesLiveActivity: Bool = true
     ) {
         self.defaults = defaults
-        self.repository = repository
+        self.repository = repository ?? { FocusSessionRepository.shared }
         // 默认值放在体内解析：默认实参在非隔离上下文求值，碰不了主线程隔离的类型
         self.notifier = notifier ?? FocusLocalNotifier()
         self.activity = activity ?? (enablesLiveActivity ? FocusLiveActivityController.shared : nil)
@@ -273,7 +273,8 @@ final class FocusEngine: ObservableObject {
         ticker = nil
         guard isActive else { return }
         let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+            let owner = self
+            Task { @MainActor in owner?.tick() }
         }
         RunLoop.main.add(t, forMode: .common)
         ticker = t

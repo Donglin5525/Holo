@@ -14,7 +14,7 @@ import Foundation
 import HealthKit
 
 /// 时间轴上的一个分段（阶段内已合并重叠、已裁剪到归晚窗口）
-struct HealthSleepSegment: Equatable, Sendable {
+nonisolated struct HealthSleepSegment: Equatable, Sendable {
     enum Stage: String, Equatable, Sendable {
         case asleepDeep
         case asleepCore
@@ -36,7 +36,7 @@ struct HealthSleepSegment: Equatable, Sendable {
 }
 
 /// 一晚的完整时间轴
-struct HealthSleepTimeline: Equatable, Sendable {
+nonisolated struct HealthSleepTimeline: Equatable, Sendable {
     let wakeDay: Date
     /// 按 start 升序；段间空隙（无样本覆盖）由渲染层留白
     let segments: [HealthSleepSegment]

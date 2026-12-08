@@ -18,7 +18,8 @@ struct GoalNextStepPromptInfo: Equatable {
 @MainActor
 enum GoalNextStepPrompt {
 
-    static func prompt(completingTaskID taskID: UUID, repository: TodoRepository = .shared) -> GoalNextStepPromptInfo? {
+    static func prompt(completingTaskID taskID: UUID, repository: TodoRepository? = nil) -> GoalNextStepPromptInfo? {
+        let repository = repository ?? .shared
         guard let task = repository.findTask(by: taskID), !task.isInvalidated,
               let goal = task.goal, !goal.isInvalidated else { return nil }
         let otherOpenTasks = goal.sortedTasks.filter { $0.id != taskID && !$0.completed }.count

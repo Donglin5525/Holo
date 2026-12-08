@@ -13,14 +13,14 @@ import CoreData
 // MARK: - Protocol
 
 /// 支持统一软删除的实体协议
-protocol SoftDeletable: NSManagedObject {
+nonisolated protocol SoftDeletable: NSManagedObject {
     /// 删除时刻；nil = 正常数据
     var deletedAt: Date? { get set }
     /// 清空批次 ID；nil = 非批次删除（单条软删）
     var deletedBatchId: UUID? { get set }
 }
 
-extension SoftDeletable {
+nonisolated extension SoftDeletable {
 
     /// 是否已删除（含回收站与单条软删）
     var isRecycleDeleted: Bool { deletedAt != nil }
@@ -53,31 +53,31 @@ extension SoftDeletable {
 
 // MARK: - 习惯 / 待办链（小组件共享）
 
-extension TodoTask: SoftDeletable {
+nonisolated extension TodoTask: SoftDeletable {
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension TodoList: SoftDeletable {
+nonisolated extension TodoList: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension TodoFolder: SoftDeletable {
+nonisolated extension TodoFolder: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension TodoTag: SoftDeletable {
+nonisolated extension TodoTag: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension Habit: SoftDeletable {
+nonisolated extension Habit: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension HabitRecord: SoftDeletable {
+nonisolated extension HabitRecord: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }

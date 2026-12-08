@@ -26,8 +26,8 @@ final class GoalAnalysisSectionModel: ObservableObject {
     private let coordinator: GoalReviewCoordinator
     private var cancellables: Set<AnyCancellable> = []
 
-    init(coordinator: GoalReviewCoordinator = .shared) {
-        self.coordinator = coordinator
+    init(coordinator: GoalReviewCoordinator? = nil) {
+        self.coordinator = coordinator ?? .shared
     }
 
     func observe(goalID: UUID, goal: Goal) {

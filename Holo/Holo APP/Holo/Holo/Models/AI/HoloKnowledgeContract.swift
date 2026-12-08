@@ -454,7 +454,7 @@ nonisolated struct HoloKnowledgeEvidenceSnapshot: Codable, Equatable, Sendable {
 
 // MARK: - 冲突内容摘要（09-R07：同 ID 不同不可变内容检测）
 
-extension HoloKnowledgeRevision {
+nonisolated extension HoloKnowledgeRevision {
     /// 规范化内容摘要：键序固定的 JSON 重编码后哈希。比较「同一逻辑 ID 的两行
     /// 是否同一份不可变内容」用，不用原始字节（编码差异不误报冲突）。
     var canonicalContentDigest: String {
@@ -466,7 +466,7 @@ extension HoloKnowledgeRevision {
     }
 }
 
-extension HoloKnowledgeOperation {
+nonisolated extension HoloKnowledgeOperation {
     var canonicalContentDigest: String {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

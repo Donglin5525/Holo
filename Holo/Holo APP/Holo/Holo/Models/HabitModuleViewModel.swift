@@ -143,10 +143,10 @@ final class HabitModuleViewModel: ObservableObject {
     /// 测试可观测：记录单习惯增量刷新调用次数
     private(set) var incrementalRefreshCount = 0
 
-    init(repository: HabitRepository = .shared,
-         coordinator: HabitActionCoordinator = .shared) {
-        self.repository = repository
-        self.coordinator = coordinator
+    init(repository: HabitRepository? = nil,
+         coordinator: HabitActionCoordinator? = nil) {
+        self.repository = repository ?? .shared
+        self.coordinator = coordinator ?? .shared
         bindDataChangeNotifications()
         // 不在 init() 同步扫全库，避免点击习惯模块首帧阻塞主线程 1–2 秒；统一交 warmUp() 执行一次。
     }

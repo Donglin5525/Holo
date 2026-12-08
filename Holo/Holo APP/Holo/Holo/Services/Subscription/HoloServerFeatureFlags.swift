@@ -12,7 +12,7 @@ import Combine
 
 /// 服务端开关落盘后的广播：开关值写在 UserDefaults 里不会触发 SwiftUI 重绘，
 /// 入口显隐类 UI（如目标页「一起想清楚」菜单）监听它即时刷新，避免冷启动拉到开关后菜单仍按旧值渲染
-extension Notification.Name {
+nonisolated extension Notification.Name {
     static let holoServerFlagsDidUpdate = Notification.Name("holo_server_flags_did_update")
 }
 

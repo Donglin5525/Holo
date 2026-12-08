@@ -21,39 +21,39 @@ import CoreData
 
 // MARK: - Finance
 
-extension Transaction: SoftDeletable {
+nonisolated extension Transaction: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension Account: SoftDeletable {
+nonisolated extension Account: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension Category: SoftDeletable {
+nonisolated extension Category: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension Budget: SoftDeletable {
+nonisolated extension Budget: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
 // MARK: - Thoughts
 
-extension Thought: SoftDeletable {
+nonisolated extension Thought: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension ThoughtTag: SoftDeletable {
+nonisolated extension ThoughtTag: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension Topic: SoftDeletable {
+nonisolated extension Topic: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
@@ -72,26 +72,26 @@ extension Topic: SoftDeletable {
 // MARK: - Anniversary
 // Anniversary 旧字段 isSoftDeleted 保留兼容，读写统一迁移到 deletedAt
 
-extension Anniversary: SoftDeletable {
+nonisolated extension Anniversary: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
 // MARK: - Goals
 
-extension Goal: SoftDeletable {
+nonisolated extension Goal: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension GoalMetricLog: SoftDeletable {
+nonisolated extension GoalMetricLog: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
 // MARK: - Chat
 
-extension ChatMessage: SoftDeletable {
+nonisolated extension ChatMessage: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
@@ -100,33 +100,33 @@ extension ChatMessage: SoftDeletable {
 
 // MARK: - Holo Memory（六实体；主库与敏感库共用同一模型）
 
-extension HoloMemoryRecordMO: SoftDeletable {
+nonisolated extension HoloMemoryRecordMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension HoloMemoryEvidenceMO: SoftDeletable {
+nonisolated extension HoloMemoryEvidenceMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension HoloMemoryAnchorAliasMO: SoftDeletable {
+nonisolated extension HoloMemoryAnchorAliasMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension HoloMemoryObservationRunMO: SoftDeletable {
+nonisolated extension HoloMemoryObservationRunMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension HoloMemoryTombstoneMO: SoftDeletable {
+nonisolated extension HoloMemoryTombstoneMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
 // 通用知识修订（内容本体，2026-10-27 v2.2）：参与回收站/全清。
-extension HoloMemoryKnowledgeRevisionMO: SoftDeletable {
+nonisolated extension HoloMemoryKnowledgeRevisionMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
@@ -139,37 +139,37 @@ extension HoloMemoryKnowledgeRevisionMO: SoftDeletable {
 
 // MARK: - LifePlan
 
-extension LifePlanMO: SoftDeletable {
+nonisolated extension LifePlanMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension PlanPriorityMO: SoftDeletable {
+nonisolated extension PlanPriorityMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension PlanActionMO: SoftDeletable {
+nonisolated extension PlanActionMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension PlanSignalMO: SoftDeletable {
+nonisolated extension PlanSignalMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension PlanFeedbackMO: SoftDeletable {
+nonisolated extension PlanFeedbackMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
-extension PlanRunMO: SoftDeletable {
+nonisolated extension PlanRunMO: SoftDeletable {
     @NSManaged var deletedAt: Date?
     @NSManaged var deletedBatchId: UUID?
 }
 
 // 「今天减负」当日计划版本：属性已在实体类声明，此处仅接入统一软删除协议
 // （回收站清空/恢复/物理清理覆盖；辅助实体不计入用户可见数量）
-extension HoloTodayPlanRevision: SoftDeletable {
+nonisolated extension HoloTodayPlanRevision: SoftDeletable {
 }

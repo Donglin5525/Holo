@@ -204,7 +204,7 @@ struct ReceiptBookingReceipt: Sendable {
 
 /// 逐笔复核快照（2026-09-19 一图多笔）：每笔独立幂等键与解析上下文。
 /// 账户/科目/项目最终解析在复核确认时按笔完成。
-struct ReceiptReviewItemSnapshot: Sendable, Equatable {
+nonisolated struct ReceiptReviewItemSnapshot: Sendable, Equatable {
     /// 稳定条目键（transaction:0/1/…），复核确认与自动写共用（§25.2）
     let itemKey: String
     let amountText: String
@@ -230,7 +230,7 @@ struct ReceiptReviewItemSnapshot: Sendable, Equatable {
 
 /// 待复核快照：一张图一个草案，内含全部待确认笔；只存必要纯值字段，
 /// 不存图片与完整 OCR 正文（方案 §25.1）
-struct ReceiptReviewSnapshot: Sendable, Equatable {
+nonisolated struct ReceiptReviewSnapshot: Sendable, Equatable {
     let draftID: UUID
     /// 整单级原因（reviewMultipleTransactions/账户选择失效等）
     let reasons: [ReceiptBookingReason]

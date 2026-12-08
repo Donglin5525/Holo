@@ -9,7 +9,7 @@
 import Foundation
 
 /// 中文自然语言日期解析器
-enum NLDateParser {
+nonisolated enum NLDateParser {
 
     // MARK: - Public API
 
@@ -65,13 +65,13 @@ enum NLDateParser {
         return formatter
     }()
 
-    private static let isoFractionalFormatter: ISO8601DateFormatter = {
+    private nonisolated(unsafe) static let isoFractionalFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
     }()
 
-    private static let isoPlainFormatter = ISO8601DateFormatter()
+    private nonisolated(unsafe) static let isoPlainFormatter = ISO8601DateFormatter()
 
     private static func parseStandardFormat(_ text: String) -> Date? {
         if let date = standardDateTimeFormatter.date(from: text) { return date }

@@ -10,9 +10,9 @@
 
 import Foundation
 
-struct MemoryRandomWalkSampler {
+nonisolated struct MemoryRandomWalkSampler {
     /// 返回 [0,1) 均匀随机数；生产注入 SystemRandomNumberGenerator。
-    let next: () -> Double
+    let next: @Sendable () -> Double
 
     static let production = MemoryRandomWalkSampler(next: { Double.random(in: 0..<1) })
 

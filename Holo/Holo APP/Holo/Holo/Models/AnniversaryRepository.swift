@@ -13,7 +13,7 @@ import os.log
 
 // MARK: - 通知名称
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 纪念日数据变更通知（新增/编辑/删除时发送）
     static let anniversaryDataDidChange = Notification.Name("anniversaryDataDidChange")
     /// 请求打开新增纪念日表单（TasksView 底部 Tab「+」在纪念日页转发，避免双层 sheet 冲突）

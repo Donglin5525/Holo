@@ -122,7 +122,7 @@ actor ReceiptBookingResultStore {
 
     // MARK: - 目录
 
-    private let fileManager = FileManager.default
+    nonisolated private var fileManager: FileManager { .default }
     private lazy var rootDirectory: URL? = {
         // App Group 容器（方案 §25.1）；无签名环境拿不到时回落本机支持目录（测试/模拟器）
         let base = fileManager.containerURL(forSecurityApplicationGroupIdentifier: "group.com.tangyuxuan.holo-app")
@@ -250,12 +250,12 @@ actor ReceiptBookingResultStore {
     /// UITest 播种（DEBUG 门控）：清空草稿盘后写入两条待复核草案，
     /// 供删除链路冒烟（详情页删除按钮 / 列表左滑删除）。走真实落盘通道，格式与生产一致。
     #if DEBUG
-    func seedDraftsForUITestsIfRequested() {
+    nonisolated func seedDraftsForUITestsIfRequested() {
         guard ProcessInfo.processInfo.arguments.contains("UITEST_SEED_RECEIPT_DRAFTS") else { return }
-        if let dir = Self.draftDirectoryURL {
-            for file in (try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
-                try? fileManager.removeItem(at: file)
-            }
+        guard let dir = Self.draftDirectoryURL else { return }
+        try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+        for file in (try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+            try? fileManager.removeItem(at: file)
         }
         func smokeDraft(_ amount: String, merchant: String, reason: String, createdAt: Date) -> StoredDraft {
             let id = UUID()
@@ -302,10 +302,10 @@ actor ReceiptBookingResultStore {
         // createdAt 错开让弹出对象确定，UITest 断言才可写死。
         let draft1 = smokeDraft("62.10", merchant: "Seven-Eleven Japan", reason: "reviewPaymentStatusLowConfidence", createdAt: Date().addingTimeInterval(-60))
         let draft2 = smokeDraft("158.00", merchant: "山姆会员店", reason: "reviewAmountLowConfidence", createdAt: Date())
-        if let url1 = draftURL(draft1.id), let url2 = draftURL(draft2.id) {
-            writeAtomically(draft1, to: url1)
-            writeAtomically(draft2, to: url2)
-        }
+        let url1 = dir.appendingPathComponent("\(draft1.id.uuidString).json")
+        let url2 = dir.appendingPathComponent("\(draft2.id.uuidString).json")
+        writeAtomically(draft1, to: url1)
+        writeAtomically(draft2, to: url2)
     }
     #endif
 
@@ -389,7 +389,7 @@ actor ReceiptBookingResultStore {
         rootDirectoryForCleanup?.appendingPathComponent("results.json")
     }
 
-    private func writeAtomically<T: Encodable>(_ value: T, to url: URL) {
+    nonisolated private func writeAtomically<T: Encodable>(_ value: T, to url: URL) {
         guard let data = try? JSONEncoder().encode(value) else { return }
         // Data.write(.atomic) 同时覆盖「首次创建」与「后续替换」。旧实现只调用
         // replaceItemAt，目标文件尚不存在时首笔结果/草案会直接写入失败。

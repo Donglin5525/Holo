@@ -461,15 +461,10 @@ struct AccountListView: View {
         .contextMenu {
             if isArchived {
                 Button {
-                    do {
-                        try FinanceRepository.shared.unarchiveAccount(item.account)
-                        HapticManager.light()
-                        HoloToastCenter.shared.show(String(localized: "已恢复「\(item.account.name)」"), type: .success)
-                        loadData()
-                    } catch {
-                        errorMessage = String(localized: "恢复账户失败，请稍后重试")
-                        showError = true
-                    }
+                    FinanceRepository.shared.unarchiveAccount(item.account)
+                    HapticManager.light()
+                    HoloToastCenter.shared.show(String(localized: "已恢复「\(item.account.name)」"), type: .success)
+                    loadData()
                 } label: {
                     Label("取消归档", systemImage: "arrow.uturn.backward")
                 }

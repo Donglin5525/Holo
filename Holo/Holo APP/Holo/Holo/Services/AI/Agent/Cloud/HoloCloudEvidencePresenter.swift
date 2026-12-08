@@ -238,7 +238,7 @@ nonisolated enum HoloCloudEvidencePresenter {
         if bucket.contains("W") {
             let comps = bucket.split(separator: "-W")
             guard comps.count == 2, let year = Int(comps[0]), let week = Int(comps[1]) else { return nil }
-            var iso = Calendar(identifier: .iso8601)
+            let iso = Calendar(identifier: .iso8601)
             return iso.date(from: DateComponents(weekday: 2, weekOfYear: week, yearForWeekOfYear: year))
         }
         return nil
