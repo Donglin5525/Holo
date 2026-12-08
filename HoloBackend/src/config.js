@@ -345,7 +345,7 @@ const DEFAULT_CONFIG = {
       provider: process.env.HOLO_TODAY_DAILY_BRIEF_PROVIDER ?? process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER ?? process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
       model: process.env.HOLO_TODAY_DAILY_BRIEF_MODEL ?? process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL ?? process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
       temperature: Number(process.env.HOLO_TODAY_DAILY_BRIEF_TEMPERATURE ?? 0.3),
-      maxTokens: Number(process.env.HOLO_TODAY_DAILY_BRIEF_MAX_TOKENS ?? 1200),
+      maxTokens: Number(process.env.HOLO_TODAY_DAILY_BRIEF_MAX_TOKENS ?? 1400),
       reasoningEffort: process.env.HOLO_TODAY_DAILY_BRIEF_REASONING_EFFORT ?? "none",
       requestLimits: {
         perMinute: Number(process.env.HOLO_TODAY_DAILY_BRIEF_REQUESTS_PER_MINUTE ?? 4),

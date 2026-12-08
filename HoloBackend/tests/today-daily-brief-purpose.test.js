@@ -42,17 +42,24 @@ test("today_daily_brief 服务端 prompt 已注册且包含输出契约与防幻
 
 // 2026-12-06 今天页重做：判断可纠错。openingLine 中的事实性短句必须以 claims 结构化绑定到输入里真实存在的实体，
 // 依据文案由 iOS 从本地真值生成，模型不得自写「依据」。
-test("today_daily_brief v2 输出契约包含 claims 且禁止模型自写依据", () => {
+// 2026-12-08 v3：eventAssessments 先定性后写作 + sourceEventID + 禁无依据天气/空闲臆测。
+test("today_daily_brief v3 输出契约包含 eventAssessments、claims 且禁止无依据臆测", () => {
   const promptsPath = path.resolve(process.cwd(), "src/prompts/defaultPrompts.json");
   const prompt = JSON.parse(fs.readFileSync(promptsPath, "utf8")).today_daily_brief;
   assert.ok(prompt.includes('"claims"'), "输出契约必须包含 claims 字段");
-  assert.ok(prompt.includes('"schemaVersion":2'), "含 claims 的契约 schemaVersion 应为 2");
+  assert.ok(prompt.includes('"schemaVersion":3'), "v3 契约 schemaVersion 应为 3");
+  assert.ok(prompt.includes('"eventAssessments"'), "输出契约必须包含 eventAssessments 字段");
+  assert.ok(prompt.includes('"sourceEventID"'), "items 契约必须包含 sourceEventID 字段");
+  assert.ok(prompt.includes('"cancelsEventIDs"'), "eventAssessments 必须包含 cancelsEventIDs 字段");
+  assert.ok(prompt.includes("recordedDay") && prompt.includes("weekday"), "必须引用完整时间坐标");
+  assert.ok(prompt.includes("天气"), "必须禁止无依据天气理由");
+  assert.ok(prompt.includes("趁周末") || prompt.includes("是否有空"), "必须禁止无依据空闲臆测");
   assert.ok(/claims[\s\S]*逐字出现在 openingLine/.test(prompt), "必须要求 claims.text 逐字出现在 openingLine");
   assert.ok(/fact[\s\S]*原样回显/.test(prompt), "必须要求 fact 原样回显输入里的 habitID/taskID/eventID");
   assert.ok(prompt.includes("不得自行撰写依据"), "必须禁止模型自写依据文案");
 });
 
-test("today_daily_brief 默认 prompt 版本已提升到 2", async () => {
+test("today_daily_brief 默认 prompt 版本已提升到 3", async () => {
   const registry = fs.readFileSync(path.resolve(process.cwd(), "src/prompts/promptRegistry.js"), "utf8");
-  assert.match(registry, /today_daily_brief:\s*2\b/);
+  assert.match(registry, /today_daily_brief:\s*3\b/);
 });

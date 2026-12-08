@@ -111,7 +111,8 @@ const PROMPT_VERSIONS = {
   discovery_insight_v2: 2,
   // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：仅输出平实自然人话与受控行动键。
   // v2（2026-12-06 今天页重做）：输出契约加 claims，把 openingLine 中的事实短句绑定到输入实体，供客户端生成依据与纠错。
-  today_daily_brief: 2,
+  // v3（2026-12-08 通用行动依据与时间判断）：新增 eventAssessments 先定性后写作 + sourceEventID + 禁无依据天气/空闲臆测。
+  today_daily_brief: 3,
 };
 const PROMPT_CONTRACT_APPENDICES = {
   system_prompt: [defaultPrompts._consumer_readable_answer_v1_contract],
