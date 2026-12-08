@@ -24,6 +24,7 @@ struct HabitFolderManagementPage: View {
     @State private var selectedFolder: HabitFolderSummary?
     @State private var showCreate = false
     @State private var pendingDelete: HabitFolderSummary?
+    @State private var showDeleteConfirm = false
     @State private var errorMessage: String?
 
     var body: some View {
@@ -48,12 +49,18 @@ struct HabitFolderManagementPage: View {
                         .frame(minHeight: 44)
                     }
                     .swipeActions(allowsFullSwipe: false) {
-                        Button(role: .destructive) { pendingDelete = folder } label: {
+                        Button(role: .destructive) {
+                            pendingDelete = folder
+                            showDeleteConfirm = true
+                        } label: {
                             Label("删除", systemImage: "trash")
                         }
                     }
                     .contextMenu {
-                        Button("删除文件夹", role: .destructive) { pendingDelete = folder }
+                        Button("删除文件夹", role: .destructive) {
+                            pendingDelete = folder
+                            showDeleteConfirm = true
+                        }
                     }
                 }
                 .onMove(perform: moveFolders)
@@ -83,19 +90,19 @@ struct HabitFolderManagementPage: View {
         .sheet(isPresented: $showCreate) {
             HabitFolderEditSheet(model: model, folder: nil)
         }
-        .alert("删除这个文件夹？", isPresented: deleteConfirmation, presenting: pendingDelete) { folder in
-            Button("取消", role: .cancel) { pendingDelete = nil }
-            Button("删除文件夹", role: .destructive) {
-                perform { try HabitRepository.shared.deleteFolder(id: folder.id) }
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirm,
+            title: String(localized: "删除这个文件夹？"),
+            message: String(localized: "其中的习惯将移到未分组。"),
+            confirmTitle: String(localized: "删除文件夹"),
+            presentation: .sheet,
+            onCancel: { pendingDelete = nil }
+        ) {
+            if let folder = pendingDelete {
                 pendingDelete = nil
+                perform { try HabitRepository.shared.deleteFolder(id: folder.id) }
             }
-        } message: { _ in
-            Text("其中的习惯将移到未分组。")
         }
-    }
-
-    private var deleteConfirmation: Binding<Bool> {
-        Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
     }
 
     private func moveFolders(from source: IndexSet, to destination: Int) {

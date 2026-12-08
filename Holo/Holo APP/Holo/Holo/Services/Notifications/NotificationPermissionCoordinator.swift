@@ -310,8 +310,8 @@ final class NotificationPermissionCoordinator: ObservableObject {
                 alreadyShown: defaults.bool(forKey: NotificationPrimerPolicy.shownKey)
             ) else { return }
 
-            // 记账页刚调了 dismiss()：给收起动画一个起步，免得说明页先盖上去又被一并收掉
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            // 记账页刚调了 dismiss()：留出约 2 秒让用户先看到账本新增行与「记账已保存」提示，再平滑拉起引导
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             let latest = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             guard !isSuppressingAutoPrimerForOnboarding,
                   latest == .notDetermined,

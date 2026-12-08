@@ -4479,6 +4479,16 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     }
 
     func startGoalPlanning(seedText: String?) {
+        // 进入目标规划即清掉已挂起的分析场景与面板，避免双模式横幅同时抢输入框
+        showAnalysisScenarioPanel = false
+        if pendingScenarioIntent != nil {
+            if let prefill = lastScenarioPrefill, inputText == prefill.question {
+                inputText = ""
+            }
+            pendingScenarioIntent = nil
+            lastScenarioPrefill = nil
+        }
+
         // 目标共创开闸时，旧入口直接指向新流程（同一会话）；关闸走原有链路
         if HoloAIFeatureFlags.goalWorkshopEnabled {
             goalWorkshopLaunch = .new(seedText: seedText)
@@ -4489,24 +4499,18 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             await ensureChatRepositoryReady()
             guard let chatRepo else { return }
 
-            // 额度预检（先验票再进场）：目标规划与日常对话共用 chat 池，
-            // 一次完整流程最多 3 轮追问 + 1 次草案生成。
-            // - 余量连「一问一草案」（2 次）都撑不起 → 落付费墙卡片，不进问答流程；
-            // - 余量跑不满 3 轮 → 按余量压缩追问轮数（宁可少问，不在用户认真作答后中途断）；
-            // - 余量数据缺失（nil）→ 放行默认轮数，由后端拦截 + 额度卡片兜底。
-            var planningMaxTurns = GoalPlanningSession.defaultMaxTurns
-            if let remaining = HoloEntitlementState.shared.quotas["chat"]?.remaining {
-                guard remaining > 1 else {
-                    _ = chatRepo.addMessage(
-                        role: "assistant",
-                        content: HoloQuotaError.goalPlanningExhaustedMessage(
-                            isPlusActive: HoloEntitlementState.shared.isPlusActive
-                        ),
-                        messageType: .quotaExhausted
-                    )
-                    return
-                }
-                planningMaxTurns = max(1, min(GoalPlanningSession.defaultMaxTurns, remaining - 1))
+            // 额度预检（按统一月度 AI 积分池）：余量为 0 时落付费墙卡片，不进问答流程；
+            // 不再按每日次数上限拦截或压缩追问轮数，余量不足由后端拦截 + 额度卡片兜底。
+            let planningMaxTurns = GoalPlanningSession.defaultMaxTurns
+            if HoloEntitlementState.shared.creditQuota.remaining <= 0 {
+                _ = chatRepo.addMessage(
+                    role: "assistant",
+                    content: HoloQuotaError.goalPlanningExhaustedMessage(
+                        isPlusActive: HoloEntitlementState.shared.isPlusActive
+                    ),
+                    messageType: .quotaExhausted
+                )
+                return
             }
 
             let userMessageId: UUID?

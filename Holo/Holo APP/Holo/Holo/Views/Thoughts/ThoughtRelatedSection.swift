@@ -454,6 +454,8 @@ struct ThoughtInsightSheet: View {
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.top, HoloSpacing.md)
                 .padding(.bottom, HoloSpacing.xl)
+                // 弹层高度随洞察条目数走，观察与 AI 思考条目多时不卡在半屏
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle(String(localized: "帮我想想"))
@@ -466,7 +468,6 @@ struct ThoughtInsightSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
         .task { await load() }
     }
 
@@ -509,7 +510,7 @@ struct ThoughtInsightSheet: View {
             if ns.code == 503 {
                 phase = .failed("该能力暂不可用（服务未开放）\n保存与相关想法不受影响")
             } else if ns.code == 429 {
-                phase = .failed("今日次数已用完，明天再来")
+                phase = .failed("本月 AI 积分已用完，下月 1 日重置")
             } else {
                 phase = .failed("网络或服务暂时不可用\n保存与相关想法不受影响")
             }

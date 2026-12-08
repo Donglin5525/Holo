@@ -374,133 +374,164 @@ struct AccountListView: View {
 
     private func accountRow(item: AccountRowItem, isArchived: Bool) -> some View {
         let palette = AccountCardPalette.palette(for: item.account)
-        return Button {
-            detailAccount = item.account
-            showDetail = true
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(palette.accent.opacity(0.16))
-                    Image(systemName: item.account.icon)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundColor(palette.accent)
-                }
-                .frame(width: 40, height: 40)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(palette.accent.opacity(0.25), lineWidth: 0.5)
-                )
+        return VStack(spacing: 0) {
+            Button {
+                detailAccount = item.account
+                showDetail = true
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(palette.accent.opacity(0.16))
+                        Image(systemName: item.account.icon)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundColor(palette.accent)
+                    }
+                    .frame(width: 40, height: 40)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(palette.accent.opacity(0.25), lineWidth: 0.5)
+                    )
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(item.account.name)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.holoTextPrimary)
-                            .lineLimit(1)
-                        if item.account.isDefault && !isArchived {
-                            Text("默认")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundColor(.holoToolWarning)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Color.holoPrimary.opacity(0.10)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(item.account.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.holoTextPrimary)
+                                .lineLimit(1)
+                            if item.account.isDefault && !isArchived {
+                                Text("默认")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(.holoToolWarning)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(Color.holoPrimary.opacity(0.10)))
+                            }
+                            if isArchived {
+                                Text("已归档")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(.holoTextSecondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(Color.holoGlassBackground))
+                            }
                         }
-                        if isArchived {
-                            Text("已归档")
-                                .font(.system(size: 9.5, weight: .semibold))
+                        HStack(spacing: 4) {
+                            Text("\(item.account.accountType.displayName) · \(item.account.accountType.englishLabel)")
+                                .font(.system(size: 11))
                                 .foregroundColor(.holoTextSecondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Color.holoGlassBackground))
+                            switch item.reconcileBadge {
+                            case .none:
+                                EmptyView()
+                            case .ok:
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.holoSuccess)
+                                    .accessibilityHidden(true)
+                            case .needsRecheck:
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.holoToolError)
+                                    .accessibilityHidden(true)
+                            }
                         }
                     }
-                    HStack(spacing: 4) {
-                        Text("\(item.account.accountType.displayName) · \(item.account.accountType.englishLabel)")
-                            .font(.system(size: 11))
+
+                    Spacer(minLength: 8)
+
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(displayAmount(for: item))
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(rowAmountColor(for: item))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                        Text(rowAmountLabel(for: item))
+                            .font(.system(size: 9.5))
+                            .tracking(0.6)
                             .foregroundColor(.holoTextSecondary)
-                        switch item.reconcileBadge {
-                        case .none:
-                            EmptyView()
-                        case .ok:
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 9))
-                                .foregroundColor(.holoSuccess)
-                                .accessibilityHidden(true)
-                        case .needsRecheck:
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 9))
-                                .foregroundColor(.holoToolError)
-                                .accessibilityHidden(true)
-                        }
+                            .lineLimit(1)
                     }
+                    .layoutPriority(1)
                 }
-
-                Spacer(minLength: 8)
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(displayAmount(for: item))
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(rowAmountColor(for: item))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    Text(rowAmountLabel(for: item))
-                        .font(.system(size: 9.5))
-                        .tracking(0.6)
-                        .foregroundColor(.holoTextSecondary)
-                        .lineLimit(1)
-                }
-                .layoutPriority(1)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            if isArchived {
-                Button {
-                    FinanceRepository.shared.unarchiveAccount(item.account)
-                    HapticManager.light()
-                    HoloToastCenter.shared.show(String(localized: "已恢复「\(item.account.name)」"), type: .success)
-                    loadData()
-                } label: {
-                    Label("取消归档", systemImage: "arrow.uturn.backward")
-                }
-            } else {
-                Button { editingAccount = item.account } label: {
-                    Label("编辑账户", systemImage: "pencil")
-                }
-                Button { adjustingAccount = item.account } label: {
-                    Label("对账", systemImage: "checkmark.seal")
-                }
-                if item.account.isDefault {
-                    Label("设为默认（当前默认）", systemImage: "star.fill")
-                } else {
+            .buttonStyle(.plain)
+            .contextMenu {
+                if isArchived {
                     Button {
-                        FinanceRepository.shared.setDefaultAccount(item.account)
+                        FinanceRepository.shared.unarchiveAccount(item.account)
                         HapticManager.light()
-                        HoloToastCenter.shared.show(String(localized: "已将「\(item.account.name)」设为默认账户"), type: .success)
+                        HoloToastCenter.shared.show(String(localized: "已恢复「\(item.account.name)」"), type: .success)
                         loadData()
                     } label: {
-                        Label("设为默认", systemImage: "star")
+                        Label("取消归档", systemImage: "arrow.uturn.backward")
+                    }
+                } else {
+                    Button { editingAccount = item.account } label: {
+                        Label("编辑账户", systemImage: "pencil")
+                    }
+                    Button { adjustingAccount = item.account } label: {
+                        Label("对账", systemImage: "checkmark.seal")
+                    }
+                    if item.account.isDefault {
+                        Label("设为默认（当前默认）", systemImage: "star.fill")
+                    } else {
+                        Button {
+                            FinanceRepository.shared.setDefaultAccount(item.account)
+                            HapticManager.light()
+                            HoloToastCenter.shared.show(String(localized: "已将「\(item.account.name)」设为默认账户"), type: .success)
+                            loadData()
+                        } label: {
+                            Label("设为默认", systemImage: "star")
+                        }
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        do {
+                            try FinanceRepository.shared.archiveAccount(item.account)
+                            HapticManager.light()
+                            HoloToastCenter.shared.show(String(localized: "已归档「\(item.account.name)」，可在已归档列表随时恢复"), type: .info)
+                            loadData()
+                        } catch {
+                            errorMessage = String(localized: "归档失败，请稍后重试")
+                            showError = true
+                        }
+                    } label: {
+                        Label("归档账户", systemImage: "archivebox")
                     }
                 }
+            }
+
+            if item.isDebt && item.outstanding == nil && !isArchived {
                 Divider()
-                Button(role: .destructive) {
-                    do {
-                        try FinanceRepository.shared.archiveAccount(item.account)
-                        HapticManager.light()
-                        HoloToastCenter.shared.show(String(localized: "已归档「\(item.account.name)」，可在已归档列表随时恢复"), type: .info)
-                        loadData()
-                    } catch {
-                        errorMessage = String(localized: "归档失败，请稍后重试")
-                        showError = true
-                    }
+                    .background(Color.holoDivider.opacity(0.55))
+                    .padding(.leading, 68)
+                Button {
+                    adjustingAccount = item.account
                 } label: {
-                    Label("归档账户", systemImage: "archivebox")
+                    HStack(spacing: 6) {
+                        Text("余额为负，可核对期初余额")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.holoToolTextSecondary)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 2) {
+                            Text("去对账")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundColor(.holoToolAction)
+                    }
+                    .padding(.leading, 68)
+                    .padding(.trailing, 16)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -519,7 +550,7 @@ struct AccountListView: View {
     }
 
     private func rowAmountColor(for item: AccountRowItem) -> Color {
-        (item.isDebt || item.outstanding != nil) ? AccountCardMaterial.debtColor : .holoTextPrimary
+        (item.isDebt || item.outstanding != nil) ? .holoToolError : .holoTextPrimary
     }
 
     // MARK: - 空状态

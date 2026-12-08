@@ -40,6 +40,7 @@ struct ThoughtTagManagementView: View {
     @State private var renameText: String = ""
     /// 待删除标签（先展示受影响数，二次确认）
     @State private var deleteTarget: String? = nil
+    @State private var showDeleteConfirm: Bool = false
     @State private var deleteAffectedCount: Int = 0
     @State private var notice: String? = nil
     /// 点行查看该标签下的想法（fullScreenCover 弹层，与主题详情同一交互模式）
@@ -105,11 +106,17 @@ struct ThoughtTagManagementView: View {
             } message: {
                 Text("把 #\(ThoughtTagNormalizer.displayName(renameTarget ?? "")) 改名为（与已有标签同名即为合并）")
             }
-            .alert("删除标签", isPresented: deleteBinding) {
-                Button("取消", role: .cancel) { deleteTarget = nil }
-                Button("删除", role: .destructive) { applyDelete() }
-            } message: {
-                Text("将影响 \(deleteAffectedCount) 条想法的标签关联；原文与手动标签不受影响，AI 也不会立即再建回。")
+            .holoBottomConfirm(
+                isPresented: $showDeleteConfirm,
+                title: String(localized: "删除标签"),
+                message: String(localized: "将影响 \(deleteAffectedCount) 条想法的标签关联；原文与手动标签不受影响，AI 也不会立即再建回。"),
+                confirmTitle: String(localized: "删除"),
+                presentation: .sheet,
+                onCancel: { deleteTarget = nil }
+            ) {
+                if let name = deleteTarget {
+                    applyDelete(name: name)
+                }
             }
             .alert("把「\(aiScopePending?.name ?? "")」留给自己？", isPresented: aiScopeBinding) {
                 Button("暂不", role: .cancel) { aiScopePending = nil }
@@ -209,6 +216,7 @@ struct ThoughtTagManagementView: View {
                 Button(role: .destructive) {
                     deleteTarget = name
                     deleteAffectedCount = repository.countActiveAssignments(tagName: name)
+                    showDeleteConfirm = true
                 } label: {
                     Label("全局删除", systemImage: "trash")
                 }
@@ -269,8 +277,7 @@ struct ThoughtTagManagementView: View {
         loadData()
     }
 
-    private func applyDelete() {
-        guard let name = deleteTarget else { return }
+    private func applyDelete(name: String) {
         deleteTarget = nil
         let result = service.deleteTagEverywhere(name: name)
         ThoughtClassificationFeedbackStore.log(.deleteGlobal, thoughtId: UUID(), tagName: name)
@@ -329,10 +336,6 @@ struct ThoughtTagManagementView: View {
 
     private var renameBinding: Binding<Bool> {
         Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })
-    }
-
-    private var deleteBinding: Binding<Bool> {
-        Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })
     }
 }
 

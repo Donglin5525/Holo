@@ -153,7 +153,8 @@ struct FinanceProjectDetailView: View {
             isPresented: $showDeleteConfirm,
             title: String(localized: "删除项目「\(project.name)」？"),
             message: String(localized: "该项目下 \(transactions.count) 笔交易会保留，只是不再算进这个项目；项目本身可随时重新创建。"),
-            confirmTitle: String(localized: "只解除关联并删除项目")
+            confirmTitle: String(localized: "只解除关联并删除项目"),
+            presentation: .sheet
         ) {
             pendingDeletionID = project.objectID
             dismiss()

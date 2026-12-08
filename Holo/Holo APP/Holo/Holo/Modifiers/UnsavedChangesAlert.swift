@@ -73,6 +73,8 @@ struct HoloBottomConfirmModifier: ViewModifier {
     let onConfirm: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var measuredSheetHeight: CGFloat = 0
+    @State private var didConfirmInSheet = false
 
     func body(content: Content) -> some View {
         switch presentation {
@@ -108,15 +110,31 @@ struct HoloBottomConfirmModifier: ViewModifier {
 
         case .sheet:
             content
-                .sheet(isPresented: $isPresented) {
+                .sheet(
+                    isPresented: $isPresented,
+                    onDismiss: {
+                        if didConfirmInSheet {
+                            didConfirmInSheet = false
+                            onConfirm()
+                        } else {
+                            onCancel()
+                        }
+                    }
+                ) {
                     confirmCard(inSheet: true)
-                        .presentationDetents([.height(estimatedSheetHeight)])
+                        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+                            if height > 0 {
+                                measuredSheetHeight = height
+                            }
+                        }
+                        .presentationDetents([.height(max(measuredSheetHeight, estimatedSheetHeight))])
                         .presentationDragIndicator(.hidden)
                         .presentationBackground(Color.holoToolSurface)
                         .presentationCornerRadius(22)
                 }
                 .onChange(of: isPresented) { _, presented in
                     guard presented else { return }
+                    didConfirmInSheet = false
                     resignKeyboardIfNeeded()
                 }
         }
@@ -159,8 +177,13 @@ struct HoloBottomConfirmModifier: ViewModifier {
                 .accessibilityIdentifier(cancelIdentifier ?? "holoBottomConfirm.cancel")
 
                 Button(role: confirmRole == .destructive ? .destructive : nil) {
-                    isPresented = false
-                    onConfirm()
+                    if presentation == .sheet {
+                        didConfirmInSheet = true
+                        isPresented = false
+                    } else {
+                        isPresented = false
+                        onConfirm()
+                    }
                 } label: {
                     Text(confirmTitle)
                         .font(.system(size: 15, weight: .semibold))
@@ -209,8 +232,13 @@ struct HoloBottomConfirmModifier: ViewModifier {
     }
 
     private func dismissWithCancel() {
-        isPresented = false
-        onCancel()
+        if presentation == .sheet {
+            didConfirmInSheet = false
+            isPresented = false
+        } else {
+            isPresented = false
+            onCancel()
+        }
     }
 }
 
@@ -225,6 +253,7 @@ struct HoloBottomActionSheetModifier: ViewModifier {
     let actions: () -> [HoloBottomAction]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var measuredSheetHeight: CGFloat = 0
 
     func body(content: Content) -> some View {
         switch presentation {
@@ -264,7 +293,12 @@ struct HoloBottomActionSheetModifier: ViewModifier {
                 .sheet(isPresented: $isPresented) {
                     let resolved = actions()
                     actionCard(resolvedActions: resolved, inSheet: true)
-                        .presentationDetents([.height(estimatedHeight(for: resolved))])
+                        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+                            if height > 0 {
+                                measuredSheetHeight = height
+                            }
+                        }
+                        .presentationDetents([.height(max(measuredSheetHeight, estimatedHeight(for: resolved)))])
                         .presentationDragIndicator(.hidden)
                         .presentationBackground(Color.holoToolSurface)
                         .presentationCornerRadius(22)

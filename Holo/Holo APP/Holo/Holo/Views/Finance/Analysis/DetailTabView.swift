@@ -19,6 +19,20 @@ private enum DetailTabFormatters {
         return df
     }()
 
+    static let weekLabel: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "M/d"
+        return df
+    }()
+
+    static let monthLabel: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "M月"
+        return df
+    }()
+
     static let dayWeekday: DateFormatter = {
         let df = DateFormatter()
         df.setLocalizedDateFormatFromTemplate("MMMdEEEE")
@@ -47,6 +61,7 @@ struct DetailTabView: View {
     @State private var cachedDayGroups: [DayGroup] = []
     @State private var cachedAmountSorted: [Transaction] = []
     @State private var cachedRefundTotals: [UUID: Decimal] = [:]
+    @State private var cachedChartGranularity: ChartGranularity = .day
 
     private struct DayGroup: Identifiable {
         let date: Date
@@ -98,6 +113,9 @@ struct DetailTabView: View {
             calendar.startOfDay(for: tx.date)
         }
         let range = state.currentDateRange
+        let rangeDayCount = max(calendar.dateComponents([.day], from: range.start, to: range.end).day ?? 1, 1)
+        let rawGranularity = ChartGranularity.from(dayCount: rangeDayCount)
+        let chartGranularity: ChartGranularity = rawGranularity == .hour ? .day : rawGranularity
         var current = calendar.startOfDay(for: range.start)
         let effectiveEnd = FinanceAnalysisState.effectiveChartEnd(
             start: range.start,
@@ -108,22 +126,44 @@ struct DetailTabView: View {
         let end = calendar.startOfDay(for: effectiveEnd)
         var points: [ChartDataPoint] = []
         while current < end {
-            let dayTxns = grouped[current] ?? []
-            let dayExp = dayTxns
+            let next: Date?
+            let label: String
+            switch chartGranularity {
+            case .hour, .day:
+                next = calendar.date(byAdding: .day, value: 1, to: current)
+                label = DetailTabFormatters.dayLabel.string(from: current)
+            case .week:
+                next = calendar.date(byAdding: .weekOfYear, value: 1, to: current)
+                label = DetailTabFormatters.weekLabel.string(from: current)
+            case .month:
+                next = calendar.date(byAdding: .month, value: 1, to: current)
+                label = DetailTabFormatters.monthLabel.string(from: current)
+            }
+            guard let nextDate = next else { break }
+
+            let bucketTxns: [Transaction]
+            if chartGranularity == .day {
+                bucketTxns = grouped[current] ?? []
+            } else {
+                bucketTxns = filtered.filter { tx in
+                    tx.date >= current && tx.date < nextDate
+                }
+            }
+            let bucketStats = bucketTxns.filter { !$0.isReconciliationAdjustment }
+            let bucketExp = bucketStats
                 .filter { $0.statisticsType == .expense }
                 .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            let dayInc = dayTxns
+            let bucketInc = bucketStats
                 .filter { $0.statisticsType == .income }
                 .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
             points.append(ChartDataPoint(
                 date: current,
-                label: DetailTabFormatters.dayLabel.string(from: current),
-                expense: dayExp,
-                income: dayInc,
-                transactionCount: dayTxns.count
+                label: label,
+                expense: bucketExp,
+                income: bucketInc,
+                transactionCount: bucketTxns.count
             ))
-            guard let next = calendar.date(byAdding: .day, value: 1, to: current) else { break }
-            current = next
+            current = nextDate
         }
 
         let dates = grouped.keys.sorted {
@@ -150,6 +190,7 @@ struct DetailTabView: View {
         cachedDayGroups = groups
         cachedAmountSorted = sortOrder.groupsByDay ? [] : sortedTransactions(filtered)
         cachedRefundTotals = refundMap
+        cachedChartGranularity = chartGranularity
     }
 
     private var filteredTransactions: [Transaction] { cachedFilteredTransactions }
@@ -219,7 +260,7 @@ struct DetailTabView: View {
                 showsBalanceLine: false,
                 selectedDate: state.selectedChartDate,
                 onScrubDate: selectChartDateAndScroll,
-                usesDayTickAnchors: true,
+                usesDayTickAnchors: cachedChartGranularity == .day,
                 isCardless: true,
                 compactMode: true,
                 compactSummary: (expense: expText, income: incText)
@@ -230,17 +271,34 @@ struct DetailTabView: View {
     /// 趋势图负责选择日期，明细仍保留全量数据，只改变列表当前可见位置。
     /// 时间定位与金额排序语义冲突时自动回到“时间从新到旧”，避免日期锚点失真。
     private func selectChartDateAndScroll(_ date: Date) {
-        let day = Calendar.current.startOfDay(for: date)
-        guard dailyChartDataPoints.contains(where: {
-            $0.hasTransactions && Calendar.current.isDate($0.date, inSameDayAs: day)
-        }) else {
-            return
+        let calendar = Calendar.current
+        let bucketStart = calendar.startOfDay(for: date)
+        let targetDay: Date?
+        if cachedChartGranularity == .day {
+            let hasDay = dailyChartDataPoints.contains {
+                $0.hasTransactions && calendar.isDate($0.date, inSameDayAs: bucketStart)
+            }
+            targetDay = hasDay ? bucketStart : nil
+        } else {
+            let bucketEnd: Date
+            switch cachedChartGranularity {
+            case .week:
+                bucketEnd = calendar.date(byAdding: .weekOfYear, value: 1, to: bucketStart) ?? bucketStart
+            case .month:
+                bucketEnd = calendar.date(byAdding: .month, value: 1, to: bucketStart) ?? bucketStart
+            case .hour, .day:
+                bucketEnd = calendar.date(byAdding: .day, value: 1, to: bucketStart) ?? bucketStart
+            }
+            targetDay = cachedDayGroups.first { group in
+                group.date >= bucketStart && group.date < bucketEnd
+            }?.date
         }
+        guard let targetDay else { return }
 
         sortOrder = sortOrder.orderForChartNavigation
 
-        state.selectChartDate(day)
-        listScrollTarget = day
+        state.selectChartDate(targetDay)
+        listScrollTarget = targetDay
         listScrollRequestID &+= 1
     }
 

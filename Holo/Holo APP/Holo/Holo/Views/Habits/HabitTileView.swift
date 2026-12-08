@@ -108,15 +108,14 @@ struct HabitTileView: View {
             ) {
                 undoLatestRecord()
             }
-            // 与详情页删除确认同用 alert：取消按钮显式渲染（confirmationDialog 在
-            // iOS 26 会把 cancel 省略成点外部关闭，两个入口样式需一致）
-            .alert("删除“\(deleteTargetName)”？", isPresented: $showDeleteConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("删除", role: .destructive) {
-                    deleteHabit()
-                }
-            } message: {
-                Text("删除后将无法恢复，包括所有记录数据。")
+            .holoBottomConfirm(
+                isPresented: $showDeleteConfirm,
+                title: String(localized: "删除“\(deleteTargetName)”？"),
+                message: String(localized: "删除后将无法恢复，包括所有记录数据。"),
+                confirmTitle: String(localized: "删除"),
+                presentation: .sheet
+            ) {
+                deleteHabit()
             }
             .onAppear {
                 cachedHabitId = habit.id

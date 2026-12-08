@@ -276,7 +276,18 @@ struct ThoughtEditorView: View {
                     .padding(.horizontal, ThoughtLayout.pageInset)
                     .padding(.bottom, HoloSpacing.xl)  // 底部留白（工具栏已沉入编辑器卡片底部）
                 }
-                .background(Color.holoToolBackground)
+                .background {
+                    Color.holoToolBackground
+                        .overlay {
+                            if triggerContext != nil {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        pendingEditorAction = .dismissTrigger(rollbackIfEmpty: true)
+                                    }
+                            }
+                        }
+                }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editorViewport = $0 }
                 // 长文编辑时允许用户下滑交互式收起键盘，避免只能点「完成」或额外点击空白处。
                 .scrollDismissesKeyboard(.interactively)
@@ -527,7 +538,8 @@ struct ThoughtEditorView: View {
         // sheet 是 modal presentation，压在键盘之上，不受失焦竞态影响。
         .sheet(item: $selectedToken) { token in
             tokenActionSheet(token)
-                .presentationDetents([.height(220)])
+                // 标题可两行 + 副标题可两行 + 最多 3 个按钮，超出 220pt 时按内容贴合
+                .holoContentFittedSheet(navigationBar: false)
                 .presentationDragIndicator(.visible)
         }
         // MARK: - Attachment Modifiers
@@ -825,6 +837,9 @@ struct ThoughtEditorView: View {
     /// 「完成」主动作（G1 §3.3）：先落库并核对附件，成功才关闭；失败留在页面。
     /// 不再把关闭交给 onDisappear 兜底保存。
     private func finishEditing() {
+        #if canImport(UIKit)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
         autoSaveTask?.cancel()
         autoSaveTask = nil
         if didDeleteCurrentThought {

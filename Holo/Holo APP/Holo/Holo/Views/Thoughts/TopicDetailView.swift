@@ -160,11 +160,14 @@ struct TopicDetailView: View {
             } message: {
                 Text("主题下关键词会一并迁移到新路径")
             }
-            .alert("删除主题", isPresented: $showDeleteConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("删除", role: .destructive) { performDelete() }
-            } message: {
-                Text("「\(topic?.title ?? "")」下的 \(thoughts.count) 条想法将回到未归类；AI 90 天内不会再归纳出该主题")
+            .holoBottomConfirm(
+                isPresented: $showDeleteConfirm,
+                title: String(localized: "删除主题"),
+                message: String(localized: "「\(topic?.title ?? "")」下的 \(thoughts.count) 条想法将回到未归类；AI 90 天内不会再归纳出该主题"),
+                confirmTitle: String(localized: "删除"),
+                presentation: .sheet
+            ) {
+                performDelete()
             }
             .alert("重命名关键词", isPresented: $showTagRenameAlert) {
                 TextField("新关键词名", text: $tagRenameInput)
@@ -173,11 +176,14 @@ struct TopicDetailView: View {
             } message: {
                 Text("将全局重命名「\(tagActionTarget?.tagName ?? "")」；若与已有标签同名会自动合并")
             }
-            .alert("删除关键词", isPresented: $showTagDeleteConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("删除", role: .destructive) { performTagDelete() }
-            } message: {
-                Text("将从 \(tagActionTarget?.assignmentCount ?? 0) 条想法移除「\(ThoughtTagNormalizer.lastSegment(tagActionTarget?.tagName ?? ""))」，AI 以后不再推荐")
+            .holoBottomConfirm(
+                isPresented: $showTagDeleteConfirm,
+                title: String(localized: "删除关键词"),
+                message: String(localized: "将从 \(tagActionTarget?.assignmentCount ?? 0) 条想法移除「\(ThoughtTagNormalizer.lastSegment(tagActionTarget?.tagName ?? ""))」，AI 以后不再推荐"),
+                confirmTitle: String(localized: "删除"),
+                presentation: .sheet
+            ) {
+                performTagDelete()
             }
             .sheet(isPresented: $showIconPicker) {
                 EmojiIconPickerSheet(currentIcon: topic.map { TopicIconProvider.icon(for: $0) }) { emoji in
@@ -963,6 +969,8 @@ struct TopicDetailView: View {
             }
             .padding(.horizontal, ThoughtLayout.pageInset)
             .padding(.top, HoloSpacing.md)
+            // 弹层高度跟规则编辑器内容走，超出半屏时（报错横幅/大字号）不再被切掉
+            .holoContentFittedSheet(navigationBar: true)
             .navigationTitle(String(localized: "这个主题收什么"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -972,15 +980,14 @@ struct TopicDetailView: View {
                     Button("取消") { showDefinitionEditor = false }
                         .foregroundColor(.holoPrimary)
                 }
-                ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                    Button("保存") { saveCategoryDefinition() }
-                        .foregroundColor(.holoPrimary)
-                        .fontWeight(.semibold)
-                        .disabled(definitionOverLimit)
+                    ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
+                        Button("保存") { saveCategoryDefinition() }
+                            .foregroundColor(.holoPrimary)
+                            .fontWeight(.semibold)
+                            .disabled(definitionOverLimit)
+                    }
                 }
-            }
         }
-        .presentationDetents([.medium])
     }
 
     /// A1.3 限长计数（与仓库保存同口径：裁剪首尾空白后按 UTF-16 计）

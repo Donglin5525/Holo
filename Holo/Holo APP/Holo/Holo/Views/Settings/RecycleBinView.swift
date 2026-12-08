@@ -86,13 +86,14 @@ struct RecycleBinView: View {
             await recycleBin.reloadBatches()
         }
         .interactiveDismissDisabled(purgeAction.isRunning)
-        .alert("清空最近删除", isPresented: $showPurgeAllAlert) {
-            Button("取消", role: .cancel) {}
-            Button("彻底删除", role: .destructive) {
-                Task { await purgeAll() }
-            }
-        } message: {
-            Text("最近删除内的所有数据将被立即彻底删除，无法恢复。")
+        .holoBottomConfirm(
+            isPresented: $showPurgeAllAlert,
+            title: String(localized: "清空最近删除"),
+            message: String(localized: "最近删除内的所有数据将被立即彻底删除，无法恢复。"),
+            confirmTitle: String(localized: "彻底删除"),
+            presentation: .sheet
+        ) {
+            Task { await purgeAll() }
         }
     }
 

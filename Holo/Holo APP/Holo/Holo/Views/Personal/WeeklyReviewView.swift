@@ -93,8 +93,9 @@ struct WeeklyReviewView: View {
     // MARK: - 刊头双线（个人周刊小报）
 
     private func masthead(_ snapshot: WeeklyReviewSnapshot) -> some View {
-        let weekOfYear = calendar.component(.weekOfYear, from: snapshot.weekStart)
-        let year = calendar.component(.year, from: snapshot.weekStart)
+        let isoCalendar = Calendar(identifier: .iso8601)
+        let weekOfYear = isoCalendar.component(.weekOfYear, from: snapshot.weekStart)
+        let year = isoCalendar.component(.yearForWeekOfYear, from: snapshot.weekStart)
         return VStack(spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
                 Text("HOLO WEEKLY")

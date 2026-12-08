@@ -25,6 +25,7 @@ struct HoloPlusBenefit: Identifiable {
     let id = UUID()
     let icon: String
     let name: String
+    var detail: String? = nil
     let freeValue: Value
     let plusValue: Value
 }
@@ -54,6 +55,7 @@ enum HoloPlusBenefits {
         .init(
             icon: "doc.text.magnifyingglass",
             name: String(localized: "账单智能导入"),
+            detail: String(localized: "批量导入微信、支付宝与银行账单文件"),
             freeValue: .feature(false),
             plusValue: .feature(true)
         ),
@@ -172,11 +174,21 @@ struct HoloPlusBenefitComparisonTable: View {
 
     private func benefitRow(_ benefit: HoloPlusBenefit) -> some View {
         HStack(spacing: 0) {
-            Text(benefit.name)
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(Color.holoToolText)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(benefit.name)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(Color.holoToolText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let detail = benefit.detail {
+                    Text(detail)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, benefit.detail == nil ? 0 : 4)
 
             valueCell(benefit.freeValue, isPlus: false)
                 .frame(width: 92)

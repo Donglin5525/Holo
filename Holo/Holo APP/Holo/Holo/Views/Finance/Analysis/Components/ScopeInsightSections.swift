@@ -444,7 +444,7 @@ struct ScopeTxnRow: View {
     private static func dateText(_ date: Date) -> String {
         let df = DateFormatter()
         df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "M/d HH:mm"
+        df.dateFormat = "M/d"
         return df.string(from: date)
     }
 }

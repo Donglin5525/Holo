@@ -165,7 +165,7 @@ struct TaskDetailView: View {
             _hasRepeat = State(initialValue: false)
         }
 
-        _taskStatus = State(initialValue: task.taskStatus)
+        _taskStatus = State(initialValue: task.completed ? .completed : task.taskStatus)
         _classificationImportance = State(initialValue: task.importance)
         _classificationUrgencyMode = State(initialValue: task.urgencyMode)
     }
@@ -279,6 +279,7 @@ struct TaskDetailView: View {
 
                             TaskDetailPropertiesSection(
                                 existingTask: existingTask,
+                                isCompletionPending: isCompletionPending,
                                 selectedListName: selectedListName,
                                 taskStatus: $taskStatus,
                                 showTimeSheet: $showTimeSheet,
@@ -383,6 +384,19 @@ struct TaskDetailView: View {
             appearedAt = Date()
             if initialTimingSignature.isEmpty {
                 initialTimingSignature = currentTimingSignature
+            }
+        }
+        .onChange(of: isCompletionPending) { _, pending in
+            if pending {
+                taskStatus = .completed
+            } else if let task = existingTask {
+                if task.completed {
+                    taskStatus = .completed
+                } else if task.taskStatus == .completed {
+                    taskStatus = .todo
+                } else {
+                    taskStatus = task.taskStatus
+                }
             }
         }
         // confirm 落库成功回执：命中当前详情任务且带计划时间段、未记录过时长 → 弹「实际用了多久」
@@ -596,14 +610,15 @@ struct TaskDetailView: View {
         // 三条关闭路径（返回按钮 / 右滑 / 下拉）行为完全一致
         .interactiveDismissDisabled()
         .sheetDismissGuard { handleBack() }
-        .alert("删除任务", isPresented: $showDeleteTaskAlert) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                deleteTask()
-            }
-        } message: {
+        .holoBottomConfirm(
+            isPresented: $showDeleteTaskAlert,
+            title: String(localized: "删除任务"),
             // 单条删除已建批次进回收站（2026-09-06 拍板），30 天内可在最近删除自助恢复
-            Text(String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"))
+            message: String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"),
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet
+        ) {
+            deleteTask()
         }
         .alert("保存失败", isPresented: $showSaveErrorAlert) {
             Button("好的", role: .cancel) {}

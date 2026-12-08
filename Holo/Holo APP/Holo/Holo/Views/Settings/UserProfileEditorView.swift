@@ -137,11 +137,14 @@ struct UserProfileEditorView: View {
         #else
         // macOS 直接按居中方形头像保存，不弹出不可用的裁剪提示页
         #endif
-        .alert("移除头像？", isPresented: $showRemoveConfirmation) {
-            Button("取消", role: .cancel) {}
-            Button("移除", role: .destructive) { removeAvatar() }
-        } message: {
-            Text("移除会同步到你的其他设备，之后仍可重新上传。")
+        .holoBottomConfirm(
+            isPresented: $showRemoveConfirmation,
+            title: String(localized: "移除头像？"),
+            message: String(localized: "移除会同步到你的其他设备，之后仍可重新上传。"),
+            confirmTitle: String(localized: "移除"),
+            presentation: .sheet
+        ) {
+            removeAvatar()
         }
         .alert("无法完成", isPresented: Binding(
             get: { errorMessage != nil },

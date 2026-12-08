@@ -63,6 +63,7 @@ struct DailyKanbanView: View {
     @State private var editingHabit: Habit? = nil
     @State private var inputValue: String = ""
     @State private var habitSource: HabitSourceRoute?
+    @State private var showHabitsCover = false
     @State private var habitOperationError: String?
     @State private var showGoalCreate = false
     @State private var goalPlanningTitle: String?
@@ -179,6 +180,17 @@ struct DailyKanbanView: View {
                     }
                 )
             }
+            #if os(macOS)
+            .sheet(isPresented: $showHabitsCover, onDismiss: refreshToday) {
+                HabitModuleContainer()
+                    .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            }
+            #else
+            .fullScreenCover(isPresented: $showHabitsCover, onDismiss: refreshToday) {
+                HabitModuleContainer()
+                    .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            }
+            #endif
         }
         .swipeBackToDismiss { dismiss() }
         .task {
@@ -221,7 +233,7 @@ struct DailyKanbanView: View {
                         },
                         onReview: { ref in
                             switch ref {
-                            case .habit: DeepLinkState.shared.navigate(to: .habits)
+                            case .habit: showHabitsCover = true
                             case .task: DeepLinkState.shared.navigate(to: .tasks)
                             case .event: break
                             }
@@ -246,7 +258,7 @@ struct DailyKanbanView: View {
                         isWide: isExpandedWidth,
                         onToggleCheckIn: { row in toggleCheckInHabit(row) },
                         onSelectNumeric: { row in numericEditingRow = row },
-                        onOpenHabits: { DeepLinkState.shared.navigate(to: .habits) }
+                        onOpenHabits: { showHabitsCover = true }
                     )
 
                     TodayGoalFocusSection()

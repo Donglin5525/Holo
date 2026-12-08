@@ -437,8 +437,8 @@ struct ChatMessageListPane: View {
 
         case .appended(let count):
             let appendedMessages = Array(viewModel.messages.suffix(count))
-            if appendedMessages.contains(where: { $0.role == "user" }) {
-                // 用户主动发送是明确的“回到当前对话”意图。
+            if appendedMessages.contains(where: { $0.role == "user" || $0.messageType == .goalPlanning }) {
+                // 用户主动发送或发起目标规划是明确的“回到当前对话”意图。
                 pendingNewMessageCount = 0
                 hasUnseenStreamingUpdate = false
                 scrollController.scrollToBottom(animated: true)

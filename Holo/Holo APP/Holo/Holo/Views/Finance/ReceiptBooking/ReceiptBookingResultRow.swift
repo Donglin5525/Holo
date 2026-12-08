@@ -118,7 +118,7 @@ struct ReceiptBookingResultRow: View {
         case .rejectImageUnreadable: return String(localized: "没有收到有效图片，未入账")
         case .rejectUnrelated, .rejectInvalidImage: return String(localized: "没有识别到可记账内容")
         case .failureNetwork: return String(localized: "网络不可用，未入账")
-        case .failureRateLimited: return String(localized: "今日识别次数已用完")
+        case .failureRateLimited: return String(localized: "本月 AI 积分已用完")
         case .failureServer: return String(localized: "识别服务暂时不可用")
         case .failureCancelled: return String(localized: "已取消，未入账")
         case .failureNotConfigured: return String(localized: "图片记账尚未完成设置")

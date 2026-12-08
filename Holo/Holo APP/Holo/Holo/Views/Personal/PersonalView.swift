@@ -105,6 +105,13 @@ struct PersonalView: View {
                             legacyRoot
                         }
                     }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if showMemorySummaryCapsule, !memoryInboxSnapshot.isEmpty {
+                            memorySummaryCapsule
+                                .padding(HoloSpacing.md)
+                        }
+                    }
+                    .animation(HoloAnimation.standard, value: showMemorySummaryCapsule)
                     .navigationDestination(isPresented: $showSettings) {
                         SettingsView(onReturnHome: { close() }, isPushed: true)
                     }
@@ -139,13 +146,6 @@ struct PersonalView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if showMemorySummaryCapsule, !memoryInboxSnapshot.isEmpty {
-                memorySummaryCapsule
-                    .padding(HoloSpacing.md)
-            }
-        }
-        .animation(HoloAnimation.standard, value: showMemorySummaryCapsule)
         .onAppear {
             _ = profileService.loadProfile()
             if usesPaperPage { refreshActiveGoalCount() }

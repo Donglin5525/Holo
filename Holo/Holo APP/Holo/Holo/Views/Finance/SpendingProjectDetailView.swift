@@ -84,7 +84,8 @@ struct SpendingProjectDetailView: View {
             title: project.isRecurring
                 ? String(localized: "删除这个固定支出项目？已生成的账本流水会保留。")
                 : String(localized: "删除这个大件项目？"),
-            confirmTitle: String(localized: "删除")
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet
         ) {
             deleteProject()
         }

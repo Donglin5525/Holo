@@ -120,12 +120,6 @@ struct AddAccountSheet: View {
                     resume: { dueReminderEnabled = true }
                 )
             }
-            .alert("修改期初余额", isPresented: $showInitialBalanceConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("确认修改") { performSave() }
-            } message: {
-                Text("当前余额 \(AccountCardFormat.prefixed(currentBalance)) 将变为 \(AccountCardFormat.prefixed(currentBalance - originalInitialBalance + newInitialBalance))\(hasReconciliationAnchor ? "；已对过账的基准会失效，建议保存后再对一次账" : "")")
-            }
             .onAppear {
                 freeQuotaAllows = CreditCardDueReminderScheduler.freeQuotaAllows(for: editingAccount)
                 if let account = editingAccount {
@@ -149,6 +143,15 @@ struct AddAccountSheet: View {
                     selectedColor = selectedType.defaultColor
                 }
             }
+        }
+        .holoBottomConfirm(
+            isPresented: $showInitialBalanceConfirm,
+            title: String(localized: "修改期初余额"),
+            message: String(localized: "当前余额 \(AccountCardFormat.prefixed(currentBalance)) 将变为 \(AccountCardFormat.prefixed(currentBalance - originalInitialBalance + newInitialBalance))\(hasReconciliationAnchor ? "；已对过账的基准会失效，建议保存后再对一次账" : "")"),
+            confirmTitle: String(localized: "确认修改"),
+            confirmRole: .normal
+        ) {
+            performSave()
         }
     }
 

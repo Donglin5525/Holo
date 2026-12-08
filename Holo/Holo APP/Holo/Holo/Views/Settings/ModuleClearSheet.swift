@@ -104,13 +104,13 @@ struct ModuleClearSheet: View {
         .task {
             await loadPreview()
         }
-        .alert("确认清空", isPresented: $showConfirmAlert) {
-            Button("取消", role: .cancel) {}
-            Button("清空", role: .destructive) {
-                Task { await performClear() }
-            }
-        } message: {
-            Text(confirmMessage)
+        .holoBottomConfirm(
+            isPresented: $showConfirmAlert,
+            title: String(localized: "确认清空"),
+            message: confirmMessage,
+            confirmTitle: String(localized: "清空")
+        ) {
+            Task { await performClear() }
         }
     }
 

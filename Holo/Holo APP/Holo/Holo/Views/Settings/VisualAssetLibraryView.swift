@@ -39,6 +39,7 @@ struct VisualAssetLibraryView: View {
     @State private var renameTarget: VisualAsset?
     @State private var renameText = ""
     @State private var deleteTarget: VisualAsset?
+    @State private var showDeleteAssetConfirm = false
     @State private var toast: String?
 
     /// 分组管理弹窗
@@ -47,6 +48,7 @@ struct VisualAssetLibraryView: View {
     @State private var renameGroupTarget: String?
     @State private var renameGroupText = ""
     @State private var deleteGroupTarget: String?
+    @State private var showDeleteGroupConfirm = false
 
     /// 媒体采集：三入口直拉系统选择器（互斥）
     @State private var activeMediaSource: VisualMediaSource?
@@ -74,6 +76,7 @@ struct VisualAssetLibraryView: View {
                     },
                     onDeleteGroup: { group in
                         deleteGroupTarget = group
+                        showDeleteGroupConfirm = true
                     }
                 )
                 .padding(.horizontal, 16)
@@ -207,32 +210,6 @@ struct VisualAssetLibraryView: View {
                 reload()
             }
         }
-        .alert(String(localized: "删除分组「\(deleteGroupTarget ?? "")」？"), isPresented: Binding(
-            get: { deleteGroupTarget != nil },
-            set: { if !$0 { deleteGroupTarget = nil } }
-        )) {
-            Button(String(localized: "取消"), role: .cancel) { deleteGroupTarget = nil }
-            Button(String(localized: "删除分组"), role: .destructive) {
-                if let target = deleteGroupTarget {
-                    VisualAssetGroupStore.deleteGroup(target, in: context)
-                    if case .group(let current) = filter, current == target {
-                        filter = .all
-                    }
-                }
-                deleteGroupTarget = nil
-                reload()
-            }
-        } message: {
-            Text(String(localized: "不会删除贴纸本身，组内贴纸会保留在「全部」中。"))
-        }
-        .alert(String(localized: "彻底删除这 \(selectedIDs.count) 张贴纸？"), isPresented: $showBatchDeleteConfirm) {
-            Button(String(localized: "取消"), role: .cancel) {}
-            Button(String(localized: "彻底删除"), role: .destructive) {
-                performBatchDelete()
-            }
-        } message: {
-            Text(String(localized: "所有使用位置都会失去这些贴纸并回退到默认图标，此操作不可撤销。"))
-        }
         .task { reload() }
         .onChange(of: filter) { reload() }
         .onChange(of: searchText) { reload() }
@@ -283,6 +260,7 @@ struct VisualAssetLibraryView: View {
                     detailTarget = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         deleteTarget = asset
+                        showDeleteAssetConfirm = true
                     }
                 }
             )
@@ -293,14 +271,44 @@ struct VisualAssetLibraryView: View {
         .sheet(item: $exportShareItem) { item in
             ShareSheet(items: [item.url])
         }
-        .alert("彻底删除这张贴纸？", isPresented: Binding(
-            get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })) {
-            Button("取消", role: .cancel) {}
-            Button("彻底删除", role: .destructive) {
-                if let target = deleteTarget { hardDelete(target) }
+        .holoBottomConfirm(
+            isPresented: $showDeleteGroupConfirm,
+            title: String(localized: "删除分组「\(deleteGroupTarget ?? "")」？"),
+            message: String(localized: "不会删除贴纸本身，组内贴纸会保留在「全部」中。"),
+            confirmTitle: String(localized: "删除分组"),
+            presentation: .sheet,
+            onCancel: { deleteGroupTarget = nil }
+        ) {
+            if let target = deleteGroupTarget {
+                deleteGroupTarget = nil
+                VisualAssetGroupStore.deleteGroup(target, in: context)
+                if case .group(let current) = filter, current == target {
+                    filter = .all
+                }
             }
-        } message: {
-            Text("所有使用位置（包括其他设备尚未同步到的）都会失去这张素材。已显示的记录会回退，此操作不可撤销。")
+            reload()
+        }
+        .holoBottomConfirm(
+            isPresented: $showBatchDeleteConfirm,
+            title: String(localized: "彻底删除这 \(selectedIDs.count) 张贴纸？"),
+            message: String(localized: "所有使用位置都会失去这些贴纸并回退到默认图标，此操作不可撤销。"),
+            confirmTitle: String(localized: "彻底删除"),
+            presentation: .sheet
+        ) {
+            performBatchDelete()
+        }
+        .holoBottomConfirm(
+            isPresented: $showDeleteAssetConfirm,
+            title: String(localized: "彻底删除这张贴纸？"),
+            message: String(localized: "所有使用位置（包括其他设备尚未同步到的）都会失去这张素材。已显示的记录会回退，此操作不可撤销。"),
+            confirmTitle: String(localized: "彻底删除"),
+            presentation: .sheet,
+            onCancel: { deleteTarget = nil }
+        ) {
+            if let target = deleteTarget {
+                deleteTarget = nil
+                hardDelete(target)
+            }
         }
         .overlay(alignment: .top) {
             if let toast {
@@ -592,7 +600,10 @@ struct VisualAssetLibraryView: View {
                     Label("重新制作一份", systemImage: "arrow.triangle.2.circlepath")
                 }
                 Divider()
-                Button(role: .destructive) { deleteTarget = asset } label: {
+                Button(role: .destructive) {
+                    deleteTarget = asset
+                    showDeleteAssetConfirm = true
+                } label: {
                     Label("彻底删除…", systemImage: "trash")
                 }
             }

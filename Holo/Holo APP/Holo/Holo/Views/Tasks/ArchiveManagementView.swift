@@ -132,15 +132,17 @@ struct ArchiveManagementView: View {
         .onAppear {
             loadArchivedData()
         }
-        .alert("确认删除", isPresented: $showDeleteConfirmation) {
-            Button("取消", role: .cancel) {
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirmation,
+            title: String(localized: "确认删除"),
+            message: String(localized: "此操作不可撤销，确定要永久删除吗？"),
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet,
+            onCancel: {
                 itemToDelete = nil
             }
-            Button("删除", role: .destructive) {
-                performDelete()
-            }
-        } message: {
-            Text("此操作不可撤销，确定要永久删除吗？")
+        ) {
+            performDelete()
         }
     }
 

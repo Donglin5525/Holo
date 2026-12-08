@@ -176,18 +176,22 @@ struct EditListSheet: View {
             selectedFolderId = list.folder?.id
             isEphemeral = list.isEphemeral
         }
-        .presentationDetents([.height(470)])
+        // 含裸 Spacer 撑满型布局且五段表单略超 470pt，补全屏档避免归档入口被切掉
+        .presentationDetents([.height(470), .large])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
-        .alert("归档清单", isPresented: $showArchiveConfirm) {
-            Button("取消", role: .cancel) { }
-            Button("归档") { archiveCurrentList() }
-        } message: {
-            Text("清单会从各入口收起，可在「归档管理」随时恢复；清单里未完成的任务仍会保留在任务列表中。")
+        .holoBottomConfirm(
+            isPresented: $showArchiveConfirm,
+            title: String(localized: "归档清单"),
+            message: String(localized: "清单会从各入口收起，可在「归档管理」随时恢复；清单里未完成的任务仍会保留在任务列表中。"),
+            confirmTitle: String(localized: "归档"),
+            confirmRole: .normal
+        ) {
+            archiveCurrentList()
         }
     }
 

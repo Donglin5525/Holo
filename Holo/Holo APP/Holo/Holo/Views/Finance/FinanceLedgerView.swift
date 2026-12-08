@@ -30,6 +30,9 @@ struct FinanceLedgerView: View {
     /// 待删除的交易（滑动删除确认用）
     @State private var transactionToDelete: Transaction? = nil
 
+    /// 是否显示普通交易删除确认卡
+    @State private var showDeleteTransactionConfirm: Bool = false
+
     /// 是否显示分期删除选项
     @State private var showInstallmentDeleteOptions: Bool = false
 
@@ -169,7 +172,11 @@ struct FinanceLedgerView: View {
                 onDelete: {
                     if let tx = selectedTransaction {
                         transactionToDelete = tx
-                        if tx.isInstallment { showInstallmentDeleteOptions = true }
+                        if tx.isInstallment {
+                            showInstallmentDeleteOptions = true
+                        } else {
+                            showDeleteTransactionConfirm = true
+                        }
                     }
                 },
                 onRecordRefund: {
@@ -360,7 +367,7 @@ struct FinanceLedgerView: View {
                                 }
                             }
                     }
-                    .accessibilityLabel(String(localized: "图片自动记账"))
+                    .accessibilityLabel(String(localized: "截图捕捉"))
 
                     Button {
                         showSearch = true
@@ -373,9 +380,9 @@ struct FinanceLedgerView: View {
         #else
         HoloPageHeader(title: String(localized: "账本"), style: .compact, onBack: isWideLayout ? nil : onBack) {
             HStack(spacing: HoloSpacing.xs) {
-                // 图片自动记账按钮：待复核有账时挂数字角标；
-                // 点击有待复核直达复核列表，无则进图片记账页
-                HoloIconButton(systemName: "camera.viewfinder", title: "图片自动记账", showsSurface: true) {
+                // 截图捕捉按钮：待复核有账时挂数字角标；
+                // 点击有待复核直达复核列表，无则进截图捕捉页
+                HoloIconButton(systemName: "camera.viewfinder", title: "截图捕捉", showsSurface: true) {
                     if receiptDraftCount > 0 {
                         showReceiptReviewList = true
                     } else {
@@ -584,7 +591,7 @@ struct FinanceLedgerView: View {
                 }) {
                     ScrollView(showsIndicators: false) {
                         transactionListView
-                            .padding(.bottom, HoloSpacing.lg)
+                            .padding(.bottom, 120)
                     }
                     .frame(maxHeight: .infinity)
                 }
@@ -704,6 +711,8 @@ struct FinanceLedgerView: View {
                                 transactionToDelete = tx
                                 if tx.isInstallment {
                                     showInstallmentDeleteOptions = true
+                                } else {
+                                    showDeleteTransactionConfirm = true
                                 }
                             }
                         )
@@ -731,16 +740,15 @@ struct FinanceLedgerView: View {
         }
         // 普通交易删除确认
         .holoBottomConfirm(
-            isPresented: Binding(
-                get: { transactionToDelete != nil && !showInstallmentDeleteOptions },
-                set: { if !$0 { transactionToDelete = nil } }
-            ),
+            isPresented: $showDeleteTransactionConfirm,
             title: String(localized: "确认删除"),
             message: String(localized: "删除后会移入回收站，30 天内可恢复。"),
             confirmTitle: String(localized: "删除这笔交易"),
+            presentation: .sheet,
             onCancel: { transactionToDelete = nil }
         ) {
             if let tx = transactionToDelete {
+                transactionToDelete = nil
                 deleteTransactionFromList(tx)
             }
         }
@@ -748,7 +756,8 @@ struct FinanceLedgerView: View {
         .holoBottomActionSheet(
             isPresented: $showInstallmentDeleteOptions,
             title: String(localized: "删除分期交易"),
-            message: transactionToDelete.map { String(localized: "这是一笔分期交易（\($0.installmentLabel ?? "")），请选择删除方式") }
+            message: transactionToDelete.map { String(localized: "这是一笔分期交易（\($0.installmentLabel ?? "")），请选择删除方式") },
+            presentation: .sheet
         ) {
             [
                 HoloBottomAction(String(localized: "仅删除此期"), role: .destructive) {

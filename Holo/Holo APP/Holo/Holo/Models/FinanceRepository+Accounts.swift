@@ -487,7 +487,7 @@ extension FinanceRepository {
 
     // MARK: 账户详情查询
 
-    /// 获取账户在某时间范围内的收支统计（用于账单周期统计；收支统计口径，排除对账调整流水）
+    /// 获取账户在某时间范围内的收支统计（用于账单周期统计；与账本/统计同口径：已发生 + 排对账 + 去重 + 退款冲减支出）
     func getAccountSummary(accountId: UUID, from start: Date, to end: Date) -> (income: Decimal, expense: Decimal, net: Decimal) {
         let request = Transaction.fetchRequest()
         request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
@@ -497,21 +497,23 @@ extension FinanceRepository {
                 start as NSDate,
                 end as NSDate
             ),
-            NSPredicate(format: "deletedAt == nil"),
-            FinanceTransactionOccurrencePolicy.reconciliationExclusionPredicate()
+            FinanceTransactionOccurrencePolicy.occurredPredicate(),
+            FinanceTransactionOccurrencePolicy.reconciliationExclusionPredicate(),
+            NSPredicate(format: "deletedAt == nil")
         ])
 
-        guard let transactions = try? context.fetch(request) else {
+        guard let fetched = try? context.fetch(request) else {
             return (0, 0, 0)
         }
+        let transactions = DuplicateRowFilter.deduplicatingCopies(fetched)
 
         var income: Decimal = 0
         var expense: Decimal = 0
         for tx in transactions {
-            if tx.transactionType == .income {
-                income += tx.amount.decimalValue
+            if tx.statisticsType == .income {
+                income += tx.statisticsAmount
             } else {
-                expense += tx.amount.decimalValue
+                expense += tx.statisticsAmount
             }
         }
 

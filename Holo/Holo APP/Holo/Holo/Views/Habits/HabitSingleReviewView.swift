@@ -41,6 +41,7 @@ struct HabitSingleReviewView: View {
     @State private var rangeSheetShown = false
     @State private var editingRecord: RecordTarget?
     @State private var pendingDeleteRecord: HabitRecord?
+    @State private var showDeleteRecordConfirm = false
     @State private var retroContext: HabitRetroactiveSheetContext?
 
     enum VizMode: Equatable {
@@ -105,21 +106,19 @@ struct HabitSingleReviewView: View {
             HabitRetroactiveSheet(context: context)
         }
         .holoBottomConfirm(
-            isPresented: Binding(
-                get: { pendingDeleteRecord != nil },
-                set: { if !$0 { pendingDeleteRecord = nil } }
-            ),
+            isPresented: $showDeleteRecordConfirm,
             title: String(localized: "删除这条记录？"),
             message: String(localized: "只删除\(snapshot?.info.name ?? "")选定的这一条记录"),
             confirmTitle: String(localized: "删除这条记录"),
+            presentation: .sheet,
             onCancel: { pendingDeleteRecord = nil }
         ) {
             if let record = pendingDeleteRecord {
+                pendingDeleteRecord = nil
                 Task {
                     await model.record(kind: .deleteRecord(recordId: record.id), habitId: habitId)
                 }
             }
-            pendingDeleteRecord = nil
         }
     }
 
@@ -930,6 +929,7 @@ struct HabitSingleReviewView: View {
                 }
                 Button(role: .destructive) {
                     pendingDeleteRecord = record
+                    showDeleteRecordConfirm = true
                 } label: {
                     Label(String(localized: "删除记录"), systemImage: "trash")
                 }

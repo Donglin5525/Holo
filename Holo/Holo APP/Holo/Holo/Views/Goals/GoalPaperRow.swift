@@ -48,13 +48,7 @@ struct GoalPaperRow: View {
     }
 
     private var narrativeLine: (text: String, isMuted: Bool)? {
-        if goal.goalStatus == .completed {
-            if let completedAt = goal.completedAt {
-                return (GoalListCard.dayText(completedAt) + String(localized: " 达成。"), true)
-            }
-            return nil
-        }
-        if goal.goalStatus == .paused {
+        if goal.goalStatus == .completed || goal.goalStatus == .paused {
             return nil
         }
         if let summary = facts.summaryText, !summary.isEmpty {

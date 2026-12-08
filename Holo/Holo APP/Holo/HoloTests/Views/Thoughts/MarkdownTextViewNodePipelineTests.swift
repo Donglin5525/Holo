@@ -1309,4 +1309,59 @@ final class MarkdownTextViewNodePipelineTests: XCTestCase {
         let roundTripped = MarkdownTextView.serializeNodes(from: attributed)
         XCTAssertEqual(RichContentSerializer.plainText(from: roundTripped), pastedMarkdown)
     }
+
+    @MainActor
+    func testToolbarTriggerRollbackOnCursorMoveAndEndEditingPreservesTypedTag() {
+        var boundText = "正文"
+        var triggerContext: EditorTriggerContext?
+        var selectedToken: HoloContentNode?
+        let textBinding = Binding(get: { boundText }, set: { boundText = $0 })
+        let coordinator = MarkdownTextView.Coordinator(
+            text: textBinding,
+            triggerContext: Binding(get: { triggerContext }, set: { triggerContext = $0 }),
+            selectedToken: Binding(get: { selectedToken }, set: { selectedToken = $0 })
+        )
+        let textView = UITextView()
+        textView.attributedText = NSAttributedString(string: "正文", attributes: MarkdownTextView.baseAttributes)
+        textView.selectedRange = NSRange(location: 2, length: 0)
+
+        // 1. 工具栏插入 # 后把光标点回正文前面 → 自动撤回孤立的 "#"
+        coordinator.perform(action: .insertTriggerCharacter("#"), on: textView, markdown: textBinding)
+        XCTAssertEqual(textView.attributedText.string, "正文#")
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        coordinator.textViewDidChangeSelection(textView)
+        XCTAssertEqual(textView.attributedText.string, "正文")
+        XCTAssertEqual(boundText, "正文")
+
+        // 2. 再次插入 # 后直接结束编辑（例如点左上角关闭）→ 自动撤回孤立的 "#"
+        textView.selectedRange = NSRange(location: 2, length: 0)
+        coordinator.perform(action: .insertTriggerCharacter("#"), on: textView, markdown: textBinding)
+        XCTAssertEqual(textView.attributedText.string, "正文#")
+        coordinator.textViewDidEndEditing(textView)
+        XCTAssertEqual(textView.attributedText.string, "正文")
+        XCTAssertEqual(boundText, "正文")
+
+        // 3. 插入 # 后继续键入标签字，再移走光标 → 必须保留 "#灵感"
+        textView.selectedRange = NSRange(location: 2, length: 0)
+        coordinator.perform(action: .insertTriggerCharacter("#"), on: textView, markdown: textBinding)
+        let mutable = NSMutableAttributedString(attributedString: textView.attributedText)
+        mutable.append(NSAttributedString(string: "灵感", attributes: MarkdownTextView.baseAttributes))
+        textView.attributedText = mutable
+        textView.selectedRange = NSRange(location: mutable.length, length: 0)
+        coordinator.textViewDidChange(textView)
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        coordinator.textViewDidChangeSelection(textView)
+        XCTAssertEqual(textView.attributedText.string, "正文#灵感")
+
+        // 4. 英文词尾自动补空格的场景（"hello #"），移走光标同样整体撤回空格与 "#"
+        boundText = "hello"
+        textView.attributedText = NSAttributedString(string: "hello", attributes: MarkdownTextView.baseAttributes)
+        textView.selectedRange = NSRange(location: 5, length: 0)
+        coordinator.perform(action: .insertTriggerCharacter("#"), on: textView, markdown: textBinding)
+        XCTAssertEqual(textView.attributedText.string, "hello #")
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        coordinator.textViewDidChangeSelection(textView)
+        XCTAssertEqual(textView.attributedText.string, "hello")
+        XCTAssertEqual(boundText, "hello")
+    }
 }

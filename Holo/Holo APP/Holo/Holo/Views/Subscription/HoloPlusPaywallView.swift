@@ -71,7 +71,9 @@ struct HoloPlusPaywallView: View {
                         Text("Holo Plus")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Color.holoToolAction)
+                            .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
                     Button("关闭") {
@@ -803,7 +805,7 @@ struct HoloPlusPaywallPresentation {
         id: "core.tools",
         axis: .widgetsAndHabits,
         title: String(localized: "主动发现与进阶工具"),
-        detail: String(localized: "每周 5 件发现、4 类小组件与预算分期"),
+        detail: String(localized: "批量导入账单文件、每周 5 件发现与预算分期"),
         badge: String(localized: "全部解锁"),
         isFeatured: false
     )
@@ -913,12 +915,12 @@ struct HoloPlusPaywallPresentation {
         case .billImportAI:
             return (
                 String(localized: "账单智能导入"),
-                String(localized: "升级 Holo Plus，一键导入并自动归类历史账单，同步解锁全套财务进阶工具。"),
+                String(localized: "升级 Holo Plus，批量导入微信、支付宝与银行账单文件并自动归类，同步解锁全套财务进阶工具。"),
                 HoloPlusPaywallBenefitItem(
                     id: "feat.billImport",
                     axis: .finance,
                     title: String(localized: "账单智能导入与财务进阶"),
-                    detail: String(localized: "支持智能导入账单，并解锁预算、分期与自定义账单周期"),
+                    detail: String(localized: "批量导入账单文件并自动匹配分类，同步解锁预算、分期与自定义周期"),
                     badge: unlockTag,
                     isFeatured: true
                 )

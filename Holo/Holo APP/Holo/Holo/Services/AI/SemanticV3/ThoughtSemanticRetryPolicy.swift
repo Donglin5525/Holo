@@ -12,8 +12,8 @@ nonisolated enum ThoughtSemanticRetryPolicy {
     static func userMessage(for code: String) -> String {
         switch code {
         case "PRIVACY_ROUTE_UNVERIFIED": return "AI 整理服务尚未开放，笔记已保留，服务可用后继续。"
-        case "BUDGET_EXCEEDED", "BACKGROUND_BUDGET_EXCEEDED": return "今日整理额度已用完，明天自动继续，笔记都在。"
-        case "DAILY_RATE_LIMITED": return "服务的今日处理次数已达上限，恢复后自动继续。"
+        case "BUDGET_EXCEEDED", "BACKGROUND_BUDGET_EXCEEDED": return "本月 AI 积分已用完，笔记都在，下月 1 日重置后自动继续。"
+        case "DAILY_RATE_LIMITED": return "当前 AI 整理请求较多，恢复后自动继续。"
         case "RATE_LIMITED": return "整理请求稍密，稍候自动继续。"
         case "INVALID_AI_RESULT", "MODEL_OUTPUT_INVALID": return "AI 返回结果未通过核对，未更改主题，可重试。"
         case "CONTENT_DEFERRED": return "部分笔记暂未通过 AI 处理审核，原文已保留。"

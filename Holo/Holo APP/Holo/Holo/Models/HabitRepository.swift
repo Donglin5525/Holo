@@ -617,13 +617,23 @@ class HabitRepository: ObservableObject {
         // 查找今日记录
         if let existingRecord = findTodayCheckInRecord(for: habit) {
             // 切换完成状态（取消打卡保留原备注）
-            let oldCompleted = existingRecord.isCompleted, oldNote = existingRecord.note
+            let oldCompleted = existingRecord.isCompleted, oldNote = existingRecord.note, oldDate = existingRecord.date
             existingRecord.isCompleted.toggle()
-            if existingRecord.isCompleted, let note, !note.isEmpty {
-                existingRecord.note = note
+            if existingRecord.isCompleted {
+                if !existingRecord.isRetroactive && existingRecord.date > Date() {
+                    existingRecord.date = Date()
+                }
+                if let note, !note.isEmpty {
+                    existingRecord.note = note
+                }
             }
             do { try context.save() }
-            catch { existingRecord.isCompleted = oldCompleted; existingRecord.note = oldNote; throw error }
+            catch {
+                existingRecord.isCompleted = oldCompleted
+                existingRecord.note = oldNote
+                existingRecord.date = oldDate
+                throw error
+            }
             notifyDataChange(habitId: habit.id)
             // 产品埋点：仅成功打卡记事件（撤销打卡不打），经通知总线送达主 App 侧
             if existingRecord.isCompleted {

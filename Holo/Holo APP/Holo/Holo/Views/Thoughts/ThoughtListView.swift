@@ -348,7 +348,8 @@ struct ThoughtListView: View {
                 currentFilters = filters
                 loadThoughtsWithFilters()
             })
-                .presentationDetents([.medium])
+                // 日期区展开 + 整理状态 + 底部按钮接近半屏高，小屏/大字号下补全屏档
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showBatchOrganizeSheet) {
             batchOrganizeConfirmationSheet
@@ -603,7 +604,7 @@ struct ThoughtListView: View {
                         .font(.system(size: 11))
                         .foregroundColor(.holoToolTextSecondary)
 
-                    Text("今日 AI 额度已用尽，剩余条目明天自动续做")
+                    Text("本月 AI 积分已用完，下月 1 日重置后自动续做")
                         .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoToolTextSecondary)
 
@@ -979,7 +980,7 @@ struct ThoughtListView: View {
             return
         }
         if orgQueue.dailyLimitHit {
-            HoloToastCenter.shared.show(String(localized: "今日 AI 额度已用尽，剩余条目明天自动续做"), type: .info)
+            HoloToastCenter.shared.show(String(localized: "本月 AI 积分已用完，下月 1 日重置后自动续做"), type: .info)
             return
         }
         if unprocessedCount == 0 {
@@ -1038,7 +1039,7 @@ struct ThoughtListView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundColor(.holoPrimary)
                     .font(.system(size: 12))
-                Text("后台串行整理，受每日配额限制，会占用今日 AI 额度（与聊天等共享，可能影响新想法当天的自动整理）；多余条目会在后续打开 App 时自动续做。")
+                Text("后台串行整理，会消耗本月 AI 积分（与对话、识图等共享月度积分池）；积分用完后将在下月 1 日重置并自动续做。")
                     .font(ThoughtLayout.secondary)
                     .foregroundColor(.holoToolTextSecondary)
             }

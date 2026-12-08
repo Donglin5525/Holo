@@ -50,6 +50,13 @@ struct GoalPickerSheet: View {
                         Label("无归属", systemImage: "square.dashed")
                             .foregroundColor(.holoTextSecondary)
                     }
+
+                    if goals.isEmpty {
+                        Text("还没有进行中的目标，可在「个人 → 我的目标」中创建")
+                            .font(.holoCaption)
+                            .foregroundColor(.holoToolTextSecondary)
+                            .padding(.top, 4)
+                    }
                 }
                 .listRowBackground(Color.clear)
             }
@@ -66,6 +73,8 @@ struct GoalPickerSheet: View {
                 }
             }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .onAppear {
             // goals 只在目标列表页加载，从任务/习惯侧进入时需主动刷新
             GoalRepository.shared.loadGoals()

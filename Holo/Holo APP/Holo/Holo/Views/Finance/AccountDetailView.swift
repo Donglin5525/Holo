@@ -51,6 +51,8 @@ struct AccountDetailView: View {
     @State private var refundEditing: Transaction?
     /// 待删除的交易
     @State private var transactionToDelete: Transaction?
+    /// 是否显示普通交易删除确认卡
+    @State private var showDeleteTransactionConfirm = false
     /// 是否显示分期删除选项
     @State private var showInstallmentDeleteOptions = false
     /// 正在复制的交易
@@ -210,22 +212,23 @@ struct AccountDetailView: View {
                 editingCategoryBudget = nil
             }
         }
-        .alert("确认删除", isPresented: $showDeleteConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                do {
-                    // 业务守卫（有交易/默认账户）在这里预检，失败留在本页提示；
-                    // 真正的删除延后到 onDisappear，本页不再渲染已删对象
-                    try FinanceRepository.shared.validateAccountDeletable(account)
-                    pendingDeletion = true
-                    dismiss()
-                } catch {
-                    errorMessage = error.localizedDescription
-                    showError = true
-                }
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirm,
+            title: String(localized: "确认删除"),
+            message: String(localized: "确定要删除账户「\(account.name)」吗？"),
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet
+        ) {
+            do {
+                // 业务守卫（有交易/默认账户）在这里预检，失败留在本页提示；
+                // 真正的删除延后到 onDisappear，本页不再渲染已删对象
+                try FinanceRepository.shared.validateAccountDeletable(account)
+                pendingDeletion = true
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                showError = true
             }
-        } message: {
-            Text("确定要删除账户「\(account.name)」吗？")
         }
         .onDisappear {
             guard pendingDeletion else { return }
@@ -292,20 +295,20 @@ struct AccountDetailView: View {
                     }
                 }
             }
-            .presentationDetents([.medium])
+            // 内容会超出现在的高度：补全屏档，底部不再被切掉
+            .presentationDetents([.medium, .large])
         }
         // 普通交易删除确认
         .holoBottomConfirm(
-            isPresented: Binding(
-                get: { transactionToDelete != nil && !showInstallmentDeleteOptions },
-                set: { if !$0 { transactionToDelete = nil } }
-            ),
+            isPresented: $showDeleteTransactionConfirm,
             title: String(localized: "确认删除"),
             message: String(localized: "删除后会移入回收站，30 天内可恢复。"),
             confirmTitle: String(localized: "删除这笔交易"),
+            presentation: .sheet,
             onCancel: { transactionToDelete = nil }
         ) {
             if let tx = transactionToDelete {
+                transactionToDelete = nil
                 deleteTransaction(tx)
             }
         }
@@ -313,7 +316,8 @@ struct AccountDetailView: View {
         .holoBottomActionSheet(
             isPresented: $showInstallmentDeleteOptions,
             title: String(localized: "删除分期交易"),
-            message: transactionToDelete.map { String(localized: "这是一笔分期交易（\($0.installmentLabel ?? "")），请选择删除方式") }
+            message: transactionToDelete.map { String(localized: "这是一笔分期交易（\($0.installmentLabel ?? "")），请选择删除方式") },
+            presentation: .sheet
         ) {
             [
                 HoloBottomAction(String(localized: "仅删除此期"), role: .destructive) {
@@ -347,18 +351,19 @@ struct AccountDetailView: View {
             HStack(spacing: 6) {
                 switch reconciliationStatus {
                 case .neverReconciled:
-                    Image(systemName: "checkmark.seal")
+                    let isNegativeOrdinary = !account.accountType.isCreditCard && balance < 0
+                    Image(systemName: isNegativeOrdinary ? "exclamationmark.triangle" : "checkmark.seal")
                         .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-                    Text("尚未对账")
+                        .foregroundColor(isNegativeOrdinary ? .holoToolError : .holoTextSecondary)
+                    Text(isNegativeOrdinary ? "当前余额为负" : "尚未对账")
                         .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
+                        .foregroundColor(isNegativeOrdinary ? .holoToolError : .holoTextSecondary)
                     Text(verbatim: "·")
                         .font(.holoCaption)
                         .foregroundColor(.holoTextPlaceholder)
-                    Text("点此核对余额")
+                    Text(isNegativeOrdinary ? "去对账" : "点此核对余额")
                         .font(.holoCaption.weight(.medium))
-                        .foregroundColor(.holoPrimary)
+                        .foregroundColor(.holoToolAction)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.holoTextPlaceholder)
@@ -1098,6 +1103,8 @@ struct AccountDetailView: View {
                                         transactionToDelete = tx
                                         if tx.isInstallment {
                                             showInstallmentDeleteOptions = true
+                                        } else {
+                                            showDeleteTransactionConfirm = true
                                         }
                                     } label: {
                                         Label("删除", systemImage: "trash")

@@ -126,6 +126,7 @@ struct ReceiptReviewDetailView: View {
             title: String(localized: "删除这条待复核记录？"),
             message: String(localized: "草稿和暂存的证据图会被删除，且不会记账。"),
             confirmTitle: String(localized: "删除"),
+            presentation: .sheet,
             onConfirm: deleteDraft
         )
         .sheet(isPresented: $showEvidenceSheet) {

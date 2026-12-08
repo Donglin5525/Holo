@@ -101,7 +101,8 @@ struct ReceiptBookingSettingsView: View {
             isPresented: $showPurgeReceiptsConfirm,
             title: String(localized: "清理全部识图票根？"),
             message: String(localized: "只删除识图自动保存的票根照片，手动贴的票根和交易本身都不受影响。"),
-            confirmTitle: String(localized: "清理 \(receiptBookingCount) 张识图票根")
+            confirmTitle: String(localized: "清理 \(receiptBookingCount) 张识图票根"),
+            presentation: .sheet
         ) {
             let purged = (try? FinanceRepository.shared.purgeReceiptBookingReceipts()) ?? 0
             if purged > 0 {

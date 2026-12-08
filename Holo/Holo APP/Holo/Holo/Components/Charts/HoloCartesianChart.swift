@@ -511,12 +511,13 @@ private struct HoloCartesianChart: View {
                         if !buckets[index].isFuture, let value = value(at: index, series: seriesIndex) {
                             let dimmed = selection != nil && buckets[index].id != selection
                             let xShift = (comparison != nil && series.count == 1) ? comparisonBarOffset : barXOffset(series: seriesIndex)
+                            let renderWidth = max(barWidth, 2)
                             BarMark(x: .value("时间", x(index) + xShift),
                                     yStart: .value("底", 0),
                                     yEnd: .value("数值", plotValue(value, series: seriesIndex)),
-                                    width: .fixed(barWidth))
+                                    width: .fixed(renderWidth))
                                 .foregroundStyle(series[seriesIndex].color.opacity(dimmed ? 0.42 : 1))
-                                .cornerRadius(3)
+                                .cornerRadius(renderWidth < 4 ? 1 : 3)
                                 .accessibilityLabel(buckets[index].detail ?? buckets[index].label)
                                 .accessibilityValue("\(series[seriesIndex].title) \(valueText(value))")
                         }

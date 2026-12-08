@@ -145,18 +145,15 @@ struct AnalysisScenarioPanel: View {
     /// 额度随订阅状态实时刷新（选场景时也会触发一次 refreshStatus）
     @ObservedObject private var entitlement = HoloEntitlementState.shared
 
-    /// 额度快照未就绪时不显示数字（不猜），只说明共用关系
+    /// 月度积分快照（优先服务端下发，离线按档位兜底）
     private var quotaSuffix: String {
-        guard let snapshot = entitlement.quotas["deepAnalysis"] else {
-            return ""
-        }
-        return String(localized: " · 今日剩余 \(snapshot.remaining)/\(snapshot.limit)")
+        let snapshot = entitlement.creditQuota
+        return String(localized: " · 本月剩余 \(snapshot.remaining)/\(snapshot.limit) 积分")
     }
 
-    /// 后端口径为按天（免费 2/天、Plus 10/天）；用尽当天置灰场景卡，长期模式不受影响
-    private var dailyQuotaExhausted: Bool {
-        guard let snapshot = entitlement.quotas["deepAnalysis"] else { return false }
-        return snapshot.remaining <= 0
+    /// 月度 AI 积分用尽时置灰场景卡，长期模式问答不受影响
+    private var monthlyQuotaExhausted: Bool {
+        entitlement.creditQuota.remaining <= 0
     }
 
     var body: some View {
@@ -168,7 +165,7 @@ struct AnalysisScenarioPanel: View {
 
                 Spacer(minLength: 8)
 
-                Text("分析场景共用每日深度洞察额度\(quotaSuffix)")
+                Text("分析场景共用月度 AI 积分池\(quotaSuffix)")
                     .font(.system(size: 9.5, weight: .medium))
                     .foregroundColor(.holoStarTint)
                     .lineLimit(1)
@@ -179,13 +176,13 @@ struct AnalysisScenarioPanel: View {
                 // 问答，与「消耗深度分析额度」的七个场景分开展示，避免误导。
                 ForEach(AnalysisScenario.allCases.filter(\.consumesAnalysisQuota)) { scenario in
                     scenarioCard(scenario)
-                        .disabled(dailyQuotaExhausted)
-                        .opacity(dailyQuotaExhausted ? 0.45 : 1)
+                        .disabled(monthlyQuotaExhausted)
+                        .opacity(monthlyQuotaExhausted ? 0.45 : 1)
                 }
             }
 
-            if dailyQuotaExhausted {
-                Text("今日分析额度已用完，明天重置；长期模式问答不受影响")
+            if monthlyQuotaExhausted {
+                Text("本月 AI 积分已用完，下月 1 日重置；长期模式问答不受影响")
                     .font(.system(size: 9.5, weight: .medium))
                     .foregroundColor(.holoStarTint)
             }

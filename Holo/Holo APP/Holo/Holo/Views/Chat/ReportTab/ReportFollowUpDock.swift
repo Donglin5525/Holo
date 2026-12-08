@@ -39,10 +39,7 @@ struct ReportFollowUpDock: View {
     // MARK: 输入态
 
     private var isQuotaExhausted: Bool {
-        if let remaining = controller.quotaRemaining, remaining <= 0 {
-            return true
-        }
-        return false
+        entitlement.creditQuota.remaining <= 0
     }
 
     private var inputDock: some View {
@@ -83,13 +80,13 @@ struct ReportFollowUpDock: View {
         }
     }
 
-    /// 额度说明行：发送前讲清成本；额度用尽时对免费用户直达深度洞察付费墙，Plus 用户提示次日重置。
+    /// 额度说明行：发送前讲清消耗月度积分；用尽时按统一月度积分池口径提示并引导 Plus。
     @ViewBuilder
     private var quotaNote: some View {
         if isQuotaExhausted {
             if !entitlement.isPlusActive {
                 HStack(spacing: 8) {
-                    Text("今日免费深度洞察已用完 · Plus 享 10 次/天")
+                    Text("本月免费 AI 积分已用完 · 下月 1 日重置")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(Color.holoToolTextSecondary)
                         .lineLimit(1)
@@ -120,7 +117,7 @@ struct ReportFollowUpDock: View {
                 }
                 .padding(.vertical, 2)
             } else {
-                Text("今日深度洞察额度已用完，明天重置后可继续追问；普通对话不受影响")
+                Text(HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: true))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.holoToolError)
                     .multilineTextAlignment(.center)
@@ -134,10 +131,8 @@ struct ReportFollowUpDock: View {
     }
 
     private var quotaNoteText: String {
-        if let remaining = controller.quotaRemaining {
-            return String(localized: "追问会生成一份新报告挂在本报告下 · 消耗深度洞察额度（今日剩 \(remaining) 次）")
-        }
-        return String(localized: "追问会生成一份新报告挂在本报告下 · 消耗深度洞察额度")
+        let remaining = entitlement.creditQuota.remaining
+        return String(localized: "追问会生成一份新报告挂在本报告下 · 消耗本月 AI 积分（本月剩 \(remaining) 积分）")
     }
 
     private var canSend: Bool {

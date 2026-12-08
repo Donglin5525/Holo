@@ -107,7 +107,11 @@ struct SettingsPaperPage: View {
                         action: onOpenDataManagement
                     )
                     .accessibilityHint(Text("记录数量、存储与缓存"))
-                    HoloPropertyRow(title: String(localized: "账单导入与导出"), action: onOpenFinanceTransfer)
+                    HoloPropertyRow(
+                        title: String(localized: "账单导入与导出"),
+                        subtitle: String(localized: "批量导入或导出微信、支付宝与银行账单文件"),
+                        action: onOpenFinanceTransfer
+                    )
                         .accessibilityIdentifier("settings.financeTransfer")
                         .accessibilityHint(Text("微信、支付宝与银行账单"))
                     // macOS：日历接入依赖的系统权限 Mac 版尚未申请，入口先不露出

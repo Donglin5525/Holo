@@ -54,7 +54,7 @@ struct ImportExportView: View {
                 icon: "square.and.arrow.down",
                 iconColor: .holoSuccess,
                 title: String(localized: "导入数据"),
-                subtitle: String(localized: "支持微信/支付宝/银行账单（csv/xlsx/zip）")
+                subtitle: String(localized: "支持微信、支付宝与银行账单文件")
             ) {
                 showFilePicker = true
             }
@@ -382,7 +382,8 @@ struct ExportOptionsSheet: View {
             .navigationBarHidden(true)
             #endif
         }
-        .presentationDetents([.height(545)])
+        // 含裸 Spacer 撑满型布局，补全屏档避免大字号下导出按钮被挡住
+        .presentationDetents([.height(545), .large])
         .presentationDragIndicator(.hidden)
         // 分享
         .sheet(isPresented: Binding(

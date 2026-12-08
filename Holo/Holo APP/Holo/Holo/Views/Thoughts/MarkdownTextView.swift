@@ -86,6 +86,8 @@ enum MarkdownEditorAction: Equatable {
     case removeSelectedToken
     /// 主动关闭候选面板（保留已输入文字，本次触发不再自动弹出）
     case dismissSuggestion
+    /// 点空白或重复点工具栏触发钮关闭面板；若触发符来自工具栏且未输入查询词，回滚清除孤立符号
+    case dismissTrigger(rollbackIfEmpty: Bool)
 }
 
 /// 任务关系标记的待插入数据。sourceRange 相对于插入前的编辑器可见文本。
@@ -281,6 +283,13 @@ struct MarkdownTextView: UIViewRepresentable {
         // 叠影/残影、候选栏整体错乱。inline prediction 只服务英文灰色联想补全，
         // 中文拼音候选不走它，关掉对中文输入零影响，换取 IME 会话稳定。
         textView.inlinePredictionType = .no
+        let blankTap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleTextViewTap(_:))
+        )
+        blankTap.cancelsTouchesInView = false
+        blankTap.delegate = context.coordinator
+        textView.addGestureRecognizer(blankTap)
         // 长文时实际滚动由 UITextView 承担；键盘收起也必须挂在同一个滚动容器上，
         // 否则外层 SwiftUI ScrollView 收不到拖拽，用户只能点完成或额外点击空白处。
         textView.keyboardDismissMode = .interactive
@@ -556,7 +565,7 @@ struct MarkdownTextView: UIViewRepresentable {
 
     // MARK: - Coordinator
 
-    class Coordinator: NSObject, UITextViewDelegate {
+    class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         @Binding var text: String
         @Binding var triggerContext: EditorTriggerContext?
         @Binding var selectedToken: HoloContentNode?
@@ -650,6 +659,8 @@ struct MarkdownTextView: UIViewRepresentable {
         private var lastPublishedTrigger: EditorTriggerContext?
         /// 被用户手动关闭的触发起点（同一触发片段内不再自动弹出面板）
         private var suppressedTriggerLocation: Int?
+        /// 工具栏 #/@ 插入的空触发区间（用于点空白/再点同一按钮时回滚孤立符号）
+        private var toolbarInsertedTriggerSpan: (fullRange: NSRange, triggerLocation: Int, symbol: String)?
 
         // 用户显式切换的格式状态（Word-like sticky toggle）
         // nil = 无显式状态，走 contextual 推断；非 nil = 强制覆盖 contextual
@@ -891,6 +902,14 @@ struct MarkdownTextView: UIViewRepresentable {
         // 清空三道闸兜住，不再需要替换。
 
         func textViewDidEndEditing(_ textView: UITextView) {
+            if let span = toolbarInsertedTriggerSpan,
+               let existing = activeTrigger,
+               existing.range.location == span.triggerLocation,
+               isTriggerQueryEmpty(existing),
+               isUntouchedToolbarTrigger(span, in: textView) {
+                rollbackToolbarInsertedTrigger(span, on: textView)
+            }
+            toolbarInsertedTriggerSpan = nil
             activeTrigger = nil
             publishTrigger(nil)
             // 注意：失焦时selectedRange本身保留，这里故意不把选区长度归零——
@@ -993,6 +1012,8 @@ struct MarkdownTextView: UIViewRepresentable {
                 removeSelectedToken(on: textView)
             case .dismissSuggestion:
                 dismissSuggestion()
+            case .dismissTrigger(let rollbackIfEmpty):
+                dismissTrigger(rollbackIfEmpty: rollbackIfEmpty, on: textView)
             }
 
             if textView.markedTextRange == nil {
@@ -1723,7 +1744,56 @@ struct MarkdownTextView: UIViewRepresentable {
             return true
         }
 
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+
+        @objc func handleTextViewTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended,
+                  let textView = recognizer.view as? UITextView,
+                  let span = toolbarInsertedTriggerSpan,
+                  let existing = activeTrigger,
+                  existing.range.location == span.triggerLocation,
+                  isTriggerQueryEmpty(existing),
+                  isUntouchedToolbarTrigger(span, in: textView) else {
+                return
+            }
+            rollbackToolbarInsertedTrigger(span, on: textView)
+        }
+
         // MARK: - 触发检测与 Token 操作
+
+        private func isTriggerQueryEmpty(_ context: EditorTriggerContext) -> Bool {
+            switch context {
+            case .tag(_, let q), .reference(_, let q):
+                return q.isEmpty
+            }
+        }
+
+        private func isUntouchedToolbarTrigger(
+            _ span: (fullRange: NSRange, triggerLocation: Int, symbol: String),
+            in textView: UITextView
+        ) -> Bool {
+            let length = textView.attributedText.length
+            guard span.fullRange.location >= 0, NSMaxRange(span.fullRange) <= length else {
+                return false
+            }
+            let nsText = textView.attributedText.string as NSString
+            let expected = (span.fullRange.length == 2 ? " " : "") + span.symbol
+            guard nsText.substring(with: span.fullRange) == expected else {
+                return false
+            }
+            let afterIndex = NSMaxRange(span.fullRange)
+            if afterIndex < nsText.length,
+               let scalar = UnicodeScalar(nsText.character(at: afterIndex)),
+               !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                return false
+            }
+            return true
+        }
 
         /// 触发检测：光标处于 #/@ 片段时发布搜索上下文，否则关闭候选面板
         private func updateTriggerState(_ textView: UITextView) {
@@ -1743,6 +1813,33 @@ struct MarkdownTextView: UIViewRepresentable {
                 return
             }
 
+            if !isProgrammaticChange,
+               let span = toolbarInsertedTriggerSpan,
+               (detected == nil || detected?.range.location != span.triggerLocation) {
+                if isUntouchedToolbarTrigger(span, in: textView) {
+                    let currentSelection = textView.selectedRange
+                    let adjustedLocation: Int = {
+                        if currentSelection.location >= NSMaxRange(span.fullRange) {
+                            return currentSelection.location - span.fullRange.length
+                        } else if currentSelection.location > span.fullRange.location {
+                            return span.fullRange.location
+                        } else {
+                            return currentSelection.location
+                        }
+                    }()
+                    let adjustedSelection = NSRange(
+                        location: max(0, adjustedLocation),
+                        length: currentSelection.length
+                    )
+                    rollbackToolbarInsertedTrigger(
+                        span,
+                        on: textView,
+                        restoreSelectionTo: adjustedSelection
+                    )
+                    return
+                }
+            }
+
             // 同一触发片段被手动关闭后保持关闭；片段消失（删除触发字符）后重置抑制
             if let detected {
                 if detected.range.location == suppressedTriggerLocation {
@@ -1750,8 +1847,12 @@ struct MarkdownTextView: UIViewRepresentable {
                     publishTrigger(nil)
                     return
                 }
+                if let span = toolbarInsertedTriggerSpan, span.triggerLocation != detected.range.location {
+                    toolbarInsertedTriggerSpan = nil
+                }
             } else {
                 suppressedTriggerLocation = nil
+                toolbarInsertedTriggerSpan = nil
             }
 
             activeTrigger = detected
@@ -1760,9 +1861,65 @@ struct MarkdownTextView: UIViewRepresentable {
 
         /// 手动关闭候选面板：保留已输入文字，本次触发片段内不再弹出
         private func dismissSuggestion() {
+            toolbarInsertedTriggerSpan = nil
             suppressedTriggerLocation = activeTrigger?.range.location
             activeTrigger = nil
             publishTrigger(nil)
+        }
+
+        /// 关闭面板并在需要时回滚工具栏插入的孤立 #/@ 符号
+        private func dismissTrigger(rollbackIfEmpty: Bool, on textView: UITextView) {
+            if rollbackIfEmpty,
+               let span = toolbarInsertedTriggerSpan,
+               let existing = activeTrigger,
+               existing.range.location == span.triggerLocation {
+                let query: String = switch existing {
+                case .tag(_, let q), .reference(_, let q): q
+                }
+                if query.isEmpty {
+                    rollbackToolbarInsertedTrigger(span, on: textView)
+                    return
+                }
+            }
+            dismissSuggestion()
+        }
+
+        private func rollbackToolbarInsertedTrigger(
+            _ span: (fullRange: NSRange, triggerLocation: Int, symbol: String),
+            on textView: UITextView,
+            restoreSelectionTo customSelection: NSRange? = nil
+        ) {
+            let length = textView.attributedText.length
+            guard span.fullRange.location >= 0, NSMaxRange(span.fullRange) <= length else {
+                toolbarInsertedTriggerSpan = nil
+                dismissSuggestion()
+                return
+            }
+            let expected = (span.fullRange.length == 2 ? " " : "") + span.symbol
+            let actual = (textView.attributedText.string as NSString).substring(with: span.fullRange)
+            guard actual == expected else {
+                toolbarInsertedTriggerSpan = nil
+                dismissSuggestion()
+                return
+            }
+            let mutable = NSMutableAttributedString(attributedString: textView.attributedText)
+            mutable.deleteCharacters(in: span.fullRange)
+            let targetSelection = MarkdownTextView.clampedRange(
+                customSelection ?? NSRange(location: span.fullRange.location, length: 0),
+                for: mutable.length
+            )
+            performProgrammaticEdit(on: textView, actionName: String(localized: "取消插入")) {
+                textView.attributedText = mutable
+                textView.selectedRange = targetSelection
+            }
+            lastSelectionLocation = textView.selectedRange.location
+            toolbarInsertedTriggerSpan = nil
+            suppressedTriggerLocation = nil
+            activeTrigger = nil
+            publishTrigger(nil)
+            refreshTypingAttributes(for: textView)
+            syncMarkdown(from: textView)
+            updatePlaceholderVisibility(in: textView)
         }
 
         private func publishTrigger(_ context: EditorTriggerContext?) {
@@ -1787,8 +1944,23 @@ struct MarkdownTextView: UIViewRepresentable {
             }
         }
 
-        /// 工具栏触发按钮：在光标处插入 # 或 @，并立即进入搜索态
+        /// 工具栏触发按钮：在光标处插入 # 或 @，并立即进入搜索态；若刚插入的孤立符号面板仍打开则收起或替换
         private func insertTriggerCharacter(_ character: String, on textView: UITextView) {
+            if let span = toolbarInsertedTriggerSpan,
+               let existing = activeTrigger,
+               existing.range.location == span.triggerLocation {
+                let existingQuery: String = switch existing {
+                case .tag(_, let q), .reference(_, let q): q
+                }
+                if existingQuery.isEmpty {
+                    let wasSameSymbol = (span.symbol == character)
+                    rollbackToolbarInsertedTrigger(span, on: textView)
+                    if wasSameSymbol {
+                        return
+                    }
+                }
+            }
+
             let safeRange = MarkdownTextView.clampedRange(textView.selectedRange, for: textView.attributedText.length)
             let currentText = textView.attributedText.string as NSString
             // 工具栏是用户的明确意图：如果光标紧贴英文/数字、路径分隔符等禁止触发字符，
@@ -1809,6 +1981,11 @@ struct MarkdownTextView: UIViewRepresentable {
                 textView.selectedRange = NSRange(location: safeRange.location + insertion.length, length: 0)
             }
 
+            toolbarInsertedTriggerSpan = (
+                fullRange: NSRange(location: safeRange.location, length: insertion.length),
+                triggerLocation: safeRange.location + (needsLeadingSpace ? 1 : 0),
+                symbol: character
+            )
             refreshTypingAttributes(for: textView)
             updateTriggerState(textView)
         }
@@ -1816,6 +1993,7 @@ struct MarkdownTextView: UIViewRepresentable {
         /// 候选选中：把触发区间整体替换为 Token，尾随一个空格，光标移到空格后（一次完整 undo 单元）
         private func insertToken(type: HoloTokenType, id: UUID, displayText: String, snapshot: String?, on textView: UITextView) {
             guard let trigger = activeTrigger else { return }
+            toolbarInsertedTriggerSpan = nil
 
             // Token 自带阅读态的紧凑行距；若 Token 落在行首，该行行距会由它决定，
             // 插入前统一替换为编辑态行距，避免 Token 行比正文行明显更紧。

@@ -256,7 +256,7 @@ struct HoloMembershipCenterView: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: HoloSpacing.md) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("1. 每月 1 日自动重置积分额度，不同 AI 功能按算力消耗自动扣除。")
+                    Text("1. 每月 1 日自动重置积分额度，截图捕捉、对话与深度洞察等 AI 功能按算力消耗自动扣除。")
                         .font(.system(size: 14))
                         .foregroundStyle(Color.holoToolText)
                         .fixedSize(horizontal: false, vertical: true)

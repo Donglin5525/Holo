@@ -19,6 +19,7 @@ struct CategoryLearnedMappingView: View {
     @State private var showRebuildResult = false
     /// 右滑待删除的映射（先确认再删，右滑本身只露出按钮）
     @State private var pendingDeleteEntry: CategoryLearnedMapping.LearnedMappingEntry?
+    @State private var showDeleteEntryConfirm = false
 
     private var filteredMappings: [CategoryLearnedMapping.LearnedMappingEntry] {
         let query = searchText.lowercased()
@@ -64,24 +65,23 @@ struct CategoryLearnedMappingView: View {
             title: String(localized: "从交易记录重建映射？"),
             message: String(localized: "将扫描 AI 创建的交易，按「AI 原始猜测 → 你最终确认的分类」重建映射。已存在的映射不会被覆盖。"),
             confirmTitle: String(localized: "开始重建"),
-            confirmRole: .normal
+            confirmRole: .normal,
+            presentation: .sheet
         ) {
             rebuildFromTransactions()
         }
         .holoBottomConfirm(
-            isPresented: Binding(
-                get: { pendingDeleteEntry != nil },
-                set: { if !$0 { pendingDeleteEntry = nil } }
-            ),
+            isPresented: $showDeleteEntryConfirm,
             title: String(localized: "删除这条学习映射？"),
             message: String(localized: "删除后，同类交易将不再自动套用这条分类规则。"),
             confirmTitle: String(localized: "删除"),
+            presentation: .sheet,
             onCancel: { pendingDeleteEntry = nil }
         ) {
             if let entry = pendingDeleteEntry {
+                pendingDeleteEntry = nil
                 deleteEntry(entry)
             }
-            pendingDeleteEntry = nil
         }
         .alert(
             isPresented: $showRebuildResult
@@ -150,7 +150,8 @@ struct CategoryLearnedMappingView: View {
             isPresented: $showClearAllConfirmation,
             title: String(localized: "确认清除所有 \(mappings.count) 条映射？"),
             message: String(localized: "此操作不可撤销，删除后 AI 将重新学习分类映射"),
-            confirmTitle: String(localized: "清除所有")
+            confirmTitle: String(localized: "清除所有"),
+            presentation: .sheet
         ) {
             CategoryLearnedMapping.removeAll()
             reload()
@@ -178,6 +179,7 @@ struct CategoryLearnedMappingView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {
                 pendingDeleteEntry = entry
+                showDeleteEntryConfirm = true
             } label: {
                 Label("删除", systemImage: "trash")
             }

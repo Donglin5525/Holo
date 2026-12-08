@@ -142,18 +142,20 @@ struct CategoryManagementView: View {
         } message: {
             Text(errorMessage ?? "")
         }
-        .alert(String(localized: "删除「\(deleteDisplayName)」"), isPresented: $showDeleteConfirmation) {
-            Button("取消", role: .cancel) {
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirmation,
+            title: String(localized: "删除「\(deleteDisplayName)」"),
+            message: deleteConfirmSummary.isEmpty
+                ? String(localized: "删除后 30 天内可在最近删除中恢复。")
+                : deleteConfirmSummary,
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet,
+            onCancel: {
                 categoryToDelete = nil
                 deletionSnapshot = nil
             }
-            Button("删除", role: .destructive) {
-                confirmSimpleDelete()
-            }
-        } message: {
-            Text(deleteConfirmSummary.isEmpty
-                ? String(localized: "删除后 30 天内可在最近删除中恢复。")
-                : deleteConfirmSummary)
+        ) {
+            confirmSimpleDelete()
         }
         .task {
             await loadData()

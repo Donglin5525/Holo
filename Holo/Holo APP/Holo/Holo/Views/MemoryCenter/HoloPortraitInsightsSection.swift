@@ -161,7 +161,7 @@ struct HoloPortraitInsightsSection: View {
                 Text("尚未确立动态画像")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Color.holoToolText)
-                Text("点击右上角「更新洞察」，Holo 会综合你的财务、健康、习惯、想法与目标生成跨模块推测，供你在「值得确认」里挑选记住。")
+                Text("点击上方「更新洞察」，Holo 会综合你的财务、健康、习惯、想法与目标生成跨模块推测，供你在「值得确认」里挑选记住。")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Color.holoToolTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)

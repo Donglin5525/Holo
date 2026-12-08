@@ -90,8 +90,10 @@ struct HoloProfileEditorView: View {
 
             // 底部工具栏
             HStack {
-                // 大小指示器
-                Text(String(format: "%.1f KB / %.0f KB", currentSizeKB, sizeLimitKB))
+                // 字数指示器
+                Text(currentSizeKB > sizeLimitKB
+                    ? String(localized: "已写 \(editedContent.count) 字（超出上限，请适当精简）")
+                    : String(localized: "已写 \(editedContent.count) 字"))
                     .font(.system(size: 12))
                     .monospacedDigit()
                     .foregroundStyle(currentSizeKB > sizeLimitKB ? Color.holoToolError : Color.holoInkSoft)

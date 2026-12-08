@@ -166,23 +166,26 @@ struct GoalListView: View {
             title: String(localized: "删除目标"),
             message: deleteDialogMessage
         ) {
+            // 通用底卡先将 isPresented 置 false 再执行 action（binding set 会清空 deleteConfirmGoalID），
+            // 因此构造按钮列表时须先把目标 ID 捕获为局部常量。
+            let targetGoalID = deleteConfirmGoalID
             var list: [HoloBottomAction] = []
             if confirmImpact != nil {
                 list.append(HoloBottomAction(String(localized: "删除目标及其创建的习惯和任务"), role: .destructive) {
-                    if let goalId = deleteConfirmGoalID {
+                    if let goalId = targetGoalID {
                         requestDelete(goalId, cascading: true)
                     }
                     deleteConfirmGoalID = nil
                 })
                 list.append(HoloBottomAction(String(localized: "仅删除目标"), role: .destructive) {
-                    if let goalId = deleteConfirmGoalID {
+                    if let goalId = targetGoalID {
                         requestDelete(goalId, cascading: false)
                     }
                     deleteConfirmGoalID = nil
                 })
             } else {
                 list.append(HoloBottomAction(String(localized: "删除目标"), role: .destructive) {
-                    if let goalId = deleteConfirmGoalID {
+                    if let goalId = targetGoalID {
                         requestDelete(goalId)
                     }
                     deleteConfirmGoalID = nil
@@ -321,8 +324,17 @@ struct GoalListView: View {
     private var ongoingSegment: some View {
         let goals = sortedOngoingGoals
         if goals.isEmpty {
-            // 目标都在已完成段时，进行中段保持空白（无占位文案）
-            EmptyView()
+            VStack(spacing: 10) {
+                Text("当前没有进行中的目标")
+                    .font(usesPaper ? .system(size: 13) : nil)
+                    .foregroundStyle(usesPaper ? Color.holoInkSoft : Color.holoToolTextSecondary)
+                Button("新建目标") {
+                    openManualCreate(prefill: nil)
+                }
+                .buttonStyle(.holoTextLink)
+            }
+            .padding(.vertical, 48)
+            .frame(maxWidth: .infinity)
         } else {
             cardContainer(goals)
         }
@@ -856,7 +868,26 @@ struct GoalManualCreateSheet: View {
             edited.metricComparison = initialDraft.metricComparison
             edited.metricComparisonIsExplicit = initialDraft.metricComparisonIsExplicit
         }
-        return edited != initialDraft
+        // initialDraft 每次父视图重算都会新生成 UUID；比对实质内容时忽略 id，避免空表误弹放弃确认
+        return edited.title != initialDraft.title
+            || edited.desiredOutcome != initialDraft.desiredOutcome
+            || edited.deadlineText != initialDraft.deadlineText
+            || edited.goalKind != initialDraft.goalKind
+            || edited.metricSource != initialDraft.metricSource
+            || edited.metricUnit != initialDraft.metricUnit
+            || edited.metricTargetValue != initialDraft.metricTargetValue
+            || edited.metricBaselineValue != initialDraft.metricBaselineValue
+            || edited.sourceHabitId != initialDraft.sourceHabitId
+            || edited.ledgerScope != initialDraft.ledgerScope
+            || edited.healthMetricKind != initialDraft.healthMetricKind
+            || edited.metricComparison != initialDraft.metricComparison
+            || edited.metricStartDate != initialDraft.metricStartDate
+            || edited.domain != initialDraft.domain
+            || edited.iconEmoji != initialDraft.iconEmoji
+            || edited.motivation != initialDraft.motivation
+            || edited.summary != initialDraft.summary
+            || edited.tasks != initialDraft.tasks
+            || edited.habits != initialDraft.habits
     }
 
     /// 禁用文案（规格 B0 + 红队 U1）：随输入即时消失
