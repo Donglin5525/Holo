@@ -104,11 +104,19 @@ struct ReportFavoritesView: View {
 
     private var favoriteList: some View {
         List {
+            #if os(macOS)
+            Text("按收藏时间排序 · 右键可取消收藏或删除")
+                .font(.system(size: 11))
+                .foregroundColor(.holoTextSecondary.opacity(0.85))
+                .frame(maxWidth: .infinity, alignment: .center)
+                .reportFavoriteRowChrome()
+            #else
             Text("按收藏时间排序 · 右滑可取消收藏 · 左侧边缘右滑返回")
                 .font(.system(size: 11))
                 .foregroundColor(.holoTextSecondary.opacity(0.85))
                 .frame(maxWidth: .infinity, alignment: .center)
                 .reportFavoriteRowChrome()
+            #endif
 
             ForEach(entries) { entry in
                 favoriteRow(entry)
@@ -165,12 +173,21 @@ struct ReportFavoritesView: View {
                 .foregroundColor(.holoTextPrimary)
                 .padding(.bottom, 7)
 
+            #if os(macOS)
+            Text("在报告列表里右键收藏一份好报告，\n把它收进来，随时翻出来看、接着问。")
+                .font(.system(size: 12))
+                .foregroundColor(.holoTextSecondary)
+                .multilineTextAlignment(.center)
+                .lineSpacing(4)
+                .padding(.bottom, 18)
+            #else
             Text("在报告列表里右滑一份好报告，\n把它收进来，随时翻出来看、接着问。")
                 .font(.system(size: 12))
                 .foregroundColor(.holoTextSecondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(4)
                 .padding(.bottom, 18)
+            #endif
 
             Button {
                 dismiss()

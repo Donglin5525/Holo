@@ -12,6 +12,8 @@ struct LedgerDayHeader: View {
     let date: Date
     let dayExpense: Decimal
     let dayIncome: Decimal
+    var onPreviousDay: (() -> Void)? = nil
+    var onNextDay: (() -> Void)? = nil
 
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -26,13 +28,51 @@ struct LedgerDayHeader: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                if let onPreviousDay {
+                    Button(action: onPreviousDay) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                    #if os(macOS)
+                    .help(String(localized: "前一天 (⌘[)"))
+                    .keyboardShortcut("[", modifiers: .command)
+                    #else
+                    .help(String(localized: "前一天"))
+                    #endif
+                    .accessibilityLabel(String(localized: "前一天"))
+                }
+
                 Text(verbatim: Self.dayFormatter.string(from: date))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.holoToolText)
                     .lineLimit(1)
                     .fixedSize()
                     .accessibilityAddTraits(.isHeader)
+
+                if let onNextDay {
+                    Button(action: onNextDay) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                    #if os(macOS)
+                    .help(String(localized: "后一天 (⌘])"))
+                    .keyboardShortcut("]", modifiers: .command)
+                    #else
+                    .help(String(localized: "后一天"))
+                    #endif
+                    .accessibilityLabel(String(localized: "后一天"))
+                }
 
                 Spacer(minLength: 0)
 
@@ -43,7 +83,7 @@ struct LedgerDayHeader: View {
                     totalLabel("+\(money(dayIncome))", color: .holoSuccess)
                 }
             }
-            .frame(minHeight: 20)
+            .frame(minHeight: 22)
 
             // 强发丝线（比行间发丝线重一档）
             Rectangle()

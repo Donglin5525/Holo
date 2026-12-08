@@ -236,9 +236,15 @@ struct UserProfileEditorView: View {
             .disabled(isProcessing)
             .accessibilityLabel(avatarRepository.hasCustomAvatar ? "更换头像" : "上传头像")
 
+            #if os(macOS)
+            Text(avatarRepository.hasCustomAvatar ? "点击更换头像" : "添加一张头像")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.holoInkSoft)
+            #else
             Text(avatarRepository.hasCustomAvatar ? "轻点更换头像" : "添加一张头像")
                 .font(.system(size: 13))
                 .foregroundStyle(Color.holoInkSoft)
+            #endif
         }
     }
 

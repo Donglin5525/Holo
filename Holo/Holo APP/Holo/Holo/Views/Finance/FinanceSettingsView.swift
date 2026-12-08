@@ -36,8 +36,10 @@ struct FinanceSettingsView: View {
                     // 分类管理（最高频，置顶）
                     categorySection
 
-                    // 图片自动记账（高频入口，账本页顶栏另有直达）
+                    // 图片自动记账（Mac 版无截图记账能力，仅 iOS/iPadOS 展示）
+                    #if !os(macOS)
                     automationSection
+                    #endif
 
                     // 预算模块
                     strictBudgetSection

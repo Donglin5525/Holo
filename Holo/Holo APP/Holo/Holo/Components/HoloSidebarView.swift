@@ -213,6 +213,9 @@ struct HoloSidebarView: View {
                 }
                 .buttonStyle(HoloPressStyle())
                 .holoHover()
+                #if os(macOS)
+                .help(String(localized: "展开侧边栏 (⌘⌥S)"))
+                #endif
                 .accessibilityLabel(String(localized: "展开侧边栏"))
             }
         }
@@ -253,6 +256,9 @@ struct HoloSidebarView: View {
                 }
                 .buttonStyle(HoloPressStyle())
                 .holoHover()
+                #if os(macOS)
+                .help(String(localized: "收起为图标条 (⌘⌥S)"))
+                #endif
                 .accessibilityLabel(String(localized: "收起侧边栏"))
             }
         }
@@ -306,6 +312,9 @@ struct HoloSidebarView: View {
         }
         .buttonStyle(HoloPressStyle())
         .holoHover()
+        #if os(macOS)
+        .help(String(localized: "搜索或跳转 (⌘K)"))
+        #endif
         .accessibilityLabel(String(localized: "打开快速命令面板"))
     }
 
@@ -374,9 +383,13 @@ struct HoloSidebarView: View {
         }
         .buttonStyle(HoloPressStyle())
         .holoHover()
+        #if os(macOS)
+        .help(Self.tooltipText(for: item))
+        #endif
         .accessibilityLabel(item.title)
         .accessibilityIdentifier("sidebar.\(item.rawValue)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .modifier(SidebarMoonPhaseTargetModifier(enabled: item == .settings && !isDrawerOverlay))
     }
 
     /// 底部唯一朱砂锚点：实色无阴影，按当前模块展示语义文案
@@ -421,6 +434,9 @@ struct HoloSidebarView: View {
         }
         .buttonStyle(HoloPressStyle())
         .holoHover()
+        #if os(macOS)
+        .help("\(selection.quickCaptureTitle) (⌘N)")
+        #endif
         .accessibilityLabel(selection.quickCaptureTitle)
         .accessibilityIdentifier("sidebar.quickCapture")
     }
@@ -454,6 +470,18 @@ struct HoloSidebarView: View {
     private static var dateLine: String {
         dateFormatter.string(from: Date())
     }
+
+    #if os(macOS)
+    private static func tooltipText(for item: HoloSidebarDestination) -> String {
+        if let number = item.shortcutNumber {
+            return "\(item.title) (⌘\(number))"
+        }
+        if item == .settings {
+            return "\(item.title) (⌘,)"
+        }
+        return item.title
+    }
+    #endif
 }
 
 // MARK: - 快捷键序号
@@ -494,5 +522,18 @@ extension HoloSidebarDestination {
     /// 由序号反查
     static func destination(shortcutNumber number: Int) -> HoloSidebarDestination? {
         platformCases.first { $0.shortcutNumber == number }
+    }
+}
+
+private struct SidebarMoonPhaseTargetModifier: ViewModifier {
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.moonPhaseCoachTarget(HomeMoonPhaseCoachTargetID.ipadSidebarSettings)
+        } else {
+            content
+        }
     }
 }

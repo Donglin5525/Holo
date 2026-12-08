@@ -1302,6 +1302,7 @@
 				AppIntents/ReceiptBooking/ReceiptBackgroundProbeIntent.swift,
 				AppIntents/ReceiptBooking/ReceiptBookingAppShortcuts.swift,
 				AppIntents/ReceiptBooking/RecognizeAndBookReceiptIntent.swift,
+				AppIntents/ScreenshotCapture/CaptureScreenshotIntent.swift,
 				Assets.xcassets,
 				ContentView.swift,
 				HoloApp.swift,
@@ -1311,10 +1312,6 @@
 				Preview/DailyKanbanIconPreview.swift,
 				PrivacyInfo.xcprivacy,
 				"Resources/ThoughtFonts/hand-OFL.txt",
-				"Resources/ThoughtFonts/HoloNoteHand-Bold.ttf",
-				"Resources/ThoughtFonts/HoloNoteHand-Regular.ttf",
-				"Resources/ThoughtFonts/HoloNoteSerif-Bold.ttf",
-				"Resources/ThoughtFonts/HoloNoteSerif-Regular.ttf",
 				"Resources/ThoughtFonts/serif-OFL.txt",
 				Resources/ThoughtFonts/SOURCES.json,
 			);

@@ -21,24 +21,14 @@ typealias UIColor = NSColor
 typealias UIFontDescriptor = NSFontDescriptor
 
 /// macOS 无 UIFontMetrics（Dynamic Type 为 iOS 专属体系）：字号不缩放。
-/// 系统字体在这里显式换成苹方：带字体属性的文字在某些绘制路径下不会按语言选中文回退字体，
-/// 会掉到冬青黑体一类的备用字体（与 iPhone 上的苹方观感不一致），显式指定后不依赖回退。
+/// 保留系统原生 `.AppleSystemUIFont`（自动混排 SF Pro 英文数字 + 苹方中文），
+/// 不再强行把整段换成 PingFangSC 导致英文数字发挤发丑。
 struct HoloMacFontMetrics {
     enum TextStyle { case body, callout, caption1 }
     init(forTextStyle style: TextStyle) {}
 
     func scaledFont(for font: NSFont) -> NSFont {
-        // 系统字体的字体名以「.」开头（.SFNS-Regular / .AppleSystemUIFont）
-        guard font.fontName.hasPrefix("."),
-              let pingFang = NSFont(name: "PingFangSC-Regular", size: font.pointSize) else { return font }
-        let traits = NSFontManager.shared.traits(of: font)
-        if traits.contains(.boldFontMask) {
-            return NSFontManager.shared.convert(pingFang, toHaveTrait: .boldFontMask)
-        }
-        if traits.contains(.italicFontMask) {
-            return NSFontManager.shared.convert(pingFang, toHaveTrait: .italicFontMask)
-        }
-        return pingFang
+        font
     }
 }
 typealias UIFontMetrics = HoloMacFontMetrics
@@ -2648,6 +2638,9 @@ extension MarkdownTextView {
     private static func baseParagraphStyle() -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = editorLineSpacing(for: baseFont)
+        #if os(macOS)
+        style.paragraphSpacing = 6
+        #endif
         return style
     }
 
@@ -2656,8 +2649,9 @@ extension MarkdownTextView {
         #if canImport(UIKit)
         let lineHeight = font.lineHeight
         #else
-        // NSFont 无 lineHeight 成员：取字形包围盒高度（含行距语义等价）
-        let lineHeight = font.boundingRectForFont.height.rounded()
+        // NSFont 无 lineHeight 成员：boundingRectForFont 包含所有字形极大包络（约 34pt），
+        // 会把 lineSpacing 压成 0 导致行与行死死贴在一起；改用真实排版行高 ascender - descender + leading。
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
         #endif
         return max(0, font.pointSize * ThoughtLayout.bodyLineHeight - lineHeight)
     }

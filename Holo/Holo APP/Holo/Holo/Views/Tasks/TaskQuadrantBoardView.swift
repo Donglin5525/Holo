@@ -475,7 +475,14 @@ struct TaskQuadrantSidebarOverlay: View {
     let onClose: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        #if os(macOS)
+        let sidebarAlignment: Alignment = .topTrailing
+        let sidebarEdge: Edge = .trailing
+        #else
+        let sidebarAlignment: Alignment = .topLeading
+        let sidebarEdge: Edge = .leading
+        #endif
+        return ZStack(alignment: sidebarAlignment) {
             if showsSidebar {
                 // 全屏遮罩（rgba(22,20,15,.25)）。四验拍板：回归模态语义——
                 // 触摸拦截（点外层任务不进详情）、点蒙版即退出；
@@ -504,7 +511,7 @@ struct TaskQuadrantSidebarOverlay: View {
                     onOpenDetail: onOpenDetail,
                     onClose: onClose
                 )
-                .transition(.move(edge: .leading).combined(with: .opacity))
+                .transition(.move(edge: sidebarEdge).combined(with: .opacity))
             }
 
             dropCapsule
@@ -527,6 +534,10 @@ struct TaskQuadrantSidebarOverlay: View {
                     now: model.now,
                     calendar: model.calendar
                 )
+                #if os(macOS)
+                // Mac 桌面交互：从右侧待确认栏拖入四象限落格后自动收起侧栏
+                onClose()
+                #endif
             }
         )
     }
@@ -837,12 +848,19 @@ enum TaskQuadrantMetrics {
     /// 侧栏全宽 / 拖拽中收窄宽度
     static let sidebarWidth: CGFloat = 200
     static let sidebarCollapsedWidth: CGFloat = 64
-    /// 侧栏形状：左缘贴边直角、右侧圆角 20
+    /// 侧栏形状：iOS/iPadOS 左缘贴边；macOS 右缘贴边直角、左侧圆角 20
     static var sidebarShape: UnevenRoundedRectangle {
+        #if os(macOS)
+        UnevenRoundedRectangle(
+            cornerRadii: RectangleCornerRadii(topLeading: 20, bottomLeading: 20),
+            style: .continuous
+        )
+        #else
         UnevenRoundedRectangle(
             cornerRadii: RectangleCornerRadii(bottomTrailing: 20, topTrailing: 20),
             style: .continuous
         )
+        #endif
     }
     /// 侧栏开关节奏
     static let sidebarAnimation = HoloAnimation.smooth
@@ -1087,6 +1105,8 @@ struct TaskQuadrantRulesSheet: View {
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.vertical, HoloSpacing.md)
                 .padding(.bottom, HoloSpacing.xl)
+                // 四象限列表与规则说明总高超半屏，弹层高度直接贴合内容
+                .holoContentFittedSheet(navigationBar: true)
             }
             .navigationTitle(String(localized: "象限规则"))
             #if canImport(UIKit)
@@ -1100,6 +1120,5 @@ struct TaskQuadrantRulesSheet: View {
             .background(Color.holoToolBackground.ignoresSafeArea())
         }
         .holoSheetShell()
-        .presentationDetents([.medium, .large])
     }
 }

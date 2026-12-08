@@ -2,8 +2,10 @@
 //  TodayHabitMatrixSection.swift
 //  Holo
 //
-//  新版「今天」全量日常习惯方阵 + 就地数值步进/录入抽屉。
-//  严格遵循反 AI 味规范：不使用圆体数字、不加裸阴影、不用旧白卡。
+//  「今天」降噪日常区块（2026-12-07 方向 A · 纸本主舞台）+ 就地数值步进/录入抽屉。
+//  - 去掉大标题「还差 N 个」与 8pt 粗分段条，改为单行「日常 x/y」+ 2pt 发丝进度轨；
+//  - 未做习惯去掉 1.25pt 粗黑边框，改为无描边暖沙小瓷砖；已完成折成极淡细描边胶囊；
+//  - 反向习惯收为紧凑低噪音提示行，不抢主体视线。
 //
 
 import SwiftUI
@@ -16,106 +18,115 @@ struct TodayHabitMatrixSection: View {
     let onOpenHabits: () -> Void
 
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: HoloSpacing.sm), count: isWide ? 4 : 2)
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: isWide ? 4 : 2)
     }
 
-    /// 正向习惯：进度条与「还差 N 个」只数它们；反向（少做型）习惯没有「打卡完成」语义，单独成行。
+    /// 正向习惯：进度条与计数只数它们；反向（少做型）习惯没有「打卡完成」语义，单独收在底部轻提示。
     private var positive: [HoloTodayHabitRow] { routine.allHabitRows.filter { !$0.isNegative } }
     private var pending: [HoloTodayHabitRow] { positive.filter { !$0.isDone } }
     private var done: [HoloTodayHabitRow] { positive.filter(\.isDone) }
     private var negative: [HoloTodayHabitRow] { routine.allHabitRows.filter(\.isNegative) }
 
+    private var progressFraction: Double {
+        guard !positive.isEmpty else { return 0 }
+        return Double(done.count) / Double(positive.count)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.md) {
-            HoloSectionHeader("日常", showTopDivider: true) {
-                Button("全部习惯") { onOpenHabits() }
-                    .buttonStyle(.holoGhostInk)
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader
 
             if routine.allHabitRows.isEmpty {
-                HoloCardlessRow(showsDivider: false) {
-                    HStack {
-                        Text("还没有设置日常习惯")
-                            .holoText(.supporting)
-                            .foregroundStyle(Color.holoToolTextSecondary)
-                        Spacer()
-                        Button("去设置") { onOpenHabits() }
-                            .buttonStyle(.holoGhostInk)
-                    }
+                HStack {
+                    Text("还没有设置日常习惯")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer()
+                    Button("去设置") { onOpenHabits() }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .buttonStyle(.plain)
                 }
+                .padding(.vertical, 6)
             } else {
                 if !positive.isEmpty {
-                    progressHeader
-                    if !pending.isEmpty {
-                        LazyVGrid(columns: columns, spacing: HoloSpacing.sm) {
+                    HoloHairlineProgressTrack(
+                        progress: progressFraction,
+                        tint: Color.holoToolText,
+                        height: 2
+                    )
+                    .padding(.bottom, 2)
+
+                    if pending.isEmpty {
+                        Text("今天的日常已全部完成")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.holoSuccessText)
+                            .padding(.vertical, 4)
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(pending) { pendingTile($0) }
                         }
                     }
+
                     if !done.isEmpty { doneRow }
                 }
+
                 if !negative.isEmpty { controlRow }
             }
         }
         .animation(HoloAnimation.quick, value: pending.map(\.id))
     }
 
-    // MARK: - 进度
+    // MARK: - 头部
 
-    private var progressHeader: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.xs + 2) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(pending.isEmpty ? "今天的日常都完成了" : "还差 \(pending.count) 个")
-                    .holoText(.sectionTitle)
-                    .foregroundStyle(Color.holoToolText)
-                Spacer()
-                Text("\(done.count)/\(positive.count)")
-                    .holoText(.metadata)
-                    .monospacedDigit()
+    private var sectionHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("日常")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .tracking(0.8)
                     .foregroundStyle(Color.holoToolTextSecondary)
-            }
-            HStack(spacing: 3) {
-                ForEach(Array(positive.enumerated()), id: \.element.id) { index, _ in
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(index < done.count ? Color.holoPrimary : Color.holoToolBorder)
-                        .frame(height: 8)
+                if !positive.isEmpty {
+                    Text("\(done.count)/\(positive.count)")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolText)
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("日常完成 \(done.count) / \(positive.count)")
+            Spacer()
+            Button("全部习惯 ›") { onOpenHabits() }
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .buttonStyle(.plain)
         }
     }
 
-    // MARK: - 没做的：放大成方块
+    // MARK: - 未做习惯：轻量暖沙瓷砖（无粗黑边框）
 
     private func pendingTile(_ row: HoloTodayHabitRow) -> some View {
         Button {
             row.isMeasurable ? onSelectNumeric(row) : onToggleCheckIn(row)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(row.name)
-                    .holoText(.body)
-                    .fontWeight(.semibold)
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.holoToolText)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+
                 Spacer(minLength: 2)
-                HStack(spacing: 4) {
-                    Image(systemName: row.isMeasurable ? "plus.circle" : "circle")
-                        .holoIconSize(.sm, weight: .regular)
-                    Text(pendingLabel(row))
-                        .holoText(.metadata)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-                .foregroundStyle(Color.holoToolTextSecondary)
+
+                Text(pendingLabel(row))
+                    .font(.system(size: 11.5))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
             }
-            .padding(HoloSpacing.sm + 4)
-            .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-            .overlay {
-                RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
-                    .strokeBorder(Color.holoToolText, lineWidth: 1.25)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+            .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("today-habit-tile-\(row.id.uuidString)")
@@ -123,19 +134,26 @@ struct TodayHabitMatrixSection: View {
 
     private func pendingLabel(_ row: HoloTodayHabitRow) -> String {
         if row.isMeasurable {
-            if let text = row.progressText, !text.isEmpty { return text }
-            return "记一笔"
+            if let text = row.progressText, !text.isEmpty { return "\(text) · 点此记录" }
+            return "点此记录"
         }
-        return "点一下打卡"
+        #if os(macOS)
+        return "点击打卡"
+        #else
+        return "轻点打卡"
+        #endif
     }
 
-    // MARK: - 做完的：折叠成一行
+    // MARK: - 已完成：透明细描边轻胶囊
 
     private var doneRow: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
+        HStack(alignment: .top, spacing: 6) {
             Text("已完成")
-                .holoText(.metadata)
+                .font(.system(size: 11.5))
                 .foregroundStyle(Color.holoToolTextSecondary)
+                .fixedSize()
+                .padding(.top, 5)
+
             FlowChips(items: done.map(\.id)) { id in
                 if let row = done.first(where: { $0.id == id }) {
                     Button {
@@ -144,20 +162,24 @@ struct TodayHabitMatrixSection: View {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color.holoPrimary)
+                                .foregroundStyle(Color.holoToolAction)
                             Text(doneLabel(row))
-                                .holoText(.metadata)
-                                .foregroundStyle(Color.holoToolText)
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                                .foregroundStyle(Color.holoToolTextSecondary)
                         }
-                        .padding(.horizontal, HoloSpacing.sm + 2)
-                        .padding(.vertical, 6)
-                        .background(Color.holoToolInset, in: Capsule())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .overlay {
+                            Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
+                        }
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("today-habit-tile-\(row.id.uuidString)")
                 }
             }
         }
+        .padding(.top, 2)
     }
 
     private func doneLabel(_ row: HoloTodayHabitRow) -> String {
@@ -165,32 +187,26 @@ struct TodayHabitMatrixSection: View {
         return row.name
     }
 
-    // MARK: - 反向习惯：今天要控制
+    // MARK: - 反向习惯：低噪音提示行
 
     private var controlRow: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-            Text("今天要控制")
-                .holoText(.metadata)
-                .foregroundStyle(Color.holoToolTextSecondary)
-            FlowChips(items: negative.map(\.id)) { id in
-                if let row = negative.first(where: { $0.id == id }) {
-                    Button {
-                        row.isMeasurable ? onSelectNumeric(row) : onToggleCheckIn(row)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "minus.circle")
-                                .holoIconSize(.xs, weight: .regular)
-                            Text(controlLabel(row))
-                                .holoText(.metadata)
-                        }
-                        .foregroundStyle(Color.holoToolText)
-                        .padding(.horizontal, HoloSpacing.sm + 2)
-                        .padding(.vertical, 6)
-                        .overlay { Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.75) }
+        FlowChips(items: negative.map(\.id)) { id in
+            if let row = negative.first(where: { $0.id == id }) {
+                Button {
+                    row.isMeasurable ? onSelectNumeric(row) : onToggleCheckIn(row)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "minus.circle")
+                            .holoIconSize(.xs, weight: .regular)
+                        Text("今日留意：\(controlLabel(row))")
+                            .font(.system(size: 11.5))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("today-habit-tile-\(row.id.uuidString)")
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("today-habit-tile-\(row.id.uuidString)")
             }
         }
     }
@@ -207,7 +223,7 @@ private struct FlowChips<Content: View>: View {
     @ViewBuilder let content: (UUID) -> Content
 
     var body: some View {
-        HabitChipFlowLayout(spacing: HoloSpacing.xs + 2) {
+        HabitChipFlowLayout(spacing: 6) {
             ForEach(items, id: \.self) { content($0) }
         }
     }
@@ -220,7 +236,8 @@ private struct HabitChipFlowLayout: Layout {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxW: CGFloat = 0
         for v in subviews {
-            let size = v.sizeThatFits(.unspecified)
+            let fitted = v.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
+            let size = CGSize(width: min(fitted.width, width), height: fitted.height)
             if x > 0, x + size.width > width { y += rowH + spacing; x = 0; rowH = 0 }
             x += size.width + spacing
             rowH = max(rowH, size.height)
@@ -232,7 +249,8 @@ private struct HabitChipFlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
         for v in subviews {
-            let size = v.sizeThatFits(.unspecified)
+            let fitted = v.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            let size = CGSize(width: min(fitted.width, bounds.width), height: fitted.height)
             if x > bounds.minX, x + size.width > bounds.maxX { y += rowH + spacing; x = bounds.minX; rowH = 0 }
             v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
@@ -359,7 +377,8 @@ struct TodayNumericInputSheet: View {
                 isFieldFocused = true
             }
         }
-        .presentationDetents([.medium])
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents([.medium, .large])
     }
 
     private func adjustStep(by delta: Double) {

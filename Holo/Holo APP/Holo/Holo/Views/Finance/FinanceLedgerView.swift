@@ -76,6 +76,9 @@ struct FinanceLedgerView: View {
         HoloLayoutPolicy.isSplitReady(contentWidth: ledgerContentWidth)
     }
     @State private var selectedTransactionId: UUID? = nil
+    #if os(macOS)
+    @FocusState private var isLedgerListFocused: Bool
+    #endif
 
     /// 首屏内容是否已就绪（预算 + 日历数据全部加载完成后，内容区一次性淡入，
     /// 避免入场转场期间各区域随 @Published 逐次更新而分批弹入）
@@ -153,6 +156,10 @@ struct FinanceLedgerView: View {
             FinanceTransactionDetailPane(
                 transaction: selectedTransaction,
                 daySummary: daySummaryForPane,
+                monthAnchor: calendarState.currentMonth,
+                monthExpense: calendarState.currentMonthExpense,
+                monthIncome: calendarState.currentMonthIncome,
+                monthBudget: globalBudgetSummary?.totalBudgetAmount,
                 onEdit: {
                     if let tx = selectedTransaction {
                         // 退款笔不走通用编辑表单（类型/分类不属于退款语义），弹退款编辑层
@@ -188,6 +195,13 @@ struct FinanceLedgerView: View {
                 onShowRefundOrigin: { originalID, originalDate in
                     calendarState.locate(transactionID: originalID, on: originalDate)
                     selectedTransactionId = originalID
+                },
+                onQuickAdd: {
+                    showAddTransaction = true
+                },
+                onTransactionUpdated: {
+                    calendarState.refreshAfterDataChange()
+                    showOperationMessage(String(localized: "已保存"), isError: false)
                 }
             )
         }
@@ -260,6 +274,7 @@ struct FinanceLedgerView: View {
         .onChange(of: searchTrigger) { _, _ in
             showSearch = true
         }
+        #if !os(macOS)
         // 图片自动记账：有待复核直达复核列表，无则进图片记账页（与 FinanceView 深链同款弹层）
         .sheet(isPresented: $showReceiptReviewList, onDismiss: refreshReceiptDraftCount) {
             ReceiptReviewListView()
@@ -284,6 +299,7 @@ struct FinanceLedgerView: View {
         ) { _ in
             refreshReceiptDraftCount()
         }
+        #endif
         // 复制交易日期选择
         .sheet(item: $copyingTransaction) { tx in
             FinanceCopyDateSheet(
@@ -311,7 +327,15 @@ struct FinanceLedgerView: View {
             withAnimation(HoloAnimation.quick) {
                 isInitialContentReady = true
             }
+            #if os(macOS)
+            syncDesktopTransactionSelection()
+            #endif
         }
+        #if os(macOS)
+        .onChange(of: calendarState.liveDayTransactions.map(\.id)) { _, _ in
+            syncDesktopTransactionSelection()
+        }
+        #endif
         .onChange(of: parentMotionSurfaceActive, initial: true) { _, visible in
             calendarState.setPresentationVisible(visible)
         }
@@ -343,32 +367,11 @@ struct FinanceLedgerView: View {
     private var headerView: some View {
         #if os(macOS)
         // macOS：「账本」这个页签名在窗口工具栏的分段控件里；页内不再占一行标题，
-        // 图片记账与搜索进窗口工具栏
+        // 桌面端无截图记账能力，工具栏仅保留搜索。
         Color.clear
             .frame(width: 0, height: 0)
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        if receiptDraftCount > 0 {
-                            showReceiptReviewList = true
-                        } else {
-                            showReceiptBookingEntry = true
-                        }
-                    } label: {
-                        Image(systemName: "camera.viewfinder")
-                            .overlay(alignment: .topTrailing) {
-                                if receiptDraftCount > 0 {
-                                    Text(receiptDraftCount >= 100 ? "99+" : "\(receiptDraftCount)")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 4)
-                                        .background(Capsule().fill(Color.holoError))
-                                        .offset(x: 6, y: -6)
-                                }
-                            }
-                    }
-                    .accessibilityLabel(String(localized: "截图捕捉"))
-
                     Button {
                         showSearch = true
                     } label: {
@@ -494,6 +497,9 @@ struct FinanceLedgerView: View {
             }
         case .jumpToDay(let transactionID, let date):
             calendarState.locate(transactionID: transactionID, on: date)
+            #if os(macOS)
+            selectedTransactionId = transactionID
+            #endif
         case .recordRefund(let transactionID):
             guard let transaction = repository.findTransaction(by: transactionID) else { return }
             refundTarget = transaction
@@ -675,6 +681,9 @@ struct FinanceLedgerView: View {
                             guard !daySwipeState.isSwiping else { return }
                             if isWideLayout {
                                 // 宽屏：右栏核对详情，编辑走右栏「编辑」入口（方案 2A）
+                                #if os(macOS)
+                                isLedgerListFocused = true
+                                #endif
                                 withAnimation(HoloAnimation.quick) {
                                     selectedTransactionId = tx.id
                                 }
@@ -729,6 +738,26 @@ struct FinanceLedgerView: View {
                 }
                 }
                 .padding(.horizontal, HoloSpacing.lg)
+                #if os(macOS)
+                .focusable()
+                .focusEffectDisabled()
+                .focused($isLedgerListFocused)
+                .onKeyPress(.upArrow) {
+                    stepDesktopTransactionSelection(by: -1, proxy: listProxy)
+                }
+                .onKeyPress(.downArrow) {
+                    stepDesktopTransactionSelection(by: 1, proxy: listProxy)
+                }
+                .onKeyPress(.return) {
+                    guard isWideLayout, let tx = selectedTransaction else { return .ignored }
+                    if tx.isRefund {
+                        refundEditing = tx
+                    } else {
+                        editingTransaction = tx
+                    }
+                    return .handled
+                }
+                #endif
                 .onChange(of: calendarState.locateRequest, initial: false) { _, request in
                     guard let request else { return }
                     // selectDate 后当日明细是异步加载的：等目标行进入列表再滚，滚不到就下一帧重试
@@ -777,16 +806,63 @@ struct FinanceLedgerView: View {
         }
     }
     
-    /// 流水日期头：「28 日 · 周六」+ 当日合计
+    /// 流水日期头：「28 日 · 周六」+ 当日合计（macOS 增加前后一天切换箭头）
     private var ledgerDayHeader: some View {
         let date = calendarState.selectedDate
         let expense = calendarState.selectedDayExpense
+        #if os(macOS)
+        return LedgerDayHeader(
+            date: date,
+            dayExpense: expense,
+            dayIncome: calendarState.selectedDayIncome,
+            onPreviousDay: { stepSelectedDay(-1) },
+            onNextDay: { stepSelectedDay(1) }
+        )
+        #else
         return LedgerDayHeader(
             date: date,
             dayExpense: expense,
             dayIncome: calendarState.selectedDayIncome
         )
+        #endif
     }
+
+    #if os(macOS)
+    private func stepSelectedDay(_ delta: Int) {
+        if let newDate = Calendar.current.date(byAdding: .day, value: delta, to: calendarState.selectedDate) {
+            calendarState.selectDate(newDate)
+        }
+    }
+
+    /// 桌面宽屏下切天/首载时自动选中当日第一笔，避免右栏悬空
+    private func syncDesktopTransactionSelection() {
+        guard isWideLayout else { return }
+        let ids = calendarState.liveDayTransactions.map(\.id)
+        if let current = selectedTransactionId, ids.contains(current) {
+            return
+        }
+        selectedTransactionId = ids.first
+    }
+
+    private func stepDesktopTransactionSelection(by delta: Int, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard isWideLayout else { return .ignored }
+        let items = calendarState.liveDayTransactions
+        guard !items.isEmpty else { return .ignored }
+        let currentIndex = selectedTransactionId.flatMap { id in items.firstIndex { $0.id == id } }
+        let nextIndex: Int
+        if let currentIndex {
+            nextIndex = min(max(currentIndex + delta, 0), items.count - 1)
+        } else {
+            nextIndex = delta >= 0 ? 0 : items.count - 1
+        }
+        let targetId = items[nextIndex].id
+        withAnimation(HoloAnimation.quick) {
+            selectedTransactionId = targetId
+            proxy.scrollTo(targetId, anchor: .center)
+        }
+        return .handled
+    }
+    #endif
 
     /// 空态：衬线短句。真·第一笔（全库无任何已发生交易）才给「记一笔」链接；
     /// 老用户空天只留一句陈述（右下「＋」已是本屏橙色主行动，链接用墨色）

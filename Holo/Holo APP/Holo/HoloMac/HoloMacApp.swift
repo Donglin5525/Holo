@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import CoreText
 
 @main
 struct HoloMacApp: App {
@@ -17,6 +18,7 @@ struct HoloMacApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        Self.registerBundledFonts()
         // 理解引擎授权撤回监听 + 长期记忆/分类学习幂等迁移（与 iOS HoloApp 对齐）
         UnderstandingConsentSweeper.install(.holoAIDataProcessingConsentDidChange)
         HoloLongTermMemoryStore.performSemanticV2MigrationIfNeeded()
@@ -139,6 +141,24 @@ struct HoloMacApp: App {
     /// 主工作台容器：由 MacModuleRootView 承载完整纸本侧边栏与多模块切换
     static func makeWorkspaceRoot() -> some View {
         MacModuleRootView()
+    }
+
+    /// 注册随包字体（macOS 不走 UIAppFonts，需进程级注册后 SwiftUI/AppKit 才能解析 HoloNoteSerif / HoloNoteHand）
+    private static func registerBundledFonts() {
+        let fontNames = [
+            "HoloNoteSerif-Regular",
+            "HoloNoteSerif-Bold",
+            "HoloNoteHand-Regular",
+            "HoloNoteHand-Bold"
+        ]
+        for name in fontNames {
+            let url = Bundle.main.url(forResource: name, withExtension: "ttf")
+                ?? Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "ThoughtFonts")
+                ?? Bundle.main.url(forResource: name, withExtension: "ttf", subdirectory: "Resources/ThoughtFonts")
+            if let url {
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
     }
 
     // MARK: - 库就绪后的启动链

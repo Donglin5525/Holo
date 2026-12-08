@@ -81,6 +81,8 @@ struct SettingsPaperPage: View {
                         .accessibilityIdentifier("settings.appearance")
                     HoloPropertyRow(title: String(localized: "通知设置"), value: notificationValue, action: onOpenNotifications)
                         .accessibilityIdentifier("settings.notifications")
+                    // macOS：Mac 版隐藏「我的贴纸」入口（数据与 iCloud 同步仍完整保留）
+                    #if !os(macOS)
                     HoloPropertyRow(
                         title: String(localized: "我的贴纸"),
                         value: stickerValue ?? "",
@@ -88,6 +90,7 @@ struct SettingsPaperPage: View {
                         action: onOpenStickerLibrary
                     )
                     .accessibilityHint(Text("管理、分组与复用已制作的贴纸"))
+                    #endif
                 }
 
                 sectionLabel("数据与同步")
@@ -162,6 +165,8 @@ struct SettingsPaperPage: View {
                         .accessibilityHint(Text("主题、标签与智能整理"))
                 }
 
+                // macOS：外观子页已承载纸张设置，主页不再重复堆一组
+                #if !os(macOS)
                 sectionLabel(String(localized: "纸张"))
                 HoloPropertyList {
                     HoloPropertyRow(
@@ -186,6 +191,7 @@ struct SettingsPaperPage: View {
                             .accessibilityLabel(Text("旧记忆慢慢泛黄"))
                     }
                 }
+                #endif
 
                 sectionLabel("帮助与关于")
                 HoloPropertyList {

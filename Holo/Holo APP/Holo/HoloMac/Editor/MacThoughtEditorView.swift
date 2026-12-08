@@ -52,34 +52,58 @@ struct MacThoughtEditorView: View {
     /// 嵌在右栏就地编辑时的结束回调：完成 / Esc / 删除 / 查看标签之后由宿主切回阅读态。
     /// nil = 作为弹窗打开，走系统 dismiss
     var onFinish: (() -> Void)?
+    var onArchiveThought: ((Thought) -> Void)?
     /// 编辑模式（传入已有想法 ID）
     let editingThoughtId: UUID?
+    /// 进入时是否自动把光标聚焦到正文（新建=true，列表点击=false，回车/双击=true）
+    var autoFocusOnAppear: Bool? = nil
+    /// 是否嵌在想法工作台右侧直接编辑（保存留在当前页，不退出）
+    var isInlineWorkspace: Bool = false
+    /// flomo 风格紧凑卡片模式（顶部快记输入框 / 信息流内就地编辑卡片）
+    var isCompactCard: Bool = false
+    /// 紧凑顶部输入框发布成功回调（宿主据此清空重置输入框并刷新信息流）
+    var onSubmitted: ((UUID) -> Void)?
+    /// 紧凑就地编辑点「取消」回调（放弃本次未提交修改并收起卡片）
+    var onCancel: (() -> Void)?
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "MacThoughtEditor")
 
     init(
         editingThoughtId: UUID?,
+        autoFocusOnAppear: Bool? = nil,
+        isInlineWorkspace: Bool = false,
+        isCompactCard: Bool = false,
         onSave: (() -> Void)? = nil,
         onCreated: ((UUID) -> Void)? = nil,
+        onSubmitted: ((UUID) -> Void)? = nil,
+        onCancel: (() -> Void)? = nil,
         onBrowseTag: ((String) -> Void)? = nil,
+        onArchiveThought: ((Thought) -> Void)? = nil,
         onDeleteThought: ((UUID) -> Void)? = nil,
         onFinish: (() -> Void)? = nil
     ) {
         self.editingThoughtId = editingThoughtId
+        self.autoFocusOnAppear = autoFocusOnAppear
+        self.isInlineWorkspace = isInlineWorkspace
+        self.isCompactCard = isCompactCard
         self.onSave = onSave
         self.onCreated = onCreated
+        self.onSubmitted = onSubmitted
+        self.onCancel = onCancel
         self.onBrowseTag = onBrowseTag
+        self.onArchiveThought = onArchiveThought
         self.onDeleteThought = onDeleteThought
         self.onFinish = onFinish
     }
 
-    // 作为弹窗打开时的尺寸（就地编辑时由右栏决定大小，全部不设）
-    private var sheetMinWidth: CGFloat? { onFinish == nil ? 720 : nil }
-    private var sheetIdealWidth: CGFloat? { onFinish == nil ? 820 : nil }
-    private var sheetMaxWidth: CGFloat? { onFinish == nil ? 880 : nil }
-    private var sheetMinHeight: CGFloat? { onFinish == nil ? 540 : nil }
-    private var sheetIdealHeight: CGFloat? { onFinish == nil ? 640 : nil }
-    private var sheetMaxHeight: CGFloat? { onFinish == nil ? 680 : nil }
+    // 作为独立弹窗打开时的尺寸（就地编辑与紧凑卡片模式下绝不设限高，避免上下出现黑边）
+    private var isModalSheet: Bool { !isInlineWorkspace && !isCompactCard && onFinish == nil }
+    private var sheetMinWidth: CGFloat? { isModalSheet ? 720 : nil }
+    private var sheetIdealWidth: CGFloat? { isModalSheet ? 820 : nil }
+    private var sheetMaxWidth: CGFloat? { isModalSheet ? 880 : nil }
+    private var sheetMinHeight: CGFloat? { isModalSheet ? 540 : nil }
+    private var sheetIdealHeight: CGFloat? { isModalSheet ? 640 : nil }
+    private var sheetMaxHeight: CGFloat? { isModalSheet ? 680 : nil }
 
     /// 结束本次编辑：弹窗宿主关弹窗，就地编辑宿主切回阅读态
     private func closeEditor() {
@@ -117,6 +141,8 @@ struct MacThoughtEditorView: View {
     @State private var caretRect: CGRect = .zero
     @State private var editorReloadToken = 0
     @State private var showStylePicker = false
+    /// 格式工具栏默认折叠（点击顶部「Aa」一键展开，让正文写字保持苹果备忘录式的克制留白）
+    @State private var showFormatToolbar = false
     /// 正文文档高度与图片缩略条高度：缩略条排在正文下方（短文紧跟，长文贴底）
     @State private var editorDocumentHeight: CGFloat = 0
     @State private var attachmentStripHeight: CGFloat = 0
@@ -161,6 +187,8 @@ struct MacThoughtEditorView: View {
     @State private var showDeleteConfirm = false
     /// 删除路径收口标志：onDisappear 兜底保存跳过，防止删除后凭内容重建一条
     @State private var didDeleteCurrentThought = false
+    /// 紧凑卡片模式：已主动发布或取消时，onDisappear 不重复写库
+    @State private var skipPersistOnDisappear = false
 
     /// 最大可插入数量（已落库附件 + 暂存图共用 9 张上限，与 iOS 同口径）
     private var remainingAttachmentSlots: Int {
@@ -183,49 +211,28 @@ struct MacThoughtEditorView: View {
             ?? (try? thoughtRepository.fetchByIdInternal(thoughtId))
     }
 
+    private var isDirty: Bool {
+        content != originalContent || styleNeedsSaving || selectedMood?.rawValue != originalMoodRaw
+    }
+
     // MARK: - Body
 
     var body: some View {
-        VStack(spacing: 0) {
-            if statusMessage != nil {
-                statusBanner
+        Group {
+            if isCompactCard {
+                compactCardBody
+            } else {
+                fullEditorBody
             }
-            recoveryBanner
-
-            MacEditorFormatToolbar(
-                onAction: { action in
-                    pendingEditorAction = action
-                },
-                onPickImage: {
-                    guard remainingAttachmentSlots > 0 else {
-                        showStatus(String(localized: "最多添加 9 张图片"), isError: true)
-                        return
-                    }
-                    showImagePicker = true
-                },
-                onDone: {
-                    finishEditing()
-                },
-                // 就地编辑下没有「记录 / 完成」之分，统一是「完成」
-                isComposingSession: isComposingSession && onFinish == nil,
-                formatState: typingFormatState,
-                canDeleteThought: currentThoughtId != nil,
-                onDeleteThought: {
-                    showDeleteConfirm = true
-                })
-
-            editorPaper
-
-            metadataBar
         }
-        .frame(
-            minWidth: sheetMinWidth, idealWidth: sheetIdealWidth, maxWidth: sheetMaxWidth,
-            minHeight: sheetMinHeight, idealHeight: sheetIdealHeight, maxHeight: sheetMaxHeight,
-            alignment: .top)
-        .background(Color.holoToolBackground)
-        // 就地编辑：Esc 结束（候选面板打开时 Esc 已被编辑器消费，走不到这里）
         .onExitCommand {
-            if onFinish != nil {
+            if isCompactCard {
+                if editingThoughtId != nil {
+                    cancelCompactEdit()
+                }
+            } else if isInlineWorkspace {
+                persistContent(shouldDismiss: false, notifyDataChange: true)
+            } else if onFinish != nil {
                 finishEditing()
             }
         }
@@ -239,9 +246,9 @@ struct MacThoughtEditorView: View {
             autoSaveTask = nil
             recoveryTask?.cancel()
             recoveryTask = nil
-            // 删除动作走 deleteCurrentThought：不能让兜底保存凭内容把已删想法重建一条
-            // （与 iOS 同口径）
-            guard !didDeleteCurrentThought else { return }
+            // 顶部新想法输入卡未点发布前不偷偷入库；删除或主动取消/发布后也不重复写库
+            guard !didDeleteCurrentThought, !skipPersistOnDisappear else { return }
+            if isCompactCard, editingThoughtId == nil { return }
             let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
             if case .failed = outcome {
                 Task { @MainActor in await writeRecoverySnapshot() }
@@ -249,11 +256,15 @@ struct MacThoughtEditorView: View {
         }
         .onChange(of: content) { _, newValue in
             guard newValue != originalContent else { return }
-            scheduleAutoSave()
+            if !(isCompactCard && editingThoughtId == nil) {
+                scheduleAutoSave()
+            }
             scheduleRecoverySnapshot()
         }
         .onChange(of: pendingImageItems) { _, _ in
-            scheduleAutoSave()
+            if !(isCompactCard && editingThoughtId == nil) {
+                scheduleAutoSave()
+            }
             scheduleRecoverySnapshot()
         }
         .onChange(of: triggerContext) { _, newValue in
@@ -341,6 +352,248 @@ struct MacThoughtEditorView: View {
         }
     }
 
+    // MARK: - 紧凑卡片形态（flomo 风格顶部快记盒 / 流内就地编辑卡片）
+
+    private var compactCardBody: some View {
+        let minHeight: CGFloat = editingThoughtId == nil ? 96 : 116
+        let dynamicHeight = min(max(editorDocumentHeight + 24, minHeight), 300)
+        return VStack(alignment: .leading, spacing: 0) {
+            if statusMessage != nil {
+                statusBanner
+            }
+            if editingThoughtId != nil {
+                recoveryBanner
+            }
+
+            MacRichTextEditor(
+                text: $content,
+                pendingAction: $pendingEditorAction,
+                formatState: $typingFormatState,
+                triggerContext: $triggerContext,
+                selectedToken: $selectedToken,
+                tokenMenuRect: $tokenMenuRect,
+                caretRect: $caretRect,
+                initialRichJSON: initialRichJSON,
+                presentationStyle: selectedStyle,
+                autoFocus: autoFocusOnAppear ?? (editingThoughtId != nil),
+                placeholder: editingThoughtId == nil
+                    ? String(localized: "现在的想法是…（输入 # 加标签，⌘↩ 直接记录）")
+                    : String(localized: "写点什么吧…"),
+                reloadToken: editorReloadToken,
+                onNodesChange: { newNodes in
+                    editorNodes = newNodes
+                    editorNodesLoaded = true
+                },
+                onSuggestionCommand: handleSuggestionKeyboardCommand,
+                suggestionKeyboardEnabled: triggerContext != nil,
+                suggestionKeyboardHasItems: !suggestionViewModel.visibleItems.isEmpty,
+                onCompositionChange: handleCompositionChange,
+                onDocumentHeightChange: { height in
+                    if editorDocumentHeight != height { editorDocumentHeight = height }
+                },
+                bottomContentInset: 4,
+                onConvertToTask: { selectedText, selectedRange in
+                    startTaskExtraction(selectedText: selectedText, selectedRange: selectedRange)
+                },
+                onPasteImages: handlePastedImages)
+            .frame(height: dynamicHeight)
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+            .overlay(alignment: .topLeading) {
+                suggestionOverlay
+            }
+            .overlay(alignment: .topLeading) {
+                tokenMenuOverlay
+            }
+
+            if !paperPhotoSources.isEmpty {
+                attachmentStrip
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
+            }
+
+            if showFormatToolbar {
+                MacEditorFormatToolbar(
+                    onAction: { action in pendingEditorAction = action },
+                    onPickImage: {
+                        guard remainingAttachmentSlots > 0 else {
+                            showStatus(String(localized: "最多添加 9 张图片"), isError: true)
+                            return
+                        }
+                        showImagePicker = true
+                    },
+                    onDone: { submitCompactCard() },
+                    isComposingSession: false,
+                    formatState: typingFormatState,
+                    canDeleteThought: false,
+                    onDeleteThought: {},
+                    showsDoneButton: false,
+                    showsMoreMenu: false)
+                .transition(.opacity)
+            }
+
+            MacThoughtCompactFooterBar(
+                isEditingExisting: editingThoughtId != nil,
+                characterCount: content.count,
+                canSubmit: hasContent,
+                showFormatToolbar: $showFormatToolbar,
+                selectedMood: $selectedMood,
+                onAction: { action in pendingEditorAction = action },
+                onPickImage: {
+                    guard remainingAttachmentSlots > 0 else {
+                        showStatus(String(localized: "最多添加 9 张图片"), isError: true)
+                        return
+                    }
+                    showImagePicker = true
+                },
+                onSelectMood: { mood in selectedMood = mood },
+                onCancel: { cancelCompactEdit() },
+                onSubmit: { submitCompactCard() }
+            )
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.holoToolSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(
+                    (editingThoughtId != nil || hasContent)
+                        ? Color.holoToolAction.opacity(0.6)
+                        : Color.holoToolBorder,
+                    lineWidth: 1
+                )
+        )
+    }
+
+    private func submitCompactCard() {
+        guard hasContent || editingThoughtId != nil else { return }
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+        if currentThoughtId == nil, !pendingImageItems.isEmpty {
+            guard case .saved = persistContent(shouldDismiss: false, notifyDataChange: false) else { return }
+        }
+        if !pendingImageItems.isEmpty, !isUploadingPendingImages {
+            startPendingImageUpload()
+        }
+        let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
+        if case .saved(let savedId) = outcome {
+            skipPersistOnDisappear = true
+            if editingThoughtId == nil {
+                onSubmitted?(savedId)
+            } else {
+                onFinish?()
+            }
+        }
+    }
+
+    private func cancelCompactEdit() {
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+        skipPersistOnDisappear = true
+        onCancel?()
+    }
+
+    // MARK: - 独立弹窗完整编辑器形态
+
+    private var fullEditorBody: some View {
+        VStack(spacing: 0) {
+            if statusMessage != nil {
+                statusBanner
+            }
+            recoveryBanner
+
+            MacThoughtEditorHeader(
+                dateText: currentThoughtObject?.formattedDate ?? String(localized: "新想法"),
+                isArchived: currentThoughtObject?.isArchived == true,
+                isDirty: isDirty,
+                isInlineWorkspace: isInlineWorkspace,
+                isComposingSession: isComposingSession && onFinish == nil,
+                showFormatToolbar: $showFormatToolbar,
+                selectedMood: $selectedMood,
+                selectedStyle: selectedStyle,
+                canManageThought: currentThoughtId != nil,
+                canArchiveThought: currentThoughtObject != nil && onArchiveThought != nil,
+                onSelectMood: { mood in
+                    selectedMood = mood
+                    if isInlineWorkspace {
+                        persistContent(shouldDismiss: false, notifyDataChange: true)
+                    } else {
+                        scheduleAutoSave()
+                    }
+                },
+                onOpenStyle: { showStylePicker = true },
+                onPickImage: {
+                    guard remainingAttachmentSlots > 0 else {
+                        showStatus(String(localized: "最多添加 9 张图片"), isError: true)
+                        return
+                    }
+                    showImagePicker = true
+                },
+                onAction: { action in
+                    pendingEditorAction = action
+                },
+                onSaveOrDone: {
+                    if isInlineWorkspace {
+                        saveInlineNow()
+                    } else {
+                        finishEditing()
+                    }
+                },
+                onArchive: {
+                    if let thought = currentThoughtObject {
+                        onArchiveThought?(thought)
+                    }
+                },
+                onCopy: copyCurrentThought,
+                onDelete: { showDeleteConfirm = true })
+
+            if showFormatToolbar {
+                MacEditorFormatToolbar(
+                    onAction: { action in
+                        pendingEditorAction = action
+                    },
+                    onPickImage: {
+                        guard remainingAttachmentSlots > 0 else {
+                            showStatus(String(localized: "最多添加 9 张图片"), isError: true)
+                            return
+                        }
+                        showImagePicker = true
+                    },
+                    onDone: { saveInlineNow() },
+                    isComposingSession: false,
+                    formatState: typingFormatState,
+                    canDeleteThought: false,
+                    onDeleteThought: {},
+                    showsDoneButton: false,
+                    showsMoreMenu: false)
+                .transition(.opacity)
+            }
+
+            editorPaper
+        }
+        .frame(
+            minWidth: sheetMinWidth, idealWidth: sheetIdealWidth, maxWidth: sheetMaxWidth,
+            minHeight: sheetMinHeight, idealHeight: sheetIdealHeight, maxHeight: sheetMaxHeight,
+            alignment: .top)
+        .background(Color.holoToolBackground)
+        .background {
+            Button("") {
+                if isInlineWorkspace {
+                    saveInlineNow()
+                } else {
+                    finishEditing()
+                }
+            }
+            .keyboardShortcut("s", modifiers: .command)
+            .frame(width: 0, height: 0)
+            .opacity(0.001)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     // MARK: - 纸面（编辑器主体）
 
     private var editorPaper: some View {
@@ -365,7 +618,7 @@ struct MacThoughtEditorView: View {
                         caretRect: $caretRect,
                         initialRichJSON: initialRichJSON,
                         presentationStyle: selectedStyle,
-                        autoFocus: !isEditing,
+                        autoFocus: autoFocusOnAppear ?? !isEditing,
                         placeholder: String(localized: "写点什么吧…"),
                         reloadToken: editorReloadToken,
                         onNodesChange: { newNodes in
@@ -408,9 +661,10 @@ struct MacThoughtEditorView: View {
                     ThoughtPaperFooter(style: selectedStyle)
                 }
             }
-            .padding(.horizontal, selectedStyle == .plain
-                ? HoloSpacing.lg
-                : selectedStyle.textInset)
+            .padding(.horizontal, selectedStyle == .plain ? 32 : selectedStyle.textInset)
+            .padding(.top, selectedStyle == .plain ? 14 : 0)
+            .frame(maxWidth: 740)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(selectedStyle.editorPaper)
         .frame(maxHeight: .infinity)
@@ -428,94 +682,7 @@ struct MacThoughtEditorView: View {
         }
     }
 
-    // MARK: - 底部属性区（心情 / 样式）
-
-    private var metadataBar: some View {
-        HStack(spacing: 8) {
-            moodMenu
-            Spacer(minLength: 0)
-            styleButton
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color.holoToolBackground)
-        .overlay(alignment: .top) {
-            HoloHairlineDivider()
-        }
-    }
-
-    /// 心情：收进一个菜单（原来把 7 种心情全部平铺在底部，占满一整行）
-    private var moodMenu: some View {
-        Menu {
-            Button {
-                selectedMood = nil
-                scheduleAutoSave()
-            } label: {
-                if selectedMood == nil {
-                    Label(String(localized: "无"), systemImage: "checkmark")
-                } else {
-                    Text(String(localized: "无"))
-                }
-            }
-            Divider()
-            ForEach(ThoughtMoodType.allCases, id: \.self) { mood in
-                Button {
-                    selectedMood = mood
-                    scheduleAutoSave()
-                } label: {
-                    if selectedMood == mood {
-                        Label("\(mood.emoji) \(mood.displayName)", systemImage: "checkmark")
-                    } else {
-                        Text("\(mood.emoji) \(mood.displayName)")
-                    }
-                }
-            }
-        } label: {
-            metaPill(title: selectedMood?.displayName ?? String(localized: "心情")) {
-                if let mood = selectedMood {
-                    Text(mood.emoji)
-                } else {
-                    Image(systemName: "face.smiling").font(.system(size: 11, weight: .medium))
-                }
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel(String(localized: "心情"))
-    }
-
-    /// 记录样式：打开带预览的样式选择面板
-    private var styleButton: some View {
-        Button {
-            showStylePicker = true
-        } label: {
-            metaPill(title: selectedStyle == .plain ? String(localized: "样式") : selectedStyle.title) {
-                ThoughtStyleSignature(style: selectedStyle)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "记录样式：\(selectedStyle.title)"))
-    }
-
-    /// 底部属性栏的小按钮：图标 + 文字，淡墨底
-    private func metaPill<Leading: View>(title: String, @ViewBuilder leading: () -> Leading) -> some View {
-        HStack(spacing: 5) {
-            leading()
-            Text(title)
-                .font(.system(size: 12))
-                .foregroundColor(.holoToolTextSecondary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.holoToolText.opacity(0.05)))
-        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-    }
-
-    // MARK: - 状态提示（macOS 无全局 Toast 窗口，编辑器内联呈现）
+    // MARK: - 顶部状态与复制（心情/样式/菜单已收敛到 MacThoughtEditorHeader）
 
     private var statusBanner: some View {
         HStack(spacing: HoloSpacing.sm) {
@@ -1014,6 +1181,38 @@ struct MacThoughtEditorView: View {
         closeEditor()
     }
 
+    /// 工作台就地保存（⌘S / ⌘↩ / 点「保存」）：立即落库但不关闭右侧编辑画布
+    private func saveInlineNow() {
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+        if currentThoughtId == nil, !pendingImageItems.isEmpty {
+            guard case .saved = persistContent(shouldDismiss: false, notifyDataChange: false) else { return }
+        }
+        if !pendingImageItems.isEmpty, !isUploadingPendingImages {
+            startPendingImageUpload()
+        }
+        let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
+        if case .saved = outcome {
+            showStatus(String(localized: "已保存"), isError: false)
+        }
+    }
+
+    private func copyCurrentThought() {
+        let plain = visibleEditorTextIfLoaded()
+        let textToCopy = plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? content : plain
+        guard !textToCopy.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(textToCopy, forType: .string)
+        showStatus(String(localized: "已复制文字"), isError: false)
+    }
+
+    private func visibleEditorTextIfLoaded() -> String {
+        let nodes = editorNodesLoaded
+            ? editorNodes
+            : RichContentSerializer.nodes(richJSON: initialRichJSON, fallbackPlainText: content)
+        return MarkdownTextView.visiblePlainText(from: nodes)
+    }
+
     /// 「完成」主动作：先落库并核对附件，成功才关闭；失败留在页面
     private func finishEditing() {
         autoSaveTask?.cancel()
@@ -1431,5 +1630,415 @@ private struct MacPendingImageItem: Identifiable, Equatable {
 
     static func == (lhs: MacPendingImageItem, rhs: MacPendingImageItem) -> Bool {
         lhs.id == rhs.id
+    }
+}
+
+// MARK: - MacThoughtEditorHeader（克制纸本编辑顶栏，与正文画布分结构体隔离体量）
+
+private struct MacThoughtEditorHeader: View {
+    let dateText: String
+    let isArchived: Bool
+    let isDirty: Bool
+    let isInlineWorkspace: Bool
+    let isComposingSession: Bool
+    @Binding var showFormatToolbar: Bool
+    @Binding var selectedMood: ThoughtMoodType?
+    let selectedStyle: ThoughtStyle
+    let canManageThought: Bool
+    let canArchiveThought: Bool
+    let onSelectMood: (ThoughtMoodType?) -> Void
+    let onOpenStyle: () -> Void
+    let onPickImage: () -> Void
+    let onAction: (MarkdownEditorAction) -> Void
+    let onSaveOrDone: () -> Void
+    let onArchive: () -> Void
+    let onCopy: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(dateText)
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundColor(.holoToolTextSecondary)
+                .lineLimit(1)
+
+            if isArchived {
+                Text(String(localized: "已归档"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.holoTextPlaceholder)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.holoToolText.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            }
+
+            if isInlineWorkspace {
+                Text(isDirty ? String(localized: "· 未保存") : String(localized: "· 已保存"))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(isDirty ? .holoToolAction : .holoTextPlaceholder)
+            }
+
+            Spacer(minLength: 12)
+
+            // 心情选择器
+            Menu {
+                Button {
+                    onSelectMood(nil)
+                } label: {
+                    if selectedMood == nil {
+                        Label(String(localized: "无"), systemImage: "checkmark")
+                    } else {
+                        Text(String(localized: "无"))
+                    }
+                }
+                Divider()
+                ForEach(ThoughtMoodType.allCases, id: \.self) { mood in
+                    Button {
+                        onSelectMood(mood)
+                    } label: {
+                        if selectedMood == mood {
+                            Label("\(mood.emoji) \(mood.displayName)", systemImage: "checkmark")
+                        } else {
+                            Text("\(mood.emoji) \(mood.displayName)")
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if let mood = selectedMood {
+                        Text(mood.emoji)
+                        Text(mood.displayName)
+                            .font(.system(size: 12))
+                            .foregroundColor(.holoToolTextSecondary)
+                    } else {
+                        Image(systemName: "face.smiling")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .holoHover()
+            .help(String(localized: "心情"))
+
+            // 纸张样式
+            Button(action: onOpenStyle) {
+                HStack(spacing: 4) {
+                    ThoughtStyleSignature(style: selectedStyle)
+                    if selectedStyle != .plain {
+                        Text(selectedStyle.title)
+                            .font(.system(size: 12))
+                            .foregroundColor(.holoToolTextSecondary)
+                    }
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .help(String(localized: "纸张样式"))
+
+            // 插图
+            Button(action: onPickImage) {
+                Image(systemName: "photo")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .help(String(localized: "插入图片"))
+
+            // Aa 格式工具条开关
+            Button {
+                withAnimation(HoloAnimation.quick) {
+                    showFormatToolbar.toggle()
+                }
+            } label: {
+                Text("Aa")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(showFormatToolbar ? .holoToolAction : .holoToolTextSecondary)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(showFormatToolbar ? Color.holoToolAction.opacity(0.12) : .clear)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .help(showFormatToolbar ? String(localized: "收起格式工具栏") : String(localized: "展开格式工具栏"))
+
+            // 保存 / 完成
+            Button(action: onSaveOrDone) {
+                let buttonTitle = isInlineWorkspace
+                    ? String(localized: "保存")
+                    : (isComposingSession ? String(localized: "记录") : String(localized: "完成"))
+                let emphasize = !isInlineWorkspace || isDirty
+                Text(buttonTitle)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(emphasize ? .holoToolOnAction : .holoToolTextSecondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(
+                        Capsule().fill(emphasize ? Color.holoToolAction : Color.holoToolText.opacity(0.06))
+                    )
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .keyboardShortcut(.return, modifiers: .command)
+            .help(isInlineWorkspace ? String(localized: "立即保存 (⌘S / ⌘↩)") : String(localized: "完成 (⌘↩)"))
+
+            // 更多动作
+            Menu {
+                Button {
+                    onAction(.insertTriggerCharacter("#"))
+                } label: {
+                    Label(String(localized: "插入 # 标签"), systemImage: "number")
+                }
+                Button {
+                    onAction(.insertTriggerCharacter("@"))
+                } label: {
+                    Label(String(localized: "插入 @ 引用"), systemImage: "at")
+                }
+                Button {
+                    onAction(.clearFormatting)
+                } label: {
+                    Label(String(localized: "清除格式（⌘\\）"), systemImage: "textformat")
+                }
+                Divider()
+                Button {
+                    onAction(.convertToTask)
+                } label: {
+                    Label(String(localized: "转为任务"), systemImage: "checklist")
+                }
+                .accessibilityIdentifier("mac.thought.convertToTask")
+
+                Button(action: onCopy) {
+                    Label(String(localized: "复制文字"), systemImage: "doc.on.doc")
+                }
+
+                if canArchiveThought {
+                    Button(action: onArchive) {
+                        Label(
+                            isArchived ? String(localized: "移出归档") : String(localized: "归档"),
+                            systemImage: "archivebox"
+                        )
+                    }
+                }
+
+                if canManageThought {
+                    Divider()
+                    Button(role: .destructive, action: onDelete) {
+                        Label(String(localized: "删除想法"), systemImage: "trash")
+                    }
+                    .accessibilityIdentifier("mac.thought.deleteThoughtMenuItem")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .holoHover()
+            .accessibilityLabel(String(localized: "更多操作"))
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 46)
+        .background(Color.holoToolBackground)
+        .overlay(alignment: .bottom) {
+            HoloHairlineDivider()
+        }
+    }
+}
+
+// MARK: - MacThoughtCompactFooterBar（flomo 风格紧凑输入框底部单行工具栏）
+
+private struct MacThoughtCompactFooterBar: View {
+    let isEditingExisting: Bool
+    let characterCount: Int
+    let canSubmit: Bool
+    @Binding var showFormatToolbar: Bool
+    @Binding var selectedMood: ThoughtMoodType?
+    let onAction: (MarkdownEditorAction) -> Void
+    let onPickImage: () -> Void
+    let onSelectMood: (ThoughtMoodType?) -> Void
+    let onCancel: () -> Void
+    let onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            iconButton("number", help: String(localized: "插入 # 标签")) {
+                onAction(.insertTriggerCharacter("#"))
+            }
+            iconButton("photo", help: String(localized: "插入图片")) {
+                onPickImage()
+            }
+
+            divider
+
+            Button {
+                withAnimation(HoloAnimation.quick) {
+                    showFormatToolbar.toggle()
+                }
+            } label: {
+                Text("Aa")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(showFormatToolbar ? .holoToolAction : .holoToolTextSecondary)
+                    .frame(width: 28, height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(showFormatToolbar ? Color.holoToolAction.opacity(0.12) : .clear)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .help(showFormatToolbar ? String(localized: "收起格式条") : String(localized: "展开格式条"))
+
+            iconButton("list.bullet", help: String(localized: "无序列表")) {
+                onAction(.insertUnorderedList)
+            }
+            iconButton("list.number", help: String(localized: "有序列表")) {
+                onAction(.insertOrderedList)
+            }
+
+            divider
+
+            iconButton("at", help: String(localized: "引用想法")) {
+                onAction(.insertTriggerCharacter("@"))
+            }
+
+            Menu {
+                Button {
+                    onSelectMood(nil)
+                } label: {
+                    if selectedMood == nil {
+                        Label(String(localized: "无"), systemImage: "checkmark")
+                    } else {
+                        Text(String(localized: "无"))
+                    }
+                }
+                Divider()
+                ForEach(ThoughtMoodType.allCases, id: \.self) { mood in
+                    Button {
+                        onSelectMood(mood)
+                    } label: {
+                        if selectedMood == mood {
+                            Label("\(mood.emoji) \(mood.displayName)", systemImage: "checkmark")
+                        } else {
+                            Text("\(mood.emoji) \(mood.displayName)")
+                        }
+                    }
+                }
+            } label: {
+                Group {
+                    if let mood = selectedMood {
+                        Text(mood.emoji)
+                            .font(.system(size: 13))
+                    } else {
+                        Image(systemName: "face.smiling")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+                    }
+                }
+                .frame(width: 28, height: 26)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .holoHover()
+            .help(String(localized: "心情"))
+
+            Spacer(minLength: 8)
+
+            if isEditingExisting {
+                Button(action: onCancel) {
+                    Text(String(localized: "取消"))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+                .help(String(localized: "放弃修改 (Esc)"))
+
+                Button(action: onSubmit) {
+                    Text(String(localized: "保存 ⌘↩"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.holoToolOnAction)
+                        .padding(.horizontal, 12)
+                        .frame(height: 26)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.holoToolAction)
+                        )
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+                .keyboardShortcut(.return, modifiers: .command)
+                .help(String(localized: "保存修改 (⌘↩)"))
+            } else {
+                if characterCount > 0 {
+                    Text("\(characterCount)")
+                        .font(.system(size: 11.5))
+                        .monospacedDigit()
+                        .foregroundColor(.holoTextPlaceholder)
+                        .padding(.trailing, 4)
+                }
+
+                Button(action: onSubmit) {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(canSubmit ? .holoToolOnAction : .holoTextPlaceholder)
+                        .frame(width: 38, height: 26)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(canSubmit ? Color.holoToolAction : Color.holoToolText.opacity(0.08))
+                        )
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+                .disabled(!canSubmit)
+                .keyboardShortcut(.return, modifiers: .command)
+                .help(String(localized: "记录想法 (⌘↩)"))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
+    private func iconButton(_ systemName: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.holoToolTextSecondary)
+                .frame(width: 28, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .holoHover()
+        .help(help)
+    }
+
+    private var divider: some View {
+        Color.holoToolBorder.opacity(0.7)
+            .frame(width: 0.5, height: 14)
+            .padding(.horizontal, 3)
     }
 }

@@ -21,6 +21,8 @@ struct MacEditorFormatToolbar: View {
     var formatState: TypingFormatState
     var canDeleteThought: Bool
     var onDeleteThought: () -> Void
+    var showsDoneButton: Bool = true
+    var showsMoreMenu: Bool = true
 
     private var hasCustomColor: Bool {
         guard let hex = formatState.colorHex?.uppercased() else { return false }
@@ -28,119 +30,126 @@ struct MacEditorFormatToolbar: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
-            toolButton("number", String(localized: "标签"), help: String(localized: "插入 # 标签")) {
-                onAction(.insertTriggerCharacter("#"))
-            }
-            toolButton("at", String(localized: "引用想法"), help: String(localized: "插入 @ 引用")) {
-                onAction(.insertTriggerCharacter("@"))
-            }
-            toolButton("photo", String(localized: "插入图片"), help: String(localized: "从文件选择图片")) {
-                onPickImage()
+        HStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    toolButton("number", String(localized: "标签"), help: String(localized: "插入 # 标签")) {
+                        onAction(.insertTriggerCharacter("#"))
+                    }
+                    toolButton("at", String(localized: "引用想法"), help: String(localized: "插入 @ 引用")) {
+                        onAction(.insertTriggerCharacter("@"))
+                    }
+                    toolButton("photo", String(localized: "插入图片"), help: String(localized: "从文件选择图片")) {
+                        onPickImage()
+                    }
+
+                    separator
+
+                    headingMenuButton
+
+                    toolButton(
+                        "bold",
+                        String(localized: "加粗"),
+                        help: String(localized: "加粗（⌘B）"),
+                        active: formatState.isBold
+                    ) {
+                        onAction(.toggleBold)
+                    }
+                    toolButton(
+                        "italic",
+                        String(localized: "斜体"),
+                        help: String(localized: "斜体（⌘I）"),
+                        active: formatState.isItalic
+                    ) {
+                        onAction(.toggleItalic)
+                    }
+                    toolButton(
+                        "underline",
+                        String(localized: "下划线"),
+                        help: String(localized: "下划线（⌘U）"),
+                        active: formatState.isUnderline
+                    ) {
+                        onAction(.toggleUnderline)
+                    }
+                    toolButton(
+                        "strikethrough",
+                        String(localized: "删除线"),
+                        help: String(localized: "删除线（⌘⇧X）"),
+                        active: formatState.isStrikethrough
+                    ) {
+                        onAction(.toggleStrikethrough)
+                    }
+                    toolButton(
+                        "chevron.left.forwardslash.chevron.right",
+                        String(localized: "行内代码"),
+                        help: String(localized: "行内代码（⌘E）"),
+                        active: formatState.isInlineCode
+                    ) {
+                        onAction(.toggleInlineCode)
+                    }
+                    colorMenuButton
+
+                    separator
+
+                    toolButton(
+                        "list.bullet",
+                        String(localized: "无序列表"),
+                        help: String(localized: "无序列表（⌘⇧8）"),
+                        active: formatState.activeListKind == .unordered
+                    ) {
+                        onAction(.insertUnorderedList)
+                    }
+                    toolButton(
+                        "list.number",
+                        String(localized: "有序列表"),
+                        help: String(localized: "有序列表（⌘⇧7）"),
+                        active: formatState.activeListKind == .ordered
+                    ) {
+                        onAction(.insertOrderedList)
+                    }
+                    toolButton(
+                        "checklist",
+                        String(localized: "待办列表"),
+                        help: String(localized: "待办列表（⌘⇧9）"),
+                        active: formatState.activeListKind == .checklist
+                    ) {
+                        onAction(.toggleChecklist)
+                    }
+                    toolButton(
+                        "text.quote",
+                        String(localized: "引用"),
+                        help: String(localized: "引用（⌘⇧.）"),
+                        active: formatState.isBlockquote
+                    ) {
+                        onAction(.toggleBlockquote)
+                    }
+                    toolButton(
+                        "minus",
+                        String(localized: "分割线"),
+                        help: String(localized: "插入分割线")
+                    ) {
+                        onAction(.insertHorizontalRule)
+                    }
+                }
+                .padding(.vertical, 4)
             }
 
-            separator
-
-            headingMenuButton
-
-            toolButton(
-                "bold",
-                String(localized: "加粗"),
-                help: String(localized: "加粗（⌘B）"),
-                active: formatState.isBold
-            ) {
-                onAction(.toggleBold)
+            if showsMoreMenu || showsDoneButton {
+                Spacer(minLength: 8)
             }
-            toolButton(
-                "italic",
-                String(localized: "斜体"),
-                help: String(localized: "斜体（⌘I）"),
-                active: formatState.isItalic
-            ) {
-                onAction(.toggleItalic)
+            if showsMoreMenu {
+                moreMenu
             }
-            toolButton(
-                "underline",
-                String(localized: "下划线"),
-                help: String(localized: "下划线（⌘U）"),
-                active: formatState.isUnderline
-            ) {
-                onAction(.toggleUnderline)
+            if showsDoneButton {
+                doneButton
             }
-            toolButton(
-                "strikethrough",
-                String(localized: "删除线"),
-                help: String(localized: "删除线（⌘⇧X）"),
-                active: formatState.isStrikethrough
-            ) {
-                onAction(.toggleStrikethrough)
-            }
-            toolButton(
-                "chevron.left.forwardslash.chevron.right",
-                String(localized: "行内代码"),
-                help: String(localized: "行内代码（⌘E）"),
-                active: formatState.isInlineCode
-            ) {
-                onAction(.toggleInlineCode)
-            }
-            colorMenuButton
-
-            separator
-
-            toolButton(
-                "list.bullet",
-                String(localized: "无序列表"),
-                help: String(localized: "无序列表（⌘⇧8）"),
-                active: formatState.activeListKind == .unordered
-            ) {
-                onAction(.insertUnorderedList)
-            }
-            toolButton(
-                "list.number",
-                String(localized: "有序列表"),
-                help: String(localized: "有序列表（⌘⇧7）"),
-                active: formatState.activeListKind == .ordered
-            ) {
-                onAction(.insertOrderedList)
-            }
-            toolButton(
-                "checklist",
-                String(localized: "待办列表"),
-                help: String(localized: "待办列表（⌘⇧9）"),
-                active: formatState.activeListKind == .checklist
-            ) {
-                onAction(.toggleChecklist)
-            }
-            toolButton(
-                "text.quote",
-                String(localized: "引用"),
-                help: String(localized: "引用（⌘⇧.）"),
-                active: formatState.isBlockquote
-            ) {
-                onAction(.toggleBlockquote)
-            }
-            toolButton(
-                "minus",
-                String(localized: "分割线"),
-                help: String(localized: "插入分割线")
-            ) {
-                onAction(.insertHorizontalRule)
-            }
-
-            separator
-
-            moreMenu
-
-            Spacer(minLength: 12)
-
-            doneButton
         }
-        .padding(.horizontal, 10)
-        .frame(height: 44)
+        .padding(.horizontal, 14)
+        .frame(height: 38)
         .frame(maxWidth: .infinity)
-        .background(Color.holoToolSurface)
-        .overlay(alignment: .top) {
-            Color.holoToolBorder.opacity(0.5).frame(height: 0.5)
+        .background(Color.holoToolBackground)
+        .overlay(alignment: .bottom) {
+            HoloHairlineDivider()
         }
     }
 
@@ -355,6 +364,7 @@ struct MacEditorFormatToolbar: View {
                         .fill(active ? Color.holoPrimary.opacity(0.1) : .clear))
         }
         .buttonStyle(.plain)
+        .holoHover()
         .help(help)
         .accessibilityLabel(label)
     }

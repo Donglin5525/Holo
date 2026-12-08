@@ -176,7 +176,7 @@ struct ChatInputView: View {
                     }
                 )
             #else
-            // macOS：TextEditor 保留纯回车换行；发送统一走 ⌘+回车（与右下发送键快捷键一致）
+            // macOS：纯回车发送（IME 组字态不拦截），Shift+回车换行；同时保留 ⌘+回车 快捷发送
             ZStack(alignment: .topLeading) {
                 Text((viewModel.inputText.isEmpty ? " " : viewModel.inputText) + "\n")
                     .holoText(.body)
@@ -188,7 +188,7 @@ struct ChatInputView: View {
                     .accessibilityHidden(true)
 
                 if viewModel.inputText.isEmpty {
-                    Text(String(localized: "告诉 Holo 发生了什么…"))
+                    Text(String(localized: "告诉 Holo 发生了什么…（↩ 发送 · ⇧↩ 换行）"))
                         .holoText(.body)
                         .foregroundColor(.holoToolTextSecondary.opacity(0.65))
                         .padding(.top, 10)
@@ -203,6 +203,11 @@ struct ChatInputView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 6)
                     .padding(.trailing, 6)
+                    .macReturnToSubmit(
+                        isFocused: isInputFocused,
+                        canSubmit: { canSend && !viewModel.isStreaming },
+                        onSubmit: { Task { await viewModel.sendMessage() } }
+                    )
                     .simultaneousGesture(
                         TapGesture().onEnded {
                             onInputActivated()
@@ -213,6 +218,8 @@ struct ChatInputView: View {
 
             // 工具行：左图片/语音，右发送（生成中切停止键），始终锚在舱底
             HStack(spacing: 4) {
+                // Mac 版无截图记账能力，隐藏图片识别入口
+                #if !os(macOS)
                 // 截图识别入口：拍照或选相册图（小票/支付截图）
                 Button {
                     showImageSourceDialog = true
@@ -229,6 +236,7 @@ struct ChatInputView: View {
                 }
                 .disabled(viewModel.isStreaming || isLoadingPick)
                 .accessibilityLabel(String(localized: "图片识别记账"))
+                #endif
 
                 Button {
                     onVoiceInputTap()
@@ -237,7 +245,9 @@ struct ChatInputView: View {
                         .font(.system(size: 20, weight: .medium))
                         .foregroundColor(voiceButtonColor)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(viewModel.isStreaming)
                 .accessibilityLabel(String(localized: "语音输入"))
 
@@ -259,7 +269,9 @@ struct ChatInputView: View {
                                 Circle().strokeBorder(Color.holoToolAction.opacity(0.28), lineWidth: 1)
                             }
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .keyboardShortcut(".", modifiers: .command)
                     .accessibilityLabel(String(localized: "停止生成"))
                     .transition(sendStopSwapTransition)
@@ -276,7 +288,9 @@ struct ChatInputView: View {
                             .clipShape(Circle())
                             .shadow(color: canSend ? Color.holoPrimary.opacity(0.38) : .clear, radius: 7, y: 3)
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(!canSend)
                     .animation(HoloAnimation.quick, value: canSend)
                     // 外接键盘 Cmd+回车发送。纯回车保留换行（TextField 竖轴默认行为），
@@ -310,6 +324,7 @@ struct ChatInputView: View {
         .frame(maxWidth: .infinity)
         .animation(HoloAnimation.standard, value: viewModel.continuationDraft != nil)
         .animation(HoloAnimation.standard, value: viewModel.insightFollowUpDraft != nil)
+        #if !os(macOS)
         .holoBottomActionSheet(
             isPresented: $showImageSourceDialog,
             title: String(localized: "识别图片记账"),
@@ -374,6 +389,7 @@ struct ChatInputView: View {
             pickedItems = []
             loadAndForward(item: newItem)
         }
+        #endif
         .onAppear { consumeInputFocusSignal() }
         .onChange(of: inputFocusTrigger) { _, _ in consumeInputFocusSignal() }
     }

@@ -327,7 +327,8 @@ struct ChatView: View {
             CloudAnalysisPrivacySheet {
                 viewModel.confirmCloudPrivacyAndContinue()
             }
-            .presentationDetents([.medium])
+            // 内容会超出现在的高度：补全屏档，底部不再被切掉
+            .presentationDetents([.medium, .large])
         }
         #if canImport(UIKit)
         .fullScreenCover(isPresented: $viewModel.showGoalDraftReview) {
@@ -1284,6 +1285,59 @@ private struct ChatNavBar: View {
     let onOpenSettings: () -> Void
 
     var body: some View {
+        #if os(macOS)
+        if !showsCloseButton {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Text("HOLO AI")
+                        .font(.system(size: 12, weight: .semibold))
+                        .tracking(1.2)
+                        .foregroundColor(.holoToolTextSecondary)
+
+                    Spacer()
+
+                    Button(action: onOpenMemory) {
+                        Text("记忆")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.holoToolAction)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                    .accessibilityLabel(Text("记忆"))
+                    .accessibilityIdentifier("chat.nav.memoryCenter")
+
+                    Button(action: onOpenSettings) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                    .help(String(localized: "HoloAI 设置"))
+                    .accessibilityIdentifier("chat.nav.aiSettings")
+                    .accessibilityLabel(Text("HoloAI 设置"))
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+
+                HoloHairlineDivider()
+            }
+            .background(Color.holoToolBackground)
+            .zIndex(1)
+        } else {
+            standardNavBar
+        }
+        #else
+        standardNavBar
+        #endif
+    }
+
+    private var standardNavBar: some View {
         HStack {
             if showsCloseButton {
                 Button(action: onClose) {
@@ -1294,6 +1348,7 @@ private struct ChatNavBar: View {
                         .background(Color.holoToolTextSecondary.opacity(0.1))
                         .cornerRadius(16)
                 }
+                .buttonStyle(.plain)
             } else {
                 // 保持中间「HOLO AI」标题在对称居中位置
                 Color.clear.frame(width: 76, height: 32)
@@ -1316,6 +1371,7 @@ private struct ChatNavBar: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityLabel(Text("记忆"))
             .accessibilityIdentifier("chat.nav.memoryCenter")
 
@@ -1329,6 +1385,7 @@ private struct ChatNavBar: View {
                     .background(Color.holoToolTextSecondary.opacity(0.1))
                     .cornerRadius(16)
             }
+            .buttonStyle(.plain)
             .accessibilityIdentifier("chat.nav.aiSettings")
             .accessibilityLabel(Text("HoloAI 设置"))
         }
@@ -1347,6 +1404,47 @@ private struct ChatUnconfiguredView: View {
     let onOpenConsent: () -> Void
 
     var body: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("HOLO AI")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.6)
+                .foregroundColor(.holoToolTextSecondary)
+                .padding(.bottom, 10)
+
+            Text(isGranted ? "AI 服务暂时不可用" : "开启 AI 数据处理授权")
+                .font(.holoEditorialSerifFixed(size: 26, bold: true))
+                .foregroundColor(.holoToolText)
+                .padding(.bottom, 10)
+
+            Text(isGranted
+                 ? "请稍后重试或检查当前网络连接。"
+                 : "开启后可使用对话整理、日常建议与周期回放；只发送完成当前功能所需的必要上下文。")
+                .font(.system(size: 14))
+                .foregroundColor(.holoToolTextSecondary)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HoloHairlineDivider()
+                .padding(.vertical, 22)
+
+            if !isGranted {
+                Button(action: onOpenConsent) {
+                    Text("开启授权")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.holoToolOnAction)
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 10)
+                        .background(Color.holoToolAction, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: 400, alignment: .leading)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #else
         VStack(spacing: 24) {
             Image(systemName: isGranted ? "bubble.left.and.bubble.right.fill" : "lock.shield.fill")
                 .font(.system(size: 60, weight: .light))
@@ -1377,11 +1475,13 @@ private struct ChatUnconfiguredView: View {
                         .padding(.vertical, 12)
                         .background(Color.holoPrimary, in: Capsule())
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding()
         // 授权提示与服务异常页都占满导航栏下方的空间，避免整列随内容高度居中。
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
     }
 }
 

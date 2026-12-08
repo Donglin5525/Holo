@@ -19,18 +19,30 @@ final class KeychainService {
 
     private init() {}
 
+    // MARK: - Base Query
+
+    /// 跨平台通用密码查询底座：macOS 统一走 Data Protection Keychain，
+    /// 避免传统登录钥匙串把权限死绑到单次构建签名导致每次发版/重编弹密码框。
+    nonisolated static func baseQuery(account: String) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: account
+        ]
+        #if os(macOS)
+        query[kSecUseDataProtectionKeychain as String] = kCFBooleanTrue as Any
+        #endif
+        return query
+    }
+
     // MARK: - Base CRUD
 
     func save(key: String, data: Data) throws {
         // 先删除已有的
         try? delete(key: key)
 
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]
+        var query = Self.baseQuery(account: key)
+        query[kSecValueData as String] = data
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
 
         let status = SecItemAdd(query as CFDictionary, nil)
 
@@ -41,12 +53,9 @@ final class KeychainService {
     }
 
     func load(key: String) throws -> Data? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
+        var query = Self.baseQuery(account: key)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
@@ -63,10 +72,7 @@ final class KeychainService {
     }
 
     func delete(key: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key
-        ]
+        let query = Self.baseQuery(account: key)
 
         let status = SecItemDelete(query as CFDictionary)
 
@@ -118,13 +124,9 @@ final class KeychainService {
     /// 非主线程安全的 AI 配置读取（可在任意线程调用）
     /// 使用 nonisolated static 避免 @MainActor 限制，解决真机上 SecItemCopyMatching 阻塞主线程的问题
     nonisolated static func loadAIConfigOffMain() throws -> AIProviderConfig? {
-        let key = "com.holo.ai.config"
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
+        var query = baseQuery(account: "com.holo.ai.config")
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
@@ -189,18 +191,12 @@ final class KeychainService {
         let data = try JSONEncoder().encode(config)
 
         // 先删除已有的
-        let deleteQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key
-        ]
+        let deleteQuery = baseQuery(account: key)
         SecItemDelete(deleteQuery as CFDictionary)
 
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]
+        var query = baseQuery(account: key)
+        query[kSecValueData as String] = data
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
 
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -212,11 +208,7 @@ final class KeychainService {
 
     /// 非主线程安全的 AI 配置删除（可在任意线程调用）
     nonisolated static func deleteAIConfigOffMain() throws {
-        let key = "com.holo.ai.config"
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key
-        ]
+        let query = baseQuery(account: "com.holo.ai.config")
 
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
@@ -229,12 +221,9 @@ final class KeychainService {
     // MARK: - Voice Recognition Config
 
     nonisolated static func loadVoiceRecognitionConfigOffMain() throws -> VoiceRecognitionConfig? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: voiceRecognitionConfigKey,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
+        var query = baseQuery(account: voiceRecognitionConfigKey)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
@@ -253,18 +242,12 @@ final class KeychainService {
     nonisolated static func saveVoiceRecognitionConfigOffMain(_ config: VoiceRecognitionConfig) throws {
         let data = try JSONEncoder().encode(config)
 
-        let deleteQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: voiceRecognitionConfigKey
-        ]
+        let deleteQuery = baseQuery(account: voiceRecognitionConfigKey)
         SecItemDelete(deleteQuery as CFDictionary)
 
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: voiceRecognitionConfigKey,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]
+        var query = baseQuery(account: voiceRecognitionConfigKey)
+        query[kSecValueData as String] = data
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
 
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -275,10 +258,7 @@ final class KeychainService {
     }
 
     nonisolated static func deleteVoiceRecognitionConfigOffMain() throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: voiceRecognitionConfigKey
-        ]
+        let query = baseQuery(account: voiceRecognitionConfigKey)
 
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {

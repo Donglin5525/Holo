@@ -534,8 +534,19 @@ struct AddTransactionSheet: View {
                     }
                 }
             }
-                .presentationDetents([.medium])
+                // 内容会超出现在的高度：补全屏档，底部不再被切掉
+                .presentationDetents([.medium, .large])
         }
+        #if os(macOS)
+        .frame(minWidth: 500, idealWidth: 540, minHeight: 620, idealHeight: 680)
+        .onExitCommand {
+            if hasUnsavedChanges {
+                showDismissAlert = true
+            } else {
+                dismiss()
+            }
+        }
+        #endif
         #if canImport(UIKit)
         .fullScreenCover(isPresented: $showReceiptGallery) {
             receiptGalleryCover
@@ -583,9 +594,20 @@ struct AddTransactionSheet: View {
                         if isSaving {
                             ProgressView()
                         } else {
+                            #if os(macOS)
+                            Text("保存 ⌘↩")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(canSave ? .holoToolOnAction : .holoToolTextSecondary.opacity(0.6))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(
+                                    Capsule().fill(canSave ? Color.holoToolAction : Color.holoToolInset)
+                                )
+                            #else
                             Text("保存")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(canSave ? .holoToolText : .holoToolTextSecondary.opacity(0.5))
+                            #endif
                         }
                     }
                     .frame(minWidth: 44, minHeight: 44)
@@ -593,6 +615,10 @@ struct AddTransactionSheet: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                #if os(macOS)
+                .holoHover()
+                .help(String(localized: "保存 (⌘↩)"))
+                #endif
                 .disabled(!canSave || isSaving)
                 .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityIdentifier("transactionSheet.saveButton")
@@ -651,7 +677,11 @@ struct AddTransactionSheet: View {
                     .monospacedDigit()
                     .focused($isMacAmountFocused)
                     .onSubmit {
-                        calculateExpression()
+                        if AmountMath.containsOperator(amountString) {
+                            calculateExpression()
+                        } else if amountString != "0" {
+                            isNoteFocused = true
+                        }
                     }
                     .accessibilityIdentifier("transactionSheet.amountDisplay")
 
@@ -742,6 +772,9 @@ struct AddTransactionSheet: View {
     private var noteInputField: some View {
         HStack(spacing: 6) {
             TextField("名称", text: $note)
+                #if os(macOS)
+                .textFieldStyle(.plain)
+                #endif
                 .font(.system(size: 16))
                 .foregroundColor(.holoToolText)
                 .focused($isNoteFocused)
@@ -751,7 +784,16 @@ struct AddTransactionSheet: View {
                     isRemarkFocused = false
                 }
                 .onSubmit {
+                    #if os(macOS)
+                    if canSave && !isSaving {
+                        calculateExpression()
+                        saveTransaction()
+                    } else {
+                        isNoteFocused = false
+                    }
+                    #else
                     isNoteFocused = false
+                    #endif
                 }
 
             if !note.isEmpty {
@@ -1275,7 +1317,8 @@ struct RefundPickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents([.medium, .large])
         .task {
             refunds = (try? await FinanceRepository.shared.getRefunds(for: original)) ?? []
         }

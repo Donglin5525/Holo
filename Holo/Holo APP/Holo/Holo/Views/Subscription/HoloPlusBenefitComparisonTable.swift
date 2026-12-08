@@ -243,11 +243,19 @@ struct HoloPlusComparisonView: View {
                         currentTierHighlight: entitlementState.isPlusActive ? .plus : .free
                     )
 
+                    #if os(macOS)
+                    Text("积分每月 1 日自动重置；识别失败以及后台自动整理均不扣分。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                    #else
                     Text("积分每月 1 日自动重置；识别失败、重复截图以及后台自动整理均不扣分。")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.holoToolTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
+                    #endif
 
                     Text("日常手动记账、待办、想法与习惯打卡永久免费，你的个人记录始终归你所有。")
                         .font(.system(size: 12))

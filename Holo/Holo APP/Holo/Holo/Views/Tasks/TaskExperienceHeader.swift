@@ -82,16 +82,14 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
         .padding(.bottom, showsScopeRow ? 0 : HoloSpacing.sm)
         .background(Color.holoToolBackground)
         .toolbar {
-            if showsSidebarButton {
-                ToolbarItem(placement: .navigation) {
-                    HoloIconButton(systemName: "sidebar.left", title: "范围与待确认", showsSurface: false) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                trailing()
+                if showsSidebarButton {
+                    HoloIconButton(systemName: "sidebar.right", title: "范围与待确认", showsSurface: false) {
                         onToggleScope()
                     }
                     .accessibilityIdentifier("tasks.sidebar")
                 }
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                trailing()
             }
         }
     }

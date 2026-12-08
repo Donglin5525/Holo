@@ -519,6 +519,8 @@ extension MacRichTextEditor {
         var pendingCanonicalBinding: String?
         private var selectedTokenRange: NSRange?
         private var lastSelectionLocation = 0
+        /// 防重入闸：防止 selectionChange 内部间接改动属性/选区时再次触发 textViewDidChangeSelection 导致栈溢出
+        private var isHandlingSelectionChange = false
         private var lastPublishedTrigger: EditorTriggerContext?
         private var suppressedTriggerLocation: Int?
         private var lastReportedComposing = false
@@ -663,6 +665,10 @@ extension MacRichTextEditor {
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isHandlingSelectionChange else { return }
+            isHandlingSelectionChange = true
+            defer { isHandlingSelectionChange = false }
+
             guard let textView = notification.object as? NSTextView else { return }
             reportCompositionState(textView)
             guard !textView.hasMarkedText() else { return }
@@ -726,7 +732,7 @@ extension MacRichTextEditor {
             }
 
             // 3. 回车键：块级续行 / 退出列表 / 分割线 / 标题回正文（拦截则返回 false，放行返回 true）
-            if replacement == "\n" {
+            if replacement == "\n" || replacement == "\r" {
                 return !handleReturnKey(in: textView, affectedRange: affectedCharRange, taskId: taskId)
             }
 
@@ -2050,7 +2056,7 @@ extension MacRichTextEditor {
                 convertToTask(on: textView)
             case .removeSelectedToken:
                 removeSelectedToken(on: textView)
-            case .dismissSuggestion:
+            case .dismissSuggestion, .dismissTrigger:
                 dismissSuggestion()
             }
 
@@ -2123,7 +2129,7 @@ extension MacRichTextEditor {
                 typingAttributes[.paragraphStyle] = mutableStyle
             }
             textView.typingAttributes = typingAttributes
-            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            ThoughtEditorAppearance.applyTypingAttributes(presentationStyle, to: textView)
             notifyFormatState(textView.typingAttributes, textView: textView)
         }
 

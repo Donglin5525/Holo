@@ -796,7 +796,13 @@ struct HoloPlusPaywallPresentation {
         id: "core.credits",
         axis: .credits,
         title: String(localized: "每月 1,000 AI 积分"),
-        detail: String(localized: "截图、对话、5 分钟语音与深度洞察通用"),
+        detail: {
+            #if os(macOS)
+            return String(localized: "对话、5 分钟语音与深度洞察通用")
+            #else
+            return String(localized: "截图、对话、5 分钟语音与深度洞察通用")
+            #endif
+        }(),
         badge: String(localized: "16 倍额度"),
         isFeatured: true
     )
@@ -845,12 +851,24 @@ struct HoloPlusPaywallPresentation {
         case .screenshotCapture:
             return (
                 String(localized: "AI 积分不足"),
-                String(localized: "升级 Holo Plus，每月享 1,000 积分，继续使用截图整理与全部 AI 功能。"),
+                {
+                    #if os(macOS)
+                    return String(localized: "升级 Holo Plus，每月享 1,000 积分，继续使用全部 AI 功能。")
+                    #else
+                    return String(localized: "升级 Holo Plus，每月享 1,000 积分，继续使用截图整理与全部 AI 功能。")
+                    #endif
+                }(),
                 HoloPlusPaywallBenefitItem(
                     id: "feat.screenshotCapture",
                     axis: .credits,
                     title: String(localized: "每月 1,000 AI 积分"),
-                    detail: String(localized: "截图识图、快速记账与深度洞察共享月度积分，下月 1 日自动重置"),
+                    detail: {
+                        #if os(macOS)
+                        return String(localized: "对话、语音转写与深度洞察共享月度积分，下月 1 日自动重置")
+                        #else
+                        return String(localized: "截图识图、快速记账与深度洞察共享月度积分，下月 1 日自动重置")
+                        #endif
+                    }(),
                     badge: expandedTag,
                     isFeatured: true
                 )

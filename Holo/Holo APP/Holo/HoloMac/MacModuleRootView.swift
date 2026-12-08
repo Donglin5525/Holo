@@ -26,8 +26,8 @@ struct MacModuleRootView: View {
     /// 重启记忆上次停留的侧边栏目的地（首次或旧值失效/健康入口回退到想法）
     @AppStorage("mac.activeSidebarDestination") private var activeDestinationRaw: String = HoloSidebarDestination.thoughts.rawValue
 
-    /// 用户是否把侧边栏收成图标条（桌面惯例：记住用户的侧栏偏好）
-    @AppStorage("mac.sidebarCollapsed") private var sidebarCollapsed = false
+    /// 用户是否把侧边栏收成图标条（桌面惯例：默认采用极简图标条，记住用户的展开偏好）
+    @AppStorage("mac.sidebarCollapsedV2") private var sidebarCollapsed = true
     @State private var isCommandPalettePresented = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -45,6 +45,28 @@ struct MacModuleRootView: View {
 
     /// 非想法模块下「快速记录」= 写一条想法：编辑窗由外壳承载，不打断当前模块
     @State private var quickCaptureRequest: MacThoughtEditorRequest?
+    /// Mac 主窗口统一弹窗通道（macOS SwiftUI 在同一节点叠加多个 .sheet 会吞掉中间层的弹窗触发）
+    private enum MacRootSheet: Identifiable {
+        case aiConsent(HoloAIConsentCoordinator.Request)
+        case paywall(HoloPlusPaywallRequest)
+        case quickCapture(MacThoughtEditorRequest)
+        case onboardingGuide
+        case onboardingDoor(OnboardingDoorFlowCoordinator.ActiveDoorSheet)
+        case onboardingThought
+
+        var id: String {
+            switch self {
+            case .aiConsent(let req): return "aiConsent-\(req.id.uuidString)"
+            case .paywall(let req): return "paywall-\(req.id)"
+            case .quickCapture(let req): return "quickCapture-\(req.id.uuidString)"
+            case .onboardingGuide: return "onboardingGuide"
+            case .onboardingDoor(let door): return "onboardingDoor-\(door.id)"
+            case .onboardingThought: return "onboardingThought"
+            }
+        }
+    }
+    @State private var activeRootSheet: MacRootSheet?
+    @State private var lastPresentedRootSheet: MacRootSheet?
 
     /// 全局深链路由 + 应用锁状态 + 外观管理器 + 付费墙 / AI 授权 / 新手引导 / Apple 登录
     @ObservedObject private var deepLinkState = DeepLinkState.shared
@@ -77,19 +99,10 @@ struct MacModuleRootView: View {
         return collapsed ? .rail : .persistent
     }
 
-    private var paywallRequest: Binding<HoloPlusPaywallRequest?> {
-        Binding(
-            get: {
-                plusActionCoordinator.isPaywallPresented
-                    ? HoloPlusPaywallRequest(context: plusActionCoordinator.context)
-                    : nil
-            },
-            set: { newValue in
-                if newValue == nil {
-                    plusActionCoordinator.dismissPaywall()
-                }
-            }
-        )
+    private var paywallRequest: HoloPlusPaywallRequest? {
+        plusActionCoordinator.isPaywallPresented
+            ? HoloPlusPaywallRequest(context: plusActionCoordinator.context)
+            : nil
     }
 
     var body: some View {
@@ -197,45 +210,125 @@ struct MacModuleRootView: View {
                 handlePotentialICloudSyncDuringOnboarding()
             }
         }
-        // 非想法模块的「快速记录」：写一条想法（保存后自动进入想法列表）
-        .sheet(item: $quickCaptureRequest) { _ in
-            MacThoughtEditorView(editingThoughtId: nil)
+        // 主窗口统一弹窗单通道：避免 6 个并列 .sheet 在 macOS 上互相吞掉触发信号
+        .onChange(of: aiConsentCoordinator.activeRequest) { _, _ in syncActiveRootSheet() }
+        .onChange(of: plusActionCoordinator.isPaywallPresented) { _, _ in syncActiveRootSheet() }
+        .onChange(of: quickCaptureRequest?.id) { _, _ in syncActiveRootSheet() }
+        .onChange(of: onboardingCoordinator.showGuideSheet) { _, _ in syncActiveRootSheet() }
+        .onChange(of: onboardingCoordinator.activeDoorSheet) { _, _ in syncActiveRootSheet() }
+        .onChange(of: onboardingCoordinator.showThoughtCover) { _, _ in syncActiveRootSheet() }
+        .sheet(item: $activeRootSheet, onDismiss: handleRootSheetDismiss) { sheet in
+            rootSheetContent(sheet)
         }
-        // Holo Plus 付费墙（与 iPhone / iPad 同一 StoreKit 2 购买与服务端同步链路）
-        .sheet(item: paywallRequest, onDismiss: {
+    }
+
+    private func syncActiveRootSheet() {
+        let next = nextPendingRootSheet()
+        if let next {
+            // 仅在无弹窗或同源更新时切换，正在展示其他弹窗时不强行顶掉（关掉后 onDismiss 续接）
+            if activeRootSheet == nil || isSameRootSheetSource(activeRootSheet, next) {
+                lastPresentedRootSheet = next
+                activeRootSheet = next
+            }
+        } else if activeRootSheet != nil {
+            activeRootSheet = nil
+        }
+    }
+
+    private func nextPendingRootSheet() -> MacRootSheet? {
+        if let req = aiConsentCoordinator.activeRequest {
+            return .aiConsent(req)
+        }
+        if let req = paywallRequest {
+            return .paywall(req)
+        }
+        if let req = quickCaptureRequest {
+            return .quickCapture(req)
+        }
+        if onboardingCoordinator.showGuideSheet {
+            return .onboardingGuide
+        }
+        if let door = onboardingCoordinator.activeDoorSheet {
+            return .onboardingDoor(door)
+        }
+        if onboardingCoordinator.showThoughtCover {
+            return .onboardingThought
+        }
+        return nil
+    }
+
+    private func isSameRootSheetSource(_ lhs: MacRootSheet?, _ rhs: MacRootSheet) -> Bool {
+        switch (lhs, rhs) {
+        case (.aiConsent, .aiConsent),
+             (.paywall, .paywall),
+             (.quickCapture, .quickCapture),
+             (.onboardingGuide, .onboardingGuide),
+             (.onboardingDoor, .onboardingDoor),
+             (.onboardingThought, .onboardingThought):
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func handleRootSheetDismiss() {
+        let dismissed = lastPresentedRootSheet
+        lastPresentedRootSheet = nil
+        switch dismissed {
+        case .aiConsent:
+            aiConsentCoordinator.activeRequest = nil
+            aiConsentCoordinator.handleDismiss()
+        case .paywall:
+            plusActionCoordinator.dismissPaywall()
             plusActionCoordinator.paywallDidDismiss()
-        }) { request in
+        case .quickCapture:
+            quickCaptureRequest = nil
+        case .onboardingGuide:
+            onboardingCoordinator.showGuideSheet = false
+        case .onboardingDoor:
+            onboardingCoordinator.activeDoorSheet = nil
+            onboardingCoordinator.handleDoorPresentationDismissed(for: .money)
+            onboardingCoordinator.handleDoorPresentationDismissed(for: .task)
+            onboardingCoordinator.handleDoorPresentationDismissed(for: .habit)
+            onboardingCoordinator.handleDoorPresentationDismissed(for: .goal)
+        case .onboardingThought:
+            onboardingCoordinator.showThoughtCover = false
+            onboardingCoordinator.handleDoorPresentationDismissed(for: .thought)
+        case nil:
+            break
+        }
+        if let next = nextPendingRootSheet() {
+            DispatchQueue.main.async {
+                lastPresentedRootSheet = next
+                activeRootSheet = next
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rootSheetContent(_ sheet: MacRootSheet) -> some View {
+        switch sheet {
+        case .quickCapture:
+            MacThoughtEditorView(editingThoughtId: nil)
+
+        case .paywall(let request):
             HoloPlusPaywallView(context: request.context)
                 .frame(minWidth: 520, idealWidth: 560, minHeight: 680, idealHeight: 740)
-        }
-        // 统一即时 AI 数据处理授权弹层
-        .sheet(item: $aiConsentCoordinator.activeRequest, onDismiss: {
-            aiConsentCoordinator.handleDismiss()
-        }) { _ in
+
+        case .aiConsent:
             HoloAIConsentSheet(
                 onGrant: { aiConsentCoordinator.accept() },
                 onDecline: { aiConsentCoordinator.decline() }
             )
             .frame(minWidth: 460, idealWidth: 500, minHeight: 520)
-        }
-        // 首次引导各门对应真实新建表单
-        .sheet(
-            item: $onboardingCoordinator.activeDoorSheet,
-            onDismiss: {
-                onboardingCoordinator.handleDoorPresentationDismissed(for: .money)
-                onboardingCoordinator.handleDoorPresentationDismissed(for: .task)
-                onboardingCoordinator.handleDoorPresentationDismissed(for: .habit)
-                onboardingCoordinator.handleDoorPresentationDismissed(for: .goal)
-            }
-        ) { doorSheet in
+
+        case .onboardingGuide:
+            OnboardingGuideSheet()
+
+        case .onboardingDoor(let doorSheet):
             macOnboardingDoorSheet(doorSheet)
-        }
-        .sheet(
-            isPresented: $onboardingCoordinator.showThoughtCover,
-            onDismiss: {
-                onboardingCoordinator.handleDoorPresentationDismissed(for: .thought)
-            }
-        ) {
+
+        case .onboardingThought:
             MacThoughtEditorView(
                 editingThoughtId: nil,
                 onSave: {
@@ -464,7 +557,7 @@ struct MacModuleRootView: View {
 
                 if !authService.isSignedIn {
                     Button {
-                        onboardingCoordinator.chooseBrowseFirst()
+                        onboardingCoordinator.chooseBrowseFirst(showsNameStep: false)
                         selectDestination(.settings)
                     } label: {
                         Text("已有会员？通过 Apple 登录同步")
@@ -540,7 +633,7 @@ struct MacModuleRootView: View {
                 },
                 onCancel: {},
                 onPlan: { seedTitle in
-                    onboardingCoordinator.chooseBrowseFirst()
+                    onboardingCoordinator.chooseBrowseFirst(showsNameStep: false)
                     let trimmed = seedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     selectDestination(.ai)
                     chatPrefillText = trimmed.isEmpty

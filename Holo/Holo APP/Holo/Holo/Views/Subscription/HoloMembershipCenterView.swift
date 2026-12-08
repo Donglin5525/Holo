@@ -256,6 +256,17 @@ struct HoloMembershipCenterView: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: HoloSpacing.md) {
                 VStack(alignment: .leading, spacing: 10) {
+                    #if os(macOS)
+                    Text("1. 每月 1 日自动重置积分额度，AI 对话、语音与深度洞察等功能按算力消耗自动扣除。")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.holoToolText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text("2. 识别失败以及「一个发现」和后台记忆整理均不扣分。")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.holoToolText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    #else
                     Text("1. 每月 1 日自动重置积分额度，截图捕捉、对话与深度洞察等 AI 功能按算力消耗自动扣除。")
                         .font(.system(size: 14))
                         .foregroundStyle(Color.holoToolText)
@@ -265,6 +276,7 @@ struct HoloMembershipCenterView: View {
                         .font(.system(size: 14))
                         .foregroundStyle(Color.holoToolText)
                         .fixedSize(horizontal: false, vertical: true)
+                    #endif
 
                     Text("积分用完后，手动记账、待办、想法与打卡依然永久免费。")
                         .font(.system(size: 12.5))

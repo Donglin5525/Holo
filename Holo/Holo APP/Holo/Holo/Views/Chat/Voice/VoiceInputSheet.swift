@@ -89,8 +89,12 @@ struct VoiceInputSheet: View {
     var body: some View {
         sheetContent
         .frame(maxWidth: .infinity)
+        #if os(macOS)
+        .frame(minWidth: 420, idealWidth: 460, minHeight: 320)
+        #endif
         .background((thoughtReview ? Color.holoToolBackground : Color.holoBackground).ignoresSafeArea())
-        .presentationDetents(thoughtReview && isTranscriptReady ? [.height(preferredSheetHeight), .large] : [.height(preferredSheetHeight), .medium])
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents(thoughtReview && isTranscriptReady ? [.height(preferredSheetHeight), .large] : [.height(preferredSheetHeight), .medium, .large])
         .presentationDragIndicator(thoughtReview && isTranscriptReady ? .visible : .hidden)
         .interactiveDismissDisabled(
             viewModel.state == .recording ||
@@ -157,10 +161,14 @@ struct VoiceInputSheet: View {
 
     private var standardSheet: some View {
         VStack(spacing: isTranscriptReady ? 14 : 18) {
+            #if !os(macOS)
             Capsule()
                 .fill(Color.holoTextSecondary.opacity(0.24))
                 .frame(width: 36, height: 4)
                 .padding(.top, 8)
+            #else
+            Spacer().frame(height: 10)
+            #endif
 
             if isTranscriptReady {
                 transcriptReadyHeader
@@ -358,6 +366,7 @@ struct VoiceInputSheet: View {
                 .font(thoughtReview ? ThoughtLayout.metadata : .system(size: 12, weight: .medium))
                 .foregroundColor(.holoTextSecondary)
             }
+            .buttonStyle(.plain)
         }
     }
 
@@ -431,6 +440,13 @@ struct VoiceInputSheet: View {
                 HapticManager.selection()
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(url)
+                }
+            }
+            .buttonStyle(VoicePrimaryButtonStyle())
+            #else
+            Button("打开系统设置") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                    NSWorkspace.shared.open(url)
                 }
             }
             .buttonStyle(VoicePrimaryButtonStyle())

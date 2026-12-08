@@ -18,6 +18,16 @@ import AuthenticationServices
 /// 设置页面
 struct SettingsView: View {
 
+    enum InitialDestination: Equatable {
+        case appearance
+
+        fileprivate var paperRoute: SettingsPaperHost.InitialRoute {
+            switch self {
+            case .appearance: return .appearance
+            }
+        }
+    }
+
     /// 设置分组：与单列滚动的 section 一一对应，双栏左列的导航项。
     /// danger 不进常规导航——单列时孤立页面底部，双栏时左列底部固定红行（iOS 危险操作惯例）。
     private enum SettingsSection: String, Identifiable {
@@ -66,6 +76,9 @@ struct SettingsView: View {
     /// 不自带 NavigationStack、不显示关闭 X，返回交给系统返回键。
     /// false = 自带导航栈的弹层（iPhone）/ 页面层（iPad）。
     var isPushed = false
+    /// 打开设置时自动直达的二级页面（如首页月相引导蒙版「去设置看看」直达「外观」）
+    var initialDestination: InitialDestination? = nil
+    @State private var didApplyLegacyInitialDestination = false
 
     /// 统一关闭入口
     private func close() {
@@ -181,6 +194,7 @@ struct SettingsView: View {
         SettingsPaperHost(
             isPushed: isPushed,
             isSplitLayout: usesPaperSplitLayout,
+            initialRoute: initialDestination?.paperRoute,
             onReturnHome: onReturnHome ?? onClose,
             loadStickerCount: fetchStickerCount,
             thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
@@ -192,6 +206,7 @@ struct SettingsView: View {
         SettingsPaperHost(
             isPushed: isPushed,
             isSplitLayout: usesPaperSplitLayout,
+            initialRoute: initialDestination?.paperRoute,
             onReturnHome: onReturnHome ?? onClose,
             loadStickerCount: fetchStickerCount,
             thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
@@ -213,6 +228,13 @@ struct SettingsView: View {
         .task {
             await authService.refreshCredentialState()
             await iCloudSyncStatus.refreshAccountStatus()
+        }
+        .onAppear {
+            guard !didApplyLegacyInitialDestination, initialDestination == .appearance else { return }
+            didApplyLegacyInitialDestination = true
+            DispatchQueue.main.async {
+                showAppearancePage = true
+            }
         }
         .alert("退出 Apple 登录？", isPresented: $showSignOutConfirmation) {
             Button("取消", role: .cancel) {}
@@ -699,7 +721,11 @@ struct SettingsView: View {
 
     private var appLockSubtitle: String {
         if !appLockSettings.isEnabled {
+            #if os(macOS)
+            return String(localized: "打开 Holo 时验证触控 ID 或登录密码")
+            #else
             return String(localized: "打开 Holo 时验证面容或设备密码")
+            #endif
         }
         return String(localized: "已开启 · \(appLockSettings.graceStyle.subtitle)")
     }
@@ -918,14 +944,14 @@ struct SettingsView: View {
     private func replayCoachTour() {
         if let onReturnHome { onReturnHome() } else { close() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            NotificationCenter.default.post(name: .replayHomeCoachTour, object: nil)
+            OnboardingDoorFlowCoordinator.shared.reopenFromActionCard()
         }
     }
 
     private func replayWelcomeNote() {
         if let onReturnHome { onReturnHome() } else { close() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: WelcomeNoteSeed.noteId))
+            OnboardingDoorFlowCoordinator.shared.showGuideSheet = true
         }
     }
 

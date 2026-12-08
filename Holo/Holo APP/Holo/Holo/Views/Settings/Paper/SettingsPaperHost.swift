@@ -24,6 +24,7 @@ struct SettingsPaperHost: View {
     /// true = 在外层导航栈内被推入（左上返回箭头）；false = 自带导航栈的弹层（左上关闭叉）
     let isPushed: Bool
     let isSplitLayout: Bool
+    let initialRoute: InitialRoute?
     let onReturnHome: (() -> Void)?
     let loadStickerCount: () -> Int
     let thoughtAIScopeSheet: () -> AnyView
@@ -36,11 +37,18 @@ struct SettingsPaperHost: View {
     @State private var stickerCount = 0
     @State private var dataRecordsTotal: Int?
     @State private var excludedTagCount: Int?
-    #if DEBUG
-    @State private var showDeveloperOptions = false
-    #endif
 
-    private enum PushRoute: String, Hashable, Identifiable {
+    enum InitialRoute: Equatable {
+        case appearance
+
+        fileprivate var pushRoute: PushRoute {
+            switch self {
+            case .appearance: return .appearance
+            }
+        }
+    }
+
+    fileprivate enum PushRoute: String, Hashable, Identifiable {
         case appearance
         case appLock
         case iCloudSync
@@ -56,6 +64,7 @@ struct SettingsPaperHost: View {
     // 二级页推入（窄屏单一路标）与双栏右栏选中路由（iPad 834pt 竖屏及横屏默认展示外观）
     @State private var activeRoute: PushRoute?
     @State private var selectedSplitRoute: PushRoute = .appearance
+    @State private var didApplyInitialRoute = false
 
     private func openPushRoute(_ route: PushRoute) {
         if isSplitLayout {
@@ -65,16 +74,22 @@ struct SettingsPaperHost: View {
         }
     }
 
-    // 自带 NavigationStack 或表单类二级页（保持弹层）
-    @State private var showStickerLibrary = false
-    @State private var showRecycleBin = false
-    @State private var showDataManagement = false
-    @State private var showFinanceTransfer = false
-    @State private var showCalendar = false
-    @State private var showThoughtAIScope = false
-    @State private var showPrivacyPolicy = false
-    @State private var showThoughtSettings = false
-    @State private var showFeedback = false
+    // 自带 NavigationStack 或表单类二级页（单通道承载，避免 macOS 多 sheet 互吞）
+    private enum ModalSheet: String, Identifiable {
+        case stickerLibrary
+        case recycleBin
+        case dataManagement
+        case financeTransfer
+        case calendar
+        case thoughtAIScope
+        case privacyPolicy
+        case thoughtSettings
+        case feedback
+        case developerOptions
+
+        var id: String { rawValue }
+    }
+    @State private var activeModalSheet: ModalSheet?
 
     @State private var showSignOutConfirmation = false
     @State private var showDeleteConfirmation = false
@@ -87,6 +102,7 @@ struct SettingsPaperHost: View {
     init(
         isPushed: Bool,
         isSplitLayout: Bool,
+        initialRoute: InitialRoute? = nil,
         onReturnHome: (() -> Void)? = nil,
         loadStickerCount: @escaping () -> Int,
         thoughtAIScopeSheet: @escaping () -> AnyView,
@@ -95,6 +111,7 @@ struct SettingsPaperHost: View {
     ) {
         self.isPushed = isPushed
         self.isSplitLayout = isSplitLayout
+        self.initialRoute = initialRoute
         self.onReturnHome = onReturnHome
         self.loadStickerCount = loadStickerCount
         self.thoughtAIScopeSheet = thoughtAIScopeSheet
@@ -105,6 +122,7 @@ struct SettingsPaperHost: View {
     init(
         isPushed: Bool,
         isSplitLayout: Bool,
+        initialRoute: InitialRoute? = nil,
         onReturnHome: (() -> Void)? = nil,
         loadStickerCount: @escaping () -> Int,
         thoughtAIScopeSheet: @escaping () -> AnyView,
@@ -112,6 +130,7 @@ struct SettingsPaperHost: View {
     ) {
         self.isPushed = isPushed
         self.isSplitLayout = isSplitLayout
+        self.initialRoute = initialRoute
         self.onReturnHome = onReturnHome
         self.loadStickerCount = loadStickerCount
         self.thoughtAIScopeSheet = thoughtAIScopeSheet
@@ -142,6 +161,17 @@ struct SettingsPaperHost: View {
             await iCloudSyncStatus.refreshAccountStatus()
             await loadRowValues()
         }
+        .onAppear {
+            guard !didApplyInitialRoute, let route = initialRoute?.pushRoute else { return }
+            didApplyInitialRoute = true
+            if isSplitLayout {
+                selectedSplitRoute = route
+            } else {
+                DispatchQueue.main.async {
+                    activeRoute = route
+                }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in
             stickerCount = loadStickerCount()
         }
@@ -149,46 +179,53 @@ struct SettingsPaperHost: View {
             Task { await loadDataRecordsTotal() }
         }
         // 以下页面各自自带 NavigationStack，且含数据删除 / 相机 / 系统选择器等重交互，
-        // 直接推入会形成「栈中栈」（iOS 26 卡死转场红线）。本轮保持系统 sheet 呈现，功能不受影响；
-        // 改推入需逐页单独验证，列入下一批。反馈表单按规格保持弹层。
-        .sheet(isPresented: $showStickerLibrary) { VisualAssetLibraryView() }
-        .sheet(isPresented: $showRecycleBin) { RecycleBinView() }
-        .sheet(isPresented: $showDataManagement) { DataManagementView() }
-        .sheet(isPresented: $showFinanceTransfer) { SettingsFinanceTransferPage() }
-        .sheet(isPresented: $showCalendar) {
-            SettingsSheetShell(String(localized: "日历接入")) {
-                ScheduleSettingsSection(showsSectionHeader: false)
-            }
-        }
-        .sheet(isPresented: $showThoughtAIScope) { thoughtAIScopeSheet() }
-        .sheet(isPresented: $showThoughtSettings) { thoughtSettingsSheet() }
-        .sheet(isPresented: $showPrivacyPolicy) {
-            LegalDocumentSheet(documentType: .privacyPolicy)
-        }
-        .sheet(isPresented: $showFeedback) {
-            FeedbackSheet()
-        }
-        #if DEBUG
-        .sheet(isPresented: $showDeveloperOptions) {
-            NavigationStack {
-                ScrollView(showsIndicators: false) {
-                    developerOptions
-                        .padding(.horizontal, HoloSpacing.page)
-                        .padding(.vertical, HoloSpacing.md)
+        // 直接推入会形成「栈中栈」（iOS 26 卡死转场红线）。单通道 sheet 承载，避免 macOS 吞弹窗。
+        .sheet(item: $activeModalSheet) { sheet in
+            switch sheet {
+            case .stickerLibrary:
+                VisualAssetLibraryView()
+            case .recycleBin:
+                RecycleBinView()
+            case .dataManagement:
+                DataManagementView()
+            case .financeTransfer:
+                SettingsFinanceTransferPage()
+            case .calendar:
+                SettingsSheetShell(String(localized: "日历接入")) {
+                    ScheduleSettingsSection(showsSectionHeader: false)
                 }
-                .background(Color.holoToolBackground)
-                .navigationTitle("开发者选项")
-                #if canImport(UIKit)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                        Button("关闭") { showDeveloperOptions = false }
+            case .thoughtAIScope:
+                thoughtAIScopeSheet()
+            case .thoughtSettings:
+                thoughtSettingsSheet()
+            case .privacyPolicy:
+                LegalDocumentSheet(documentType: .privacyPolicy)
+            case .feedback:
+                FeedbackSheet()
+            case .developerOptions:
+                #if DEBUG
+                NavigationStack {
+                    ScrollView(showsIndicators: false) {
+                        developerOptions
+                            .padding(.horizontal, HoloSpacing.page)
+                            .padding(.vertical, HoloSpacing.md)
+                    }
+                    .background(Color.holoToolBackground)
+                    .navigationTitle("开发者选项")
+                    #if canImport(UIKit)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                            Button("关闭") { activeModalSheet = nil }
+                        }
                     }
                 }
+                #else
+                EmptyView()
+                #endif
             }
         }
-        #endif
         .alert("退出 Apple 登录？", isPresented: $showSignOutConfirmation) {
             Button("取消", role: .cancel) {}
             Button("退出登录", role: .destructive) {
@@ -278,17 +315,18 @@ struct SettingsPaperHost: View {
         activeRoute != nil
     }
 
+    // 重看新手引导 = 重新打开「选一扇门」首屏；重看新人笔记 = 打开「如何使用 Holo」说明页
     private func replayCoachTour() {
         leaveToHome()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            NotificationCenter.default.post(name: .replayHomeCoachTour, object: nil)
+            OnboardingDoorFlowCoordinator.shared.reopenFromActionCard()
         }
     }
 
     private func replayWelcomeNote() {
         leaveToHome()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: WelcomeNoteSeed.noteId))
+            OnboardingDoorFlowCoordinator.shared.showGuideSheet = true
         }
     }
 
@@ -410,25 +448,25 @@ struct SettingsPaperHost: View {
                 }
             ),
             onOpenAppearance: { openPushRoute(.appearance) },
-            onOpenStickerLibrary: { showStickerLibrary = true },
+            onOpenStickerLibrary: { activeModalSheet = .stickerLibrary },
             onOpenNotifications: { openPushRoute(.notifications) },
             onOpenICloudSync: { openPushRoute(.iCloudSync) },
-            onOpenRecycleBin: { showRecycleBin = true },
-            onOpenDataManagement: { showDataManagement = true },
-            onOpenFinanceTransfer: { showFinanceTransfer = true },
-            onOpenCalendar: { showCalendar = true },
+            onOpenRecycleBin: { activeModalSheet = .recycleBin },
+            onOpenDataManagement: { activeModalSheet = .dataManagement },
+            onOpenFinanceTransfer: { activeModalSheet = .financeTransfer },
+            onOpenCalendar: { activeModalSheet = .calendar },
             onOpenAppLock: { openPushRoute(.appLock) },
             onOpenAIConsent: { openPushRoute(.aiConsent) },
-            onOpenThoughtAIScope: { showThoughtAIScope = true },
-            onOpenPrivacyPolicy: { showPrivacyPolicy = true },
+            onOpenThoughtAIScope: { activeModalSheet = .thoughtAIScope },
+            onOpenPrivacyPolicy: { activeModalSheet = .privacyPolicy },
             onOpenHoloAISettings: { openPushRoute(.holoAI) },
-            onOpenThoughtSettings: { showThoughtSettings = true },
+            onOpenThoughtSettings: { activeModalSheet = .thoughtSettings },
             onOpenHelp: { openPushRoute(.help) },
-            onOpenFeedback: { showFeedback = true },
+            onOpenFeedback: { activeModalSheet = .feedback },
             onOpenAbout: { openPushRoute(.about) },
             onOpenDeveloperOptions: {
                 #if DEBUG
-                showDeveloperOptions = true
+                activeModalSheet = .developerOptions
                 #endif
             },
             onSignInCompletion: {
@@ -496,7 +534,7 @@ struct SettingsHelpPushPage: View {
                 HoloPropertyList {
                     HoloPropertyRow(
                         title: "重看新手引导",
-                        value: "认识首页入口与基本操作",
+                        value: "再看看第一次打开的样子",
                         action: onReplayCoachTour
                     )
                     HoloPropertyRow(

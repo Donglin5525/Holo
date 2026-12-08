@@ -208,12 +208,9 @@ nonisolated final class HoloDeviceSessionManager {
     }
 
     private static func loadPrivateKeyFromKeychain() -> Curve25519.Signing.PrivateKey? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        var query = KeychainService.baseQuery(account: keychainAccount)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess, let data = result as? Data,
@@ -222,15 +219,10 @@ nonisolated final class HoloDeviceSessionManager {
     }
 
     private static func savePrivateKeyToKeychain(_ key: Curve25519.Signing.PrivateKey) {
-        SecItemDelete([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-        ] as CFDictionary)
-        SecItemAdd([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-            kSecValueData as String: key.rawRepresentation,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ] as CFDictionary, nil)
+        SecItemDelete(KeychainService.baseQuery(account: keychainAccount) as CFDictionary)
+        var addQuery = KeychainService.baseQuery(account: keychainAccount)
+        addQuery[kSecValueData as String] = key.rawRepresentation
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(addQuery as CFDictionary, nil)
     }
 }

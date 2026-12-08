@@ -2,115 +2,175 @@
 //  TodayAskBar.swift
 //  Holo
 //
-//  「今天」底部输入条（2026-12-06 今天页重做）：外观与 HoloAI 对话页一致——
-//  「告诉 Holo 发生了什么…」+ 语音 + 发送。写什么都行，由 Holo 判断是想法、待办还是记账。
-//
-//  降级铁律（对抗评审 #7）：AI 已授权 → 带着这句话进入 HoloAI 对话；
-//  未授权 → 本地直接存下（待办前缀存待办，否则存想法）并如实告知，绝不因为 AI 不可用而丢掉用户写的话。
-//  不放图片按钮：图片识别在对话页内才能完成，放一个点了到不了的图标会误导。
+//  「今天」悬浮快记入口与半屏抽屉（2026-12-07 方向 A · 纸本主舞台）：
+//  - 取消厚重的常驻底部输入条，把完整屏面还给内容；
+//  - 右下角克制悬浮胶囊「记一句 / 问 Holo」，点开弹出半屏抽屉；
+//  - 支持「就地存下」（待办/想法直接落库不跳走）与「交给 Holo」；
+//  - 降级铁律（对抗评审 #7）：AI 未授权时点「交给 Holo」自动降级为本地存下并回执，绝不吞掉用户的话。
 //
 
 import SwiftUI
 
-struct TodayAskBar: View {
-    /// AI 已授权时：把文字交给 HoloAI（预填到对话输入框，不自动发送）。
+struct TodayFloatingCaptureButton: View {
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 7) {
+                Image(systemName: "smallcircle.filled.circle")
+                    .holoIconSize(.sm, weight: .medium)
+                Text("记一句 / 问 Holo")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.holoToolBackground)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(Color.holoToolText, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today-fab-capture")
+    }
+}
+
+struct TodayQuickCaptureSheet: View {
+    /// AI 已授权时：把文字交给 HoloAI（预填到对话输入框）。
     let onSendToHolo: (String) -> Void
-    /// AI 未授权时：本地存下，返回给用户的回执（nil = 没存）。
+    /// 本地存下（待办/想法），返回给用户的回执（nil = 没存）。
     let onSaveLocally: (String) -> String?
     let onVoice: () -> Void
+    /// 保存成功回执透传给「今天」页显示。
+    let onReceipt: (String) -> Void
 
-    @State private var draft = ""
-    @State private var feedbackText: String?
-    @FocusState private var isFocused: Bool
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var consent = HoloAIDataProcessingConsent.shared
+    @State private var draft = ""
+    @State private var localError: String?
+    @FocusState private var isFocused: Bool
 
     private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HoloHairlineDivider()
-
-            if let feedbackText {
-                HStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .holoIconSize(.xs, weight: .medium)
-                        .foregroundStyle(Color.holoToolAction)
-                    Text(feedbackText)
-                        .holoText(.metadata)
-                        .foregroundStyle(Color.holoToolText)
-                    Spacer()
+        VStack(alignment: .leading, spacing: HoloSpacing.md) {
+            HStack {
+                Text("记一句或问 Holo")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Color.holoToolText)
+                Spacer()
+                Button("关闭") {
+                    dismiss()
                 }
-                .padding(.horizontal, HoloSpacing.md)
-                .padding(.top, HoloSpacing.xs + 2)
-                .transition(.opacity)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .buttonStyle(.plain)
             }
 
-            HStack(alignment: .center, spacing: HoloSpacing.xs) {
-                TextField("告诉 Holo 发生了什么…", text: $draft, axis: .vertical)
-                    .lineLimit(1...4)
-                    .focused($isFocused)
-                    .holoText(.supporting)
-                    .foregroundStyle(Color.holoToolText)
-                    .submitLabel(.send)
-                    .onSubmit(submit)
-                    .padding(.leading, HoloSpacing.sm + 4)
+            TextField("记待办、记想法，或对 Holo 说…", text: $draft, axis: .vertical)
+                .lineLimit(1...3)
+                .focused($isFocused)
+                .holoText(.supporting)
+                .foregroundStyle(Color.holoToolText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44, alignment: .topLeading)
+                .background(Color.holoToolSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
+                }
+                .accessibilityIdentifier("today-capture-input")
+                #if os(macOS)
+                .macReturnToSubmit(
+                    isFocused: isFocused,
+                    canSubmit: { !trimmed.isEmpty },
+                    onSubmit: { saveLocallyAction() }
+                )
+                #endif
 
-                Button(action: onVoice) {
+            Text("以「待办」「记得」开头会直接收入今日待办，其余记为想法。")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color.holoToolTextSecondary)
+
+            if let localError {
+                Text(localError)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolError)
+            }
+
+            HStack(spacing: HoloSpacing.xs + 2) {
+                Button("就地存下") {
+                    saveLocallyAction()
+                }
+                .buttonStyle(.holoPrimaryFullWidth)
+                .disabled(trimmed.isEmpty)
+
+                Button("交给 Holo") {
+                    sendToHoloAction()
+                }
+                .buttonStyle(.holoSecondary)
+                .disabled(trimmed.isEmpty)
+
+                Button {
+                    isFocused = false
+                    onVoice()
+                    dismiss()
+                } label: {
                     Image(systemName: "mic")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                        .frame(width: 40, height: 40)
+                        .holoIconSize(.md, weight: .medium)
+                        .foregroundStyle(Color.holoToolText)
+                        .frame(width: 44, height: 44)
+                        .background(Color.holoToolInset, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("语音输入")
+            }
 
-                Button(action: submit) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .frame(width: 34, height: 34)
-                        .background(trimmed.isEmpty ? Color.holoToolBorder : Color.holoPrimary, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(trimmed.isEmpty)
-                .accessibilityLabel("发送")
-                .padding(.trailing, 4)
-            }
-            .padding(.vertical, 4)
-            .frame(minHeight: 46)
-            .background(Color.holoToolSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 23, style: .continuous)
-                    .strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
-            }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.vertical, HoloSpacing.sm)
-            .background(Color.holoToolBackground)
+            Spacer(minLength: 0)
         }
-        .animation(HoloAnimation.quick, value: feedbackText)
+        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.top, HoloSpacing.lg)
+        .padding(.bottom, HoloSpacing.md)
+        #if os(macOS)
+        .frame(minWidth: 440, idealWidth: 480, minHeight: 230)
+        #endif
+        .background(Color.holoToolBackground.ignoresSafeArea())
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            isFocused = true
+        }
     }
 
-    private func submit() {
+    private func saveLocallyAction() {
         let text = trimmed
         guard !text.isEmpty else { return }
+        localError = nil
+        guard let message = onSaveLocally(text) else {
+            localError = "没有保存成功，再试一次"
+            return
+        }
+        isFocused = false
+        onReceipt(message)
+        dismiss()
+    }
+
+    private func sendToHoloAction() {
+        let text = trimmed
+        guard !text.isEmpty else { return }
+        localError = nil
         isFocused = false
         if consent.isGranted {
-            draft = ""
             onSendToHolo(text)
+            dismiss()
             return
         }
         guard let message = onSaveLocally(text) else {
-            // 没存成：保留输入，不吞用户的话
-            feedbackText = "没有保存成功，再试一次"
+            localError = "没有保存成功，再试一次"
             return
         }
-        draft = ""
-        let receipt = "AI 未开启，\(message)"
-        feedbackText = receipt
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            if feedbackText == receipt { feedbackText = nil }
-        }
+        onReceipt("AI 未开启，\(message)")
+        dismiss()
     }
 }

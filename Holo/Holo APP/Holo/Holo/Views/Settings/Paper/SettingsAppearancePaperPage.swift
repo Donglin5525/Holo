@@ -48,22 +48,18 @@ struct SettingsAppearancePaperPage: View {
                     HoloSectionLabel(text: String(localized: "纸张"))
                         .padding(.top, 26)
                     HoloPropertyList {
+                        #if !os(macOS)
                         paperToggleRow(
                             title: String(localized: "随时间变换纸色"),
-                            // macOS：Mac 版没有手机那个首页，副标题里「只影响首页和我的积累」不准确
                             subtitle: Self.daylightPaperSubtitle,
                             isOn: $daylightPaperEnabled
                         )
+                        #endif
                         paperToggleRow(
                             title: String(localized: "旧记忆慢慢泛黄"),
                             subtitle: String(localized: "记忆长廊里越早的日子，纸色越旧。"),
                             isOn: $memoryAgingEnabled
                         )
-                    }
-
-                    if daylightPaperEnabled {
-                        SettingsPaperToneBand()
-                            .padding(.top, 4)
                     }
 
                     // macOS：Mac 版没有手机那个首页，「首页风格」没有对象
@@ -112,9 +108,22 @@ struct SettingsAppearancePaperPage: View {
                 SettingsAppearancePage.homeTemplateThumbnail(style, isSelected: false)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(style.displayName)
-                        .font(.system(size: 16.5, weight: .medium))
-                        .foregroundStyle(Color.holoInkDeep)
+                    HStack(spacing: 8) {
+                        Text(style.displayName)
+                            .font(.system(size: 16.5, weight: .medium))
+                            .foregroundStyle(Color.holoInkDeep)
+                        if style == .moonPhase {
+                            Text(String(localized: "默认"))
+                                .font(.system(size: 10.5, weight: .regular))
+                                .foregroundStyle(Color.holoInkSoft)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .stroke(Color.holoRuleStrong, lineWidth: 0.5)
+                                )
+                        }
+                    }
                     Text(style.subtitle)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.holoInkSoft)

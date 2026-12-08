@@ -1049,7 +1049,13 @@ struct TaskExperienceView: View {
         } else {
             HoloPaneEmptyState(
                 title: "还没有打开的任务",
-                message: "左侧轻点一条，详情和编辑在这里展开。",
+                message: {
+                    #if os(macOS)
+                    return "在左侧选择一条任务，详情和编辑在这里展开。"
+                    #else
+                    return "左侧轻点一条，详情和编辑在这里展开。"
+                    #endif
+                }(),
                 actionTitle: "新建任务",
                 actionShortcut: "⌘N",
                 action: { HoloShortcutBus.shared.post(.newItemAtCurrentModule) }

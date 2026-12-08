@@ -351,27 +351,24 @@ struct TaskDetailView: View {
                             .foregroundColor(.holoTextPrimary)
                             .frame(width: 20, height: 44)
                     }
+                    .buttonStyle(.plain)
                     .disabled(isSaving)
                 }
 
-                // 破坏性操作收进「⋯」菜单，不常驻编辑视图
+                // 破坏性操作收进「⋯」菜单，不常驻编辑视图；macOS 增加「完成 ⌘↩」入口
                 ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                    if existingTask != nil {
-                        Menu {
-                            Button(role: .destructive) {
-                                showDeleteTaskAlert = true
-                            } label: {
-                                Label("删除任务", systemImage: "trash")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(.holoTextPrimary)
-                                .frame(width: 32, height: 44)
-                        }
-                    }
+                    TaskDetailTrailingToolbar(
+                        hasExistingTask: existingTask != nil,
+                        isSaving: isSaving,
+                        onDone: { handleBack() },
+                        onDelete: { showDeleteTaskAlert = true }
+                    )
                 }
             }
+            #if os(macOS)
+            .frame(minWidth: 520, idealWidth: 560, minHeight: 580, idealHeight: 680)
+            .onExitCommand { handleBack() }
+            #endif
         }
         // 撤回窗口 banner（与任务列表同一样式；confirm 落库前可撤回）。
         // 只展示本页发起的完成：pending 是跨页共享的单一状态，
@@ -1386,6 +1383,50 @@ struct TaskDetailView: View {
             hasTime = true
             dueDate = suggestion.newDueDate
             editedTimeWindow = suggestion.window
+        }
+    }
+}
+
+private struct TaskDetailTrailingToolbar: View {
+    let hasExistingTask: Bool
+    let isSaving: Bool
+    let onDone: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            #if os(macOS)
+            Button(action: onDone) {
+                Text(String(localized: "完成 ⌘↩"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.holoToolOnAction)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.holoToolAction))
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .help(String(localized: "保存并关闭 (⌘↩)"))
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(isSaving)
+            #endif
+
+            if hasExistingTask {
+                Menu {
+                    Button(role: .destructive, action: onDelete) {
+                        Label("删除任务", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.holoTextPrimary)
+                        .frame(width: 32, height: 44)
+                }
+                #if os(macOS)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                #endif
+            }
         }
     }
 }

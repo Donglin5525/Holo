@@ -77,7 +77,11 @@ struct SettingsAppLockPage: View {
 
     private var subtitle: String {
         if !appLockSettings.isEnabled {
+            #if os(macOS)
+            return String(localized: "打开 Holo 时验证触控 ID 或登录密码")
+            #else
             return String(localized: "打开 Holo 时验证面容或设备密码")
+            #endif
         }
         return String(localized: "已开启 · \(appLockSettings.graceStyle.subtitle)")
     }

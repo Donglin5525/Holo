@@ -140,9 +140,9 @@ struct MacThoughtDetailView: View {
                     referenceSection(thought)
                     relatedSection(thought)
                 }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 24)
-                .frame(maxWidth: 680, alignment: .leading)
+                .padding(.horizontal, 36)
+                .padding(.vertical, 28)
+                .frame(maxWidth: 660, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .sheet(isPresented: $showAttachmentGallery) {
@@ -191,6 +191,9 @@ struct MacThoughtDetailView: View {
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.holoToolText.opacity(0.06)))
+            .holoHover()
+            .help(String(localized: "编辑 (⌘E)"))
+            .keyboardShortcut("e", modifiers: .command)
             .accessibilityIdentifier("mac.thought.editButton")
 
             Menu {

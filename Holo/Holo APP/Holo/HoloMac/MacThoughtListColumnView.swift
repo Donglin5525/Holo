@@ -21,6 +21,10 @@ struct MacThoughtListColumnView: View {
     @ObservedObject var model: MacThoughtsBrowserModel
     /// 点选联动右栏（由工作台持有，跨栏唯一选中态）
     @Binding var selectedThoughtId: UUID?
+    /// 左栏主题/标签树当前是否展开（供头部切换按钮状态与文案使用）
+    var isScopeTreeVisible: Bool = true
+    /// 切换左栏主题/标签树（宽窗下允许用户按需收起/展开）
+    var onToggleScopeTree: (() -> Void)? = nil
     /// 点选一行（由工作台接：联动右栏，并处理编辑态下的切换）
     var onSelectThought: (UUID) -> Void = { _ in }
     /// 「编辑」/ 双击：右栏进入这条的编辑态（由工作台接）
@@ -33,6 +37,7 @@ struct MacThoughtListColumnView: View {
     var onDiscoverTopics: () -> Void = {}
 
     @FocusState private var searchFieldFocused: Bool
+    @FocusState private var isListFocused: Bool
 
     // MARK: - AI 整理（与 iOS ThoughtListView 同一组入口状态）
 
@@ -115,6 +120,20 @@ struct MacThoughtListColumnView: View {
 
     private var headerView: some View {
         HStack(spacing: 10) {
+            if let onToggleScopeTree {
+                Button(action: onToggleScopeTree) {
+                    Image(systemName: "sidebar.leading")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(isScopeTreeVisible ? .holoToolText : .holoToolTextSecondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+                .help(isScopeTreeVisible ? String(localized: "隐藏主题与标签") : String(localized: "显示主题与标签"))
+                .accessibilityLabel(isScopeTreeVisible ? String(localized: "隐藏主题与标签") : String(localized: "显示主题与标签"))
+            }
+
             VStack(alignment: .leading, spacing: 1) {
                 Text(scopeTitle)
                     .font(.system(size: 14, weight: .semibold))
@@ -175,10 +194,14 @@ struct MacThoughtListColumnView: View {
     private var sortMenu: some View {
         Menu {
             ForEach(Array(Self.sortOptions.enumerated()), id: \.offset) { _, option in
-                if model.sortOption == option {
-                    Label(Self.sortTitle(option), systemImage: "checkmark")
-                } else {
-                    Text(Self.sortTitle(option))
+                Button {
+                    model.sortOption = option
+                } label: {
+                    if model.sortOption == option {
+                        Label(Self.sortTitle(option), systemImage: "checkmark")
+                    } else {
+                        Text(Self.sortTitle(option))
+                    }
                 }
             }
         } label: {
@@ -274,6 +297,20 @@ struct MacThoughtListColumnView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundColor(.holoToolText)
+                .onSubmit {
+                    if let first = model.thoughts.first {
+                        onSelectThought(first.id)
+                        isListFocused = true
+                    }
+                }
+                .onKeyPress(.downArrow) {
+                    if let first = model.thoughts.first {
+                        onSelectThought(first.id)
+                        isListFocused = true
+                        return .handled
+                    }
+                    return .ignored
+                }
                 .accessibilityIdentifier("mac.thought.searchField")
 
             if !model.searchText.isEmpty {
@@ -299,21 +336,59 @@ struct MacThoughtListColumnView: View {
     // MARK: - 列表
 
     private var thoughtListView: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(model.thoughts.renderable) { thought in
-                    MacThoughtListRow(
-                        thought: thought,
-                        isSelected: selectedThoughtId == thought.id,
-                        onSelect: { onSelectThought(thought.id) },
-                        onOpen: { onEditThought(thought.id) }) {
-                        rowContextMenu(thought)
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(model.thoughts.renderable) { thought in
+                        MacThoughtListRow(
+                            thought: thought,
+                            isSelected: selectedThoughtId == thought.id,
+                            onSelect: {
+                                isListFocused = true
+                                onSelectThought(thought.id)
+                            },
+                            onOpen: { onEditThought(thought.id) }) {
+                            rowContextMenu(thought)
+                        }
+                        .id(thought.id)
+                        HoloHairlineDivider(leadingInset: 16)
                     }
-                    HoloHairlineDivider(leadingInset: 14)
                 }
+                .padding(.bottom, HoloSpacing.xl)
             }
-            .padding(.bottom, HoloSpacing.xl)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($isListFocused)
+            .onKeyPress(.upArrow) {
+                stepThoughtSelection(by: -1, proxy: scrollProxy)
+            }
+            .onKeyPress(.downArrow) {
+                stepThoughtSelection(by: 1, proxy: scrollProxy)
+            }
+            .onKeyPress(.return) {
+                guard !searchFieldFocused, let selectedThoughtId else { return .ignored }
+                onEditThought(selectedThoughtId)
+                return .handled
+            }
         }
+    }
+
+    private func stepThoughtSelection(by delta: Int, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard !searchFieldFocused, !model.thoughts.isEmpty else { return .ignored }
+        let items = model.thoughts
+        let currentIndex = selectedThoughtId.flatMap { id in items.firstIndex { $0.id == id } }
+        let nextIndex: Int
+        if let currentIndex {
+            nextIndex = min(max(currentIndex + delta, 0), items.count - 1)
+        } else {
+            nextIndex = delta >= 0 ? 0 : items.count - 1
+        }
+        let targetId = items[nextIndex].id
+        onSelectThought(targetId)
+        withAnimation(HoloAnimation.quick) {
+            proxy.scrollTo(targetId, anchor: .center)
+        }
+        return .handled
     }
 
     @ViewBuilder
@@ -388,7 +463,7 @@ private struct MacThoughtListRow<ContextMenu: View>: View {
         HStack(alignment: .top, spacing: 12) {
             // 主体是 Button（而不是 onTapGesture）：行才是辅助功能里一个可聚焦、可读出正文的元素
             Button(action: onSelect) {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 9) {
                     MacThoughtRowPreview(
                         richJSON: thought.richContentJSON,
                         plainText: thought.content,
@@ -407,8 +482,8 @@ private struct MacThoughtListRow<ContextMenu: View>: View {
             thumbnail
             rowMenu
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .background(
             // 选中 = 暖墨底；未选中时悬停只铺一层更淡的，指针落点有回应但不抢选中态
             Color.holoToolText.opacity(isSelected ? 0.07 : (isHovering ? 0.035 : 0)))

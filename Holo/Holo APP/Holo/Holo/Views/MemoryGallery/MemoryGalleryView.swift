@@ -102,7 +102,8 @@ struct MemoryGalleryView: View {
             CloudAnalysisPrivacySheet {
                 viewModel.confirmCloudPrivacyAndGenerate()
             }
-            .presentationDetents([.medium])
+            // 说明条目多且内部为撑满型布局，补全屏档避免半屏读不全
+            .presentationDetents([.medium, .large])
         }
         #if DEBUG
         .sheet(isPresented: $showAISettings) {
@@ -163,6 +164,7 @@ struct MemoryGalleryView: View {
                         } label: {
                             Image(systemName: "smallcircle.filled.circle")
                         }
+                        .help(String(localized: "随机漫步"))
                         .accessibilityLabel(String(localized: "随机漫步"))
                         .accessibilityIdentifier("memoryGallery.randomWalkEntry")
 
@@ -171,6 +173,7 @@ struct MemoryGalleryView: View {
                         } label: {
                             Label(String(localized: "找日期"), systemImage: "calendar")
                         }
+                        .help(String(localized: "找日期"))
                         .accessibilityIdentifier("memoryGallery.findDate")
                     }
                 }

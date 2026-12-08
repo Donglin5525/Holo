@@ -995,12 +995,9 @@ nonisolated final class HoloBackendDeviceIdentity {
     }
 
     private static func loadFromKeychain() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
+        var query = KeychainService.baseQuery(account: keychainAccount)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess, let data = result as? Data else { return nil }
@@ -1008,16 +1005,11 @@ nonisolated final class HoloBackendDeviceIdentity {
     }
 
     private static func saveToKeychain(_ value: String) {
-        SecItemDelete([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount
-        ] as CFDictionary)
-        SecItemAdd([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-            kSecValueData as String: Data(value.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ] as CFDictionary, nil)
+        SecItemDelete(KeychainService.baseQuery(account: keychainAccount) as CFDictionary)
+        var addQuery = KeychainService.baseQuery(account: keychainAccount)
+        addQuery[kSecValueData as String] = Data(value.utf8)
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(addQuery as CFDictionary, nil)
     }
 
     private init(userDefaults: UserDefaults = .standard) {
