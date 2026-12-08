@@ -509,6 +509,10 @@ struct ChatMessageListPane: View {
         if message.content.contains("记忆洞察") {
             return .memoryGallery
         }
+        if let parentID = message.parentMessageId,
+           VisionImageStore.thumbnailURL(for: parentID) != nil {
+            return .screenshotCapture
+        }
         return .holoAI
     }
 }

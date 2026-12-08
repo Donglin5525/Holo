@@ -88,6 +88,15 @@ final class ScreenshotCaptureCoordinator {
             )
             await persistFailure(failure)
             return .failed(failure)
+        } catch let quotaError as HoloQuotaError {
+            let failure = ScreenshotCaptureFailure(
+                reason: .failureQuotaExceeded,
+                retryable: false,
+                userMessage: quotaError.userMessage
+            )
+            await persistFailure(failure)
+            Task { await HoloSubscriptionService.shared.refreshStatus() }
+            return .failed(failure)
         } catch {
             let mapped = mapFailureReason(ReceiptBookingFailureClassifier.reason(for: error))
             let failure = ScreenshotCaptureFailure(

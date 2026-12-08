@@ -2,12 +2,12 @@
 //  HoloPlusBenefitComparisonTable.swift
 //  Holo
 //
-//  Holo Plus 权益对比表。
+//  Holo Plus 权益对比表（精简 8 项，对齐 2026-12-07 统一积分制确认版）。
 //  全 App 免费 vs Plus 档位差异的唯一展示来源：
-//  会员中心内嵌本表，付费墙通过「查看全部权益对比」打开 HoloPlusComparisonView。
-//  数字与后端 quotaPolicy.js 及客户端实际门禁 1:1 对齐，改额度只动这里。
+//  会员中心内嵌本表，付费墙通过「查看全部 8 项权益对比」打开 HoloPlusComparisonView。
+//  严禁在表内或说明里罗列单次动作积分标价（1/2/3/40）。
 //
-//  设计原则（2026-11-24 反 AI 味编辑感）：纸底无卡、0.5pt 细线分层、无装饰图标堆砌、一页一橙。
+//  设计原则（2026-11-24 反 AI 味编辑感）：纸底无卡、0.5pt 细线分层、无装饰图标堆砌、日夜自适应。
 //
 
 import SwiftUI
@@ -16,7 +16,7 @@ import SwiftUI
 
 /// 一项权益在免费版 / Plus 版两侧的取值。
 struct HoloPlusBenefit: Identifiable {
-    /// 单元格取值：具体文字，或功能开关（✓ / —）。
+    /// 单元格取值：具体文字，或功能开关（全解锁 / —）。
     enum Value: Equatable {
         case text(String)
         case feature(Bool)
@@ -29,7 +29,7 @@ struct HoloPlusBenefit: Identifiable {
     let plusValue: Value
 }
 
-/// 权益分组（完整对比页按用户可理解的三大块分组呈现）。
+/// 权益分组（兼容既有调用方；当前收敛为 1 组 8 项核心差异）。
 struct HoloPlusBenefitGroup: Identifiable {
     let id: String
     let title: String
@@ -37,164 +37,71 @@ struct HoloPlusBenefitGroup: Identifiable {
 }
 
 enum HoloPlusBenefits {
-    /// 按业务领域分组的全部免费 vs Plus 差异（与实际门禁 100% 对齐）。
-    /// 数值口径与后端 `HoloBackend/src/usage/quotaPolicy.js` 保持一致。
-    static let groups: [HoloPlusBenefitGroup] = [
-        HoloPlusBenefitGroup(
-            id: "ai",
-            title: String(localized: "AI 主动理解与效率"),
-            items: [
-                .init(
-                    icon: "sparkle.magnifyingglass",
-                    name: String(localized: "一个发现"),
-                    freeValue: .text(String(localized: "1 件/周")),
-                    plusValue: .text(String(localized: "最多 5 件/周"))
-                ),
-                .init(
-                    icon: "brain.head.profile",
-                    name: String(localized: "深度洞察"),
-                    freeValue: .text(String(localized: "1 次/天")),
-                    plusValue: .text(String(localized: "10 次/天"))
-                ),
-                .init(
-                    icon: "message.badge.waveform",
-                    name: String(localized: "HoloAI 对话"),
-                    freeValue: .text(String(localized: "15 次/天")),
-                    plusValue: .text(String(localized: "30 次/天"))
-                ),
-                .init(
-                    icon: "timer",
-                    name: String(localized: "单条语音时长"),
-                    freeValue: .text(String(localized: "60 秒")),
-                    plusValue: .text(String(localized: "5 分钟"))
-                ),
-                .init(
-                    icon: "waveform",
-                    name: String(localized: "语音识别"),
-                    freeValue: .text(String(localized: "20 次/天")),
-                    plusValue: .text(String(localized: "50 次/天"))
-                ),
-                .init(
-                    icon: "doc.text.magnifyingglass",
-                    name: String(localized: "账单智能导入"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "wand.and.stars",
-                    name: String(localized: "AI 任务拆解"),
-                    freeValue: .text(String(localized: "5 次/月")),
-                    plusValue: .text(String(localized: "100 次/月"))
-                ),
-                .init(
-                    icon: "memories",
-                    name: String(localized: "记忆洞察刷新"),
-                    freeValue: .text(String(localized: "1 次/周")),
-                    plusValue: .text(String(localized: "1 次/天"))
-                ),
-                .init(
-                    icon: "calendar.badge.clock",
-                    name: String(localized: "每周生活计划"),
-                    freeValue: .text(String(localized: "1 次/周")),
-                    plusValue: .text(String(localized: "2 次/周"))
-                ),
-                .init(
-                    icon: "text.badge.checkmark",
-                    name: String(localized: "智能记账"),
-                    freeValue: .text(String(localized: "20 次/天")),
-                    plusValue: .text(String(localized: "50 次/天"))
-                ),
-                .init(
-                    icon: "checklist",
-                    name: String(localized: "智能任务"),
-                    freeValue: .text(String(localized: "20 次/天")),
-                    plusValue: .text(String(localized: "50 次/天"))
-                ),
-            ]
+    /// 精简后的 8 项核心差异（与实际门禁及后端统一月度积分池 1:1 对齐）。
+    static let all: [HoloPlusBenefit] = [
+        .init(
+            icon: "circle.grid.2x2",
+            name: String(localized: "AI 积分额度"),
+            freeValue: .text(String(localized: "60 / 月")),
+            plusValue: .text(String(localized: "1,000 / 月"))
         ),
-        HoloPlusBenefitGroup(
-            id: "finance",
-            title: String(localized: "财务进阶管理"),
-            items: [
-                .init(
-                    icon: "chart.pie",
-                    name: String(localized: "预算管理"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "calendar.badge.plus",
-                    name: String(localized: "财务分期"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "arrow.triangle.2.circlepath",
-                    name: String(localized: "自定义账单周期"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "creditcard",
-                    name: String(localized: "信用卡还款提醒"),
-                    freeValue: .text(String(localized: "最多 3 张")),
-                    plusValue: .text(String(localized: "不限张数"))
-                ),
-            ]
+        .init(
+            icon: "timer",
+            name: String(localized: "单条语音时长"),
+            freeValue: .text(String(localized: "60 秒")),
+            plusValue: .text(String(localized: "5 分钟"))
         ),
-        HoloPlusBenefitGroup(
-            id: "widgets_habits",
-            title: String(localized: "桌面小组件与习惯保护"),
-            items: [
-                .init(
-                    icon: "waveform.circle",
-                    name: String(localized: "语音启动小组件"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "square.grid.2x2",
-                    name: String(localized: "快捷控制台小组件"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "chart.bar.xaxis",
-                    name: String(localized: "财务小组件"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "shuffle",
-                    name: String(localized: "随机漫步小组件"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "pause.circle",
-                    name: String(localized: "习惯暂停"),
-                    freeValue: .feature(false),
-                    plusValue: .feature(true)
-                ),
-                .init(
-                    icon: "arrow.uturn.backward.circle",
-                    name: String(localized: "习惯补签"),
-                    freeValue: .text(String(localized: "限次")),
-                    plusValue: .text(String(localized: "无限次"))
-                ),
-            ]
+        .init(
+            icon: "doc.text.magnifyingglass",
+            name: String(localized: "账单智能导入"),
+            freeValue: .feature(false),
+            plusValue: .feature(true)
+        ),
+        .init(
+            icon: "dot.radiowaves.left.and.right",
+            name: String(localized: "「一个发现」"),
+            freeValue: .text(String(localized: "1 件 / 周")),
+            plusValue: .text(String(localized: "最多 5 件 / 周"))
+        ),
+        .init(
+            icon: "clock.arrow.circlepath",
+            name: String(localized: "AI 记忆跨度"),
+            freeValue: .text(String(localized: "近 30 天")),
+            plusValue: .text(String(localized: "全部历史"))
+        ),
+        .init(
+            icon: "creditcard",
+            name: String(localized: "财务进阶工具"),
+            freeValue: .text(String(localized: "提醒限 3 张卡")),
+            plusValue: .text(String(localized: "全解锁"))
+        ),
+        .init(
+            icon: "square.grid.2x2",
+            name: String(localized: "4 类桌面小组件"),
+            freeValue: .feature(false),
+            plusValue: .text(String(localized: "全解锁"))
+        ),
+        .init(
+            icon: "arrow.uturn.backward.circle",
+            name: String(localized: "习惯连胜保护"),
+            freeValue: .text(String(localized: "限次补签")),
+            plusValue: .text(String(localized: "暂停 + 无限补签"))
         ),
     ]
 
-    /// 扁平化列表，兼容既有调用方
-    static var all: [HoloPlusBenefit] {
-        groups.flatMap(\.items)
-    }
+    /// 兼容既有的 groups 访问
+    static let groups: [HoloPlusBenefitGroup] = [
+        HoloPlusBenefitGroup(
+            id: "core",
+            title: String(localized: "核心权益"),
+            items: all
+        ),
+    ]
 }
 
 // MARK: - 对比表视图
 
-/// 免费 vs Plus 三列对比表。纸底无卡、0.5pt 细线分组，只读展示不含购买逻辑。
+/// 免费 vs Plus 三列对比表。纸底无卡、0.5pt 细线分隔，只读展示不含购买逻辑。
 struct HoloPlusBenefitComparisonTable: View {
     /// 高亮「当前方案」所在列，nil 表示不标记。
     var currentTierHighlight: Tier? = nil
@@ -209,14 +116,9 @@ struct HoloPlusBenefitComparisonTable: View {
             headerRow
             HoloHairlineDivider()
 
-            ForEach(Array(HoloPlusBenefits.groups.enumerated()), id: \.element.id) { index, group in
-                groupHeader(group.title)
-                    .padding(.top, index == 0 ? 12 : 20)
-
-                ForEach(group.items) { benefit in
-                    benefitRow(benefit)
-                    HoloHairlineDivider()
-                }
+            ForEach(HoloPlusBenefits.all) { benefit in
+                benefitRow(benefit)
+                HoloHairlineDivider()
             }
         }
     }
@@ -225,47 +127,45 @@ struct HoloPlusBenefitComparisonTable: View {
 
     private var headerRow: some View {
         HStack(spacing: 0) {
-            Text("能力")
-                .font(.holoLabel)
+            Text("权益项")
+                .font(.system(size: 12))
                 .foregroundStyle(Color.holoToolTextSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             tierHeader(title: String(localized: "免费版"), tier: .free)
-                .frame(width: 78)
+                .frame(width: 92)
 
             tierHeader(title: "Plus", tier: .plus)
-                .frame(width: 88, alignment: .trailing)
+                .frame(width: 96, alignment: .trailing)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder
     private func tierHeader(title: String, tier: Tier) -> some View {
-        VStack(alignment: tier == .plus ? .trailing : .center, spacing: 3) {
-            Text(title)
-                .font(tier == .plus ? .system(size: 14, weight: .bold) : .holoLabel)
-                .foregroundStyle(tier == .plus ? Color.holoToolAction : Color.holoToolTextSecondary)
-
-            if currentTierHighlight == tier {
+        HStack(spacing: 4) {
+            if tier == .plus && currentTierHighlight == .plus {
                 Text("当前")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(tier == .plus ? Color.holoToolOnAction : Color.holoToolTextSecondary)
-                    .padding(.horizontal, 6)
+                    .foregroundStyle(Color.holoToolOnAction)
+                    .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
-                    .background(
-                        tier == .plus ? Color.holoToolAction : Color.holoToolInset,
-                        in: Capsule()
-                    )
+                    .background(Color.holoToolAction, in: Capsule())
+            }
+
+            Text(title)
+                .font(.system(size: 12, weight: tier == .plus ? .semibold : .regular))
+                .foregroundStyle(tier == .plus ? Color.holoToolAction : Color.holoToolTextSecondary)
+
+            if tier == .free && currentTierHighlight == .free {
+                Text("当前")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Color.holoToolInset, in: Capsule())
             }
         }
-    }
-
-    private func groupHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .tracking(1.0)
-            .foregroundStyle(Color.holoToolTextSecondary)
-            .padding(.bottom, 6)
     }
 
     // MARK: 数据行
@@ -273,19 +173,19 @@ struct HoloPlusBenefitComparisonTable: View {
     private func benefitRow(_ benefit: HoloPlusBenefit) -> some View {
         HStack(spacing: 0) {
             Text(benefit.name)
-                .font(.system(size: 14.5, weight: .medium))
+                .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(Color.holoToolText)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             valueCell(benefit.freeValue, isPlus: false)
-                .frame(width: 78)
+                .frame(width: 92)
 
             valueCell(benefit.plusValue, isPlus: true)
-                .frame(width: 88, alignment: .trailing)
+                .frame(width: 96, alignment: .trailing)
         }
-        .frame(minHeight: 44)
-        .padding(.vertical, 4)
+        .frame(minHeight: 40)
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder
@@ -293,60 +193,68 @@ struct HoloPlusBenefitComparisonTable: View {
         switch value {
         case .text(let text):
             Text(text)
-                .font(.system(size: 13.5, weight: isPlus ? .semibold : .regular))
+                .font(.system(size: 12.5, weight: isPlus ? .semibold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(isPlus ? Color.holoToolAction : Color.holoToolTextSecondary)
+                .foregroundStyle(
+                    isPlus
+                        ? Color.holoToolAction
+                        : (currentTierHighlight == .free ? Color.holoToolText : Color.holoToolTextSecondary)
+                )
                 .multilineTextAlignment(isPlus ? .trailing : .center)
                 .fixedSize(horizontal: false, vertical: true)
         case .feature(let enabled):
             if enabled {
                 Text("解锁")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Color.holoToolAction)
             } else {
                 Text("—")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.45))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.6))
             }
         }
     }
 }
 
-// MARK: - 完整对比页（付费墙入口用）
+// MARK: - 完整对比页（付费墙二级弹层）
 
-/// 纯展示的完整权益对比页，由付费墙「查看全部权益对比」以 sheet 形式打开。
+/// 纯展示的 8 项权益对比页，由付费墙「查看全部 8 项权益对比」打开；只含原则说明，无单次扣分价目表。
 struct HoloPlusComparisonView: View {
     @ObservedObject private var entitlementState = HoloEntitlementState.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: HoloSpacing.lg) {
-                    Text("免费版与 Plus 完整对比")
-                        .font(.holoEditorialSerif(size: 22, bold: true))
-                        .foregroundStyle(Color.holoToolText)
-
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: HoloSpacing.md) {
                     HoloPlusBenefitComparisonTable(
                         currentTierHighlight: entitlementState.isPlusActive ? .plus : .free
                     )
 
-                    Text("日常记账、待办、想法与习惯打卡永久免费，你的个人记录始终归你所有。")
+                    Text("积分每月 1 日自动重置；识别失败、重复截图以及后台自动整理均不扣分。")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.holoToolTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+
+                    Text("日常手动记账、待办、想法与习惯打卡永久免费，你的个人记录始终归你所有。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, HoloSpacing.page)
-                .padding(.vertical, HoloSpacing.lg)
+                .padding(.vertical, HoloSpacing.md)
             }
             .background(Color.holoToolBackground.ignoresSafeArea())
-            .navigationTitle("权益对比")
+            .navigationTitle("免费版与 Plus 权益对比")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                    Button("关闭") { dismiss() }
+                    Button("完成") { dismiss() }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.holoToolAction)
                 }
             }
         }

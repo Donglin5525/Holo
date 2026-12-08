@@ -66,6 +66,7 @@ final class HoloBackendSpeechRecognitionProvider: SpeechRecognitionProvider {
         request.timeoutInterval = 90
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.setValue(deviceIdProvider(), forHTTPHeaderField: "X-Holo-Device-Id")
+        request.setValue(APIRequest.quotaModeCreditsValue, forHTTPHeaderField: APIRequest.quotaModeHeader)
         if requestSource == SpeechRecognitionSource.chat.rawValue {
             request.setValue(AIQuantityInput.capabilityVersion, forHTTPHeaderField: AIQuantityInput.capabilityHeader)
         }

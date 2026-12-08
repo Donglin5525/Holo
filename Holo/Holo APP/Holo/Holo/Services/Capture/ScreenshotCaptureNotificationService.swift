@@ -113,8 +113,13 @@ final class ScreenshotCaptureNotificationService {
             content.body = userMessage
         case .failed(let failure):
             guard failure.reason != .failureCancelled else { return nil }
-            content.title = String(localized: "截图识别没有成功")
-            content.body = failure.userMessage
+            if failure.reason == .failureQuotaExceeded {
+                content.title = String(localized: "本月 AI 积分已用完")
+                content.body = failure.userMessage
+            } else {
+                content.title = String(localized: "截图识别没有成功")
+                content.body = failure.userMessage
+            }
         }
 
         content.userInfo = userInfo

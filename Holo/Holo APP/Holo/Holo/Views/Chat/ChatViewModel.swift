@@ -1037,14 +1037,28 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             } catch {
                 guard self.activeStreamingMessageID == aiMessageId else { return }
                 self.logger.error("截图识别失败：\(error.localizedDescription)")
-                let userMessage: String
-                if let visionError = error as? HoloVisionExtractionService.VisionError {
-                    userMessage = visionError.userMessage
+                if let quotaError = error as? HoloQuotaError {
+                    self.errorMessage = quotaError.userMessage
+                    self.chatRepo?.finalizeMessage(
+                        aiMessageId,
+                        finalContent: quotaError.userMessage,
+                        intent: nil,
+                        extractedDataJSON: nil,
+                        parsedBatchJSON: nil,
+                        executionBatchJSON: nil,
+                        messageType: .quotaExhausted
+                    )
+                    Task { await HoloSubscriptionService.shared.refreshStatus() }
                 } else {
-                    userMessage = HoloAIUserErrorMapper.message(for: error)
+                    let userMessage: String
+                    if let visionError = error as? HoloVisionExtractionService.VisionError {
+                        userMessage = visionError.userMessage
+                    } else {
+                        userMessage = HoloAIUserErrorMapper.message(for: error)
+                    }
+                    self.errorMessage = userMessage
+                    self.chatRepo?.finishStreaming(aiMessageId, finalContent: userMessage)
                 }
-                self.errorMessage = userMessage
-                self.chatRepo?.finishStreaming(aiMessageId, finalContent: userMessage)
                 if self.activeStreamingMessageID == aiMessageId {
                     self.concludeStreamingSession(aiMessageId: aiMessageId)
                 }

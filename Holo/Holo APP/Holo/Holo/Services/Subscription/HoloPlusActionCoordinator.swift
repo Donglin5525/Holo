@@ -110,6 +110,8 @@ enum HoloPlusGateContext: Equatable {
     case taskSplit
     /// 「一个发现」洞察每周额度用完（预算墙，2026-11-21）
     case discoveryInsightWeekly
+    /// 截图识图记账/捕捉积分用完
+    case screenshotCapture
 
     var title: String {
         switch self {
@@ -153,6 +155,8 @@ enum HoloPlusGateContext: Equatable {
             return String(localized: "把复杂任务拆成可执行的小步骤")
         case .discoveryInsightWeekly:
             return String(localized: "让 Holo 每周多帮你看几件事")
+        case .screenshotCapture:
+            return String(localized: "让 Holo 持续帮你把截图整理好")
         }
     }
 }

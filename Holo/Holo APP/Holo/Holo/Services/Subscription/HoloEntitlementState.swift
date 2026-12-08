@@ -116,6 +116,15 @@ final class HoloEntitlementState: ObservableObject {
         lastErrorMessage = message
     }
 
+    /// 统一月度 AI 积分池（优先读服务端下发的 quotas["credits"]，冷启动/离线兜底按档位 60/1,000）
+    var creditQuota: HoloQuotaSnapshot {
+        if let snapshot = quotas["credits"] {
+            return snapshot
+        }
+        let limit = isPlusActive ? 1000 : 60
+        return HoloQuotaSnapshot(limit: limit, used: 0, remaining: limit, period: "month")
+    }
+
     /// 当前会员档位下的单条语音最长可识别秒数（客户端 ASR 时长的唯一来源）。
     /// 优先用服务端下发的 quotas["asr"].maxSeconds，兜底按档位 60/300。
     var currentAsrMaxSeconds: TimeInterval {
@@ -126,32 +135,32 @@ final class HoloEntitlementState: ObservableObject {
     }
 
     private static func acceptanceQuotas(for tier: HoloSubscriptionTier) -> [String: HoloQuotaSnapshot] {
-        // 数值与后端 quotaPolicy.js 对齐；仅为冷启动/服务端不可达时的展示兜底
-        let limits: [String: Int] = tier == .plus
-            ? [
-                "chat": 30,
-                "deepAnalysis": 10,
-                "naturalLanguageFinance": 50,
-                "naturalLanguageTask": 50,
-                "asr": 50,
-                "memoryInsight": 1,
-                "lifePlan": 2,
-                "taskSplit": 100
-            ]
-            : [
-                "chat": 15,
-                "deepAnalysis": 1,
-                "naturalLanguageFinance": 20,
-                "naturalLanguageTask": 20,
-                "asr": 20,
-                "memoryInsight": 1,
-                "lifePlan": 1,
-                "taskSplit": 5
-            ]
-
-        return limits.mapValues {
-            HoloQuotaSnapshot(limit: $0, used: 0, remaining: $0)
+        // 数值与后端 quotaPolicy.js 对齐（统一月度积分池 Free 60 / Plus 1000）；仅为冷启动/服务端不可达时的展示兜底
+        let creditLimit = tier == .plus ? 1000 : 60
+        var result: [String: HoloQuotaSnapshot] = [
+            "credits": HoloQuotaSnapshot(limit: creditLimit, used: 0, remaining: creditLimit, period: "month"),
+            "asr": HoloQuotaSnapshot(
+                limit: creditLimit,
+                used: 0,
+                remaining: creditLimit,
+                period: "month",
+                maxSeconds: tier == .plus ? 300 : 60
+            ),
+        ]
+        let actionKeys = [
+            "chat",
+            "deepAnalysis",
+            "naturalLanguageFinance",
+            "naturalLanguageTask",
+            "memoryInsight",
+            "lifePlan",
+            "taskSplit",
+            "vision",
+        ]
+        for key in actionKeys {
+            result[key] = HoloQuotaSnapshot(limit: creditLimit, used: 0, remaining: creditLimit, period: "month")
         }
+        return result
     }
 
     private static func parseISODate(_ value: String) -> Date? {
