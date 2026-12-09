@@ -550,6 +550,13 @@ const MIGRATIONS = [
       ALTER TABLE quota_action_ledger ADD COLUMN cost INTEGER NOT NULL DEFAULT 1;
     `,
   },
+  {
+    id: 30,
+    description: 'ai_call_logs 增加 replay_source 列（命中重放缓存的来源：cache/inflight/cross_device；想法语义跨设备复用验收用，仅枚举标签不含内容）',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN replay_source TEXT;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

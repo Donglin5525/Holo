@@ -164,7 +164,8 @@ export function createAdminLogStore(options = {}) {
           prompt_tokens = COALESCE(?, prompt_tokens),
           completion_tokens = COALESCE(?, completion_tokens),
           cached_tokens = COALESCE(?, cached_tokens),
-          reasoning_tokens = COALESCE(?, reasoning_tokens)
+          reasoning_tokens = COALESCE(?, reasoning_tokens),
+          replay_source = COALESCE(?, replay_source)
         WHERE rowid = ?
       `),
       listLogs: db.prepare(`
@@ -303,6 +304,7 @@ export function createAdminLogStore(options = {}) {
           usage?.completionTokens ?? null,
           usage?.cachedTokens ?? null,
           usage?.reasoningTokens ?? null,
+          result.replaySource ?? null,
           entry._rowId
         );
       } catch (err) {

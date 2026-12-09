@@ -45,6 +45,7 @@ import { getQuotaRule, LEGACY_QUOTA_TYPES, QUOTA_TYPES } from "./usage/quotaPoli
 import {
   completionReplayKey,
   createCompletionReplayCache,
+  replayAccountSubject,
   REPLAYABLE_COMPLETION_PURPOSES,
 } from "./usage/completionReplayCache.js";
 import { createContentReportStore } from "./reports/contentReportStore.js";
@@ -1511,6 +1512,7 @@ export function createApp(overrides = {}) {
       const result = await thoughtSemanticRelateService.relate({
         deviceId,
         subjectId: entitlement.usageSubjectId,
+        replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, accountHint: context.req.header("x-holo-account-hint") }),
         body,
         clientSignal: context.req.raw.signal,
         onReplay: (source) => context.header("X-Holo-Replay", source),
@@ -1631,6 +1633,7 @@ export function createApp(overrides = {}) {
         const result = await spec.run(thoughtTopicInsightService, {
           deviceId,
           subjectId: entitlement.usageSubjectId,
+          replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, accountHint: context.req.header("x-holo-account-hint") }),
           body,
           clientSignal: context.req.raw.signal,
           onReplay: (source) => context.header("X-Holo-Replay", source),

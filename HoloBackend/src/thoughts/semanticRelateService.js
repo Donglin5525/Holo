@@ -84,7 +84,7 @@ export function createThoughtSemanticRelateService({
    * 返回 { schemaVersion, operationId, textRevision, decisions, usage }；
    * 模型输出无法通过契约校验时抛 502（不二次调用模型修补）。
    */
-  async function relate({ deviceId, subjectId, body, clientSignal, onReplay }) {
+  async function relate({ deviceId, subjectId, replaySubject = null, body, clientSignal, onReplay }) {
     // 类别规则层灰度闸（2026-11-16 方案 §4 A2/W1）：env 默认关闭。放在契约校验之前，
     // 关闭态下任何 schema 4 请求（无论字段是否合法）都拿到同一个稳定错误码；
     // schema 1/2/3 不读此开关，行为完全不变。
@@ -249,8 +249,9 @@ export function createThoughtSemanticRelateService({
 
       const replay = completionReplayCache
         ? await completionReplayCache.run(
-            completionReplayKey({ deviceId, request: upstreamRequest }),
+            completionReplayKey({ deviceId, subject: replaySubject, request: upstreamRequest }),
             executeUpstream,
+            { deviceId },
           )
         : { result: await executeUpstream(), source: "upstream" };
 
@@ -266,6 +267,7 @@ export function createThoughtSemanticRelateService({
       if (captureLogs && logId) {
         adminLogStore.finishAiCall(logId, {
           status: "success",
+          replaySource: isReplayed ? replaySource : null,
           response: {
             finishReason: isReplayed ? `replay_${replaySource}` : replay.result.finishReason,
           },

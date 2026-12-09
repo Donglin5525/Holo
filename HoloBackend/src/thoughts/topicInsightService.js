@@ -76,7 +76,7 @@ export function createThoughtTopicInsightService({
    * 共用编排：校验 → 预算 → 审核 → 单次模型调用 → 契约校验。
    * kind = "name" | "summary"，各字段差异用 spec 描述。
    */
-  async function run({ kind, purpose, deviceId, subjectId, body, clientSignal, onReplay, parseRequest, validateOutput, userPayload, estimateOutputTokens }) {
+  async function run({ kind, purpose, deviceId, subjectId, replaySubject = null, body, clientSignal, onReplay, parseRequest, validateOutput, userPayload, estimateOutputTokens }) {
     const parsed = parseRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
@@ -225,8 +225,9 @@ export function createThoughtTopicInsightService({
 
       const replay = completionReplayCache
         ? await completionReplayCache.run(
-            completionReplayKey({ deviceId, request: upstreamRequest }),
+            completionReplayKey({ deviceId, subject: replaySubject, request: upstreamRequest }),
             executeUpstream,
+            { deviceId },
           )
         : { result: await executeUpstream(), source: "upstream" };
 
@@ -242,6 +243,7 @@ export function createThoughtTopicInsightService({
       if (config.aiCallLogs.enabled && logId) {
         adminLogStore.finishAiCall(logId, {
           status: "success",
+          replaySource: isReplayed ? replaySource : null,
           response: {
             finishReason: isReplayed ? `replay_${replaySource}` : replay.result.finishReason,
           },
@@ -313,12 +315,13 @@ export function createThoughtTopicInsightService({
     };
   }
 
-  async function nameTopic({ deviceId, subjectId, body, clientSignal, onReplay }) {
+  async function nameTopic({ deviceId, subjectId, replaySubject, body, clientSignal, onReplay }) {
     return run({
       kind: "name",
       purpose: "thought_topic_name_v1",
       deviceId,
       subjectId,
+      replaySubject,
       body,
       clientSignal,
       onReplay,
@@ -329,12 +332,13 @@ export function createThoughtTopicInsightService({
     });
   }
 
-  async function summarizeTopic({ deviceId, subjectId, body, clientSignal, onReplay }) {
+  async function summarizeTopic({ deviceId, subjectId, replaySubject, body, clientSignal, onReplay }) {
     return run({
       kind: "summary",
       purpose: "thought_topic_summary_v1",
       deviceId,
       subjectId,
+      replaySubject,
       body,
       clientSignal,
       onReplay,
