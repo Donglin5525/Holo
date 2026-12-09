@@ -224,16 +224,18 @@ nonisolated enum NLDateParser {
 
     // MARK: - Time Extraction
 
-    /// 从文本中提取时间（时/分），考虑中文时段；支持「X点[Y分/半]」与「HH:mm」两种写法
+    // 两位分钟允许省略「分」，但保留钟点之后的任务数量，如「8点 50个俯卧撑」。
+    static let pointClockPattern = #"(?<!\d)(\d{1,2})\s*点(?:\s*(\d{1,2})\s*分(?!钟)|\s*(\d{2})(?!\d|[.．]\d|\s*(?:[个次份件张条页元块杯瓶秒%％]|公里|小时|分钟))|\s*(半))?"#
+    static let colonClockPattern = #"(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)"#
+
+    /// 从文本提取时分，支持「8点50」「8点50分」「8点半」与「08:50」。
     private static func extractHourMinute(_ text: String) -> (hour: Int, minute: Int)? {
         // 先试 HH:mm 数字冒号写法（LLM 常回 "明天 09:00" 这类格式）
         if let colonTime = extractColonTime(text) {
             return colonTime
         }
 
-        // 匹配: X点[Y分] 或 X点半
-        let pattern = "(\\d{1,2})\\s*点(?:\\s*(\\d{1,2})\\s*分|半)?"
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = try? NSRegularExpression(pattern: pointClockPattern),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else {
             return nil
         }
@@ -241,18 +243,8 @@ nonisolated enum NLDateParser {
         guard let hourRange = Range(match.range(at: 1), in: text),
               let rawHour = Int(String(text[hourRange])) else { return nil }
 
-        var minute = 0
-
-        if let minuteRange = Range(match.range(at: 2), in: text),
-           let m = Int(String(text[minuteRange])) {
-            minute = m
-        }
-
-        // "半" = 30 分钟
-        if let fullRange = Range(match.range, in: text) {
-            let matched = String(text[fullRange])
-            if matched.contains("半") { minute = 30 }
-        }
+        let minuteRange = Range(match.range(at: 2), in: text) ?? Range(match.range(at: 3), in: text)
+        let minute = minuteRange.flatMap { Int(text[$0]) } ?? (match.range(at: 4).location == NSNotFound ? 0 : 30)
 
         let adjustedHour = applyPeriodAdjustment(text, hour: rawHour)
 
@@ -260,10 +252,9 @@ nonisolated enum NLDateParser {
         return (adjustedHour, minute)
     }
 
-    /// 提取 "HH:mm" / "H:m" 数字冒号时间（含下午/晚上等时段词调整）
+    /// 提取冒号形式的时分（含下午/晚上等时段词调整）。
     private static func extractColonTime(_ text: String) -> (hour: Int, minute: Int)? {
-        let pattern = "(\\d{1,2}):(\\d{2})"
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = try? NSRegularExpression(pattern: colonClockPattern),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let hourRange = Range(match.range(at: 1), in: text),
               let minuteRange = Range(match.range(at: 2), in: text),

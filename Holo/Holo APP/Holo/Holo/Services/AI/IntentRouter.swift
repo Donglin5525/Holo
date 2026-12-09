@@ -2062,7 +2062,7 @@ nonisolated enum TaskPendingDefaults {
             // 在这里解析并冻结顺延值——否则路由/卡片各自从原话兜底解析出过期时刻且冻结不住
             if data["dueDate"] == nil && data["reminderDate"] == nil && data["reminderDates"] == nil,
                NLDateParser.containsTimeComponent(originalInput),
-               let parsed = NLDateParser.parse(originalInput) {
+               let parsed = NLDateParser.parse(originalInput, referenceDate: now) {
                 data["dueDate"] = DateFormatter.holoUserDueDateTime.string(from: max(parsed, floor))
             }
             return AIParseItem(
