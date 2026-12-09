@@ -59,9 +59,10 @@ struct HabitReviewView: View {
             .padding(.horizontal, HoloSpacing.lg)
             .padding(.top, HoloSpacing.xs)
             .padding(.bottom, 40)
+            .holoContentColumn(paintsBackground: false)
         }
-        .sheet(isPresented: $showMonthPicker) { monthPicker }
-        .sheet(isPresented: $showMetricInfo) { metricInfo }
+        .sheet(isPresented: $showMonthPicker) { monthPicker.holoSheetWidth(.form) }
+        .sheet(isPresented: $showMetricInfo) { metricInfo.holoSheetWidth(.form) }
     }
 
     // MARK: 月份导航

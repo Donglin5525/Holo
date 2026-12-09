@@ -13,18 +13,20 @@ struct HoloWidgetsBundle: WidgetBundle {
     var body: some Widget {
         HoloDailyKanbanWidget()
         HoloQuickActionsWidget()
-        HoloVoiceLaunchWidget()
         HoloFinanceWidget()
         HoloTodoWidget()
         HoloHabitWidget()
         HoloThoughtMemoryWidget()
         HoloGoalWidget()
         HoloAnniversaryWidget()
+        #if os(iOS)
+        HoloVoiceLaunchWidget()
         HoloFocusLiveActivity()
         if #available(iOS 18.0, *) {
             HoloVoiceControlWidget()
             HoloBookkeepingControlWidget()
             HoloThoughtControlWidget()
         }
+        #endif
     }
 }

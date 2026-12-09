@@ -59,6 +59,8 @@ struct TaskQuadrantMoveSheet: View {
                 }
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.vertical, HoloSpacing.md)
+                // 2x2 象限卡 + 退回待确认按钮超出半屏，按内容高度打开避免切掉底部选项
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle(String(localized: "移动到象限"))
@@ -72,7 +74,6 @@ struct TaskQuadrantMoveSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
     }
 
     private func moveChoice(_ quadrant: TaskQuadrant) -> some View {

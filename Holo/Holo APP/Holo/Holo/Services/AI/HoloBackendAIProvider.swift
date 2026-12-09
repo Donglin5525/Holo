@@ -7,6 +7,8 @@
 
 import Foundation
 import os.log
+import CloudKit
+import CryptoKit
 
 @MainActor
 final class HoloBackendAIProvider: AIProvider {
@@ -345,6 +347,15 @@ final class HoloBackendAIProvider: AIProvider {
         return try await apiClient.send(request)
     }
 
+    /// 想法语义三端点（relate/topic-name/topic-summary）附带 iCloud 账号哈希，
+    /// 后端据此让同一账号的多台设备共享已算好的结果（不重复耗 token）。调用点均已过数据处理授权闸。
+    private static func withAccountHint(_ headers: [String: String]) -> [String: String] {
+        guard let hint = HoloBackendAccountHint.shared.headerValue() else { return headers }
+        var merged = headers
+        merged[HoloBackendAccountHint.headerName] = hint
+        return merged
+    }
+
     /// 想法语义关联 V3 专用无状态端点（POST /v1/thoughts/semantic-relate）。
     /// 与整理端点同隐私口径（服务端 metadata_only 强制），不得以 chat(purpose:) 绕过。
     func semanticRelate(_ body: ThoughtSemanticRelateRequestDTO) async throws -> ThoughtSemanticRelateResponseDTO {
@@ -353,10 +364,10 @@ final class HoloBackendAIProvider: AIProvider {
             baseURL: baseURL,
             path: "/v1/thoughts/semantic-relate",
             method: .post,
-            headers: [
+            headers: Self.withAccountHint([
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
-            ],
+            ]),
             body: body
         )
         return try await apiClient.send(request)
@@ -387,10 +398,10 @@ final class HoloBackendAIProvider: AIProvider {
             baseURL: baseURL,
             path: "/v1/thoughts/topic-summary",
             method: .post,
-            headers: [
+            headers: Self.withAccountHint([
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
-            ],
+            ]),
             body: body
         )
         return try await apiClient.send(request)
@@ -422,10 +433,10 @@ final class HoloBackendAIProvider: AIProvider {
             baseURL: baseURL,
             path: "/v1/thoughts/topic-name",
             method: .post,
-            headers: [
+            headers: Self.withAccountHint([
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
-            ],
+            ]),
             body: body
         )
         return try await apiClient.send(request)
@@ -930,6 +941,57 @@ struct HoloBackendChatCompletionRequest: Encodable {    let purpose: String
         }
         if let profileBrief, !profileBrief.isEmpty {
             try container.encode(profileBrief, forKey: .profileBrief)
+        }
+    }
+}
+
+/// iCloud 账号的不可逆哈希标识（2026-12-09 想法语义跨设备复用）。
+/// 取 CloudKit userRecordID（App 容器内的不透明 ID，非 Apple ID/邮箱），加固定前缀做 SHA-256 后上送；
+/// 后端只拿到哈希，用于把「同一 iCloud 账号的设备」认作同一主体。
+/// 只在用户已授权 AI 数据处理后的请求里读取（调用点已过闸）；账号切换/登出即清除。
+nonisolated final class HoloBackendAccountHint: @unchecked Sendable {
+    static let shared = HoloBackendAccountHint()
+    static let headerName = "X-Holo-Account-Hint"
+
+    private let defaultsKey = "holo.backend.accountHint.v1"
+    private let lock = NSLock()
+    private var refreshStarted = false
+    private var observer: NSObjectProtocol?
+    private let logger = Logger(subsystem: "com.holo.Holo", category: "AccountHint")
+
+    /// 同步取值（读上次落盘的哈希）；首次调用顺带在后台刷新一次。
+    func headerValue() -> String? {
+        startRefreshIfNeeded()
+        let value = UserDefaults.standard.string(forKey: defaultsKey)
+        return (value?.isEmpty == false) ? value : nil
+    }
+
+    private func startRefreshIfNeeded() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !refreshStarted else { return }
+        refreshStarted = true
+        observer = NotificationCenter.default.addObserver(
+            forName: .CKAccountChanged, object: nil, queue: nil
+        ) { [weak self] _ in
+            UserDefaults.standard.removeObject(forKey: self?.defaultsKey ?? "")
+            Task.detached { await self?.refresh() }
+        }
+        Task.detached { [weak self] in await self?.refresh() }
+    }
+
+    private func refresh() async {
+        guard CloudKitRuntimeAvailability.isAvailable else { return }
+        let container = CKContainer(identifier: CloudKitRuntimeAvailability.containerIdentifier)
+        do {
+            let recordName = try await container.userRecordID().recordName
+            let digest = SHA256.hash(data: Data("holo-account-v1:\(recordName)".utf8))
+            let hex = digest.map { String(format: "%02x", $0) }.joined()
+            UserDefaults.standard.set(hex, forKey: defaultsKey)
+        } catch let error as CKError where error.code == .notAuthenticated {
+            UserDefaults.standard.removeObject(forKey: defaultsKey)
+        } catch {
+            logger.error("读取 iCloud 账号标识失败：\(error.localizedDescription, privacy: .public)")
         }
     }
 }

@@ -101,8 +101,61 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
         await coordinator.handleDoorSaved(door: .task)
         coordinator.chooseSkipReminderAndEnterHome()
 
-        XCTAssertFalse(coordinator.isPresented)
+        // 未起过名字：记好页之后进起名页，而不是直接进首页
+        XCTAssertTrue(coordinator.isPresented)
+        XCTAssertEqual(coordinator.step, .name)
         XCTAssertTrue(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
+    }
+
+    func testNameStepSavesTrimmedNameAndEntersHome() async {
+        let coordinator = makeCoordinator(primerAvailable: false)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        await coordinator.handleDoorSaved(door: .money)
+        coordinator.chooseSkipReminderAndEnterHome()
+        XCTAssertEqual(coordinator.step, .name)
+
+        coordinator.nameDraft = "  小满\n"
+        coordinator.commitName()
+
+        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertEqual(defaults.string(forKey: UserDisplayNameSettings.displayNameKey), "小满")
+        XCTAssertTrue(UserDisplayNameSettings(userDefaults: defaults).hasSetDisplayNameThisInstall)
+    }
+
+    func testNameStepSkippedWhenLeftEmpty() async {
+        let coordinator = makeCoordinator(primerAvailable: false)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        coordinator.chooseBrowseFirst()
+        XCTAssertEqual(coordinator.step, .name)
+
+        coordinator.nameDraft = "   "
+        coordinator.commitName()
+
+        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertNil(defaults.string(forKey: UserDisplayNameSettings.displayNameKey))
+    }
+
+    func testNameStepSkippedWhenNameAlreadySet() async {
+        defaults.set("阿林", forKey: UserDisplayNameSettings.displayNameKey)
+        let coordinator = makeCoordinator(primerAvailable: false)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+
+        coordinator.chooseBrowseFirst()
+        XCTAssertFalse(coordinator.isPresented)
+
+        coordinator.reopenFromActionCard()
+        await coordinator.handleDoorSaved(door: .thought)
+        coordinator.chooseSkipReminderAndEnterHome()
+        XCTAssertFalse(coordinator.isPresented)
+    }
+
+    func testBrowseFirstToExternalDestinationSkipsNameStep() {
+        let coordinator = makeCoordinator()
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        coordinator.chooseBrowseFirst(showsNameStep: false)
+
+        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertTrue(LightweightOnboardingSettings.didSkipViaBrowse(defaults: defaults))
     }
 
     func testAlreadyDecidedNotificationHidesPrimerBlockOnDone() async {
@@ -113,7 +166,7 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
 
         XCTAssertFalse(coordinator.shouldShowNotificationPrimerOnDone)
         coordinator.chooseSkipReminderAndEnterHome()
-        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertEqual(coordinator.step, .name)
         XCTAssertFalse(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
     }
 
@@ -140,9 +193,14 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
         coordinator.presentInitialIfNeeded(deepLinkPending: false)
         coordinator.chooseBrowseFirst()
 
-        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertTrue(coordinator.isPresented)
+        XCTAssertEqual(coordinator.step, .name)
         XCTAssertTrue(LightweightOnboardingSettings.didSkipViaBrowse(defaults: defaults))
         XCTAssertTrue(defaults.bool(forKey: LightweightOnboardingSettings.completedKey))
+
+        coordinator.nameDraft = "小满"
+        coordinator.commitName()
+        XCTAssertFalse(coordinator.isPresented)
 
         coordinator.reopenFromActionCard()
         XCTAssertTrue(coordinator.isPresented)
@@ -150,6 +208,7 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
 
         await coordinator.handleDoorSaved(door: .thought)
         XCTAssertFalse(LightweightOnboardingSettings.didSkipViaBrowse(defaults: defaults))
+        XCTAssertEqual(coordinator.step, .done(OnboardingDoorCompletion(door: .thought, habitReminder: nil)))
     }
 
     func testGoalDoorSelectionAndSaveMovesToGoalDoneState() async {

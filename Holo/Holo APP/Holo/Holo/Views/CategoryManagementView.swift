@@ -85,6 +85,12 @@ struct CategoryManagementView: View {
                 }
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showAddCategory) {
             AddCategorySheet(parentId: addCategoryParentId, type: transactionType) {
                 Task { await loadData() }
@@ -127,6 +133,7 @@ struct CategoryManagementView: View {
                 }
             }
         }
+        #endif
         .onChange(of: editingCategory) { _, _ in
             categoryToDelete = nil
             showDeleteConfirmation = false
@@ -149,7 +156,13 @@ struct CategoryManagementView: View {
                 ? String(localized: "删除后 30 天内可在最近删除中恢复。")
                 : deleteConfirmSummary,
             confirmTitle: String(localized: "删除"),
-            presentation: .sheet,
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }(),
             onCancel: {
                 categoryToDelete = nil
                 deletionSnapshot = nil
@@ -167,6 +180,88 @@ struct CategoryManagementView: View {
             Task { await loadData(showsLoading: false) }
         }
     }
+
+    #if os(macOS)
+    private enum MacCategorySheet: Identifiable {
+        case addCategory
+        case editCategory(Category)
+        case deletionImpact
+
+        var id: String {
+            switch self {
+            case .addCategory: return "addCategory"
+            case .editCategory(let c): return "edit-\(c.id.uuidString)"
+            case .deletionImpact: return "deletionImpact"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacCategorySheet?> {
+        Binding(
+            get: {
+                if showAddCategory { return .addCategory }
+                if let c = editingCategory { return .editCategory(c) }
+                if showDeletionImpact { return .deletionImpact }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showAddCategory { showAddCategory = false; return }
+                if editingCategory != nil { editingCategory = nil; return }
+                if showDeletionImpact { showDeletionImpact = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacCategorySheet) -> some View {
+        switch sheet {
+        case .addCategory:
+            AddCategorySheet(parentId: addCategoryParentId, type: transactionType) {
+                Task { await loadData() }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 460, idealHeight: 540)
+        case .editCategory(let category):
+            EditCategorySheet(category: category) {
+                Task { await loadData() }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 460, idealHeight: 540)
+        case .deletionImpact:
+            if let snapshot = deletionSnapshot {
+                Group {
+                    if snapshot.isSecondary {
+                        CategoryDeletionImpactView(
+                            snapshot: snapshot,
+                            sourceName: deleteDisplayName,
+                            sourceIcon: deleteDisplayIcon,
+                            sourceColor: deleteDisplayColor,
+                            sourceType: deleteDisplayType
+                        ) {
+                            HoloToastCenter.shared.show(String(localized: "已删除，30 天内可从最近删除恢复"), type: .success)
+                            categoryToDelete = nil
+                            deletionSnapshot = nil
+                            Task { await loadData() }
+                        }
+                    } else {
+                        PrimaryCategoryDispositionView(
+                            snapshot: snapshot,
+                            sourceName: deleteDisplayName,
+                            sourceIcon: deleteDisplayIcon,
+                            sourceColor: deleteDisplayColor,
+                            sourceType: deleteDisplayType
+                        ) {
+                            HoloToastCenter.shared.show(String(localized: "已删除，30 天内可从最近删除恢复"), type: .success)
+                            categoryToDelete = nil
+                            deletionSnapshot = nil
+                            Task { await loadData() }
+                        }
+                    }
+                }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+            }
+        }
+    }
+    #endif
     
     private var typePicker: some View {
         Picker("类型", selection: $transactionType) {
@@ -235,6 +330,20 @@ struct CategoryManagementView: View {
                             .tint(.holoPrimary)
                         }
                         if !parent.isSystem {
+                            Button(role: .destructive) {
+                                Task { await prepareDelete(parent) }
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                    }
+                    .contextMenu {
+                        if !parent.isSystem {
+                            Button {
+                                editingCategory = parent
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
                             Button(role: .destructive) {
                                 Task { await prepareDelete(parent) }
                             } label: {
@@ -461,6 +570,20 @@ struct CategoryManagementView: View {
                             .tint(.holoPrimary)
                         }
                         if !child.isSystem {
+                            Button(role: .destructive) {
+                                Task { await prepareDelete(child) }
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                    }
+                    .contextMenu {
+                        if !child.isSystem {
+                            Button {
+                                editingCategory = child
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
                             Button(role: .destructive) {
                                 Task { await prepareDelete(child) }
                             } label: {

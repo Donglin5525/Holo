@@ -173,6 +173,12 @@ struct AccountDetailView: View {
                 }
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showEditSheet) {
             AddAccountSheet(mode: .edit(account)) { _ in
                 loadData()
@@ -212,12 +218,19 @@ struct AccountDetailView: View {
                 editingCategoryBudget = nil
             }
         }
+        #endif
         .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
             title: String(localized: "确认删除"),
             message: String(localized: "确定要删除账户「\(account.name)」吗？"),
             confirmTitle: String(localized: "删除"),
-            presentation: .sheet
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }()
         ) {
             do {
                 // 业务守卫（有交易/默认账户）在这里预检，失败留在本页提示；
@@ -247,6 +260,7 @@ struct AccountDetailView: View {
                 resume: { setDueReminder(true) }
             )
         }
+        #if !os(macOS)
         // 编辑交易
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in
@@ -298,13 +312,20 @@ struct AccountDetailView: View {
             // 内容会超出现在的高度：补全屏档，底部不再被切掉
             .presentationDetents([.medium, .large])
         }
+        #endif
         // 普通交易删除确认
         .holoBottomConfirm(
             isPresented: $showDeleteTransactionConfirm,
             title: String(localized: "确认删除"),
             message: String(localized: "删除后会移入回收站，30 天内可恢复。"),
             confirmTitle: String(localized: "删除这笔交易"),
-            presentation: .sheet,
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }(),
             onCancel: { transactionToDelete = nil }
         ) {
             if let tx = transactionToDelete {
@@ -317,7 +338,13 @@ struct AccountDetailView: View {
             isPresented: $showInstallmentDeleteOptions,
             title: String(localized: "删除分期交易"),
             message: transactionToDelete.map { String(localized: "这是一笔分期交易（\($0.installmentLabel ?? "")），请选择删除方式") },
-            presentation: .sheet
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }()
         ) {
             [
                 HoloBottomAction(String(localized: "仅删除此期"), role: .destructive) {
@@ -1268,3 +1295,127 @@ struct AccountDetailView: View {
         }
     }
 }
+
+#if os(macOS)
+private extension AccountDetailView {
+    enum MacAccountDetailSheet: Identifiable {
+        case editAccount
+        case adjustBalance
+        case editFromReconcile(Account)
+        case budgetSettings
+        case categoryBudget
+        case editTransaction(Transaction)
+        case refundTarget(Transaction)
+        case refundEditing(Transaction)
+        case copyTransaction(Transaction)
+
+        var id: String {
+            switch self {
+            case .editAccount: return "editAccount"
+            case .adjustBalance: return "adjustBalance"
+            case .editFromReconcile(let a): return "reconcileEdit-\(a.id.uuidString)"
+            case .budgetSettings: return "budgetSettings"
+            case .categoryBudget: return "categoryBudget"
+            case .editTransaction(let tx): return "editTx-\(tx.id.uuidString)"
+            case .refundTarget(let tx): return "refund-\(tx.id.uuidString)"
+            case .refundEditing(let tx): return "refundEdit-\(tx.id.uuidString)"
+            case .copyTransaction(let tx): return "copyTx-\(tx.id.uuidString)"
+            }
+        }
+    }
+
+    var macUnifiedSheetBinding: Binding<MacAccountDetailSheet?> {
+        Binding(
+            get: {
+                if showEditSheet { return .editAccount }
+                if showAdjustBalance { return .adjustBalance }
+                if let a = editingFromReconcile { return .editFromReconcile(a) }
+                if showBudgetSettings { return .budgetSettings }
+                if showCategoryBudgetSheet { return .categoryBudget }
+                if let tx = editingTransaction { return .editTransaction(tx) }
+                if let tx = refundTarget { return .refundTarget(tx) }
+                if let tx = refundEditing { return .refundEditing(tx) }
+                if let tx = copyingTransaction { return .copyTransaction(tx) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showEditSheet { showEditSheet = false; return }
+                if showAdjustBalance { showAdjustBalance = false; return }
+                if editingFromReconcile != nil { editingFromReconcile = nil; return }
+                if showBudgetSettings { showBudgetSettings = false; return }
+                if showCategoryBudgetSheet { showCategoryBudgetSheet = false; return }
+                if editingTransaction != nil { editingTransaction = nil; return }
+                if refundTarget != nil { refundTarget = nil; return }
+                if refundEditing != nil { refundEditing = nil; return }
+                if copyingTransaction != nil { copyingTransaction = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    func macUnifiedSheetContent(_ sheet: MacAccountDetailSheet) -> some View {
+        switch sheet {
+        case .editAccount:
+            AddAccountSheet(mode: .edit(account)) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .adjustBalance:
+            ReconcileSheet(
+                account: account,
+                onEditInitialBalance: { target in
+                    showAdjustBalance = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { editingFromReconcile = target }
+                },
+                onComplete: { loadData() }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        case .editFromReconcile(let target):
+            AddAccountSheet(mode: .edit(target)) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .budgetSettings:
+            BudgetSettingsSheet(account: account, existingBudget: budgetStatus?.budget) { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .categoryBudget:
+            BudgetSettingsSheet(account: account, existingBudget: editingCategoryBudget, initialMode: .category) {
+                loadData()
+                editingCategoryBudget = nil
+            }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .editTransaction(let transaction):
+            AddTransactionSheet(editingTransaction: transaction) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .refundTarget(let original):
+            RefundEntrySheet(original: original)
+                .onDisappear { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .refundEditing(let refund):
+            RefundEntrySheet(
+                original: refund.refundOfTransactionId.flatMap { FinanceRepository.shared.findTransaction(by: $0) } ?? refund,
+                editingRefund: refund
+            )
+            .onDisappear { loadData() }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .copyTransaction(let tx):
+            NavigationStack {
+                DatePicker("", selection: $copyTargetDate, displayedComponents: [.date])
+                    .datePickerStyle(.graphical)
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    .padding(.horizontal, HoloSpacing.lg)
+                    .navigationTitle("复制到")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("取消") { copyingTransaction = nil }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("确认") {
+                                performCopyTransaction(tx, targetDate: copyTargetDate)
+                                copyingTransaction = nil
+                            }
+                        }
+                    }
+            }
+            .holoMacSheetContainer(minWidth: 400, idealWidth: 440, minHeight: 400, idealHeight: 460)
+        }
+    }
+}
+#endif

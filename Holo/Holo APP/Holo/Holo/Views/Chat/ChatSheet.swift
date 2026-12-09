@@ -114,3 +114,38 @@ struct PendingCardDelete {
     let entityId: UUID
     let description: String
 }
+
+#if os(macOS)
+/// macOS 聊天页统一弹窗单通道：
+/// macOS SwiftUI 在同一节点串联多个 .sheet(...) 会吞掉前层弹窗（如 activeSheet 里的待确认任务编辑、
+/// 记忆中心、AI 设置、语音输入等）。收敛为单通道后，所有弹窗共用同一 .sheet(item:) 节点。
+enum MacChatUnifiedSheet: Identifiable {
+    case active(ChatSheet)
+    case goalWorkshop(GoalWorkshopLaunch)
+    case discoveryDetail
+    case periodReplayPicker
+    case cloudPrivacy
+    case cover(ChatCoverRoute)
+    case goalDraftReview
+    case lifePlanReview
+    #if DEBUG || INTERNAL_DIAGNOSTICS
+    case viewingLog(LLMLog)
+    #endif
+
+    var id: String {
+        switch self {
+        case .active(let sheet): return "active-\(sheet.id)"
+        case .goalWorkshop(let launch): return "goalWorkshop-\(launch.id)"
+        case .discoveryDetail: return "discoveryDetail"
+        case .periodReplayPicker: return "periodReplayPicker"
+        case .cloudPrivacy: return "cloudPrivacy"
+        case .cover(let route): return "cover-\(route.id)"
+        case .goalDraftReview: return "goalDraftReview"
+        case .lifePlanReview: return "lifePlanReview"
+        #if DEBUG || INTERNAL_DIAGNOSTICS
+        case .viewingLog: return "viewingLog"
+        #endif
+        }
+    }
+}
+#endif

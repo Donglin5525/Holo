@@ -181,7 +181,11 @@ struct HoloBarChart: View {
     /// 刻度随系列色；量级接近自动回落共用一轴。仅纵向柱状生效，且必须用于两种不同
     /// 指标（如支出/收入）；同一指标的同期对比（同比）量级悬殊也是真实差距，不许开启。
     var dualValueAxes = false
+    #if os(macOS)
+    var summary: String = "本期合计 · 点击或拖动查看"
+    #else
     var summary: String = "本期合计 · 点按或横滑查看"
+    #endif
     var summaryValues: [Double?]? = nil
     var valueText: (Double) -> String = HoloChartFormat.number
     /// 首次出现即选中最后一根（时间序列：最近一期先说话，避免空读数或无意义的合计）
@@ -228,8 +232,13 @@ private struct HoloHorizontalBarChart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            #if os(macOS)
+            let horizontalSummary = "分类排名 · 点击查看"
+            #else
+            let horizontalSummary = "分类排名 · 点按查看"
+            #endif
             HoloChartReadout(bucket: buckets.first { $0.id == selection }, series: series,
-                             summary: "分类排名 · 点按查看", valueText: valueText,
+                             summary: horizontalSummary, valueText: valueText,
                              idleValues: series.indices.map { index in
                                  let values = buckets.compactMap { $0.values.indices.contains(index) ? $0.values[index] : nil }
                                  return values.isEmpty ? nil : values.reduce(0, +)
@@ -290,7 +299,11 @@ struct HoloLineChart: View {
     var height: CGFloat = 160
     var yDomain: ClosedRange<Double>? = nil
     var baseline: Double? = nil
+    #if os(macOS)
+    var summary: String = "最近记录 · 点击或拖动查看"
+    #else
     var summary: String = "最近记录 · 点按或横滑查看"
+    #endif
     var summaryValues: [Double?]? = nil
     var valueText: (Double) -> String = HoloChartFormat.number
     var defaultSelectsLastBucket = false

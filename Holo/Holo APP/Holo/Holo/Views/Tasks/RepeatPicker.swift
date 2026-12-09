@@ -401,6 +401,8 @@ struct RepeatPicker: View {
                     .padding()
 
                 }
+                // 标题 + 图形日历 + 导航栏超出 400pt，按自然内容高度贴合避免裁切末行日期
+                .holoContentFittedSheet(navigationBar: true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("取消") {
@@ -418,7 +420,6 @@ struct RepeatPicker: View {
                     }
                 }
             }
-            .presentationDetents([.height(400)])
             .presentationDragIndicator(.visible)
         }
     }

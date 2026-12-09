@@ -81,6 +81,14 @@ struct MemoryGalleryView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: {
+            viewModel.abandonPendingCloudGeneration()
+        }) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showGrowth) {
             NavigationStack {
                 HoloGrowthView(onOpenModule: { target in
@@ -112,6 +120,7 @@ struct MemoryGalleryView: View {
             }
         }
         #endif
+        #endif
         .task {
             #if DEBUG
             if HoloAppStoreScreenshotSeeder.requestedRoute == .memoryInsight ||
@@ -130,6 +139,68 @@ struct MemoryGalleryView: View {
         .onAppear { consumeDayRequest() }
         .onChange(of: dayRequest.pendingDay) { _, _ in consumeDayRequest() }
     }
+
+    #if os(macOS)
+    private enum MacMemoryGallerySheet: String, Identifiable {
+        case growth
+        case cloudPrivacy
+        #if DEBUG
+        case aiSettings
+        #endif
+        var id: String { rawValue }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacMemoryGallerySheet?> {
+        Binding(
+            get: {
+                if showGrowth { return .growth }
+                if viewModel.showCloudPrivacySheet { return .cloudPrivacy }
+                #if DEBUG
+                if showAISettings { return .aiSettings }
+                #endif
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showGrowth { showGrowth = false; return }
+                if viewModel.showCloudPrivacySheet { viewModel.showCloudPrivacySheet = false; return }
+                #if DEBUG
+                if showAISettings { showAISettings = false; return }
+                #endif
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacMemoryGallerySheet) -> some View {
+        switch sheet {
+        case .growth:
+            NavigationStack {
+                HoloGrowthView(onOpenModule: { target in
+                    showGrowth = false
+                    close()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { DeepLinkState.shared.navigate(to: target) }
+                })
+                .toolbar {
+                    ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
+                        Button("关闭") { showGrowth = false }
+                    }
+                }
+            }
+            .holoMacSheetContainer(minWidth: 540, idealWidth: 620, minHeight: 520, idealHeight: 620)
+        case .cloudPrivacy:
+            CloudAnalysisPrivacySheet {
+                viewModel.confirmCloudPrivacyAndGenerate()
+            }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        #if DEBUG
+        case .aiSettings:
+            NavigationStack { AISettingsView() }
+                .holoMacSheetContainer(minWidth: 520, idealWidth: 600, minHeight: 520, idealHeight: 620)
+        #endif
+        }
+    }
+    #endif
 
     /// 消费「在长廊里看这一天」：切回时间线（日历 Tab），交给找日期同一条定位路径
     private func consumeDayRequest() {

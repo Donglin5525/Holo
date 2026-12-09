@@ -243,6 +243,8 @@ struct HoloMemoryRecordDetailView: View {
                 }
                 .padding(HoloSpacing.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // 弹层高度跟出处原文长短走，避免长段原文在半屏档被截断
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground.ignoresSafeArea())
             .navigationTitle("记忆出处")
@@ -259,7 +261,6 @@ struct HoloMemoryRecordDetailView: View {
                 liveEvidenceText = await HoloMemoryEvidenceSourceLookup.liveText(for: evidence)
             }
         }
-        .presentationDetents([.medium, .large])
     }
 
     /// 存量证据未保存摘要时按 sourceID 回查原文；查不到（已删除/不存在）才落占位文案。

@@ -321,6 +321,8 @@ struct BillPrivacyNoticeSheet: View {
             ScrollView {
                 BillPrivacyNoticeContent()
                     .padding(HoloSpacing.lg)
+                    // 弹层高度跟隐私说明正文走，避免窄屏或大字号下在半屏档被裁切
+                    .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle("数据与隐私说明")
@@ -333,7 +335,6 @@ struct BillPrivacyNoticeSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
     }
 }
 

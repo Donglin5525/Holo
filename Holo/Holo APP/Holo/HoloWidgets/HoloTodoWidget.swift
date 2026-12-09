@@ -18,7 +18,11 @@ struct HoloTodoWidget: Widget {
         }
         .configurationDisplayName("今日待办")
         .description("今天还剩什么，桌面和锁屏看一眼。")
+        #if os(iOS)
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+        #else
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        #endif
         .contentMarginsDisabled()
     }
 }
@@ -63,6 +67,7 @@ private struct HoloTodoWidgetView: View {
     var body: some View {
         Group {
             if entry.entitlement.isPlusActive {
+                #if os(iOS)
                 if family == .accessoryRectangular {
                     accessoryRectangular
                         .containerBackground(for: .widget) { Color.clear }
@@ -80,6 +85,20 @@ private struct HoloTodoWidgetView: View {
                     }
                     .holoWidgetBackground(colorScheme: colorScheme)
                 }
+                #else
+                Group {
+                    if value.items.isEmpty {
+                        Link(destination: tasksURL) { emptyState }
+                    } else if family == .systemSmall {
+                        todoSmall
+                    } else if family == .systemLarge {
+                        todoLarge
+                    } else {
+                        todoMedium
+                    }
+                }
+                .holoWidgetBackground(colorScheme: colorScheme)
+                #endif
             } else {
                 HoloLockedWidgetView()
                     .holoLockedWidgetBackground(family: family, colorScheme: colorScheme)

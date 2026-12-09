@@ -151,7 +151,11 @@ struct TasksView: View {
                 searchTrigger += 1
             #if os(macOS)
             case .newItemAtCurrentModule:
-                showAddTask = true
+                if selectedTab == .anniversary {
+                    NotificationCenter.default.post(name: .anniversaryRequestAdd, object: nil)
+                } else {
+                    showAddTask = true
+                }
             #endif
             default:
                 break
@@ -187,19 +191,34 @@ struct TasksView: View {
                 .fixedSize()
                 .accessibilityIdentifier("tasks.viewPicker")
             }
+
+            if selectedTab == .anniversary {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        NotificationCenter.default.post(name: .anniversaryRequestAdd, object: nil)
+                    } label: {
+                        Label(String(localized: "新建纪念日"), systemImage: "plus")
+                    }
+                    .help(String(localized: "新建纪念日 (⌘N)"))
+                    .accessibilityIdentifier("mac.anniversary.addButton")
+                }
+            }
         }
         #endif
         .sheet(isPresented: $showAddTask) {
-            if taskExperienceV2Enabled {
-                // 普通新增走完整单页（V2）：保存成功经 .taskExperienceCreated 切回任务页并定位
-                TaskCreationSheet(repository: repository, context: v2CreationContext)
-            } else {
-                TaskDetailView(
-                    repository: repository,
-                    list: selectedListForNewTask,
-                    defaultDueDate: defaultDueDateForNewTask
-                )
+            Group {
+                if taskExperienceV2Enabled {
+                    // 普通新增走完整单页（V2）：保存成功经 .taskExperienceCreated 切回任务页并定位
+                    TaskCreationSheet(repository: repository, context: v2CreationContext)
+                } else {
+                    TaskDetailView(
+                        repository: repository,
+                        list: selectedListForNewTask,
+                        defaultDueDate: defaultDueDateForNewTask
+                    )
+                }
             }
+            .holoSheetWidth(.form)
         }
     }
 

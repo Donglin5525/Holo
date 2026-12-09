@@ -179,6 +179,7 @@ struct ChatView: View {
         }
         .animation(HoloAnimation.standard, value: memoryInboxSnapshot)
         .animation(HoloAnimation.standard, value: viewModel.memoryNotice)
+        #if canImport(UIKit)
         .sheet(item: $viewModel.goalWorkshopLaunch) { launch in
             GoalWorkshopFlowView(launch: launch)
         }
@@ -192,6 +193,13 @@ struct ChatView: View {
         .sheet(isPresented: $viewModel.showsDiscoveryDetail) {
             DiscoverySheetContent(viewModel: viewModel)
         }
+        #else
+        // macOS 统一单通道弹窗：避免同节点叠加 9 个并列 .sheet 互相吞掉点击与弹出触发
+        .sheet(item: macUnifiedSheetBinding, onDismiss: handleMacUnifiedSheetDismiss) { unified in
+            macUnifiedSheetContent(unified)
+                .buttonStyle(.plain)
+        }
+        #endif
         .task {
             // 打开链路分段计时起点（首屏 reveal 处收尾落盘，见 revealInitialConversationIfReady）
             ChatOpenPerfProbe.shared.beginOpen()
@@ -254,16 +262,6 @@ struct ChatView: View {
                     .holoContentColumn()
             }
         }
-        #else
-                .sheet(isPresented: Binding(
-            get: { viewingLog != nil },
-            set: { if !$0 { viewingLog = nil } }
-        )) {
-            if let viewingLog {
-                ChatLogView(log: viewingLog)
-                    .holoContentColumn()
-            }
-        }
         #endif
         #endif
         // 全屏 cover 单通道（弹层收敛 2026-10-23）：财务证据搜索 + 报告详情 +
@@ -271,10 +269,6 @@ struct ChatView: View {
         // 报告详情 / 回放走右侧栏（coverBinding 恒 nil 不弹，方案 2B 语义保留）
         #if canImport(UIKit)
         .fullScreenCover(item: coverBinding) { route in
-            coverContent(route)
-        }
-        #else
-                .sheet(item: coverBinding) { route in
             coverContent(route)
         }
         #endif
@@ -313,6 +307,7 @@ struct ChatView: View {
         ) {
             executePendingDelete()
         }
+        #if canImport(UIKit)
         .sheet(isPresented: $viewModel.showPeriodReplayPicker) {
             PeriodReplayPickerSheet { periodType, start, end in
                 viewModel.showPeriodReplayPicker = false
@@ -330,7 +325,6 @@ struct ChatView: View {
             // 内容会超出现在的高度：补全屏档，底部不再被切掉
             .presentationDetents([.medium, .large])
         }
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $viewModel.showGoalDraftReview) {
             if let draft = viewModel.goalDraftForReview {
                 GoalDraftReviewView(
@@ -345,40 +339,7 @@ struct ChatView: View {
                 .holoContentColumn()
             }
         }
-        #else
-                .sheet(isPresented: $viewModel.showGoalDraftReview) {
-            if let draft = viewModel.goalDraftForReview {
-                GoalDraftReviewView(
-                    draft: draft,
-                    onCancel: {
-                        viewModel.cancelGoalPlanning()
-                    },
-                    onSaved: { result in
-                        viewModel.finishGoalPlanningSave(result)
-                    }
-                )
-                .holoContentColumn()
-            }
-        }
-        #endif
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $viewModel.showLifePlanReview) {
-            if let snapshot = viewModel.lifePlanForReview {
-                LifePlanReviewView(
-                    snapshot: snapshot,
-                    onConfirm: { selection in
-                        confirmLifePlanSelection(selection)
-                    },
-                    onCancel: {
-                        viewModel.lifePlanForReview = nil
-                        viewModel.showLifePlanReview = false
-                    }
-                )
-                .holoContentColumn()
-            }
-        }
-        #else
-                .sheet(isPresented: $viewModel.showLifePlanReview) {
             if let snapshot = viewModel.lifePlanForReview {
                 LifePlanReviewView(
                     snapshot: snapshot,
@@ -848,7 +809,7 @@ struct ChatView: View {
             }
         case .habitCheckIn, .mood, .weight:
             break
-        case .analysisSummary, .analysisTrend, .analysisBreakdown, .analysisComparison, .analysisHighlights, .flexibleQuery, .goalChoice, .budget:
+        case .analysisSummary, .analysisTrend, .analysisBreakdown, .analysisComparison, .analysisHighlights, .flexibleQuery, .goalChoice, .budget, .taskQuery:
             break
         }
     }
@@ -987,6 +948,95 @@ struct ChatView: View {
         viewModel.inputText = transcript
         Task { await viewModel.sendMessage() }
     }
+
+    #if os(macOS)
+    private var macUnifiedSheetBinding: Binding<MacChatUnifiedSheet?> {
+        Binding(
+            get: {
+                if let sheet = activeSheet { return .active(sheet) }
+                if let launch = viewModel.goalWorkshopLaunch { return .goalWorkshop(launch) }
+                if viewModel.showsDiscoveryDetail { return .discoveryDetail }
+                if viewModel.showPeriodReplayPicker { return .periodReplayPicker }
+                if viewModel.showCloudPrivacySheet { return .cloudPrivacy }
+                if let route = coverBinding.wrappedValue { return .cover(route) }
+                if viewModel.showGoalDraftReview { return .goalDraftReview }
+                if viewModel.showLifePlanReview { return .lifePlanReview }
+                #if DEBUG || INTERNAL_DIAGNOSTICS
+                if let log = viewingLog { return .viewingLog(log) }
+                #endif
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if activeSheet != nil { activeSheet = nil; return }
+                if viewModel.goalWorkshopLaunch != nil { viewModel.goalWorkshopLaunch = nil; return }
+                if viewModel.showsDiscoveryDetail { viewModel.showsDiscoveryDetail = false; return }
+                if viewModel.showPeriodReplayPicker { viewModel.showPeriodReplayPicker = false; return }
+                if viewModel.showCloudPrivacySheet { viewModel.showCloudPrivacySheet = false; return }
+                if coverBinding.wrappedValue != nil { coverBinding.wrappedValue = nil; return }
+                if viewModel.showGoalDraftReview { viewModel.showGoalDraftReview = false; return }
+                if viewModel.showLifePlanReview { viewModel.showLifePlanReview = false; return }
+                #if DEBUG || INTERNAL_DIAGNOSTICS
+                if viewingLog != nil { viewingLog = nil; return }
+                #endif
+            }
+        )
+    }
+
+    private func handleMacUnifiedSheetDismiss() {
+        handleSheetDismiss()
+        viewModel.abandonPendingCloudAnalysis()
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ unified: MacChatUnifiedSheet) -> some View {
+        switch unified {
+        case .active(let sheet):
+            sheetContent(sheet)
+        case .goalWorkshop(let launch):
+            GoalWorkshopFlowView(launch: launch)
+        case .discoveryDetail:
+            DiscoverySheetContent(viewModel: viewModel)
+        case .periodReplayPicker:
+            PeriodReplayPickerSheet { periodType, start, end in
+                viewModel.showPeriodReplayPicker = false
+                Task { await viewModel.startPeriodReplay(periodType: periodType, start: start, end: end) }
+            }
+        case .cloudPrivacy:
+            CloudAnalysisPrivacySheet {
+                viewModel.confirmCloudPrivacyAndContinue()
+            }
+        case .cover(let route):
+            coverContent(route)
+        case .goalDraftReview:
+            if let draft = viewModel.goalDraftForReview {
+                GoalDraftReviewView(
+                    draft: draft,
+                    onCancel: { viewModel.cancelGoalPlanning() },
+                    onSaved: { result in viewModel.finishGoalPlanningSave(result) }
+                )
+                .holoContentColumn()
+            }
+        case .lifePlanReview:
+            if let snapshot = viewModel.lifePlanForReview {
+                LifePlanReviewView(
+                    snapshot: snapshot,
+                    onConfirm: { selection in confirmLifePlanSelection(selection) },
+                    onCancel: {
+                        viewModel.lifePlanForReview = nil
+                        viewModel.showLifePlanReview = false
+                    }
+                )
+                .holoContentColumn()
+            }
+        #if DEBUG || INTERNAL_DIAGNOSTICS
+        case .viewingLog(let log):
+            ChatLogView(log: log)
+                .holoContentColumn()
+        #endif
+        }
+    }
+    #endif
 
     @MainActor
     private func loadMemoryInboxNoticeIfNeeded() async {

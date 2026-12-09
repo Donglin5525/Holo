@@ -371,8 +371,8 @@ final class TodayDailyBriefContractTests: XCTestCase {
             snapshotOverride: snapshot, client: stub, aiEnabledOverride: true
         )
         XCTAssertEqual(result.record.source, .aiFlash)
-        // 所有已完成/跳过/黑名单项均被剥离，自动补一条温和兜底且 avoidNote 被清除
-        XCTAssertEqual(result.record.payload.items.map(\.id), ["rest:pace"])
+        // 所有已完成/跳过/黑名单项均被剥离，允许为空列表透传，avoidNote 被清除
+        XCTAssertTrue(result.record.payload.items.isEmpty)
         XCTAssertNil(result.record.payload.avoidNote)
         // 只有被正文引用的 ev_mentioned 才被锁定；未引用的 ev_ignored 仍可在后续「一个发现」或明日继续承接
         XCTAssertEqual(result.record.referencedEventIDs, ["ev_mentioned"])
@@ -488,7 +488,241 @@ final class TodayDailyBriefContractTests: XCTestCase {
         doneSnapshot.activeTodayEvents = []
         let donePayload = HoloTodayBriefDeterministicBuilder.build(from: doneSnapshot)
         XCTAssertTrue(donePayload.openingLine.contains("稳稳收尾"))
-        XCTAssertEqual(donePayload.items.first?.title, "今天的日常习惯都完成了")
+        XCTAssertTrue(donePayload.items.isEmpty)
+    }
+
+    // 13. 请求载荷包含星期几与事件记录日期；离线兜底不再把想法写成行动或盲目复述游记
+    func testRequestCoordinatesAndDeterministicIgnoresPastReflection() throws {
+        let cal = makeCalendar()
+        let tuesday = makeDate(day: 8, hour: 10, calendar: cal)
+        let saturday = makeDate(day: 5, hour: 17, minute: 38, calendar: cal)
+
+        var ledger = HoloShortTermEventLedger()
+        ledger.upsertEvent(
+            id: "thought:mangrove",
+            sourceDomain: "thought",
+            kind: .openReflection,
+            summary: "来西湾红树林了，最近天气是真的不错啊，双休的日子真的可以来外面充充电",
+            occurredAt: saturday
+        )
+        let snapshot = HoloSharedUnderstandingSnapshotBuilder.build(
+            now: tuesday,
+            calendar: cal,
+            finance: [],
+            sleep: [],
+            habits: [],
+            ledger: ledger,
+            portraitStore: PortraitStore()
+        )
+        XCTAssertEqual(snapshot.weekday, "Tuesday")
+        XCTAssertEqual(snapshot.activeTodayEvents.first?.recordedDay, "2026-12-05")
+        XCTAssertEqual(snapshot.activeTodayEvents.first?.recordedWeekday, "Saturday")
+
+        let req = HoloTodayBriefRequestPayload(snapshot: snapshot)
+        let encoded = try XCTUnwrap(req.encodeCompactJSON())
+        XCTAssertTrue(encoded.contains(#""weekday":"Tuesday""#))
+        XCTAssertTrue(encoded.contains(#""recordedDay":"2026-12-05""#))
+        XCTAssertTrue(encoded.contains(#""recordedWeekday":"Saturday""#))
+
+        let fallback = HoloTodayBriefDeterministicBuilder.build(from: snapshot)
+        XCTAssertTrue(fallback.items.isEmpty, "离线兜底不得把近况/游记写成「抽几分钟理一下……」或 rest:pace")
+        XCTAssertFalse(fallback.openingLine.contains("西湾红树林"))
+    }
+
+    // 14. v3 eventAssessments 硬守门：past/wish/constraint/cancelled/非今日承诺一律拦截，有效当日 commitment 放行
+    @MainActor
+    func testBriefService_V3EventAssessmentsHardGuards() async {
+        let cal = makeCalendar()
+        let tuesday = makeDate(day: 8, hour: 9, calendar: cal)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TodayV3EventGuard-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        var snapshot = makeSampleSnapshot(now: tuesday, calendar: cal)
+        snapshot.weekday = "Tuesday"
+        snapshot.todayTasks = []
+        snapshot.habitRhythms = []
+        snapshot.activeTodayEvents = [
+            TodayEventPromptItem(
+                eventID: "thought:cancel_note",
+                kind: .openReflection,
+                sourceDomain: "thought",
+                timeLabel: "昨晚 21:00",
+                summary: "洗牙改到周四了，明天不去",
+                recordedDay: "2026-12-07",
+                recordedWeekday: "Monday"
+            ),
+            TodayEventPromptItem(
+                eventID: "thought:missing_date_friday",
+                kind: .openReflection,
+                sourceDomain: "thought",
+                timeLabel: "昨晚 21:00",
+                summary: "这周五早上八点半要去医院做年度体检",
+                recordedDay: "2026-12-07",
+                recordedWeekday: "Monday"
+            ),
+            TodayEventPromptItem(
+                eventID: "thought:valid_today",
+                kind: .openReflection,
+                sourceDomain: "thought",
+                timeLabel: "昨晚 20:00",
+                summary: "明天下班后去植物园看夜展",
+                recordedDay: "2026-12-07",
+                recordedWeekday: "Monday"
+            ),
+            TodayEventPromptItem(
+                eventID: "thought:cancelled_old",
+                kind: .openReflection,
+                sourceDomain: "thought",
+                timeLabel: "昨晚 18:00",
+                summary: "明天下午三点去洗牙",
+                recordedDay: "2026-12-07",
+                recordedWeekday: "Monday"
+            ),
+            TodayEventPromptItem(
+                eventID: "thought:wrong_day",
+                kind: .openReflection,
+                sourceDomain: "thought",
+                timeLabel: "12月5日 18:00",
+                summary: "明天去菜市场买排骨",
+                recordedDay: "2026-12-05",
+                recordedWeekday: "Saturday"
+            ),
+            TodayEventPromptItem(
+                eventID: "thought:past_trip",
+                kind: .openReflection,
+                sourceDomain: "thought",
+                timeLabel: "12月5日 17:38",
+                summary: "来西湾红树林了，最近天气是真的不错啊",
+                recordedDay: "2026-12-05",
+                recordedWeekday: "Saturday"
+            )
+        ]
+
+        // 模拟模型虽然在 eventAssessments 里定性正确，却仍在 items 和 openingLine 泄漏游记/取消/错日约定与天气
+        let stubA = StubBriefClient(response: """
+        {
+          "schemaVersion": 3,
+          "eventAssessments": [
+            {"eventID": "thought:valid_today", "category": "commitment", "targetDate": "2026-12-08", "timeConstraint": "下班后", "cancelsEventIDs": []},
+            {"eventID": "thought:cancelled_old", "category": "commitment", "targetDate": "2026-12-08", "timeConstraint": "下午三点", "cancelsEventIDs": []},
+            {"eventID": "thought:cancel_note", "category": "cancelled", "targetDate": null, "timeConstraint": null, "cancelsEventIDs": ["thought:cancelled_old"]},
+            {"eventID": "thought:past_trip", "category": "past", "targetDate": null, "timeConstraint": null, "cancelsEventIDs": []},
+            {"eventID": "thought:wrong_day", "category": "commitment", "targetDate": "2026-12-06", "timeConstraint": null, "cancelsEventIDs": []},
+            {"eventID": "thought:missing_date_friday", "category": "commitment", "targetDate": null, "timeConstraint": "早上八点半", "cancelsEventIDs": []}
+          ],
+          "openingLine": "西湾红树林的天气不错，今天下班后去植物园看夜展吧。",
+          "items": [
+            {"id": "event:thought:past_trip", "title": "去西湾红树林走走", "reason": "最近天气不错", "kind": "event", "habitID": null, "taskID": null, "sourceEventID": "thought:past_trip"},
+            {"id": "event:thought:cancelled_old", "title": "去口腔诊所洗牙", "reason": "下午三点", "kind": "event", "habitID": null, "taskID": null, "sourceEventID": "thought:cancelled_old"},
+            {"id": "event:thought:valid_today", "title": "下班后去植物园看夜展", "reason": "昨晚记下的安排", "kind": "event", "habitID": null, "taskID": null, "sourceEventID": "thought:valid_today"}
+          ],
+          "avoidNote": null,
+          "claims": [{"text": "植物园看夜展", "fact": "event:thought:valid_today"}]
+        }
+        """)
+
+        let resultA = await HoloTodayBriefService.shared.loadOrGenerate(
+            now: tuesday, calendar: cal, storageDirectory: dir,
+            snapshotOverride: snapshot, client: stubA, aiEnabledOverride: true
+        )
+        XCTAssertEqual(resultA.record.source, .aiFlash)
+        XCTAssertEqual(resultA.record.payload.items.map(\.sourceEventID), ["thought:valid_today"])
+        XCTAssertFalse(resultA.record.payload.openingLine.contains("西湾红树林"))
+        XCTAssertFalse(resultA.record.payload.openingLine.contains("天气不错"))
+        XCTAssertEqual(resultA.record.referencedEventIDs, ["thought:valid_today"])
+
+        // 另验错日承诺 + 漏填 targetDate 的周五月安排（周二）同样被客户端硬拦截
+        let stubB = StubBriefClient(response: """
+        {
+          "schemaVersion": 3,
+          "eventAssessments": [
+            {"eventID": "thought:valid_today", "category": "commitment", "targetDate": "2026-12-08", "timeConstraint": "下班后", "cancelsEventIDs": []},
+            {"eventID": "thought:wrong_day", "category": "commitment", "targetDate": "2026-12-06", "timeConstraint": null, "cancelsEventIDs": []},
+            {"eventID": "thought:missing_date_friday", "category": "commitment", "targetDate": null, "timeConstraint": "早上八点半", "cancelsEventIDs": []}
+          ],
+          "openingLine": "今天按节奏稳住就好。",
+          "items": [
+            {"id": "event:thought:wrong_day", "title": "去菜市场买排骨", "reason": "昨天写的明天", "kind": "event", "habitID": null, "taskID": null, "sourceEventID": "thought:wrong_day"},
+            {"id": "event:thought:missing_date_friday", "title": "早上八点半去医院体检", "reason": "周五体检", "kind": "event", "habitID": null, "taskID": null, "sourceEventID": "thought:missing_date_friday"},
+            {"id": "event:thought:valid_today", "title": "下班后去植物园看夜展", "reason": "昨晚记下的安排", "kind": "event", "habitID": null, "taskID": null, "sourceEventID": "thought:valid_today"}
+          ],
+          "avoidNote": null,
+          "claims": []
+        }
+        """)
+        let resultB = await HoloTodayBriefService.shared.loadOrGenerate(
+            now: tuesday, calendar: cal, forceRefresh: true, storageDirectory: dir,
+            snapshotOverride: snapshot, client: stubB, aiEnabledOverride: true
+        )
+        XCTAssertEqual(resultB.record.source, .aiFlash)
+        XCTAssertEqual(resultB.record.payload.items.map(\.sourceEventID), ["thought:valid_today"])
+    }
+
+    // 15. 真实待办守门：标题改写不解绑、同 taskID 去重、拦截无依据周末/值班间隙/天气理由
+    @MainActor
+    func testBriefService_TaskTitleHardeningDeduplicationAndReasonGuard() async {
+        let cal = makeCalendar()
+        let tuesday = makeDate(day: 8, hour: 9, calendar: cal)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TodayTaskHardening-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        var snapshot = makeSampleSnapshot(now: tuesday, calendar: cal)
+        snapshot.weekday = "Tuesday"
+        snapshot.activeTodayEvents = []
+        snapshot.habitRhythms = []
+        snapshot.todayTasks = [
+            TodayTaskPromptItem(taskID: "t_desk", title: "小房间电脑桌整理与 Mac mini 中转站搭建", isOverdue: true)
+        ]
+
+        let stub = StubBriefClient(response: """
+        {
+          "schemaVersion": 3,
+          "eventAssessments": [],
+          "openingLine": "今天把逾期任务推进一下。",
+          "items": [
+            {"id": "focus:1", "title": "整理小房间电脑桌与 Mac mini 中转站", "reason": "这件待办已经逾期了，趁周末有空处理掉", "kind": "task", "habitID": null, "taskID": null},
+            {"id": "task:t_desk", "title": "小房间电脑桌整理与 Mac mini 中转站搭建", "reason": "趁值班间隙处理", "kind": "task", "habitID": null, "taskID": "t_desk"}
+          ],
+          "avoidNote": null,
+          "claims": []
+        }
+        """)
+
+        let result = await HoloTodayBriefService.shared.loadOrGenerate(
+            now: tuesday, calendar: cal, storageDirectory: dir,
+            snapshotOverride: snapshot, client: stub, aiEnabledOverride: true
+        )
+        XCTAssertEqual(result.record.source, .aiFlash)
+        XCTAssertEqual(result.record.payload.items.count, 1)
+        XCTAssertEqual(result.record.payload.items.first?.taskID, "t_desk")
+        XCTAssertEqual(result.record.payload.items.first?.title, "小房间电脑桌整理与 Mac mini 中转站搭建")
+        XCTAssertEqual(result.record.payload.items.first?.reason, "已逾期，优先处理")
+    }
+
+    // 16. 缓存版本升级：自动淘汰旧版 schemaVersion 1 缓存，触发重算
+    func testCacheStore_InvalidatesLegacySchemaVersion1() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TodayCacheUpgrade-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let payload = HoloTodayBriefPayload(schemaVersion: 2, openingLine: "旧版缓存", items: [], avoidNote: nil)
+        let legacyStore = HoloTodayBriefCacheStore(
+            schemaVersion: 1,
+            recordsByKey: [
+                "2026-12-08|default": HoloTodayBriefRecord(
+                    dayKey: "2026-12-08", userNote: nil, source: .aiFlash,
+                    generatedAt: Date(), payload: payload, referencedEventIDs: []
+                )
+            ],
+            activeKeyByDay: ["2026-12-08": "2026-12-08|default"]
+        )
+        try legacyStore.save(to: dir)
+
+        let loaded = HoloTodayBriefCacheStore.load(directory: dir, currentDayKey: "2026-12-08")
+        XCTAssertTrue(loaded.recordsByKey.isEmpty)
+        XCTAssertEqual(loaded.schemaVersion, HoloTodayBriefCacheStore.currentSchemaVersion)
     }
 }
 
@@ -570,5 +804,22 @@ final class HoloTodayBriefLinkGuardTests: XCTestCase {
         let unlinked = HoloTodayBriefLinkGuard.reconcile(
             item("整理桌面", kind: .task, taskID: "t_report"), habits: habits, tasks: tasks)
         XCTAssertNil(unlinked.taskID)
+    }
+
+    func test_reorderedTaskTitle_remainsLinkedAndDifferentQuarterDoesNotCollide() {
+        let deskTasks: [HoloTodayBriefLinkGuard.Candidate] = [
+            .init(id: "t_desk", name: "小房间电脑桌整理与 Mac mini 中转站搭建"),
+            .init(id: "t_q3", name: "提交第3季度周报"),
+            .init(id: "t_q4", name: "提交第4季度周报")
+        ]
+        let reordered = HoloTodayBriefLinkGuard.reconcile(
+            item("整理小房间电脑桌与 Mac mini 中转站", kind: .task, taskID: nil),
+            habits: habits, tasks: deskTasks)
+        XCTAssertEqual(reordered.taskID, "t_desk")
+
+        let q3 = HoloTodayBriefLinkGuard.reconcile(
+            item("先把第3季度周报提交掉", kind: .task, taskID: "t_q4"),
+            habits: habits, tasks: deskTasks)
+        XCTAssertEqual(q3.taskID, "t_q3")
     }
 }

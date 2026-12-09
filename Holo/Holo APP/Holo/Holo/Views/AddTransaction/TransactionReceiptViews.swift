@@ -294,20 +294,36 @@ struct PhotoLibraryPickerView: UIViewControllerRepresentable {
     }
 }
 #else
-/// macOS：UIImagePickerController 为 iOS 专属；Phase A 相册选图入口给占位说明
+import AppKit
+import UniformTypeIdentifiers
+
+/// macOS：使用原生 NSOpenPanel 选择本地图片文件作为票根（DA1-29 / DA2-32）
 struct PhotoLibraryPickerView: View {
     let onPicked: (Data) -> Void
     let onCancel: () -> Void
+    @State private var didOpenPanel = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "photo.on.rectangle")
-                .font(.largeTitle)
-            Text("相册选图将在 Mac 版后续阶段提供")
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { onCancel() }
+        Color.clear
+            .frame(width: 1, height: 1)
+            .onAppear {
+                guard !didOpenPanel else { return }
+                didOpenPanel = true
+                DispatchQueue.main.async {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.image]
+                    panel.allowsMultipleSelection = false
+                    panel.canChooseDirectories = false
+                    panel.title = String(localized: "选择票根图片")
+                    panel.begin { response in
+                        if response == .OK, let url = panel.url, let data = try? Data(contentsOf: url) {
+                            onPicked(data)
+                        } else {
+                            onCancel()
+                        }
+                    }
+                }
+            }
     }
 }
 #endif
@@ -346,15 +362,6 @@ struct ReceiptImagePickerServicesModifier: ViewModifier {
             #endif
             #if canImport(UIKit)
             .fullScreenCover(isPresented: $showCamera) {
-                CameraView(onCapture: { data in
-                    showCamera = false
-                    onSelect(data, .camera)
-                }, onDismiss: {
-                    showCamera = false
-                })
-            }
-            #else
-            .sheet(isPresented: $showCamera) {
                 CameraView(onCapture: { data in
                     showCamera = false
                     onSelect(data, .camera)

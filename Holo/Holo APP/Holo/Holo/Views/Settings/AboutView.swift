@@ -21,7 +21,7 @@ struct AboutView: View {
 
     /// 重看首页导览：关于页是 sheet 叠 sheet 的第二层，由调用方负责先关掉两层弹层再触发
     var onReplayCoachTour: (() -> Void)? = nil
-    /// 重看新人笔记（跳转预置欢迎笔记）：同上，两层 dismiss 后深链跳转
+    /// 重看新人笔记（打开「如何使用 Holo」说明页）：同上，两层 dismiss 后触发
     var onReplayWelcomeNote: (() -> Void)? = nil
     /// true = 在外层导航栈内被推入（隐藏弹层关闭 X，用系统返回键）
     var isPushed = false
@@ -98,18 +98,16 @@ struct AboutView: View {
                     HoloSectionLabel(text: "新手引导")
                         .padding(.top, 26)
                     HoloPropertyList {
-                        HoloPropertyRow(title: String(localized: "重看新手引导"), subtitle: String(localized: "三步回顾首页的功能入口")) {
+                        HoloPropertyRow(title: String(localized: "重看新手引导"), subtitle: String(localized: "再看看第一次打开的样子")) {
                             dismiss()
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                                 onReplayCoachTour?()
                             }
                         }
-                        if WelcomeNoteSeed.isNoteAlive() {
-                            HoloPropertyRow(title: String(localized: "重看新人笔记"), subtitle: String(localized: "产品理念与功能速览")) {
-                                dismiss()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                                    onReplayWelcomeNote?()
-                                }
+                        HoloPropertyRow(title: String(localized: "重看新人笔记"), subtitle: String(localized: "产品理念与功能速览")) {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                onReplayWelcomeNote?()
                             }
                         }
                     }
@@ -125,12 +123,19 @@ struct AboutView: View {
         .toolbar(.hidden, for: .navigationBar)
         #endif
         .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: true) { dismiss() }
+        #if os(macOS)
+        .sheet(item: macLegalSheetBinding) { sheet in
+            LegalDocumentSheet(documentType: sheet == .privacy ? .privacyPolicy : .termsOfUse)
+                .holoMacSheetContainer(minWidth: 520, idealWidth: 600, minHeight: 520, idealHeight: 620)
+        }
+        #else
         .sheet(isPresented: $showPrivacyPolicy) {
             LegalDocumentSheet(documentType: .privacyPolicy)
         }
         .sheet(isPresented: $showTermsOfUse) {
             LegalDocumentSheet(documentType: .termsOfUse)
         }
+        #endif
     }
 
     private var legacyBody: some View {
@@ -169,13 +174,43 @@ struct AboutView: View {
                     .foregroundColor(.holoTextPrimary)
             }
         }
+        #if os(macOS)
+        .sheet(item: macLegalSheetBinding) { sheet in
+            LegalDocumentSheet(documentType: sheet == .privacy ? .privacyPolicy : .termsOfUse)
+                .holoMacSheetContainer(minWidth: 520, idealWidth: 600, minHeight: 520, idealHeight: 620)
+        }
+        #else
         .sheet(isPresented: $showPrivacyPolicy) {
             LegalDocumentSheet(documentType: .privacyPolicy)
         }
         .sheet(isPresented: $showTermsOfUse) {
             LegalDocumentSheet(documentType: .termsOfUse)
         }
+        #endif
     }
+
+    #if os(macOS)
+    private enum MacAboutLegalSheet: String, Identifiable {
+        case privacy
+        case terms
+        var id: String { rawValue }
+    }
+
+    private var macLegalSheetBinding: Binding<MacAboutLegalSheet?> {
+        Binding(
+            get: {
+                if showPrivacyPolicy { return .privacy }
+                if showTermsOfUse { return .terms }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showPrivacyPolicy { showPrivacyPolicy = false; return }
+                if showTermsOfUse { showTermsOfUse = false; return }
+            }
+        )
+    }
+    #endif
 
     // MARK: - App 信息头部
 
@@ -315,25 +350,22 @@ struct AboutView: View {
                     icon: "smallcircle.filled.circle",
                     iconColor: .holoPurple,
                     title: String(localized: "重看新手引导"),
-                    subtitle: String(localized: "三步回顾首页的功能入口")
+                    subtitle: String(localized: "再看看第一次打开的样子")
                 )
             }
 
-            // 预置欢迎笔记被删后入口自动隐藏，不复活
-            if WelcomeNoteSeed.isNoteAlive() {
-                Button {
-                    dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        onReplayWelcomeNote?()
-                    }
-                } label: {
-                    settingsRowContent(
-                        icon: "book",
-                        iconColor: .holoPrimary,
-                        title: String(localized: "重看新人笔记"),
-                        subtitle: String(localized: "产品理念与功能速览")
-                    )
+            Button {
+                dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    onReplayWelcomeNote?()
                 }
+            } label: {
+                settingsRowContent(
+                    icon: "book",
+                    iconColor: .holoPrimary,
+                    title: String(localized: "重看新人笔记"),
+                    subtitle: String(localized: "产品理念与功能速览")
+                )
             }
         }
     }

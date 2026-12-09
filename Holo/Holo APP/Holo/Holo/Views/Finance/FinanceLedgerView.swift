@@ -214,6 +214,15 @@ struct FinanceLedgerView: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        .onChange(of: searchTrigger) { _, _ in
+            showSearch = true
+        }
+        #else
         // --- 弹窗月历（底部抽屉） ---
         // 预算详情页（预算总览卡点击进入）
         .sheet(isPresented: $showBudgetDetail) {
@@ -260,21 +269,13 @@ struct FinanceLedgerView: View {
                 }
             }
         }
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $showSearch) {
             FinanceSearchView(onAction: handleSearchAction)
                 .holoContentColumn()
         }
-        #else
-                .sheet(isPresented: $showSearch) {
-            FinanceSearchView(onAction: handleSearchAction)
-                .holoContentColumn()
-        }
-        #endif
         .onChange(of: searchTrigger) { _, _ in
             showSearch = true
         }
-        #if !os(macOS)
         // 图片自动记账：有待复核直达复核列表，无则进图片记账页（与 FinanceView 深链同款弹层）
         .sheet(isPresented: $showReceiptReviewList, onDismiss: refreshReceiptDraftCount) {
             ReceiptReviewListView()
@@ -299,7 +300,6 @@ struct FinanceLedgerView: View {
         ) { _ in
             refreshReceiptDraftCount()
         }
-        #endif
         // 复制交易日期选择
         .sheet(item: $copyingTransaction) { tx in
             FinanceCopyDateSheet(
@@ -311,6 +311,7 @@ struct FinanceLedgerView: View {
                 }
             )
         }
+        #endif
         .task(id: parentMotionSurfaceActive) {
             guard parentMotionSurfaceActive else { return }
             // 等 Core Data store 就绪再读数：未就绪时 fetch 静默返回空，
@@ -359,6 +360,118 @@ struct FinanceLedgerView: View {
             }
         }
     }
+
+    #if os(macOS)
+    private enum MacFinanceLedgerSheet: Identifiable {
+        case budgetDetail
+        case popupCalendar
+        case editTransaction(Transaction)
+        case refundTarget(Transaction)
+        case refundEditing(Transaction)
+        case refundList(Transaction)
+        case quickAdd(Date)
+        case search
+        case copyTransaction(Transaction)
+
+        var id: String {
+            switch self {
+            case .budgetDetail: return "budgetDetail"
+            case .popupCalendar: return "popupCalendar"
+            case .editTransaction(let tx): return "edit-\(tx.id.uuidString)"
+            case .refundTarget(let tx): return "refund-\(tx.id.uuidString)"
+            case .refundEditing(let tx): return "refundEdit-\(tx.id.uuidString)"
+            case .refundList(let tx): return "refundList-\(tx.id.uuidString)"
+            case .quickAdd(let d): return "quickAdd-\(d.timeIntervalSince1970)"
+            case .search: return "search"
+            case .copyTransaction(let tx): return "copy-\(tx.id.uuidString)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacFinanceLedgerSheet?> {
+        Binding(
+            get: {
+                if showBudgetDetail { return .budgetDetail }
+                if calendarState.isPopupVisible { return .popupCalendar }
+                if let tx = editingTransaction { return .editTransaction(tx) }
+                if let tx = refundTarget { return .refundTarget(tx) }
+                if let tx = refundEditing { return .refundEditing(tx) }
+                if let tx = refundListTarget { return .refundList(tx) }
+                if let date = quickAddDate { return .quickAdd(date) }
+                if showSearch { return .search }
+                if let tx = copyingTransaction { return .copyTransaction(tx) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showBudgetDetail { showBudgetDetail = false; return }
+                if calendarState.isPopupVisible { calendarState.isPopupVisible = false; return }
+                if editingTransaction != nil { editingTransaction = nil; return }
+                if refundTarget != nil { refundTarget = nil; return }
+                if refundEditing != nil { refundEditing = nil; return }
+                if refundListTarget != nil { refundListTarget = nil; return }
+                if quickAddDate != nil { quickAddDate = nil; return }
+                if showSearch { showSearch = false; return }
+                if copyingTransaction != nil { copyingTransaction = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacFinanceLedgerSheet) -> some View {
+        switch sheet {
+        case .budgetDetail:
+            BudgetDetailView(anchoredAccountId: nil)
+                .holoMacSheetContainer(minWidth: 540, idealWidth: 620, minHeight: 520, idealHeight: 620)
+        case .popupCalendar:
+            PopupCalendarSheet(calendarState: calendarState)
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 480)
+        case .editTransaction(let transaction):
+            AddTransactionSheet(editingTransaction: transaction) { _ in
+                calendarState.refreshAfterDataChange()
+                showOperationMessage(String(localized: "记账已保存"), isError: false)
+            }
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .refundTarget(let original):
+            RefundEntrySheet(original: original)
+                .onDisappear { calendarState.refreshAfterDataChange() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .refundEditing(let refund):
+            RefundEntrySheet(
+                original: refund.refundOfTransactionId.flatMap { FinanceRepository.shared.findTransaction(by: $0) } ?? refund,
+                editingRefund: refund
+            )
+            .onDisappear { calendarState.refreshAfterDataChange() }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .refundList(let original):
+            RefundPickerSheet(original: original) { refund in
+                refundListTarget = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { refundEditing = refund }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 380, idealHeight: 440)
+        case .quickAdd(let date):
+            AddTransactionSheet(editingTransaction: nil, presetDate: date) { _ in
+                calendarState.refreshAfterDataChange()
+                showOperationMessage(String(localized: "记账已保存"), isError: false)
+            }
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .search:
+            FinanceSearchView(onAction: handleSearchAction)
+                .holoContentColumn()
+                .holoMacSheetContainer(minWidth: 580, idealWidth: 660, minHeight: 520, idealHeight: 620)
+        case .copyTransaction(let tx):
+            FinanceCopyDateSheet(
+                targetDate: $copyTargetDate,
+                onCancel: { copyingTransaction = nil },
+                onConfirm: {
+                    performCopyTransaction(tx, targetDate: copyTargetDate)
+                    copyingTransaction = nil
+                }
+            )
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 480)
+        }
+    }
+    #endif
     
     // MARK: - 顶部导航栏
 
@@ -597,7 +710,11 @@ struct FinanceLedgerView: View {
                 }) {
                     ScrollView(showsIndicators: false) {
                         transactionListView
+                            #if os(macOS)
+                            .padding(.bottom, 28)
+                            #else
                             .padding(.bottom, 120)
+                            #endif
                     }
                     .frame(maxHeight: .infinity)
                 }

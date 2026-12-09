@@ -712,7 +712,8 @@ private struct TopicMembershipReasonSheet: View {
             .background(Color.holoToolBackground.ignoresSafeArea())
         }
         .holoSheetShell()
-        .presentationDetents([.medium])
+        // 可选长引文超出半屏时需要全屏档才能读全
+        .presentationDetents([.medium, .large])
     }
 }
 

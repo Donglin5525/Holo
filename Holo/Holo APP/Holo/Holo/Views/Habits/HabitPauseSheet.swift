@@ -109,8 +109,9 @@ struct HabitPauseSheet: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, HoloSpacing.lg)
+        // 弹层高度跟内容走：勾选「到指定日期自动恢复」后内容变高，不再卡在半屏被切掉
+        .holoContentFittedSheet()
         .holoSheetShell()
-        .presentationDetents([.medium])
     }
 
     // MARK: - 动作

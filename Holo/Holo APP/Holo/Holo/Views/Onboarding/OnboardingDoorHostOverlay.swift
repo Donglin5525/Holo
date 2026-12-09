@@ -50,6 +50,15 @@ struct OnboardingDoorHostOverlay: View {
                     }
                 )
                 .transition(.opacity)
+
+            case .name:
+                OnboardingNameView(
+                    draft: $coordinator.nameDraft,
+                    onConfirm: {
+                        coordinator.commitName()
+                    }
+                )
+                .transition(.opacity)
             }
         }
         .animation(HoloAnimation.resolved(HoloAnimation.smooth, reduceMotion: reduceMotion), value: coordinator.step)

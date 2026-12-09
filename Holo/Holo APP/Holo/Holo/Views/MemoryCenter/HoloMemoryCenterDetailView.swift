@@ -151,6 +151,12 @@ struct HoloMemoryCenterDetailView: View {
             await viewModel.load()
             if viewModel.autoOpenEdit { viewModel.showEditSheet = true }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $viewModel.showEditSheet) {
             if case .loaded(let record, _, _) = viewModel.state {
                 HoloMemoryEditView(originalRecord: record) { statement in
@@ -168,7 +174,74 @@ struct HoloMemoryCenterDetailView: View {
                 }
             )
         }
+        #endif
     }
+
+    #if os(macOS)
+    private enum MacMemoryDetailSheet: Identifiable {
+        case edit
+        case inaccurate
+        case deleteConfirm
+        case evidence(HoloMemoryEvidenceRef)
+
+        var id: String {
+            switch self {
+            case .edit: return "edit"
+            case .inaccurate: return "inaccurate"
+            case .deleteConfirm: return "deleteConfirm"
+            case .evidence(let e): return "evidence-\(e.id)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacMemoryDetailSheet?> {
+        Binding(
+            get: {
+                if viewModel.showEditSheet { return .edit }
+                if viewModel.showInaccurateSheet { return .inaccurate }
+                if viewModel.showDeleteConfirm { return .deleteConfirm }
+                if let e = selectedEvidence { return .evidence(e) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if viewModel.showEditSheet { viewModel.showEditSheet = false; return }
+                if viewModel.showInaccurateSheet { viewModel.showInaccurateSheet = false; return }
+                if viewModel.showDeleteConfirm { viewModel.showDeleteConfirm = false; return }
+                if selectedEvidence != nil { selectedEvidence = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacMemoryDetailSheet) -> some View {
+        switch sheet {
+        case .edit:
+            if case .loaded(let record, _, _) = viewModel.state {
+                HoloMemoryEditView(originalRecord: record) { statement in
+                    await viewModel.perform(.correct(statement: statement))
+                    return viewModel.notice == nil
+                }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 420, idealHeight: 500)
+            }
+        case .inaccurate:
+            HoloMemoryInaccurateFeedbackSheet(
+                onCancel: { viewModel.showInaccurateSheet = false },
+                onSubmit: { reason, _ in
+                    viewModel.showInaccurateSheet = false
+                    Task { await viewModel.perform(.markInaccurate(reason: reason)) }
+                }
+            )
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 380, idealHeight: 440)
+        case .deleteConfirm:
+            deleteConfirmSheet
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 340, idealHeight: 400)
+        case .evidence(let evidence):
+            sourcePreviewSheet(evidence)
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 420, idealHeight: 500)
+        }
+    }
+    #endif
 
     private var navBar: some View {
         HoloPageHeader(title: "这条记忆", style: .compact, onBack: { dismiss() })
@@ -249,10 +322,12 @@ struct HoloMemoryCenterDetailView: View {
             .padding(.horizontal, HoloSpacing.page)
             .padding(.bottom, 28)
         }
+        #if !os(macOS)
         .sheet(isPresented: $viewModel.showDeleteConfirm) { deleteConfirmSheet }
         .sheet(item: $selectedEvidence) { evidence in
             sourcePreviewSheet(evidence)
         }
+        #endif
     }
 
     // MARK: - 依据段
@@ -539,7 +614,8 @@ struct HoloMemoryCenterDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.holoToolBackground)
         .presentationDragIndicator(.hidden)
-        .presentationDetents([.medium])
+        // 弹层高度跟内容走：内容多时不再卡在半屏被切掉
+        .holoContentFittedSheet()
         .task(id: evidence.id) {
             liveEvidenceText = await HoloMemoryEvidenceSourceLookup.liveText(for: evidence)
         }

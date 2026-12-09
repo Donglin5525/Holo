@@ -1,3 +1,13 @@
+//
+//  TodayGoalFocusSection.swift
+//  Holo
+//
+//  「今天」目标脉搏卡（2026-12-07 方向 A · 纸本主舞台）：
+//  - 与「今日消费」脉搏卡完全同构：暖沙底 16pt 圆角、衬线主角进展、3pt 细进度轨、一句话节奏；
+//  - 保留零参 init()（供 TodayReadOnlySection 兼容复用）与 `today-focus-goal` 标识；
+//  - 节奏与进度全部复用目标模块既有观测结果，不在首页重算。
+//
+
 import SwiftUI
 #if canImport(UIKit)
 #else
@@ -10,24 +20,24 @@ struct TodayGoalFocusSection: View {
     @ObservedObject private var repository = GoalRepository.shared
     @AppStorage("holo.today.focusGoalID") private var focusID = ""
     @State private var operationError: String?
+
     private var selected: Goal? {
         let active = repository.goals.filter { !$0.isDeleted && $0.deletedAt == nil && $0.goalStatus == .active }
         return active.first { $0.id.uuidString == focusID } ?? active.first
     }
+
     var body: some View {
         if let goal = selected {
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            HoloSectionHeader("目标", showTopDivider: true)
             TodayFocusedGoalCard(goal: goal, onDelete: { id, cascading in
                 do {
                     try repository.deleteGoal(id: id, deletingOwnedEntities: cascading)
                     GoalNotificationService.broadcastGoalDataChange()
                 } catch { operationError = error.localizedDescription }
-            }).id(goal.id)
-                .alert("操作失败", isPresented: Binding(get: { operationError != nil }, set: { if !$0 { operationError = nil } })) {
-                    Button("知道了", role: .cancel) {}
-                } message: { Text(operationError ?? "") }
-            }
+            })
+            .id(goal.id)
+            .alert("操作失败", isPresented: Binding(get: { operationError != nil }, set: { if !$0 { operationError = nil } })) {
+                Button("知道了", role: .cancel) {}
+            } message: { Text(operationError ?? "") }
         }
     }
 }
@@ -40,30 +50,62 @@ private struct TodayFocusedGoalCard: View {
         .merge(with: NotificationCenter.default.publisher(for: .habitDataDidChange),
                NotificationCenter.default.publisher(for: .financeDataDidChange),
                NotificationCenter.default.publisher(for: .todoDataDidChange))
+
     var body: some View {
         if goal.managedObjectContext != nil, !goal.isDeleted, goal.deletedAt == nil {
-            // 一句节奏判断里有「调整一下」按钮，放进 NavigationLink 会被跳转吞掉 → 卡片拆成上下两段链接夹一行判断
-            VStack(alignment: .leading, spacing: 10) {
-                NavigationLink { detailView } label: {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(goal.title).goalJourneyText(.heading).foregroundStyle(Color.holoToolText)
-                        if model.error == nil, let snapshot = model.state?.snapshot {
-                            metrics(snapshot)
-                        } else {
-                            Text(model.error ?? "正在读取进展").goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            NavigationLink { detailView } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 4) {
+                        Text(goal.title)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("详情 ›")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    }
+
+                    Spacer(minLength: 2)
+
+                    if model.error == nil, let snapshot = model.state?.snapshot {
+                        Text(GoalFactsPresentation.result(snapshot))
+                            .font(.holoEditorialSerifFixed(size: 22, bold: true))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                            .foregroundStyle(Color.holoToolText)
+
+                        if let progress = GoalFactsPresentation.progress(snapshot.result) {
+                            HoloHairlineProgressTrack(
+                                progress: progress.fraction,
+                                tint: progress.exceeded ? Color.holoToolError : Color.holoToolText,
+                                height: 3
+                            )
+                            .padding(.vertical, 4)
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("today-focus-goal")
-                if model.error == nil, let snapshot = model.state?.snapshot {
-                    GoalPaceLine(goal: goal, observation: snapshot.result, hidesSentenceWhenSnoozed: true)
+
+                        if let pace = paceSummary(snapshot) {
+                            Text(pace)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                    } else {
+                        Text(model.error ?? "正在读取进展")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(2)
+                    }
                 }
-                NavigationLink { detailView } label: {
-                    HStack {
-                        Text("查看详情"); Spacer(); Image(systemName: "arrow.up.right")
-                    }.goalJourneyText(.metadata).foregroundStyle(GoalJourneyStyle.action).padding(.top, 2)
-                        .frame(minHeight: 32).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .frame(maxWidth: .infinity, minHeight: 132, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("today-focus-goal")
             .task {
                 model.load(goal)
                 await GoalHealthKitCache.shared.refreshIfNeeded(for: goal)
@@ -76,27 +118,21 @@ private struct TodayFocusedGoalCard: View {
             #endif
         }
     }
-    private var detailView: some View {
-        GoalDetailView(goal: goal, onOpenLinkedEntity: { DeepLinkState.shared.navigate(to: $0) }, onDeleteRequested: onDelete)
+
+    private func paceSummary(_ snapshot: GoalEvaluationSnapshot) -> String? {
+        if let paceModel = GoalPaceLineModel.make(goal: goal, observation: snapshot.result) {
+            let snoozed = GoalQuickAdjustService.isSnoozed(goalID: goal.id)
+            if !(snoozed && paceModel.sentence.offersAdjustment) {
+                return paceModel.sentence.text
+            }
+        }
+        if let firstReq = snapshot.requirements?.first {
+            return "\(firstReq.title) · \(firstReq.valueText)"
+        }
+        return nil
     }
 
-    @ViewBuilder private func metrics(_ snapshot: GoalEvaluationSnapshot) -> some View {
-        let hasResult = snapshot.result.sourceKind != nil
-        let requirements = Array((snapshot.requirements ?? []).prefix(hasResult ? 2 : 3))
-        if hasResult {
-            GoalJourneyMetricLabel(title: snapshot.result.sourceLabel, value: GoalFactsPresentation.result(snapshot),
-                progress: GoalFactsPresentation.progress(snapshot.result), compact: true)
-        }
-        ForEach(requirements) { item in
-            GoalJourneyMetricLabel(title: item.title, value: item.valueText,
-                progress: GoalFactsPresentation.progress(item), evidence: GoalFactsPresentation.evidence(item), compact: true)
-        }
-        if !hasResult && requirements.isEmpty {
-            Text(GoalFactsPresentation.result(snapshot)).goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
-        }
-        if let task = snapshot.execution.first(where: { candidate in candidate.entityType == .task && !candidate.isUnavailable && !(snapshot.requirements ?? []).contains(where: { $0.id == candidate.id }) }) {
-            Text(task.title + "：" + (task.taskCompleted == true ? "已完成" : "待核对"))
-                .goalJourneyText(.supporting).foregroundStyle(Color.holoToolText)
-        }
+    private var detailView: some View {
+        GoalDetailView(goal: goal, onOpenLinkedEntity: { DeepLinkState.shared.navigate(to: $0) }, onDeleteRequested: onDelete)
     }
 }

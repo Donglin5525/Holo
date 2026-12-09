@@ -49,6 +49,8 @@ struct InsightFeedbackSheet: View {
                     correctionSection
                 }
                 .padding(HoloSpacing.lg)
+                // 弹层高度跟内容走，选「不准」展开原因列表时不卡在半屏档
+                .holoContentFittedSheet(navigationBar: true)
             }
             .navigationTitle("反馈")
             #if canImport(UIKit)
@@ -67,7 +69,6 @@ struct InsightFeedbackSheet: View {
             .background(Color.holoToolBackground.ignoresSafeArea())
         }
         .holoSheetShell()
-        .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(!userCorrection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSubmitting)
     }
 

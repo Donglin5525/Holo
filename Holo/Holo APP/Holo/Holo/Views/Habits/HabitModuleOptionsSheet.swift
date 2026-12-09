@@ -90,6 +90,8 @@ struct HabitModuleOptionsSheet: View {
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.top, HoloSpacing.sm)
                 .padding(.bottom, 30)
+                // 弹层高度跟内容走：首页 8 行选项在半屏放不下
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoToolBackground)
             .navigationDestination(for: Page.self) { page in
@@ -123,7 +125,6 @@ struct HabitModuleOptionsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 
     enum Page: Hashable {

@@ -32,6 +32,14 @@ struct ChatTaskEditSheet: View {
     let edit: PendingTaskEdit
 
     var body: some View {
+        sheetBody
+        #if os(macOS)
+            .frame(minWidth: 420, idealWidth: 460, minHeight: 460, idealHeight: 540)
+        #endif
+    }
+
+    @ViewBuilder
+    private var sheetBody: some View {
         let rd = renderData(edit)
         let effective = TaskPendingDefaults.effectiveDueDate(data: rd, originalInput: rd["originalInput"])
 

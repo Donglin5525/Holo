@@ -65,10 +65,12 @@ struct FinanceAnalysisView: View {
 
                 // Tab 栏 + 0.5pt 暖灰细线
                 tabBar
+                    .holoContentColumn(paintsBackground: false)
                 HoloHairlineDivider()
 
                 // 内容区
                 tabContentBody
+                    .holoContentColumn(paintsBackground: false)
                     .overlay { if state.isLoading { loadingView } }
             }
 
@@ -108,6 +110,7 @@ struct FinanceAnalysisView: View {
                     state.setCustomDateRange(start: start, end: end)
                 }
             )
+            .holoSheetWidth(.form)
         }
         // 节流合并：同步/导入风暴时 financeDataDidChange 连发，每条都全量重算图表会打爆主线程；
         // 首发立即刷（保持「记一笔立刻可见」），风暴窗口内只保留最新一条，终态与逐条刷新一致（体检 R0-11）
@@ -280,6 +283,7 @@ private struct CategoryDetailPushPage: View {
             ScopeSubHeaderView(title: category.name, onBack: onBack)
 
             DetailTabView(state: state, isPushed: true)
+                .holoContentColumn(paintsBackground: false)
         }
         .background(Color.holoToolBackground)
     }

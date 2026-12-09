@@ -151,9 +151,15 @@ struct HabitTodayRecordSheet: View {
                 }
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.top, HoloSpacing.xs)
+                #if os(macOS)
+                .padding(.bottom, 76)
+                #else
                 .padding(.bottom, HoloSpacing.lg)
+                #endif
+                .holoContentColumn(paintsBackground: false)
                 .sheet(item: $retroTarget) { context in
                     HabitRetroactiveSheet(context: context)
+                        .holoSheetWidth(.form)
                 }
             }
             .background(Color.holoToolBackground)
@@ -245,6 +251,30 @@ struct HabitTodayRecordSheet: View {
         .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in
             reloadRecords()
         }
+        #if os(macOS)
+        .sheet(item: macOuterSheetBinding) { sheet in
+            Group {
+                switch sheet {
+                case .source(let route):
+                    HabitSourceDetailView(route: route)
+                case .editRecord(let target):
+                    if let record = findRecord(target.recordId) {
+                        HabitRecordEditSheet(
+                            record: record,
+                            kind: row?.kind ?? .checkIn,
+                            unit: row?.unit
+                        ) { value, note in
+                            await model.record(
+                                kind: .updateRecord(recordId: target.recordId, value: value, note: note),
+                                habitId: habitId
+                            )
+                        }
+                    }
+                }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 400, idealHeight: 460)
+        }
+        #else
         .sheet(item: $sourceRoute) { route in HabitSourceDetailView(route: route) }
         .sheet(item: $editingRecord) { target in
             if let record = findRecord(target.recordId) {
@@ -260,6 +290,7 @@ struct HabitTodayRecordSheet: View {
                 }
             }
         }
+        #endif
         .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
             title: String(localized: "删除这条记录？"),
@@ -275,6 +306,35 @@ struct HabitTodayRecordSheet: View {
             pendingDeleteRecordId = nil
         }
     }
+
+    #if os(macOS)
+    private enum MacTodayRecordOuterSheet: Identifiable {
+        case source(HabitSourceRoute)
+        case editRecord(EditTarget)
+
+        var id: String {
+            switch self {
+            case .source(let r): return "source-\(r.id)"
+            case .editRecord(let t): return "edit-\(t.id)"
+            }
+        }
+    }
+
+    private var macOuterSheetBinding: Binding<MacTodayRecordOuterSheet?> {
+        Binding(
+            get: {
+                if let r = sourceRoute { return .source(r) }
+                if let t = editingRecord { return .editRecord(t) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if sourceRoute != nil { sourceRoute = nil; return }
+                if editingRecord != nil { editingRecord = nil; return }
+            }
+        )
+    }
+    #endif
 
     // MARK: 导航日期胶囊
 

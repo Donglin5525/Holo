@@ -22,6 +22,8 @@ struct TaskRowActionHandlers {
     let onDelete: (TaskRecordSnapshot) -> Void
     let onToggleCheckItem: (TaskRecordSnapshot, CheckItemSnapshot) -> Void
     let onAddCheckItem: (TaskRecordSnapshot, String) -> Bool
+    /// 方案 A：长按菜单第一项 & 左滑快捷入口「对 Holo 说」
+    var onVoiceAction: ((TaskRecordSnapshot) -> Void)? = nil
 }
 
 // MARK: - 任务行
@@ -417,7 +419,8 @@ struct TaskDueQuickEditSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        // Form 容器无法量自然高度，补全屏档避免开启截止或报错时半屏装不下
+        .presentationDetents([.medium, .large])
     }
 
     private func save() {

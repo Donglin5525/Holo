@@ -18,7 +18,11 @@ struct HoloHabitWidget: Widget {
         }
         .configurationDisplayName("今日习惯")
         .description("今天的习惯完成度，一眼看完一周的坚持形状。")
+        #if os(iOS)
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
+        #else
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        #endif
         .contentMarginsDisabled()
     }
 }
@@ -64,12 +68,14 @@ private struct HoloHabitWidgetView: View {
         Group {
             if entry.entitlement.isPlusActive {
                 switch family {
+                #if os(iOS)
                 case .accessoryCircular:
                     accessoryCircular
                         .containerBackground(for: .widget) { Color.clear }
                 case .accessoryRectangular:
                     accessoryRectangular
                         .containerBackground(for: .widget) { Color.clear }
+                #endif
                 default:
                     Group {
                         if value.totalToday == 0 {

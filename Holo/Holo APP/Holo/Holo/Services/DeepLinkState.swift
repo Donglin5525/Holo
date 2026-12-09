@@ -119,6 +119,25 @@ class DeepLinkState: ObservableObject {
 
     // MARK: - Published Properties
 
+    /// 从任务原地语音发起的开放式求助上下文（进入对话页自动承接，聊完可一键写回该任务）
+    @Published var pendingTaskConsult: TaskConsultContext? = nil
+
+    func openTaskConsult(_ context: TaskConsultContext) {
+        pendingTaskConsult = context
+        var promptParts: [String] = []
+        if let due = context.dueDateText, !due.isEmpty {
+            promptParts.append("关于任务「\(context.taskTitle)」（\(due)）")
+        } else {
+            promptParts.append("关于任务「\(context.taskTitle)」")
+        }
+        if let desc = context.taskDescription?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
+            let shortDesc = String(desc.prefix(80))
+            promptParts.append("备注：\(shortDesc)")
+        }
+        promptParts.append(context.userQuestion)
+        navigate(to: .chat(prefill: promptParts.joined(separator: "，")))
+    }
+
     /// 待跳转的目标
     /// 设置后，HomeView 会自动打开对应模块，模块内部视图会自动弹出详情页
     @Published var pendingTarget: DeepLinkTarget?

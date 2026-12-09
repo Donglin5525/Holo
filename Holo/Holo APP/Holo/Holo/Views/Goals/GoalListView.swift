@@ -113,7 +113,9 @@ struct GoalListView: View {
         .background(Color.holoToolBackground.ignoresSafeArea())
         // 导航栏返回「<」与右上「+」统一模块行动色（旧样式保留）
         .tint(GoalJourneyStyle.action)
+        #if !os(macOS)
         .navigationTitle("我的目标")
+        #endif
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(usesPaper ? .hidden : .visible, for: .navigationBar)
@@ -131,6 +133,12 @@ struct GoalListView: View {
         .swipeBackToDismiss(isEnabled: usesPaper && selectedGoalRoute == nil, ignoreNavigationStack: true) {
             dismiss()
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: openPendingPlanning) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(item: $goalWorkshopLaunch) { launch in
             GoalWorkshopFlowView(launch: launch)
         }
@@ -158,6 +166,7 @@ struct GoalListView: View {
                 GoalEditSheet(goal: goal) { }
             }
         }
+        #endif
         .holoBottomActionSheet(
             isPresented: Binding(
                 get: { deleteConfirmGoalID != nil },
@@ -266,6 +275,71 @@ struct GoalListView: View {
             Text(operationError ?? "")
         }
     }
+
+    #if os(macOS)
+    private enum MacGoalListSheet: Identifiable {
+        case workshop(GoalWorkshopLaunch)
+        case manualCreate
+        case edit(GoalEditRoute)
+
+        var id: String {
+            switch self {
+            case .workshop(let l): return "workshop-\(l.id)"
+            case .manualCreate: return "manualCreate"
+            case .edit(let r): return "edit-\(r.id)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacGoalListSheet?> {
+        Binding(
+            get: {
+                if let l = goalWorkshopLaunch { return .workshop(l) }
+                if showManualCreate { return .manualCreate }
+                if let r = editRoute { return .edit(r) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if goalWorkshopLaunch != nil { goalWorkshopLaunch = nil; return }
+                if showManualCreate { showManualCreate = false; return }
+                if editRoute != nil { editRoute = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacGoalListSheet) -> some View {
+        switch sheet {
+        case .workshop(let launch):
+            GoalWorkshopFlowView(launch: launch)
+                .holoMacSheetContainer(minWidth: 540, idealWidth: 620, minHeight: 540, idealHeight: 640)
+        case .manualCreate:
+            GoalManualCreateSheet(
+                initialDraft: createPrefillDraft,
+                onSaved: { result in
+                    showManualCreate = false
+                    createPrefillDraft = nil
+                    pendingGoalDetailId = result.goal.id
+                },
+                onCancel: {
+                    showManualCreate = false
+                    createPrefillDraft = nil
+                },
+                onPlan: { title in
+                    pendingPlanningTitle = title
+                    showManualCreate = false
+                }
+            )
+            .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 500, idealHeight: 600)
+        case .edit(let route):
+            if let goal = repository.findGoal(by: route.id) {
+                GoalEditSheet(goal: goal) { }
+                    .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 500, idealHeight: 600)
+            }
+        }
+    }
+    #endif
 
     // MARK: - 列表主体（恢复条 + 分段 + 卡片）
 

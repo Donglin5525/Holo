@@ -27,6 +27,7 @@ nonisolated enum ChatCardData: Equatable {
     case flexibleQuery(FlexibleQueryChatCardData)
     case goalChoice(GoalChoiceCardData)
     case anniversary(AnniversaryChatCardData)
+    case taskQuery(TaskQueryCardPayload)
 
     /// 从 intent + extractedData 构造卡片数据
     /// - Parameters:
@@ -252,7 +253,13 @@ nonisolated enum ChatCardData: Equatable {
             // 命中多目标歧义时渲染 goalChoice 选择卡；正常执行仍走文本结果
             return goalChoiceCardData(intent: intent, data: data, itemID: itemID).map { .goalChoice($0) }
 
-        case .completeTask, .updateTask, .createNote, .queryTasks, .queryHabits, .query, .queryAnalysis, .flexibleDataQuery, .generateMemoryInsight, .unknown, .toggleGoalVisibility, .updateAnniversary:
+        case .queryTasks:
+            guard let payload = TaskQueryCardPayload.fromJSONString(data["taskQueryPayload"]) else {
+                return nil
+            }
+            return .taskQuery(payload)
+
+        case .completeTask, .updateTask, .createNote, .queryHabits, .query, .queryAnalysis, .flexibleDataQuery, .generateMemoryInsight, .unknown, .toggleGoalVisibility, .updateAnniversary:
             return nil
         }
     }

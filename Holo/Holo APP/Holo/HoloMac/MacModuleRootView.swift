@@ -42,6 +42,8 @@ struct MacModuleRootView: View {
 
     /// 「今天」看板视图模型
     @StateObject private var todayViewModel = HoloTodayViewModel()
+    /// 想法工作区状态提升到外壳，跨模块切换后保留目录范围、搜索词与排序现场（DA2-03）
+    @StateObject private var thoughtsModel = MacThoughtsBrowserModel()
 
     /// 非想法模块下「快速记录」= 写一条想法：编辑窗由外壳承载，不打断当前模块
     @State private var quickCaptureRequest: MacThoughtEditorRequest?
@@ -129,6 +131,7 @@ struct MacModuleRootView: View {
 
                     moduleHost
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .buttonStyle(.plain)
                         .environment(\.holoContentWidth, contentWidth)
                         .environment(\.holoDismiss) {
                             selectDestination(.today)
@@ -190,6 +193,7 @@ struct MacModuleRootView: View {
             handleGlobalDeepLink(target)
         }
         .onAppear {
+            darkModeManager.applyMacAppearanceIfNeeded()
             handleGlobalDeepLink(deepLinkState.pendingTarget)
             evaluateMacInitialOnboarding()
         }
@@ -219,6 +223,8 @@ struct MacModuleRootView: View {
         .onChange(of: onboardingCoordinator.showThoughtCover) { _, _ in syncActiveRootSheet() }
         .sheet(item: $activeRootSheet, onDismiss: handleRootSheetDismiss) { sheet in
             rootSheetContent(sheet)
+                .buttonStyle(.plain)
+                .preferredColorScheme(darkModeManager.colorScheme)
         }
     }
 
@@ -313,14 +319,14 @@ struct MacModuleRootView: View {
 
         case .paywall(let request):
             HoloPlusPaywallView(context: request.context)
-                .frame(minWidth: 520, idealWidth: 560, minHeight: 680, idealHeight: 740)
+                .frame(minWidth: 520, idealWidth: 560, minHeight: 460, idealHeight: 680)
 
         case .aiConsent:
             HoloAIConsentSheet(
                 onGrant: { aiConsentCoordinator.accept() },
                 onDecline: { aiConsentCoordinator.decline() }
             )
-            .frame(minWidth: 460, idealWidth: 500, minHeight: 520)
+            .frame(minWidth: 460, idealWidth: 500, minHeight: 420, idealHeight: 500)
 
         case .onboardingGuide:
             OnboardingGuideSheet()
@@ -351,7 +357,7 @@ struct MacModuleRootView: View {
         // 互斥挂载（保留 2026-10-28 实锤方案：避免多模块工具栏与快捷键叠层冲突）
         switch activeDestination {
         case .thoughts:
-            MacThoughtsWorkspaceView()
+            MacThoughtsWorkspaceView(model: thoughtsModel)
 
         case .tasks:
             // D3 拍板：双端维护一套纸本任务工作台（清单 / 四象限 / 日历 / 统计 / 纪念日）
@@ -389,6 +395,7 @@ struct MacModuleRootView: View {
         case .today:
             DailyKanbanView(
                 todayViewModel: todayViewModel,
+                onOpenChatWithMatter: { _ in selectDestination(.ai) },
                 onOpenAI: { selectDestination(.ai) },
                 onOpenFinance: { selectDestination(.finance) },
                 onAddTask: {
@@ -420,7 +427,7 @@ struct MacModuleRootView: View {
 
         case .health:
             // macOS 已按拍板移除健康入口；防御性回退到想法
-            MacThoughtsWorkspaceView()
+            MacThoughtsWorkspaceView(model: thoughtsModel)
         }
     }
 
@@ -429,6 +436,9 @@ struct MacModuleRootView: View {
     private func selectDestination(_ destination: HoloSidebarDestination) {
         let target: HoloSidebarDestination = destination == .health ? .thoughts : destination
         activeDestinationRaw = target.rawValue
+        if isCommandPalettePresented {
+            isCommandPalettePresented = false
+        }
     }
 
     private func toggleSidebar() {
@@ -461,6 +471,10 @@ struct MacModuleRootView: View {
 
     private func handleShortcut(_ event: HoloShortcutEvent?) {
         guard let event else { return }
+        // 主窗口有模态弹层（如新想法/付费墙/AI授权/引导）或应用锁时，忽略全局导航快捷键，避免后台拆毁正在编辑的弹层
+        if activeRootSheet != nil || appLock.isLocked || onboardingCoordinator.isPresented {
+            return
+        }
         switch event.action {
         case .goToSidebar(let dest):
             selectDestination(dest)

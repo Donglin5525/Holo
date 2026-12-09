@@ -11,6 +11,7 @@ import SwiftUI
 struct QuickActionBar: View {
 
     @ObservedObject var viewModel: ChatViewModel
+    @Environment(\.holoContentWidth) private var contentWidth
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -48,9 +49,11 @@ struct QuickActionBar: View {
                                 : Color.holoPrimary.opacity(0.1)
                         )
                         .cornerRadius(16)
+                        .contentShape(Capsule())
                         // 能力名称可由配置扩展，横向滚动时不让父级压缩胶囊内容
                         .fixedSize(horizontal: true, vertical: false)
                     }
+                    .buttonStyle(.plain)
                     .disabled(viewModel.isStreaming || !capability.isEnabled)
                     .opacity(capability.isEnabled ? 1.0 : 0.5)
                     .accessibilityHint(capability.id == .recentAnalysis ? String(localized: "展开分析场景目录") : "")
@@ -59,5 +62,8 @@ struct QuickActionBar: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
+        // 与下方 ChatInputView 同宽居中对齐，避免宽屏下胶囊贴左、输入舱居中错位
+        .frame(maxWidth: HoloAdaptiveLayout.isExpandedWidth(contentWidth) ? 720 : .infinity)
+        .frame(maxWidth: .infinity)
     }
 }

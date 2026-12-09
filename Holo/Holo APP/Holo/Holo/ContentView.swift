@@ -47,6 +47,8 @@ struct ContentView: View {
     @State private var directGoalDetailTarget: DirectGoalDetailRoute?
     @ObservedObject private var deepLinkState = DeepLinkState.shared
     @ObservedObject private var onboardingCoordinator = OnboardingDoorFlowCoordinator.shared
+    @ObservedObject private var moonPhaseCoach = HomeMoonPhaseCoachCoordinator.shared
+    @State private var moonPhaseCoachFrames: [String: CGRect] = [:]
 
     /// Tab 枚举（iPhone）
     enum Tab: String, CaseIterable {
@@ -76,12 +78,28 @@ struct ContentView: View {
 
                 if useIPadSidebar {
                     iPadSidebarShell(windowWidth: geo.size.width)
-                        .allowsHitTesting(!onboardingCoordinator.isPresented)
+                        .allowsHitTesting(!onboardingCoordinator.isPresented && !moonPhaseCoach.isPresented)
                         .accessibilityHidden(onboardingCoordinator.isPresented)
                 } else {
                     iPhoneTabs
-                        .allowsHitTesting(!onboardingCoordinator.isPresented)
+                        .allowsHitTesting(!onboardingCoordinator.isPresented && !moonPhaseCoach.isPresented)
                         .accessibilityHidden(onboardingCoordinator.isPresented)
+                }
+
+                // 1.2.2 首页默认切月相聚光灯引导蒙版（不与新手引导重叠，盖在 iPhone 底栏与 iPad 侧栏之上）
+                if moonPhaseCoach.isPresented && !onboardingCoordinator.isPresented {
+                    HomeMoonPhaseCoachOverlay(
+                        targetFrames: moonPhaseCoachFrames,
+                        isIPadSidebar: useIPadSidebar,
+                        onOpenSettings: {
+                            moonPhaseCoach.openAppearanceSettings()
+                        },
+                        onDismiss: {
+                            moonPhaseCoach.dismiss()
+                        }
+                    )
+                    .zIndex(550)
+                    .transition(.opacity)
                 }
 
                 // 新手引导 V6「选一扇门」：根层全屏覆盖（同时盖住 iPhone 底栏与 iPad 侧边栏），
@@ -92,7 +110,13 @@ struct ContentView: View {
                         .transition(.opacity)
                 }
             }
+            .environment(\.moonPhaseCoachReporting, moonPhaseCoach.isPresented && !onboardingCoordinator.isPresented)
+            .onPreferenceChange(HomeMoonPhaseCoachFramesKey.self) { moonPhaseCoachFrames = $0 }
             .environment(\.holoWindowWidth, geo.size.width)
+        }
+        // 设置页「重看新人笔记」：独立打开「如何使用 Holo」说明页
+        .sheet(isPresented: $onboardingCoordinator.showGuideSheet) {
+            OnboardingGuideSheet()
         }
         .sheet(
             item: $onboardingCoordinator.activeDoorSheet,
@@ -150,7 +174,7 @@ struct ContentView: View {
                     },
                     onCancel: {},
                     onPlan: { seedTitle in
-                        onboardingCoordinator.chooseBrowseFirst()
+                        onboardingCoordinator.chooseBrowseFirst(showsNameStep: false)
                         let trimmed = seedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         deepLinkState.pendingTarget = .chat(
                             prefill: trimmed.isEmpty
@@ -363,6 +387,7 @@ struct ContentView: View {
                             .padding(.top, 8)
                             .accessibilityLabel(String(localized: "打开侧边栏导航"))
                             .accessibilityIdentifier("ipad.sidebarDrawerTrigger")
+                            .moonPhaseCoachTarget(HomeMoonPhaseCoachTargetID.ipadDrawerTrigger)
                             .zIndex(250)
                         }
 

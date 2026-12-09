@@ -1076,6 +1076,9 @@ final class ConversationCoordinator {
         if let thoughtId = routeResult.thoughtId {
             data["thoughtId"] = thoughtId.uuidString
         }
+        if let taskQueryPayloadJSON = routeResult.taskQueryPayloadJSON {
+            data["taskQueryPayload"] = taskQueryPayloadJSON
+        }
 
         // 分类未匹配时，覆盖卡片显示为统一兜底分类，保留 categoryCandidate 供 UI 展示
         if routeResult.categoryUnmatched {

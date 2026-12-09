@@ -164,7 +164,8 @@ struct FinanceCopyDateSheet: View {
             .background(Color.holoToolBackground.ignoresSafeArea())
         }
         .holoSheetShell()
-        .presentationDetents([.medium])
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents([.medium, .large])
     }
 }
 

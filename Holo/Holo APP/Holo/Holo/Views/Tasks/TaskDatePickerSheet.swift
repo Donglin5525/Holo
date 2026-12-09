@@ -127,6 +127,8 @@ struct TaskDatePickerSheet: View {
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.md)
                     .padding(.bottom, HoloSpacing.lg)
+                    // 弹层高度随截止开关/提醒/重复展开状态动态贴合，避免过空或超出 720pt
+                    .holoContentFittedSheet(navigationBar: true)
                 }
             }
             .navigationTitle("日期与时间")
@@ -150,7 +152,6 @@ struct TaskDatePickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(720), .large])
         .presentationDragIndicator(.visible)
         .onChange(of: draftHasDueDate) { _, isOn in
             // 关闭截止日时，清理无效的相对提醒（只保留绝对提醒）
@@ -652,6 +653,8 @@ struct TaskDatePickerSheet: View {
                 .datePickerStyle(.graphical)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
                 .padding()
+                // 图形日历 + 导航栏超出 400pt，按自然内容高度贴合避免裁切末行日期
+                .holoContentFittedSheet(navigationBar: true)
             }
             .navigationTitle("选择结束日期")
             #if canImport(UIKit)
@@ -674,7 +677,6 @@ struct TaskDatePickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(400)])
         .presentationDragIndicator(.visible)
     }
 }

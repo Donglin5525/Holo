@@ -31,7 +31,7 @@ struct TaskExperienceView: View {
         HoloAdaptiveLayout.isExpandedWidth(contentWidth)
     }
 
-    private struct CreationPresentation: Identifiable {
+    fileprivate struct CreationPresentation: Identifiable {
         let id = UUID()
         let context: TaskCreationContext
     }
@@ -55,6 +55,7 @@ struct TaskExperienceView: View {
     @State private var detailSelection: UUID? = nil
     @State private var classificationTarget: TaskRecordSnapshot? = nil
     @State private var dueDateTarget: TaskRecordSnapshot? = nil
+    @State private var voiceActionTarget: TaskRecordSnapshot? = nil
     @State private var plannedRangeTarget: TaskRecordSnapshot? = nil
     @State private var deferConfirmTarget: TaskRecordSnapshot? = nil
     @State private var moveSheetTarget: TaskRecordSnapshot? = nil
@@ -89,8 +90,37 @@ struct TaskExperienceView: View {
 
     @ViewBuilder
     private var splitOrFullContent: some View {
-        // 四象限视图未选中详情时全宽 2×2 铺满（避免被压进 325pt 左栏细条），点任务再展开右栏详情
-        if effectiveViewMode == .matrix && detailSelection == nil {
+        // 宽屏四象限：2×2 板始终保持全宽，点开任务时右侧滑入抽屉式详情层覆盖，不把四象限挤进左栏重新洗牌（DA2-40）
+        if effectiveViewMode == .matrix && isWideLayout {
+            masterColumn
+                .overlay(alignment: .trailing) {
+                    if detailSelection != nil {
+                        ZStack(alignment: .trailing) {
+                            Color.black.opacity(0.18)
+                                .ignoresSafeArea()
+                                .onTapGesture {
+                                    withAnimation(HoloAnimation.snappy) {
+                                        detailSelection = nil
+                                    }
+                                }
+                                .accessibilityHidden(true)
+
+                            let drawerWidth = min(460, max(380, (contentWidth ?? 1000) * 0.42))
+                            detailPane
+                                .frame(width: drawerWidth)
+                                .frame(maxHeight: .infinity)
+                                .background(Color.holoToolBackground)
+                                .overlay(alignment: .leading) {
+                                    Rectangle()
+                                        .fill(Color.holoToolBorder)
+                                        .frame(width: 0.5)
+                                }
+                                .transition(.move(edge: .trailing))
+                        }
+                    }
+                }
+                .animation(HoloAnimation.snappy, value: detailSelection)
+        } else if effectiveViewMode == .matrix && detailSelection == nil {
             masterColumn
         } else {
             HoloListDetailSplit {
@@ -223,6 +253,15 @@ struct TaskExperienceView: View {
             viewLayersStack
         }
         .background(Color.holoToolBackground)
+        .sheet(item: Binding(
+            get: { voiceActionTarget.map { ClassificationTarget(snapshot: $0) } },
+            set: { voiceActionTarget = $0?.snapshot }
+        ), onDismiss: {
+            model.reload()
+        }) { target in
+            TaskVoiceActionSheet(taskID: target.snapshot.id)
+        }
+        .taskVoiceUndoBanner()
     }
 
     private var masterColumn: some View {
@@ -237,6 +276,30 @@ struct TaskExperienceView: View {
         .onChange(of: model.scope) { _, _ in
             closeTaskSidebarIfNeeded()
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: { model.reload() }) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        .alert(
+            String(localized: "确认删除任务"),
+            isPresented: Binding(
+                get: { pendingDeleteTask != nil },
+                set: { if !$0 { pendingDeleteTask = nil } }
+            ),
+            presenting: pendingDeleteTask
+        ) { target in
+            Button(String(localized: "取消"), role: .cancel) {
+                pendingDeleteTask = nil
+            }
+            Button(String(localized: "删除"), role: .destructive) {
+                pendingDeleteTask = nil
+                deleteTask(target)
+            }
+        } message: { target in
+            Text(String(localized: "确定要删除「\(target.title)」吗？删除后 30 天内可在「设置 → 最近删除」中恢复。"))
+        }
+        #else
         .sheet(isPresented: $showAddListSheet) {
             AddListSheet(repository: repository, folder: nil)
         }
@@ -348,17 +411,10 @@ struct TaskExperienceView: View {
                 calendar: model.calendar
             )
         }
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $showSearchView) {
             TaskExperienceSearchView(model: model)
                 .holoContentColumn()
         }
-        #else
-                .sheet(isPresented: $showSearchView) {
-            TaskExperienceSearchView(model: model)
-                .holoContentColumn()
-        }
-        #endif
         .sheet(isPresented: $showNotificationSettings) {
             NotificationSettingsView()
         }
@@ -378,6 +434,7 @@ struct TaskExperienceView: View {
                     .padding()
             }
         }
+        #endif
         .alert(
             String(localized: "放下今日安排"),
             isPresented: Binding(
@@ -839,7 +896,11 @@ struct TaskExperienceView: View {
             onArchive: { member in archiveTask(member) },
             onDelete: { member in pendingDeleteTask = member },
             onToggleCheckItem: { member, snapshot in toggleCheckItem(member: member, snapshot: snapshot) },
-            onAddCheckItem: { member, title in addCheckItem(member: member, title: title) }
+            onAddCheckItem: { member, title in addCheckItem(member: member, title: title) },
+            onVoiceAction: { member in
+                HapticManager.light()
+                voiceActionTarget = member
+            }
         )
     }
 
@@ -1262,6 +1323,164 @@ struct TaskExperienceView: View {
         return false
     }
 }
+
+// MARK: - macOS 统一单通道弹窗
+
+#if os(macOS)
+private extension TaskExperienceView {
+    fileprivate enum MacTaskExperienceSheet: Identifiable {
+        case addList
+        case creation(CreationPresentation)
+        case rules
+        case pendingTasks
+        case classification(ClassificationTarget)
+        case dueDate(ClassificationTarget)
+        case plannedRange(ClassificationTarget)
+        case moveQuadrant(ClassificationTarget)
+        case search
+        case notificationSettings
+        case archiveManagement
+        case detail(UUID)
+
+        var id: String {
+            switch self {
+            case .addList: return "addList"
+            case .creation(let p): return "creation-\(p.id)"
+            case .rules: return "rules"
+            case .pendingTasks: return "pendingTasks"
+            case .classification(let t): return "classify-\(t.id)"
+            case .dueDate(let t): return "due-\(t.id)"
+            case .plannedRange(let t): return "plan-\(t.id)"
+            case .moveQuadrant(let t): return "move-\(t.id)"
+            case .search: return "search"
+            case .notificationSettings: return "notifications"
+            case .archiveManagement: return "archive"
+            case .detail(let id): return "detail-\(id.uuidString)"
+            }
+        }
+    }
+
+    var macUnifiedSheetBinding: Binding<MacTaskExperienceSheet?> {
+        Binding(
+            get: {
+                if showAddListSheet { return .addList }
+                if let p = creationPresentation { return .creation(p) }
+                if showRulesSheet { return .rules }
+                if showPendingTasksSheet { return .pendingTasks }
+                if let t = classificationTarget { return .classification(ClassificationTarget(snapshot: t)) }
+                if let t = dueDateTarget { return .dueDate(ClassificationTarget(snapshot: t)) }
+                if let t = plannedRangeTarget { return .plannedRange(ClassificationTarget(snapshot: t)) }
+                if let t = moveSheetTarget { return .moveQuadrant(ClassificationTarget(snapshot: t)) }
+                if showSearchView { return .search }
+                if showNotificationSettings { return .notificationSettings }
+                if showArchiveManagement { return .archiveManagement }
+                if !isWideLayout, let id = detailSelection { return .detail(id) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showAddListSheet { showAddListSheet = false; return }
+                if creationPresentation != nil { creationPresentation = nil; return }
+                if showRulesSheet { showRulesSheet = false; return }
+                if showPendingTasksSheet { showPendingTasksSheet = false; return }
+                if classificationTarget != nil { classificationTarget = nil; return }
+                if dueDateTarget != nil { dueDateTarget = nil; return }
+                if plannedRangeTarget != nil { plannedRangeTarget = nil; return }
+                if moveSheetTarget != nil { moveSheetTarget = nil; return }
+                if showSearchView { showSearchView = false; return }
+                if showNotificationSettings { showNotificationSettings = false; return }
+                if showArchiveManagement { showArchiveManagement = false; return }
+                if !isWideLayout && detailSelection != nil { detailSelection = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    func macUnifiedSheetContent(_ sheet: MacTaskExperienceSheet) -> some View {
+        switch sheet {
+        case .addList:
+            AddListSheet(repository: repository, folder: nil)
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 360, idealHeight: 420)
+        case .creation(let presentation):
+            TaskCreationSheet(repository: repository, context: presentation.context)
+                .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 480, idealHeight: 580)
+        case .rules:
+            TaskQuadrantRulesSheet()
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        case .pendingTasks:
+            TaskPaperPendingSheet(
+                members: model.unclassifiedMembers,
+                showsScheduleAction: effectiveViewMode == .calendar,
+                now: model.now,
+                calendar: model.calendar,
+                onClassify: { member in
+                    showPendingTasksSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { classificationTarget = member }
+                },
+                onSchedule: effectiveViewMode == .calendar ? { member in
+                    showPendingTasksSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { plannedRangeTarget = member }
+                } : nil,
+                onOpenDetail: { member in
+                    showPendingTasksSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { detailSelection = member.id }
+                },
+                onClose: { showPendingTasksSheet = false }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        case .classification(let target):
+            TaskClassificationSheet(
+                initialImportance: target.snapshot.importance,
+                initialUrgencyMode: target.snapshot.urgencyMode,
+                contextEffectiveDue: target.snapshot.effectiveDue(calendar: model.calendar)
+            ) { importance, urgencyMode in
+                model.applyClassification(taskID: target.snapshot.id, importance: importance, urgencyMode: urgencyMode)
+            }
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 400, idealHeight: 460)
+        case .dueDate(let target):
+            TaskDueQuickEditSheet(repository: repository, snapshot: target.snapshot) {
+                dueDateTarget = nil
+                model.reload()
+            }
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 440, idealHeight: 520)
+        case .plannedRange(let target):
+            TaskPlannedRangeQuickSheet(
+                repository: repository,
+                snapshot: target.snapshot,
+                defaultDay: session.viewMode == .calendar ? session.selectedDay : nil,
+                onApplied: { plannedDay in
+                    if let plannedDay { session.revealDay(plannedDay) }
+                    model.reload()
+                }
+            )
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 460, idealHeight: 540)
+        case .moveQuadrant(let target):
+            TaskQuadrantMoveSheet(snapshot: target.snapshot, repository: repository, now: model.now, calendar: model.calendar)
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 380, idealHeight: 440)
+        case .search:
+            TaskExperienceSearchView(model: model)
+                .holoContentColumn()
+                .holoMacSheetContainer(minWidth: 560, idealWidth: 640, minHeight: 520, idealHeight: 620)
+        case .notificationSettings:
+            NotificationSettingsView()
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .archiveManagement:
+            ArchiveManagementView(repository: repository)
+                .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 480, idealHeight: 560)
+        case .detail(let taskID):
+            if let task = repository.findTask(by: taskID) {
+                TaskDetailView(task: task, repository: repository)
+                    .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
+            } else {
+                Text("该任务已被删除")
+                    .font(.holoCaption)
+                    .foregroundColor(.holoTextSecondary)
+                    .padding()
+            }
+        }
+    }
+}
+#endif
 
 // MARK: - sheet item 包装
 

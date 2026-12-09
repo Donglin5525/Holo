@@ -61,6 +61,7 @@ extension AddTransactionSheet {
                     .padding(.top, 20)
                     .padding(.bottom, 8)
 
+                #if !os(macOS)
                 Button {
                     withAnimation(HoloAnimation.enter) {
                         showReceiptSourcePicker = false
@@ -72,6 +73,7 @@ extension AddTransactionSheet {
                 .buttonStyle(.plain)
 
                 Divider().padding(.leading, 52)
+                #endif
 
                 Button {
                     withAnimation(HoloAnimation.enter) {
@@ -84,7 +86,11 @@ extension AddTransactionSheet {
                         showReceiptPhotoPicker = true
                     }
                 } label: {
+                    #if os(macOS)
+                    popupRow(icon: "photo.on.rectangle.angled", iconColor: .holoToolAction, title: String(localized: "选择图片文件"))
+                    #else
                     popupRow(icon: "photo.on.rectangle.angled", iconColor: .purple, title: String(localized: "从相册选择"))
+                    #endif
                 }
                 .buttonStyle(.plain)
 

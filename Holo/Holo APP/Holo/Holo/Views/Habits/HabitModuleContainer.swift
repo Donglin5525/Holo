@@ -196,11 +196,19 @@ struct HabitModuleContainer: View {
             addHabitDraft = HabitPrefillDraft(folderID: nil)
         }
         #endif
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: handleMacUnifiedSheetDismiss) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(item: $addHabitDraft) { draft in
             AddHabitSheet(prefill: draft)
+                .holoSheetWidth(.form)
         }
         .sheet(item: $editTarget) { habit in
             AddHabitSheet(editingHabit: habit)
+                .holoSheetWidth(.form)
         }
         .sheet(item: todayRecordItemBinding, onDismiss: {
             guard let id = pendingMeasureHabitId else { return }
@@ -256,6 +264,7 @@ struct HabitModuleContainer: View {
         .sheet(item: $retroactiveTarget) { context in
             HabitRetroactiveSheet(context: context)
         }
+        #endif
         .onAppear {
             model.warmUp()
             handleDeepLink(deepLinkState.pendingTarget)
@@ -289,6 +298,116 @@ struct HabitModuleContainer: View {
             }
         }
     }
+
+    #if os(macOS)
+    private enum MacHabitModuleSheet: Identifiable {
+        case addHabit(HabitPrefillDraft)
+        case editHabit(Habit)
+        case todayRecord(TodayRecordItem)
+        case measure(HabitRowSnapshot)
+        case options
+        case retroactive(HabitRetroactiveSheetContext)
+
+        var id: String {
+            switch self {
+            case .addHabit(let d): return "add-\(d.id)"
+            case .editHabit(let h): return "edit-\(h.id.uuidString)"
+            case .todayRecord(let item): return "today-\(item.id.uuidString)"
+            case .measure(let snap): return "measure-\(snap.id.uuidString)"
+            case .options: return "options"
+            case .retroactive(let ctx): return "retro-\(ctx.id)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacHabitModuleSheet?> {
+        Binding(
+            get: {
+                if let d = addHabitDraft { return .addHabit(d) }
+                if let h = editTarget { return .editHabit(h) }
+                if let item = todayRecordItemBinding.wrappedValue { return .todayRecord(item) }
+                if let snap = measureSheetTarget { return .measure(snap) }
+                if showOptionsSheet { return .options }
+                if let ctx = retroactiveTarget { return .retroactive(ctx) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if addHabitDraft != nil { addHabitDraft = nil; return }
+                if editTarget != nil { editTarget = nil; return }
+                if todayRecordItemBinding.wrappedValue != nil { todayRecordItemBinding.wrappedValue = nil; return }
+                if measureSheetTarget != nil { measureSheetTarget = nil; return }
+                if showOptionsSheet { showOptionsSheet = false; return }
+                if retroactiveTarget != nil { retroactiveTarget = nil; return }
+            }
+        )
+    }
+
+    private func handleMacUnifiedSheetDismiss() {
+        optionsInitialPage = nil
+        if let id = pendingMeasureHabitId {
+            pendingMeasureHabitId = nil
+            measureSheetTarget = model.todayRows.first { $0.id == id }
+        }
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacHabitModuleSheet) -> some View {
+        switch sheet {
+        case .addHabit(let draft):
+            AddHabitSheet(prefill: draft)
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 500, idealHeight: 600)
+        case .editHabit(let habit):
+            AddHabitSheet(editingHabit: habit)
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 500, idealHeight: 600)
+        case .todayRecord(let item):
+            HabitTodayRecordSheet(
+                habitId: item.id,
+                model: model,
+                onOpenSettings: { id in
+                    todayRecordTarget = nil
+                    openSettingsAfterSheetDismiss(id)
+                },
+                onOpenReview: { id in
+                    todayRecordTarget = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        model.singleReviewEntryRange = .lastDays(30)
+                        model.selectedTab = .review
+                        model.reviewRoute = .single(id)
+                    }
+                },
+                onRequestMeasureInput: { id in
+                    pendingMeasureHabitId = id
+                }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .measure(let snapshot):
+            HabitMeasureInputSheet(snapshot: snapshot) { value, note in
+                await model.record(kind: .addNumeric(value: value), habitId: snapshot.id, note: note)
+            }
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 360, idealHeight: 420)
+        case .options:
+            HabitModuleOptionsSheet(
+                model: model,
+                initialPage: optionsInitialPage,
+                onOpenSingleReview: { id in
+                    showOptionsSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        model.reviewRoute = .single(id)
+                    }
+                },
+                onOpenSettings: { id in
+                    showOptionsSheet = false
+                    openSettingsAfterSheetDismiss(id)
+                }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .retroactive(let context):
+            HabitRetroactiveSheet(context: context)
+                .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 420, idealHeight: 500)
+        }
+    }
+    #endif
 
     // MARK: 回顾栈（整体常驻底层；单习惯覆盖，返回保留月份与滚动位置）
 

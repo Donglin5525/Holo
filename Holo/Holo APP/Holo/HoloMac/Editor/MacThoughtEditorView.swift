@@ -98,11 +98,11 @@ struct MacThoughtEditorView: View {
 
     // 作为独立弹窗打开时的尺寸（就地编辑与紧凑卡片模式下绝不设限高，避免上下出现黑边）
     private var isModalSheet: Bool { !isInlineWorkspace && !isCompactCard && onFinish == nil }
-    private var sheetMinWidth: CGFloat? { isModalSheet ? 720 : nil }
-    private var sheetIdealWidth: CGFloat? { isModalSheet ? 820 : nil }
+    private var sheetMinWidth: CGFloat? { isModalSheet ? 560 : nil }
+    private var sheetIdealWidth: CGFloat? { isModalSheet ? 720 : nil }
     private var sheetMaxWidth: CGFloat? { isModalSheet ? 880 : nil }
-    private var sheetMinHeight: CGFloat? { isModalSheet ? 540 : nil }
-    private var sheetIdealHeight: CGFloat? { isModalSheet ? 640 : nil }
+    private var sheetMinHeight: CGFloat? { isModalSheet ? 420 : nil }
+    private var sheetIdealHeight: CGFloat? { isModalSheet ? 560 : nil }
     private var sheetMaxHeight: CGFloat? { isModalSheet ? 680 : nil }
 
     /// 结束本次编辑：弹窗宿主关弹窗，就地编辑宿主切回阅读态
@@ -185,6 +185,8 @@ struct MacThoughtEditorView: View {
 
     /// 删除二次确认（文案与 iOS 编辑器同一口径）
     @State private var showDeleteConfirm = false
+    /// 弹窗形态取消/关闭二次确认（空内容直关，有内容才弹）
+    @State private var showModalDiscardConfirm = false
     /// 删除路径收口标志：onDisappear 兜底保存跳过，防止删除后凭内容重建一条
     @State private var didDeleteCurrentThought = false
     /// 紧凑卡片模式：已主动发布或取消时，onDisappear 不重复写库
@@ -232,6 +234,8 @@ struct MacThoughtEditorView: View {
                 }
             } else if isInlineWorkspace {
                 persistContent(shouldDismiss: false, notifyDataChange: true)
+            } else if isModalSheet {
+                requestCloseModalSheet()
             } else if onFinish != nil {
                 finishEditing()
             }
@@ -246,9 +250,12 @@ struct MacThoughtEditorView: View {
             autoSaveTask = nil
             recoveryTask?.cancel()
             recoveryTask = nil
-            // 顶部新想法输入卡未点发布前不偷偷入库；删除或主动取消/发布后也不重复写库
+            // 顶部新想法输入卡未点发布前不偷偷入库，但切走模块时立刻落一份可恢复草稿，防止正文静默丢失（DA2-01）
             guard !didDeleteCurrentThought, !skipPersistOnDisappear else { return }
-            if isCompactCard, editingThoughtId == nil { return }
+            if isCompactCard, editingThoughtId == nil {
+                saveCompactNewDraftSnapshot()
+                return
+            }
             let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
             if case .failed = outcome {
                 Task { @MainActor in await writeRecoverySnapshot() }
@@ -270,29 +277,6 @@ struct MacThoughtEditorView: View {
         .onChange(of: triggerContext) { _, newValue in
             suggestionViewModel.search(context: newValue, excludingThoughtId: currentThoughtId)
         }
-        .sheet(isPresented: $showStylePicker) {
-            ThoughtStylePicker(
-                style: selectedStyle,
-                content: content,
-                photoCount: editingAttachments.count + pendingImageItems.count,
-                createdAt: currentThoughtObject?.createdAt ?? Date(),
-                nodes: editorNodesLoaded ? editorNodes : nil,
-                photos: paperPhotoSources
-            ) { style in
-                guard selectedStyle != style else { return }
-                selectedStyle = style
-                styleNeedsSaving = true
-                scheduleAutoSave()
-                scheduleRecoverySnapshot()
-            }
-        }
-        .sheet(isPresented: $showAttachmentGallery) {
-            if let thought = currentThoughtObject {
-                ThoughtGalleryView(
-                    attachments: thought.sortedAttachments,
-                    startIndex: galleryStartIndex)
-            }
-        }
         .fileImporter(
             isPresented: $showImagePicker,
             allowedContentTypes: [.image],
@@ -305,36 +289,9 @@ struct MacThoughtEditorView: View {
                 Self.logger.error("选择图片失败：\(error.localizedDescription)")
             }
         }
-        // 转为任务（Phase E）：批量提取确认面板（跨平台 sheet 直接宿主）
-        .sheet(item: $taskExtractionRequest) { request in
-            ThoughtTaskExtractionSheet(
-                content: request.content,
-                sourceThought: request.sourceThought,
-                isFromSelection: request.isFromSelection,
-                isAIExcluded: request.isAIExcluded,
-                visibleSourceText: visibleEditorText(for: request.sourceThought),
-                sourceRange: request.sourceRange,
-                onDismiss: {
-                    taskExtractionRequest = nil
-                },
-                onCreated: { createdTasks in
-                    taskExtractionRequest = nil
-                    // 每个任务都携带自己的来源范围：无法可靠映射的 AI 结果不强行
-                    // 下划线，避免给用户错误关系暗示（与 iOS 同口径）
-                    let insertions = createdTasks.compactMap { task -> TaskMarkInsertion? in
-                        guard let sourceRange = task.sourceRange else { return nil }
-                        return TaskMarkInsertion(
-                            taskId: task.id,
-                            displayText: task.title,
-                            sourceRange: sourceRange
-                        )
-                    }
-                    if !insertions.isEmpty {
-                        pendingEditorAction = .insertTaskMarks(insertions)
-                    }
-                    NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
-                })
-                .frame(minWidth: 480, minHeight: 540)
+        .sheet(item: unifiedEditorSheetBinding) { sheet in
+            unifiedEditorSheetContent(sheet)
+                .buttonStyle(.plain)
         }
         // 删除想法二次确认（标题/按钮/正文与 iOS 编辑器 confirmationDialog 同一文案）
         .confirmationDialog(
@@ -361,9 +318,7 @@ struct MacThoughtEditorView: View {
             if statusMessage != nil {
                 statusBanner
             }
-            if editingThoughtId != nil {
-                recoveryBanner
-            }
+            recoveryBanner
 
             MacRichTextEditor(
                 text: $content,
@@ -439,6 +394,7 @@ struct MacThoughtEditorView: View {
                 canSubmit: hasContent,
                 showFormatToolbar: $showFormatToolbar,
                 selectedMood: $selectedMood,
+                selectedStyle: selectedStyle,
                 onAction: { action in pendingEditorAction = action },
                 onPickImage: {
                     guard remainingAttachmentSlots > 0 else {
@@ -447,15 +403,21 @@ struct MacThoughtEditorView: View {
                     }
                     showImagePicker = true
                 },
+                onOpenStyle: { showStylePicker = true },
                 onSelectMood: { mood in selectedMood = mood },
                 onCancel: { cancelCompactEdit() },
                 onSubmit: { submitCompactCard() }
             )
         }
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.holoToolSurface)
-        )
+        .background {
+            if selectedStyle == .plain {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.holoToolSurface)
+            } else {
+                ThoughtStationeryBackground(style: selectedStyle)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
@@ -541,6 +503,7 @@ struct MacThoughtEditorView: View {
                         finishEditing()
                     }
                 },
+                onClose: isModalSheet ? { requestCloseModalSheet() } : nil,
                 onArchive: {
                     if let thought = currentThoughtObject {
                         onArchiveThought?(thought)
@@ -592,6 +555,17 @@ struct MacThoughtEditorView: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+        .holoBottomConfirm(
+            isPresented: $showModalDiscardConfirm,
+            title: String(localized: "放弃未保存的内容？"),
+            message: String(localized: "关闭后本次编辑的内容将不会保留。"),
+            cancelTitle: String(localized: "继续编辑"),
+            confirmTitle: String(localized: "放弃"),
+            confirmRole: .destructive,
+            onConfirm: {
+                discardAndCloseModalSheet()
+            }
+        )
     }
 
     // MARK: - 纸面（编辑器主体）
@@ -1236,6 +1210,56 @@ struct MacThoughtEditorView: View {
         }
     }
 
+    /// 弹窗形态点击关闭或按 Esc：空内容直关，有未保存内容弹确认（R02-01 / R10-01 / DA2-21）
+    private func requestCloseModalSheet() {
+        if !hasContent || !isDirty {
+            discardAndCloseModalSheet()
+        } else {
+            showModalDiscardConfirm = true
+        }
+    }
+
+    private func discardAndCloseModalSheet() {
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        skipPersistOnDisappear = true
+        let clearId = sessionId
+        Task { @MainActor in
+            await ThoughtEditorRecoveryStore.shared.clear(sessionId: clearId)
+        }
+        closeEditor()
+    }
+
+    private func saveCompactNewDraftSnapshot() {
+        guard hasContent else { return }
+        let snapshotContent = content
+        let snapshotStyle = selectedStyle
+        let snapshotMood = selectedMood?.rawValue
+        let snapshotSessionId = sessionId
+        let nodes = editorNodesLoaded
+            ? editorNodes
+            : RichContentSerializer.nodes(richJSON: initialRichJSON, fallbackPlainText: snapshotContent)
+        let hasStructuredContent = nodes.contains { node in
+            if case .text = node { return false }
+            return true
+        } || snapshotContent != MarkdownTextView.visiblePlainText(from: nodes)
+        let richJSON = hasStructuredContent ? try? RichContentSerializer.jsonString(from: nodes) : nil
+        let draft = ThoughtEditorRecoveryDraft(
+            sessionId: snapshotSessionId,
+            thoughtId: nil,
+            content: snapshotContent,
+            richContentJSON: richJSON,
+            stagedImageFiles: pendingImageItems.compactMap(\.stagedFileName),
+            updatedAt: Date(),
+            styleRaw: snapshotStyle.rawValue
+        )
+        Task { @MainActor in
+            await ThoughtEditorRecoveryStore.shared.save(draft)
+        }
+    }
+
     // MARK: - 恢复日志
 
     private func scheduleRecoverySnapshot() {
@@ -1651,12 +1675,33 @@ private struct MacThoughtEditorHeader: View {
     let onPickImage: () -> Void
     let onAction: (MarkdownEditorAction) -> Void
     let onSaveOrDone: () -> Void
+    let onClose: (() -> Void)?
     let onArchive: () -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
+            if let onClose {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 26, height: 26)
+                        .background(
+                            Circle()
+                                .fill(Color.holoToolText.opacity(0.06))
+                        )
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+                .keyboardShortcut(.cancelAction)
+                .help(String(localized: "关闭 (Esc)"))
+                .accessibilityLabel(String(localized: "关闭"))
+                .accessibilityIdentifier("mac.thoughtEditor.closeButton")
+            }
+
             Text(dateText)
                 .font(.system(size: 12))
                 .monospacedDigit()
@@ -1873,8 +1918,10 @@ private struct MacThoughtCompactFooterBar: View {
     let canSubmit: Bool
     @Binding var showFormatToolbar: Bool
     @Binding var selectedMood: ThoughtMoodType?
+    let selectedStyle: ThoughtStyle
     let onAction: (MarkdownEditorAction) -> Void
     let onPickImage: () -> Void
+    let onOpenStyle: () -> Void
     let onSelectMood: (ThoughtMoodType?) -> Void
     let onCancel: () -> Void
     let onSubmit: () -> Void
@@ -1887,6 +1934,22 @@ private struct MacThoughtCompactFooterBar: View {
             iconButton("photo", help: String(localized: "插入图片")) {
                 onPickImage()
             }
+            Button(action: onOpenStyle) {
+                HStack(spacing: 3) {
+                    ThoughtStyleSignature(style: selectedStyle)
+                    if selectedStyle != .plain {
+                        Text(selectedStyle.title)
+                            .font(.system(size: 11))
+                            .foregroundColor(.holoToolTextSecondary)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 26)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .help(String(localized: "纸张样式"))
 
             divider
 
@@ -2040,5 +2103,92 @@ private struct MacThoughtCompactFooterBar: View {
         Color.holoToolBorder.opacity(0.7)
             .frame(width: 0.5, height: 14)
             .padding(.horizontal, 3)
+    }
+}
+
+private extension MacThoughtEditorView {
+    enum MacEditorUnifiedSheet: Identifiable {
+        case stylePicker
+        case attachmentGallery
+        case taskExtraction(MacTaskExtractionRequest)
+
+        var id: String {
+            switch self {
+            case .stylePicker: return "stylePicker"
+            case .attachmentGallery: return "attachmentGallery"
+            case .taskExtraction(let req): return "taskExtraction-\(req.id)"
+            }
+        }
+    }
+
+    var unifiedEditorSheetBinding: Binding<MacEditorUnifiedSheet?> {
+        Binding(
+            get: {
+                if showStylePicker { return .stylePicker }
+                if showAttachmentGallery { return .attachmentGallery }
+                if let req = taskExtractionRequest { return .taskExtraction(req) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showStylePicker { showStylePicker = false; return }
+                if showAttachmentGallery { showAttachmentGallery = false; return }
+                if taskExtractionRequest != nil { taskExtractionRequest = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    func unifiedEditorSheetContent(_ sheet: MacEditorUnifiedSheet) -> some View {
+        switch sheet {
+        case .stylePicker:
+            ThoughtStylePicker(
+                style: selectedStyle,
+                content: content,
+                photoCount: editingAttachments.count + pendingImageItems.count,
+                createdAt: currentThoughtObject?.createdAt ?? Date(),
+                nodes: editorNodesLoaded ? editorNodes : nil,
+                photos: paperPhotoSources
+            ) { style in
+                guard selectedStyle != style else { return }
+                selectedStyle = style
+                styleNeedsSaving = true
+                scheduleAutoSave()
+                scheduleRecoverySnapshot()
+            }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .attachmentGallery:
+            if let thought = currentThoughtObject {
+                ThoughtGalleryView(
+                    attachments: thought.sortedAttachments,
+                    startIndex: galleryStartIndex)
+                    .frame(minWidth: 640, minHeight: 520)
+            }
+        case .taskExtraction(let request):
+            ThoughtTaskExtractionSheet(
+                content: request.content,
+                sourceThought: request.sourceThought,
+                isFromSelection: request.isFromSelection,
+                isAIExcluded: request.isAIExcluded,
+                visibleSourceText: visibleEditorText(for: request.sourceThought),
+                sourceRange: request.sourceRange,
+                onDismiss: { taskExtractionRequest = nil },
+                onCreated: { createdTasks in
+                    taskExtractionRequest = nil
+                    let insertions = createdTasks.compactMap { task -> TaskMarkInsertion? in
+                        guard let sourceRange = task.sourceRange else { return nil }
+                        return TaskMarkInsertion(
+                            taskId: task.id,
+                            displayText: task.title,
+                            sourceRange: sourceRange
+                        )
+                    }
+                    if !insertions.isEmpty {
+                        pendingEditorAction = .insertTaskMarks(insertions)
+                    }
+                    NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                })
+                .frame(minWidth: 480, minHeight: 540)
+        }
     }
 }

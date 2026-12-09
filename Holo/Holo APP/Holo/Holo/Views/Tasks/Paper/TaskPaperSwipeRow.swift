@@ -21,6 +21,7 @@ struct TaskPaperSwipeRow<Content: View>: View {
     let onTomorrow: () -> Void
     let onReschedule: () -> Void
     let onDelete: () -> Void
+    var onVoiceAction: (() -> Void)? = nil
     @ViewBuilder var content: () -> Content
 
     @State private var dragOffset: CGFloat = 0
@@ -28,7 +29,9 @@ struct TaskPaperSwipeRow<Content: View>: View {
     @Environment(\.holoMotionSurfaceIsActive) private var motionSurfaceActive
 
     private let actionWidth: CGFloat = 44
-    private var totalActionsWidth: CGFloat { actionWidth * 3 } // 132pt
+    private var totalActionsWidth: CGFloat {
+        actionWidth * (onVoiceAction != nil ? 4 : 3)
+    }
 
     private var effectiveEnabled: Bool {
         enabled && motionSurfaceActive
@@ -69,6 +72,12 @@ struct TaskPaperSwipeRow<Content: View>: View {
                 #if os(macOS)
                 .contextMenu {
                     if enabled {
+                        if let onVoiceAction {
+                            Button(String(localized: "对 Holo 说")) {
+                                onVoiceAction()
+                            }
+                            Divider()
+                        }
                         Button(String(localized: "推迟到明天")) {
                             onTomorrow()
                         }
@@ -127,6 +136,11 @@ struct TaskPaperSwipeRow<Content: View>: View {
 
     private var actionsTray: some View {
         HStack(spacing: 0) {
+            if let onVoiceAction {
+                swipeButton(title: String(localized: "语音"), color: .holoAI) {
+                    closeAndRun(onVoiceAction)
+                }
+            }
             swipeButton(title: String(localized: "明天"), color: .holoChart1) {
                 closeAndRun(onTomorrow)
             }

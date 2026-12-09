@@ -59,6 +59,12 @@ struct BudgetDetailView: View {
                 }
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showRulesSheet) { rulesSheet }
         .sheet(isPresented: $showBudgetEditor) { budgetEditor }
         .sheet(item: $selectedOverview) { overview in
@@ -69,6 +75,7 @@ struct BudgetDetailView: View {
                 BudgetSettingsSheet(account: account, initialMode: .category) { }
             }
         }
+        #endif
         .holoBottomActionSheet(
             isPresented: $showAccountPicker,
             title: String(localized: "给哪个账户添加预算？")
@@ -85,6 +92,61 @@ struct BudgetDetailView: View {
             reload()
         }
     }
+
+    #if os(macOS)
+    private enum MacBudgetDetailSheet: Identifiable {
+        case rules
+        case budgetEditor
+        case categoryDetail(CategoryBudgetOverview)
+        case categoryBudgetEditor
+
+        var id: String {
+            switch self {
+            case .rules: return "rules"
+            case .budgetEditor: return "budgetEditor"
+            case .categoryDetail(let o): return "cat-\(o.id)"
+            case .categoryBudgetEditor: return "categoryBudgetEditor"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacBudgetDetailSheet?> {
+        Binding(
+            get: {
+                if showRulesSheet { return .rules }
+                if showBudgetEditor { return .budgetEditor }
+                if let o = selectedOverview { return .categoryDetail(o) }
+                if showCategoryBudgetEditor { return .categoryBudgetEditor }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showRulesSheet { showRulesSheet = false; return }
+                if showBudgetEditor { showBudgetEditor = false; return }
+                if selectedOverview != nil { selectedOverview = nil; return }
+                if showCategoryBudgetEditor { showCategoryBudgetEditor = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacBudgetDetailSheet) -> some View {
+        switch sheet {
+        case .rules:
+            rulesSheet.holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 400, idealHeight: 480)
+        case .budgetEditor:
+            budgetEditor.holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .categoryDetail(let overview):
+            BudgetCategoryDetailSheet(categoryId: overview.categoryId, accountId: selectedAccountId)
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 460, idealHeight: 540)
+        case .categoryBudgetEditor:
+            if let account = editorAccount {
+                BudgetSettingsSheet(account: account, initialMode: .category) { }
+                    .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+            }
+        }
+    }
+    #endif
 
     // MARK: - 账户切换（沿用看板预算卡模式）
 

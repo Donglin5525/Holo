@@ -89,9 +89,9 @@ struct HabitRetroactiveSheet: View {
                     }
                 }
                 .padding(HoloSpacing.lg)
-                // 半屏底部让位：日期列表与底注在 medium 档能完整滚出
-                .padding(.bottom, HoloSpacing.xl)
                 .frame(maxWidth: .infinity)
+                // 弹层高度跟内容走：漏卡日多时不再卡在半屏、要上拉才看得到最底下的日子
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle(mode == .backfill ? String(localized: "补录记录") : String(localized: "补录打卡"))
@@ -113,8 +113,6 @@ struct HabitRetroactiveSheet: View {
                 }
             }
         }
-        // 补记以整月日历为主角，medium 半屏放不下，直接全屏；补签列表短，半屏起步可上拉
-        .presentationDetents(mode == .backfill ? [.large] : [.medium, .large])
         .onAppear {
             if mode == .sign {
                 reloadSignDays()

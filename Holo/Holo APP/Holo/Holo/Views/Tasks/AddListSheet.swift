@@ -106,7 +106,8 @@ struct AddListSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(320)])
+        // 带所属文件夹区块时内容略超 320pt 且含裸 Spacer，补全屏档兜底
+        .presentationDetents([.height(320), .large])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { requestDismiss() }

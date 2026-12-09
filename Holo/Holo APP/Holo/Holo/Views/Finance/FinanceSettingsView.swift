@@ -57,7 +57,12 @@ struct FinanceSettingsView: View {
                     clearDataSection
                 }
                 .padding(.top, HoloSpacing.md)
+                #if os(macOS)
+                .padding(.bottom, 36)
+                #else
                 .padding(.bottom, 100)
+                #endif
+                .holoContentColumn(paintsBackground: false)
             }
         }
         .background(Color.holoToolBackground)

@@ -58,6 +58,11 @@ struct ChatEmptyStateView: View {
                     }
                 }
 
+                // 按时间动态变化的随口轻提示（解决「查日程/查本周任务」入口藏得太深）
+                if !isNewUser {
+                    quickAskSection
+                }
+
                 Spacer(minLength: HoloSpacing.xl)
             }
             .padding(.horizontal, HoloSpacing.md)
@@ -99,9 +104,71 @@ struct ChatEmptyStateView: View {
             }
             .padding(HoloSpacing.md)
             .holoSurface()
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .disabled(viewModel.isStreaming || !capability.isEnabled)
         .opacity(capability.isEnabled ? 1.0 : 0.5)
+    }
+
+    /// 按当前时段动态变化的随口轻提示（零装饰图标、极克制纸面排布）
+    private var dynamicQuickAsks: [String] {
+        let calendar = Calendar.current
+        let now = Date()
+        let hour = calendar.component(.hour, from: now)
+        let weekday = calendar.component(.weekday, from: now) // 1 = 周日, 6 = 周五, 7 = 周六
+
+        var prompts: [String] = []
+        if hour >= 18 {
+            prompts.append(String(localized: "明天还有哪些事要做？"))
+        } else {
+            prompts.append(String(localized: "今天还有哪些事没完成？"))
+        }
+        if weekday == 1 || weekday == 6 || weekday == 7 {
+            prompts.append(String(localized: "我这周任务完成得怎么样？"))
+        } else {
+            prompts.append(String(localized: "这周还有哪些重要待办？"))
+        }
+        prompts.append(String(localized: "有没有已逾期的任务？"))
+        return prompts
+    }
+
+    private var quickAskSection: some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
+            Text(String(localized: "也可以直接问我"))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.holoToolTextSecondary)
+
+            VStack(spacing: 0) {
+                ForEach(Array(dynamicQuickAsks.enumerated()), id: \.offset) { idx, prompt in
+                    Button {
+                        HapticManager.selection()
+                        viewModel.inputText = prompt
+                        Task { await viewModel.sendMessage() }
+                    } label: {
+                        HStack {
+                            Text(prompt)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Color.holoToolText)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "arrow.up.right")
+                                .holoIconSize(.xs)
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                        }
+                        .padding(.vertical, 11)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isStreaming)
+
+                    if idx < dynamicQuickAsks.count - 1 {
+                        HoloHairlineDivider()
+                    }
+                }
+            }
+        }
+        .padding(.top, HoloSpacing.xs)
     }
 }
 

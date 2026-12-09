@@ -3,7 +3,7 @@
 //  Holo
 //
 //  新手引导 V6「选一扇门」状态协调器（P2）：
-//  统一管理首屏 / 四个真实新建页 / 记好页 / 通知说明页接管与埋点。
+//  统一管理首屏 / 四个真实新建页 / 记好页 / 起名页 / 通知说明页接管与埋点。
 //  宿主挂载在 ContentView 根层，覆盖 iPad 侧边栏，避免 fullScreenCover 套 sheet 卡死。
 //
 
@@ -80,6 +80,8 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     enum Step: Equatable {
         case doors
         case done(OnboardingDoorCompletion)
+        /// 起名页：引导的最后一站（记好页之后 / 「先逛逛」之后），已起过名字的用户不再经过
+        case name
     }
 
     enum ActiveDoorSheet: String, Identifiable, Equatable {
@@ -105,6 +107,10 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     @Published var shouldShowNotificationPrimerOnDone: Bool = false
     @Published var activeDoorSheet: ActiveDoorSheet?
     @Published var showThoughtCover: Bool = false
+    /// 起名页输入框草稿
+    @Published var nameDraft: String = ""
+    /// 设置页「重看新人笔记」：独立打开「如何使用 Holo」说明页
+    @Published var showGuideSheet: Bool = false
 
     private let defaults: UserDefaults
     private let notificationCoordinator: NotificationPermissionCoordinator
@@ -245,25 +251,59 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
 
     // MARK: - 记好页与「先逛逛」动作
 
-    func chooseBrowseFirst() {
+    /// 「先逛逛，之后再说」。`showsNameStep` 传 false 用于引导中途转去别处（如目标页转 AI 理目标、
+    /// Mac 转 Apple 登录）的场景：这些去向自带下一屏，不再夹一层起名页。
+    func chooseBrowseFirst(showsNameStep: Bool = true) {
         UserDisplayNameSettings(userDefaults: defaults).markOnboardingCompleted()
         LightweightOnboardingSettings.markCompleted(defaults: defaults)
         LightweightOnboardingSettings.setSkippedViaBrowse(true, defaults: defaults)
         HoloProductAnalytics.shared.trackOnboardingDoor(stage: .skipped, door: .none)
-        dismissOnboarding()
+        if showsNameStep {
+            presentNameStepIfNeeded()
+        } else {
+            dismissOnboarding()
+        }
     }
 
     func chooseRemindMe() async {
         if case .done(let completion) = step, shouldShowNotificationPrimerOnDone {
             _ = await notificationCoordinator.acceptOnboardingPrimer(source: completion.notificationSource)
         }
-        dismissOnboarding()
+        presentNameStepIfNeeded()
     }
 
     func chooseSkipReminderAndEnterHome() {
         if case .done(let completion) = step, shouldShowNotificationPrimerOnDone {
             notificationCoordinator.declineOnboardingPrimer(source: completion.notificationSource)
         }
+        presentNameStepIfNeeded()
+    }
+
+    // MARK: - 起名页
+
+    /// 已起过名字（或云端恢复过名字）的用户直接进首页，不再问
+    private var needsNameStep: Bool {
+        !nameSettings.hasSetDisplayNameThisInstall
+            && !UserDisplayNameSettings.isDisplayNameSet(defaults.string(forKey: UserDisplayNameSettings.displayNameKey))
+    }
+
+    private var nameSettings: UserDisplayNameSettings {
+        UserDisplayNameSettings(userDefaults: defaults)
+    }
+
+    private func presentNameStepIfNeeded() {
+        shouldShowNotificationPrimerOnDone = false
+        guard needsNameStep else {
+            dismissOnboarding()
+            return
+        }
+        nameDraft = ""
+        step = .name
+    }
+
+    /// 起名页确认（名字为空时等同跳过）
+    func commitName() {
+        nameSettings.saveDisplayName(nameDraft)
         dismissOnboarding()
     }
 
@@ -289,6 +329,7 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     private func dismissOnboarding() {
         activeDoorSheet = nil
         showThoughtCover = false
+        nameDraft = ""
         shouldShowNotificationPrimerOnDone = false
         inFlightDoor = nil
         didSaveInFlightDoor = false

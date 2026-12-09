@@ -75,8 +75,13 @@ struct SpendingProjectsView: View {
                 }
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.top, HoloSpacing.sm)
-                // 底部避让：财务底栏实测高 122pt，保证最后一行可完整滚出
+                // 底部避让：财务底栏实测高 122pt，保证最后一行可完整滚出；macOS 无底栏
+                #if os(macOS)
+                .padding(.bottom, 36)
+                #else
                 .padding(.bottom, 120)
+                #endif
+                .holoContentColumn(paintsBackground: false)
             }
             }
             .background(Color.holoToolBackground)
@@ -89,6 +94,7 @@ struct SpendingProjectsView: View {
                 ) {
                     reloadListOnly()
                 }
+                .holoSheetWidth(.form)
             }
             .task { syncAndReload() }
             .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in reloadListOnly() }

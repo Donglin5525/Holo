@@ -38,17 +38,20 @@ struct WeeklyReviewView: View {
             )
 
             ScrollView(showsIndicators: false) {
-                if let snapshot {
-                    if snapshot.current.hasAnyActivity {
-                        reviewContent(snapshot)
+                Group {
+                    if let snapshot {
+                        if snapshot.current.hasAnyActivity {
+                            reviewContent(snapshot)
+                        } else {
+                            emptyState(snapshot)
+                        }
                     } else {
-                        emptyState(snapshot)
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 120)
                     }
-                } else {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 120)
                 }
+                .holoContentColumn(paintsBackground: false)
             }
             .clipped()
         }

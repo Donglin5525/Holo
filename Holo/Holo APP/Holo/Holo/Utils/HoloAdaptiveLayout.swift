@@ -272,6 +272,15 @@ struct HoloSheetWidthModifier: ViewModifier {
     let kind: HoloSheetWidthKind
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .frame(
+                minWidth: min(kind.maxWidth, 480),
+                idealWidth: kind.maxWidth,
+                maxWidth: kind.maxWidth
+            )
+            .frame(maxWidth: .infinity)
+        #else
         // 用「设备 + size class」而非窗口宽度门控：iPhone 横屏宽度可达 932pt 也必须零变化。
         // iPad 在紧凑分屏下 size class 落到 compact，但仍是 iPad——限宽照常生效，不退成全宽。
         if HoloAdaptiveLayout.constrainsSheetWidth(
@@ -284,6 +293,7 @@ struct HoloSheetWidthModifier: ViewModifier {
         } else {
             content
         }
+        #endif
     }
 }
 

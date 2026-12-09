@@ -625,4 +625,30 @@ final class SharedUnderstandingBaseTests: XCTestCase {
         UnderstandingConsentSweeper.clearShadowArtifacts(storage: dir, documents: docs)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
     }
+
+    // 16. 星期名称计算与 220 字短期事件摘要保留（防止长想法后半句约定/取消被截断）
+    func testShortTermEventLedger_WeekdayNameAndExtendedSummaryLimit() {
+        let cal = makeCalendar()
+        let tuesday = makeDate(year: 2026, month: 12, day: 8, hour: 9, calendar: cal)
+        let saturday = makeDate(year: 2026, month: 12, day: 5, hour: 17, calendar: cal)
+        XCTAssertEqual(HoloShortTermEventLedger.weekdayName(for: tuesday, calendar: cal), "Tuesday")
+        XCTAssertEqual(HoloShortTermEventLedger.weekdayName(for: saturday, calendar: cal), "Saturday")
+        XCTAssertEqual(HoloShortTermEventLedger.weekdayName(fromDayKey: "2026-12-08"), "Tuesday")
+        XCTAssertEqual(HoloShortTermEventLedger.weekdayName(fromDayKey: "2026-12-05"), "Saturday")
+
+        var ledger = HoloShortTermEventLedger()
+        let prefix90 = String(repeating: "白天开了几个很长的需求评审会。", count: 6)
+        let suffix = "明天上午十点记得给房东转这个月房租，别拖过中午。"
+        let longText = prefix90 + suffix
+        XCTAssertGreaterThan(longText.count, 100)
+        ledger.upsertEvent(
+            id: "ev_long",
+            sourceDomain: "thought",
+            kind: .openReflection,
+            summary: longText,
+            occurredAt: tuesday
+        )
+        let savedSummary = ledger.events["ev_long"]?.summary ?? ""
+        XCTAssertTrue(savedSummary.contains("给房东转这个月房租"), "超过80字的后半句明确约定必须保留")
+    }
 }

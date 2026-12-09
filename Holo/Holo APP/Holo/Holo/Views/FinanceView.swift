@@ -239,6 +239,12 @@ struct FinanceView: View {
             #endif
         }
         .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: selectedTab)
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showAddTransaction) {
             // 账本页正在看哪天就预填哪天（选中昨天即记昨天）；
             // 账户页无日期语境，保持默认今天，避免把残留选中日带进新账
@@ -277,6 +283,7 @@ struct FinanceView: View {
                 AccountDetailView(account: account)
             }
         }
+        #endif
         .onAppear {
             handleDeepLink(deepLinkState.pendingTarget)
         }
@@ -284,6 +291,80 @@ struct FinanceView: View {
             handleDeepLink(target)
         }
     }
+
+    #if os(macOS)
+    private enum MacFinanceRootSheet: Identifiable {
+        case addTransaction
+        case deepLinkedTransaction(Transaction)
+        case budgetDetail
+        case deepLinkedAccount(Account)
+
+        var id: String {
+            switch self {
+            case .addTransaction: return "addTransaction"
+            case .deepLinkedTransaction(let tx): return "tx-\(tx.id.uuidString)"
+            case .budgetDetail: return "budgetDetail"
+            case .deepLinkedAccount(let acc): return "acc-\(acc.id.uuidString)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacFinanceRootSheet?> {
+        Binding(
+            get: {
+                if showAddTransaction { return .addTransaction }
+                if let tx = deepLinkedTransaction { return .deepLinkedTransaction(tx) }
+                if showBudgetDetail { return .budgetDetail }
+                if let acc = deepLinkedAccount { return .deepLinkedAccount(acc) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showAddTransaction { showAddTransaction = false; return }
+                if deepLinkedTransaction != nil { deepLinkedTransaction = nil; return }
+                if showBudgetDetail { showBudgetDetail = false; return }
+                if deepLinkedAccount != nil { deepLinkedAccount = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacFinanceRootSheet) -> some View {
+        switch sheet {
+        case .addTransaction:
+            AddTransactionSheet(
+                editingTransaction: nil,
+                presetDate: selectedTab == .ledger ? calendarState.selectedDate : nil
+            ) { _ in
+                NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+            }
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .deepLinkedTransaction(let transaction):
+            Group {
+                if transaction.isRefund,
+                   let originalId = transaction.refundOfTransactionId,
+                   let original = FinanceRepository.shared.findTransaction(by: originalId) {
+                    RefundEntrySheet(original: original, editingRefund: transaction)
+                } else if transaction.isRefund {
+                    RefundEntrySheet(original: transaction, editingRefund: transaction)
+                } else {
+                    AddTransactionSheet(editingTransaction: transaction) { _ in
+                        NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+                    }
+                }
+            }
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .budgetDetail:
+            BudgetDetailView(anchoredAccountId: nil)
+                .holoMacSheetContainer(minWidth: 540, idealWidth: 620, minHeight: 520, idealHeight: 620)
+        case .deepLinkedAccount(let account):
+            NavigationStack {
+                AccountDetailView(account: account)
+            }
+            .holoMacSheetContainer(minWidth: 580, idealWidth: 660, minHeight: 540, idealHeight: 640)
+        }
+    }
+    #endif
 
     private func handleDeepLink(_ target: DeepLinkTarget?) {
         // 竞态根治（2026-11-10 东林实报「点核对点不进去、进财务即弹数据依据循环」）：

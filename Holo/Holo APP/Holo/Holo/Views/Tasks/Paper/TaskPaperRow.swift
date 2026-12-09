@@ -287,6 +287,14 @@ struct TaskPaperRow: View {
 
     @ViewBuilder
     private var contextMenuItems: some View {
+        if !isHistoryRow, let onVoiceAction = actions.onVoiceAction {
+            Button {
+                onVoiceAction(member)
+            } label: {
+                Label(String(localized: "对 Holo 说"), systemImage: "mic")
+            }
+            Divider()
+        }
         Button {
             actions.onOpenDetail(member)
         } label: {

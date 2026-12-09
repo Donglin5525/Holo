@@ -177,43 +177,51 @@ struct ChatInputView: View {
                 )
             #else
             // macOS：纯回车发送（IME 组字态不拦截），Shift+回车换行；同时保留 ⌘+回车 快捷发送
-            ZStack(alignment: .topLeading) {
-                Text((viewModel.inputText.isEmpty ? " " : viewModel.inputText) + "\n")
-                    .holoText(.body)
-                    .lineLimit(1...6)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 10)
-                    .padding(.trailing, 6)
-                    .opacity(0)
-                    .accessibilityHidden(true)
-
-                if viewModel.inputText.isEmpty {
-                    Text(String(localized: "告诉 Holo 发生了什么…（↩ 发送 · ⇧↩ 换行）"))
-                        .holoText(.body)
-                        .foregroundColor(.holoToolTextSecondary.opacity(0.65))
-                        .padding(.top, 10)
-                        .padding(.leading, 5)
-                        .allowsHitTesting(false)
-                }
-
-                TextEditor(text: $viewModel.inputText)
-                    .focused($isInputFocused)
-                    .holoText(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(.top, 6)
-                    .padding(.bottom, 6)
-                    .padding(.trailing, 6)
-                    .macReturnToSubmit(
-                        isFocused: isInputFocused,
-                        canSubmit: { canSend && !viewModel.isStreaming },
-                        onSubmit: { Task { await viewModel.sendMessage() } }
-                    )
-                    .simultaneousGesture(
-                        TapGesture().onEnded {
-                            onInputActivated()
+            // 以隐藏 Text 作为布局底座（1...6 行），TextEditor 放进 overlay 严格锁在底座边界内，
+            // 防止 macOS TextEditor 贪婪撑满剩余半屏高度。
+            let sizingText: String = {
+                if viewModel.inputText.isEmpty { return " " }
+                return viewModel.inputText.hasSuffix("\n") ? viewModel.inputText + " " : viewModel.inputText
+            }()
+            Text(sizingText)
+                .holoText(.body)
+                .lineLimit(1...6)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+                .padding(.trailing, 6)
+                .opacity(0)
+                .accessibilityHidden(true)
+                .overlay(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) {
+                        if viewModel.inputText.isEmpty {
+                            Text(String(localized: "告诉 Holo 发生了什么…（↩ 发送 · ⇧↩ 换行）"))
+                                .holoText(.body)
+                                .foregroundColor(.holoToolTextSecondary.opacity(0.65))
+                                .padding(.top, 10)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
                         }
-                    )
-            }
+
+                        TextEditor(text: $viewModel.inputText)
+                            .focused($isInputFocused)
+                            .holoText(.body)
+                            .scrollContentBackground(.hidden)
+                            .padding(.top, 6)
+                            .padding(.bottom, 6)
+                            .padding(.trailing, 6)
+                            .macReturnToSubmit(
+                                isFocused: isInputFocused,
+                                canSubmit: { canSend && !viewModel.isStreaming },
+                                onSubmit: { Task { await viewModel.sendMessage() } }
+                            )
+                            .simultaneousGesture(
+                                TapGesture().onEnded {
+                                    onInputActivated()
+                                }
+                            )
+                    }
+                }
             #endif
 
             // 工具行：左图片/语音，右发送（生成中切停止键），始终锚在舱底

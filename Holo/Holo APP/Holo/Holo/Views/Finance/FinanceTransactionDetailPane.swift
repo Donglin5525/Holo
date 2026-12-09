@@ -62,6 +62,7 @@ struct FinanceTransactionDetailPane: View {
 
     @State private var categories: [Category] = []
     @State private var accounts: [Account] = []
+    @State private var loadedTransactionId: UUID? = nil
     @State private var draftNote: String = ""
     @State private var draftRemark: String = ""
     @State private var isSavingInline: Bool = false
@@ -391,8 +392,9 @@ struct FinanceTransactionDetailPane: View {
         return draftNote != (tx.note ?? "") || draftRemark != (tx.remark ?? "")
     }
 
-    private func syncMacEditorContext() async {
+    private func syncMacEditorContext(forceReset: Bool = false) async {
         guard let tx = transaction, !tx.isInvalidated else {
+            loadedTransactionId = nil
             draftNote = ""
             draftRemark = ""
             categories = []
@@ -400,8 +402,12 @@ struct FinanceTransactionDetailPane: View {
             inlineError = nil
             return
         }
-        draftNote = tx.note ?? ""
-        draftRemark = tx.remark ?? ""
+        let isSameTransaction = loadedTransactionId == tx.id
+        if !isSameTransaction || forceReset || !hasUnsavedTextChanges {
+            loadedTransactionId = tx.id
+            draftNote = tx.note ?? ""
+            draftRemark = tx.remark ?? ""
+        }
         inlineError = nil
 
         if !tx.isRefund {
@@ -441,9 +447,14 @@ struct FinanceTransactionDetailPane: View {
     private func updateCategoryInline(_ category: Category, for tx: Transaction) {
         guard !tx.isInvalidated, !tx.isRefund else { return }
         inlineError = nil
+        let pendingNote = hasUnsavedTextChanges ? draftNote.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let pendingRemark = hasUnsavedTextChanges ? draftRemark.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         Task {
             do {
-                try await FinanceRepository.shared.updateTransaction(tx, updates: TransactionUpdates(category: category))
+                try await FinanceRepository.shared.updateTransaction(
+                    tx,
+                    updates: TransactionUpdates(category: category, note: pendingNote, remark: pendingRemark)
+                )
                 onTransactionUpdated?()
             } catch {
                 inlineError = error.localizedDescription
@@ -454,9 +465,14 @@ struct FinanceTransactionDetailPane: View {
     private func updateAccountInline(_ account: Account, for tx: Transaction) {
         guard !tx.isInvalidated, !tx.isRefund else { return }
         inlineError = nil
+        let pendingNote = hasUnsavedTextChanges ? draftNote.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let pendingRemark = hasUnsavedTextChanges ? draftRemark.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         Task {
             do {
-                try await FinanceRepository.shared.updateTransaction(tx, updates: TransactionUpdates(account: account))
+                try await FinanceRepository.shared.updateTransaction(
+                    tx,
+                    updates: TransactionUpdates(account: account, note: pendingNote, remark: pendingRemark)
+                )
                 onTransactionUpdated?()
             } catch {
                 inlineError = error.localizedDescription

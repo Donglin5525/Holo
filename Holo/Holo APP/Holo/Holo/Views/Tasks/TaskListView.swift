@@ -334,6 +334,14 @@ struct TaskListView: View {
             // 撤回/确认完成时同步 Hero 数字
             loadTodayProgress()
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: {
+            selectedTask = nil
+        }) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(item: detailSheetBinding, onDismiss: {
             // 复位选中状态，确保下次 DeepLink 命中相同 taskId 时能重新触发 sheet
             selectedTask = nil
@@ -355,7 +363,8 @@ struct TaskListView: View {
                     applySort(option, ascending: ascending)
                 }
             )
-            .presentationDetents([.medium])
+            // 排序面板为固定顶栏 + ScrollView 撑满型布局，补全屏档避免底部重置按钮被截断
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showArchiveManagement) {
             ArchiveManagementView(repository: repository)
@@ -375,7 +384,6 @@ struct TaskListView: View {
         .sheet(isPresented: $showNotificationSettings) {
             NotificationSettingsView()
         }
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $showSearchView) {
             TaskSearchView(repository: repository)
                 .holoContentColumn()
@@ -385,16 +393,100 @@ struct TaskListView: View {
                 // 搜索页=顶部输入框布局，禁用系统避让（KeyboardAvoidanceDisabler 沉淀方案）
                 .disableKeyboardAvoidance()
         }
-        #else
-                .sheet(isPresented: $showSearchView) {
-            TaskSearchView(repository: repository)
-                .holoContentColumn()
-        }
         #endif
         .onChange(of: searchTrigger) { _, _ in
             showSearchView = true
         }
     }
+
+    #if os(macOS)
+    private enum MacTaskListSheet: Identifiable {
+        case detail(TaskSelection)
+        case sort
+        case archiveManagement
+        case postpone(TaskSelection)
+        case notificationSettings
+        case search
+
+        var id: String {
+            switch self {
+            case .detail(let sel): return "detail-\(sel.id.uuidString)"
+            case .sort: return "sort"
+            case .archiveManagement: return "archive"
+            case .postpone(let sel): return "postpone-\(sel.id.uuidString)"
+            case .notificationSettings: return "notifications"
+            case .search: return "search"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacTaskListSheet?> {
+        Binding(
+            get: {
+                if let sel = detailSheetBinding.wrappedValue { return .detail(sel) }
+                if showSortSheet { return .sort }
+                if showArchiveManagement { return .archiveManagement }
+                if let sel = postponeSelection { return .postpone(sel) }
+                if showNotificationSettings { return .notificationSettings }
+                if showSearchView { return .search }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if detailSheetBinding.wrappedValue != nil { detailSheetBinding.wrappedValue = nil; return }
+                if showSortSheet { showSortSheet = false; return }
+                if showArchiveManagement { showArchiveManagement = false; return }
+                if postponeSelection != nil { postponeSelection = nil; return }
+                if showNotificationSettings { showNotificationSettings = false; return }
+                if showSearchView { showSearchView = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacTaskListSheet) -> some View {
+        switch sheet {
+        case .detail(let selection):
+            if let task = tasks.first(where: { $0.id == selection.id }) ?? repository.findTask(by: selection.id) {
+                TaskDetailView(task: task, repository: repository)
+                    .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
+            } else {
+                TaskNotFoundView(onDismiss: { selectedTask = nil })
+                    .holoMacSheetContainer(minWidth: 380, idealWidth: 420, minHeight: 240, idealHeight: 280)
+            }
+        case .sort:
+            TaskSortSheet(
+                availableOptions: availableSortOptions,
+                sortOption: $sortOption,
+                sortAscending: $sortAscending,
+                onPick: { option, ascending in applySort(option, ascending: ascending) }
+            )
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 500)
+        case .archiveManagement:
+            ArchiveManagementView(repository: repository)
+                .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 480, idealHeight: 560)
+        case .postpone(let selection):
+            if let task = tasks.first(where: { $0.id == selection.id }) ?? repository.findTask(by: selection.id) {
+                TaskPostponeSheet(
+                    title: task.title,
+                    dueDate: task.dueDate,
+                    isAllDay: task.isAllDay,
+                    isOverdue: task.isOverdue,
+                    taskId: task.id,
+                    onPostpone: { option in applyPostpone(task, option: option) }
+                )
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 400, idealHeight: 460)
+            }
+        case .notificationSettings:
+            NotificationSettingsView()
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .search:
+            TaskSearchView(repository: repository)
+                .holoContentColumn()
+                .holoMacSheetContainer(minWidth: 560, idealWidth: 640, minHeight: 520, idealHeight: 620)
+        }
+    }
+    #endif
 
     // MARK: - 顶部导航栏
 

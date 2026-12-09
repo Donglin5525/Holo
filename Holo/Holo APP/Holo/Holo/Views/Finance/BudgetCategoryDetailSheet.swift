@@ -38,6 +38,8 @@ struct BudgetCategoryDetailSheet: View {
                     }
                 }
                 .padding(HoloSpacing.lg)
+                // 弹层高度跟内容走：预算明细多时不再卡在半屏
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle(overview?.categoryName ?? String(localized: "分类预算"))
@@ -51,7 +53,6 @@ struct BudgetCategoryDetailSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in }

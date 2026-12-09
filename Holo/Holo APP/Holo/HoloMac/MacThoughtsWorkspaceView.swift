@@ -117,7 +117,7 @@ struct MacThoughtsWorkspaceView: View {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "MacThoughtsWorkspace")
 
-    @StateObject private var model = MacThoughtsBrowserModel()
+    @ObservedObject var model: MacThoughtsBrowserModel
     /// 主内容区可用宽度（窗口过窄时自动收起左侧范围栏）
     @Environment(\.holoContentWidth) private var workspaceContentWidth
     /// 用户主动展开/收起左侧范围栏偏好
@@ -146,6 +146,9 @@ struct MacThoughtsWorkspaceView: View {
     @State private var storeRecoveryMessage: String?
     @State private var confirmRepullFromRecovery = false
     @State private var showRepullFromRecovery = false
+    @State private var showNarrowScopePopover = false
+    @State private var referencedThoughtRequest: MacThoughtEditorRequest?
+    @State private var referencedTaskId: UUID?
 
     private let topicRepository = TopicRepository()
     private let thoughtRepository = ThoughtRepository()
@@ -185,40 +188,9 @@ struct MacThoughtsWorkspaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color.holoToolBackground)
-        .sheet(isPresented: $showConvergence) {
-            ConvergenceConfirmView(
-                job: convergenceJob,
-                topicRepository: topicRepository,
-                rejectionRepository: ConvergenceRejectionRepository())
-                .frame(minWidth: 460, minHeight: 560)
-        }
-        .sheet(isPresented: $showConfirmationQueue, onDismiss: {
-            loadPendingConfirmationCount()
-        }) {
-            TopicConfirmationQueueView(
-                thoughtRepository: thoughtRepository,
-                topicRepository: topicRepository,
-                onQueueDrained: { loadPendingConfirmationCount() })
-                .frame(minWidth: 460, minHeight: 520)
-        }
-        .sheet(item: $shareCardThought) { thought in
-            ThoughtShareSheet(thought: thought)
-                .frame(minWidth: 480, minHeight: 640)
-        }
-        .sheet(item: $galleryRequest) { req in
-            ThoughtGalleryView(
-                attachments: req.thought.sortedAttachments,
-                startIndex: req.startIndex)
-                .frame(minWidth: 640, minHeight: 520)
-        }
-        .sheet(isPresented: $showRepullFromRecovery, onDismiss: {
-            refreshStoreRecoveryState()
-        }) {
-            CloudRepullView()
-                .frame(minWidth: 520, minHeight: 640)
-                .task {
-                    await CloudRepullService.shared.start()
-                }
+        .sheet(item: unifiedSheetBinding, onDismiss: handleUnifiedSheetDismiss) { sheet in
+            unifiedSheetContent(sheet)
+                .buttonStyle(.plain)
         }
         .overlay {
             if let storeRecoveryMessage {
@@ -298,7 +270,116 @@ struct MacThoughtsWorkspaceView: View {
         }
         .onChange(of: model.scope) { _, _ in
             inlineEditingThoughtId = nil
+            showNarrowScopePopover = false
             model.reload()
+        }
+    }
+
+    private enum MacThoughtsSheet: Identifiable {
+        case convergence
+        case confirmationQueue
+        case shareCard(Thought)
+        case gallery(MacThoughtGalleryRequest)
+        case referencedThought(MacThoughtEditorRequest)
+        case referencedTask(UUID)
+        case repullFromRecovery
+
+        var id: String {
+            switch self {
+            case .convergence: return "convergence"
+            case .confirmationQueue: return "confirmationQueue"
+            case .shareCard(let t): return "share-\(t.id.uuidString)"
+            case .gallery(let req): return "gallery-\(req.id)"
+            case .referencedThought(let req): return "refThought-\(req.id)"
+            case .referencedTask(let id): return "refTask-\(id.uuidString)"
+            case .repullFromRecovery: return "repull"
+            }
+        }
+    }
+
+    private var unifiedSheetBinding: Binding<MacThoughtsSheet?> {
+        Binding(
+            get: {
+                if showConvergence { return .convergence }
+                if showConfirmationQueue { return .confirmationQueue }
+                if let t = shareCardThought { return .shareCard(t) }
+                if let req = galleryRequest { return .gallery(req) }
+                if let req = referencedThoughtRequest { return .referencedThought(req) }
+                if let id = referencedTaskId { return .referencedTask(id) }
+                if showRepullFromRecovery { return .repullFromRecovery }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showConvergence { showConvergence = false; return }
+                if showConfirmationQueue { showConfirmationQueue = false; return }
+                if shareCardThought != nil { shareCardThought = nil; return }
+                if galleryRequest != nil { galleryRequest = nil; return }
+                if referencedThoughtRequest != nil { referencedThoughtRequest = nil; return }
+                if referencedTaskId != nil { referencedTaskId = nil; return }
+                if showRepullFromRecovery { showRepullFromRecovery = false; return }
+            }
+        )
+    }
+
+    private func handleUnifiedSheetDismiss() {
+        loadPendingConfirmationCount()
+        refreshStoreRecoveryState()
+    }
+
+    @ViewBuilder
+    private func unifiedSheetContent(_ sheet: MacThoughtsSheet) -> some View {
+        switch sheet {
+        case .convergence:
+            ConvergenceConfirmView(
+                job: convergenceJob,
+                topicRepository: topicRepository,
+                rejectionRepository: ConvergenceRejectionRepository())
+                .frame(minWidth: 460, minHeight: 560)
+        case .confirmationQueue:
+            TopicConfirmationQueueView(
+                thoughtRepository: thoughtRepository,
+                topicRepository: topicRepository,
+                onQueueDrained: { loadPendingConfirmationCount() })
+                .frame(minWidth: 460, minHeight: 520)
+        case .shareCard(let thought):
+            ThoughtShareSheet(thought: thought)
+                .frame(minWidth: 480, minHeight: 640)
+        case .gallery(let req):
+            ThoughtGalleryView(
+                attachments: req.thought.sortedAttachments,
+                startIndex: req.startIndex)
+                .frame(minWidth: 640, minHeight: 520)
+        case .referencedThought(let req):
+            MacThoughtEditorView(
+                editingThoughtId: req.thoughtId,
+                onSave: { model.reload() }
+            )
+            .frame(minWidth: 520, minHeight: 460)
+        case .referencedTask(let taskId):
+            if let task = TodoRepository.shared.findTask(by: taskId) {
+                TaskDetailView(task: task, repository: TodoRepository.shared)
+                    .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
+            } else {
+                VStack(spacing: 12) {
+                    Text(String(localized: "关联任务已删除或不可用"))
+                        .font(.holoEditorialSerif(size: 15))
+                        .foregroundColor(.holoToolTextSecondary)
+                    Button(String(localized: "关闭")) {
+                        referencedTaskId = nil
+                    }
+                    .buttonStyle(.holoSecondary)
+                }
+                .padding(32)
+                .frame(minWidth: 320, minHeight: 160)
+                .background(Color.holoToolBackground)
+            }
+        case .repullFromRecovery:
+            CloudRepullView()
+                .frame(minWidth: 520, minHeight: 640)
+                .task {
+                    await CloudRepullService.shared.start()
+                }
         }
     }
 
@@ -378,6 +459,12 @@ struct MacThoughtsWorkspaceView: View {
                                                 model.scope = .userTag(
                                                     pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(tagName)))
                                             },
+                                            onOpenReference: { noteId in
+                                                referencedThoughtRequest = MacThoughtEditorRequest(thoughtId: noteId)
+                                            },
+                                            onOpenTaskMark: { taskId in
+                                                referencedTaskId = taskId
+                                            },
                                             onOpenTopic: { topic in
                                                 model.scope = .topic(topic.id)
                                             },
@@ -428,6 +515,24 @@ struct MacThoughtsWorkspaceView: View {
                 .buttonStyle(.plain)
                 .holoHover()
                 .help(shouldShowScopeTree ? String(localized: "隐藏目录栏") : String(localized: "显示目录栏"))
+            } else {
+                Button {
+                    showNarrowScopePopover.toggle()
+                } label: {
+                    Image(systemName: "sidebar.leading")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(showNarrowScopePopover ? .holoToolText : .holoToolTextSecondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+                .help(String(localized: "切换想法目录"))
+                .popover(isPresented: $showNarrowScopePopover, arrowEdge: .bottom) {
+                    MacThoughtsSidebar(model: model)
+                        .frame(width: 240, height: 420)
+                        .background(Color.holoToolBackground)
+                }
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -573,10 +678,17 @@ struct MacThoughtsWorkspaceView: View {
 
     private var emptyStreamState: some View {
         let isSearching = !model.searchText.trimmingCharacters(in: .whitespaces).isEmpty
+        let emptyMessage: String = {
+            if isSearching {
+                return String(localized: "没有找到相关想法")
+            }
+            if model.scope == .archived {
+                return String(localized: "还没有已归档的想法")
+            }
+            return String(localized: "这里还没有想法，直接在上方输入框写下第一条吧")
+        }()
         return VStack(spacing: 10) {
-            Text(isSearching
-                 ? String(localized: "没有找到相关想法")
-                 : String(localized: "这里还没有想法，直接在上方输入框写下第一条吧"))
+            Text(emptyMessage)
                 .font(.holoEditorialSerif(size: 15))
                 .foregroundColor(.holoToolTextSecondary)
             if ICloudSyncStatusService.shared.isInitialSyncPending {
@@ -1239,6 +1351,8 @@ private struct MacThoughtFeedCard: View {
     @ObservedObject var thought: Thought
     let onBeginEdit: () -> Void
     let onTagTap: (String) -> Void
+    let onOpenReference: (UUID) -> Void
+    let onOpenTaskMark: (UUID) -> Void
     let onOpenTopic: (Topic) -> Void
     let onArchive: () -> Void
     let onShareCard: () -> Void
@@ -1269,10 +1383,15 @@ private struct MacThoughtFeedCard: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.holoToolSurface)
-        )
+        .background {
+            if thought.appearanceStyle == .plain {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.holoToolSurface)
+            } else {
+                ThoughtStationeryBackground(style: thought.appearanceStyle)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
@@ -1395,8 +1514,15 @@ private struct MacThoughtFeedCard: View {
                     richJSON: thought.richContentJSON,
                     fallbackPlainText: thought.content),
                 onTokenTap: { node in
-                    if case .tag(_, let displayPath) = node {
+                    switch node {
+                    case .tag(_, let displayPath):
                         onTagTap(displayPath)
+                    case .reference(let noteId, _, _):
+                        onOpenReference(noteId)
+                    case .taskMark(_, let taskId, _, _):
+                        onOpenTaskMark(taskId)
+                    case .text:
+                        break
                     }
                 },
                 lineLimit: (isLongContent && !isExpanded) ? 10 : nil,

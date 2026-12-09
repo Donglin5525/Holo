@@ -26,6 +26,8 @@ struct CategoryDetailSheet: View {
                     transactionList
                 }
                 .padding(HoloSpacing.lg)
+                // 弹层高度跟内容走：分类下交易多时不再卡在半屏
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle(category.name)
@@ -49,7 +51,6 @@ struct CategoryDetailSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in }

@@ -99,10 +99,6 @@ struct ImportExportView: View {
             }
             #endif
         }
-        // 导出选项 Sheet
-        .sheet(isPresented: $showExportSheet) {
-            ExportOptionsSheet()
-        }
         // 文件选择器（导入）
         .fileImporter(
             isPresented: $showFilePicker,
@@ -110,6 +106,24 @@ struct ImportExportView: View {
             allowsMultipleSelection: false
         ) { result in
             handleFileImport(result)
+        }
+        // 错误提示
+        .alert("操作失败", isPresented: $showError) {
+            Button("确定") {}
+        } message: {
+            Text(errorMessage ?? String(localized: "未知错误"))
+        }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: {
+            NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+        }) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
+        // 导出选项 Sheet
+        .sheet(isPresented: $showExportSheet) {
+            ExportOptionsSheet()
         }
         // 账单导出教程
         .sheet(isPresented: $showBillTutorial) {
@@ -137,12 +151,6 @@ struct ImportExportView: View {
                 ShareSheet(items: [url])
             }
         }
-        // 错误提示
-        .alert("操作失败", isPresented: $showError) {
-            Button("确定") {}
-        } message: {
-            Text(errorMessage ?? String(localized: "未知错误"))
-        }
         // 导入结果 Sheet（含撤回入口）
         .sheet(isPresented: $showImportResult, onDismiss: {
             // 结果弹窗关闭后：刷新财务数据
@@ -154,7 +162,78 @@ struct ImportExportView: View {
                 }
             }
         }
+        #endif
     }
+
+    #if os(macOS)
+    private enum MacImportExportSheet: Identifiable {
+        case exportOptions
+        case billTutorial
+        case importPreview(URL)
+        case shareFile(URL)
+        case importResult
+
+        var id: String {
+            switch self {
+            case .exportOptions: return "exportOptions"
+            case .billTutorial: return "billTutorial"
+            case .importPreview(let u): return "preview-\(u.absoluteString)"
+            case .shareFile(let u): return "share-\(u.absoluteString)"
+            case .importResult: return "importResult"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacImportExportSheet?> {
+        Binding(
+            get: {
+                if showExportSheet { return .exportOptions }
+                if showBillTutorial { return .billTutorial }
+                if let url = importFileURL { return .importPreview(url) }
+                if let url = shareFileURL { return .shareFile(url) }
+                if showImportResult { return .importResult }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showExportSheet { showExportSheet = false; return }
+                if showBillTutorial { showBillTutorial = false; return }
+                if importFileURL != nil { importFileURL = nil; return }
+                if shareFileURL != nil { shareFileURL = nil; return }
+                if showImportResult { showImportResult = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacImportExportSheet) -> some View {
+        switch sheet {
+        case .exportOptions:
+            ExportOptionsSheet()
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .billTutorial:
+            BillExportTutorialSheet()
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        case .importPreview(let url):
+            ImportPreviewSheet(fileURL: url) { batchResult in
+                importResult = batchResult
+                importFileURL = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { showImportResult = true }
+            }
+            .holoMacSheetContainer(minWidth: 520, idealWidth: 600, minHeight: 500, idealHeight: 600)
+        case .shareFile(let url):
+            ShareSheet(items: [url])
+                .holoMacSheetContainer(minWidth: 400, idealWidth: 460, minHeight: 340, idealHeight: 400)
+        case .importResult:
+            if let result = importResult {
+                ImportResultSheet(result: result) {
+                    performUndo(batchId: result.batchId)
+                }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 420, idealHeight: 480)
+            }
+        }
+    }
+    #endif
     
     // MARK: - 设置行组件
     

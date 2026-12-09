@@ -57,6 +57,14 @@ struct CalendarRootView: View {
         .task {
             await viewModel.loadInitial()
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: {
+            findDate.handleSheetDismissed()
+        }) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(item: $timelineThoughtEvent) { event in
             MemoryWalkThoughtReader(event: event) {
                 timelineThoughtEvent = nil
@@ -131,7 +139,116 @@ struct CalendarRootView: View {
                 },
             )
         }
+        #endif
     }
+
+    #if os(macOS)
+    private enum MacCalendarRootSheet: Identifiable {
+        case timelineThought(CalendarEvent)
+        case eventDetail(CalendarEvent)
+        case eventGroup(CalendarEventGroup)
+        case weekNarrative
+        case scaleDatePicker
+        case findDate
+
+        var id: String {
+            switch self {
+            case .timelineThought(let e): return "thought-\(e.id)"
+            case .eventDetail(let e): return "event-\(e.id)"
+            case .eventGroup(let g): return "group-\(g.id)"
+            case .weekNarrative: return "weekNarrative"
+            case .scaleDatePicker: return "scaleDatePicker"
+            case .findDate: return "findDate"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacCalendarRootSheet?> {
+        Binding(
+            get: {
+                if let e = timelineThoughtEvent { return .timelineThought(e) }
+                if let e = selectedEvent { return .eventDetail(e) }
+                if let g = selectedEventGroup { return .eventGroup(g) }
+                if showWeekNarrative { return .weekNarrative }
+                if showScaleDatePicker { return .scaleDatePicker }
+                if findDate.isPresented { return .findDate }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if timelineThoughtEvent != nil { timelineThoughtEvent = nil; return }
+                if selectedEvent != nil { selectedEvent = nil; return }
+                if selectedEventGroup != nil { selectedEventGroup = nil; return }
+                if showWeekNarrative { showWeekNarrative = false; return }
+                if showScaleDatePicker { showScaleDatePicker = false; return }
+                if findDate.isPresented { findDate.isPresented = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacCalendarRootSheet) -> some View {
+        switch sheet {
+        case .timelineThought(let event):
+            MemoryWalkThoughtReader(event: event) {
+                timelineThoughtEvent = nil
+                openThoughtInThoughtsModule(event)
+            }
+            .holoMacSheetContainer(minWidth: 520, idealWidth: 600, minHeight: 500, idealHeight: 600)
+        case .eventDetail(let event):
+            CalendarEventDetailSheet(event: event, onShowInTimeline: nil)
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        case .eventGroup(let group):
+            CalendarEventGroupDetailSheet(group: group)
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        case .weekNarrative:
+            WeekNarrativeSheet(highlights: viewModel.weekHighlights, milestones: viewModel.weekMilestones)
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 460, idealHeight: 540)
+        case .scaleDatePicker:
+            CalendarScaleDatePickerSheet(
+                selection: $pickerDate,
+                isPresented: $showScaleDatePicker,
+                allowedRange: viewModel.scale == .timeline ? ...viewModel.timelineFutureLimit : ...Date(),
+                navigationTitle: viewModel.scale == .timeline ? String(localized: "前往一天") : String(localized: "回到一段生活"),
+                fieldLabel: viewModel.scale == .timeline ? String(localized: "选择日期") : String(localized: "选择回看的日期"),
+                onCommit: { viewModel.focusDay(pickerDate) }
+            )
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 480)
+        case .findDate:
+            MemoryGalleryFindDateSheet(
+                model: findDate,
+                calendar: .current,
+                focusedDate: viewModel.focusedDate,
+                recordCount: { viewModel.dayEventCounts[$0] },
+                ensureData: { viewModel.ensureTimelineData(around: $0) },
+                onSelectDay: { day in
+                    viewModel.focusDay(day)
+                    viewModel.switchScale(.gallery)
+                    findDate.requestJump(to: day)
+                    findDate.dismiss()
+                },
+                onBackToLatest: {
+                    viewModel.goToToday()
+                    viewModel.switchScale(.gallery)
+                    findDate.requestBackToRecent()
+                    findDate.dismiss()
+                },
+                onOpenEvent: { event in handleEventSelect(event) },
+                featuredThumbnail: { day in
+                    guard let events = viewModel.eventsByDay[day] else { return nil }
+                    for event in events where event.module == .thought {
+                        if case .assetReady(let d) = event.heroVisualPlacement,
+                           let thumb = d.thumbnailPixel() {
+                            return thumb
+                        }
+                    }
+                    return nil
+                }
+            )
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 500, idealHeight: 600)
+        }
+    }
+    #endif
 
     // MARK: - 事件点击（想法面板内读全文，其余弹层）
 
@@ -542,6 +659,8 @@ private struct CalendarScaleDatePickerSheet: View {
             .datePickerStyle(.graphical)
             .tint(.holoPrimary)
             .padding()
+            // 弹层高度跟图形日历内容走，避免 6 周月/小屏在半屏档被裁切底部日期行
+            .holoContentFittedSheet(navigationBar: true)
             .navigationTitle(navigationTitle)
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -560,7 +679,6 @@ private struct CalendarScaleDatePickerSheet: View {
             .background(Color.holoToolBackground.ignoresSafeArea())
         }
         .holoSheetShell()
-        .presentationDetents([.medium, .large])
     }
 }
 

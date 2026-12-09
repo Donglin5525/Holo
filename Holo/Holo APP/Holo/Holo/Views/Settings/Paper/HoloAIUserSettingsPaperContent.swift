@@ -172,13 +172,50 @@ struct HoloAIUserSettingsPaperContent: View {
                 AIDataProcessingConsentView(isPushed: true)
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            Group {
+                switch sheet {
+                case .thoughtOrganization:
+                    thoughtOrganizationSheet()
+                case .thoughtAIScope:
+                    thoughtAIScopeSheet()
+                }
+            }
+            .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        }
+        #else
         .sheet(isPresented: $showsThoughtOrganization) {
             thoughtOrganizationSheet()
         }
         .sheet(isPresented: $showsThoughtAIScope) {
             thoughtAIScopeSheet()
         }
+        #endif
     }
+
+    #if os(macOS)
+    private enum MacPaperAISheet: String, Identifiable {
+        case thoughtOrganization
+        case thoughtAIScope
+        var id: String { rawValue }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacPaperAISheet?> {
+        Binding(
+            get: {
+                if showsThoughtOrganization { return .thoughtOrganization }
+                if showsThoughtAIScope { return .thoughtAIScope }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showsThoughtOrganization { showsThoughtOrganization = false; return }
+                if showsThoughtAIScope { showsThoughtAIScope = false; return }
+            }
+        )
+    }
+    #endif
 
     private var replaySummary: String {
         var parts: [String] = []

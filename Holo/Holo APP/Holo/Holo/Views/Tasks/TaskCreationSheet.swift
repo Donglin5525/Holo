@@ -99,7 +99,8 @@ struct TaskCreationSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .presentationDetents([.height(hasConflictBanner ? 446 : 372)])
+        // HoloSheetScaffold 撑满型壳，补全屏档避免冲突提示展开或大字号下内容受限
+        .presentationDetents([.height(hasConflictBanner ? 446 : 372), .large])
         .presentationBackground(Color.holoToolBackground)
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { handleCancel() }

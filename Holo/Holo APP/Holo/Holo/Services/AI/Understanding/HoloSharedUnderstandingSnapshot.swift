@@ -18,6 +18,26 @@ nonisolated struct TodayEventPromptItem: Codable, Equatable, Sendable {
     var sourceDomain: String
     var timeLabel: String
     var summary: String
+    var recordedDay: String? = nil
+    var recordedWeekday: String? = nil
+
+    init(
+        eventID: String,
+        kind: ShortTermEventKind,
+        sourceDomain: String,
+        timeLabel: String,
+        summary: String,
+        recordedDay: String? = nil,
+        recordedWeekday: String? = nil
+    ) {
+        self.eventID = eventID
+        self.kind = kind
+        self.sourceDomain = sourceDomain
+        self.timeLabel = timeLabel
+        self.summary = summary
+        self.recordedDay = recordedDay
+        self.recordedWeekday = recordedWeekday
+    }
 }
 
 nonisolated struct TodayTaskPromptItem: Codable, Equatable, Sendable {
@@ -29,6 +49,7 @@ nonisolated struct TodayTaskPromptItem: Codable, Equatable, Sendable {
 nonisolated struct HoloSharedUnderstandingSnapshot: Codable, Equatable, Sendable {
     var schemaVersion: Int
     var dayKey: String
+    var weekday: String? = nil
     var isWeekend: Bool
     var sleepCoverage: FeatureCoverage
     var financeDiscretionary: FinanceDiscretionarySummary
@@ -53,10 +74,12 @@ nonisolated struct HoloSharedUnderstandingSnapshot: Codable, Equatable, Sendable
         temporarilySkippedKeys: [String],
         confirmedPortraitHints: [String],
         rejectedPortraitStatements: [String],
-        localSlots: [String: String]
+        localSlots: [String: String],
+        weekday: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.dayKey = dayKey
+        self.weekday = weekday
         self.isWeekend = isWeekend
         self.sleepCoverage = sleepCoverage
         self.financeDiscretionary = financeDiscretionary
@@ -106,7 +129,9 @@ nonisolated enum HoloSharedUnderstandingSnapshotBuilder {
                     kind: event.kind,
                     sourceDomain: event.sourceDomain,
                     timeLabel: event.humanTimeLabel(relativeTo: now, calendar: calendar),
-                    summary: event.summary
+                    summary: event.summary,
+                    recordedDay: HoloShortTermEventLedger.dayKey(for: event.occurredAt, calendar: calendar),
+                    recordedWeekday: HoloShortTermEventLedger.weekdayName(for: event.occurredAt, calendar: calendar)
                 )
             }
 
@@ -138,7 +163,8 @@ nonisolated enum HoloSharedUnderstandingSnapshotBuilder {
             temporarilySkippedKeys: skippedKeys,
             confirmedPortraitHints: Array(confirmedHints),
             rejectedPortraitStatements: Array(rejectedStatements),
-            localSlots: mergedSlots
+            localSlots: mergedSlots,
+            weekday: HoloShortTermEventLedger.weekdayName(for: now, calendar: calendar)
         )
     }
 

@@ -49,6 +49,7 @@ enum TodayJudgmentUITestSeeder {
 
     static func seedIfNeeded() {
         guard ProcessInfo.processInfo.arguments.contains("UITEST_SEED_TODAY_JUDGMENT") else { return }
+        DarkModeManager.shared.currentSetting = ProcessInfo.processInfo.arguments.contains("UITEST_GOAL_DARK") ? .dark : .light
         let repo = TodoRepository.shared
         let task: TodoTask
         if let existing = repo.searchTasks(keyword: taskTitle).first(where: { $0.title == taskTitle }) {

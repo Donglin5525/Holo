@@ -42,6 +42,8 @@ struct PeriodReplayPickerSheet: View {
                 }
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.top, HoloSpacing.md)
+                // 弹层高度跟内容走：周期初拆成 7 行 + 自定义日期时会超半屏
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle("周期回放")
@@ -71,7 +73,6 @@ struct PeriodReplayPickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 
     // MARK: - Sections

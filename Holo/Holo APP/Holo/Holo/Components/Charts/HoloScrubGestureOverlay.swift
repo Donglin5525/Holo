@@ -42,13 +42,18 @@ struct HoloScrubGestureOverlay: UIViewRepresentable {
 }
 
 #else
-/// macOS：无 UILongPress/UITap 体系，用带位置的点按 + 长按拖动等价实现
+/// macOS：指针悬停实时预览 + 点击 / 拖动选中，符合桌面交互习惯
 struct HoloScrubGestureOverlay: View {
     let onSelect: (CGPoint) -> Void
 
     var body: some View {
         Color.clear
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                if case .active(let location) = phase {
+                    onSelect(location)
+                }
+            }
             .onTapGesture { location in
                 onSelect(location)
             }

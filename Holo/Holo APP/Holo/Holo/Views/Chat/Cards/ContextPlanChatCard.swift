@@ -851,7 +851,8 @@ struct ContextPlanChatCard: View {
                 .buttonStyle(.plain)
             }
             .padding(18)
-            .presentationDetents([.medium])
+            // 弹层高度跟内容走：内容多时不再卡在半屏被切掉
+            .holoContentFittedSheet()
         }
     }
 

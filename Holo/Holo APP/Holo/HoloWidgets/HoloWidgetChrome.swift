@@ -168,11 +168,15 @@ extension View {
 
     @ViewBuilder
     func holoLockedWidgetBackground(family: WidgetFamily, colorScheme: ColorScheme) -> some View {
+        #if os(iOS)
         if family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline {
             containerBackground(for: .widget) { Color.clear }
         } else {
             holoWidgetBackground(colorScheme: colorScheme)
         }
+        #else
+        holoWidgetBackground(colorScheme: colorScheme)
+        #endif
     }
 }
 
@@ -306,6 +310,7 @@ struct HoloLockedWidgetView: View {
 
     var body: some View {
         switch family {
+        #if os(iOS)
         case .accessoryCircular:
             ZStack {
                 Circle()
@@ -334,6 +339,7 @@ struct HoloLockedWidgetView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .widgetURL(plusURL)
             .widgetAccentable()
+        #endif
         default:
             VStack(alignment: .leading, spacing: 0) {
                 HStack {

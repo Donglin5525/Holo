@@ -332,6 +332,7 @@ struct AddTransactionSheet: View {
                         }
                     }
                     .scrollDisabled(categoryReorder.isSessionActive)
+                    #if !os(macOS)
                     .refreshable {
                         if canSave && !isSaving {
                             await MainActor.run {
@@ -340,6 +341,7 @@ struct AddTransactionSheet: View {
                             await saveTransactionAsync()
                         }
                     }
+                    #endif
 
                     // 5. 数字键盘托盘（快捷金额 + 键盘）
                     if showNumericKeypad {
@@ -538,7 +540,7 @@ struct AddTransactionSheet: View {
                 .presentationDetents([.medium, .large])
         }
         #if os(macOS)
-        .frame(minWidth: 500, idealWidth: 540, minHeight: 620, idealHeight: 680)
+        .frame(minWidth: 480, idealWidth: 540, minHeight: 440, idealHeight: 640)
         .onExitCommand {
             if hasUnsavedChanges {
                 showDismissAlert = true
@@ -785,12 +787,9 @@ struct AddTransactionSheet: View {
                 }
                 .onSubmit {
                     #if os(macOS)
-                    if canSave && !isSaving {
-                        calculateExpression()
-                        saveTransaction()
-                    } else {
-                        isNoteFocused = false
-                    }
+                    // 桌面端回车逐栏跳转（金额 → 名称 → 备注），保存统一走 ⌘↩ 或点击保存按钮（DA2-30）
+                    isNoteFocused = false
+                    isRemarkFocused = true
                     #else
                     isNoteFocused = false
                     #endif

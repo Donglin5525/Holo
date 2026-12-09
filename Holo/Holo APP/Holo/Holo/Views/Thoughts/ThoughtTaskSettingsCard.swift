@@ -428,6 +428,8 @@ private struct ThoughtTaskListPickerSheet: View {
                 }
                 .padding(.horizontal, HoloSpacing.md)
                 .padding(.top, HoloSpacing.md)
+                // 弹层高度随清单数量走，清单多时不卡在半屏挡住底部选项
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground.ignoresSafeArea())
             .navigationTitle("选择清单")
@@ -447,7 +449,6 @@ private struct ThoughtTaskListPickerSheet: View {
                 TodoRepository.shared.loadFolders()
             }
         }
-        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 

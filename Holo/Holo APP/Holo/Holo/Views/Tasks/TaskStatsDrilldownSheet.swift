@@ -352,7 +352,8 @@ struct TaskStatsBucketDrilldownSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        // List 容器无法量自然高度，补全屏档避免条目多时半屏装不下
+        .presentationDetents([.medium, .large])
     }
 }
 

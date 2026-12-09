@@ -33,7 +33,7 @@
     "Modifiers→Views/Tasks": 2,
     "Modifiers→Views/Thoughts": 2,
     "Utils→Views/AddTransaction": 1,
-    "Utils→Views/Chat": 3,
+    "Utils→Views/Chat": 2,
     "Utils→Views/Habits": 1,
     "Utils→Views/MemoryGallery": 1,
     "Utils→Views/Settings": 2,
@@ -53,8 +53,8 @@
   },
   "C": {
     "Views/AddTransaction": 12,
-    "Views/Chat": 60,
-    "Views/DailyKanban": 34,
+    "Views/Chat": 61,
+    "Views/DailyKanban": 31,
     "Views/Finance": 12,
     "Views/Goals": 25,
     "Views/Habits": 14,
@@ -64,7 +64,7 @@
     "Views/MemoryGallery": 24,
     "Views/Personal": 14,
     "Views/Schedule": 1,
-    "Views/Settings": 28,
+    "Views/Settings": 30,
     "Views/Subscription": 1,
     "Views/Tasks": 30,
     "Views/Thoughts": 44

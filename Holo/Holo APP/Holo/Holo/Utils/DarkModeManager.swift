@@ -8,6 +8,9 @@
 
 import SwiftUI
 import Combine
+#if os(macOS)
+import AppKit
+#endif
 
 // MARK: - 深色模式枚举
 
@@ -65,6 +68,7 @@ class DarkModeManager: ObservableObject {
     @Published var currentSetting: DarkModeSetting {
         didSet {
             UserDefaults.standard.set(currentSetting.rawValue, forKey: settingsKey)
+            applyMacAppearanceIfNeeded()
         }
     }
 
@@ -83,9 +87,33 @@ class DarkModeManager: ObservableObject {
         } else {
             currentSetting = .system
         }
+        applyMacAppearanceIfNeeded()
     }
 
     // MARK: - Methods
+
+    /// macOS：同步 NSApp.appearance，确保窗口标题栏、系统工具栏分段选择器与按钮外观跟随 App 深浅色设置
+    func applyMacAppearanceIfNeeded() {
+        #if os(macOS)
+        let target: NSAppearance?
+        switch currentSetting {
+        case .system: target = nil
+        case .light: target = NSAppearance(named: .aqua)
+        case .dark: target = NSAppearance(named: .darkAqua)
+        }
+        let apply = {
+            NSApp?.appearance = target
+            for window in NSApp?.windows ?? [] {
+                window.appearance = target
+            }
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
+        #endif
+    }
 
     /// 更新深色模式设置
     func updateSetting(_ setting: DarkModeSetting) {
@@ -104,9 +132,9 @@ class DarkModeManager: ObservableObject {
 /// - sundial: 纸本星象 · 日晷时间针（方案 ②：极细精密刻度盘 + 实时日晷指针 + 线描五入口 + 刊脚底栏）
 /// - moonPhase: 盈亏月相 · 晨昏切面（方案 ④：随今日进度柔和盈满的立体月相盘 + 星轨微光 + 刊脚底栏）
 enum HomeTemplateStyle: String, CaseIterable, Identifiable {
+    case moonPhase = "moonPhase"
     case classic = "classic"
     case sundial = "sundial"
-    case moonPhase = "moonPhase"
 
     var id: String { rawValue }
 
@@ -137,20 +165,20 @@ final class HomeTemplateManager: ObservableObject {
 
     static let shared = HomeTemplateManager()
 
-    private let storageKey = "holoHomeTemplateStyle"
+    static let storageKey = "holoHomeTemplateStyle"
 
     @Published var currentStyle: HomeTemplateStyle {
         didSet {
-            UserDefaults.standard.set(currentStyle.rawValue, forKey: storageKey)
+            UserDefaults.standard.set(currentStyle.rawValue, forKey: Self.storageKey)
         }
     }
 
     private init() {
-        if let raw = UserDefaults.standard.string(forKey: storageKey),
+        if let raw = UserDefaults.standard.string(forKey: Self.storageKey),
            let style = HomeTemplateStyle(rawValue: raw) {
             currentStyle = style
         } else {
-            currentStyle = .classic
+            currentStyle = .moonPhase
         }
     }
 

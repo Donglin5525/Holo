@@ -439,7 +439,8 @@ struct TaskPaperListLayer: View {
             activeSwipeID: $activeSwipeID,
             onTomorrow: { postponeToTomorrow(member) },
             onReschedule: { actions.onChangeDue(member) },
-            onDelete: { actions.onDelete(member) }
+            onDelete: { actions.onDelete(member) },
+            onVoiceAction: actions.onVoiceAction.map { handler in { handler(member) } }
         ) {
             TaskPaperRow(
                 member: member,

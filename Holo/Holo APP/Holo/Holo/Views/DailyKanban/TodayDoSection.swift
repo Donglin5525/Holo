@@ -2,13 +2,11 @@
 //  TodayDoSection.swift
 //  Holo
 //
-//  「今天做这几件」（2026-12-06 今天页重做）：AI 挑出的至多 3 件事，待办/习惯/事项下一步同一种行。
-//
-//  铁律：每一行的圆圈只改这一行所代表的实体，且控件按实体类型决定——
-//  - 任务：圆圈 → 完成协调层（3 秒撤回）；勾选态取自协调层真实状态，撤回即复原；
-//  - 习惯：普通习惯圆圈打卡；数值习惯点开输入；反向（少做型）习惯不画圆圈；
-//  - 无关联实体（休息/预算/日程）：只展示，不画圆圈。
-//  事项（Matter）不再单独成块：任务属于某事项时，行下挂一条事项进度。
+//  「今天要推进」纯白纸面行动主舞台（2026-12-07 方向 A · 纸本主舞台）：
+//  - 纯白容器 + 1pt 暖灰描边托起今日最重舞台，与暖纸底形成清晰主次；
+//  - 置顶日程条（时间标记，不画圆圈）→ 核心要事（AI 建议或自动提拔前 3 条待办）→ 底部就地展开其余待办；
+//  - 彻底合并掉旧版底部的「今天还有」；去掉行末重复的「...」菜单，改为长按上下文菜单；
+//  - 事项进度改为轻暖沙行内角标「事项名 · x/y」，取消整行粗分段色条。
 //
 
 import SwiftUI
@@ -18,71 +16,368 @@ struct TodayDoSection: View {
     let snapshot: HoloTodaySnapshot
     let habitRowsByID: [String: HoloTodayHabitRow]
     let liveFacts: HoloTodayBriefFactBook
+    var schedules: [HoloTodayAgendaItem] = []
+    var backlogTasks: [HoloTodayAgendaItem] = []
     let onToggleHabit: (HoloTodayHabitRow) -> Void
     let onCompleteTask: (UUID) -> Void
     let onOpenTask: (UUID) -> Void
     let onOpenMatter: (HoloTodayAction) -> Void
+    var onOpenSchedule: (HoloTodayAction) -> Void = { _ in }
+    var onOpenAllTasks: () -> Void = {}
     let onSkipToday: (HoloTodayBriefActionItem) -> Void
     let onNotApplicable: (HoloTodayBriefActionItem) -> Void
 
     @ObservedObject private var completion = HoloTaskCompletionCoordinator.shared
+    @State private var isBacklogExpanded = false
+    @State private var sheetItem: HoloTodayBriefActionItem?
+
+    private static let scheduleTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 
     private var visibleItems: [HoloTodayBriefActionItem] {
         items.filter { item in
+            if item.id == "rest:pace" || (item.kind == .rest && item.taskID == nil && item.habitID == nil) {
+                return false
+            }
             if item.kind == .habit, let id = item.habitID?.lowercased() { return habitRowsByID[id] != nil }
             return true
         }
     }
 
-    var body: some View {
-        if !visibleItems.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
-                    row(item, showsDivider: index < visibleItems.count - 1)
-                }
-            }
-        }
+    /// 无 AI 建议条目时自动提拔前 3 条今日/逾期未完成待办进主舞台，其余收入折叠区。
+    private var promotedTasks: [HoloTodayAgendaItem] {
+        guard visibleItems.isEmpty else { return [] }
+        return Array(backlogTasks.prefix(3))
     }
 
-    // MARK: - 行
+    private var remainingBacklog: [HoloTodayAgendaItem] {
+        guard visibleItems.isEmpty else { return backlogTasks }
+        return Array(backlogTasks.dropFirst(3))
+    }
 
-    private func row(_ item: HoloTodayBriefActionItem, showsDivider: Bool) -> some View {
-        let habit = item.habitID.flatMap { habitRowsByID[$0.lowercased()] }
-        let taskID = item.taskID.flatMap(UUID.init(uuidString:))
-        return HoloCardlessRow(showsDivider: showsDivider) {
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                HStack(alignment: .top, spacing: HoloSpacing.sm + 2) {
-                    control(habit: habit, taskID: taskID, kind: item.kind)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(item.title)
-                            .holoText(.body)
-                            .fontWeight(.medium)
-                            .strikethrough(isDone(habit: habit, taskID: taskID), color: Color.holoToolTextSecondary)
-                            .foregroundStyle(isDone(habit: habit, taskID: taskID) ? Color.holoToolTextSecondary : Color.holoToolText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if !item.reason.isEmpty {
-                            Text(item.reason)
-                                .holoText(.metadata)
-                                .foregroundStyle(Color.holoToolTextSecondary)
-                                .lineLimit(2)
+    /// 只统计真正可勾选且未完成的任务/正向习惯，不把只读提示条或反向习惯计入件数。
+    private var activeCount: Int {
+        let briefPending = visibleItems.filter { item in
+            if let habit = item.habitID.flatMap({ habitRowsByID[$0.lowercased()] }) {
+                return !habit.isNegative && !habit.isDone
+            }
+            if let taskID = item.taskID.flatMap(UUID.init(uuidString:)) {
+                return !isTaskDone(taskID)
+            }
+            return false
+        }.count
+        let promotedPending = promotedTasks.filter { item in
+            if case .openTask(let id) = item.action { return !isTaskDone(id) }
+            return false
+        }.count
+        let backlogPending = remainingBacklog.filter { item in
+            if case .openTask(let id) = item.action { return !isTaskDone(id) }
+            return false
+        }.count
+        return briefPending + promotedPending + backlogPending
+    }
+
+    private var isCompletelyEmpty: Bool {
+        schedules.isEmpty && visibleItems.isEmpty && promotedTasks.isEmpty && remainingBacklog.isEmpty
+    }
+
+    @State private var voiceActionTaskID: UUID? = nil
+
+    private struct IdentifiableTaskID: Identifiable {
+        let id: UUID
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            stageHeader
+                .padding(.bottom, 10)
+
+            if isCompletelyEmpty {
+                Text("今天没有必须赶完的待办")
+                    .font(.holoEditorialSerifFixed(size: 15))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .padding(.vertical, 14)
+            } else {
+                if !schedules.isEmpty {
+                    VStack(spacing: 6) {
+                        ForEach(schedules) { schedule in
+                            scheduleRow(schedule)
                         }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture { if let taskID { onOpenTask(taskID) } }
-                    menu(item)
+                    .padding(.bottom, (visibleItems.isEmpty && promotedTasks.isEmpty) ? 4 : 6)
                 }
-                if let taskID, let thread = thread(for: taskID) {
-                    threadTag(thread)
+
+                if !visibleItems.isEmpty {
+                    ForEach(Array(visibleItems.enumerated()), id: \.element.id) { index, item in
+                        let hasMoreBelow = index < visibleItems.count - 1 || !remainingBacklog.isEmpty
+                        briefRow(item, showsDivider: hasMoreBelow)
+                    }
+                } else if !promotedTasks.isEmpty {
+                    ForEach(Array(promotedTasks.enumerated()), id: \.element.id) { index, taskItem in
+                        let hasMoreBelow = index < promotedTasks.count - 1 || !remainingBacklog.isEmpty
+                        agendaTaskRow(taskItem, showsDivider: hasMoreBelow)
+                    }
+                }
+
+                if !remainingBacklog.isEmpty {
+                    backlogSection
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color.holoToolSurface)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(Color.holoToolBorder, lineWidth: 1)
+        }
+        .holoBottomActionSheet(
+            isPresented: Binding(
+                get: { sheetItem != nil },
+                set: { if !$0 { sheetItem = nil } }
+            ),
+            title: sheetItem?.title,
+            presentation: .sheet
+        ) {
+            guard let target = sheetItem else { return [] }
+            return [
+                HoloBottomAction(String(localized: "今天不做")) { onSkipToday(target) },
+                HoloBottomAction(String(localized: "这条不适用我")) { onNotApplicable(target) }
+            ]
+        }
+        .animation(HoloAnimation.quick, value: isBacklogExpanded)
+        .onChange(of: remainingBacklog.isEmpty) { _, isEmpty in
+            if isEmpty { isBacklogExpanded = false }
+        }
+        .sheet(item: Binding(
+            get: { voiceActionTaskID.map(IdentifiableTaskID.init) },
+            set: { voiceActionTaskID = $0?.id }
+        )) { wrapper in
+            TaskVoiceActionSheet(taskID: wrapper.id)
+        }
+        .taskVoiceUndoBanner()
+    }
+
+    // MARK: - 舞台顶栏
+
+    private var stageHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("今天要推进")
+                    .font(.system(size: 13, weight: .bold))
+                    .tracking(0.5)
+                    .foregroundStyle(Color.holoToolText)
+                if activeCount > 0 {
+                    Text("\(activeCount) 件")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+            }
+            Spacer()
+            Button {
+                onOpenAllTasks()
+            } label: {
+                Text("全部任务 ›")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - 置顶日程条
+
+    private func scheduleRow(_ item: HoloTodayAgendaItem) -> some View {
+        Button {
+            onOpenSchedule(item.action)
+        } label: {
+            HStack(spacing: 10) {
+                Text(scheduleTimeLabel(item))
+                    .font(.system(size: 12, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolAction)
+                Text(item.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text("日程")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func scheduleTimeLabel(_ item: HoloTodayAgendaItem) -> String {
+        if item.kind == .scheduleOngoing { return "进行中" }
+        if let date = item.timeAt { return Self.scheduleTimeFormatter.string(from: date) }
+        return "全天"
+    }
+
+    // MARK: - 核心要事行（去三点菜单，事项改轻角标）
+
+    private func briefRow(_ item: HoloTodayBriefActionItem, showsDivider: Bool) -> some View {
+        let habit = item.habitID.flatMap { habitRowsByID[$0.lowercased()] }
+        let taskID = item.taskID.flatMap(UUID.init(uuidString:))
+        let done = isDone(habit: habit, taskID: taskID)
+        let matterThread = taskID.flatMap { thread(for: $0) }
+
+        return HoloCardlessRow(showsDivider: showsDivider, verticalPadding: 11) {
+            HStack(alignment: .top, spacing: 11) {
+                control(habit: habit, taskID: taskID, kind: item.kind)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .strikethrough(done, color: Color.holoToolTextSecondary)
+                        .foregroundStyle(done ? Color.holoToolTextSecondary : Color.holoToolText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if !item.reason.isEmpty {
+                        Text(item.reason)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(2)
+                    }
+                    if let matterThread {
+                        matterChip(matterThread)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if let taskID {
+                        onOpenTask(taskID)
+                    } else if let habit {
+                        onToggleHabit(habit)
+                    } else {
+                        sheetItem = item
+                    }
+                }
+            }
+            .contextMenu {
+                Button("今天不做") { onSkipToday(item) }
+                Button("这条不适用我") { onNotApplicable(item) }
+            }
+        }
+    }
+
+    private func agendaTaskRow(_ item: HoloTodayAgendaItem, showsDivider: Bool) -> some View {
+        let taskID: UUID? = {
+            if case .openTask(let id) = item.action { return id }
+            return nil
+        }()
+        let done = taskID.map(isTaskDone) ?? item.isCompleted
+        let matterThread = taskID.flatMap { thread(for: $0) }
+
+        return HoloCardlessRow(showsDivider: showsDivider, verticalPadding: 11) {
+            HStack(alignment: .top, spacing: 11) {
+                if let taskID {
+                    Button { onCompleteTask(taskID) } label: {
+                        circle(done: done, systemName: nil)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(done)
+                    .accessibilityLabel("完成任务")
+                } else {
+                    glyph("circle")
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .strikethrough(done, color: Color.holoToolTextSecondary)
+                        .foregroundStyle(done ? Color.holoToolTextSecondary : Color.holoToolText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let matterThread {
+                        matterChip(matterThread)
+                    } else if let matterTitle = item.matterTitle, !matterTitle.isEmpty {
+                        Text(matterTitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    } else if item.kind == .taskOverdue {
+                        Text("已过截止日")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoToolError)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if let taskID { onOpenTask(taskID) }
+                }
+            }
+        }
+        .contextMenu {
+            if let taskID {
+                Button {
+                    HapticManager.light()
+                    voiceActionTaskID = taskID
+                } label: {
+                    Label(String(localized: "对 Holo 说"), systemImage: "mic")
+                }
+                Divider()
+                Button {
+                    onOpenTask(taskID)
+                } label: {
+                    Label(String(localized: "打开详情"), systemImage: "doc.text")
                 }
             }
         }
     }
+
+    // MARK: - 底部可折叠其余待办（替代旧「今天还有」）
+
+    private var backlogSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                isBacklogExpanded.toggle()
+            } label: {
+                HStack {
+                    Text(isBacklogExpanded ? "收起其余待办" : "还有 \(remainingBacklog.count) 件待办")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer()
+                    Image(systemName: isBacklogExpanded ? "chevron.up" : "chevron.down")
+                        .holoIconSize(.xs, weight: .semibold)
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isBacklogExpanded {
+                HoloHairlineDivider()
+                ForEach(Array(remainingBacklog.enumerated()), id: \.element.id) { index, item in
+                    agendaTaskRow(item, showsDivider: index < remainingBacklog.count - 1)
+                }
+            }
+        }
+    }
+
+    // MARK: - 控件（严守实体语义）
 
     @ViewBuilder
     private func control(habit: HoloTodayHabitRow?, taskID: UUID?, kind: HoloTodayBriefItemKind) -> some View {
         if let habit {
             if habit.isNegative {
-                // 反向习惯没有「打卡完成」语义：只提示，不给圆圈
                 glyph("minus.circle")
             } else {
                 Button { onToggleHabit(habit) } label: {
@@ -105,34 +400,20 @@ struct TodayDoSection: View {
 
     private func circle(done: Bool, systemName: String?) -> some View {
         Image(systemName: done ? "checkmark.circle.fill" : (systemName ?? "circle"))
-            .holoIconSize(.md, weight: .regular)
-            .foregroundStyle(done ? Color.holoToolAction : Color.holoToolTextSecondary)
-            .frame(width: 28, height: 28)
+            .font(.system(size: 20, weight: .regular))
+            .foregroundStyle(done ? Color.holoToolAction : Color.holoToolTextSecondary.opacity(0.65))
+            .frame(width: 24, height: 24)
             .contentShape(Rectangle())
     }
 
     private func glyph(_ name: String) -> some View {
         Image(systemName: name)
-            .holoIconSize(.md, weight: .regular)
+            .font(.system(size: 18, weight: .regular))
             .foregroundStyle(Color.holoToolTextSecondary)
-            .frame(width: 28, height: 28)
+            .frame(width: 24, height: 24)
     }
 
-    private func menu(_ item: HoloTodayBriefActionItem) -> some View {
-        Menu {
-            Button("今天不做") { onSkipToday(item) }
-            Button("这条不适用我") { onNotApplicable(item) }
-        } label: {
-            Image(systemName: "ellipsis")
-                .holoIconSize(.sm, weight: .medium)
-                .foregroundStyle(Color.holoToolTextSecondary)
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("更多操作")
-    }
-
-    // MARK: - 状态（全部取自真实状态，不自己维护）
+    // MARK: - 状态与事项轻量角标
 
     private func isDone(habit: HoloTodayHabitRow?, taskID: UUID?) -> Bool {
         if let habit { return !habit.isNegative && habit.isDone }
@@ -140,7 +421,6 @@ struct TodayDoSection: View {
         return false
     }
 
-    /// 撤回窗口内（协调层 pending）或已不在待办中（已落库完成）都算完成；撤回后自动复原。
     private func isTaskDone(_ id: UUID) -> Bool {
         completion.pending?.taskID == id || liveFacts.tasks[id.uuidString.lowercased()] == nil
     }
@@ -154,8 +434,6 @@ struct TodayDoSection: View {
         }
     }
 
-    // MARK: - 事项并入
-
     private struct MatterThread {
         let title: String
         let done: Int
@@ -163,7 +441,6 @@ struct TodayDoSection: View {
         let action: HoloTodayAction
     }
 
-    /// 任务所属事项：按任务自带的 matterID 精确匹配事项（不靠标题，重名也不会串）；无计划进度则不画。
     private func thread(for taskID: UUID) -> MatterThread? {
         guard let candidate = snapshot.focusInput.tasks.first(where: { $0.id == taskID }),
               let matterID = candidate.matterID,
@@ -172,35 +449,18 @@ struct TodayDoSection: View {
         return MatterThread(title: matter.title, done: matter.planDoneCount, total: matter.planTotalCount, action: matter.cardAction)
     }
 
-    private func threadTag(_ t: MatterThread) -> some View {
+    private func matterChip(_ t: MatterThread) -> some View {
         Button { onOpenMatter(t.action) } label: {
-            HStack(spacing: HoloSpacing.sm) {
-                Text(t.title)
-                    .holoText(.metadata)
-                    .fontWeight(.medium)
-                    .foregroundStyle(Color.holoToolText)
-                segments(done: t.done, total: t.total)
-                Text("\(t.done)/\(t.total)")
-                    .holoText(.metadata)
-                    .foregroundStyle(Color.holoToolTextSecondary)
-            }
-            .padding(.horizontal, HoloSpacing.sm)
-            .padding(.vertical, 6)
-            .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous))
+            Text("\(t.title) · \(t.done)/\(t.total)")
+                .font(.system(size: 11, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .foregroundStyle(Color.holoToolText)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
-        .padding(.leading, 38)
         .accessibilityLabel("\(t.title)，进度 \(t.done) / \(t.total)")
-    }
-
-    private func segments(done: Int, total: Int) -> some View {
-        HStack(spacing: 2) {
-            ForEach(0..<min(total, 12), id: \.self) { i in
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(i < done ? Color.holoPrimary : Color.holoToolBorder)
-                    .frame(height: 5)
-            }
-        }
-        .frame(maxWidth: .infinity)
     }
 }

@@ -1059,10 +1059,94 @@ extension View {
 /// 否则弹层会露出系统默认白/灰底——品牌色问题曾多次由此复发。
 struct HoloSheetShellModifier: ViewModifier {
     func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .frame(minWidth: 420, idealWidth: 520, minHeight: 360)
+            .background(Color.holoBackground.ignoresSafeArea())
+            .scrollContentBackground(.hidden)
+            .presentationBackground(Color.holoBackground)
+        #else
         content
             .background(Color.holoBackground.ignoresSafeArea())
             .scrollContentBackground(.hidden)
             .presentationBackground(Color.holoBackground)
+        #endif
+    }
+}
+
+/// 「高度跟内容走」弹层：把弹层开在「刚好装下内容」的那一档（最高到全屏）。
+/// 内容高度两种来法：量内容本身；或 List 这类量不到内容的容器，由调用方算好传进来。
+/// 内容在弹层开着时变高变矮（如选择态 → 确认态），弹层跟着变。
+struct HoloContentFittedSheetModifier: ViewModifier {
+    var topInset: CGFloat = 0
+    /// 调用方直接给出内容高度；给了就不再量内容本身（nil = 还算不出来，先全屏）
+    var providedHeight: CGFloat?
+    /// 是否量内容本身的高度（List 等容器量到的是弹层高度，会自我循环，不能量）
+    var measuresContent = true
+    @State private var selection: PresentationDetent = .large
+    @State private var measuredHeight: CGFloat?
+    @State private var lastAppliedHeight: CGFloat?
+    @State private var isKeyboardVisible = false
+
+    private var height: CGFloat? {
+        let content = measuresContent ? measuredHeight : providedHeight
+        return content.flatMap { $0 > 0 ? $0 + topInset : nil }
+    }
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        if #available(macOS 15.0, *) {
+            content
+                .frame(minWidth: 400, idealWidth: 460)
+                .presentationSizing(.fitted)
+        } else {
+            content
+                .frame(minWidth: 400, idealWidth: 460)
+        }
+        #else
+        content
+            .modifier(HoloContentHeightReader(isEnabled: measuresContent) { measuredHeight = $0 })
+            .onChange(of: height, initial: true) { _, newHeight in
+                // 同一高度不重复下发：用户手动拉到全屏后，不因无关的重绘被拽回贴合档
+                guard let newHeight, newHeight != lastAppliedHeight else { return }
+                lastAppliedHeight = newHeight
+                // 键盘开着时弹层保持全屏，否则贴合内容的小弹层会被键盘整个盖住
+                if !isKeyboardVisible { selection = .height(newHeight) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: HoloKeyboardVisibility.willShow)) { _ in
+                isKeyboardVisible = true
+                selection = .large
+            }
+            .onReceive(NotificationCenter.default.publisher(for: HoloKeyboardVisibility.willHide)) { _ in
+                isKeyboardVisible = false
+                if let lastAppliedHeight { selection = .height(lastAppliedHeight) }
+            }
+            .presentationDetents(height.map { [.height($0), .large] } ?? [.large], selection: $selection)
+        #endif
+    }
+}
+
+/// 键盘弹出/收起通知（macOS 无软键盘，给永不触发的通知名）
+enum HoloKeyboardVisibility {
+    #if canImport(UIKit)
+    static let willShow = UIResponder.keyboardWillShowNotification
+    static let willHide = UIResponder.keyboardWillHideNotification
+    #else
+    static let willShow = Notification.Name("HoloKeyboardWillShowNever")
+    static let willHide = Notification.Name("HoloKeyboardWillHideNever")
+    #endif
+}
+
+private struct HoloContentHeightReader: ViewModifier {
+    let isEnabled: Bool
+    let onChange: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onChange($0) }
+        } else {
+            content
+        }
     }
 }
 
@@ -1072,12 +1156,40 @@ extension View {
         modifier(HoloSheetShellModifier())
     }
 
+    /// 弹层高度跟着内容走：内容少就矮，内容多撑到全屏，仍放不下才在内部滚动。
+    /// 取代写死的 `.medium` / `.height(N)`——内容一旦高于写死高度，底部会被切掉，
+    /// 用户必须手动上拉弹层才点得到。
+    /// - Parameters:
+    ///   - navigationBar: 内容上方有系统导航栏（标题 + 关闭按钮）时传 true，导航栏高度一并算进弹层
+    ///   - contentHeight: 内容高度已知时直接传（套在 List 这类量不到内容的容器上），不传则套在自然高度的内容本身
+    func holoContentFittedSheet(navigationBar: Bool = false, contentHeight: CGFloat? = nil) -> some View {
+        modifier(HoloContentFittedSheetModifier(
+            topInset: navigationBar ? 44 : 0,
+            providedHeight: contentHeight,
+            measuresContent: contentHeight == nil
+        ))
+    }
+
     /// 表单/分组列表统一底面：隐藏系统灰底 + 铺满品牌深浅背景（搭配 Section/Row 的 `.listRowBackground(Color.holoToolSurface)` 使用，杜绝深色模式系统灰行）
     func holoFormSurface() -> some View {
         self
             .scrollContentBackground(.hidden)
             .background(Color.holoToolBackground.ignoresSafeArea())
     }
+
+    #if os(macOS)
+    /// macOS 弹窗统一桌面外壳：兜底最小宽高防塌陷 + 统一去默认灰底按钮
+    func holoMacSheetContainer(
+        minWidth: CGFloat = 460,
+        idealWidth: CGFloat = 520,
+        minHeight: CGFloat = 420,
+        idealHeight: CGFloat = 560
+    ) -> some View {
+        self
+            .frame(minWidth: minWidth, idealWidth: idealWidth, minHeight: minHeight, idealHeight: idealHeight)
+            .buttonStyle(.plain)
+    }
+    #endif
 }
 
 // MARK: - 颜色混合

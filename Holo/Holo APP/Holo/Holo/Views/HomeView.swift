@@ -47,8 +47,11 @@ struct HomeView: View {
     /// 新手引导 V6「选一扇门」全局协调器（宿主在 ContentView 根层，首页只读显隐以暂停背景动效与触发首启检查）
     @ObservedObject private var onboardingCoordinator = OnboardingDoorFlowCoordinator.shared
 
+    /// 1.2.2 首页默认切月相聚光灯引导协调器
+    @ObservedObject private var moonPhaseCoach = HomeMoonPhaseCoachCoordinator.shared
+    @State private var pendingSettingsDestination: SettingsView.InitialDestination? = nil
+
     /// 是否播放首页三步导览（设置页「重看新手引导」手动触发）
-    @State private var showHomeCoachTour: Bool = false
 
     /// 首页推送通道服务
     @ObservedObject private var scheduleService = HomeScheduleService.shared
@@ -248,11 +251,23 @@ struct HomeView: View {
             // iPad 纸本工作台 v3：设置 / 个人页面层（双栏就绪时全宽铺满，窄窗居中限宽）
             if showSettingsPage {
                 if HoloLayoutPolicy.isSplitReady(contentWidth: holoContentWidth) {
-                    SettingsView(onClose: { sidebarSelection = .today })
+                    SettingsView(
+                        onClose: {
+                            pendingSettingsDestination = nil
+                            sidebarSelection = .today
+                        },
+                        initialDestination: pendingSettingsDestination
+                    )
                         .transition(.holoScreenTransition)
                         .zIndex(200)
                 } else {
-                    SettingsView(onClose: { sidebarSelection = .today })
+                    SettingsView(
+                        onClose: {
+                            pendingSettingsDestination = nil
+                            sidebarSelection = .today
+                        },
+                        initialDestination: pendingSettingsDestination
+                    )
                         .holoContentColumn(paintsBackground: false)
                         .transition(.holoScreenTransition)
                         .zIndex(200)
@@ -310,12 +325,6 @@ struct HomeView: View {
                 .transition(.opacity)
             }
         }
-        // 首页三步聚光灯导览：挂在根 ZStack 上，覆盖首页内容与常驻模块
-        .coachMarkTour(isPresented: showHomeCoachTour, steps: HomeCoachTour.steps) {
-            withAnimation(HoloAnimation.standard) {
-                showHomeCoachTour = false
-            }
-        }
         // 常驻层所有模块共用同一个 root hosting controller：
         // 顶部搜索框（想法/任务/财务）与底部键盘互不重叠，本就不需要键盘避让。
         // iOS 17 系统对「不在 ScrollView 内的聚焦 TextField」会平移整个 hosting view，
@@ -350,6 +359,7 @@ struct HomeView: View {
                    HoloSidebarDestination(rawValue: sidebarSelection.rawValue)?.activeScreen != nil {
                     sidebarSelection = .today
                 }
+                evaluateMoonPhaseCoachIfNeeded()
             }
             // 进入任一模块时复位右滑标记，保证下次退出用默认的下滑转场
             if newValue != nil {
@@ -397,9 +407,11 @@ struct HomeView: View {
             refreshFirstStepCard()
         }
         // 设置页面（Sheet 形式）
-        .sheet(isPresented: $showSettingsView) {
+        .sheet(isPresented: $showSettingsView, onDismiss: {
+            pendingSettingsDestination = nil
+        }) {
             LazyView {
-                SettingsView()
+                SettingsView(initialDestination: pendingSettingsDestination)
             }
         }
         // 今日看板（Full Screen Cover：临时展开层，不参与跨模块跳转，保留 cover）
@@ -598,6 +610,8 @@ struct HomeView: View {
         .onAppear {
             let hadPendingDeepLink = deepLinkState.pendingTarget != nil
             handleDeepLink()
+            // 先于新手引导判定锁定资格，确保全新安装用户走完首启引导后不误弹 1.2.2 老用户蒙版
+            moonPhaseCoach.resolveEligibilityAtLaunch()
             guard !hadPendingDeepLink else { return }
             #if DEBUG
             // 模拟器无头走查：启动直达财务模块（-HoloOpenFinance，idb 不可用时的导航通道）
@@ -607,12 +621,17 @@ struct HomeView: View {
             }
             #endif
             onboardingCoordinator.presentInitialIfNeeded(deepLinkPending: false)
+            DispatchQueue.main.async {
+                evaluateMoonPhaseCoachIfNeeded()
+            }
         }
         .onChange(of: onboardingCoordinator.isPresented) { _, presented in
             if !presented {
                 refreshFirstStepCard()
+                evaluateMoonPhaseCoachIfNeeded()
             }
         }
+        .modifier(moonPhaseCoachLifecycleModifier)
         // 监听 Deep Link：热启动/后台时 onChange 检测变化
         .onChange(of: deepLinkState.pendingTarget) { _, _ in
             handleDeepLink()
@@ -635,10 +654,6 @@ struct HomeView: View {
             guard useIPadSidebar else { return }
             routeSidebarSelection(newDestination)
         }
-        // 设置页「重看新手引导」：先退回首页（导览锚点都在首页上），再播放导览
-        .onReceive(NotificationCenter.default.publisher(for: .replayHomeCoachTour)) { _ in
-            replayHomeCoachTour()
-        }
         // 数据刷新只更新行动卡；庆祝只接收手动保存事件，避免云同步触发。
         .onReceive(
             NotificationCenter.default.publisher(for: .financeDataDidChange)
@@ -653,21 +668,6 @@ struct HomeView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .holoManualFinanceRecordSaved)) { _ in
             checkFirstRecordCelebration()
-        }
-    }
-
-    // MARK: - 首页导览触发
-
-    /// 设置页手动重看：不受「已看过」限制，但需要先回到首页。
-    private func replayHomeCoachTour() {
-        if activeScreen != nil {
-            withAnimation(.holoScreenTransition) {
-                residentNavigation.dismissAll()
-            }
-            selectedTab = .ai
-        }
-        withAnimation(HoloAnimation.smooth) {
-            showHomeCoachTour = true
         }
     }
 
@@ -999,7 +999,6 @@ struct HomeView: View {
                             .offset(y: -76)
                     }
                 }
-                .coachMarkTarget(HomeCoachTour.bottomNavID)
             } else {
                 // 侧边栏骨架下保留同等底部留白，主视觉不贴边
                 Spacer().frame(height: HoloSpacing.xl)
@@ -1343,6 +1342,7 @@ struct HomeView: View {
                     }
                 }
                 .accessibilityLabel(String(localized: "设置"))
+                .moonPhaseCoachTarget(HomeMoonPhaseCoachTargetID.iphoneSettings)
             }
         }
     }
@@ -1363,16 +1363,14 @@ struct HomeView: View {
     /// 弃用旧的整体 scaleEffect 1.25/1.45 硬放大（缩放糊图标、点按热区与视觉脱节）
     private var mainContent: some View {
         ZStack {
-            // 五角形功能入口按钮（支持拖拽排序）；导览第 1 步高亮整块区域
+            // 五角形功能入口按钮（支持拖拽排序）
             featureButtons
-                .coachMarkTarget(HomeCoachTour.featureButtonsID)
 
             // 中央「今天」入口按钮（置于顶层，确保真机触摸事件不被 GeometryReader 拦截）
             DailyKanbanEntryButton(
                 action: { showDailyKanban = true },
                 todayViewModel: todayViewModel
             )
-            .coachMarkTarget(HomeCoachTour.kanbanEntryID)
         }
         .padding(.horizontal, HoloSpacing.lg)
     }
@@ -1895,4 +1893,66 @@ struct DirectGoalDetailSheet: View {
 
 #Preview {
     HomeView()
+}
+
+private extension HomeView {
+    var isHomeReadyForMoonPhaseCoach: Bool {
+        homePageIsOnTop
+            && !showDailyKanban
+            && !showSettingsView
+            && !showPersonalView
+            && !onboardingCoordinator.isPresented
+            && !showFirstRecordCelebration
+            && !showAddTransactionSheet
+            && !showAddTaskSheet
+            && !showThoughtEditor
+            && !showMatterList
+            && matterDetailTarget == nil
+            && directGoalDetailTarget == nil
+            && deepLinkState.pendingTarget == nil
+    }
+
+    var moonPhaseCoachLifecycleModifier: HomeMoonPhaseCoachLifecycleModifier {
+        HomeMoonPhaseCoachLifecycleModifier(
+            isReady: isHomeReadyForMoonPhaseCoach,
+            openAppearanceTrigger: moonPhaseCoach.openAppearanceTrigger,
+            onReadyChanged: {
+                evaluateMoonPhaseCoachIfNeeded()
+            },
+            onOpenAppearance: {
+                pendingSettingsDestination = .appearance
+                if useIPadSidebar {
+                    sidebarSelection = .settings
+                } else {
+                    showSettingsView = true
+                }
+            }
+        )
+    }
+
+    func evaluateMoonPhaseCoachIfNeeded() {
+        moonPhaseCoach.evaluatePresentationIfNeeded(
+            isHomeVisibleOnTop: isHomeReadyForMoonPhaseCoach,
+            deepLinkPending: deepLinkState.pendingTarget != nil
+        )
+    }
+}
+
+private struct HomeMoonPhaseCoachLifecycleModifier: ViewModifier {
+    let isReady: Bool
+    let openAppearanceTrigger: Int
+    let onReadyChanged: () -> Void
+    let onOpenAppearance: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isReady) { _, ready in
+                if ready {
+                    onReadyChanged()
+                }
+            }
+            .onChange(of: openAppearanceTrigger) { _, _ in
+                onOpenAppearance()
+            }
+    }
 }

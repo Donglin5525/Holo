@@ -122,6 +122,10 @@ struct HoloBottomConfirmModifier: ViewModifier {
                     }
                 ) {
                     confirmCard(inSheet: true)
+                        #if os(macOS)
+                        .frame(minWidth: 380, idealWidth: 420, maxWidth: 440)
+                        .background(Color.holoToolSurface)
+                        #endif
                         .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
                             if height > 0 {
                                 measuredSheetHeight = height
@@ -174,6 +178,7 @@ struct HoloBottomConfirmModifier: ViewModifier {
                         )
                 }
                 .buttonStyle(HoloPressStyle())
+                .keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier(cancelIdentifier ?? "holoBottomConfirm.cancel")
 
                 Button(role: confirmRole == .destructive ? .destructive : nil) {
@@ -203,6 +208,9 @@ struct HoloBottomConfirmModifier: ViewModifier {
         .padding(.top, 18)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(macOS)
+        .frame(maxWidth: inSheet ? .infinity : 460)
+        #endif
         .background {
             if !inSheet {
                 UnevenRoundedRectangle(
@@ -293,6 +301,10 @@ struct HoloBottomActionSheetModifier: ViewModifier {
                 .sheet(isPresented: $isPresented) {
                     let resolved = actions()
                     actionCard(resolvedActions: resolved, inSheet: true)
+                        #if os(macOS)
+                        .frame(minWidth: 360, idealWidth: 400, maxWidth: 440)
+                        .background(Color.holoToolSurface)
+                        #endif
                         .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
                             if height > 0 {
                                 measuredSheetHeight = height
@@ -386,6 +398,7 @@ struct HoloBottomActionSheetModifier: ViewModifier {
                     )
             }
             .buttonStyle(HoloPressStyle())
+            .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier(cancelAction?.accessibilityIdentifier ?? "holoBottomAction.cancel")
             .padding(.top, 10)
         }
@@ -393,6 +406,9 @@ struct HoloBottomActionSheetModifier: ViewModifier {
         .padding(.top, 18)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(macOS)
+        .frame(maxWidth: inSheet ? .infinity : 460)
+        #endif
         .background {
             if !inSheet {
                 UnevenRoundedRectangle(

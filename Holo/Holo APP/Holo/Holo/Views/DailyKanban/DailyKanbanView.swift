@@ -160,11 +160,13 @@ struct DailyKanbanView: View {
                         }
                         .padding(.horizontal, isExpandedWidth ? 32 : 18)
                         .padding(.top, 6)
+                        .holoContentColumn(maxWidth: 1120, paintsBackground: false)
                     }
                     .sheet(item: $numericEditingRow) { row in
                         TodayNumericInputSheet(row: row) { value in
                             saveNumericHabit(row.id, value: value)
                         }
+                        .holoSheetWidth(.form)
                     }
                 }
 
@@ -192,14 +194,25 @@ struct DailyKanbanView: View {
                 // 连续压栈触发 comparisonTypeMismatch 断言崩溃），已在 MatterDetailView 侧根治。
                 routeDestination(route)
             }
+            #if os(macOS)
+            .alert("没有保存成功", isPresented: Binding(get: { habitOperationError != nil }, set: { if !$0 { habitOperationError = nil } })) {
+                Button("知道了", role: .cancel) {}
+            } message: { Text(habitOperationError ?? "") }
+            .sheet(item: macUnifiedSheetBinding, onDismiss: handleMacUnifiedSheetDismiss) { sheet in
+                macUnifiedSheetContent(sheet)
+                    .buttonStyle(.plain)
+            }
+            #else
             .sheet(item: $dispatcher.scheduleDetailItem) { item in
                 ScheduleDetailSheet(item: item)
+                    .holoSheetWidth(.form)
             }
             .sheet(item: $dispatcher.taskDetailSelection, onDismiss: refreshToday) { taskID in
                 // TaskDetailView 全 App 统一弹窗呈现（TasksView/KanbanTaskSection 同款）；
                 // 不传 onBack，内部 dismiss 即关闭，sheet(item:) 自动置空 selection
                 if let task = TodoRepository.shared.findTask(by: taskID) {
                     TaskDetailView(task: task, repository: TodoRepository.shared)
+                        .holoSheetWidth(.wide)
                 }
             }
             .alert("没有保存成功", isPresented: Binding(get: { habitOperationError != nil }, set: { if !$0 { habitOperationError = nil } })) {
@@ -207,9 +220,11 @@ struct DailyKanbanView: View {
             } message: { Text(habitOperationError ?? "") }
             .sheet(item: $habitSource) { route in
                 HabitSourceDetailView(route: route)
+                    .holoSheetWidth(.form)
             }
             .sheet(isPresented: $showReliefSheet) {
                 TodayReliefSheet()
+                    .holoSheetWidth(.form)
             }
             .sheet(isPresented: $showCaptureSheet, onDismiss: handlePendingCaptureNavigation) {
                 TodayQuickCaptureSheet(
@@ -226,16 +241,7 @@ struct DailyKanbanView: View {
                         showCaptureReceipt(message)
                     }
                 )
-                #if os(macOS)
-                .frame(minWidth: 460, minHeight: 280)
-                #endif
             }
-            #if os(macOS)
-            .sheet(isPresented: $showHabitsCover, onDismiss: refreshToday) {
-                HabitModuleContainer()
-                    .preferredColorScheme(DarkModeManager.shared.colorScheme)
-            }
-            #else
             .fullScreenCover(isPresented: $showHabitsCover, onDismiss: refreshToday) {
                 HabitModuleContainer()
                     .preferredColorScheme(DarkModeManager.shared.colorScheme)
@@ -252,6 +258,88 @@ struct DailyKanbanView: View {
             _ = newValue
         }
     }
+
+    #if os(macOS)
+    private enum MacDailyKanbanSheet: Identifiable {
+        case scheduleDetail(ScheduleItem)
+        case taskDetail(UUID)
+        case habitSource(HabitSourceRoute)
+        case relief
+        case capture
+        case habitsCover
+
+        var id: String {
+            switch self {
+            case .scheduleDetail(let item): return "schedule-\(item.id)"
+            case .taskDetail(let id): return "task-\(id.uuidString)"
+            case .habitSource(let route): return "habitSource-\(route.id)"
+            case .relief: return "relief"
+            case .capture: return "capture"
+            case .habitsCover: return "habitsCover"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacDailyKanbanSheet?> {
+        Binding(
+            get: {
+                if let item = dispatcher.scheduleDetailItem { return .scheduleDetail(item) }
+                if let taskID = dispatcher.taskDetailSelection { return .taskDetail(taskID) }
+                if let route = habitSource { return .habitSource(route) }
+                if showReliefSheet { return .relief }
+                if showCaptureSheet { return .capture }
+                if showHabitsCover { return .habitsCover }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if dispatcher.scheduleDetailItem != nil { dispatcher.scheduleDetailItem = nil; return }
+                if dispatcher.taskDetailSelection != nil { dispatcher.taskDetailSelection = nil; return }
+                if habitSource != nil { habitSource = nil; return }
+                if showReliefSheet { showReliefSheet = false; return }
+                if showCaptureSheet { showCaptureSheet = false; return }
+                if showHabitsCover { showHabitsCover = false; return }
+            }
+        )
+    }
+
+    private func handleMacUnifiedSheetDismiss() {
+        handlePendingCaptureNavigation()
+        refreshToday()
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacDailyKanbanSheet) -> some View {
+        switch sheet {
+        case .scheduleDetail(let item):
+            ScheduleDetailSheet(item: item)
+                .holoMacSheetContainer()
+        case .taskDetail(let taskID):
+            if let task = TodoRepository.shared.findTask(by: taskID) {
+                TaskDetailView(task: task, repository: TodoRepository.shared)
+                    .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
+            }
+        case .habitSource(let route):
+            HabitSourceDetailView(route: route)
+                .holoMacSheetContainer()
+        case .relief:
+            TodayReliefSheet()
+                .holoMacSheetContainer()
+        case .capture:
+            TodayQuickCaptureSheet(
+                onSendToHolo: { text in pendingCaptureNavigation = .chat(text) },
+                onSaveLocally: { text in todayViewModel?.submitQuickCapture(text) },
+                onVoice: { pendingCaptureNavigation = .voice },
+                onReceipt: { message in showCaptureReceipt(message) }
+            )
+            .frame(minWidth: 460, minHeight: 280)
+        case .habitsCover:
+            HabitModuleContainer()
+                .preferredColorScheme(DarkModeManager.shared.colorScheme)
+                .holoMacSheetContainer(minWidth: 720, idealWidth: 820, minHeight: 560, idealHeight: 660)
+        }
+    }
+    #endif
 
     private var bottomFloatingOverlay: some View {
         ZStack(alignment: .bottomTrailing) {

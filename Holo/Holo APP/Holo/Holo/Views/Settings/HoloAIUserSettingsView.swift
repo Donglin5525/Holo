@@ -131,6 +131,12 @@ struct HoloAIUserSettingsContent: View {
                 replayTogglesCard
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showsProfileEditor) {
             NavigationStack { HoloProfileEditorView() }
         }
@@ -143,7 +149,56 @@ struct HoloAIUserSettingsContent: View {
         .sheet(isPresented: $showsThoughtAIScope) {
             ThoughtAIScopeSettingsView()
         }
+        #endif
     }
+
+    #if os(macOS)
+    private enum MacHoloAIUserSettingsSheet: Identifiable {
+        case profileEditor
+        case thoughtOrganization
+        case aiConsent
+        case thoughtAIScope
+
+        var id: String { String(describing: self) }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacHoloAIUserSettingsSheet?> {
+        Binding(
+            get: {
+                if showsProfileEditor { return .profileEditor }
+                if showsThoughtOrganization { return .thoughtOrganization }
+                if showsAIConsent { return .aiConsent }
+                if showsThoughtAIScope { return .thoughtAIScope }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showsProfileEditor { showsProfileEditor = false; return }
+                if showsThoughtOrganization { showsThoughtOrganization = false; return }
+                if showsAIConsent { showsAIConsent = false; return }
+                if showsThoughtAIScope { showsThoughtAIScope = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacHoloAIUserSettingsSheet) -> some View {
+        switch sheet {
+        case .profileEditor:
+            NavigationStack { HoloProfileEditorView() }
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        case .thoughtOrganization:
+            ThoughtOrganizationSettingsView()
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        case .aiConsent:
+            NavigationStack { AIDataProcessingConsentView() }
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        case .thoughtAIScope:
+            ThoughtAIScopeSettingsView()
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        }
+    }
+    #endif
 
     // MARK: 主条目（首卡无组标题，与 prototype 同构）
 

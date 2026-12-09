@@ -121,6 +121,52 @@ final class LocalIntentFastPathTests: XCTestCase {
         XCTAssertEqual(b3?.first?.extractedData?["title"], "买猫粮")
     }
 
+    func testExplicitReminderUsesTheSpokenClock() async throws {
+        let snapshot = makeSnapshot()
+        let cases = [
+            ("明天早上8点50提醒我交材料", "2026-11-29 08:50"),
+            ("提醒我明天早上8点50分交材料", "2026-11-29 08:50"),
+            ("明天早上8：50请提醒我交材料", "2026-11-29 08:50"),
+            ("提醒我明天早上8点半交材料", "2026-11-29 08:30")
+        ]
+        for (input, expected) in cases {
+            let batch = await LocalIntentFastPath.match(text: input, snapshot: snapshot)
+            let item = try XCTUnwrap(batch?.first, input)
+            let data = try XCTUnwrap(item.extractedData, input)
+            XCTAssertEqual(item.intent, .createTask, input)
+            XCTAssertEqual(data["title"], "交材料", input)
+            XCTAssertEqual(data["dueDate"], expected, input)
+            XCTAssertEqual(data["reminderDate"], expected, input)
+
+            let (dueDate, hasTime) = TaskPendingDefaults.effectiveDueDate(data: data, originalInput: input)
+            let reminders = TaskPendingDefaults.effectiveReminders(data: data, dueDate: dueDate, hasTime: hasTime)
+            let triggerDate = try XCTUnwrap(reminders?.first?.triggerDate, input)
+            XCTAssertEqual(reminders?.count, 1, input)
+            XCTAssertEqual(TaskPendingDefaults.formatUserDueDate(triggerDate, hasTime: true), expected, input)
+        }
+    }
+
+    func testTimedTaskWithoutReminderRequestKeepsTheDefault() async throws {
+        let snapshot = makeSnapshot()
+        let cases = [
+            ("明天早上8点50交材料", "交材料", "2026-11-29 08:50"),
+            ("明天早上8点50个俯卧撑", "50个俯卧撑", "2026-11-29 08:00")
+        ]
+        for (input, expectedTitle, expectedDate) in cases {
+            let batch = await LocalIntentFastPath.match(text: input, snapshot: snapshot)
+            let data = try XCTUnwrap(batch?.first?.extractedData, input)
+            XCTAssertEqual(batch?.first?.intent, .createTask, input)
+            XCTAssertEqual(data["title"], expectedTitle, input)
+            XCTAssertEqual(data["dueDate"], expectedDate, input)
+            XCTAssertNil(data["reminderDate"], input)
+
+            let (dueDate, hasTime) = TaskPendingDefaults.effectiveDueDate(data: data, originalInput: input)
+            let reminders = TaskPendingDefaults.effectiveReminders(data: data, dueDate: dueDate, hasTime: hasTime)
+            XCTAssertEqual(reminders?.first?.offsetMinutes, 15, input)
+            XCTAssertNil(reminders?.first?.triggerDate, input)
+        }
+    }
+
     func testCreateTaskFallbackCases() async {
         let snapshot = makeSnapshot()
 
@@ -131,6 +177,9 @@ final class LocalIntentFastPathTests: XCTestCase {
         // 多动作复合句回退云端
         let multi = await LocalIntentFastPath.match(text: "明天下午3点复查，顺便买牛奶", snapshot: snapshot)
         XCTAssertNil(multi)
+
+        let separateReminder = await LocalIntentFastPath.match(text: "明天9点开会8点50提醒我", snapshot: snapshot)
+        XCTAssertNil(separateReminder)
 
         // 过去式陈述句不得误建任务
         let pastStmt = await LocalIntentFastPath.match(text: "今天中午已经吃了拉面", snapshot: snapshot)

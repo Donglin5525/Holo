@@ -261,9 +261,14 @@ struct GoalDataSourcePickerSheet: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: HoloSpacing.sm) {
+        #if os(macOS)
+        let promptText = Text("搜索习惯或账户").foregroundStyle(Color.holoToolTextSecondary)
+        #else
+        let promptText = Text("搜索习惯、账户或健康指标").foregroundStyle(Color.holoToolTextSecondary)
+        #endif
+        return HStack(spacing: HoloSpacing.sm) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.holoToolTextSecondary)
-            TextField("搜索来源", text: $search, prompt: Text("搜索习惯、账户或健康指标").foregroundStyle(Color.holoToolTextSecondary))
+            TextField("搜索来源", text: $search, prompt: promptText)
                 .holoText(.body)
                 .focused($isSearchFocused)
                 .accessibilityIdentifier("goal-source-search")
@@ -279,9 +284,17 @@ struct GoalDataSourcePickerSheet: View {
         }
     }
 
+    private var visibleGroups: [SourceGroup] {
+        #if os(macOS)
+        return SourceGroup.allCases.filter { $0 != .health }
+        #else
+        return SourceGroup.allCases
+        #endif
+    }
+
     private var groupButtons: some View {
         HStack(spacing: HoloSpacing.xs) {
-            ForEach(SourceGroup.allCases) { item in
+            ForEach(visibleGroups) { item in
                 Button {
                     isSearchFocused = false
                     group = item
@@ -308,7 +321,11 @@ struct GoalDataSourcePickerSheet: View {
     private var sections: some View {
         let habits = group == .all || group == .habits ? matching(habitRows, section: SourceGroup.habits.title) : []
         let finance = group == .all || group == .finance ? matching(financeRows, section: SourceGroup.finance.title) : []
+        #if os(macOS)
+        let health: [Option] = []
+        #else
         let health = group == .all || group == .health ? matching(healthRows, section: SourceGroup.health.title) : []
+        #endif
         let hasQuery = !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if habits.isEmpty && finance.isEmpty && health.isEmpty {
             if hasQuery {

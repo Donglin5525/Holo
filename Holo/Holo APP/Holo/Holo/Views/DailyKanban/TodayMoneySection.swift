@@ -2,10 +2,10 @@
 //  TodayMoneySection.swift
 //  Holo
 //
-//  「今天」钱区块（2026-12-06 今天页重做）：今日支出 + 14 天柱图 + 一句确定性对比。
-//  - 数字与柱图同源同口径（统计口径，退款冲减），取数失败显示 --，不误报 ¥0；
-//  - 没有任何支出历史就整块不显示（不放空壳）；
-//  - 对比句由程序判断，样本不足不输出；不画「日均预算线」——预算口径与这里不同，宁缺勿错。
+//  「今天」钱脉搏卡（2026-12-07 方向 A · 纸本主舞台）：
+//  - 暖沙摘要卡（16pt 圆角）与「目标」脉搏卡保持同一套视觉语言；
+//  - 衬线今日支出金额 + 7 日极简迷你柱条 + 一句确定性对比；
+//  - 数字与柱图同源同口径（统计口径，退款冲减），取数失败显示 --，不误报 ¥0。
 //
 
 import SwiftUI
@@ -14,40 +14,56 @@ struct TodayMoneySection: View {
     let overview: HoloTodayOverview
     let onOpenFinance: () -> Void
 
+    static func hasDisplayableData(overview: HoloTodayOverview) -> Bool {
+        let series = overview.recentDailySpend ?? []
+        return series.contains { $0 > 0 } || (overview.spentToday ?? 0) > 0
+    }
+
     private var series: [Decimal] { overview.recentDailySpend ?? [] }
+    private var miniSeries: [Decimal] { Array(series.suffix(7)) }
     private var hasHistory: Bool { series.contains { $0 > 0 } }
 
     var body: some View {
-        if hasHistory || (overview.spentToday ?? 0) > 0 {
-            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                HoloSectionHeader("钱", showTopDivider: true) {
-                    Button("账本") { onOpenFinance() }
-                        .buttonStyle(.holoGhostInk)
-                }
-                HStack(alignment: .firstTextBaseline) {
+        if Self.hasDisplayableData(overview: overview) {
+            Button(action: onOpenFinance) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("今日消费")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                        Spacer(minLength: 4)
+                        Text("账本 ›")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    }
+
+                    Spacer(minLength: 2)
+
                     Text(spentText)
-                        .holoText(.sectionTitle)
+                        .font(.holoEditorialSerifFixed(size: 26, bold: true))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .foregroundStyle(overview.budgetAtRisk ? Color.holoToolError : Color.holoToolText)
-                    Text("今天已花")
-                        .holoText(.metadata)
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                    Spacer()
-                    if overview.budgetAtRisk {
-                        Text("预算超支")
-                            .holoText(.metadata)
-                            .foregroundStyle(Color.holoToolError)
+
+                    if miniSeries.count >= 2 && hasHistory {
+                        miniBars
+                    }
+
+                    if let footer = footerNote {
+                        Text(footer)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(overview.budgetAtRisk ? Color.holoToolError : Color.holoToolTextSecondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
-                if series.count >= 2, hasHistory { bars }
-                if let note = HoloTodaySpendInsight.note(series: series) {
-                    Text(note)
-                        .holoText(.supporting)
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                }
+                .padding(14)
+                .frame(maxWidth: .infinity, minHeight: 132, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .contentShape(Rectangle())
-            .onTapGesture { onOpenFinance() }
+            .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
         }
     }
@@ -58,19 +74,26 @@ struct TodayMoneySection: View {
         return "¥\(formatted)"
     }
 
-    private var bars: some View {
-        let values = series.map { max(($0 as NSDecimalNumber).doubleValue, 0) }
+    private var footerNote: String? {
+        if overview.budgetAtRisk { return "预算超支" }
+        if let note = HoloTodaySpendInsight.note(series: series) { return note }
+        if (overview.spentToday ?? 0) <= 0 { return "今日暂未记账" }
+        return nil
+    }
+
+    private var miniBars: some View {
+        let values = miniSeries.map { max(($0 as NSDecimalNumber).doubleValue, 0) }
         let peak = max(values.max() ?? 1, 1)
-        return HStack(alignment: .bottom, spacing: 4) {
+        return HStack(alignment: .bottom, spacing: 3) {
             ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(index == values.count - 1 ? Color.holoPrimary : Color.holoToolBorder)
-                    .frame(height: max(3, 56 * value / peak))
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(index == values.count - 1 ? Color.holoToolAction : Color.holoToolTextSecondary.opacity(0.28))
+                    .frame(height: max(4, 20 * value / peak))
                     .frame(maxWidth: .infinity)
             }
         }
-        .frame(height: 56, alignment: .bottom)
-        .padding(.top, HoloSpacing.xs)
+        .frame(height: 20, alignment: .bottom)
+        .padding(.vertical, 2)
         .accessibilityHidden(true)
     }
 }

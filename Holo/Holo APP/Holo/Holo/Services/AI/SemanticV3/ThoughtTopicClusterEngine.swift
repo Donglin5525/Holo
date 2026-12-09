@@ -185,7 +185,9 @@ enum ThoughtTopicClusterEngine {
             let fp = fingerprint(memberIDs: component.members)
             let existing = try await store.loadCluster(byFingerprint: fp)
             switch existing?.state {
-            case "rejected", "converted":
+            case "rejected", "converted", "no_topic", "awaiting_relation":
+                // 成员集合（fingerprint）未变化时，已明确判为无主题或已转交关联的簇
+                // 不再原地覆写回 suggested/ready，避免反复触发 topic-name 重复调用。
                 continue
             case "snoozed":
                 let dismissedUntil = existing?.dismissedUntil ?? .distantFuture

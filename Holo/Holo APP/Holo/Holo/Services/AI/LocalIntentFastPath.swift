@@ -527,8 +527,9 @@ enum LocalIntentFastPath {
         "安排一下", "帮我安排", "规划", "计划一下", "有什么", "有哪些", "看看", "查一下",
         "昨天", "前天", "刚才", "刚刚", "已经", "花了", "买了", "消费", "付了", "收入", "报销", "退款", "¥", "￥", "块钱"
     ]
-    private static let createTaskPrefixes = [
-        "帮我提醒我", "请提醒我", "提醒我", "帮我提醒", "记得", "待办：", "待办:", "待办 ", "建个任务", "加个待办", "新建任务"
+    private static let reminderPrefixes = ["帮我提醒我", "请提醒我", "提醒我", "帮我提醒"]
+    private static let createTaskPrefixes = reminderPrefixes + [
+        "记得", "待办：", "待办:", "待办 ", "建个任务", "加个待办", "新建任务"
     ]
 
     private static func matchCreateTask(_ text: String, snapshot: LocalIntentFastPathSnapshot) -> AIParseItem? {
@@ -538,10 +539,12 @@ enum LocalIntentFastPath {
         // 1. 检查是否有显式提醒/待办前缀
         var body = text
         var hasExplicitPrefix = false
+        var hasReminderRequest = false
         for prefix in createTaskPrefixes {
             if let rest = stripPrefix(body, prefix: prefix) {
                 body = rest
                 hasExplicitPrefix = true
+                hasReminderRequest = reminderPrefixes.contains(prefix)
                 break
             }
         }
@@ -563,7 +566,18 @@ enum LocalIntentFastPath {
         }
 
         // 3. 剥离时间表达，提取干净的任务标题
-        let title = stripTimeExpression(from: body)
+        var title = stripTimeExpression(from: body)
+        if !hasReminderRequest, parsedDate != nil {
+            for prefix in reminderPrefixes {
+                if let rest = stripPrefix(title, prefix: prefix) {
+                    title = rest
+                    hasReminderRequest = true
+                    break
+                }
+            }
+        }
+        // 有多个钟点时交给完整解析区分截止时间和提醒时间。
+        if hasExplicitClock, NLDateParser.hasExplicitClock(title) { return nil }
         guard title.count >= 2, title.count <= 20 else { return nil }
 
         // 防止残留纯数字或金额词（如「明天 30元」）
@@ -572,7 +586,11 @@ enum LocalIntentFastPath {
         var data: [String: String] = ["title": title]
         if let date = parsedDate {
             if hasExplicitClock {
-                data["dueDate"] = dueDateTimeFormatter.string(from: date)
+                let clock = dueDateTimeFormatter.string(from: date)
+                data["dueDate"] = clock
+                if hasReminderRequest {
+                    data["reminderDate"] = clock
+                }
             } else {
                 data["dueDate"] = dueDayFormatter.string(from: date)
             }
@@ -592,7 +610,7 @@ enum LocalIntentFastPath {
     private static func stripTimeExpression(from text: String) -> String {
         var result = text
         let patterns = [
-            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])?\s*(?:今早|明早|今晚|明晚|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?:\d{1,2}\s*[:：]\s*\d{2}|\d{1,2}\s*点(?:\s*\d{1,2}\s*分?|\s*半)?|[一二两三四五六七八九十]{1,3}\s*点(?:\s*半)?)"#,
+            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])?\s*(?:今早|明早|今晚|明晚|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?:\#(NLDateParser.colonClockPattern)|\#(NLDateParser.pointClockPattern)|[一二两三四五六七八九十]{1,3}\s*点(?:\s*半)?)"#,
             #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])\s*(?:早上|上午|中午|下午|傍晚|晚上|夜里)?"#,
             #"(?:今早|明早|今晚|明晚|早上|上午|中午|下午|傍晚|晚上|夜里)"#
         ]

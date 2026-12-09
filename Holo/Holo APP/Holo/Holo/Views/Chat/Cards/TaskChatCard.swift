@@ -119,6 +119,7 @@ struct TaskChatCard: View {
                                     .frame(minHeight: 44)
                                     .background(Color.holoToolTextSecondary.opacity(0.1))
                                     .clipShape(Capsule())
+                                    .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
                             .disabled(data.isConfirming)
@@ -134,6 +135,7 @@ struct TaskChatCard: View {
                                 .frame(minHeight: 44)
                                 .background(confirmButtonColor)
                                 .clipShape(Capsule())
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .disabled(data.isConfirming)

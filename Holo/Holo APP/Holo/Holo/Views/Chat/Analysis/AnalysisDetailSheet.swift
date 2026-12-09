@@ -37,9 +37,10 @@ struct AnalysisDetailSheet: View {
             .padding(.horizontal, 24)
             .padding(.top, 10)
             .padding(.bottom, 34)
+                // 弹层高度跟内容走：分析正文长短不一，不再卡在半屏
+                .holoContentFittedSheet(navigationBar: false)
         }
         .background(Color.holoBackground)
-        .presentationDetents([.medium, .large])
         .task {
             buildBlocks()
         }

@@ -443,6 +443,9 @@ enum HoloTodaySnapshotBuilder {
         // MARK: 保持状态（习惯 + 健康紧凑）
 
         let habitRepo = HabitRepository.shared
+        if !habitRepo.isReady {
+            habitRepo.setup()
+        }
         let healthRepo = HealthRepository.shared
         let visibleHabitIDs = HabitStatsDisplaySettings.shared.dashboardVisibleHabitIds
         let activeHabits = habitRepo.activeHabits.filter { !$0.isArchived }

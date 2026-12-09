@@ -61,6 +61,10 @@ final class HoloTodayViewModel: ObservableObject {
     func loadIfNeeded() async {
         guard case .loading = state else { return }
         await CoreDataStack.shared.waitUntilReady()
+        // macOS 冷启动直接进「今天」时，Todo / Habit 仓库可能尚未被各自模块初始化；
+        // 必须在快照构建前显式 setup，避免 activeHabits 等内存缓存为空（R02-02）
+        TodoRepository.shared.setup()
+        HabitRepository.shared.setup()
             #if DEBUG && targetEnvironment(simulator)
             GoalProgressUITestSeeder.seedIfNeeded()
             GoalPaceUITestSeeder.seedIfNeeded()

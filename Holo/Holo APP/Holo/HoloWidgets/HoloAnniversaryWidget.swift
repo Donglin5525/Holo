@@ -22,7 +22,11 @@ struct HoloAnniversaryWidget: Widget {
         }
         .configurationDisplayName(String(localized: "纪念日倒数"))
         .description(String(localized: "重要的日子，提前看见它走来；长按编辑可固定显示某一个纪念日。"))
+        #if os(iOS)
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
+        #else
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        #endif
         .contentMarginsDisabled()
     }
 }
@@ -75,12 +79,14 @@ private struct HoloAnniversaryWidgetView: View {
         Group {
             if entry.entitlement.isPlusActive {
                 switch family {
+                #if os(iOS)
                 case .accessoryCircular:
                     accessoryCircular
                         .containerBackground(for: .widget) { Color.clear }
                 case .accessoryRectangular:
                     accessoryRectangular
                         .containerBackground(for: .widget) { Color.clear }
+                #endif
                 default:
                     Link(destination: anniversariesURL) {
                         if items.isEmpty {

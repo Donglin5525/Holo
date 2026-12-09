@@ -160,7 +160,7 @@ struct HoloSidebarView: View {
             if let onOpenCommandPalette {
                 commandPaletteTrigger(action: onOpenCommandPalette)
                     .padding(.horizontal, isRail ? 10 : 12)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, railCompactPadding ? 6 : 10)
             }
 
             ScrollView(showsIndicators: false) {
@@ -170,7 +170,7 @@ struct HoloSidebarView: View {
                     }
 
                     HoloHairlineDivider()
-                        .padding(.vertical, 10)
+                        .padding(.vertical, railCompactPadding ? 6 : 10)
                         .padding(.horizontal, isRail ? 10 : 10)
 
                     ForEach(HoloSidebarDestination.secondaryItems) { item in
@@ -184,8 +184,8 @@ struct HoloSidebarView: View {
 
             quickCaptureButton
                 .padding(.horizontal, isRail ? 10 : 12)
-                .padding(.top, 10)
-                .padding(.bottom, 14)
+                .padding(.top, railCompactPadding ? 8 : 10)
+                .padding(.bottom, railCompactPadding ? 10 : 14)
         }
         .frame(width: panelWidth)
         .frame(maxHeight: .infinity)
@@ -195,9 +195,18 @@ struct HoloSidebarView: View {
 
     // MARK: - 子视图
 
+    /// macOS 图标窄条在 900×520 最小窗口下需要更紧凑的垂直节奏，避免底部「个人 / 设置」被挤出可视区
+    private var railCompactPadding: Bool {
+        #if os(macOS)
+        return isRail
+        #else
+        return false
+        #endif
+    }
+
     /// 窄条品牌区：展开按钮
     private var railHeader: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: railCompactPadding ? 6 : 10) {
             Circle()
                 .fill(Color.holoToolAction)
                 .frame(width: 7, height: 7)
@@ -208,7 +217,7 @@ struct HoloSidebarView: View {
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(.holoToolTextSecondary)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 36, height: railCompactPadding ? 30 : 36)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(HoloPressStyle())
@@ -219,8 +228,8 @@ struct HoloSidebarView: View {
                 .accessibilityLabel(String(localized: "展开侧边栏"))
             }
         }
-        .padding(.top, 18)
-        .padding(.bottom, 8)
+        .padding(.top, railCompactPadding ? 10 : 18)
+        .padding(.bottom, railCompactPadding ? 6 : 8)
     }
 
     /// 品牌区：衬线 Holo + 朱砂圆点 + 右上角收起按钮（iPadOS 标准位）
@@ -334,7 +343,7 @@ struct HoloSidebarView: View {
                     Image(systemName: item.icon)
                         .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
                         .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 40, height: railCompactPadding ? 34 : 40)
                 } else {
                     HStack(spacing: 10) {
                         Image(systemName: item.icon)

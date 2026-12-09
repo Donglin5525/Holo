@@ -2,12 +2,10 @@
 //  TodayJudgmentSection.swift
 //  Holo
 //
-//  「今天」顶部 AI 判断（2026-12-06 今天页重做）。
-//
-//  - 判断正文里的事实短句（claims）用橙色荧光笔标出，点开看依据（本地真值生成，不是模型写的）；
-//  - 依据下可「准 / 不准」；不准再选原因，回执只陈述真正发生的事；
-//  - 实时对照：短句所指的习惯已打卡、任务已不在待办 → 该短句立刻去高亮变灰，不再当事实陈述；
-//    全部短句都过期 → 整句换成确定性收尾句，不让「早上的判断」在晚上继续说话。
+//  「今天」顶部 AI 判断（2026-12-07 方向 A · 纸本主舞台）：
+//  - 18pt 刊物衬线导语，去掉脏橙色背景涂抹，改为虚线下划线标记可查依据的事实短句；
+//  - 点开短句展开暖沙依据卡片（深墨「准」+ 描边「不准」→ 纠错理由，苔绿回执）；
+//  - 右上「调整节奏」改为半屏抽屉，不在首屏顶部内联撑开输入框。
 //
 
 import SwiftUI
@@ -23,65 +21,105 @@ struct TodayJudgmentSection: View {
     /// 「事实不对」后带用户去核对来源。
     let onReview: (HoloTodayBriefFactRef) -> Void
 
-    @State private var selectedClaim: Int?
+    @State private var selectedClaimKey: String?
     @State private var isAskingReason = false
     @State private var receipt: String?
-    @State private var isReplanExpanded = false
+    @State private var isReplanSheetPresented = false
     @State private var replanDraft = ""
     @FocusState private var isReplanFocused: Bool
 
     private let quickMoods = ["今天很忙", "有点累", "今晚有空"]
     private static let claimScheme = "holo-claim"
 
+    private func claimKey(_ claim: HoloTodayBriefClaim) -> String {
+        "\(claim.fact.lowercased())|\(claim.text)"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.md) {
+        VStack(alignment: .leading, spacing: HoloSpacing.sm + 2) {
             headerRow
-            if isReplanExpanded { replanComposer }
 
             if let brief {
                 let resolved = HoloTodayBriefClaimResolver.resolve(
                     openingLine: brief.payload.openingLine, claims: brief.payload.claims, facts: liveFacts)
-                openingText(brief.payload.openingLine, resolved: resolved)
-                if let index = selectedClaim, resolved.indices.contains(index),
-                   case .live(let evidence) = resolved[index].state {
-                    evidencePanel(claim: resolved[index].source, evidence: evidence)
+                let fullyStale = HoloTodayBriefClaimResolver.isFullyStale(resolved)
+                let hasLiveClaim = resolved.contains {
+                    if case .live = $0.state { return true }
+                    return false
                 }
+                let activeSelection: (claim: HoloTodayBriefClaim, evidence: HoloTodayBriefClaimEvidence)? = {
+                    guard let key = selectedClaimKey else { return nil }
+                    for item in resolved where claimKey(item.source) == key {
+                        if case .live(let evidence) = item.state {
+                            return (item.source, evidence)
+                        }
+                    }
+                    return nil
+                }()
+
+                openingText(brief.payload.openingLine, resolved: resolved, fullyStale: fullyStale)
+                    .opacity(isLoading ? 0.55 : 1)
+
+                if !fullyStale && hasLiveClaim && activeSelection == nil && receipt == nil && !isLoading {
+                    Text("点带虚线的判断短句，可查依据与纠错")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.85))
+                }
+
+                if let activeSelection {
+                    evidencePanel(claim: activeSelection.claim, evidence: activeSelection.evidence)
+                }
+
                 if let receipt {
                     Text(receipt)
-                        .holoText(.metadata)
-                        .foregroundStyle(Color.holoToolAction)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.holoSuccessText)
                         .transition(.opacity)
                 }
-                if let avoid = brief.payload.avoidNote, !avoid.isEmpty,
-                   !HoloTodayBriefClaimResolver.isFullyStale(resolved) {
+
+                if let avoid = brief.payload.avoidNote, !avoid.isEmpty, !fullyStale {
                     avoidRow(avoid)
                 }
             } else if isLoading {
                 Text("正在梳理今天…")
-                    .holoText(.supporting)
+                    .font(.holoEditorialSerifFixed(size: 17))
                     .foregroundStyle(Color.holoToolTextSecondary)
-                    .padding(.vertical, HoloSpacing.sm)
+                    .padding(.vertical, HoloSpacing.xs)
             }
         }
-        .animation(HoloAnimation.quick, value: isReplanExpanded)
-        .animation(HoloAnimation.quick, value: selectedClaim)
+        .animation(HoloAnimation.quick, value: selectedClaimKey)
         .animation(HoloAnimation.quick, value: isAskingReason)
+        .animation(HoloAnimation.quick, value: receipt)
+        .onChange(of: brief?.generatedAt) { _, _ in
+            selectedClaimKey = nil
+            isAskingReason = false
+            receipt = nil
+        }
+        .sheet(isPresented: $isReplanSheetPresented) {
+            replanSheet
+                .holoSheetWidth(.form)
+        }
     }
 
-    // MARK: - 正文（荧光笔短句）
+    // MARK: - 正文（衬线导语 + 虚线短句）
 
-    private func openingText(_ line: String, resolved: [HoloTodayBriefResolvedClaim]) -> some View {
-        let fullyStale = HoloTodayBriefClaimResolver.isFullyStale(resolved)
+    private func openingText(
+        _ line: String,
+        resolved: [HoloTodayBriefResolvedClaim],
+        fullyStale: Bool
+    ) -> some View {
         let display = fullyStale ? Self.closingLine : line
         return Text(fullyStale ? AttributedString(display) : attributed(line, resolved: resolved))
-            .holoText(.body)
+            .font(.holoEditorialSerifFixed(size: 18, bold: false))
             .foregroundStyle(Color.holoToolText)
-            .lineSpacing(6)
-            .tint(Color.holoToolText) // 链接默认染成强调色；荧光笔标记里文字保持墨色
+            .lineSpacing(7)
+            .tint(Color.holoToolText) // 链接默认染成强调色；导语保持墨色文字
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.openURL, OpenURLAction { url in
-                guard url.scheme == Self.claimScheme, let i = Int(url.host ?? "") else { return .systemAction }
-                toggleClaim(i)
+                guard url.scheme == Self.claimScheme,
+                      let i = Int(url.host ?? ""),
+                      resolved.indices.contains(i) else { return .systemAction }
+                toggleClaim(resolved[i].source)
                 return .handled
             })
             .accessibilityIdentifier("today-brief-opening")
@@ -94,35 +132,57 @@ struct TodayJudgmentSection: View {
         var result = AttributedString(line)
         for (index, claim) in resolved.enumerated() {
             guard let range = Range(claim.range, in: line),
-                  let attrRange = result.range(of: String(line[range])) else { continue }
+                  let lower = AttributedString.Index(range.lowerBound, within: result),
+                  let upper = AttributedString.Index(range.upperBound, within: result) else { continue }
+            let attrRange = lower..<upper
             switch claim.state {
             case .live:
-                result[attrRange].backgroundColor = Color.holoPrimary.opacity(selectedClaim == index ? 0.34 : 0.20)
+                let isSelected = (selectedClaimKey == claimKey(claim.source))
+                result[attrRange].foregroundColor = isSelected ? Color.holoToolAction : Color.holoToolText
+                result[attrRange].underlineStyle = Text.LineStyle(
+                    pattern: isSelected ? .solid : .dash,
+                    color: isSelected ? Color.holoToolAction : Color.holoToolAction.opacity(0.65)
+                )
                 result[attrRange].link = URL(string: "\(Self.claimScheme)://\(index)")
-                result[attrRange].underlineStyle = nil
             case .stale:
                 result[attrRange].foregroundColor = Color.holoToolTextSecondary
+                result[attrRange].strikethroughStyle = .single
+                result[attrRange].underlineStyle = nil
             }
         }
         return result
     }
 
-    private func toggleClaim(_ index: Int) {
+    private func toggleClaim(_ claim: HoloTodayBriefClaim) {
+        let key = claimKey(claim)
         receipt = nil
         isAskingReason = false
-        selectedClaim = (selectedClaim == index) ? nil : index
+        selectedClaimKey = (selectedClaimKey == key) ? nil : key
     }
 
-    // MARK: - 依据与纠错
+    private func showReceipt(_ message: String) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        receipt = trimmed
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if receipt == trimmed { receipt = nil }
+        }
+    }
+
+    // MARK: - 依据与纠错（暖沙卡片）
 
     private func evidencePanel(claim: HoloTodayBriefClaim, evidence: HoloTodayBriefClaimEvidence) -> some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            Text("依据：\(evidence.detail)")
-                .holoText(.supporting)
-                .foregroundStyle(Color.holoToolText)
-            Text("来自 \(evidence.source)")
-                .holoText(.metadata)
-                .foregroundStyle(Color.holoToolTextSecondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("依据：\(evidence.detail)")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.holoToolText)
+                    .lineSpacing(3)
+                Text("来自 \(evidence.source)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            }
 
             if isAskingReason {
                 HStack(spacing: HoloSpacing.xs) {
@@ -132,84 +192,142 @@ struct TodayJudgmentSection: View {
                 }
             } else {
                 HStack(spacing: HoloSpacing.xs) {
-                    Button("准") {
-                        receipt = "好。"
-                        selectedClaim = nil
+                    Button {
+                        showReceipt("好，继续按这个节奏走。")
+                        selectedClaimKey = nil
+                    } label: {
+                        Text("准")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolBackground)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 36)
+                            .background(Color.holoToolText, in: Capsule())
                     }
-                    .buttonStyle(.holoSecondary)
-                    .frame(minWidth: 64)
-                    Button("不准") { isAskingReason = true }
-                        .buttonStyle(.holoGhostInk)
+                    .buttonStyle(.plain)
+
+                    Button {
+                        isAskingReason = true
+                    } label: {
+                        Text("不准")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Color.holoToolText)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(Color.holoToolSurface, in: Capsule())
+                            .overlay {
+                                Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
+                            }
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
-        .padding(HoloSpacing.sm + 2)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
+        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .transition(.opacity)
     }
 
     private func reasonButton(
         _ title: String, _ reason: HoloTodayClaimFeedbackReason, _ claim: HoloTodayBriefClaim
     ) -> some View {
-        Button(title) {
+        Button {
             let outcome = onClaimFeedback(claim, reason)
-            receipt = outcome.message
-            selectedClaim = nil
+            showReceipt(outcome.message)
+            selectedClaimKey = nil
             isAskingReason = false
             if let target = outcome.reviewTarget { onReview(target) }
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.holoToolText)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 36)
+                .background(Color.holoToolSurface, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
+                }
         }
-        .buttonStyle(.holoSecondary)
+        .buttonStyle(.plain)
     }
 
     private func avoidRow(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: HoloSpacing.xs) {
             Image(systemName: "minus.circle")
-                .holoIconSize(.sm, weight: .regular)
+                .holoIconSize(.xs, weight: .regular)
                 .foregroundStyle(Color.holoToolTextSecondary)
             Text(text)
-                .holoText(.supporting)
+                .font(.system(size: 12.5))
                 .foregroundStyle(Color.holoToolTextSecondary)
                 .lineSpacing(3)
         }
-        .padding(.top, HoloSpacing.xs)
+        .padding(.top, 2)
     }
 
-    // MARK: - 头部与重排
+    // MARK: - 头部与半屏调整节奏抽屉
 
     private var headerRow: some View {
         HStack(alignment: .center, spacing: HoloSpacing.sm) {
             HoloAIBadge(title: "今日判断")
             Spacer()
-            Button(isReplanExpanded ? "收起" : "调整一下") {
-                isReplanExpanded.toggle()
-                isReplanFocused = isReplanExpanded
+            if isLoading {
+                HStack(spacing: 5) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("正在重排…")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+                .frame(minHeight: 32)
+            } else {
+                Button {
+                    isReplanSheetPresented = true
+                } label: {
+                    Text("调整节奏")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("today-replan-toggle")
             }
-            .buttonStyle(.holoGhostInk)
-            .accessibilityIdentifier("today-replan-toggle")
         }
     }
 
-    private var replanComposer: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+    private var replanSheet: some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.md) {
+            HStack {
+                Text("告诉 Holo 现在的状态")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Color.holoToolText)
+                Spacer()
+                Button("取消") {
+                    isReplanSheetPresented = false
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .buttonStyle(.plain)
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: HoloSpacing.xs) {
                     ForEach(quickMoods, id: \.self) { mood in
-                        Button { submitReplan(mood) } label: {
+                        Button {
+                            submitReplan(mood)
+                        } label: {
                             Text(mood)
-                                .holoText(.metadata)
+                                .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(Color.holoToolText)
-                                .padding(.horizontal, HoloSpacing.sm + 4)
-                                .padding(.vertical, 8)
-                                .frame(minHeight: 36)
-                                .background(Color.holoToolSurface)
-                                .clipShape(Capsule())
-                                .overlay { Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.75) }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 38)
+                                .background(Color.holoToolInset, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
+
             HStack(spacing: HoloSpacing.sm) {
                 TextField("比如：晚上回得晚，留两件轻的", text: $replanDraft)
                     .focused($isReplanFocused)
@@ -225,22 +343,33 @@ struct TodayJudgmentSection: View {
                     }
                     .submitLabel(.send)
                     .onSubmit { submitReplan(replanDraft) }
+
                 Button("重排") { submitReplan(replanDraft) }
                     .buttonStyle(.holoPrimary)
                     .disabled(replanDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoading)
             }
+
+            Spacer(minLength: 0)
         }
-        .padding(.bottom, HoloSpacing.xs)
+        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.top, HoloSpacing.lg)
+        .padding(.bottom, HoloSpacing.md)
+        .background(Color.holoToolBackground.ignoresSafeArea())
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            isReplanFocused = true
+        }
     }
 
     private func submitReplan(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         isReplanFocused = false
-        isReplanExpanded = false
+        isReplanSheetPresented = false
         replanDraft = ""
         receipt = nil
-        selectedClaim = nil
+        selectedClaimKey = nil
         onReplan(trimmed)
     }
 }

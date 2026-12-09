@@ -26,6 +26,7 @@ struct FocusModuleView: View {
             )
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
+            .holoContentColumn(paintsBackground: false)
 
             Group {
                 switch sub {
@@ -99,8 +100,12 @@ private struct FocusStartPage: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
+            .holoContentColumn(paintsBackground: false)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { startBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            startBar
+                .holoContentColumn(paintsBackground: false)
+        }
     }
 
     /// 贴底的开始区：主按钮永远在拇指够得着的地方，不随内容滚走

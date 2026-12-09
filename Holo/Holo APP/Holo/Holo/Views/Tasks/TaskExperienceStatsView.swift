@@ -17,16 +17,27 @@ struct TaskExperienceStatsView: View {
     @StateObject private var model = TaskStatsViewModel()
     @Environment(\.holoMotionSurfaceIsActive) private var surfaceActive
 
-    /// 明细弹层状态
-    @State private var drilldown: DrilldownKind? = nil
-    @State private var bucketDrilldown: TaskAnalyticsBucketStat? = nil
-    @State private var listDrilldown: TaskListBreakdownStat? = nil
-    /// 全期趋势明细（「查看趋势明细」按钮）
-    @State private var showTrendDrilldown = false
+    /// 明细弹层单通道（macOS 上同节点并列多个 .sheet 会互相吞掉触发信号）
+    private enum ActiveSheet: Identifiable {
+        case drilldown(DrilldownKind)
+        case bucket(TaskAnalyticsBucketStat)
+        case trend(TaskAnalyticsSnapshot)
+        case list(TaskListBreakdownStat)
+        case matter(TaskMatterBreakdownStat)
+
+        var id: String {
+            switch self {
+            case .drilldown(let kind): return "drilldown-\(kind.rawValue)"
+            case .bucket(let bucket): return "bucket-\(bucket.start.timeIntervalSince1970)"
+            case .trend: return "trend"
+            case .list(let stat): return "list-\(stat.id)"
+            case .matter(let stat): return "matter-\(stat.id)"
+            }
+        }
+    }
+    @State private var activeSheet: ActiveSheet? = nil
     /// 趋势卡视角：数量双柱 ⇄ 到期完成率折线
     @State private var trendMode: TaskStatsTrendChart.Mode = .counts
-    /// 事项完成明细弹层（P2）
-    @State private var matterDrilldown: TaskMatterBreakdownStat? = nil
     /// 热力图选中日（P2；nil=未选）
     @State private var selectedListSegmentID: String?
     @State private var selectedHeatDay: CalendarHeatmapGridView.Day? = nil
@@ -79,10 +90,18 @@ struct TaskExperienceStatsView: View {
                 }
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.top, HoloSpacing.md)
+                #if os(macOS)
+                .padding(.bottom, 36)
+                .holoContentColumn(paintsBackground: false)
+                #else
                 .padding(.bottom, 100)
+                .holoContentColumn(paintsBackground: false)
+                #endif
 
                 // 右下浮动「新增」让位：expanded 宽无底部栏时浮钮整体更高，末卡需额外 96pt 才不被压住
+                #if !os(macOS)
                 Color.clear.frame(height: 96)
+                #endif
             }
         }
         .background(Color.holoBackground)
@@ -101,22 +120,24 @@ struct TaskExperienceStatsView: View {
             selectedListSegmentID = nil
             selectedHeatDay = nil
         }
-        .sheet(item: $drilldown) { kind in
-            TaskStatsDrilldownSheet(model: model, kind: kind, repository: repository)
-        }
-        .sheet(item: $bucketDrilldown) { bucket in
-            TaskStatsBucketDrilldownSheet(model: model, bucket: bucket)
-        }
-        .sheet(isPresented: $showTrendDrilldown) {
-            if let analytics = model.analytics {
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .drilldown(let kind):
+                TaskStatsDrilldownSheet(model: model, kind: kind, repository: repository)
+                    .holoSheetWidth(.form)
+            case .bucket(let bucket):
+                TaskStatsBucketDrilldownSheet(model: model, bucket: bucket)
+                    .holoSheetWidth(.form)
+            case .trend(let analytics):
                 TaskStatsTrendDrilldownSheet(model: model, analytics: analytics)
+                    .holoSheetWidth(.wide)
+            case .list(let stat):
+                TaskStatsListDrilldownSheet(model: model, stat: stat)
+                    .holoSheetWidth(.form)
+            case .matter(let stat):
+                TaskStatsMatterDrilldownSheet(model: model, stat: stat)
+                    .holoSheetWidth(.form)
             }
-        }
-        .sheet(item: $listDrilldown) { stat in
-            TaskStatsListDrilldownSheet(model: model, stat: stat)
-        }
-        .sheet(item: $matterDrilldown) { stat in
-            TaskStatsMatterDrilldownSheet(model: model, stat: stat)
         }
     }
 
@@ -234,11 +255,9 @@ struct TaskExperienceStatsView: View {
     @ViewBuilder
     private var customPickers: some View {
         VStack(spacing: HoloSpacing.xs) {
-            HStack(spacing: HoloSpacing.sm) {
-                DatePicker(String(localized: "开始"), selection: $model.customStart, displayedComponents: [.date])
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
-                DatePicker(String(localized: "结束"), selection: $model.customEnd, displayedComponents: [.date])
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: HoloSpacing.sm) { customDateFields }
+                VStack(alignment: .leading, spacing: HoloSpacing.sm) { customDateFields }
             }
             if let message = model.customValidationMessage {
                 Text(message)
@@ -247,6 +266,27 @@ struct TaskExperienceStatsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    @ViewBuilder
+    private var customDateFields: some View {
+        customDatePicker(String(localized: "开始"), selection: $model.customStart)
+        customDatePicker(String(localized: "结束"), selection: $model.customEnd)
+    }
+
+    private func customDatePicker(_ title: String, selection: Binding<Date>) -> some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
+            Text(title)
+                .font(.holoCaption)
+                .foregroundColor(.holoTextSecondary)
+                .accessibilityHidden(true)
+            DatePicker(title, selection: selection, displayedComponents: [.date])
+                .datePickerStyle(.compact)
+                .labelsHidden()
+                .fixedSize(horizontal: true, vertical: false)
+                .environment(\.locale, Locale(identifier: "zh_CN"))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 指标卡（这段时间推进了多少）
@@ -267,7 +307,7 @@ struct TaskExperienceStatsView: View {
                         previous: analytics.comparison.completedPrevious
                     )
                 ) {
-                    drilldown = .completed
+                    activeSheet = .drilldown(.completed)
                 }
                 statBlock(
                     title: String(localized: "完成率"),
@@ -278,7 +318,7 @@ struct TaskExperienceStatsView: View {
                         analytics.comparison.previousDueCompletionRate
                     )
                 ) {
-                    drilldown = .onTimeDenominator
+                    activeSheet = .drilldown(.onTimeDenominator)
                 }
                 statBlock(
                     title: String(localized: "新增"),
@@ -288,7 +328,7 @@ struct TaskExperienceStatsView: View {
                         previous: analytics.comparison.createdPrevious
                     )
                 ) {
-                    drilldown = .created
+                    activeSheet = .drilldown(.created)
                 }
                 statBlock(
                     title: String(localized: "按时率"),
@@ -299,7 +339,7 @@ struct TaskExperienceStatsView: View {
                         analytics.comparison.previousOnTimeRate
                     )
                 ) {
-                    drilldown = .onTimeDenominator
+                    activeSheet = .drilldown(.onTimeDenominator)
                 }
             }
 
@@ -430,13 +470,13 @@ struct TaskExperienceStatsView: View {
                 }
 
                 TaskStatsTrendChart(buckets: analytics.buckets, mode: trendMode) { bucket in
-                    bucketDrilldown = bucket
+                    activeSheet = .bucket(bucket)
                 }
             }
 
             if !isTrendEmpty(analytics) {
                 Button {
-                    showTrendDrilldown = true
+                    activeSheet = .trend(analytics)
                 } label: {
                     Label(String(localized: "查看趋势明细"), systemImage: "list.bullet")
                         .font(.holoCaption)
@@ -623,7 +663,7 @@ struct TaskExperienceStatsView: View {
 
                 ForEach(Array(analytics.listBreakdown.enumerated()), id: \.element.id) { index, stat in
                     Button {
-                        listDrilldown = stat
+                        activeSheet = .list(stat)
                     } label: {
                         HStack(spacing: 8) {
                             Circle()
@@ -679,7 +719,7 @@ struct TaskExperienceStatsView: View {
                 let maxCount = analytics.matterBreakdown.map(\.count).max() ?? 1
                 ForEach(Array(analytics.matterBreakdown.prefix(6))) { stat in
                     Button {
-                        matterDrilldown = stat
+                        activeSheet = .matter(stat)
                     } label: {
                         VStack(spacing: 4) {
                             HStack {
@@ -811,21 +851,21 @@ struct TaskExperienceStatsView: View {
                 count: analytics.attention.overdueIDs.count,
                 action: String(localized: "打开逾期任务")
             ) {
-                drilldown = .attentionOverdue
+                activeSheet = .drilldown(.attentionOverdue)
             }
             attentionRow(
                 title: String(localized: "重要未安排时段"),
                 count: analytics.attention.importantUnscheduledIDs.count,
                 action: String(localized: "直接安排时段")
             ) {
-                drilldown = .attentionUnscheduled
+                activeSheet = .drilldown(.attentionUnscheduled)
             }
             attentionRow(
                 title: String(localized: "待确认"),
                 count: analytics.attention.unclassifiedIDs.count,
                 action: String(localized: "查看列表")
             ) {
-                drilldown = .attentionUnclassified
+                activeSheet = .drilldown(.attentionUnclassified)
             }
 
             Text("三组之间可能有重叠，不能相加为任务总数")
@@ -922,7 +962,7 @@ struct TaskExperienceStatsView: View {
         VStack(alignment: .leading, spacing: 6) {
             if !analytics.missingCompletedAtIDs.isEmpty {
                 Button {
-                    drilldown = .missingTime
+                    activeSheet = .drilldown(.missingTime)
                 } label: {
                     Text(String(localized: "有 \(analytics.missingCompletedAtIDs.count) 项已完成任务缺少完成时间，未计入统计，点击查看"))
                         .font(.holoTinyLabel)

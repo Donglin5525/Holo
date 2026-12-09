@@ -308,6 +308,12 @@ struct TodayNumericInputSheet: View {
                         .font(.system(size: 32, weight: .semibold))
                         .monospacedDigit()
                         .multilineTextAlignment(.center)
+                        .onSubmit {
+                            if let val = Double(inputText.trimmingCharacters(in: .whitespacesAndNewlines)), val >= 0 {
+                                onSave(val)
+                                dismiss()
+                            }
+                        }
                         #if canImport(UIKit)
                         .keyboardType(.decimalPad)
                         #endif

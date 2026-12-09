@@ -221,7 +221,8 @@ struct GoalDomainPickerSheet: View {
                 .padding(.bottom, 20)
             }
         }
-        .presentationDetents([.medium])
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents([.medium, .large])
     }
 
     private func domainRow(_ domain: GoalDomain) -> some View {

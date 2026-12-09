@@ -943,7 +943,8 @@ struct HabitMeasureInputSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .presentationDetents([.height(300)])
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents([.height(300), .large])
         .onAppear { focusedField = .value }
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving || hasUnsavedChanges)
@@ -1013,6 +1014,9 @@ private struct RetroactiveHabitPicker: View {
         model.todayRows.filter { !$0.isBadHabit }
     }
 
+    /// 首行高度（行高一致，用作所有行的行高）
+    @State private var rowHeight: CGFloat = 0
+
     var body: some View {
         NavigationStack {
             List(eligibleRows) { row in
@@ -1038,9 +1042,13 @@ private struct RetroactiveHabitPicker: View {
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(Color.holoToolSurface)
+                // List 量不到自身内容高度：量首行高度，行数 × 行高交给弹层
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
             }
             .holoFormSurface()
             .presentationBackground(Color.holoToolBackground)
+            // 习惯多时不再卡在半屏、最后一个习惯被切掉：弹层高度 = 列表上下留白 + 行数 × 行高
+            .holoContentFittedSheet(navigationBar: true, contentHeight: pickerContentHeight)
             .navigationTitle(String(localized: "选择要补录的习惯"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -1052,7 +1060,12 @@ private struct RetroactiveHabitPicker: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+    }
+
+    /// 列表内容高度（insetGrouped 列表上下各约 30pt 留白）
+    private var pickerContentHeight: CGFloat? {
+        guard rowHeight > 0 else { return nil }
+        return 60 + rowHeight * CGFloat(eligibleRows.count)
     }
 
     /// 实际动作按既有资格区分（V2 §5.2：入口统一叫补录，动作再分补签/补记）

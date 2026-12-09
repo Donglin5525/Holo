@@ -117,6 +117,7 @@ struct AccountListView: View {
                 #endif
 
                 pageSwitcher
+                    .holoContentColumn(paintsBackground: false)
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: HoloSpacing.md) {
@@ -129,13 +130,19 @@ struct AccountListView: View {
                     }
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.xs)
+                    #if os(macOS)
+                    .padding(.bottom, 36)
+                    #endif
+                    .holoContentColumn(paintsBackground: false)
                 }
             }
             // 背景贯穿到导航栏/状态栏后面，避免玻璃导航栏下露出黑底
             .background(Color.holoBackground.ignoresSafeArea())
+            #if !os(macOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 88)
             }
+            #endif
             #if canImport(UIKit)
             .toolbar(.hidden, for: .navigationBar)
             #endif
@@ -144,14 +151,23 @@ struct AccountListView: View {
                     AccountDetailView(account: account)
                 }
             }
+            #if os(macOS)
+            .sheet(item: macUnifiedSheetBinding) { sheet in
+                macUnifiedSheetContent(sheet)
+                    .buttonStyle(.plain)
+            }
+            #else
             .sheet(isPresented: $showAddAccount) {
                 AddAccountSheet(mode: .create) { _ in loadData() }
+                    .holoSheetWidth(.form)
             }
             .sheet(isPresented: $showAddProject) {
                 AddProjectSheet(mode: .create) { }
+                    .holoSheetWidth(.form)
             }
             .sheet(item: $editingAccount) { account in
                 AddAccountSheet(mode: .edit(account)) { _ in loadData() }
+                    .holoSheetWidth(.form)
             }
             .sheet(item: $adjustingAccount) { account in
                 ReconcileSheet(
@@ -162,7 +178,9 @@ struct AccountListView: View {
                     },
                     onComplete: { loadData() }
                 )
+                .holoSheetWidth(.form)
             }
+            #endif
             .alert("操作失败", isPresented: $showError) {
                 Button("确定", role: .cancel) {}
             } message: {
@@ -185,6 +203,68 @@ struct AccountListView: View {
             }
         }
     }
+
+    #if os(macOS)
+    private enum MacAccountListSheet: Identifiable {
+        case addAccount
+        case addProject
+        case editAccount(Account)
+        case adjustAccount(Account)
+
+        var id: String {
+            switch self {
+            case .addAccount: return "addAccount"
+            case .addProject: return "addProject"
+            case .editAccount(let a): return "edit-\(a.id.uuidString)"
+            case .adjustAccount(let a): return "adjust-\(a.id.uuidString)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacAccountListSheet?> {
+        Binding(
+            get: {
+                if showAddAccount { return .addAccount }
+                if showAddProject { return .addProject }
+                if let a = editingAccount { return .editAccount(a) }
+                if let a = adjustingAccount { return .adjustAccount(a) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showAddAccount { showAddAccount = false; return }
+                if showAddProject { showAddProject = false; return }
+                if editingAccount != nil { editingAccount = nil; return }
+                if adjustingAccount != nil { adjustingAccount = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacAccountListSheet) -> some View {
+        switch sheet {
+        case .addAccount:
+            AddAccountSheet(mode: .create) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .addProject:
+            AddProjectSheet(mode: .create) { }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .editAccount(let account):
+            AddAccountSheet(mode: .edit(account)) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .adjustAccount(let account):
+            ReconcileSheet(
+                account: account,
+                onEditInitialBalance: { target in
+                    adjustingAccount = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { editingAccount = target }
+                },
+                onComplete: { loadData() }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        }
+    }
+    #endif
 
     // MARK: - 页面切换条（账户 | 项目，与分析页下划线 Tab 同款样式）
 

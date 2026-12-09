@@ -58,6 +58,7 @@ struct FocusStatsView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 40)
+            .holoContentColumn(paintsBackground: false)
         }
         .task(id: sessions.count) { loadContrast() }
     }

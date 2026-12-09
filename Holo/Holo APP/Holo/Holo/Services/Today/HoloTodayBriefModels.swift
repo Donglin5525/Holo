@@ -20,6 +20,46 @@ nonisolated enum HoloTodayBriefSource: String, Codable, Sendable, Equatable {
     case deterministicFallback
 }
 
+nonisolated enum HoloTodayBriefEventCategory: String, Codable, Sendable, Equatable {
+    case past
+    case wish
+    case constraint
+    case commitment
+    case cancelled
+}
+
+nonisolated struct HoloTodayBriefEventAssessment: Codable, Sendable, Equatable {
+    var eventID: String
+    var category: HoloTodayBriefEventCategory
+    var targetDate: String?
+    var timeConstraint: String?
+    var cancelsEventIDs: [String]
+
+    init(
+        eventID: String,
+        category: HoloTodayBriefEventCategory,
+        targetDate: String? = nil,
+        timeConstraint: String? = nil,
+        cancelsEventIDs: [String] = []
+    ) {
+        self.eventID = eventID
+        self.category = category
+        self.targetDate = targetDate
+        self.timeConstraint = timeConstraint
+        self.cancelsEventIDs = cancelsEventIDs
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        eventID = try c.decode(String.self, forKey: .eventID)
+        let rawCategory = try c.decode(String.self, forKey: .category).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        category = HoloTodayBriefEventCategory(rawValue: rawCategory) ?? .past
+        targetDate = try c.decodeIfPresent(String.self, forKey: .targetDate)
+        timeConstraint = try c.decodeIfPresent(String.self, forKey: .timeConstraint)
+        cancelsEventIDs = try c.decodeIfPresent([String].self, forKey: .cancelsEventIDs) ?? []
+    }
+}
+
 nonisolated struct HoloTodayBriefActionItem: Codable, Sendable, Equatable, Identifiable {
     var id: String
     var title: String
@@ -27,6 +67,7 @@ nonisolated struct HoloTodayBriefActionItem: Codable, Sendable, Equatable, Ident
     var kind: HoloTodayBriefItemKind
     var habitID: String?
     var taskID: String?
+    var sourceEventID: String?
 
     init(
         id: String,
@@ -34,7 +75,8 @@ nonisolated struct HoloTodayBriefActionItem: Codable, Sendable, Equatable, Ident
         reason: String,
         kind: HoloTodayBriefItemKind,
         habitID: String? = nil,
-        taskID: String? = nil
+        taskID: String? = nil,
+        sourceEventID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -42,11 +84,13 @@ nonisolated struct HoloTodayBriefActionItem: Codable, Sendable, Equatable, Ident
         self.kind = kind
         self.habitID = habitID
         self.taskID = taskID
+        self.sourceEventID = sourceEventID
     }
 }
 
 nonisolated struct HoloTodayBriefPayload: Codable, Sendable, Equatable {
     var schemaVersion: Int
+    var eventAssessments: [HoloTodayBriefEventAssessment]
     var openingLine: String
     var items: [HoloTodayBriefActionItem]
     var avoidNote: String?
@@ -55,12 +99,14 @@ nonisolated struct HoloTodayBriefPayload: Codable, Sendable, Equatable {
 
     init(
         schemaVersion: Int,
+        eventAssessments: [HoloTodayBriefEventAssessment] = [],
         openingLine: String,
         items: [HoloTodayBriefActionItem],
         avoidNote: String?,
         claims: [HoloTodayBriefClaim] = []
     ) {
         self.schemaVersion = schemaVersion
+        self.eventAssessments = eventAssessments
         self.openingLine = openingLine
         self.items = items
         self.avoidNote = avoidNote
@@ -68,12 +114,13 @@ nonisolated struct HoloTodayBriefPayload: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, openingLine, items, avoidNote, claims
+        case schemaVersion, eventAssessments, openingLine, items, avoidNote, claims
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        eventAssessments = try c.decodeIfPresent([HoloTodayBriefEventAssessment].self, forKey: .eventAssessments) ?? []
         openingLine = try c.decode(String.self, forKey: .openingLine)
         items = try c.decode([HoloTodayBriefActionItem].self, forKey: .items)
         avoidNote = try c.decodeIfPresent(String.self, forKey: .avoidNote)
@@ -114,6 +161,7 @@ nonisolated struct HoloTodayBriefRecord: Codable, Sendable, Equatable {
 nonisolated struct HoloTodayBriefRequestPayload: Codable, Sendable, Equatable {
     var schemaVersion: Int
     var dayKey: String
+    var weekday: String
     var isWeekend: Bool
     var sleepCoverage: FeatureCoverage
     var financeDiscretionary: FinanceDiscretionarySummary
@@ -128,6 +176,7 @@ nonisolated struct HoloTodayBriefRequestPayload: Codable, Sendable, Equatable {
     init(snapshot: HoloSharedUnderstandingSnapshot, userNote: String? = nil) {
         self.schemaVersion = 1
         self.dayKey = snapshot.dayKey
+        self.weekday = snapshot.weekday ?? HoloShortTermEventLedger.weekdayName(fromDayKey: snapshot.dayKey) ?? ""
         self.isWeekend = snapshot.isWeekend
         self.sleepCoverage = snapshot.sleepCoverage
         self.financeDiscretionary = snapshot.financeDiscretionary
@@ -159,10 +208,19 @@ nonisolated enum HoloTodayBriefParser {
 
     private struct RawEnvelope: Decodable {
         var schemaVersion: Int?
+        var eventAssessments: [RawAssessment]?
         var openingLine: String?
         var items: [RawItem]?
         var avoidNote: String?
         var claims: [HoloTodayBriefClaim]?
+    }
+
+    private struct RawAssessment: Decodable {
+        var eventID: String?
+        var category: String?
+        var targetDate: String?
+        var timeConstraint: String?
+        var cancelsEventIDs: [String]?
     }
 
     private struct RawItem: Decodable {
@@ -172,6 +230,7 @@ nonisolated enum HoloTodayBriefParser {
         var kind: String?
         var habitID: String?
         var taskID: String?
+        var sourceEventID: String?
     }
 
     static func parse(from raw: String) throws -> HoloTodayBriefPayload {
@@ -210,15 +269,37 @@ nonisolated enum HoloTodayBriefParser {
             let kind = HoloTodayBriefItemKind(rawValue: rawItem.kind ?? "") ?? .habit
             let habitID = rawItem.habitID?.trimmingCharacters(in: .whitespacesAndNewlines)
             let taskID = rawItem.taskID?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sourceEventID = rawItem.sourceEventID?.trimmingCharacters(in: .whitespacesAndNewlines)
             parsedItems.append(HoloTodayBriefActionItem(
                 id: finalID,
                 title: String(title.prefix(32)),
                 reason: String(reason.prefix(48)),
                 kind: kind,
                 habitID: (habitID?.isEmpty == false) ? habitID : nil,
-                taskID: (taskID?.isEmpty == false) ? taskID : nil
+                taskID: (taskID?.isEmpty == false) ? taskID : nil,
+                sourceEventID: (sourceEventID?.isEmpty == false) ? sourceEventID : nil
             ))
             if parsedItems.count >= 3 { break }
+        }
+
+        let parsedAssessments: [HoloTodayBriefEventAssessment] = (envelope.eventAssessments ?? []).compactMap { raw in
+            guard let eventID = raw.eventID?.trimmingCharacters(in: .whitespacesAndNewlines), !eventID.isEmpty else {
+                return nil
+            }
+            let rawCat = raw.category?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "past"
+            let category = HoloTodayBriefEventCategory(rawValue: rawCat) ?? .past
+            let targetDate = raw.targetDate?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let timeConstraint = raw.timeConstraint?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cancels = (raw.cancelsEventIDs ?? [])
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            return HoloTodayBriefEventAssessment(
+                eventID: eventID,
+                category: category,
+                targetDate: (targetDate?.isEmpty == false) ? targetDate : nil,
+                timeConstraint: (timeConstraint?.isEmpty == false) ? timeConstraint : nil,
+                cancelsEventIDs: cancels
+            )
         }
 
         let rawAvoid = envelope.avoidNote?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -228,6 +309,7 @@ nonisolated enum HoloTodayBriefParser {
 
         return HoloTodayBriefPayload(
             schemaVersion: envelope.schemaVersion ?? 1,
+            eventAssessments: parsedAssessments,
             openingLine: String(opening.prefix(80)),
             items: parsedItems,
             avoidNote: avoid,
@@ -237,14 +319,16 @@ nonisolated enum HoloTodayBriefParser {
 }
 
 nonisolated struct HoloTodayBriefCacheStore: Codable, Sendable, Equatable {
-    var schemaVersion: Int = 1
+    static let currentSchemaVersion = 2
+
+    var schemaVersion: Int = Self.currentSchemaVersion
     var recordsByKey: [String: HoloTodayBriefRecord] = [:]
     var activeKeyByDay: [String: String] = [:]
 
     static let fileName = "today_daily_brief_cache.json"
 
     init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = Self.currentSchemaVersion,
         recordsByKey: [String: HoloTodayBriefRecord] = [:],
         activeKeyByDay: [String: String] = [:]
     ) {
@@ -268,7 +352,8 @@ nonisolated struct HoloTodayBriefCacheStore: Codable, Sendable, Equatable {
     static func load(directory: URL, currentDayKey: String) -> HoloTodayBriefCacheStore {
         let url = directory.appendingPathComponent(fileName)
         guard let data = try? Data(contentsOf: url),
-              var decoded = try? JSONDecoder().decode(HoloTodayBriefCacheStore.self, from: data) else {
+              var decoded = try? JSONDecoder().decode(HoloTodayBriefCacheStore.self, from: data),
+              decoded.schemaVersion >= Self.currentSchemaVersion else {
             return HoloTodayBriefCacheStore()
         }
         decoded.recordsByKey = decoded.recordsByKey.filter { $0.value.dayKey == currentDayKey }
@@ -331,15 +416,100 @@ nonisolated enum HoloTodayBriefLinkGuard {
            mentions(title, hit.name) {
             return hit.id
         }
-        // 取标题里提到的、名字最长的一项（避免短名误吞长名）
-        return candidates
-            .filter { mentions(title, $0.name) }
-            .max(by: { $0.name.count < $1.name.count })?.id
+        // 取标题里匹配度最高、且名称最具体的候选（先看精确包含，再看中英文词片重合）
+        let matches = candidates.compactMap { candidate -> (id: String, score: Int, nameCount: Int)? in
+            let score = matchScore(title, candidate.name)
+            guard score > 0 else { return nil }
+            return (candidate.id, score, candidate.name.count)
+        }
+        return matches.max { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score < rhs.score }
+            return lhs.nameCount < rhs.nameCount
+        }?.id
     }
 
     private static func mentions(_ title: String, _ name: String) -> Bool {
+        matchScore(title, name) > 0
+    }
+
+    private static func matchScore(_ title: String, _ name: String) -> Int {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard n.count >= 2 else { return false }
-        return title.contains(n) || n.contains(title)
+        guard n.count >= 2, !t.isEmpty else { return 0 }
+        if t.localizedCaseInsensitiveContains(n) || n.localizedCaseInsensitiveContains(t) {
+            return 1000 + n.count
+        }
+        guard t.count >= 4, n.count >= 4 else { return 0 }
+
+        // 若两侧都带阿拉伯数字且数字集合不一致（如第3季度 vs 第4季度），禁止模糊匹配
+        let tDigits = extractDigitTokens(t)
+        let nDigits = extractDigitTokens(n)
+        if !tDigits.isEmpty, !nDigits.isEmpty, tDigits != nDigits {
+            return 0
+        }
+
+        let tTokens = matchingTokens(in: t)
+        let nTokens = matchingTokens(in: n)
+        let minCount = min(tTokens.count, nTokens.count)
+        guard minCount >= 2 else { return 0 }
+        let overlap = tTokens.intersection(nTokens).count
+        let ratio = Double(overlap) / Double(minCount)
+        guard (overlap >= 2 && ratio >= 0.45) || overlap >= 3 else { return 0 }
+        return overlap * 100 + Int((ratio * 100).rounded())
+    }
+
+    private static func matchingTokens(in text: String) -> Set<String> {
+        var tokens = Set<String>()
+        var hanRun: [Character] = []
+        var asciiRun: [Character] = []
+
+        func flushHan() {
+            if hanRun.count >= 2 {
+                for i in 0..<(hanRun.count - 1) {
+                    tokens.insert(String([hanRun[i], hanRun[i + 1]]))
+                }
+            }
+            hanRun.removeAll(keepingCapacity: true)
+        }
+
+        func flushASCII() {
+            if asciiRun.count >= 2 {
+                tokens.insert(String(asciiRun).lowercased())
+            }
+            asciiRun.removeAll(keepingCapacity: true)
+        }
+
+        for scalar in text.unicodeScalars {
+            if (0x4E00...0x9FFF).contains(scalar.value) {
+                flushASCII()
+                hanRun.append(Character(scalar))
+            } else if CharacterSet.alphanumerics.contains(scalar) && scalar.isASCII {
+                flushHan()
+                asciiRun.append(Character(scalar))
+            } else {
+                flushHan()
+                flushASCII()
+            }
+        }
+        flushHan()
+        flushASCII()
+        return tokens
+    }
+
+    private static func extractDigitTokens(_ text: String) -> Set<String> {
+        var digits = Set<String>()
+        var current: [Character] = []
+        for scalar in text.unicodeScalars {
+            if CharacterSet.decimalDigits.contains(scalar) {
+                current.append(Character(scalar))
+            } else if !current.isEmpty {
+                digits.insert(String(current))
+                current.removeAll(keepingCapacity: true)
+            }
+        }
+        if !current.isEmpty {
+            digits.insert(String(current))
+        }
+        return digits
     }
 }

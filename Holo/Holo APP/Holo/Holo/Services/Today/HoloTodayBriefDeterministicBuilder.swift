@@ -93,37 +93,13 @@ nonisolated enum HoloTodayBriefDeterministicBuilder {
             ))
         }
 
-        // 4) 若仍有空位，承接 1 条开放反思或温和余白（严格尊重当日跳过与永久黑名单）
-        if items.count < maxItems,
-           let reflection = snapshot.activeTodayEvents.first(where: { event in
-               event.kind == .openReflection
-                   && !isEventSuppressed(event, skippedKeys: skippedSet, rejectedStatements: rejectedSet)
-           }) {
-            items.append(HoloTodayBriefActionItem(
-                id: "event:\(reflection.eventID)",
-                title: "抽几分钟理一下「\(String(reflection.summary.prefix(12)))」",
-                reason: "\(reflection.timeLabel) 记下过这件事",
-                kind: .event,
-                habitID: nil
-            ))
-        }
-
-        if items.isEmpty {
-            let positiveHabits = snapshot.habitRhythms.filter { !$0.isBadHabit }
-            let allDone = !positiveHabits.isEmpty && positiveHabits.allSatisfy(\.completedToday) && snapshot.todayTasks.isEmpty
-            items.append(HoloTodayBriefActionItem(
-                id: "rest:pace",
-                title: allDone ? "今天的日常习惯都完成了" : "今天按自己的节奏慢慢来",
-                reason: allDone ? "剩下的时间留给自己，安心休息" : "手头没有必须赶着处理的日常项",
-                kind: .rest,
-                habitID: nil
-            ))
-        }
+        // 4) 离线兜底严禁把近况/游记写成「抽几分钟理一下……」或硬塞 rest:pace 填充条；
+        //    无确定日常/待办时直接保持 items = []，由页面自然展示干净空态。
 
         let avoidNote = buildAvoidNote(from: snapshot, rejectedStatements: rejectedSet)
 
         return HoloTodayBriefPayload(
-            schemaVersion: 1,
+            schemaVersion: 3,
             openingLine: openingLine,
             items: items,
             avoidNote: avoidNote
@@ -131,6 +107,20 @@ nonisolated enum HoloTodayBriefDeterministicBuilder {
     }
 
     // MARK: - Helpers
+
+    static func buildOpeningLine(
+        from snapshot: HoloSharedUnderstandingSnapshot,
+        userNote: String? = nil
+    ) -> String {
+        let trimmedNote = userNote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let wantsLighterDay = !trimmedNote.isEmpty && lightKeywords.contains { trimmedNote.contains($0) }
+        return buildOpeningLine(
+            from: snapshot,
+            wantsLighterDay: wantsLighterDay,
+            skippedKeys: Set(snapshot.temporarilySkippedKeys),
+            rejectedStatements: snapshot.rejectedPortraitStatements
+        )
+    }
 
     private static func buildOpeningLine(
         from snapshot: HoloSharedUnderstandingSnapshot,
@@ -141,10 +131,10 @@ nonisolated enum HoloTodayBriefDeterministicBuilder {
         if wantsLighterDay {
             return "今天节奏紧，挑最顺手的一两件完成就行，不用硬撑。"
         }
-        if let event = snapshot.activeTodayEvents.first(where: {
-            !isEventSuppressed($0, skippedKeys: skippedKeys, rejectedStatements: rejectedStatements)
+        if snapshot.activeTodayEvents.contains(where: {
+            $0.kind == .transientState && !isEventSuppressed($0, skippedKeys: skippedKeys, rejectedStatements: rejectedStatements)
         }) {
-            return "\(event.timeLabel)提到过「\(String(event.summary.prefix(18)))」，今天顺着状态慢慢推进就好。"
+            return "最近节奏有些紧，今天先顾好最重要的事，不用硬撑。"
         }
         if let measurement = snapshot.habitRhythms.first(where: { $0.isMeasurement && $0.deterministicConclusion != nil }),
            let conclusion = measurement.deterministicConclusion {

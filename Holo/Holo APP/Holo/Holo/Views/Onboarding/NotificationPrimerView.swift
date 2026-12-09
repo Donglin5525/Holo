@@ -171,7 +171,8 @@ struct OnboardingReminderTimeHeadline: View {
         }
         .padding(.horizontal, HoloSpacing.page)
         .padding(.top, 12)
-        .presentationDetents([.height(320)])
+        // 标题 + 216pt 滚轮 + 完成按钮自然高度略超 320pt，按内容贴合避免压到按钮
+        .holoContentFittedSheet(navigationBar: false)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(HoloPaperMetrics.sheetCornerRadius)
         .presentationBackground(Color.holoToolBackground)

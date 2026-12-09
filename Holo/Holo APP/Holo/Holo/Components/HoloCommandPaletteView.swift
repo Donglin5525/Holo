@@ -114,20 +114,32 @@ struct HoloCommandPaletteView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            scrim
-                .ignoresSafeArea()
-                .onTapGesture { onDismiss() }
+        GeometryReader { geo in
+            let availableHeight = geo.size.height
+            #if os(macOS)
+            let topPad = min(64, max(20, availableHeight * 0.08))
+            let listMaxHeight = min(440, max(180, availableHeight - topPad - 88))
+            #else
+            let topPad: CGFloat = 64
+            let listMaxHeight: CGFloat = 340
+            #endif
 
-            VStack(spacing: 0) {
-                searchHeader
-                HoloHairlineDivider()
-                commandList
+            ZStack(alignment: .top) {
+                scrim
+                    .ignoresSafeArea()
+                    .onTapGesture { onDismiss() }
+
+                VStack(spacing: 0) {
+                    searchHeader
+                    HoloHairlineDivider()
+                    commandList(maxHeight: listMaxHeight)
+                }
+                .frame(maxWidth: 540)
+                .holoSurface(.floating)
+                .padding(.horizontal, HoloSpacing.md)
+                .padding(.top, topPad)
             }
-            .frame(maxWidth: 540)
-            .holoSurface(.floating)
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.top, 64)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -161,6 +173,9 @@ struct HoloCommandPaletteView: View {
                 return event
             }
             switch event.keyCode {
+            case 53:   // Esc
+                onDismiss()
+                return nil
             case 125:  // ↓
                 moveSelection(1)
                 return nil
@@ -255,7 +270,7 @@ struct HoloCommandPaletteView: View {
     }
 
     /// 结果列表。键盘选中项移出可视区时跟随滚动。
-    private var commandList: some View {
+    private func commandList(maxHeight: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
@@ -273,11 +288,7 @@ struct HoloCommandPaletteView: View {
                 }
                 .padding(8)
             }
-            #if os(macOS)
-            .frame(maxHeight: 380)
-            #else
-            .frame(maxHeight: 340)
-            #endif
+            .frame(maxHeight: maxHeight)
             .onChange(of: selectionIndex) { _, newValue in
                 guard filteredItems.indices.contains(newValue) else { return }
                 proxy.scrollTo(filteredItems[newValue].id)

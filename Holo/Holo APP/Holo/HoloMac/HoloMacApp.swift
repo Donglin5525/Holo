@@ -38,6 +38,9 @@ struct HoloMacApp: App {
             await ThoughtSemanticPipeline.shared.bootstrap()
         }
 
+        // Mac 桌面小组件快照同步：监听各域数据变更自动刷新共享容器与 WidgetKit 时间线
+        HoloWidgetSnapshotService.shared.startObserving()
+
         // 注意：此处不再主线程同步 prepareIfNeeded——连接改为 MacAppRootView 后台执行（带 45s 超时保护）。
 
         #if DEBUG
@@ -48,15 +51,20 @@ struct HoloMacApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--ime-diag") {
-                MacEditorIMEDiagnosticView()
-            } else {
+            Group {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--ime-diag") {
+                    MacEditorIMEDiagnosticView()
+                } else {
+                    MacAppRootView()
+                }
+                #else
                 MacAppRootView()
+                #endif
             }
-            #else
-            MacAppRootView()
-            #endif
+            .onOpenURL { url in
+                DeepLinkState.shared.handle(url: url)
+            }
         }
         .defaultSize(width: 1280, height: 820)
         .commands {

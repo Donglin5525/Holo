@@ -122,6 +122,36 @@ nonisolated struct HoloShortTermEventLedger: Codable, Equatable, Sendable {
         return String(format: "%04d-%02d-%02d", y, m, d)
     }
 
+    /// 返回固定英文星期名（Sunday...Saturday），避免依赖设备 Locale 影响跨端 Prompt 与核对。
+    static func weekdayName(for date: Date, calendar: Calendar = .current) -> String {
+        switch calendar.component(.weekday, from: date) {
+        case 1: return "Sunday"
+        case 2: return "Monday"
+        case 3: return "Tuesday"
+        case 4: return "Wednesday"
+        case 5: return "Thursday"
+        case 6: return "Friday"
+        case 7: return "Saturday"
+        default: return ""
+        }
+    }
+
+    static func weekdayName(fromDayKey dayKey: String) -> String? {
+        let parts = dayKey.split(separator: "-")
+        guard parts.count == 3,
+              let y = Int(parts[0]),
+              let m = Int(parts[1]),
+              let d = Int(parts[2]) else {
+            return nil
+        }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        guard let date = cal.date(from: DateComponents(year: y, month: m, day: d, hour: 12)) else {
+            return nil
+        }
+        return weekdayName(for: date, calendar: cal)
+    }
+
     mutating func upsertEvent(
         id: String,
         sourceDomain: String,
@@ -135,7 +165,7 @@ nonisolated struct HoloShortTermEventLedger: Codable, Equatable, Sendable {
         let trimmedSummary = String(
             summary.replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-                .prefix(80)
+                .prefix(220)
         )
         guard !trimmedID.isEmpty, !trimmedSummary.isEmpty else { return }
 

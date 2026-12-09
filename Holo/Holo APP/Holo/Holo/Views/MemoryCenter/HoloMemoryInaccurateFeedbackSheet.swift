@@ -139,7 +139,8 @@ struct HoloMemoryInaccurateFeedbackSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.holoToolBackground)
         .presentationDragIndicator(.hidden)
-        .presentationDetents([.medium])
+        // 弹层高度跟内容走：内容多时不再卡在半屏被切掉
+        .holoContentFittedSheet()
         .onAppear { fieldFocused = true }
     }
 
