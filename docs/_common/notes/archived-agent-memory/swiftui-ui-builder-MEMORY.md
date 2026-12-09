@@ -1,0 +1,1 @@
+- [coupling_guard 按名字匹配](coupling-guard-nested-names.md) — Views/ 下别用 Kind/Mode 这类短名嵌套类型；免构建的自检脚本组合
