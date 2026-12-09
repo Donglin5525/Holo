@@ -94,6 +94,32 @@ final class HabitReviewProjectionTests: XCTestCase {
         XCTAssertFalse(day(2026, 10, 4, hour: 0) >= interval.start && day(2026, 10, 4, hour: 0) < interval.end)
     }
 
+    func test_自定义结束在月底_日历停在最后有资格显示的月份() {
+        let id = UUID()
+        let end = day(2026, 9, 30, hour: 0)
+        let snapshot = HabitReviewProjector.rangeSnapshot(
+            info: info(id), range: .custom(start: end, end: end),
+            data: buildData([fact(id, end), fact(id, oct)]))
+
+        XCTAssertEqual(snapshot.interval.end, oct)
+        XCTAssertEqual(snapshot.lastDisplayDay(calendar: calendar), end)
+        XCTAssertEqual(snapshot.recordedDays, [end])
+    }
+
+    func test_结算前查看仅今天_空范围日历仍停在所选日期() {
+        let id = UUID()
+        let midnight = day(2026, 10, 1, hour: 0)
+        let data = HabitPresentationProjector.buildData(
+            records: [], pauseWindowsByHabit: [:], dayEndMinutesByHabit: [id: 240],
+            now: day(2026, 10, 1, hour: 2), calendar: calendar)
+        let snapshot = HabitReviewProjector.rangeSnapshot(
+            info: info(id), range: .custom(start: midnight, end: midnight), data: data)
+
+        XCTAssertEqual(snapshot.interval.start, snapshot.interval.end)
+        XCTAssertEqual(snapshot.lastDisplayDay(calendar: calendar), midnight)
+        XCTAssertFalse(snapshot.containsDay(midnight, calendar: calendar))
+    }
+
     // MARK: - 日历显示月派生（2026-10-09 真机实锤：切「上月」后日历仍画本月）
 
     func test_月范围显示月恒为范围月_不落翻月状态() {

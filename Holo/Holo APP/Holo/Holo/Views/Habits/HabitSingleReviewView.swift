@@ -312,13 +312,18 @@ struct HabitSingleReviewView: View {
                 ? monthOnlyText(monthStart) : monthText(monthStart)
         }
         guard let snapshot else { return "" }
-        let start = HabitReviewProjector.effectiveStart(snapshot, calendar: calendar)
+        let start: Date
+        if case .custom = selectedRange {
+            start = snapshot.interval.start
+        } else {
+            start = HabitReviewProjector.effectiveStart(snapshot, calendar: calendar)
+        }
         // 「最近记录」的区间终点是最后记录日（interval.end 是明天零点的占位，写出来会和横轴对不上）
         let end: Date
         if case .recentRecords = selectedRange, let last = snapshot.dailyValues.last?.date {
             end = last
         } else {
-            end = calendar.date(byAdding: .day, value: -1, to: snapshot.interval.end) ?? snapshot.interval.end
+            end = snapshot.lastDisplayDay(calendar: calendar)
         }
         var text = "\(mdText(start)) – \(mdText(end))"
         if case .recentRecords(let count) = selectedRange {
@@ -583,13 +588,15 @@ struct HabitSingleReviewView: View {
     }
 
     private func selectBar(_ bar: HabitTrendBar) {
+        guard let snapshot else { return }
         selectedBar = bar
         // 日历联动：周柱看周四所在月、月/日柱看柱首月
         let calendar = Calendar.current
         let anchor = trend?.granularity == .week
             ? (calendar.date(byAdding: .day, value: 3, to: bar.start) ?? bar.start)
             : bar.start
-        let month = calendar.date(from: calendar.dateComponents([.year, .month], from: anchor)) ?? calendarMonth
+        let visibleDay = min(max(anchor, snapshot.interval.start), snapshot.lastDisplayDay(calendar: calendar))
+        let month = calendar.dateInterval(of: .month, for: visibleDay)?.start ?? calendarMonth
         if month != calendarMonth { calendarMonth = month }
     }
 
@@ -659,7 +666,8 @@ struct HabitSingleReviewView: View {
     private func calendarMonthNav(_ snapshot: HabitRangeSnapshot) -> some View {
         let calendar = Calendar.current
         let rangeStartMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: snapshot.interval.start)) ?? calendarMonth
-        let rangeEndMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: snapshot.interval.end.addingTimeInterval(-1))) ?? calendarMonth
+        let rangeEndMonth = calendar.dateInterval(of: .month, for: snapshot.lastDisplayDay(calendar: calendar))?.start
+            ?? calendarMonth
         let canPrev = calendarMonth > rangeStartMonth
         let canNext = calendarMonth < rangeEndMonth
         return HStack {
@@ -960,8 +968,25 @@ struct HabitSingleReviewView: View {
         var onPick: (HabitReviewRange) -> Void
         var onDismiss: () -> Void
 
-        @State private var customStart = Date()
-        @State private var customEnd = Date()
+        @State private var customStart: Date
+        @State private var customEnd: Date
+
+        init(currentRange: HabitReviewRange, onPick: @escaping (HabitReviewRange) -> Void,
+             onDismiss: @escaping () -> Void) {
+            self.currentRange = currentRange
+            self.onPick = onPick
+            self.onDismiss = onDismiss
+            if case .custom(let start, let end) = currentRange {
+                _customStart = State(initialValue: start)
+                _customEnd = State(initialValue: end)
+            } else {
+                // 尚未设置自定义日期时，用最近 30 天作为初值。
+                let calendar = Calendar.current
+                let today = calendar.startOfDay(for: Date())
+                _customStart = State(initialValue: calendar.date(byAdding: .day, value: -29, to: today) ?? today)
+                _customEnd = State(initialValue: today)
+            }
+        }
 
         private var today: Date { Calendar.current.startOfDay(for: Date()) }
         private var lastMonth: Date {
@@ -985,10 +1010,10 @@ struct HabitSingleReviewView: View {
                 title: String(localized: "选范围"),
                 onClose: onDismiss,
                 primaryTitle: String(localized: "用这个范围"),
-                primaryAction: customValid
-                    ? { onPick(.custom(start: Calendar.current.startOfDay(for: customStart),
-                                      end: Calendar.current.startOfDay(for: customEnd))) }
-                    : nil,
+                primaryAction: {
+                    onPick(.custom(start: Calendar.current.startOfDay(for: customStart),
+                                   end: Calendar.current.startOfDay(for: customEnd)))
+                },
                 primaryDisabled: !customValid
             ) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -1007,7 +1032,7 @@ struct HabitSingleReviewView: View {
                         datePicker(String(localized: "结束"), selection: $customEnd)
                     }
                     if !customValid {
-                        Text(String(localized: "开始要早于结束，且不能选未来"))
+                        Text(String(localized: "开始日期需要不晚于结束日期"))
                             .holoText(.metadata)
                             .foregroundColor(.holoToolError)
                     }
@@ -1017,13 +1042,6 @@ struct HabitSingleReviewView: View {
                 .padding(.top, HoloSpacing.md)
             }
             .presentationDetents([.height(420)])
-            .onAppear {
-                // 自定义默认值 = 最近 30 天（dateInterval 对「最近记录」返回 distantPast 占位，
-                // 直接取会落到两年前，2026-11-03 判读实锤）
-                let calendar = Calendar.current
-                customEnd = today
-                customStart = calendar.date(byAdding: .day, value: -29, to: today) ?? today
-            }
         }
 
         private func quickOption(_ title: String, for range: HabitReviewRange) -> some View {
@@ -1063,7 +1081,6 @@ struct HabitSingleReviewView: View {
 
     private var rangeSheet: some View {
         RangeSheet(currentRange: selectedRange) { range in
-            rangeSheetShown = false
             applyRange(range)
         } onDismiss: {
             rangeSheetShown = false
@@ -1080,13 +1097,13 @@ struct HabitSingleReviewView: View {
         selectedDay = nil
         selectedBar = nil
         rangeSheetShown = false
-        // 日历默认看范围里最近的月份（.all 的首日是公元 1 年，按首月归位会翻到空白月）
-        let calendar = Calendar.current
-        let rangeEnd = range.dateInterval(now: model.projectionNow, calendar: calendar).end
-        let endMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: rangeEnd))
-            ?? calendarMonth
-        calendarMonth = min(endMonth, currentMonthStart)
         rebuild()
+        // 从实际生效范围取最后一天，避免月末选区显示下一月的空白日历。
+        let calendar = Calendar.current
+        if let snapshot {
+            calendarMonth = calendar.dateInterval(of: .month, for: snapshot.lastDisplayDay(calendar: calendar))?.start
+                ?? calendarMonth
+        }
     }
 
     // MARK: 状态与资格文案

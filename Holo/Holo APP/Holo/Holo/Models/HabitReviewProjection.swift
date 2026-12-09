@@ -213,6 +213,11 @@ struct HabitRangeSnapshot: Equatable {
         attributedDay(info.createdAt, calendar: calendar)
     }
 
+    /// 日历与范围标题共用最后一个范围内的日期。范围因结算时间尚未开始时停在起始日。
+    func lastDisplayDay(calendar: Calendar) -> Date {
+        calendar.startOfDay(for: max(interval.start, interval.end.addingTimeInterval(-1)))
+    }
+
     /// 半开归属判定（[start, end)）。DateInterval.contains 是闭区间语义（含 end），
     /// 界日（月末/明天零点）不得落入范围，必须手写比较（§10 日期窗口）。
     func containsDay(_ date: Date, calendar: Calendar) -> Bool {

@@ -152,6 +152,8 @@ final class TaskStatsViewModel: ObservableObject {
     // MARK: - 加载
 
     func reload(markUpdated: Bool = false) {
+        // 日期选择器可以暂时填反起止；保留已显示的统计，等日期有效再计算。
+        guard canUseSelectedPeriod else { return }
         let version = service.nextRequestVersion()
         let calendar = self.calendar
         isLoading = result == nil
@@ -207,13 +209,18 @@ final class TaskStatsViewModel: ObservableObject {
 
     // MARK: - 周期切换（左右箭头，§7.2）
 
-    var canGoPrevious: Bool { true }
+    private var canUseSelectedPeriod: Bool {
+        kind != .custom || customValidationMessage == nil
+    }
+
+    var canGoPrevious: Bool { canUseSelectedPeriod }
 
     var canGoNext: Bool {
-        TaskAnalyticsPeriodResolver.nextAllowed(period, asOf: Date(), calendar: calendar)
+        canUseSelectedPeriod && TaskAnalyticsPeriodResolver.nextAllowed(period, asOf: Date(), calendar: calendar)
     }
 
     func goPrevious() {
+        guard canGoPrevious else { return }
         let previous = TaskAnalyticsPeriodResolver.previous(of: period, calendar: calendar)
         apply(previous)
     }

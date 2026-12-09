@@ -234,11 +234,9 @@ struct TaskExperienceStatsView: View {
     @ViewBuilder
     private var customPickers: some View {
         VStack(spacing: HoloSpacing.xs) {
-            HStack(spacing: HoloSpacing.sm) {
-                DatePicker(String(localized: "开始"), selection: $model.customStart, displayedComponents: [.date])
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
-                DatePicker(String(localized: "结束"), selection: $model.customEnd, displayedComponents: [.date])
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: HoloSpacing.sm) { customDateFields }
+                VStack(alignment: .leading, spacing: HoloSpacing.sm) { customDateFields }
             }
             if let message = model.customValidationMessage {
                 Text(message)
@@ -247,6 +245,27 @@ struct TaskExperienceStatsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    @ViewBuilder
+    private var customDateFields: some View {
+        customDatePicker(String(localized: "开始"), selection: $model.customStart)
+        customDatePicker(String(localized: "结束"), selection: $model.customEnd)
+    }
+
+    private func customDatePicker(_ title: String, selection: Binding<Date>) -> some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
+            Text(title)
+                .font(.holoCaption)
+                .foregroundColor(.holoTextSecondary)
+                .accessibilityHidden(true)
+            DatePicker(title, selection: selection, displayedComponents: [.date])
+                .datePickerStyle(.compact)
+                .labelsHidden()
+                .fixedSize(horizontal: true, vertical: false)
+                .environment(\.locale, Locale(identifier: "zh_CN"))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 指标卡（这段时间推进了多少）
