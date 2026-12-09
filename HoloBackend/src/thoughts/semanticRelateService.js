@@ -1,5 +1,6 @@
 import { GatewayError } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
+import { completionReplayKey } from "../usage/completionReplayCache.js";
 import { validateRelateRequest, validateRelateModelOutput } from "./semanticRelateSchema.js";
 import { parseModelJSON } from "./organizeSchema.js";
 
@@ -51,6 +52,7 @@ export function createThoughtSemanticRelateService({
   adminLogStore,
   budgetStore,
   contentModeration,
+  completionReplayCache = null,
 }) {
   const moduleConfig = config.thoughtSemanticRelate;
   const captureLogs = config.aiCallLogs.enabled;
@@ -82,7 +84,7 @@ export function createThoughtSemanticRelateService({
    * 返回 { schemaVersion, operationId, textRevision, decisions, usage }；
    * 模型输出无法通过契约校验时抛 502（不二次调用模型修补）。
    */
-  async function relate({ deviceId, subjectId, body, clientSignal }) {
+  async function relate({ deviceId, subjectId, body, clientSignal, onReplay }) {
     // 类别规则层灰度闸（2026-11-16 方案 §4 A2/W1）：env 默认关闭。放在契约校验之前，
     // 关闭态下任何 schema 4 请求（无论字段是否合法）都拿到同一个稳定错误码；
     // schema 1/2/3 不读此开关，行为完全不变。
@@ -94,7 +96,11 @@ export function createThoughtSemanticRelateService({
 
     const deadlineController = new AbortController();
     const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = combineSignals([clientSignal, deadlineController.signal]);
+    // 接入断线重放缓存时，上游只受服务端 deadline 约束，不因客户端切后台 499 中断，
+    // 算完后存入短期重放缓存，客户端重试同内容直接命中（与 completionReplayCache 口径一致）。
+    const signal = completionReplayCache
+      ? deadlineController.signal
+      : combineSignals([clientSignal, deadlineController.signal]);
 
     const estimateInputChars =
       parsed.target.text.length
@@ -185,10 +191,22 @@ export function createThoughtSemanticRelateService({
     });
 
     let logId = null;
-    let content;
-    let usage;
+    let replaySource = "upstream";
+    let decisions;
+    let usage = { inputTokens: 0, outputTokens: 0 };
     try {
       const serverPrompt = injectServerPrompt(promptPurpose, [{ role: "user", content: userContent }]);
+      const upstreamRequest = {
+        purpose,
+        messages: serverPrompt.messages,
+        stream: false,
+        model: route.model,
+        temperature: route.temperature,
+        maxTokens: route.maxTokens,
+        responseFormat: { type: "json_object" },
+        reasoningEffort: route.reasoningEffort,
+        clientSignal: signal,
+      };
       // Prompt 版本从实际 registry 读取（2026-11-16 方案 §4 A2：日志不得写死一个误导版本）
       if (captureLogs) {
         logId = adminLogStore.startAiCall({
@@ -202,61 +220,102 @@ export function createThoughtSemanticRelateService({
           request: { contentLength: userContent.length, responseFormat: "json_object" },
         });
       }
-      const result = await provider.complete({
-        purpose,
-        messages: serverPrompt.messages,
-        stream: false,
-        model: route.model,
-        temperature: route.temperature,
-        maxTokens: route.maxTokens,
-        responseFormat: { type: "json_object" },
-        reasoningEffort: route.reasoningEffort,
-        clientSignal: signal,
-      });
-      content = result?.choices?.[0]?.message?.content;
-      usage = normalizeUpstreamUsage(result?.usage);
+
+      const executeUpstream = async () => {
+        const result = await provider.complete(upstreamRequest);
+        const content = result?.choices?.[0]?.message?.content;
+        const upstreamUsage = normalizeUpstreamUsage(result?.usage);
+        if (typeof content !== "string" || content.trim().length === 0) {
+          throw new GatewayError("EMPTY_MODEL_RESPONSE", "Relate returned no content", 502);
+        }
+        const validated = validateRelateModelOutput(parseModelJSON(content), parsed);
+        if (validated.malformed) {
+          const err = new GatewayError(
+            "MODEL_OUTPUT_INVALID",
+            `Relate output malformed: ${validated.reason}`,
+            502,
+          );
+          err.malformedReason = validated.reason;
+          err.upstreamUsage = upstreamUsage;
+          throw err;
+        }
+        return {
+          decisions: validated.decisions,
+          rawUsage: result?.usage ?? null,
+          upstreamUsage,
+          finishReason: result?.choices?.[0]?.finish_reason ?? null,
+        };
+      };
+
+      const replay = completionReplayCache
+        ? await completionReplayCache.run(
+            completionReplayKey({ deviceId, request: upstreamRequest }),
+            executeUpstream,
+          )
+        : { result: await executeUpstream(), source: "upstream" };
+
+      replaySource = replay.source;
+      decisions = replay.result.decisions;
+      const isReplayed = replaySource !== "upstream";
+      if (isReplayed) {
+        onReplay?.(replaySource);
+      } else {
+        usage = replay.result.upstreamUsage;
+      }
+
       if (captureLogs && logId) {
         adminLogStore.finishAiCall(logId, {
           status: "success",
-          response: { finishReason: result?.choices?.[0]?.finish_reason ?? null },
-          usage: result?.usage ?? null,
+          response: {
+            finishReason: isReplayed ? `replay_${replaySource}` : replay.result.finishReason,
+          },
+          // 命中重放缓存时日志不重复记 usage，防对账重复计费
+          usage: isReplayed ? null : replay.result.rawUsage,
         });
-      }
-      if (typeof content !== "string" || content.trim().length === 0) {
-        throw new GatewayError("EMPTY_MODEL_RESPONSE", "Relate returned no content", 502);
       }
     } catch (error) {
       if (captureLogs && logId) {
-        adminLogStore.finishAiCall(logId, {
-          status: "error",
-          error: error instanceof GatewayError
-            ? { code: error.code, status: error.status }
-            : { code: "UPSTREAM_ERROR" },
-        });
+        if (error?.code === "MODEL_OUTPUT_INVALID" && error?.malformedReason) {
+          adminLogStore.finishAiCall(logId, {
+            status: "error",
+            error: { code: `MODEL_OUTPUT_INVALID/${error.malformedReason}`, status: 502 },
+            usage: error.upstreamUsage
+              ? {
+                  prompt_tokens: error.upstreamUsage.inputTokens,
+                  completion_tokens: error.upstreamUsage.outputTokens,
+                }
+              : null,
+          });
+        } else {
+          adminLogStore.finishAiCall(logId, {
+            status: "error",
+            error: error instanceof GatewayError
+              ? { code: error.code, status: error.status }
+              : { code: "UPSTREAM_ERROR" },
+          });
+        }
       }
-      committedMicro += estimateMicro; // usage 丢失按预留上界计
+      if (error?.upstreamUsage) {
+        usageTotal.inputTokens += error.upstreamUsage.inputTokens;
+        usageTotal.outputTokens += error.upstreamUsage.outputTokens;
+        committedMicro += costMicroForUsage(
+          error.upstreamUsage.inputTokens,
+          error.upstreamUsage.outputTokens,
+          moduleConfig.pricing,
+        );
+      } else {
+        committedMicro += estimateMicro; // usage 丢失按预留上界计
+      }
       finalize("failed", committedMicro + moderationFeeMicro());
       clearTimeout(deadlineTimer);
       throw error;
     }
 
     clearTimeout(deadlineTimer);
-    usageTotal.inputTokens += usage.inputTokens;
-    usageTotal.outputTokens += usage.outputTokens;
-    committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);
-
-    const validated = validateRelateModelOutput(parseModelJSON(content), parsed);
-    if (validated.malformed) {
-      // 只记录契约失败字段，不记录笔记、引用或模型正文；上游返回成功不等于整理成功。
-      if (captureLogs && logId) {
-        adminLogStore.finishAiCall(logId, {
-          status: "error",
-          error: { code: `MODEL_OUTPUT_INVALID/${validated.reason}`, status: 502 },
-          usage: { prompt_tokens: usage.inputTokens, completion_tokens: usage.outputTokens },
-        });
-      }
-      finalize("failed", committedMicro + moderationFeeMicro());
-      throw new GatewayError("MODEL_OUTPUT_INVALID", `Relate output malformed: ${validated.reason}`, 502);
+    if (replaySource === "upstream") {
+      usageTotal.inputTokens += usage.inputTokens;
+      usageTotal.outputTokens += usage.outputTokens;
+      committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);
     }
 
     finalize("completed", committedMicro + moderationFeeMicro());
@@ -264,7 +323,7 @@ export function createThoughtSemanticRelateService({
       schemaVersion: parsed.schemaVersion,
       operationId: parsed.operationId,
       textRevision: parsed.textRevision,
-      decisions: validated.decisions,
+      decisions,
       usage: usagePayload(),
     };
   }

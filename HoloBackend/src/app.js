@@ -395,13 +395,15 @@ export function createApp(overrides = {}) {
     contentModeration,
   });
 
-  // 想法语义关联 V3（方案 §16.2）：预算挂靠整理记账类（operationId 维度幂等），上限独立
+  // 想法语义关联 V3（方案 §16.2）：预算挂靠整理记账类（operationId 维度幂等），上限独立；
+  // 复用进程内 6 小时断线重放缓存（客户端切后台 499 后重试同内容直接命中，不再重付模型）
   const thoughtSemanticRelateService = createThoughtSemanticRelateService({
     config,
     providers,
     adminLogStore,
     budgetStore: thoughtOrganizeBudgetStore,
     contentModeration,
+    completionReplayCache,
   });
 
   // 归档类别理解器（2026-10-12 主题双通道·零打扰）：同预算记账类；
@@ -431,6 +433,7 @@ export function createApp(overrides = {}) {
     adminLogStore,
     budgetStore: thoughtOrganizeBudgetStore,
     contentModeration,
+    completionReplayCache,
   });
 
   // 想法脉络核对（2026-11-16 方案 §6 C2）：无状态核对服务；预算挂整理记账类（operationId
@@ -1510,6 +1513,7 @@ export function createApp(overrides = {}) {
         subjectId: entitlement.usageSubjectId,
         body,
         clientSignal: context.req.raw.signal,
+        onReplay: (source) => context.header("X-Holo-Replay", source),
       });
       context.header("Cache-Control", "no-store");
       return context.json(result);
@@ -1629,6 +1633,7 @@ export function createApp(overrides = {}) {
           subjectId: entitlement.usageSubjectId,
           body,
           clientSignal: context.req.raw.signal,
+          onReplay: (source) => context.header("X-Holo-Replay", source),
         });
         context.header("Cache-Control", "no-store");
         return context.json(result);

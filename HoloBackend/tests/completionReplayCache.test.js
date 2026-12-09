@@ -138,3 +138,137 @@ test("HTTP：普通对话不走重放缓存，断开信号照常透传", async (
   assert.equal(seen.length, 2);
   assert.ok(seen[0].clientSignal);
 });
+
+function makeRelateApp(responses) {
+  const seen = [];
+  let idx = 0;
+  const app = createApp({
+    database: createDatabase({ dbPath: ":memory:" }),
+    auth: { enforceAppAttest: false, enforceDeviceSession: false },
+    aiCallLogs: { enabled: false },
+    thoughtSemanticRelate: { enabled: true, privacyVerified: true },
+    routes: {
+      thought_semantic_relate_v1: { provider: "stub", model: "m", maxTokens: 400 },
+    },
+    providerOverrides: new Map([["stub", {
+      async complete(request) {
+        seen.push(request);
+        const content = responses[Math.min(idx++, responses.length - 1)];
+        return completion(content);
+      },
+    }]]),
+    runtimeEnvironment: "test",
+  });
+  return { app, seen };
+}
+
+function postRelate(app, operationId) {
+  return app.request("/v1/thoughts/semantic-relate", {
+    method: "POST",
+    headers: { "content-type": "application/json", "user-agent": "Holo/99", "x-holo-device-id": "replay-test" },
+    body: JSON.stringify({
+      schemaVersion: 2,
+      operationId,
+      textRevision: "rev-1",
+      engineVersion: "v3",
+      target: { ref: "t1", text: "今晚跑步五公里感觉配速稳了很多" },
+      candidates: [{
+        ref: "c1",
+        title: "跑步训练",
+        representatives: [{ ref: "r1", text: "上周开始记录每次跑步配速" }],
+      }],
+    }),
+  });
+}
+
+test("HTTP：想法语义关联重发同内容命中重放缓存，响应沿用新 operationId 且不重复调上游", async () => {
+  const validJson = JSON.stringify({
+    decisions: [{
+      candidateRef: "c1",
+      relation: "same_thread",
+      quote: "今晚跑步五公里感觉配速稳了很多",
+      rangeUTF16: [0, 16],
+      representativeRef: "r1",
+      representativeQuote: "上周开始记录每次跑步配速",
+      sharedSubject: "个人跑步配速训练",
+    }],
+  });
+  const { app, seen } = makeRelateApp([validJson]);
+  const first = await postRelate(app, "op-1");
+  const second = await postRelate(app, "op-2");
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal(first.headers.get("x-holo-replay"), null);
+  assert.equal(second.headers.get("x-holo-replay"), "cache");
+  assert.equal(seen.length, 1);
+  const b1 = await first.json();
+  const b2 = await second.json();
+  assert.equal(b1.operationId, "op-1");
+  assert.equal(b2.operationId, "op-2");
+  assert.deepEqual(b2.decisions, b1.decisions);
+  assert.equal(b2.usage.inputTokens, 0);
+});
+
+test("HTTP：想法语义关联输出不合规（502）不缓存，重试重新调用上游", async () => {
+  const invalidJson = JSON.stringify({ decisions: "not-an-array" });
+  const validJson = JSON.stringify({
+    decisions: [{
+      candidateRef: "c1",
+      relation: "none",
+    }],
+  });
+  const { app, seen } = makeRelateApp([invalidJson, validJson]);
+  const first = await postRelate(app, "op-bad");
+  const second = await postRelate(app, "op-good");
+  assert.equal(first.status, 502);
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("x-holo-replay"), null);
+  assert.equal(seen.length, 2);
+});
+
+test("HTTP：主题自动命名重复发送同批候选（含 no_topic）命中重放缓存，不重复调上游", async () => {
+  const seen = [];
+  const app = createApp({
+    database: createDatabase({ dbPath: ":memory:" }),
+    auth: { enforceAppAttest: false, enforceDeviceSession: false },
+    aiCallLogs: { enabled: false },
+    thoughtTopicInsight: { enabled: true, privacyVerified: true },
+    routes: {
+      thought_topic_name_v1: { provider: "stub", model: "m", maxTokens: 400 },
+    },
+    providerOverrides: new Map([["stub", {
+      async complete(request) {
+        seen.push(request);
+        return completion(JSON.stringify({ outcome: "no_topic" }));
+      },
+    }]]),
+    runtimeEnvironment: "test",
+  });
+  const send = (operationId) => app.request("/v1/thoughts/topic-name", {
+    method: "POST",
+    headers: { "content-type": "application/json", "user-agent": "Holo/99", "x-holo-device-id": "replay-test" },
+    body: JSON.stringify({
+      schemaVersion: 2,
+      operationId,
+      engineVersion: "v3",
+      representatives: [
+        { ref: "t1", text: "今天中午吃了个牛肉面" },
+        { ref: "t2", text: "下午把报销单填完了" },
+        { ref: "t3", text: "晚上准备早点睡" },
+      ],
+    }),
+  });
+  const first = await send("name-op-1");
+  const second = await send("name-op-2");
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal(first.headers.get("x-holo-replay"), null);
+  assert.equal(second.headers.get("x-holo-replay"), "cache");
+  assert.equal(seen.length, 1);
+  const b1 = await first.json();
+  const b2 = await second.json();
+  assert.equal(b1.operationId, "name-op-1");
+  assert.equal(b2.operationId, "name-op-2");
+  assert.equal(b2.outcome, "no_topic");
+  assert.equal(b2.usage.inputTokens, 0);
+});
