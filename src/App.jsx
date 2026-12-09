@@ -10,7 +10,16 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { appStoreUrl, contentPages, isLandingRoute, legalLinks, navItems, productModules, standalonePages } from './landing/content'
+import {
+  appStoreUrl,
+  contentPages,
+  featuredGuides,
+  isLandingRoute,
+  legalLinks,
+  navItems,
+  productModules,
+  standalonePages,
+} from './landing/content'
 import holoIcon from './landing/media/holo-icon.png'
 import homeImage from './landing/media/app-home.webp'
 import holoAIImage from './landing/media/app-holoai.webp'
@@ -50,24 +59,79 @@ function sendWebHit(kind) {
   } catch { /* 统计失败不影响页面 */ }
 }
 
-function DownloadLink({ compact = false }) {
+function isAndroidDevice() {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')
+}
+
+function DownloadLink({ compact = false, onAndroidTap }) {
+  function handleClick(event) {
+    sendWebHit('download')
+    if (isAndroidDevice() && onAndroidTap) {
+      event.preventDefault()
+      onAndroidTap()
+    }
+  }
+
   return (
-    <a className={compact ? 'store-link store-link--compact' : 'store-link'} href={appStoreUrl} onClick={() => sendWebHit('download')}>
+    <a className={compact ? 'store-link store-link--compact' : 'store-link'} href={appStoreUrl} onClick={handleClick}>
       {compact ? 'App Store' : '在 App Store 下载'}
       <ArrowUpRight size={compact ? 15 : 18} aria-hidden="true" />
     </a>
   )
 }
 
-function Header() {
+function AndroidNoticeModal({ open, onClose }) {
+  useEffect(() => {
+    if (!open) return undefined
+    function onKey(event) {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
+  if (!open) return null
+  return (
+    <div
+      className="android-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="android-notice-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="android-modal">
+        <h2 id="android-notice-title">Holo 目前仅支持苹果设备</h2>
+        <p>
+          Holo 面向 iPhone、iPad 与 Mac 打造，通过你的 iCloud 私有同步，暂未上线安卓版。如果你也有 iPad 或 Mac，仍可前往 App Store 查看。
+        </p>
+        <div className="android-modal-actions">
+          <button type="button" className="store-link android-modal-close" onClick={onClose}>
+            知道了
+          </button>
+          <a className="text-link" href={appStoreUrl} rel="noopener">
+            仍去 App Store 查看
+          </a>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Header({ onAndroidTap }) {
   return (
     <header className="site-header" id="top">
       <div className="site-width header-inner">
         <Brand />
         <nav className="primary-nav" aria-label="主要导航">
           {navItems.map(({ label, href }) => <a key={href} href={href}>{label}</a>)}
+          <a href="/guides">使用指南</a>
         </nav>
-        <DownloadLink compact />
+        <div className="header-actions">
+          <a className="lang-switch" href="/en" lang="en" aria-label="English version">EN</a>
+          <DownloadLink compact onAndroidTap={onAndroidTap} />
+        </div>
       </div>
     </header>
   )
@@ -90,21 +154,21 @@ function PhoneScreen({ src, alt, priority = false, compact = false }) {
   )
 }
 
-function Hero() {
+function Hero({ onAndroidTap }) {
   return (
     <section className="site-width hero" aria-labelledby="hero-title">
       <div className="hero-copy">
         <h1 id="hero-title">你的人生<span>数据库</span></h1>
         <p className="hero-lead">
-          把账单、待办、习惯、想法和健康放在一起。随手记下今天，想回看时，每一件事都有迹可循。
+          把账单、待办、习惯、专注、想法和健康放在一起。随手记下今天，想回看时，每一件事都有迹可循。
         </p>
         <div className="hero-actions">
-          <DownloadLink />
+          <DownloadLink onAndroidTap={onAndroidTap} />
           <a className="text-link" href="#modules">
             看看能做什么 <ArrowDown size={16} aria-hidden="true" />
           </a>
         </div>
-        <p className="device-note">适用于 iPhone 和 iPad</p>
+        <p className="device-note">适用于 iPhone、iPad 和 Mac</p>
       </div>
       <figure className="device-scene hero-art">
         <PhoneScreen
@@ -159,7 +223,7 @@ function ModulesSection() {
         </div>
       </div>
       <ul className="module-list" id="module-gallery" ref={galleryRef}>
-        {productModules.map(({ title, description }) => {
+        {productModules.map(({ title, description, href, linkLabel }) => {
           const { Icon, src, tone, alt } = modulePreviews[title]
           return (
             <li key={title}>
@@ -171,6 +235,11 @@ function ModulesSection() {
                 <h3>{title}</h3>
               </div>
               <p>{description}</p>
+              {href && (
+                <a className="module-link" href={href}>
+                  {linkLabel} <ArrowRight size={14} aria-hidden="true" />
+                </a>
+              )}
             </li>
           )
         })}
@@ -191,6 +260,9 @@ function FeatureSections() {
             <li>一段话里的账目、待办和习惯，可以分别记录。</li>
             <li>「一个发现」从已有记录中找出值得留意的变化。</li>
           </ul>
+          <a className="text-link feature-more" href="/guides/iphone-back-tap-screenshot-bookkeeping">
+            看 iPhone 敲背面截图记账教程 <ArrowRight size={16} aria-hidden="true" />
+          </a>
         </div>
         <figure className="device-scene feature-art feature-art--ai">
           <PhoneScreen
@@ -205,6 +277,9 @@ function FeatureSections() {
           <p className="feature-label">记忆长廊</p>
           <h2 id="memory-title">哪一天，都能翻回去</h2>
           <p>用时间线和日历找到某一天的笔记、账目和习惯。翻开「人生年鉴」，还能看到一年里哪些日子留下了记录。</p>
+          <a className="text-link feature-more" href="/memory-gallery">
+            了解记忆长廊与人生年鉴 <ArrowRight size={16} aria-hidden="true" />
+          </a>
         </div>
         <figure className="device-scene feature-art feature-art--memory">
           <PhoneScreen
@@ -214,6 +289,34 @@ function FeatureSections() {
         </figure>
       </section>
     </div>
+  )
+}
+
+function GuidesSection() {
+  return (
+    <section className="site-width guides-strip" aria-labelledby="guides-title">
+      <div className="guides-strip-head">
+        <div>
+          <p className="feature-label">使用指南</p>
+          <h2 id="guides-title">把日常记顺手的方法</h2>
+        </div>
+        <a className="text-link" href="/guides">
+          查看全部 6 篇指南 <ArrowRight size={16} aria-hidden="true" />
+        </a>
+      </div>
+      <div className="home-guides-grid">
+        {featuredGuides.map(({ tag, title, description, href }) => (
+          <a className="home-guide-card" href={href} key={href}>
+            <div>
+              <span className="home-guide-tag">{tag}</span>
+              <h3>{title}</h3>
+              <p>{description}</p>
+            </div>
+            <span className="home-guide-more">阅读教程 →</span>
+          </a>
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -231,12 +334,12 @@ function PrivacySection() {
   )
 }
 
-function DownloadSection() {
+function DownloadSection({ onAndroidTap }) {
   return (
     <section className="site-width download-section" id="download" aria-labelledby="download-title">
       <div className="download-inner">
         <h2 id="download-title">从今天，记下一件事。</h2>
-        <DownloadLink />
+        <DownloadLink onAndroidTap={onAndroidTap} />
       </div>
     </section>
   )
@@ -248,6 +351,7 @@ function Footer() {
       <Brand />
       <nav className="footer-links" aria-label="功能介绍">
         {contentPages.map(({ title, href }) => <a href={href} key={href}>{title}</a>)}
+        <a href="/en" lang="en">English</a>
       </nav>
       <nav className="footer-links" aria-label="帮助与政策">
         {legalLinks.map(({ title, href }) => <a href={href} key={href}>{title}</a>)}
@@ -258,18 +362,23 @@ function Footer() {
 }
 
 export function LandingPage() {
+  const [androidModalOpen, setAndroidModalOpen] = useState(false)
+  const openAndroidModal = () => setAndroidModalOpen(true)
+
   return (
     <>
       <a className="skip-link" href="#main">跳到主要内容</a>
-      <Header />
+      <Header onAndroidTap={openAndroidModal} />
       <main id="main">
-        <Hero />
+        <Hero onAndroidTap={openAndroidModal} />
         <ModulesSection />
         <FeatureSections />
+        <GuidesSection />
         <PrivacySection />
-        <DownloadSection />
+        <DownloadSection onAndroidTap={openAndroidModal} />
       </main>
       <Footer />
+      <AndroidNoticeModal open={androidModalOpen} onClose={() => setAndroidModalOpen(false)} />
     </>
   )
 }

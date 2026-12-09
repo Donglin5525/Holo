@@ -5,10 +5,12 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
 
 import { appStoreUrl } from '../src/landing/content.js'
+import { generateAllSitePages } from './generate-site-pages.mjs'
 
 const SSR_DIR = 'node_modules/.holo-prerender'
 const ROOT_TAG = '<div id="root"></div>'
 
+await generateAllSitePages()
 await build({ logLevel: 'warn' })
 await build({ logLevel: 'warn', build: { ssr: 'src/entry-server.jsx', outDir: SSR_DIR, emptyOutDir: true } })
 
