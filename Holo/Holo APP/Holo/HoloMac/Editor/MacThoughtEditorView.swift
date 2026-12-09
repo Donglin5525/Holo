@@ -1212,6 +1212,17 @@ struct MacThoughtEditorView: View {
 
     /// 弹窗形态点击关闭或按 Esc：空内容直关，有未保存内容弹确认（R02-01 / R10-01 / DA2-21）
     private func requestCloseModalSheet() {
+        // 新建会话（flomo 口径）：关闭即保存，写过的字永不丢；不弹「放弃」确认，
+        // 也避开「2 秒自动保存已把 isDirty 清零 → 误走直接丢弃」的竞态（N-01）
+        let liveText = MarkdownTextView.visiblePlainText(from: editorNodes)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if isComposingSession, hasContent || !liveText.isEmpty {
+            autoSaveTask?.cancel()
+            autoSaveTask = nil
+            let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
+            if outcome != .failed { closeEditor() } else { showModalDiscardConfirm = true }
+            return
+        }
         if !hasContent || !isDirty {
             discardAndCloseModalSheet()
         } else {
