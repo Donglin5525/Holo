@@ -207,4 +207,177 @@ final class HoloProductAnalyticsTests: XCTestCase {
             ["thought", "task", "money", "habit", "goal", "none"]
         )
     }
+
+    // MARK: - 崩溃 / 卡顿诊断上报（2026-12-10）
+    //
+    // 变更义务：诊断上报接口 POST /v1/product/crash-reports 改任一端（后端 app.js
+    // normalizeCrashReport 与 context.json 返回体、iOS DiagnosticPayload /
+    // DiagnosticUploadResponse）必须同步另一端与本节；禁止为了让测试变绿而单方面
+    // 修改字面量迁就 iOS 模型。字面量真源 = HoloBackend/src/app.js。
+
+    private func makeDiagnosticStore(name: String, maxKeptReports: Int = 20) -> HoloDiagnosticPendingStore {
+        HoloDiagnosticPendingStore(
+            fileURL: tempDir.appendingPathComponent(name),
+            maxKeptReports: maxKeptReports
+        )
+    }
+
+    private func makeDiagnosticReport(id: String) -> HoloDiagnosticReport {
+        HoloDiagnosticReport(
+            id: id,
+            kind: .crash,
+            timestampMs: 1_700_000_000_000,
+            appVersion: "1.2.1",
+            buildChannel: "release",
+            deviceModel: "iPhone17,1",
+            osVersion: "26.1.0",
+            summary: ["exceptionType": "1", "signal": "11"],
+            payload: "{\"exceptionType\":1}"
+        )
+    }
+
+    func testDiagnosticStorePersistsDedupesAndCapsOldest() {
+        let store = makeDiagnosticStore(name: "diag.json", maxKeptReports: 3)
+        store.append(makeDiagnosticReport(id: "r1"))
+        store.append(makeDiagnosticReport(id: "r2"))
+        // 系统重复派发同一份诊断：同 id 不重复入队
+        store.append(makeDiagnosticReport(id: "r2"))
+        store.append(makeDiagnosticReport(id: "r3"))
+        store.append(makeDiagnosticReport(id: "r4"))
+        XCTAssertEqual(store.count(), 3)
+        XCTAssertEqual(store.prefix(10).map(\.id), ["r2", "r3", "r4"])
+
+        // 新实例从同一文件加载 = 杀 App 后待报诊断不丢
+        let reloaded = makeDiagnosticStore(name: "diag.json", maxKeptReports: 3)
+        XCTAssertEqual(reloaded.prefix(10).map(\.id), ["r2", "r3", "r4"])
+        reloaded.remove(ids: ["r3"])
+        XCTAssertEqual(reloaded.prefix(10).map(\.id), ["r2", "r4"])
+        // 已上报的从文件里消失：再开一个实例也不会把它补报回来
+        XCTAssertEqual(makeDiagnosticStore(name: "diag.json").prefix(10).map(\.id), ["r2", "r4"])
+    }
+
+    func testDiagnosticStoreRemoveLastReportClearsFile() {
+        let fileURL = tempDir.appendingPathComponent("diag.json")
+        let store = HoloDiagnosticPendingStore(fileURL: fileURL, maxKeptReports: 20)
+        store.append(makeDiagnosticReport(id: "only"))
+        store.remove(ids: ["only"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertEqual(HoloDiagnosticPendingStore(fileURL: fileURL).count(), 0)
+    }
+
+    /// 上报体字段名照抄后端 normalizeCrashReport（HoloBackend/src/app.js）：
+    /// id / kind / timestampMs / appVersion / buildChannel / deviceModel / osVersion / summary / payload
+    func testDiagnosticUploadRequestContract() throws {
+        let request = HoloProductAnalytics.DiagnosticUploadRequest(reports: [
+            .init(makeDiagnosticReport(id: "crash-1700000000000-11")),
+            .init(HoloDiagnosticReport(
+                id: "hang-1700000001000-4200", kind: .hang, timestampMs: 1_700_000_001_000,
+                appVersion: "1.2.1", buildChannel: "release", deviceModel: "iPad17,1",
+                osVersion: "26.1.0", summary: ["durationMs": "4200"], payload: nil
+            )),
+        ])
+        let json = try JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(request)) as? [String: Any]
+        let reports = try XCTUnwrap(json?["reports"] as? [[String: Any]])
+        XCTAssertEqual(reports.count, 2)
+        let crash = reports[0]
+        XCTAssertEqual(crash["id"] as? String, "crash-1700000000000-11")
+        XCTAssertEqual(crash["kind"] as? String, "crash")
+        XCTAssertEqual(crash["timestampMs"] as? Int, 1_700_000_000_000)
+        XCTAssertEqual(crash["appVersion"] as? String, "1.2.1")
+        XCTAssertEqual(crash["buildChannel"] as? String, "release")
+        XCTAssertEqual(crash["deviceModel"] as? String, "iPhone17,1")
+        XCTAssertEqual(crash["osVersion"] as? String, "26.1.0")
+        XCTAssertEqual(crash["summary"] as? [String: String], ["exceptionType": "1", "signal": "11"])
+        XCTAssertEqual(crash["payload"] as? String, "{\"exceptionType\":1}")
+        XCTAssertEqual(
+            Set(crash.keys),
+            ["id", "kind", "timestampMs", "appVersion", "buildChannel",
+             "deviceModel", "osVersion", "summary", "payload"]
+        )
+        let hang = reports[1]
+        XCTAssertEqual(hang["kind"] as? String, "hang")
+        // 没有原文时整键不发（后端按缺省落空值）
+        XCTAssertFalse(hang.keys.contains("payload"))
+    }
+
+    /// 响应字面量照抄后端 context.json 返回体（app.js /v1/product/crash-reports）
+    func testDiagnosticUploadResponseContract() throws {
+        let success = try HoloProductAnalytics.decodeDiagnosticUploadResponse(
+            Data(#"{"ok":true,"accepted":2}"#.utf8))
+        XCTAssertTrue(success.ok)
+        XCTAssertEqual(success.accepted, 2)
+        XCTAssertNil(success.disabled)
+
+        let disabled = try HoloProductAnalytics.decodeDiagnosticUploadResponse(
+            Data(#"{"ok":true,"accepted":0,"disabled":true}"#.utf8))
+        XCTAssertTrue(disabled.ok)
+        XCTAssertEqual(disabled.accepted, 0)
+        XCTAssertEqual(disabled.disabled, true)
+    }
+
+    /// MetricKit 诊断原文形状（Apple MXDiagnostic.jsonRepresentation 的键名）：
+    /// 崩溃线程 threadAttributed=true，帧由近及远、经 subFrames 嵌套。
+    func testDiagnosticSummaryExtractsCrashThreadAndAppFrames() {
+        let json = Data("""
+        {
+          "exceptionType": 1,
+          "exceptionCode": "139709740948772",
+          "signal": "11",
+          "osVersion": "iPhone OS 26.1 (23B85)",
+          "appBuild": "64",
+          "terminationReason": "CRITICAL_CRASH: SIGSEGV",
+          "callStackTree": {
+            "callStacks": [
+              { "threadAttributed": true, "stackFrames": [
+                { "binaryName": "libswiftCore.dylib", "symbolName": "swift_retain", "subFrames": [
+                  { "binaryName": "Holo", "symbolName": "HoloHomeView.body.getter", "sourceFile": "HoloHomeView.swift", "lineNumber": "88", "subFrames": [
+                    { "binaryName": "Holo", "symbolName": "HomeView.update", "sourceFile": "HomeView.swift", "lineNumber": 40 }
+                  ]}
+                ]}
+              ]},
+              { "threadAttributed": false, "stackFrames": [
+                { "binaryName": "libsystem_pthread.dylib", "symbolName": "start_wqthread" }
+              ]}
+            ]
+          }
+        }
+        """.utf8)
+        let summary = HoloDiagnosticSummary.make(
+            json: json, executableName: "Holo", extra: ["appBuild": "64"])
+        XCTAssertEqual(summary["exceptionType"], "1")
+        XCTAssertEqual(summary["exceptionCode"], "139709740948772")
+        XCTAssertEqual(summary["signal"], "11")
+        XCTAssertEqual(summary["terminationReason"], "CRITICAL_CRASH: SIGSEGV")
+        XCTAssertEqual(summary["appBuild"], "64")
+        XCTAssertEqual(summary["topFrame"], "swift_retain")
+        XCTAssertEqual(
+            summary["appFrames"],
+            "HoloHomeView.body.getter (HoloHomeView.swift:88) > HomeView.update (HomeView.swift:40)")
+    }
+
+    func testDiagnosticSummarySurvivesUnparsablePayload() {
+        let summary = HoloDiagnosticSummary.make(
+            json: Data("not json".utf8), executableName: "Holo", extra: ["durationMs": "4200"])
+        XCTAssertEqual(summary, ["durationMs": "4200"])
+    }
+
+    /// 单份诊断不带时间属性：取原文 timestamp，缺失或解不出时退回 payload 窗口起点
+    func testDiagnosticOccurredDateReadsPayloadTimestampWithWindowFallback() {
+        let fallback = Date(timeIntervalSince1970: 1_700_000_000)
+        let fractional = HoloDiagnosticSummary.occurredDate(
+            json: Data(#"{"timestamp":"2023-11-14T22:15:34.873Z"}"#.utf8), fallback: fallback)
+        XCTAssertEqual(fallback.distance(to: fractional), 134.873, accuracy: 0.01)
+        let plain = HoloDiagnosticSummary.occurredDate(
+            json: Data(#"{"timestamp":"2023-11-14T22:15:34Z"}"#.utf8), fallback: fallback)
+        XCTAssertEqual(fallback.distance(to: plain), 134, accuracy: 0.01)
+        for json in [#"{"signal":"11"}"#, #"{"timestamp":"yesterday"}"#, "not json"] {
+            XCTAssertEqual(
+                HoloDiagnosticSummary.occurredDate(json: Data(json.utf8), fallback: fallback), fallback)
+        }
+    }
+
+    func testDiagnosticReportKindContractMatchesBackendWhitelist() {
+        XCTAssertEqual(Set(HoloDiagnosticReportKind.allCases.map(\.rawValue)), ["crash", "hang"])
+    }
 }

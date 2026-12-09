@@ -1243,6 +1243,7 @@ export function loadConfig(overrides = {}) {
     feedbackStore: overrides.feedbackStore,
     agentTelemetryStore: overrides.agentTelemetryStore,
     productEventStore: overrides.productEventStore,
+    crashReportStore: overrides.crashReportStore,
     webAnalytics: overrides.webAnalytics,
     quotaModeDefault:
       String(overrides.quotaModeDefault ?? process.env.HOLO_QUOTA_MODE_DEFAULT ?? "legacy").toLowerCase() === "credits"

@@ -142,6 +142,40 @@ GROUP BY p2.session_id;
 
 **坑（冒烟实锤）**：埋点校验曾误用 32 字符截断处理 sessionId（UUID 是 36 位）→ 与 request_logs 存的完整值 join 失败。已修为 8-64 校验，测试改用真实 36 位 UUID 守住此回归。
 
+## 崩溃 / 卡顿诊断上报（2026-12-10 增补，闪退上报）
+
+**为什么单开一条通道**：产品事件是「先存手机、下次成功启动才上传」，崩溃那一刻 App 已经死了来不及说；装上就崩的用户更是一条事件都传不上来，在服务端完全看不见。改用苹果自带的 MetricKit 诊断（不接第三方 SDK）。
+
+- **采集**：`HoloHangDiagnosticCollector` 订阅 MetricKit 诊断。崩溃（`MXCrashDiagnostic`）全部上报；卡顿（`MXHangDiagnostic`）≥ 2 秒的上报，其余只落盘。每份原文照旧写入 `Documents/HangDiagnostics/`（`crash-*.json` / `hang-*.json`），真机可用 devicectl 拉回。
+- **时机**：系统在崩溃后的下次启动把诊断交回来 → 交回即尝试上报；失败留在本地队列（上限 20 份，丢最旧），随产品埋点每次冲刷重试。启动最早的补报点在 `HoloApp.init`，不依赖业务库就绪。
+- **端点**：`POST /v1/product/crash-reports`，请求体 `{ reports: [{ id, kind, timestampMs, appVersion, buildChannel, deviceModel, osVersion, summary, payload }] }`，每批 ≤ 5 份（服务端上限 10）；响应 `{ ok, accepted }`，总开关关闭时 `{ ok, accepted: 0, disabled: true }`。
+- **id**：`类型-原文内容指纹`（SHA-256 前 24 位）。单份诊断没有自己的时间戳，按内容去重才能保证系统重复派发不重复入库；服务端 `INSERT OR IGNORE` 再去重一次。
+- **与产品事件同款管线**：设备鉴权、`HOLO_PRODUCT_ANALYTICS_ENABLED` 总开关、每设备限流（共用 `product_events` 额度）、180 天滚动保留。
+- **落库**：`crash_reports` 表（迁移 #31）。`summary` 是从原文抽出的短字段（异常类型 / 信号 / 出事的 App 调用帧链 / 构建号 / 卡顿时长），`payload` 是原文全文（单份上限 512KB，超限只留摘要）。
+- **隐私**：只有技术元数据，不含任何用户内容；机型与系统版本随报告上送（产品事件不带这两项，「只有某机型崩」靠它才能看出来）。
+
+常用查询：
+
+```sql
+-- 近 7 天崩溃按版本 / 机型 / 系统
+SELECT app_version, device_model, os_version, COUNT(*) crashes, COUNT(DISTINCT device_id) devices
+FROM crash_reports
+WHERE kind='crash' AND build_channel='release' AND timestamp_ms > (strftime('%s','now') - 7*86400) * 1000
+GROUP BY 1,2,3 ORDER BY crashes DESC;
+
+-- 同一处崩溃聚合（出事的 App 调用帧链）
+SELECT json_extract(summary,'$.appFrames') frames, json_extract(summary,'$.signal') signal,
+       COUNT(*) crashes, COUNT(DISTINCT device_id) devices
+FROM crash_reports
+WHERE kind='crash' AND build_channel='release'
+GROUP BY 1,2 ORDER BY crashes DESC LIMIT 20;
+
+-- 某次崩溃前用户做了什么（设备号取自 crash_reports.device_id）
+SELECT name, params, datetime(timestamp_ms/1000,'unixepoch','localtime') t
+FROM product_events WHERE device_id='<device_id>'
+ORDER BY timestamp_ms DESC LIMIT 50;
+```
+
 ## 合规
 
 1. **隐私政策**（`HoloBackend/src/legal/privacy-{zh-Hans,zh-Hant,en}.html`）：增补「匿名使用数据」条款——收集设备标识与功能使用情况（进入哪些模块、使用哪些功能的次数），仅用于改进产品，不收集记账金额、习惯内容、想法正文等任何用户内容。需随本次后端发版生效。
@@ -155,7 +189,7 @@ GROUP BY p2.session_id;
 
 ## 运维与查询
 
-常用 SQL（ECS 上 sqlite3）：
+常用 SQL（ECS 上 sqlite3；崩溃查询见上一节）：
 
 ```sql
 -- 近 7 天活跃设备数（按天）

@@ -206,8 +206,202 @@ nonisolated actor HoloProductEventQueue {
     }
 }
 
+// MARK: - 诊断报告（崩溃 / 卡顿）待上报队列（2026-12-10 闪退上报）
+//
+// MetricKit 在崩溃后的下次启动才把诊断交回来（HoloHangDiagnosticCollector 接收），
+// 交回即入此队列并立刻尝试上报；失败留在队列，随产品埋点的每次冲刷重试。
+// 报告 id 由采集器按「类型 + 发生时刻 + 异常码」确定性生成：系统重复派发同一份
+// 诊断时本地去重，服务端 INSERT OR IGNORE 再去重一次。
+// 隐私契约同产品埋点：只有异常类型、信号、调用栈、机型与系统版本等技术元数据，
+// 不含任何用户内容。
+
+enum HoloDiagnosticReportKind: String, Codable, CaseIterable {
+    case crash
+    case hang
+}
+
+struct HoloDiagnosticReport: Codable, Equatable {
+    let id: String
+    let kind: HoloDiagnosticReportKind
+    let timestampMs: Int64
+    let appVersion: String
+    let buildChannel: String
+    let deviceModel: String
+    let osVersion: String
+    let summary: [String: String]
+    let payload: String?
+}
+
+/// 从 MetricKit 诊断原文抽出的短摘要：不解析整份调用栈也能在服务端按
+/// 「异常类型 / 信号 / 出事的 App 调用帧」聚合。原文照常整份上送，摘要只为查询方便。
+enum HoloDiagnosticSummary {
+    static func make(
+        json: Data,
+        executableName: String?,
+        extra: [String: String] = [:]
+    ) -> [String: String] {
+        guard let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
+            return extra
+        }
+        var summary: [String: String] = extra
+        for key in ["exceptionType", "signal", "exceptionCode", "terminationReason"] {
+            if let value = text(object[key]) { summary[key] = String(value.prefix(400)) }
+        }
+        let tree = object["callStackTree"] as? [String: Any]
+        let stacks = tree?["callStacks"] as? [[String: Any]] ?? []
+        let attributed = stacks.first { ($0["threadAttributed"] as? Bool) == true } ?? stacks.first
+        let frames = attributed.map(flattenFrames) ?? []
+
+        if let top = frames.first {
+            summary["topFrame"] = clip(describe(top))
+        }
+        // 出事的 App 调用帧链（由近及远最多 5 帧）：系统帧不带源文件，按可执行文件名认 App 自己的帧
+        let appFrames = frames.filter { frame in
+            if let executableName {
+                return (frame["binaryName"] as? String) == executableName
+            }
+            return (frame["sourceFile"] as? String)?.isEmpty == false
+        }
+        if !appFrames.isEmpty {
+            summary["appFrames"] = clip(appFrames.prefix(5).map(describe).joined(separator: " > "))
+        }
+        return summary
+    }
+
+    /// 发生时刻：MetricKit 单份诊断不带时间属性，取原文 timestamp（ISO 8601），
+    /// 缺失时退回 payload 的 24 小时窗口起点。
+    static func occurredDate(json: Data, fallback: Date) -> Date {
+        guard let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let text = object["timestamp"] as? String else { return fallback }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: text)
+            ?? ISO8601DateFormatter().date(from: text)
+            ?? fallback
+    }
+
+    /// 调用树按「本帧 → 子帧」深度优先展开成由近及远的线性序列
+    private static func flattenFrames(_ stack: [String: Any]) -> [[String: Any]] {
+        var frames: [[String: Any]] = []
+        var current = stack["stackFrames"] as? [[String: Any]]
+        while let level = current, !level.isEmpty {
+            frames.append(contentsOf: level)
+            current = level.last?["subFrames"] as? [[String: Any]]
+        }
+        return frames
+    }
+
+    private static func describe(_ frame: [String: Any]) -> String {
+        let file = (frame["sourceFile"] as? String) ?? ""
+        let line = text(frame["lineNumber"]).map { ":\($0)" } ?? ""
+        let location = file.isEmpty ? "" : " (\(file)\(line))"
+        return ((frame["symbolName"] as? String) ?? (frame["binaryName"] as? String) ?? "?") + location
+    }
+
+    /// MetricKit 原文里数值字段有时是数字有时是字符串，统一取成文本
+    private static func text(_ value: Any?) -> String? {
+        if let string = value as? String {
+            return string.isEmpty ? nil : string
+        }
+        if let number = value as? NSNumber {
+            return number.stringValue
+        }
+        return nil
+    }
+
+    private static func clip(_ value: String) -> String {
+        String(value.prefix(1200))
+    }
+}
+
+/// 待上报诊断队列：Application Support/Analytics 下 JSON 文件持久化，追加即落盘。
+/// 上限 20 份（超限丢最旧）：单份原文可达数百 KB，不设上限会让启动期补报变重。
+nonisolated final class HoloDiagnosticPendingStore {
+    private struct State {
+        var reports: [HoloDiagnosticReport] = []
+        var loaded = false
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let fileURL: URL
+    private let maxKeptReports: Int
+
+    init(fileURL: URL = HoloDiagnosticPendingStore.defaultFileURL, maxKeptReports: Int = 20) {
+        self.fileURL = fileURL
+        self.maxKeptReports = maxKeptReports
+    }
+
+    /// 测试注入用独立存储位；正式路径固定在 Application Support/Analytics。
+    static var defaultFileURL: URL {
+        HoloProductEventQueue.defaultFileURL.deletingLastPathComponent()
+            .appendingPathComponent("diagnostic-reports-pending.json")
+    }
+
+    /// 追加一份报告；同 id 已在队列则忽略（系统重复派发同一份诊断）
+    func append(_ report: HoloDiagnosticReport) {
+        state.withLock { state in
+            loadIfNeeded(&state)
+            guard !state.reports.contains(where: { $0.id == report.id }) else { return }
+            state.reports.append(report)
+            if state.reports.count > maxKeptReports {
+                state.reports.removeFirst(state.reports.count - maxKeptReports)
+            }
+            save(state)
+        }
+    }
+
+    func prefix(_ maxLength: Int) -> [HoloDiagnosticReport] {
+        state.withLock { state in
+            loadIfNeeded(&state)
+            return Array(state.reports.prefix(maxLength))
+        }
+    }
+
+    func remove(ids: Set<String>) {
+        state.withLock { state in
+            loadIfNeeded(&state)
+            state.reports.removeAll { ids.contains($0.id) }
+            save(state)
+        }
+    }
+
+    func count() -> Int {
+        state.withLock { state in
+            loadIfNeeded(&state)
+            return state.reports.count
+        }
+    }
+
+    private func loadIfNeeded(_ state: inout State) {
+        guard !state.loaded else { return }
+        state.loaded = true
+        guard let data = try? Data(contentsOf: fileURL),
+              let reports = try? JSONDecoder().decode([HoloDiagnosticReport].self, from: data) else { return }
+        state.reports = reports
+    }
+
+    private func save(_ state: State) {
+        guard !state.reports.isEmpty else {
+            try? FileManager.default.removeItem(at: fileURL)
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode(state.reports).write(to: fileURL, options: .atomic)
+        } catch {
+            // 与产品事件队列同口径：落盘失败只影响这一份诊断的补报，不影响运行
+        }
+    }
+}
+
 nonisolated final class HoloProductAnalytics {
     static let shared = HoloProductAnalytics()
+
+    /// 崩溃 / 卡顿诊断待上报队列
+    static let diagnosticStore = HoloDiagnosticPendingStore()
 
     private let logger = Logger(subsystem: "com.holo.app", category: "ProductAnalytics")
     private let baseURL: String
@@ -434,6 +628,8 @@ nonisolated final class HoloProductAnalytics {
     /// 增量上报（冷启动/前台化/进后台调用）；无新事件/失败均静默，下次再试。
     func uploadIfNeeded() async {
         guard Self.isCollecting else { return }
+        // 诊断报告先于事件补报：上一次崩溃的报告是这批数据里最要紧的一份
+        await uploadPendingDiagnosticsIfNeeded()
         for _ in 0..<maxBatchesPerFlush {
             let batch = await queue.prefix(maxBatchSize)
             guard !batch.isEmpty else { return }
@@ -513,6 +709,63 @@ nonisolated final class HoloProductAnalytics {
         }
     }
 
+    // MARK: - 诊断报告上报（2026-12-10 闪退上报）
+
+    /// 机型标识（如 iPhone17,1）与系统版本：产品事件不带这两项，诊断报告必须带——
+    /// 「只有某机型 / 某系统版本崩」靠它们才能看出来。
+    static var diagnosticDeviceModel: String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        return withUnsafePointer(to: &systemInfo.machine) { machine in
+            machine.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) { pointer in
+                String(cString: pointer)
+            }
+        }
+    }
+
+    static var diagnosticOSVersion: String {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+    }
+
+    private let maxDiagnosticBatchSize = 5
+
+    /// 待上报崩溃 / 卡顿诊断批量补报；队列空/失败均静默，下次冲刷再试。
+    /// 不像产品事件那样记「上报失败」事件——这条通道自己失败时不该再产生待报数据。
+    func uploadPendingDiagnosticsIfNeeded() async {
+        guard Self.isCollecting else { return }
+        for _ in 0..<4 {
+            let batch = Self.diagnosticStore.prefix(maxDiagnosticBatchSize)
+            guard !batch.isEmpty else { return }
+
+            let request = APIRequest(
+                baseURL: baseURL,
+                path: "/v1/product/crash-reports",
+                method: .post,
+                headers: ["X-Holo-Device-Id": deviceIdProvider()],
+                body: DiagnosticUploadRequest(reports: batch.map(DiagnosticPayload.init))
+            )
+            do {
+                let response: DiagnosticUploadResponse = try await apiClient.send(request)
+                guard response.ok else { return }
+                Self.diagnosticStore.remove(ids: Set(batch.map(\.id)))
+                logger.notice("诊断报告上报成功 accepted=\(response.accepted ?? 0, privacy: .public)")
+            } catch let error as APIError {
+                if Self.isPermanentClientError(error) {
+                    Self.diagnosticStore.remove(ids: Set(batch.map(\.id)))
+                    logger.error("诊断报告被 4xx 拒绝，丢弃本批：\(error.errorDescription ?? "", privacy: .public)")
+                } else {
+                    logger.error("诊断报告上报失败（下次冲刷重试）：\(String(describing: error), privacy: .public)")
+                }
+                return
+            } catch {
+                logger.error("诊断报告上报失败（下次冲刷重试）：\(String(describing: error), privacy: .public)")
+                return
+            }
+            if batch.count < maxDiagnosticBatchSize { return }
+        }
+    }
+
     // MARK: - 上报契约（字段与后端 normalizeProductEvent 一一对应）
 
     private struct UploadRequest: Encodable {
@@ -537,6 +790,46 @@ nonisolated final class HoloProductAnalytics {
             self.buildChannel = event.buildChannel
             self.sessionId = event.sessionId
         }
+    }
+
+    /// 诊断报告上报体（字段与后端 normalizeCrashReport 一一对应）
+    struct DiagnosticUploadRequest: Encodable {
+        let reports: [DiagnosticPayload]
+    }
+
+    struct DiagnosticPayload: Encodable {
+        let id: String
+        let kind: String
+        let timestampMs: Int64
+        let appVersion: String
+        let buildChannel: String
+        let deviceModel: String
+        let osVersion: String
+        let summary: [String: String]
+        let payload: String?
+
+        init(_ report: HoloDiagnosticReport) {
+            self.id = report.id
+            self.kind = report.kind.rawValue
+            self.timestampMs = report.timestampMs
+            self.appVersion = report.appVersion
+            self.buildChannel = report.buildChannel
+            self.deviceModel = report.deviceModel
+            self.osVersion = report.osVersion
+            self.summary = report.summary
+            self.payload = report.payload
+        }
+    }
+
+    /// 解码诊断上报响应；成功与总开关关闭两种形状共用（后端 context.json 同一体）
+    static func decodeDiagnosticUploadResponse(_ data: Data) throws -> DiagnosticUploadResponse {
+        try JSONDecoder().decode(DiagnosticUploadResponse.self, from: data)
+    }
+
+    struct DiagnosticUploadResponse: Decodable {
+        let ok: Bool
+        let accepted: Int
+        let disabled: Bool?
     }
 
     private struct UploadResponse: Decodable {

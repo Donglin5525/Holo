@@ -52,6 +52,7 @@ import { createContentReportStore } from "./reports/contentReportStore.js";
 import { createFeedbackStore } from "./feedback/feedbackStore.js";
 import { createAgentTelemetryStore } from "./agent/agentTelemetryStore.js";
 import { createProductEventStore } from "./product/productEventStore.js";
+import { createCrashReportStore } from "./product/crashReportStore.js";
 import { createCloudAnalysisTaskStore } from "./agent/cloudAnalysisTaskStore.js";
 import { createCloudAnalysisExecutor } from "./agent/cloudAnalysisExecutor.js";
 import { normalizeGoalScope, MAX_GOAL_REVIEW_BYTES } from "./agent/goalScopeContract.js";
@@ -227,6 +228,8 @@ export function createApp(overrides = {}) {
     config.agentTelemetryStore ?? createAgentTelemetryStore(database.db);
   const productEventStore =
     config.productEventStore ?? createProductEventStore(database.db);
+  const crashReportStore =
+    config.crashReportStore ?? createCrashReportStore(database.db);
   // 官网流量统计与下载来源归因（2026-11-30）：表由 migration #27 创建。
   const webAnalytics =
     config.webAnalytics ?? createWebAnalyticsStore(database.db, {
@@ -2543,6 +2546,47 @@ export function createApp(overrides = {}) {
     }
   });
 
+  // 崩溃与卡顿诊断上报（2026-12-10 闪退上报）：iOS 经 MetricKit 取得的崩溃/卡顿
+  // 调用栈，下次启动后批量补报。设备鉴权、总开关、限流与 /v1/product/events 同款；
+  // 每份报告 id 由客户端按「类型+发生时刻+异常码」确定性生成，重发幂等去重。
+  app.post("/v1/product/crash-reports", async (context) => {
+    try {
+      const deviceId = await getDeviceId(context, config);
+      context.header("Cache-Control", "no-store");
+      if (!config.productAnalytics.enabled) {
+        return context.json({ ok: true, accepted: 0, disabled: true });
+      }
+      if (Number(context.req.header("content-length") ?? 0) > CRASH_REPORT_BATCH_MAX_BYTES) {
+        throw new GatewayError("PAYLOAD_TOO_LARGE", "Request body too large", 413);
+      }
+      const request = await readJson(context);
+
+      const usage = usageStore.consume({
+        deviceId,
+        purpose: "product_events",
+        minuteLimit: config.limits.productEventUploadsPerMinute,
+        dailyLimit: config.limits.productEventUploadsPerDay,
+      });
+      if (!usage.allowed) {
+        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
+      }
+
+      const rawReports = Array.isArray(request.reports) ? request.reports : null;
+      if (!rawReports || rawReports.length === 0) {
+        throw new GatewayError("INVALID_REQUEST", "reports must be a non-empty array", 400);
+      }
+      if (rawReports.length > 10) {
+        throw new GatewayError("INVALID_REQUEST", "at most 10 reports per batch", 400);
+      }
+
+      const reports = rawReports.map(normalizeCrashReport);
+      const inserted = crashReportStore.insertBatch(deviceId, reports);
+      return context.json({ ok: true, accepted: inserted });
+    } catch (error) {
+      return createErrorResponse(context, error);
+    }
+  });
+
   return app;
 }
 
@@ -3319,6 +3363,73 @@ const PRODUCT_EVENT_NAMES = new Set([
   // v2.6（2026-12-05）：新手引导 V6 四扇门漏斗——曝光/选门/完成/先逛逛/关闭
   "onboarding_door",
 ]);
+
+const CRASH_REPORT_KINDS = new Set(["crash", "hang"]);
+/** 单份诊断原文上限：调用栈全线程 JSON 一般 20–200KB，留足余量并挡住异常大包。 */
+const CRASH_REPORT_PAYLOAD_MAX_BYTES = 512 * 1024;
+/** 单批请求体上限（客户端每批最多 5 份）。 */
+const CRASH_REPORT_BATCH_MAX_BYTES = 3 * 1024 * 1024;
+
+/** 诊断报告归一：类型白名单 + 标识字段截断 + 原文为合法 JSON 字符串且不超限；隐私契约同产品埋点 = 不收用户内容。 */
+function normalizeCrashReport(raw) {
+  if (!raw || typeof raw !== "object") {
+    throw new GatewayError("INVALID_REQUEST", "report must be an object", 400);
+  }
+  const id = typeof raw.id === "string" ? raw.id.trim() : "";
+  if (!id || id.length > 128) {
+    throw new GatewayError("INVALID_REQUEST", "report.id must be 1-128 chars", 400);
+  }
+  if (!CRASH_REPORT_KINDS.has(raw.kind)) {
+    throw new GatewayError("INVALID_REQUEST", `unknown report kind: ${String(raw.kind).slice(0, 40)}`, 400);
+  }
+  const timestampMs = Number(raw.timestampMs);
+  if (!Number.isFinite(timestampMs)) {
+    throw new GatewayError("INVALID_REQUEST", "report.timestampMs must be a finite number", 400);
+  }
+  let summary = null;
+  if (raw.summary != null) {
+    if (typeof raw.summary !== "object" || Array.isArray(raw.summary)) {
+      throw new GatewayError("INVALID_REQUEST", "report.summary must be a flat object", 400);
+    }
+    summary = JSON.stringify(Object.fromEntries(
+      Object.entries(raw.summary)
+        .slice(0, 16)
+        .map(([key, value]) => [key.slice(0, 32), String(value ?? "").slice(0, 400)]),
+    ));
+  }
+  let payload = null;
+  if (raw.payload != null) {
+    if (typeof raw.payload !== "string") {
+      throw new GatewayError("INVALID_REQUEST", "report.payload must be a JSON string", 400);
+    }
+    if (Buffer.byteLength(raw.payload, "utf8") <= CRASH_REPORT_PAYLOAD_MAX_BYTES) {
+      let parsed;
+      try {
+        parsed = JSON.parse(raw.payload);
+      } catch {
+        throw new GatewayError("INVALID_REQUEST", "report.payload must be valid JSON", 400);
+      }
+      if (!parsed || typeof parsed !== "object") {
+        throw new GatewayError("INVALID_REQUEST", "report.payload must be a JSON object", 400);
+      }
+      payload = raw.payload;
+    }
+    // 超限原文丢弃只留摘要：调用栈偶发超大时仍保住「谁在哪个版本崩」这条主线。
+  }
+  return {
+    id,
+    kind: raw.kind,
+    timestampMs: Math.trunc(timestampMs),
+    appVersion: typeof raw.appVersion === "string" && raw.appVersion ? raw.appVersion.slice(0, 32) : null,
+    buildChannel: raw.buildChannel === "debug" || raw.buildChannel === "release"
+      ? raw.buildChannel
+      : null,
+    deviceModel: typeof raw.deviceModel === "string" && raw.deviceModel ? raw.deviceModel.slice(0, 64) : null,
+    osVersion: typeof raw.osVersion === "string" && raw.osVersion ? raw.osVersion.slice(0, 64) : null,
+    summary,
+    payload,
+  };
+}
 
 /** 产品埋点事件归一：白名单事件名 + 扁平短字符串参数；隐私契约 = 不收用户内容。 */
 function normalizeProductEvent(raw) {

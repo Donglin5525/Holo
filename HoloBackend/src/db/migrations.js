@@ -557,6 +557,29 @@ const MIGRATIONS = [
       ALTER TABLE ai_call_logs ADD COLUMN replay_source TEXT;
     `,
   },
+  {
+    id: 31,
+    description: '崩溃与卡顿诊断报告表（2026-12-10 闪退上报）：iOS 经 MetricKit 取得的崩溃/卡顿调用栈原文与摘要，仅技术元数据不含用户内容，180 天滚动保留',
+    up: `
+      CREATE TABLE IF NOT EXISTS crash_reports (
+        id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        app_version TEXT,
+        build_channel TEXT,
+        device_model TEXT,
+        os_version TEXT,
+        summary TEXT,
+        payload TEXT,
+        received_at_ms INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_crash_reports_received
+        ON crash_reports (received_at_ms);
+      CREATE INDEX IF NOT EXISTS idx_crash_reports_device
+        ON crash_reports (device_id, timestamp_ms);
+    `,
+  },
 ];
 
 function computeChecksum(sql) {
