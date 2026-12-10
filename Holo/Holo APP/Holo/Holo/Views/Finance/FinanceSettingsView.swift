@@ -29,6 +29,23 @@ struct FinanceSettingsView: View {
             #endif
 
             ScrollView(showsIndicators: false) {
+                Group {
+                #if os(macOS)
+                // Mac 宽窗口：设置分两列并排（常用在左、数据与危险区在右）；窄窗自动退回单栏
+                HoloMacTwoColumn(spacing: HoloSpacing.xl) {
+                    VStack(spacing: HoloSpacing.xl) {
+                        categorySection
+                        strictBudgetSection
+                        billingCycleSection
+                    }
+                } right: {
+                    VStack(spacing: HoloSpacing.xl) {
+                        displaySection
+                        ImportExportView()
+                        clearDataSection
+                    }
+                }
+                #else
                 VStack(spacing: HoloSpacing.xl) {
                     // 排序原则：干活的入口在上（分类管理/图片记账为最高频）、
                     // 设一次不太动的开关居中、危险区永远垫底（2026-10-06 东林反馈重排）
@@ -56,13 +73,15 @@ struct FinanceSettingsView: View {
                     // 危险区：清空财务数据（进 30 天回收站，设置-数据管理-最近删除可恢复）
                     clearDataSection
                 }
+                #endif
+                }
                 .padding(.top, HoloSpacing.md)
                 #if os(macOS)
                 .padding(.bottom, 36)
                 #else
                 .padding(.bottom, 100)
                 #endif
-                .holoContentColumn(paintsBackground: false)
+                .holoDashboardColumn()
             }
         }
         .background(Color.holoToolBackground)
