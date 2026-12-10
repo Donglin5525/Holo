@@ -509,6 +509,10 @@
 - **iOS**: 修复首页底部导航高亮残留——进入「记忆长廊」再退回首页，底部导航的「记忆长廊」一直保持选中态不消失。「个人」走 sheet 在 `onDismiss` 兜底复位，而「记忆长廊」走常驻导航栈，退回时无清理逻辑；改为在 `onChange(of: activeScreen)` 统一入口里「回到首页（activeScreen == nil）即复位 selectedTab」，覆盖所有常驻模块，不只是记忆长廊
 
 ### Improvements
+- **iOS + macOS**: Holo Plus 权益对比表对齐与编辑排版优化（2026-12-11；按方向 A 原型 1:1 落实，纯客户端，无需后端发版）
+  - **双轴严格对齐**：重构 `HoloPlusBenefitComparisonTable` 表头与数据列，「权益项 / 免费版 / Plus」三列按首行文字基线水平齐平，免费版与 Plus 两列数据统一右对齐形成笔直视觉轴线；「当前方案」标注移至对应列标题正下方右对齐，彻底解决胶囊横向挤歪表头的问题。
+  - **编辑质感与呼吸感**：Plus 整列铺极淡暖色高亮柱，克制收口配色（仅表头 `Plus` 与首行核心积分额度点睛品牌橙，其余行改用沉稳暖墨粗体）；加大行高与列间距确保「暂停 + 无限补签」「提醒限 3 张卡」等长项单行舒展不贴边；会员中心移除重复的「免费版 vs Plus」副标题，会员中心与付费墙对比页同步生效。
+  - **验证**：`HoloPlusGateTests` 10/10 全绿、`holo_build.py build` 真绿、`aesthetic_guard.py` 0 新增违例；无头模拟器实拍核验免费态与 Plus 态渲染效果通过。
 - **iOS**: 编译告警治理、并发隐患修复与 P0 构建提速/包体瘦身（2026-12-08；纯客户端，零 CoreData/CloudKit 模型改动，无需后端发版）
   - **编译告警清零与并发隐患修复**：Swift 编译告警 `484 → 2`（-99.6%，仅保留 2 处同步 `performAndWait` `Notification` 捕获）、消除 13 处重复编入源码告警，同步修复 3 处真实并发风险（AppIntents CoreData 跨线程读取改用隔离投影、设备会话管理改用无阻塞锁、异步任务取消竞态与过期回调清理）。
   - **P0 构建提速与安装包瘦身**：将误入包的 4 份文档移出编译同步目录；6 张 Debug 商店截图样照迁出 Release `Assets.car` 改为仅 Debug 拷贝；启动图改 JPEG、AppIcon 精简为 Xcode 16 单图模式；`EmojiSearchIndex` 外置 `EmojiSearchIndex.json` 懒加载；4 组构建守门脚本合并为并行 + Debug 指纹缓存入口（`BuildScripts/run_build_guards.py`）；关闭未用构建产物并开启 Release `-Osize` 与资源空间优化（4 套自研手写/衬线字体保留完整字库未裁剪）；Release `Holo.app` `112.18 MB → 90.25 MB`（-19.5%）、压缩包 `~64.01 MB → ~46.54 MB`（-27.3%）；`holo_build.py gc` 补齐 20 GB 缓存自动修剪（实测回收 74.1 GB）。

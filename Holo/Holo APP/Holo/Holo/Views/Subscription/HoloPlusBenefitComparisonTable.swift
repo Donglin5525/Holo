@@ -113,68 +113,79 @@ struct HoloPlusBenefitComparisonTable: View {
         case plus
     }
 
+    private let freeColumnWidth: CGFloat = 80
+    private let freeTrailingGap: CGFloat = 10
+    private let plusColumnWidth: CGFloat = 118
+    private let plusHorizontalPadding: CGFloat = 10
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerRow
-            HoloHairlineDivider()
+            HoloHairlineDivider(isStrong: true)
 
-            ForEach(HoloPlusBenefits.all) { benefit in
-                benefitRow(benefit)
-                HoloHairlineDivider()
+            ForEach(Array(HoloPlusBenefits.all.enumerated()), id: \.element.id) { index, benefit in
+                benefitRow(benefit, isPrimaryMetric: index == 0)
+                if index < HoloPlusBenefits.all.count - 1 {
+                    HoloHairlineDivider()
+                }
             }
+        }
+        .background(alignment: .trailing) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.holoToolAction.opacity(0.06))
+                .frame(width: plusColumnWidth)
         }
     }
 
     // MARK: 表头
 
     private var headerRow: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text("权益项")
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color.holoToolTextSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 8)
 
             tierHeader(title: String(localized: "免费版"), tier: .free)
-                .frame(width: 92)
+                .frame(width: freeColumnWidth, alignment: .trailing)
+                .padding(.trailing, freeTrailingGap)
 
             tierHeader(title: "Plus", tier: .plus)
-                .frame(width: 96, alignment: .trailing)
+                .padding(.horizontal, plusHorizontalPadding)
+                .frame(width: plusColumnWidth, alignment: .trailing)
         }
-        .padding(.vertical, 8)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
     }
 
     @ViewBuilder
     private func tierHeader(title: String, tier: Tier) -> some View {
-        HStack(spacing: 4) {
-            if tier == .plus && currentTierHighlight == .plus {
-                Text("当前")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Color.holoToolOnAction)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(Color.holoToolAction, in: Capsule())
-            }
-
+        let isCurrent = currentTierHighlight == tier
+        VStack(alignment: .trailing, spacing: 2) {
             Text(title)
-                .font(.system(size: 12, weight: tier == .plus ? .semibold : .regular))
-                .foregroundStyle(tier == .plus ? Color.holoToolAction : Color.holoToolTextSecondary)
+                .font(.system(size: 12.5, weight: tier == .plus ? .bold : .medium))
+                .foregroundStyle(
+                    tier == .plus
+                        ? Color.holoToolAction
+                        : (isCurrent ? Color.holoToolText : Color.holoToolTextSecondary)
+                )
+                .lineLimit(1)
 
-            if tier == .free && currentTierHighlight == .free {
-                Text("当前")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Color.holoToolTextSecondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(Color.holoToolInset, in: Capsule())
+            if isCurrent {
+                Text("当前方案")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(tier == .plus ? Color.holoToolAction : Color.holoToolTextSecondary)
+                    .lineLimit(1)
             }
         }
     }
 
     // MARK: 数据行
 
-    private func benefitRow(_ benefit: HoloPlusBenefit) -> some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
+    private func benefitRow(_ benefit: HoloPlusBenefit, isPrimaryMetric: Bool) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(benefit.name)
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(Color.holoToolText)
@@ -184,24 +195,31 @@ struct HoloPlusBenefitComparisonTable: View {
                     Text(detail)
                         .font(.system(size: 11.5))
                         .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineSpacing(1.5)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, benefit.detail == nil ? 0 : 4)
+            .padding(.trailing, 8)
 
-            valueCell(benefit.freeValue, isPlus: false)
-                .frame(width: 92)
+            valueCell(benefit.freeValue, isPlus: false, isPrimaryMetric: false)
+                .frame(width: freeColumnWidth, alignment: .trailing)
+                .padding(.trailing, freeTrailingGap)
 
-            valueCell(benefit.plusValue, isPlus: true)
-                .frame(width: 96, alignment: .trailing)
+            valueCell(benefit.plusValue, isPlus: true, isPrimaryMetric: isPrimaryMetric)
+                .padding(.horizontal, plusHorizontalPadding)
+                .frame(width: plusColumnWidth, alignment: .trailing)
         }
-        .frame(minHeight: 40)
-        .padding(.vertical, 2)
+        .padding(.vertical, 11)
+        .frame(minHeight: 44)
     }
 
     @ViewBuilder
-    private func valueCell(_ value: HoloPlusBenefit.Value, isPlus: Bool) -> some View {
+    private func valueCell(
+        _ value: HoloPlusBenefit.Value,
+        isPlus: Bool,
+        isPrimaryMetric: Bool
+    ) -> some View {
         switch value {
         case .text(let text):
             Text(text)
@@ -209,20 +227,20 @@ struct HoloPlusBenefitComparisonTable: View {
                 .monospacedDigit()
                 .foregroundStyle(
                     isPlus
-                        ? Color.holoToolAction
-                        : (currentTierHighlight == .free ? Color.holoToolText : Color.holoToolTextSecondary)
+                        ? (isPrimaryMetric ? Color.holoToolAction : Color.holoToolText)
+                        : Color.holoToolTextSecondary
                 )
-                .multilineTextAlignment(isPlus ? .trailing : .center)
+                .multilineTextAlignment(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
         case .feature(let enabled):
             if enabled {
-                Text("解锁")
+                Text("支持")
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Color.holoToolAction)
+                    .foregroundStyle(Color.holoToolText)
             } else {
                 Text("—")
                     .font(.system(size: 12.5))
-                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.6))
+                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.45))
             }
         }
     }

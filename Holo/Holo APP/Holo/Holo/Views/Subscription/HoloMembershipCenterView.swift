@@ -224,18 +224,10 @@ struct HoloMembershipCenterView: View {
     // MARK: - 8 项权益对比
 
     private var benefitComparisonSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("权益对比")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.holoToolText)
-
-                Spacer()
-
-                Text("免费版 vs Plus")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.holoToolTextSecondary)
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("权益对比")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Color.holoToolText)
 
             HoloPlusBenefitComparisonTable(
                 currentTierHighlight: entitlementState.isPlusActive ? .plus : .free
