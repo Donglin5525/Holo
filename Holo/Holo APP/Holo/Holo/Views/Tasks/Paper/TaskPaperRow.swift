@@ -25,6 +25,18 @@ enum TaskPaperListColor {
     }
 }
 
+/// 宽屏分栏下右栏正打开的任务 id：左列对应行给一层淡底（Mail / 提醒事项同例），窄屏不传
+private struct TaskOpenedDetailIDKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    var taskOpenedDetailID: UUID? {
+        get { self[TaskOpenedDetailIDKey.self] }
+        set { self[TaskOpenedDetailIDKey.self] = newValue }
+    }
+}
+
 struct TaskPaperRow: View {
     let member: TaskRecordSnapshot
     let context: TaskPaperRowContext
@@ -45,6 +57,7 @@ struct TaskPaperRow: View {
     @State private var newStepTitle = ""
     @State private var stepSaveFailed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taskOpenedDetailID) private var openedDetailID
 
     private var hasSubtasks: Bool { !member.checkItems.isEmpty }
     private var showDoneVisual: Bool { isCompleted || isCompleting }
@@ -75,6 +88,11 @@ struct TaskPaperRow: View {
             }
         }
         .opacity(isCompleting ? 0.55 : 1)
+        .background(
+            RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                .fill(Color.holoInkDeep.opacity(openedDetailID == member.id ? 0.07 : 0))
+                .padding(.horizontal, -8)
+        )
         .contextMenu {
             if !isReadOnlyPreview {
                 contextMenuItems

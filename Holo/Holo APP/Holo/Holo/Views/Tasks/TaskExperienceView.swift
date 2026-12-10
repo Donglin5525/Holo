@@ -264,6 +264,7 @@ struct TaskExperienceView: View {
         ZStack {
             if mountedModes.contains(.list) || effectiveViewMode == .list {
                 listLayer
+                    .environment(\.taskOpenedDetailID, isWideLayout ? detailSelection : nil)
             }
             if mountedModes.contains(.matrix) || effectiveViewMode == .matrix {
                 matrixLayer
