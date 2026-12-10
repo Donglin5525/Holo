@@ -118,7 +118,7 @@ struct HoloCommandPaletteView: View {
             let availableHeight = geo.size.height
             #if os(macOS)
             let topPad = min(64, max(20, availableHeight * 0.08))
-            let listMaxHeight = min(440, max(180, availableHeight - topPad - 88))
+            let listMaxHeight = min(440, max(180, availableHeight - topPad - 140))
             #else
             let topPad: CGFloat = 64
             let listMaxHeight: CGFloat = 340

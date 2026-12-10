@@ -86,6 +86,14 @@ struct HoloMacApp: App {
                 .accessibilityIdentifier("mac.menu.newItem")
             }
 
+            // 任意模块直接写想法（flomo 口径：随时记一笔，不用先切到想法页）
+            CommandGroup(after: .newItem) {
+                Button(String(localized: "新想法")) {
+                    NotificationCenter.default.post(name: .macQuickCaptureThought, object: nil)
+                }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+            }
+
             // 并入系统「显示」菜单（紧随系统自带的边栏开关之后）。此前另起了一个叫「视图」的
             // 菜单，与系统的「显示」并列，两个名字相近的菜单容易找错
             CommandGroup(after: .sidebar) {
@@ -121,6 +129,15 @@ struct HoloMacApp: App {
 
             // 前往菜单（⌘1…⌘8）：严格按侧边栏视觉顺序 1:1 锁定（不含已移除的健康入口）
             CommandMenu(String(localized: "前往")) {
+                Button(String(localized: "上一个模块")) {
+                    NotificationCenter.default.post(name: .macCycleModule, object: -1)
+                }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+                Button(String(localized: "下一个模块")) {
+                    NotificationCenter.default.post(name: .macCycleModule, object: 1)
+                }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+                Divider()
                 ForEach(HoloSidebarDestination.platformCases) { dest in
                     if let number = dest.shortcutNumber {
                         Button(dest.title) {
@@ -200,4 +217,12 @@ struct HoloMacApp: App {
             await ThoughtTagConvergenceJob.shared.resumePersistedJobIfNeeded()
         }
     }
+}
+
+
+extension Notification.Name {
+    /// 菜单「新想法」（⌘⇧N）：任意模块弹出想法编辑窗
+    static let macQuickCaptureThought = Notification.Name("holo.mac.quickCaptureThought")
+    /// 菜单「上/下一个模块」：object 为 +1 / -1
+    static let macCycleModule = Notification.Name("holo.mac.cycleModule")
 }

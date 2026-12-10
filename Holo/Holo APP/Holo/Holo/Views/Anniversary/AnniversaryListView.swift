@@ -107,8 +107,10 @@ struct AnniversaryListView: View {
             switch target {
             case .add:
                 AddAnniversarySheet()
+                    .macAnniversarySheetFrame()
             case .edit(let item):
                 AddAnniversarySheet(editingAnniversary: item)
+                    .macAnniversarySheetFrame()
             }
         }
         #if canImport(UIKit)
@@ -379,5 +381,18 @@ struct AnniversaryListView: View {
             }
             try? await repository.softDeleteAnniversary(item)
         }
+    }
+}
+
+
+private extension View {
+    /// Mac 弹窗限高：默认窗口下不得高于窗口，否则底部/取消钮被切（N-02）
+    @ViewBuilder
+    func macAnniversarySheetFrame() -> some View {
+        #if os(macOS)
+        self.frame(minWidth: 440, idealWidth: 480, minHeight: 420, idealHeight: 560, maxHeight: 640)
+        #else
+        self
+        #endif
     }
 }
