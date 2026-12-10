@@ -233,7 +233,8 @@ struct MemoryGalleryView: View {
                         Button {
                             findDateModel.openWalkDirectly()
                         } label: {
-                            Image(systemName: "smallcircle.filled.circle")
+                            Label(String(localized: "随机漫步"), systemImage: "smallcircle.filled.circle")
+                                .labelStyle(.titleAndIcon)
                         }
                         .help(String(localized: "随机漫步"))
                         .accessibilityLabel(String(localized: "随机漫步"))
@@ -243,6 +244,7 @@ struct MemoryGalleryView: View {
                             findDateModel.open()
                         } label: {
                             Label(String(localized: "找日期"), systemImage: "calendar")
+                                .labelStyle(.titleAndIcon)
                         }
                         .help(String(localized: "找日期"))
                         .accessibilityIdentifier("memoryGallery.findDate")

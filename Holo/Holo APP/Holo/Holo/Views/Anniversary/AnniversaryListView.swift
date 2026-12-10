@@ -337,6 +337,33 @@ struct AnniversaryListView: View {
     // MARK: - 空状态
 
     private var emptyState: some View {
+        #if os(macOS)
+        // Mac 宽窗口：编辑式左对齐空状态会把内容甩在左下、上方大片空白——改为整页居中并给出明确入口
+        VStack(spacing: HoloSpacing.md) {
+            Text("记下一个日子，\n以后每年回来写一句话。")
+                .font(.holoEditorialSerif(size: 22))
+                .lineSpacing(6)
+                .multilineTextAlignment(.center)
+                .foregroundColor(.holoToolText)
+            Text("生日、在一起的那天、倒数日都可以。\n每过一年，多一圈年轮。")
+                .font(.system(size: 13))
+                .lineSpacing(5)
+                .multilineTextAlignment(.center)
+                .foregroundColor(.holoToolTextSecondary)
+            Button {
+                sheetTarget = .add
+            } label: {
+                Text("添加纪念日")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Color.holoToolText).frame(height: 1) }
+            }
+            .buttonStyle(.plain)
+            .padding(.top, HoloSpacing.xs)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #else
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
             VStack(alignment: .leading, spacing: HoloSpacing.sm) {
@@ -361,6 +388,7 @@ struct AnniversaryListView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity)
+        #endif
     }
 
     // MARK: - 操作

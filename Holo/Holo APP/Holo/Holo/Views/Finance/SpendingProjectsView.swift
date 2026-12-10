@@ -59,6 +59,13 @@ struct SpendingProjectsView: View {
             #endif
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
+                    #if os(macOS)
+                    FocusSegmented(
+                        items: Segment.allCases.map { ($0, $0.title) },
+                        selection: $selectedSegment
+                    )
+                    .padding(.bottom, HoloSpacing.md)
+                    #else
                     Picker("固定支出分类", selection: $selectedSegment) {
                         ForEach(Segment.allCases) { seg in
                             Text(seg.title).tag(seg)
@@ -66,6 +73,7 @@ struct SpendingProjectsView: View {
                     }
                     .pickerStyle(.segmented)
                     .padding(.bottom, HoloSpacing.md)
+                    #endif
 
                     if selectedSegment == .recurring {
                         recurringContent

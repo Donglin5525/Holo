@@ -222,7 +222,7 @@ struct TaskExperienceView: View {
         let isMatrix = effectiveViewMode == .matrix
         return TaskMacSubHeader(
             scopeTitle: model.scopeTitle,
-            countText: model.scope.isHistorical ? nil : "\(model.conservedTotal)",
+            countText: (model.scope.isHistorical || effectiveViewMode == .list) ? nil : "\(model.conservedTotal)",
             pendingCount: model.unclassifiedCount,
             isMatrix: isMatrix,
             activeViewMode: effectiveViewMode,

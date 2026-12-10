@@ -268,7 +268,23 @@ struct AccountListView: View {
 
     // MARK: - 页面切换条（账户 | 项目，与分析页下划线 Tab 同款样式）
 
+    @ViewBuilder
     private var pageSwitcher: some View {
+        #if os(macOS)
+        // Mac：与任务/习惯/固定支出统一的胶囊分段（原橙色下划线仅 iOS 保留）
+        FocusSegmented(
+            items: [(AccountPageMode.accounts, String(localized: "账户")),
+                    (AccountPageMode.projects, String(localized: "项目"))],
+            selection: $pageMode
+        )
+        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.vertical, HoloSpacing.xs)
+        #else
+        iosPageSwitcher
+        #endif
+    }
+
+    private var iosPageSwitcher: some View {
         HStack(spacing: 0) {
             ForEach(AccountPageMode.allCases, id: \.hashValue) { mode in
                 Button {
