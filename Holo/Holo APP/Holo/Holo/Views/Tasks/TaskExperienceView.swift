@@ -132,7 +132,7 @@ struct TaskExperienceView: View {
     }
 
     var body: some View {
-        splitOrFullContent
+        bodyContent
         .task(id: presentationIsVisible) {
             guard presentationIsVisible else { return }
             await CoreDataStack.shared.waitUntilReady()
@@ -203,6 +203,53 @@ struct TaskExperienceView: View {
             }
         }
     }
+
+    @ViewBuilder
+    private var bodyContent: some View {
+        #if os(macOS)
+        // macOS：子页头在分栏之上整宽一行，切换条位置与分栏宽度无关
+        VStack(spacing: 0) {
+            macSubHeader
+            splitOrFullContent
+        }
+        #else
+        splitOrFullContent
+        #endif
+    }
+
+    #if os(macOS)
+    private var macSubHeader: some View {
+        let isMatrix = effectiveViewMode == .matrix
+        return TaskMacSubHeader(
+            scopeTitle: model.scopeTitle,
+            countText: model.scope.isHistorical ? nil : "\(model.conservedTotal)",
+            pendingCount: model.unclassifiedCount,
+            isMatrix: isMatrix,
+            activeViewMode: effectiveViewMode,
+            onSelectViewMode: { mode in
+                if mode == .calendar {
+                    session.calendarMode = .day
+                }
+                viewModeBinding.wrappedValue = mode
+            },
+            onToggleScope: {
+                withAnimation(TaskQuadrantMetrics.sidebarAnimation) {
+                    showsTaskSidebar.toggle()
+                }
+            },
+            onTapPending: {
+                if isMatrix {
+                    withAnimation(TaskQuadrantMetrics.sidebarAnimation) {
+                        showsTaskSidebar.toggle()
+                    }
+                } else {
+                    showPendingTasksSheet = true
+                }
+            },
+            scopeMenu: { paperScopeMenuItems }
+        )
+    }
+    #endif
 
     private var scopeBinding: Binding<TaskExperienceScope> {
         Binding(

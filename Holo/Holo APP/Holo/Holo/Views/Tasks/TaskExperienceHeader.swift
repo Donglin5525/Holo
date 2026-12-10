@@ -72,38 +72,22 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     /// 四象限视图下的大标题「任务」不显示（窗口标题已是「任务」，范围切换走工具栏
     /// 左侧的侧栏按钮）；列表 / 时间轴的大标题是「当前范围名 ▾」下拉，有功能，保留。
     private var macBody: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // 范围行（含「四象限 · 列表 · 时间轴」切换）永远在最上，位置固定：
-            // 四象限无大标题、列表/时间轴有大标题，切换时切换条不能跟着标题块上下跳
-            if showsScopeRow {
-                scopeRow
-                    .padding(.horizontal, HoloSpacing.md)
-                    .padding(.leading, HoloSpacing.xs)
-            }
-            if usesNativeScopeMenu {
-                titleBlock
-                    .padding(.horizontal, HoloSpacing.md)
-            }
-        }
-        .padding(.bottom, showsScopeRow ? 0 : HoloSpacing.sm)
-        .background(Color.holoToolBackground)
-        .toolbar {
-            // 视图切换进窗口工具栏：列表/时间轴是主从分栏、四象限是整宽，放内容区会随分栏宽度跳；
-            // 侧栏按钮槽位恒占位（非四象限时透明禁用），保证切换条、搜索、更多三者位置三视图下完全不动
-            ToolbarItemGroup(placement: .primaryAction) {
-                if let activeViewMode, let onSelectViewMode {
-                    viewModeStrip(active: activeViewMode, onSelect: onSelectViewMode)
+        // 可见内容（范围名 / 视图切换）已迁到 TaskMacSubHeader（分栏之上的整宽子页头），
+        // 这里只负责把搜索 / 更多 / 侧栏钮注入窗口工具栏；侧栏钮槽位恒占位，右侧三钮位置不随视图变
+        Color.clear
+            .frame(height: 0)
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    trailing()
+                    HoloIconButton(systemName: "sidebar.right", title: "范围与待确认", showsSurface: false) {
+                        onToggleScope()
+                    }
+                    .accessibilityIdentifier("tasks.sidebar")
+                    .opacity(showsSidebarButton ? 1 : 0)
+                    .disabled(!showsSidebarButton)
+                    .accessibilityHidden(!showsSidebarButton)
                 }
-                trailing()
-                HoloIconButton(systemName: "sidebar.right", title: "范围与待确认", showsSurface: false) {
-                    onToggleScope()
-                }
-                .accessibilityIdentifier("tasks.sidebar")
-                .opacity(showsSidebarButton ? 1 : 0)
-                .disabled(!showsSidebarButton)
-                .accessibilityHidden(!showsSidebarButton)
             }
-        }
     }
     #endif
 
