@@ -27,7 +27,7 @@ nonisolated extension CoreDataStack {
     private func lifePlanEntity() -> NSEntityDescription {
         let entity = NSEntityDescription()
         entity.name = "LifePlanMO"
-        entity.managedObjectClassName = "Holo.LifePlanMO"
+        entity.managedObjectClassName = "LifePlanMO"
         entity.properties = [
             attribute("id", .UUIDAttributeType, defaultValue: UUID()),
             attribute("scope", .stringAttributeType, defaultValue: "week"),
@@ -50,7 +50,7 @@ nonisolated extension CoreDataStack {
     private func planPriorityEntity() -> NSEntityDescription {
         let entity = NSEntityDescription()
         entity.name = "PlanPriorityMO"
-        entity.managedObjectClassName = "Holo.PlanPriorityMO"
+        entity.managedObjectClassName = "PlanPriorityMO"
         entity.properties = [
             attribute("id", .UUIDAttributeType, defaultValue: UUID()),
             attribute("planID", .UUIDAttributeType, defaultValue: UUID()),
@@ -71,7 +71,7 @@ nonisolated extension CoreDataStack {
     private func planActionEntity() -> NSEntityDescription {
         let entity = NSEntityDescription()
         entity.name = "PlanActionMO"
-        entity.managedObjectClassName = "Holo.PlanActionMO"
+        entity.managedObjectClassName = "PlanActionMO"
         entity.properties = [
             attribute("id", .UUIDAttributeType, defaultValue: UUID()),
             attribute("planID", .UUIDAttributeType, defaultValue: UUID()),
@@ -95,7 +95,7 @@ nonisolated extension CoreDataStack {
     private func planSignalEntity() -> NSEntityDescription {
         let entity = NSEntityDescription()
         entity.name = "PlanSignalMO"
-        entity.managedObjectClassName = "Holo.PlanSignalMO"
+        entity.managedObjectClassName = "PlanSignalMO"
         entity.properties = [
             attribute("id", .UUIDAttributeType, defaultValue: UUID()),
             optionalAttribute("planID", .UUIDAttributeType),
@@ -118,7 +118,7 @@ nonisolated extension CoreDataStack {
     private func planFeedbackEntity() -> NSEntityDescription {
         let entity = NSEntityDescription()
         entity.name = "PlanFeedbackMO"
-        entity.managedObjectClassName = "Holo.PlanFeedbackMO"
+        entity.managedObjectClassName = "PlanFeedbackMO"
         entity.properties = [
             attribute("id", .UUIDAttributeType, defaultValue: UUID()),
             attribute("actionID", .UUIDAttributeType, defaultValue: UUID()),
@@ -136,7 +136,7 @@ nonisolated extension CoreDataStack {
     private func planRunEntity() -> NSEntityDescription {
         let entity = NSEntityDescription()
         entity.name = "PlanRunMO"
-        entity.managedObjectClassName = "Holo.PlanRunMO"
+        entity.managedObjectClassName = "PlanRunMO"
         entity.properties = [
             attribute("id", .UUIDAttributeType, defaultValue: UUID()),
             attribute("planID", .UUIDAttributeType, defaultValue: UUID()),

@@ -15,7 +15,7 @@ extension CoreDataStack {
     nonisolated func createMemoryInsightEntity() -> NSEntityDescription {
         let entity = NSEntityDescription()
         entity.name = "MemoryInsight"
-        entity.managedObjectClassName = "Holo.MemoryInsight"
+        entity.managedObjectClassName = "MemoryInsight"
 
         var attributes: [NSAttributeDescription] = []
 
