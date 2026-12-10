@@ -41,7 +41,11 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var showsScopeRow: Bool {
+        #if os(macOS)
+        scopeLabel != nil || countText != nil || pendingCount > 0 || trailingHint != nil
+        #else
         scopeLabel != nil || countText != nil || pendingCount > 0 || trailingHint != nil || onSelectViewMode != nil
+        #endif
     }
 
     var body: some View {
@@ -69,27 +73,35 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     /// 左侧的侧栏按钮）；列表 / 时间轴的大标题是「当前范围名 ▾」下拉，有功能，保留。
     private var macBody: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if usesNativeScopeMenu {
-                titleBlock
-                    .padding(.horizontal, HoloSpacing.md)
-            }
+            // 范围行（含「四象限 · 列表 · 时间轴」切换）永远在最上，位置固定：
+            // 四象限无大标题、列表/时间轴有大标题，切换时切换条不能跟着标题块上下跳
             if showsScopeRow {
                 scopeRow
                     .padding(.horizontal, HoloSpacing.md)
                     .padding(.leading, HoloSpacing.xs)
             }
+            if usesNativeScopeMenu {
+                titleBlock
+                    .padding(.horizontal, HoloSpacing.md)
+            }
         }
         .padding(.bottom, showsScopeRow ? 0 : HoloSpacing.sm)
         .background(Color.holoToolBackground)
         .toolbar {
+            // 视图切换进窗口工具栏：列表/时间轴是主从分栏、四象限是整宽，放内容区会随分栏宽度跳；
+            // 侧栏按钮槽位恒占位（非四象限时透明禁用），保证切换条、搜索、更多三者位置三视图下完全不动
             ToolbarItemGroup(placement: .primaryAction) {
-                trailing()
-                if showsSidebarButton {
-                    HoloIconButton(systemName: "sidebar.right", title: "范围与待确认", showsSurface: false) {
-                        onToggleScope()
-                    }
-                    .accessibilityIdentifier("tasks.sidebar")
+                if let activeViewMode, let onSelectViewMode {
+                    viewModeStrip(active: activeViewMode, onSelect: onSelectViewMode)
                 }
+                trailing()
+                HoloIconButton(systemName: "sidebar.right", title: "范围与待确认", showsSurface: false) {
+                    onToggleScope()
+                }
+                .accessibilityIdentifier("tasks.sidebar")
+                .opacity(showsSidebarButton ? 1 : 0)
+                .disabled(!showsSidebarButton)
+                .accessibilityHidden(!showsSidebarButton)
             }
         }
     }
@@ -243,8 +255,10 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
             Spacer(minLength: 4)
 
             if let activeViewMode, let onSelectViewMode {
+                #if !os(macOS)
                 viewModeStrip(active: activeViewMode, onSelect: onSelectViewMode)
                     .layoutPriority(1)
+                #endif
             } else if let trailingHint {
                 Text(trailingHint)
                     .font(.system(size: 12))
