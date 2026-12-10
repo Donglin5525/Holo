@@ -326,6 +326,10 @@ struct ChatInputView: View {
         .holoSurface(.floating)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        #if os(macOS)
+        // Mac：输入舱不贴窗口底边，留出呼吸空间
+        .padding(.bottom, 10)
+        #endif
         .background(Color.holoToolBackground)
         // v2：宽屏输入条收窄居中（修复「一条宽带横在大屏中央」的观感）
         .frame(maxWidth: HoloAdaptiveLayout.isExpandedWidth(inputWindowWidth) ? 720 : .infinity)

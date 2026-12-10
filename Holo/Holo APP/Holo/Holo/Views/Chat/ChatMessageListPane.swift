@@ -59,6 +59,8 @@ struct ChatMessageListPane: View {
 
     let actions: Actions
 
+    @Environment(\.holoContentWidth) private var paneContentWidth
+
     var body: some View {
         ScrollViewReader { proxy in
         GeometryReader { viewport in
@@ -80,9 +82,11 @@ struct ChatMessageListPane: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 12)
+            // 宽屏：消息列与下方输入栏、能力条同为 720 居中列（ScrollView 仍铺满，两侧空白也能滚动）
+            .frame(maxWidth: HoloAdaptiveLayout.isExpandedWidth(paneContentWidth) ? 720 : .infinity)
             // 短对话贴近输入栏；长对话由 UIScrollView 的真实 contentSize 决定位置。
             // 不再使用 defaultScrollAnchor，避免它与手动 offset 同时重排内容。
-            .frame(minHeight: viewport.size.height, alignment: .bottom)
+            .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .bottom)
             .background(alignment: .topLeading) {
                 ChatScrollViewBridge(controller: scrollController)
                     .frame(width: 1, height: 1)
