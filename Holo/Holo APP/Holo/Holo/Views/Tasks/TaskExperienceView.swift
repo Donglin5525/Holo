@@ -661,6 +661,7 @@ struct TaskExperienceView: View {
                     Image(systemName: "magnifyingglass")
                 }
                 .accessibilityLabel(String(localized: "搜索任务"))
+                .help(String(localized: "搜索任务"))
                 moreMenu
                 #else
                 HStack(spacing: HoloSpacing.xs) {

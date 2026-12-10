@@ -23,5 +23,9 @@ struct HoloIconButton: View {
         }
         .buttonStyle(HoloPressStyle())
         .accessibilityLabel(Text(title))
+        #if os(macOS)
+        // 桌面光标悬停才有的提示：纯图标按钮没有文字，鼠标停一下要能知道它是干什么的
+        .help(Text(title))
+        #endif
     }
 }
