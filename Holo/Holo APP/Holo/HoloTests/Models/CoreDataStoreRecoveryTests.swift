@@ -11,6 +11,7 @@
 import XCTest
 import CoreData
 import os.log
+import SQLite3
 @testable import Holo
 
 final class CoreDataStoreRecoveryTests: XCTestCase {
@@ -157,6 +158,57 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
         XCTAssertTrue(CoreDataStack.isModelMismatch(fingerprintRejection), "预检拒绝应属指纹不一致族")
         // 原库必须原地保留——预检绝不移动/改写任何库文件
         XCTAssertTrue(FileManager.default.fileExists(atPath: storeURL.path), "原库必须原地保留")
+    }
+
+    // MARK: - 建库半途被打断的空壳（2026-12-10 iOS 17/18 启动崩溃事故）
+
+    /// 造一个「有效 SQLite 文件、占一页 4KB、零张表」的空壳，对齐事故现场
+    /// （建库事务提交前进程崩溃、日志回滚后的残留形态）
+    private func makeEmptyShell(at storeURL: URL) throws {
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(storeURL.path, &database), SQLITE_OK)
+        XCTAssertEqual(
+            sqlite3_exec(database, "CREATE TABLE Z_NOTE (Z_PK INTEGER PRIMARY KEY); DROP TABLE Z_NOTE;", nil, nil, nil),
+            SQLITE_OK)
+        sqlite3_close(database)
+        let size = try FileManager.default.attributesOfItem(atPath: storeURL.path)[.size] as? NSNumber
+        XCTAssertGreaterThanOrEqual(size?.intValue ?? 0, 4096, "空壳文件本身应存在")
+        XCTAssertTrue(CoreDataStack.isEmptyStoreShell(at: storeURL))
+    }
+
+    func test_emptyStoreShell_isTreatedAsNewStoreAndLoads() throws {
+        let storeURL = workDir.appendingPathComponent("Shell.sqlite")
+        try makeEmptyShell(at: storeURL)
+        XCTAssertTrue(CoreDataStack.isEmptyStoreShell(at: storeURL))
+        let model = makeNoteModel(titleType: .stringAttributeType)
+        XCTAssertNil(
+            CoreDataStack.storeFingerprintRejection(at: storeURL, model: model),
+            "零张表的空壳应按新库放行")
+
+        // 放行后真能建起来、能写能读：用户从崩溃版升级过来不会停在保护页
+        let container = makeSyncContainer(model: model, storeURL: storeURL)
+        XCTAssertNil(loadAndWait(container), "在空壳上建库应成功")
+        let context = container.viewContext
+        let note = NSEntityDescription.insertNewObject(forEntityName: "Note", into: context)
+        note.setValue("升级后第一条", forKey: "title")
+        try context.save()
+        let fetched = try context.fetch(NSFetchRequest<NSManagedObject>(entityName: "Note"))
+        XCTAssertEqual(fetched.count, 1)
+        XCTAssertFalse(CoreDataStack.isEmptyStoreShell(at: storeURL), "建好后不再是空壳")
+    }
+
+    func test_storeWithTablesButNoMetadata_isStillRejected() throws {
+        // 有表却读不出指纹 = 不是空壳，仍按未知差异拒绝（保护闸原口径不变）
+        let storeURL = workDir.appendingPathComponent("HasTable.sqlite")
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(storeURL.path, &database), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(database, "CREATE TABLE Z_NOTE (Z_PK INTEGER PRIMARY KEY)", nil, nil, nil), SQLITE_OK)
+        sqlite3_close(database)
+        XCTAssertFalse(CoreDataStack.isEmptyStoreShell(at: storeURL))
+        XCTAssertTrue(
+            CoreDataStack.storeFingerprintRejection(at: storeURL, model: makeNoteModel(titleType: .stringAttributeType))
+                is CoreDataStack.StoreFingerprintRejection,
+            "带表但无指纹的库必须继续拒绝")
     }
 
     func test_storeFingerprintRejection_rejectsUnreadableMetadata() throws {

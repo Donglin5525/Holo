@@ -197,6 +197,8 @@ nonisolated class CoreDataStack: @unchecked Sendable {
         let fm = FileManager.default
         guard fm.fileExists(atPath: url.path) else { return .success(.identical) }
         guard let storeHashes = readStoreModelVersionHashes(at: url) else {
+            // 建库半途被中断留下的空壳：没有任何表 = 没有任何记录，按新库继续建
+            if isEmptyStoreShell(at: url) { return .success(.identical) }
             return .failure(StoreFingerprintRejection(
                 storePath: url.path,
                 reason: .unreadableMetadata(detail: "Z_METADATA 不可读")
@@ -285,6 +287,26 @@ nonisolated class CoreDataStack: @unchecked Sendable {
         let hashes = readStoreModelVersionHashes(at: url, immutable: true)
         guard !storeHasPendingWAL(at: url) else { return nil }
         return hashes
+    }
+
+    /// 库文件在、但一张用户表都没有 = 建库事务提交前进程被打断留下的空壳。
+    /// 事故（2026-12-10）：iOS 17/18 上 App 启动即崩，崩在建库途中，回滚后只剩 4KB 空文件
+    /// 加回滚日志；修复崩溃后的新版本一启动就撞「Z_METADATA 不可读」保护闸，用户从闪退变成
+    /// 永远停在「存储打不开」。空壳里不可能有记录（记录只能住在表里），按新库处理；
+    /// 只要出现任何表就不算空壳，照常走指纹校验。
+    nonisolated static func isEmptyStoreShell(at url: URL) -> Bool {
+        var database: OpaquePointer?
+        guard sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+              let database else {
+            sqlite3_close(database)
+            return false
+        }
+        defer { sqlite3_close(database) }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(database, "SELECT COUNT(*) FROM sqlite_master", -1, &statement, nil) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW else { return false }
+        return sqlite3_column_int(statement, 0) == 0
     }
 
     private nonisolated static func storeHasPendingWAL(at url: URL) -> Bool {
