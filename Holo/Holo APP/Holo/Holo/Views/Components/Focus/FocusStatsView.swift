@@ -51,14 +51,29 @@ struct FocusStatsView: View {
                         .padding(.bottom, 14)
                 }
                 hero(r)
+                #if os(macOS)
+                // Mac 宽窗口：走势+时段在左，来源+洞察在右；窄窗退回单栏
+                HoloMacTwoColumn(spacing: 32) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        section { trend(r) }
+                        section { hours(r) }
+                    }
+                } right: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        section { sources(r) }
+                        insight
+                    }
+                }
+                #else
                 section { trend(r) }
                 section { sources(r) }
                 section { hours(r) }
                 insight
+                #endif
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 40)
-            .holoContentColumn(paintsBackground: false)
+            .holoDashboardColumn()
         }
         .task(id: sessions.count) { loadContrast() }
     }
