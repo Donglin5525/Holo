@@ -66,6 +66,20 @@ struct SettingsPaperHost: View {
     @State private var selectedSplitRoute: PushRoute = .appearance
     @State private var didApplyInitialRoute = false
 
+    /// 右栏当前子页对应的左列属性行标题（用于左列选中态；须与 SettingsPaperPage 里的行标题一致）
+    private var selectedSplitRowTitle: String {
+        switch selectedSplitRoute {
+        case .appearance: return String(localized: "外观")
+        case .appLock: return String(localized: "应用锁")
+        case .iCloudSync: return String(localized: "iCloud 同步")
+        case .notifications: return String(localized: "通知设置")
+        case .holoAI: return String(localized: "HoloAI 设置")
+        case .aiConsent: return String(localized: "AI 数据授权")
+        case .help: return String(localized: "使用帮助")
+        case .about: return String(localized: "关于 Holo")
+        }
+    }
+
     private func openPushRoute(_ route: PushRoute) {
         if isSplitLayout {
             selectedSplitRoute = route
@@ -397,6 +411,7 @@ struct SettingsPaperHost: View {
                 )
                 #endif
                 settingsPaperPageView
+                    .environment(\.holoSelectedPropertyRowTitle, selectedSplitRowTitle)
             }
             .frame(width: masterWidth)
             .background(Color.holoToolBackground.ignoresSafeArea())

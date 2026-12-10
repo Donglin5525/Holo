@@ -8,6 +8,18 @@
 
 import SwiftUI
 
+/// 双栏分栏下右栏正打开的那一行标题：左列同名属性行给一层淡底（Mail / 系统设置同例）。窄屏不设置。
+private struct HoloSelectedPropertyRowTitleKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var holoSelectedPropertyRowTitle: String? {
+        get { self[HoloSelectedPropertyRowTitleKey.self] }
+        set { self[HoloSelectedPropertyRowTitleKey.self] = newValue }
+    }
+}
+
 /// 属性行：左标题（可带一行副标题）、右当前值（文字或任意控件）、可选右箭头。
 /// 默认 52pt 高（带副标题 62pt）、顶部 0.5pt 发丝线；整行一个 Button 时 action 传入即可。
 struct HoloPropertyRow<RowValue: View>: View {
@@ -20,6 +32,7 @@ struct HoloPropertyRow<RowValue: View>: View {
     var showsTopRule: Bool = true
     var action: (() -> Void)? = nil
     let valueContent: RowValue
+    @Environment(\.holoSelectedPropertyRowTitle) private var selectedRowTitle
 
     init(
         title: String,
@@ -76,6 +89,11 @@ struct HoloPropertyRow<RowValue: View>: View {
         .padding(.vertical, subtitle == nil ? 0 : 8)
         .frame(maxWidth: .infinity,
                minHeight: subtitle == nil ? HoloPaperMetrics.propertyRowHeight : HoloPaperMetrics.propertyRowTwoLineHeight)
+        .background(
+            RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                .fill(Color.holoInkDeep.opacity(selectedRowTitle == title ? 0.06 : 0))
+                .padding(.horizontal, -8)
+        )
         .contentShape(Rectangle())
         .overlay(alignment: .top) {
             if showsTopRule {

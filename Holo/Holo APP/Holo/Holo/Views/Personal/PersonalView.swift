@@ -60,6 +60,18 @@ struct PersonalView: View {
     }
     @State private var selectedSplitPane: PersonalSplitPane = .goals
 
+    /// 右栏当前子页对应的左列属性行标题（用于左列选中态；会员/AI 档案入口不是属性行，返回 nil）
+    private var selectedSplitPaneRowTitle: String? {
+        switch selectedSplitPane {
+        case .goals: return "我的目标"
+        case .memory: return "Holo 记住的你"
+        case .growth: return "我的积累"
+        case .weeklyReview: return "每周回顾"
+        case .userProfile: return "个人档案"
+        case .membership, .aiProfile: return nil
+        }
+    }
+
     /// 个人页纸本改版回退开关（内部，不暴露界面）
     private var usesPaperPage: Bool { HoloUIRollout.isPersonalV3Enabled() }
 
@@ -226,6 +238,7 @@ struct PersonalView: View {
                         onOpenGrowth: { selectedSplitPane = .growth },
                         onOpenWeeklyReview: { selectedSplitPane = .weeklyReview }
                     )
+                    .environment(\.holoSelectedPropertyRowTitle, selectedSplitPaneRowTitle)
                     .padding(.horizontal, HoloSpacing.md)
                     .padding(.top, Self.isMac ? 16 : 6)
                     .padding(.bottom, HoloSpacing.md)
