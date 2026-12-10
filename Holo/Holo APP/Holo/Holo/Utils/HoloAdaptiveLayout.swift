@@ -423,17 +423,46 @@ struct HoloMacTwoColumn<Left: View, Right: View>: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: spacing) {
-                left.frame(maxWidth: .infinity, alignment: .topLeading)
-                right.frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .frame(minWidth: Self.minimumWidth)
+        HoloMacTwoColumnLayout(spacing: spacing, minimumWidth: Self.minimumWidth) {
+            left
+            right
+        }
+    }
+}
 
-            VStack(alignment: .leading, spacing: spacing) {
-                left
-                right
-            }
+/// 按「实际给到的宽度」决定并排或堆叠（不看子视图理想宽度——长文案的理想宽度会误判成放不下）。
+private struct HoloMacTwoColumnLayout: Layout {
+    let spacing: CGFloat
+    let minimumWidth: CGFloat
+
+    private func sizes(width: CGFloat, subviews: Subviews) -> (columns: Bool, heights: [CGFloat]) {
+        let columns = width >= minimumWidth && subviews.count == 2
+        let childWidth = columns ? (width - spacing) / 2 : width
+        let heights = subviews.map {
+            $0.sizeThatFits(ProposedViewSize(width: childWidth, height: nil)).height
+        }
+        return (columns, heights)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? minimumWidth
+        let (columns, heights) = sizes(width: width, subviews: subviews)
+        let height = columns
+            ? (heights.max() ?? 0)
+            : heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (columns, heights) = sizes(width: bounds.width, subviews: subviews)
+        let childWidth = columns ? (bounds.width - spacing) / 2 : bounds.width
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            let x = columns ? bounds.minX + CGFloat(index) * (childWidth + spacing) : bounds.minX
+            let originY = columns ? bounds.minY : y
+            subview.place(at: CGPoint(x: x, y: originY), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: childWidth, height: heights[index]))
+            if !columns { y += heights[index] + spacing }
         }
     }
 }

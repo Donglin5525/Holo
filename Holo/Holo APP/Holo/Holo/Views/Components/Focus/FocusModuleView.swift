@@ -24,6 +24,9 @@ struct FocusModuleView: View {
                 items: [(Sub.start, String(localized: "开始")), (.stats, String(localized: "统计"))],
                 selection: $sub
             )
+            #if os(macOS)
+            .frame(maxWidth: 260)
+            #endif
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
             .holoContentColumn(paintsBackground: false)

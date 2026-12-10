@@ -239,6 +239,7 @@ struct MemoryGalleryView: View {
                         .help(String(localized: "随机漫步"))
                         .accessibilityLabel(String(localized: "随机漫步"))
                         .accessibilityIdentifier("memoryGallery.randomWalkEntry")
+                        .padding(.trailing, 12)
 
                         Button {
                             findDateModel.open()
