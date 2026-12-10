@@ -25,10 +25,9 @@ struct TaskAttachmentGrid: View {
 
     @State private var isEditing = false
 
+    /// 自适应列：手机上仍是 3 列；宽屏（Mac / iPad 右栏）缩略图封顶 104pt，不再被拉成 200pt 的大方块
     private let columns = [
-        GridItem(.flexible(), spacing: 8),
-        GridItem(.flexible(), spacing: 8),
-        GridItem(.flexible(), spacing: 8)
+        GridItem(.adaptive(minimum: 88, maximum: 104), spacing: 8, alignment: .leading)
     ]
 
     var body: some View {
@@ -92,6 +91,16 @@ struct TaskAttachmentGrid: View {
                     isEditing = true
                 }
             }
+            #if os(macOS)
+            // 桌面没有「长按进入删除模式」的习惯：右键直接删
+            .contextMenu {
+                Button(role: .destructive) {
+                    onDelete(attachment.objectID)
+                } label: {
+                    Label(String(localized: "删除"), systemImage: "trash")
+                }
+            }
+            #endif
     }
 
     // MARK: - 删除按钮
