@@ -354,10 +354,7 @@ struct TaskDetailView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isSaving)
-                    .accessibilityLabel(String(localized: "返回"))
-                    #if os(macOS)
-                    .help(String(localized: "返回"))
-                    #endif
+                    .accessibilityLabel(String(localized: "返回")).help(String(localized: "返回"))
                 }
 
                 // 破坏性操作收进「⋯」菜单，不常驻编辑视图；macOS 增加「完成 ⌘↩」入口
@@ -376,9 +373,7 @@ struct TaskDetailView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(String(localized: "对 Holo 说"))
-                            #if os(macOS)
                             .help(String(localized: "对 Holo 说"))
-                            #endif
                             .disabled(isSaving)
                         }
 
