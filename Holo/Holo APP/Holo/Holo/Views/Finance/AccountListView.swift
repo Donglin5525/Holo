@@ -117,7 +117,7 @@ struct AccountListView: View {
                 #endif
 
                 pageSwitcher
-                    .holoContentColumn(paintsBackground: false)
+                    .holoDashboardColumn()
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: HoloSpacing.md) {
@@ -133,7 +133,7 @@ struct AccountListView: View {
                     #if os(macOS)
                     .padding(.bottom, 36)
                     #endif
-                    .holoContentColumn(paintsBackground: false)
+                    .holoDashboardColumn()
                 }
             }
             // 背景贯穿到导航栏/状态栏后面，避免玻璃导航栏下露出黑底
@@ -277,6 +277,8 @@ struct AccountListView: View {
                     (AccountPageMode.projects, String(localized: "项目"))],
             selection: $pageMode
         )
+        .frame(maxWidth: 260)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.vertical, HoloSpacing.xs)
         #else
@@ -320,6 +322,23 @@ struct AccountListView: View {
 
     @ViewBuilder
     private var accountsContent: some View {
+        #if os(macOS)
+        // Mac 宽窗口：净资产卡在左、账户列表在右；窄于 880pt 自动退回单栏
+        HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+            netWorthCard
+        } right: {
+            VStack(spacing: HoloSpacing.md) {
+                if items.isEmpty {
+                    emptyStateView
+                } else {
+                    accountListSection
+                }
+                if !archivedItems.isEmpty {
+                    archivedSection
+                }
+            }
+        }
+        #else
         netWorthCard
 
         if items.isEmpty {
@@ -331,6 +350,7 @@ struct AccountListView: View {
         if !archivedItems.isEmpty {
             archivedSection
         }
+        #endif
     }
 
     // MARK: - 净资产卡（暖深褐材质 + 品牌橙负债比例条）

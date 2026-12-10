@@ -65,12 +65,12 @@ struct FinanceAnalysisView: View {
 
                 // Tab 栏 + 0.5pt 暖灰细线
                 tabBar
-                    .holoContentColumn(paintsBackground: false)
+                    .holoDashboardColumn()
                 HoloHairlineDivider()
 
                 // 内容区
                 tabContentBody
-                    .holoContentColumn(paintsBackground: false)
+                    .holoDashboardColumn()
                     .overlay { if state.isLoading { loadingView } }
             }
 

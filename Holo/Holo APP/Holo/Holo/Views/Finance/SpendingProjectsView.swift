@@ -64,6 +64,8 @@ struct SpendingProjectsView: View {
                         items: Segment.allCases.map { ($0, $0.title) },
                         selection: $selectedSegment
                     )
+                    .frame(maxWidth: 260)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, HoloSpacing.md)
                     #else
                     Picker("固定支出分类", selection: $selectedSegment) {

@@ -67,6 +67,31 @@ struct TaskExperienceStatsView: View {
                         dataUpdatedBanner
                     }
                     if let analytics = model.analytics {
+                        #if os(macOS)
+                        periodBar(analytics)
+                        overviewCard(analytics)
+                        // Mac 宽窗口：卡片两列并排（窄于 880pt 自动退回单栏）
+                        HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+                            VStack(spacing: HoloSpacing.lg) {
+                                trendCard(analytics)
+                                if analytics.completedCount == 0 {
+                                    completedEmptyCard
+                                } else {
+                                    hourCard(analytics)
+                                    matterCard(analytics)
+                                }
+                            }
+                        } right: {
+                            VStack(spacing: HoloSpacing.lg) {
+                                heatCard(analytics)
+                                if analytics.completedCount != 0 {
+                                    listBreakdownCard(analytics)
+                                }
+                                todayPlanCard(startingOn: analytics.start)
+                            }
+                        }
+                        attentionCard(analytics)
+                        #else
                         periodBar(analytics)
                         overviewCard(analytics)
                         trendCard(analytics)
@@ -81,6 +106,7 @@ struct TaskExperienceStatsView: View {
                         }
                         todayPlanCard(startingOn: analytics.start)
                         attentionCard(analytics)
+                        #endif
                         footnotes(analytics)
                     } else if model.isLoading {
                         loadingView
@@ -92,7 +118,7 @@ struct TaskExperienceStatsView: View {
                 .padding(.top, HoloSpacing.md)
                 #if os(macOS)
                 .padding(.bottom, 36)
-                .holoContentColumn(paintsBackground: false)
+                .holoDashboardColumn()
                 #else
                 .padding(.bottom, 100)
                 .holoContentColumn(paintsBackground: false)

@@ -19,60 +19,82 @@ struct OverviewTabView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                // 年档：同比对照卡（今年 vs 上一个同口径年，随口径切换基准；
-                // 直选历史年后标题改用年份数字，不再自称「今年」）
-                if state.isYearView {
-                    YearOverYearSummaryCard(
-                        current: state.periodSummary,
-                        previous: state.previousPeriodSummary,
-                        currentLabel: yearLabels.current,
-                        previousLabel: yearLabels.previous
-                    )
-                    .padding(.bottom, HoloSpacing.lg)
-                }
-
-                // 无卡纸本主角汇总区（2026-11-26 原型 1:1）
-                heroSummarySection
-
-                // 年档：支出同比双柱（今年 vs 上一个同口径年，按月/账期逐桶对照）
-                if state.isYearView {
-                    YearComparisonChartView(
-                        points: state.yearComparisonPoints,
-                        currentLabel: yearLabels.current,
-                        previousLabel: yearLabels.previous
-                    )
-                    .padding(.top, HoloSpacing.lg)
-                }
-
-                // 三态独立图表区（收支 | 余额 | 现金流），一图只讲一件事
-                TrendChartView(
-                    dataPoints: state.chartDataPoints,
-                    waterfallItems: state.cashflowItems.isEmpty ? nil : state.cashflowItems,
-                    usesDayTickAnchors: true,
-                    isCardless: true
-                )
-                .padding(.top, 22)
-
-                // 年档 + 自然年口径 + 设有「每年」预算：年预算进度卡
-                if state.isYearView && state.yearBasis == .calendar {
-                    YearBudgetProgressCard()
-                        .padding(.top, HoloSpacing.lg)
-                }
-
-                // 无卡分类排行
-                TopCategoryCard(
-                    expenseAggregations: state.expenseCategoryAggregations,
-                    incomeAggregations: state.incomeCategoryAggregations
-                ) { category in
-                    onCategoryTap?(category)
-                }
-                .padding(.top, 26)
+            #if os(macOS)
+            // Mac 宽窗口：汇总+趋势在左，分类排行在右；窄于 880pt 自动退回单栏
+            HoloMacTwoColumn {
+                VStack(alignment: .leading, spacing: 0) { primaryBlocks }
+            } right: {
+                VStack(alignment: .leading, spacing: 0) { secondaryBlocks(topCategoryPadding: 0) }
             }
             .padding(.horizontal, HoloSpacing.page)
             .padding(.bottom, HoloSpacing.xxl)
+            #else
+            VStack(alignment: .leading, spacing: 0) {
+                primaryBlocks
+                secondaryBlocks(topCategoryPadding: 26)
+            }
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.bottom, HoloSpacing.xxl)
+            #endif
         }
         .background(Color.holoToolBackground)
+    }
+
+    /// 主列：同比卡 + 汇总 + 同比双柱 + 趋势图
+    @ViewBuilder
+    private var primaryBlocks: some View {
+        // 年档：同比对照卡（今年 vs 上一个同口径年，随口径切换基准；
+        // 直选历史年后标题改用年份数字，不再自称「今年」）
+        if state.isYearView {
+            YearOverYearSummaryCard(
+                current: state.periodSummary,
+                previous: state.previousPeriodSummary,
+                currentLabel: yearLabels.current,
+                previousLabel: yearLabels.previous
+            )
+            .padding(.bottom, HoloSpacing.lg)
+        }
+
+        // 无卡纸本主角汇总区（2026-11-26 原型 1:1）
+        heroSummarySection
+
+        // 年档：支出同比双柱（今年 vs 上一个同口径年，按月/账期逐桶对照）
+        if state.isYearView {
+            YearComparisonChartView(
+                points: state.yearComparisonPoints,
+                currentLabel: yearLabels.current,
+                previousLabel: yearLabels.previous
+            )
+            .padding(.top, HoloSpacing.lg)
+        }
+
+        // 三态独立图表区（收支 | 余额 | 现金流），一图只讲一件事
+        TrendChartView(
+            dataPoints: state.chartDataPoints,
+            waterfallItems: state.cashflowItems.isEmpty ? nil : state.cashflowItems,
+            usesDayTickAnchors: true,
+            isCardless: true
+        )
+        .padding(.top, 22)
+    }
+
+    /// 次列：年预算进度 + 分类排行（单栏时 topCategoryPadding 为与上方的间距，双栏右列顶对齐为 0）
+    @ViewBuilder
+    private func secondaryBlocks(topCategoryPadding: CGFloat) -> some View {
+        // 年档 + 自然年口径 + 设有「每年」预算：年预算进度卡
+        if state.isYearView && state.yearBasis == .calendar {
+            YearBudgetProgressCard()
+                .padding(.top, HoloSpacing.lg)
+        }
+
+        // 无卡分类排行
+        TopCategoryCard(
+            expenseAggregations: state.expenseCategoryAggregations,
+            incomeAggregations: state.incomeCategoryAggregations
+        ) { category in
+            onCategoryTap?(category)
+        }
+        .padding(.top, topCategoryPadding)
     }
 
     /// 年档同比标签（当前周期=今年，历史周期=年份数字）

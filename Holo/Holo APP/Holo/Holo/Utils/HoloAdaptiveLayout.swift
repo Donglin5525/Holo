@@ -383,3 +383,58 @@ extension HoloAdaptiveLayout {
         galleryTypeScale(forWindowWidth: width)
     }
 }
+
+// MARK: - Mac 宽窗口「服帖」布局（2026-12-10）
+
+extension HoloAdaptiveLayout {
+    /// macOS 看板/列表类页面的内容列上限。窗口 1300pt 时两侧各留约 70pt，
+    /// 取代手机阅读栏的 720（那会让两侧各空 300pt，显得「镂空」）。
+    static let macDashboardColumnMaxWidth: CGFloat = 1160
+}
+
+extension View {
+    /// 看板型页面的内容列：macOS 用宽列（服帖），iPad / iPhone 仍用 720 阅读栏，行为不变。
+    func holoDashboardColumn(paintsBackground: Bool = false) -> some View {
+        #if os(macOS)
+        return holoContentColumn(maxWidth: HoloAdaptiveLayout.macDashboardColumnMaxWidth,
+                                 paintsBackground: paintsBackground)
+        #else
+        return holoContentColumn(paintsBackground: paintsBackground)
+        #endif
+    }
+}
+
+#if os(macOS)
+/// 宽窗口双栏、窄窗口回退单栏：窗口内容宽 ≥ 880pt 时左右并排，否则上下堆叠（与改版前一致）。
+struct HoloMacTwoColumn<Left: View, Right: View>: View {
+    /// 并排所需最小宽度；低于它退回单栏
+    static var minimumWidth: CGFloat { 880 }
+
+    private let spacing: CGFloat
+    private let left: Left
+    private let right: Right
+
+    init(spacing: CGFloat = 36,
+         @ViewBuilder left: () -> Left,
+         @ViewBuilder right: () -> Right) {
+        self.spacing = spacing
+        self.left = left()
+        self.right = right()
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: spacing) {
+                left.frame(maxWidth: .infinity, alignment: .topLeading)
+                right.frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .frame(minWidth: Self.minimumWidth)
+
+            VStack(alignment: .leading, spacing: spacing) {
+                left
+                right
+            }
+        }
+    }
+}
+#endif
