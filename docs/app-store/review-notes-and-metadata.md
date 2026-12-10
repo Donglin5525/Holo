@@ -1,12 +1,76 @@
 # Holo App Store Review Notes 与 ASO 元数据草稿
 
-更新时间：2026-11-22（1.1.9 草稿版，待东林定稿）
+更新时间：2026-12-10（1.2.2 草稿版，待东林定稿）
 
 ## 使用方式
 
 这份文档用于 App Store Connect 的版本信息、审核备注和截图文案准备。
 
-## 1.1.9 提审材料包（2026-11-22 东林定稿，已随 61 包提审）
+## 1.2.2 提审材料包（2026-12-10 起草，待东林定稿）
+
+> 版本口径：1.2.2 / 构建 66。更新说明覆盖 1.2.1/65 上架之后的用户可感变化。
+> 本版性质：紧急修复版——iOS 17 用户自 1.1.7 起下载后一打开就闪退，本版修复；同时带上 1.2.2 已合入的功能。
+> 状态：**草稿，未经东林定稿**。条目取自 1.2.1 之后的 16 笔提交，「今天页重做」「宽屏适配」「习惯与任务自定义日期」三条的对外表述是按提交标题概括的，请核对后再贴。
+> 审核注意：Plus 订阅由既有内购承载、无新增购买项；本版 AI 额度口径改为统一月度积分，付费墙文案已随之调整。
+
+### 更新说明（What's New，三语 · 草稿）
+
+**简体中文：**
+
+Holo 1.2.2 来了。首先要说的是：修复了 iOS 17 上打开即闪退的问题——如果你或身边的朋友遇到过，更新后就能正常使用了。
+【更稳定】修复 iOS 17 设备启动闪退；操作更跟手，记录时不相关的后台工作会等你停下来再做。
+【首页·盈亏月相】首页换上新的默认皮肤：月相随一天盈亏变化。喜欢原来样式的，可以在「设置 → 外观 → 首页风格」切回经典光球。
+【健康·身体负荷】健康页新增「身体负荷」：对照你近 30 天的常态，告诉你今天是放松、平稳，还是偏紧绷。
+【今天】今天页重新整理，今日要做的事和日常习惯放在一起看。
+【语音待办】对 Holo AI 说一句话就能建待办，说「8点50提醒我」会按这个时间提醒。
+【图标】全 App 图标统一为更清爽的线性风格。
+【新手引导】第一次打开的引导收拢为一套，Holo 会问该怎么称呼你。
+【Holo Plus】AI 额度改为按月计的统一积分，会员中心可以直接看到本月剩余。
+谢谢每一位反馈的朋友，Holo 因你而更懂你。
+
+**繁體中文：**
+
+Holo 1.2.2 來了。首先要說的是：修復了 iOS 17 上開啟即閃退的問題——如果你或身邊的朋友遇到過，更新後就能正常使用了。
+【更穩定】修復 iOS 17 裝置啟動閃退；操作更跟手，記錄時不相關的背景工作會等你停下來再做。
+【首頁·盈虧月相】首頁換上新的預設皮膚：月相隨一天盈虧變化。喜歡原來樣式的，可以在「設定 → 外觀 → 首頁風格」切回經典光球。
+【健康·身體負荷】健康頁新增「身體負荷」：對照你近 30 天的常態，告訴你今天是放鬆、平穩，還是偏緊繃。
+【今天】今天頁重新整理，今日要做的事和日常習慣放在一起看。
+【語音待辦】對 Holo AI 說一句話就能建待辦，說「8點50提醒我」會按這個時間提醒。
+【圖示】全 App 圖示統一為更清爽的線性風格。
+【新手引導】第一次開啟的引導收攏為一套，Holo 會問該怎麼稱呼你。
+【Holo Plus】AI 額度改為按月計的統一積分，會員中心可以直接看到本月剩餘。
+謝謝每一位回饋的朋友，Holo 因你而更懂你。
+
+**English:**
+
+Holo 1.2.2 is here. First things first: this release fixes the crash on launch that affected iOS 17 users — if you or someone you know ran into it, updating resolves it.
+[More Stable] Fixed the launch crash on iOS 17 devices; recording feels more responsive, as unrelated background work now waits until you pause.
+[Home · Profit & Loss Moon] The home screen has a new default look: a moon phase that shifts with the day's ups and downs. Prefer the original? Switch back to the classic orb under Settings → Appearance → Home Style.
+[Health · Body Load] The health page adds "Body Load": measured against your own last 30 days, it tells you whether today feels relaxed, steady, or strained.
+[Today] The today page is reorganized — what's due today and your daily habits, together in one view.
+[Voice To-Dos] Tell Holo AI a sentence to create a to-do; say "remind me at 8:50" and it sets that time.
+[Icons] Icons across the app now share a cleaner, line-style look.
+[Onboarding] The first-run walkthrough is now one simple flow, and Holo asks what it should call you.
+[Holo Plus] AI usage is now a single monthly pool of credits — see what's left this month right in the membership center.
+Thank you to everyone who shared feedback — Holo knows you better because of you.
+
+### 推广文本（Promotional Text，170 字符限内；en/zh-Hant 留空回落简中 · 草稿）
+
+**简体中文：**
+
+> 修复 iOS 17 打开闪退。首页换上「盈亏月相」，健康新增「身体负荷」，说一句话就能建待办。
+
+**繁體中文：**
+
+> 修復 iOS 17 開啟閃退。首頁換上「盈虧月相」，健康新增「身體負荷」，說一句話就能建待辦。
+
+**English：**
+
+> Fixes the launch crash on iOS 17. Meet the Profit & Loss Moon on your home screen, Body Load in Health, and to-dos you can create by voice.
+
+---
+
+## 1.1.9 提审材料包（2026-11-22 东林定稿，已随 61 包提审 · 历史存档）
 
 > 版本口径：1.1.9 / 构建 61。更新说明覆盖 1.1.8/53 上架之后的全部用户可感变化。
 > 本版重点：深度报告更好读、人生年鉴、健康睡眠统一口径、习惯三档记录+主题文件夹、理解升级、记忆长廊清爽化、全新贴纸、稳定性修复。（东林定稿删去「一个发现」「目标数据关联」两条——功能在包内但不上更新说明。）
