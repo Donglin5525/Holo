@@ -301,6 +301,14 @@ struct KanbanHabitSection: View {
                 undoHabit = habit
             }
         }
+        #if os(macOS)
+        // Mac 没有长按：同一动作放进右键菜单
+        .contextMenu {
+            if todayValues[habit.id] != nil {
+                Button(String(localized: "撤销今日打卡")) { undoHabit = habit }
+            }
+        }
+        #endif
     }
 
     // MARK: - Actions
