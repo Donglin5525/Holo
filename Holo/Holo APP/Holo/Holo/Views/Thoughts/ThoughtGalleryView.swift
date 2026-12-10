@@ -20,6 +20,9 @@ struct ThoughtGalleryView: View {
     @State private var currentIndex: Int
     @State private var thumbnails: [UIImage?]
     @State private var fullImages: [UIImage?]
+    #if os(macOS)
+    @FocusState private var pagerFocused: Bool
+    #endif
 
     init(attachments: [ThoughtAttachment], startIndex: Int) {
         self.attachments = attachments
@@ -49,6 +52,11 @@ struct ThoughtGalleryView: View {
                 .padding(.top, 16)
 
                 // 图片区域
+                #if os(macOS)
+                // 桌面：macOS 的 TabView 会在顶部画出系统页签条（图里那枚橙白小胶囊），且不能左右翻页；
+                // 改为单页 + 左右按钮 + 方向键
+                macPager
+                #else
                 TabView(selection: $currentIndex) {
                     ForEach(Array(attachments.renderable.enumerated()), id: \.offset) { index, _ in
                         ZoomableImageView(
@@ -62,6 +70,7 @@ struct ThoughtGalleryView: View {
                 #if canImport(UIKit)
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 #endif
+                #endif
 
                 // 页码指示器
                 Text("\(currentIndex + 1)/\(attachments.count)")
@@ -70,6 +79,15 @@ struct ThoughtGalleryView: View {
                     .padding(.bottom, 40)
             }
         }
+        #if os(macOS)
+        .frame(minHeight: 600, idealHeight: 740)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($pagerFocused)
+        .onAppear { pagerFocused = true }
+        .onKeyPress(.leftArrow) { step(-1); return .handled }
+        .onKeyPress(.rightArrow) { step(1); return .handled }
+        #endif
         // 全屏图库阅读页：边缘右滑返回（fullScreenCover 无系统返回；左缘与翻页手势共存）
         .holoEdgeSwipeBack { dismiss() }
         .task {
@@ -79,6 +97,43 @@ struct ThoughtGalleryView: View {
             Task { await ensurePages(around: newIndex) }
         }
     }
+
+    #if os(macOS)
+    private var macPager: some View {
+        ZoomableImageView(
+            image: pageImage(currentIndex),
+            isLoading: pageImage(currentIndex) == nil,
+            onSingleTap: { dismiss() }
+        )
+        .id(currentIndex)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .overlay(alignment: .leading) { macStepButton(systemName: "chevron.left", delta: -1) }
+        .overlay(alignment: .trailing) { macStepButton(systemName: "chevron.right", delta: 1) }
+    }
+
+    @ViewBuilder
+    private func macStepButton(systemName: String, delta: Int) -> some View {
+        let target = currentIndex + delta
+        if attachments.renderable.indices.contains(target) {
+            Button { step(delta) } label: {
+                Image(systemName: systemName)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.9))
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Color.white.opacity(0.16)))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func step(_ delta: Int) {
+        let target = currentIndex + delta
+        guard attachments.renderable.indices.contains(target) else { return }
+        currentIndex = target
+    }
+    #endif
 
     // MARK: - 按页加载
 
