@@ -189,6 +189,17 @@ struct MacModuleRootView: View {
         .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
             handleShortcut(event)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .macQuickCaptureThought)) { _ in
+            guard activeRootSheet == nil, !appLock.isLocked, !onboardingCoordinator.isPresented else { return }
+            quickCaptureRequest = MacThoughtEditorRequest(thoughtId: nil)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .macCycleModule)) { note in
+            guard activeRootSheet == nil, !appLock.isLocked, !onboardingCoordinator.isPresented,
+                  let step = note.object as? Int else { return }
+            let all = HoloSidebarDestination.platformCases
+            guard let index = all.firstIndex(of: activeDestination), !all.isEmpty else { return }
+            selectDestination(all[(index + step + all.count) % all.count])
+        }
         .onChange(of: deepLinkState.pendingTarget) { _, target in
             handleGlobalDeepLink(target)
         }
