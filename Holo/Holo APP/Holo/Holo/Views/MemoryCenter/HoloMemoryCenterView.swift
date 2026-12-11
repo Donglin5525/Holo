@@ -181,6 +181,12 @@ struct HoloMemoryCenterView: View {
                         rememberedContent
                     }
 
+                    if !showSearch {
+                        HoloMemoryDoNotRemindSection(store: $portraitStore) { _ in
+                            viewModel.actionNotice = String(localized: "已恢复，之后会重新留意这件事。")
+                        }
+                    }
+
                     moreEntry
                 } else {
                     // 值得确认：动态画像推测 + 知识库候选统一合并展示与交互

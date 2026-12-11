@@ -65,7 +65,7 @@ final class HoloTodayBriefClaimFeedbackTests: XCTestCase {
         let dayKey = try seedCache()
         let out = HoloTodayBriefClaimFeedback.apply(.neverAgain, claim: claim, entityName: "维生素",
                                                     now: now, calendar: cal, storageDirectory: dir)
-        XCTAssertEqual(out.message, "好，之后不再就「维生素」这件事提醒你。")
+        XCTAssertEqual(out.message, "好，之后不再就「维生素」提醒你，随时可在记忆中心恢复。")
         let blacklist = PortraitStore.load(directory: dir).rejectedBlacklist
         XCTAssertEqual(blacklist.map(\.key), ["today_rule_habit:h_vit"])
         XCTAssertTrue(blacklist[0].statement.contains("维生素"))
@@ -82,5 +82,21 @@ final class HoloTodayBriefClaimFeedbackTests: XCTestCase {
                       "事实不对多半是记录有缺漏，Holo 不能把它学成偏好")
         XCTAssertTrue(HoloShortTermEventLedger.load(directory: dir, now: now)
             .isTemporarilySkipped(itemKey: "habit:h_vit", now: now, calendar: cal))
+    }
+
+    func test_restoreRejectedEntry_removesBlacklistAndInvalidatesTodayCache() throws {
+        let dayKey = try seedCache()
+        _ = HoloTodayBriefClaimFeedback.apply(.neverAgain, claim: claim, entityName: "维生素",
+                                              now: now, calendar: cal, storageDirectory: dir)
+        XCTAssertEqual(PortraitStore.load(directory: dir).rejectedBlacklist.count, 1)
+
+        let restored = HoloPortraitSynthesisRuntime.restoreRejectedEntry(
+            key: "today_rule_habit:h_vit",
+            now: now,
+            directory: dir
+        )
+        XCTAssertEqual(restored?.key, "today_rule_habit:h_vit")
+        XCTAssertTrue(PortraitStore.load(directory: dir).rejectedBlacklist.isEmpty)
+        XCTAssertTrue(HoloTodayBriefCacheStore.load(directory: dir, currentDayKey: dayKey).recordsByKey.isEmpty)
     }
 }

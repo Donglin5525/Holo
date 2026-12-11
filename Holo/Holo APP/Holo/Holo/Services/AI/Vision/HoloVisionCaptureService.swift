@@ -17,6 +17,8 @@ struct HoloVisionCaptureRequest: Encodable {
     let text: String?
     var capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities
     let enabledDomains: [String]
+    /// 用户自定义记账分类紧凑树（可选；无自定义分类时不编码该键，兼容老后端）
+    var customCategoriesHint: String? = nil
 }
 
 struct HoloVisionCaptureResponse: Decodable {
@@ -210,6 +212,9 @@ final class HoloVisionCaptureService {
         }
 
         let trimmedCaption = caption?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let customCategoriesHint = await MainActor.run {
+            HoloCustomCategoryPromptBuilder.currentHint(queryText: trimmedCaption)
+        }
         let request = APIRequest(
             baseURL: HoloBackendEnvironment.baseURL,
             path: "/v1/ai/vision/capture",
@@ -221,7 +226,8 @@ final class HoloVisionCaptureService {
             body: HoloVisionCaptureRequest(
                 image: jpeg.base64EncodedString(),
                 text: (trimmedCaption?.isEmpty == false) ? trimmedCaption : nil,
-                enabledDomains: enabledDomains
+                enabledDomains: enabledDomains,
+                customCategoriesHint: customCategoriesHint
             ),
             bodySizeLimitBytes: 10 * 1024 * 1024
         )

@@ -829,13 +829,13 @@ enum HoloBackendPurpose: String {
         switch self {
         case .chat, .analysis, .insight, .agentLoop, .healthInsightGeneration, .weeklyPlanGeneration,
              .personalContextPlanning, .matterReconciliation, .matterExecutionPlan,
-             .goalWorkshop, .todayReliefPlan:
+             .goalWorkshop, .todayReliefPlan, .todayDailyBrief, .discoveryInsightV2:
             return true
         case .intent, .flexibleQueryPlanner, .replayDigest, .thoughtVoiceSummary, .memoryObserver, .memoryDomainExtraction,
              .memoryCrossDomainFusion, .financeActionParser, .taskActionParser, .thoughtOrganization,
              .thoughtTaskExtraction, .thoughtTagConvergence, .categoryPatternInduction,
              .personalContextExtraction, .personalContextVerification, .understandingProposal, .portraitSynthesis,
-             .discoveryInsightV2, .billColumnMapping, .billCategorization, .todayDailyBrief:
+             .billColumnMapping, .billCategorization:
             return false
         }
     }

@@ -10,6 +10,8 @@
 //
 
 import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
 
 struct TodayFloatingCaptureButton: View {
     let onTap: () -> Void
@@ -35,8 +37,10 @@ struct TodayFloatingCaptureButton: View {
 }
 
 struct TodayQuickCaptureSheet: View {
-    /// AI 已授权时：把文字交给 HoloAI（预填到对话输入框）。
+    /// AI 已授权时：把文字交给 HoloAI（直接自动发送）。
     let onSendToHolo: (String) -> Void
+    /// AI 已授权时：把选中的图片与可选附言交给 HoloAI 直接识别。
+    let onSendImageToHolo: (Data, String) -> Void
     /// 本地存下（待办/想法），返回给用户的回执（nil = 没存）。
     let onSaveLocally: (String) -> String?
     let onVoice: () -> Void
@@ -47,6 +51,9 @@ struct TodayQuickCaptureSheet: View {
     @ObservedObject private var consent = HoloAIDataProcessingConsent.shared
     @State private var draft = ""
     @State private var localError: String?
+    @State private var showPhotoPicker = false
+    @State private var pickedPhotoItem: PhotosPickerItem?
+    @State private var showMacImageImporter = false
     @FocusState private var isFocused: Bool
 
     private var trimmed: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -114,6 +121,27 @@ struct TodayQuickCaptureSheet: View {
 
                 Button {
                     isFocused = false
+                    if !consent.isGranted {
+                        localError = String(localized: "请先开启 AI 数据授权后再发图识图")
+                        return
+                    }
+                    #if os(macOS)
+                    showMacImageImporter = true
+                    #else
+                    showPhotoPicker = true
+                    #endif
+                } label: {
+                    Image(systemName: "photo")
+                        .holoIconSize(.md, weight: .medium)
+                        .foregroundStyle(Color.holoToolText)
+                        .frame(width: 44, height: 44)
+                        .background(Color.holoToolInset, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "发图给 Holo"))
+
+                Button {
+                    isFocused = false
                     onVoice()
                     dismiss()
                 } label: {
@@ -141,6 +169,46 @@ struct TodayQuickCaptureSheet: View {
         .onAppear {
             isFocused = true
         }
+        #if os(macOS)
+        .fileImporter(
+            isPresented: $showMacImageImporter,
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            let secured = url.startAccessingSecurityScopedResource()
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else {
+                localError = String(localized: "无法读取这张图片，请换一张再试")
+                return
+            }
+            onSendImageToHolo(data, trimmed)
+            dismiss()
+        }
+        #else
+        .photosPicker(
+            isPresented: $showPhotoPicker,
+            selection: $pickedPhotoItem,
+            matching: .images,
+            photoLibrary: .shared()
+        )
+        .onChange(of: pickedPhotoItem) { _, newItem in
+            guard let newItem else { return }
+            pickedPhotoItem = nil
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self) {
+                    await MainActor.run {
+                        onSendImageToHolo(data, trimmed)
+                        dismiss()
+                    }
+                } else {
+                    await MainActor.run {
+                        localError = String(localized: "无法读取这张图片，请换一张再试")
+                    }
+                }
+            }
+        }
+        #endif
     }
 
     private func saveLocallyAction() {

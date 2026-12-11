@@ -434,6 +434,17 @@ nonisolated struct PortraitStore: Codable, Equatable, Sendable {
         }
     }
 
+    /// 从「不再提醒」黑名单中恢复某一条，返回被移除的条目（未命中返回 nil）。
+    @discardableResult
+    mutating func restoreRejected(key: String) -> PortraitRejectedItem? {
+        guard let index = rejectedBlacklist.firstIndex(where: {
+            $0.key.lowercased() == key.lowercased()
+        }) else {
+            return nil
+        }
+        return rejectedBlacklist.remove(at: index)
+    }
+
     /// 返回按五维度分组的活跃画像（供 UI 与对话注入消费）。
     func entries(in dimension: PortraitDimension, confidenceFilter: PortraitConfidence? = nil) -> [PortraitEntry] {
         entries.values

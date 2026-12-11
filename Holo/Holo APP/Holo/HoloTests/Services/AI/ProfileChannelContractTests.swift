@@ -38,12 +38,14 @@ final class ProfileChannelContractTests: XCTestCase {
             "goal_workshop",
             "matter_execution_plan",
             "today_relief_plan",
+            "today_daily_brief",
+            "discovery_insight_v2",
         ]
         let carrying = Set([
             HoloBackendPurpose.chat, .analysis, .insight, .agentLoop,
             .healthInsightGeneration, .weeklyPlanGeneration,
             .personalContextPlanning, .matterReconciliation, .matterExecutionPlan,
-            .goalWorkshop, .todayReliefPlan,
+            .goalWorkshop, .todayReliefPlan, .todayDailyBrief, .discoveryInsightV2,
         ].map(\.rawValue))
         XCTAssertEqual(carrying, expected, "携带档案的 purpose 集合必须与后端 PROFILE_CHANNEL_PURPOSES 一致")
 

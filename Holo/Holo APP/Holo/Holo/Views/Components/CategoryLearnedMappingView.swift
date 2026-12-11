@@ -52,7 +52,7 @@ struct CategoryLearnedMappingView: View {
                 mappingList
             }
         }
-        .navigationTitle("分类学习映射")
+        .navigationTitle(String(localized: "AI 分类记忆"))
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif

@@ -26,6 +26,19 @@ extension FinanceRepository {
         return DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
             .sorted(by: Category.precedesInUserOrder)
     }
+
+    /// 同步获取所有启用中（未软删除）的分类，供服务层读取投影（仅主线程调用）。
+    func getAllCategoriesSync() -> [Category] {
+        let request = Category.fetchRequest()
+        request.predicate = NSPredicate(format: "deletedAt == nil")
+        request.sortDescriptors = [
+            NSSortDescriptor(key: "type", ascending: true),
+            NSSortDescriptor(key: "sortOrder", ascending: true)
+        ]
+        let fetched = (try? context.fetch(request)) ?? []
+        return DuplicateRowFilter.deduplicatingCopies(fetched)
+            .sorted(by: Category.precedesInUserOrder)
+    }
     
     func getCategories(by type: TransactionType) async throws -> [Category] {
         let request = Category.fetchRequest()

@@ -313,11 +313,11 @@ struct AISettingsView: View {
                         .frame(width: 28)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("分类学习映射")
+                        Text(String(localized: "AI 分类记忆"))
                             .font(.holoBody)
                             .foregroundColor(.holoTextPrimary)
 
-                        Text("查看和管理 AI 学习的分类映射")
+                        Text(String(localized: "记住你改过的商品与分类对应关系"))
                             .font(.system(size: 12))
                             .foregroundColor(.holoTextSecondary)
                     }

@@ -73,6 +73,21 @@ enum HoloPortraitSynthesisRuntime {
         HoloTodayBriefCacheStore.invalidateToday(directory: dir, now: now)
     }
 
+    /// 从「不再提醒」黑名单恢复某一条，并失效今日编排缓存使其重新生效。
+    @discardableResult
+    static func restoreRejectedEntry(
+        key: String,
+        now: Date = Date(),
+        directory: URL? = nil
+    ) -> PortraitRejectedItem? {
+        let dir = directory ?? storeDirectory()
+        var store = PortraitStore.load(directory: dir)
+        guard let removed = store.restoreRejected(key: key) else { return nil }
+        try? store.save(to: dir)
+        HoloTodayBriefCacheStore.invalidateToday(directory: dir, now: now)
+        return removed
+    }
+
     /// 日常/按需运行一轮全局画像与跨模块洞察合成。
     static func runIfDue(
         force: Bool = false,

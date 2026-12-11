@@ -61,7 +61,7 @@ enum HoloTodayBriefClaimFeedback {
                 calendar: calendar,
                 storageDirectory: storageDirectory
             )
-            return .init(message: "好，之后不再就「\(name)」这件事提醒你。", reviewTarget: nil)
+            return .init(message: "好，之后不再就「\(name)」提醒你，随时可在记忆中心恢复。", reviewTarget: nil)
         }
     }
 }

@@ -229,10 +229,12 @@ struct ChatView: View {
             }
             consumeInsightDeepLink()
             consumeCloudReportDeepLink()
+            consumePendingQuickChat()
         }
         .onChange(of: deepLinkState.pendingTarget) { _, _ in
             consumeInsightDeepLink()
             consumeCloudReportDeepLink()
+            consumePendingQuickChat()
         }
         .onChange(of: prefillText) { _, newValue in
             // 常驻页兜底：本页常驻不销毁，外部入口（今日看板「开始一件事」、
@@ -634,6 +636,21 @@ struct ChatView: View {
         deepLinkState.pendingTarget = nil
         selectedPageTab = .chat
         pendingScrollTargetMessageID = messageID
+    }
+
+    /// 消费来自「今天」快记抽屉的直接发图或免二次点击自动发送。
+    private func consumePendingQuickChat() {
+        if let imageRequest = deepLinkState.consumePendingChatImage() {
+            selectedPageTab = .chat
+            viewModel.inputText = ""
+            Task { await viewModel.sendVisionMessage(rawImageData: imageRequest.data, caption: imageRequest.caption) }
+            return
+        }
+        if let autoSendText = deepLinkState.consumePendingChatAutoSend(), !viewModel.isStreaming {
+            selectedPageTab = .chat
+            viewModel.inputText = autoSendText
+            Task { await viewModel.sendMessage() }
+        }
     }
 
     /// 档案行点击分流：深度分析 → 全屏报告详情；周期回放 → 全屏阅读版。

@@ -31,6 +31,8 @@ struct HoloVisionExtractionRequest: Encodable {
     /// 客户端能力声明（契约 v4，2026-11-06）：声明 personal_transfer 才会收到可记账的转账/红包；
     /// 老后端忽略未知字段，不声明的老客户端恒按旧口径拦截
     var capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities
+    /// 用户自定义记账分类紧凑树（可选；无自定义分类时不编码该键，兼容老后端）
+    var customCategoriesHint: String? = nil
 
     static let supportedCapabilities = [HoloVisionUnderstanding.personalTransfer]
 }
@@ -418,6 +420,9 @@ final class HoloVisionExtractionService {
             jpeg = compressed
         }
 
+        let customCategoriesHint = await MainActor.run {
+            HoloCustomCategoryPromptBuilder.currentHint(queryText: caption)
+        }
         let request = APIRequest(
             baseURL: HoloBackendEnvironment.baseURL,
             path: "/v1/ai/vision/extract",
@@ -428,7 +433,8 @@ final class HoloVisionExtractionService {
             ],
             body: HoloVisionExtractionRequest(
                 image: jpeg.base64EncodedString(),
-                text: caption?.isEmpty == false ? caption : nil
+                text: caption?.isEmpty == false ? caption : nil,
+                customCategoriesHint: customCategoriesHint
             ),
             // 合法大 body：压缩图 base64（链路自带压缩纪律，10MB 防真正异常巨物）。
             bodySizeLimitBytes: 10 * 1024 * 1024

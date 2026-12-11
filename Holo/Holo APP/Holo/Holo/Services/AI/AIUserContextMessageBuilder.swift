@@ -19,7 +19,7 @@ enum AIUserContextMessageBuilder {
 
     static func build(from context: UserContext, purpose: AIUserContextPurpose, userText: String? = nil) -> String {
         if purpose == .intentRecognition {
-            return buildIntentRecognitionContext(from: context)
+            return buildIntentRecognitionContext(from: context, userText: userText)
         }
 
         var message = """
@@ -120,7 +120,7 @@ enum AIUserContextMessageBuilder {
 
     // MARK: - Intent Recognition Context
 
-    private static func buildIntentRecognitionContext(from context: UserContext) -> String {
+    private static func buildIntentRecognitionContext(from context: UserContext, userText: String?) -> String {
         var message = """
         当前用户上下文：
         - 日期：\(context.todayDate)
@@ -141,6 +141,13 @@ enum AIUserContextMessageBuilder {
             message += "\n\n--- 财务项目（进行中） ---"
             message += "\n- " + projectNames.joined(separator: "、")
             message += "\n规则：仅当用户明确提到上述某个项目名时，record_expense 和 record_income 才在 extractedData 里填 projectCandidate（照抄项目名原文）；未提及项目一律不填，不要猜测。"
+        }
+
+        // 用户自定义记账分类：供 record_expense / record_income 优先识别自建科目（200 以内全量，超 200 智能召回）
+        if let customCategoryTree = HoloCustomCategoryPromptBuilder.currentHint(queryText: userText) {
+            message += "\n\n--- 用户自定义分类 ---\n"
+            message += customCategoryTree
+            message += "\n规则：若消费或收入语义符合上述用户自定义分类，优先在 category / subCategory 中填对应的自定义分类原文，不要强行改写为无关的系统默认分类。"
         }
 
         // 纪念日/覆盖度/备忘单等注入块由注册表统一供给（含各域专属路由规则）

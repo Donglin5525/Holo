@@ -15,6 +15,8 @@ struct FinanceSettingsView: View {
     @State private var showClearFinanceSheet = false
     /// 图片自动记账待复核数量（§11 角标）
     @State private var receiptDraftCount = 0
+    /// AI 分类记忆条数（财务设置置顶分组展示）
+    @State private var learnedMappingCount = 0
     /// 严格预算模式首次开启说明弹层（2026-09-27 方案一期：规则透明化）
     @State private var showStrictModeIntro = false
 
@@ -278,6 +280,32 @@ private extension FinanceSettingsView {
                 }
             }
             .buttonStyle(.plain)
+
+            HoloSettingsDivider()
+
+            NavigationLink {
+                CategoryLearnedMappingView()
+            } label: {
+                HoloSettingsRow(
+                    icon: "arrow.triangle.2.circlepath",
+                    title: String(localized: "AI 分类记忆"),
+                    subtitle: String(localized: "记住你改过的商品与分类对应关系")
+                ) {
+                    HStack(spacing: HoloSpacing.xs) {
+                        if learnedMappingCount > 0 {
+                            Text(String(localized: "\(learnedMappingCount) 条"))
+                                .font(.holoCaption)
+                                .foregroundColor(.holoToolTextSecondary)
+                                .monospacedDigit()
+                        }
+                        HoloSettingsChevron()
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .onAppear {
+                learnedMappingCount = CategoryLearnedMapping.listAll().count
+            }
         }
     }
 }

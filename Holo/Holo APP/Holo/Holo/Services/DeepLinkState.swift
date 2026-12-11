@@ -121,6 +121,36 @@ class DeepLinkState: ObservableObject {
 
     /// 从任务原地语音发起的开放式求助上下文（进入对话页自动承接，聊完可一键写回该任务）
     @Published var pendingTaskConsult: TaskConsultContext? = nil
+    /// 从「今天」快记抽屉发起的自动发送文本（进入对话页直接发出，免二次点击）
+    var pendingChatAutoSendText: String? = nil
+    /// 从「今天」快记抽屉发起的直接发图识图请求（进入对话页直接发图）
+    var pendingChatImage: (data: Data, caption: String)? = nil
+
+    func openChatAndAutoSend(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            navigate(to: .chat(prefill: nil))
+            return
+        }
+        pendingChatAutoSendText = trimmed
+        navigate(to: .chat(prefill: trimmed))
+    }
+
+    func openChatWithImage(_ imageData: Data, caption: String = "") {
+        let trimmed = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingChatImage = (imageData, trimmed)
+        navigate(to: .chat(prefill: trimmed.isEmpty ? nil : trimmed))
+    }
+
+    func consumePendingChatAutoSend() -> String? {
+        defer { pendingChatAutoSendText = nil }
+        return pendingChatAutoSendText
+    }
+
+    func consumePendingChatImage() -> (data: Data, caption: String)? {
+        defer { pendingChatImage = nil }
+        return pendingChatImage
+    }
 
     func openTaskConsult(_ context: TaskConsultContext) {
         pendingTaskConsult = context

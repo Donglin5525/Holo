@@ -71,6 +71,7 @@ struct DailyKanbanView: View {
     @State private var numericEditingRow: HoloTodayHabitRow? = nil
     private enum PendingCaptureNavigation {
         case chat(String)
+        case chatImage(Data, String)
         case voice
     }
 
@@ -231,6 +232,9 @@ struct DailyKanbanView: View {
                     onSendToHolo: { text in
                         pendingCaptureNavigation = .chat(text)
                     },
+                    onSendImageToHolo: { data, caption in
+                        pendingCaptureNavigation = .chatImage(data, caption)
+                    },
                     onSaveLocally: { text in
                         todayViewModel?.submitQuickCapture(text)
                     },
@@ -328,6 +332,7 @@ struct DailyKanbanView: View {
         case .capture:
             TodayQuickCaptureSheet(
                 onSendToHolo: { text in pendingCaptureNavigation = .chat(text) },
+                onSendImageToHolo: { data, caption in pendingCaptureNavigation = .chatImage(data, caption) },
                 onSaveLocally: { text in todayViewModel?.submitQuickCapture(text) },
                 onVoice: { pendingCaptureNavigation = .voice },
                 onReceipt: { message in showCaptureReceipt(message) }
@@ -426,7 +431,9 @@ struct DailyKanbanView: View {
         dismiss()
         switch target {
         case .chat(let text):
-            DeepLinkState.shared.navigate(to: .chat(prefill: text))
+            DeepLinkState.shared.openChatAndAutoSend(text)
+        case .chatImage(let data, let caption):
+            DeepLinkState.shared.openChatWithImage(data, caption: caption)
         case .voice:
             DeepLinkState.shared.navigate(to: .ai(voiceInput: true))
         }

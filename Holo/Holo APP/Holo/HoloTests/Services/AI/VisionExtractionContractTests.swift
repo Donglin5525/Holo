@@ -115,5 +115,64 @@ final class VisionExtractionContractTests: XCTestCase {
         XCTAssertTrue(json.contains("\"capabilities\":[\"personal_transfer\"]"),
                       "新版客户端必须声明 personal_transfer 能力（老后端忽略未知字段）")
         XCTAssertFalse(json.contains("\"text\""), "可选 text 为 nil 时不出现（既有行为不变）")
+        XCTAssertFalse(json.contains("\"customCategoriesHint\""), "无自定义分类时不得编码 customCategoriesHint 键")
+    }
+
+    func testRequestEncodesCustomCategoriesHintWhenPresent() throws {
+        let request = HoloVisionExtractionRequest(
+            image: "<jpeg>",
+            text: "买猫砂",
+            customCategoriesHint: "- 支出：宠物（猫粮、猫砂）"
+        )
+        let data = try JSONEncoder().encode(request)
+        let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertTrue(json.contains("\"customCategoriesHint\":\"- 支出：宠物（猫粮、猫砂）\""))
+    }
+
+    // MARK: - 自定义分类紧凑树构建（全量 + 超 200 智能召回）
+
+    func testCustomCategoryPromptBuilderReturnsNilWhenOnlyDefaults() {
+        let food = HoloCustomCategoryPromptBuilder.Item(
+            id: UUID(), name: "餐饮", type: .expense, parentId: nil,
+            isDefault: true, isSystem: false, sortIndex: 0
+        )
+        let pending = HoloCustomCategoryPromptBuilder.Item(
+            id: UUID(), name: "待分类", type: .expense, parentId: nil,
+            isDefault: true, isSystem: true, sortIndex: 1
+        )
+        XCTAssertNil(HoloCustomCategoryPromptBuilder.buildCompactTree(from: [food, pending]))
+    }
+
+    func testCustomCategoryPromptBuilderGroupsCustomSubUnderSystemParent() {
+        let foodID = UUID()
+        let petID = UUID()
+        let items: [HoloCustomCategoryPromptBuilder.Item] = [
+            .init(id: foodID, name: "餐饮", type: .expense, parentId: nil, isDefault: true, isSystem: false, sortIndex: 0),
+            .init(id: UUID(), name: "手冲咖啡", type: .expense, parentId: foodID, isDefault: false, isSystem: false, sortIndex: 1),
+            .init(id: petID, name: "宠物", type: .expense, parentId: nil, isDefault: false, isSystem: false, sortIndex: 2),
+            .init(id: UUID(), name: "猫砂", type: .expense, parentId: petID, isDefault: false, isSystem: false, sortIndex: 3),
+            .init(id: UUID(), name: "副业咨询", type: .income, parentId: nil, isDefault: false, isSystem: false, sortIndex: 4),
+        ]
+        let tree = HoloCustomCategoryPromptBuilder.buildCompactTree(from: items)
+        XCTAssertEqual(tree, "- 支出：宠物（猫砂）、餐饮（手冲咖啡）\n- 收入：副业咨询")
+    }
+
+    func testCustomCategoryPromptBuilderIncludesAllUnder200AndRecallsColdSubOver200() {
+        let parentID = UUID()
+        var items: [HoloCustomCategoryPromptBuilder.Item] = [
+            .init(id: parentID, name: "爱好", type: .expense, parentId: nil, isDefault: false, isSystem: false, sortIndex: 0)
+        ]
+        for i in 1...220 {
+            let name = i == 220 ? "黑胶唱片" : "自定义子项\(i)"
+            items.append(.init(
+                id: UUID(), name: name, type: .expense, parentId: parentID,
+                isDefault: false, isSystem: false, sortIndex: i
+            ))
+        }
+        // 超过 200 时，排在最末尾（第 220 位）的冷门分类在语境命中“黑胶”时必须被召回
+        let tree = HoloCustomCategoryPromptBuilder.buildCompactTree(from: items, queryText: "刚买了张黑胶")
+        XCTAssertNotNil(tree)
+        XCTAssertTrue(tree?.contains("爱好（") == true, "自定义一级分类必须保留")
+        XCTAssertTrue(tree?.contains("黑胶唱片") == true, "超过 200 时与当前输入沾边的冷门二级分类必须被智能召回")
     }
 }
