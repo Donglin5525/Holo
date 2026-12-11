@@ -26,6 +26,8 @@ struct FinanceLedgerView: View {
     
     /// 正在编辑的交易
     @State private var editingTransaction: Transaction? = nil
+    /// 查看中的转账详情目标
+    @State private var viewingTransferTarget: AccountTransferDetailTarget? = nil
     
     /// 待删除的交易（滑动删除确认用）
     @State private var transactionToDelete: Transaction? = nil
