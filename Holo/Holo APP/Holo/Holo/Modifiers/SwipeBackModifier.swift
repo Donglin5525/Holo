@@ -73,30 +73,37 @@ struct SwipeBackModifier: ViewModifier {
                 radius: 10,
                 x: offset > 0 ? -3 : 0
             )
-            .overlay(
-                EdgeGestureOverlay(
-                    isEnabled: isEnabled,
-                    ignoreNavigationStack: ignoreNavigationStack,
-                    onTranslate: { rawTranslation in
-                        // 1:1 跟手（与 iOS 原生侧滑返回一致），无动画事务保证中途重新抓起立刻跟手不滞后
-                        var tx = SwiftUI.Transaction(animation: nil)
-                        tx.disablesAnimations = true
-                        withTransaction(tx) {
-                            offset = min(rawTranslation, containerWidth)
-                        }
-                    },
-                    onEnd: { velocity in
-                        // 阈值：滑动超过 32% 容器宽 或 速度足够快
-                        let shouldDismiss = offset > containerWidth * 0.32 || velocity > 480
+            // 必须将手势覆盖层约束在左缘 20pt 条带内（2026-12-11 iOS 17 全页点击失灵根治）：
+            // iOS 17 上 SwiftUI 给 UIViewRepresentable 套的 PlatformViewHost 不会因为子 UIView 的
+            // hitTest 返回 nil 而穿透触摸；若整屏铺开，整个页面的按钮与列表都会被 PlatformViewHost 吃掉。
+            // 仅在左缘 20pt 挂载后，手势起点仍在条带内、拖拽过程 UIKit 照常持续交付，页面主体完全不受遮挡。
+            .overlay(alignment: .leading) {
+                if isEnabled {
+                    EdgeGestureOverlay(
+                        isEnabled: isEnabled,
+                        ignoreNavigationStack: ignoreNavigationStack,
+                        onTranslate: { rawTranslation in
+                            // 1:1 跟手（与 iOS 原生侧滑返回一致），无动画事务保证中途重新抓起立刻跟手不滞后
+                            var tx = SwiftUI.Transaction(animation: nil)
+                            tx.disablesAnimations = true
+                            withTransaction(tx) {
+                                offset = min(rawTranslation, containerWidth)
+                            }
+                        },
+                        onEnd: { velocity in
+                            // 阈值：滑动超过 32% 容器宽 或 速度足够快
+                            let shouldDismiss = offset > containerWidth * 0.32 || velocity > 480
 
-                        if shouldDismiss {
-                            dismissWithVelocity(velocity)
-                        } else {
-                            snapBack()
+                            if shouldDismiss {
+                                dismissWithVelocity(velocity)
+                            } else {
+                                snapBack()
+                            }
                         }
-                    }
-                )
-            )
+                    )
+                    .frame(width: 20)
+                }
+            }
     }
 
     // MARK: - 容器宽度

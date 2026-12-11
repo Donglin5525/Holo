@@ -114,6 +114,8 @@ struct TaskPaperSwipeRow<Content: View>: View {
                             }
                         }
                     )
+                    // pan 挂在 window 上、本视图仅作 bounds 锚点；iOS 17 的 PlatformViewHost 不随子 view hitTest==nil 穿透
+                    .allowsHitTesting(false)
                 }
                 #endif
         }

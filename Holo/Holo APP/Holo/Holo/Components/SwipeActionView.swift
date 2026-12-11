@@ -129,6 +129,10 @@ struct SwipeActionView<Content: View>: View {
                         isEnabled: effectiveSwipeEnabled,
                         snapOffset: snapOpenOffset
                     )
+                    #if canImport(UIKit)
+                    // iOS 17 的 PlatformViewHost 不随子 view hitTest==nil 穿透；UIKit 路径 pan 挂在 window 上，本层仅作 bounds 锚点
+                    .allowsHitTesting(false)
+                    #endif
                 )
         }
         .onChange(of: effectiveSwipeEnabled) { _, enabled in

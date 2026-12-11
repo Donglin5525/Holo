@@ -425,6 +425,10 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS 17 模块「返回」、Holo AI「关闭」及页内按钮失灵根治（2026-12-11；纯客户端，零 CoreData 模型与后端改动，随 1.2.2 构建 67 归档）**
+  - **根因**：全屏左缘右滑手势层（`SwipeBackModifier`、`EdgeSwipeBack`）以及挂载在 window 上仅作 bounds 锚点的横滑手势层（想法侧栏 `SidebarOpenPanModifier` / `SidebarClosePanModifier`、卡片左滑 `SwipeActionView` / `TaskPaperSwipeRow`）在整屏铺开 `UIViewRepresentable` / `UIViewControllerRepresentable` 并依赖子视图 `hitTest` 返回 `nil` 穿透触摸；在 iOS 17 上 SwiftUI 的 `PlatformViewHost` 不会随子视图 `hitTest == nil` 穿透，导致整屏点击（含五个模块主页返回、Holo AI 关闭与开启授权、任务列表/时间轴切换）全部被吞掉。
+  - **修法**：① 将两套左缘右滑覆盖层（`SwipeBackModifier`、`EdgeSwipeBack`）约束在左缘 20pt 条带内（禁用时不挂载），手势起点与跟手拖拽不变、页面主体不再受遮挡；② 将四处 window-pan bounds 锚点覆盖层统一显式标记 `.allowsHitTesting(false)`（仅 UIKit 路径），消除 iOS 17 `PlatformViewHost` 误拦截。
+  - **验证**：新增 `HoloVisualV2SmokeUITests.testResidentModuleBackCloseAndSwipeRegression` 回归探针，在 iOS 17.5、iOS 18.0、iOS 26.3 三个模拟器上均 15/15 截图验绿（Holo AI 关闭、个人页开关、五个模块返回、任务列表/时间轴切换、记忆长廊返回、左缘右滑不退化）；iOS 17.5 Release 全新安装 + 覆盖安装冷启动均正常进入欢迎页，`swift_getExtendedFunctionTypeMetadata` 符号计数 0；`HoloMac` 目标编译真绿。**未做**：缺少 iOS 17 真机，真机侧待补验。
 - **iOS + 后端**：深度分析与 Holo AI 四项老病灶彻底根治（2026-12-11；后端已随 `d92aedc5b` 线上发布，iOS 随本提交落地）
   - **自动回放静默化、云端即时销毁与停止真取消**：后台自动周期回放不再往主聊天流插入「Holo 正在生成回放」转圈占位气泡，也不再顶亮输入框停止按钮，仅在生成入库后静默补落成品卡（老版本残留孤儿静默占位启动即清理）；修正云端周期回放落库校验改查 `insightResultJSON` / 洞察档案，确认持久化后立即发 `ackResult` 销毁云端副本；打通停止按钮与云端取消、将本进程发起的轮询统一纳入取消表并拦截已取消消息被迟到结果复活；用户主动提问/回放优先抢占静默回放通道且不误计自动失败账本。
   - **彻底消除“截取正文前几个字当标题”**：后端强化深度报告分节标题约束；iOS 取消无独立标题时调用 `cloudSectionTitle` 硬截正文前 14 字当大标题的兜底逻辑，并在详情页与分享长图新增 5 字以上正文前缀截断标题展示清洗（存量旧报告同步变干净，保留 2～4 字合法分类/指标短标题）；无标题章节隐藏空标题行与空细线。
