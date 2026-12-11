@@ -237,6 +237,12 @@ struct FinanceLedgerView: View {
                 showOperationMessage(String(localized: "记账已保存"), isError: false)
             }
         }
+        .sheet(item: $viewingTransferTarget) { target in
+            AccountTransferDetailSheet(groupId: target.id) {
+                calendarState.refreshAfterDataChange()
+            }
+            .holoSheetWidth(.form)
+        }
         // 记退款（从原支出发起）：成功后刷新日历与统计
         .sheet(item: $refundTarget) { original in
             RefundEntrySheet(original: original)
@@ -372,6 +378,7 @@ struct FinanceLedgerView: View {
         case quickAdd(Date)
         case search
         case copyTransaction(Transaction)
+        case transferDetail(UUID)
 
         var id: String {
             switch self {
@@ -384,6 +391,7 @@ struct FinanceLedgerView: View {
             case .quickAdd(let d): return "quickAdd-\(d.timeIntervalSince1970)"
             case .search: return "search"
             case .copyTransaction(let tx): return "copy-\(tx.id.uuidString)"
+            case .transferDetail(let gid): return "transferDetail-\(gid.uuidString)"
             }
         }
     }
@@ -400,6 +408,7 @@ struct FinanceLedgerView: View {
                 if let date = quickAddDate { return .quickAdd(date) }
                 if showSearch { return .search }
                 if let tx = copyingTransaction { return .copyTransaction(tx) }
+                if let target = viewingTransferTarget { return .transferDetail(target.id) }
                 return nil
             },
             set: { newValue in
@@ -413,6 +422,7 @@ struct FinanceLedgerView: View {
                 if quickAddDate != nil { quickAddDate = nil; return }
                 if showSearch { showSearch = false; return }
                 if copyingTransaction != nil { copyingTransaction = nil; return }
+                if viewingTransferTarget != nil { viewingTransferTarget = nil; return }
             }
         )
     }
@@ -469,6 +479,11 @@ struct FinanceLedgerView: View {
                 }
             )
             .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 480)
+        case .transferDetail(let groupId):
+            AccountTransferDetailSheet(groupId: groupId) {
+                calendarState.refreshAfterDataChange()
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 440, idealHeight: 520)
         }
     }
     #endif
@@ -787,7 +802,9 @@ struct FinanceLedgerView: View {
             // ScrollViewReader + 行 .id(tx.id)：搜索「跳当日」/长按退款「查看原消费」要滚动定位到行
             ScrollViewReader { listProxy in
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(calendarState.liveDayTransactions.enumerated()), id: \.element) { index, tx in
+                    // 总账本合并展示每笔转账：只渲染转出腿代表整笔划转，过滤转入腿避免重复出现两行
+                    let visibleDayTransactions = calendarState.liveDayTransactions.filter { !$0.isTransferIn }
+                    ForEach(Array(visibleDayTransactions.enumerated()), id: \.element) { index, tx in
                         TransactionRowView(
                             transaction: tx,
                             isSelected: selectedTransactionId == tx.id,
@@ -796,7 +813,9 @@ struct FinanceLedgerView: View {
                         ) {
                             // 容器 allowsHitTesting 在快速轻扫时会滞后一帧，执行时再查实时手势状态兜底
                             guard !daySwipeState.isSwiping else { return }
-                            if isWideLayout {
+                            if let gid = tx.transferGroupId {
+                                viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                            } else if isWideLayout {
                                 // 宽屏：右栏核对详情，编辑走右栏「编辑」入口（方案 2A）
                                 #if os(macOS)
                                 isLedgerListFocused = true
@@ -816,7 +835,9 @@ struct FinanceLedgerView: View {
                             canRecordRefund: canRecordRefund(tx),
                             refundOrigin: FinanceRefundOriginState.resolve(for: tx),
                             onEdit: {
-                                if tx.isRefund {
+                                if let gid = tx.transferGroupId {
+                                    viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                                } else if tx.isRefund {
                                     refundEditing = tx
                                 } else {
                                     editingTransaction = tx

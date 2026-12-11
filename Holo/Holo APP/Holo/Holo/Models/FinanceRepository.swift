@@ -484,12 +484,24 @@ class FinanceRepository {
     /// 物理销毁会让持有该对象的在途视图（行退场动画/他屏渲染）读已死对象而闪退，
     /// 此坑已四次复发（最近 2026-11-01 真机 .ips 实锤 TransactionRowView.body），
     /// 结构性结论：交易删除一律软删，全库不再有用户路径的物理删除。
-    func deleteTransaction(_ transaction: Transaction) async throws {
-        let now = Date()
-        let batch = RecycleBinService.makeSingleItemBatch(
+    func makeFinanceRecycleBatch(summary: String, now: Date) -> RecycleBinBatch {
+        RecycleBinService.makeSingleItemBatch(
             module: .finance,
-            summary: FinanceRepository.transactionRecycleSummary(transaction),
+            summary: summary,
             context: context,
+            now: now
+        )
+    }
+
+    func deleteTransaction(_ transaction: Transaction) async throws {
+        // 转账任意一条腿被删时，级联删除整组（转出腿 + 转入腿 + 关联手续费），防止只删一半导致余额失衡
+        if let transferGroupId = transaction.transferGroupId {
+            try deleteTransfer(groupId: transferGroupId)
+            return
+        }
+        let now = Date()
+        let batch = makeFinanceRecycleBatch(
+            summary: FinanceRepository.transactionRecycleSummary(transaction),
             now: now
         )
         transaction.markDeleted(batchId: batch.id, at: now)

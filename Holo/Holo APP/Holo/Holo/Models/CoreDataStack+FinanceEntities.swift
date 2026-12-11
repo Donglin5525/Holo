@@ -237,11 +237,25 @@ extension CoreDataStack {
         importBalance.isOptional = true
         attributes.append(importBalance)
 
+        // 账户间转账分组 ID：转出腿（expense）与转入腿（income）共享同一 UUID，均标 isReconciliationAdjustment=true 不计收支
+        let transferGroupId = NSAttributeDescription()
+        transferGroupId.name = "transferGroupId"
+        transferGroupId.attributeType = .UUIDAttributeType
+        transferGroupId.isOptional = true
+        attributes.append(transferGroupId)
+
+        // 转账手续费关联 ID：普通支出流水（计入支出与转出账户余额），指向所属转账的 transferGroupId，便于原子级联更新/删除
+        let transferFeeOfGroupId = NSAttributeDescription()
+        transferFeeOfGroupId.name = "transferFeeOfGroupId"
+        transferFeeOfGroupId.attributeType = .UUIDAttributeType
+        transferFeeOfGroupId.isOptional = true
+        attributes.append(transferFeeOfGroupId)
+
         let transactionSoftDelete = CoreDataStack.makeSoftDeleteAttributes()
         attributes.append(contentsOf: transactionSoftDelete.attributes)
 
         transactionEntity.properties = attributes + [categoryRelation, accountRelation, attachmentsRelation]
-        CoreDataStack.applyIndexes(to: transactionEntity, on: ["id": transactionId, "type": type, "date": date, "installmentGroupId": installmentGroupId, "refundOfTransactionId": refundOfTransactionId, "spendingProjectId": spendingProjectId, "projectPostingState": projectPostingState, "financeProjectId": financeProjectId, "importBatchId": importBatchId, "importFingerprint": importFingerprint, "importSourceRef": importSourceRef, "deletedAt": transactionSoftDelete.deletedAt, "deletedBatchId": transactionSoftDelete.deletedBatchId])
+        CoreDataStack.applyIndexes(to: transactionEntity, on: ["id": transactionId, "type": type, "date": date, "installmentGroupId": installmentGroupId, "refundOfTransactionId": refundOfTransactionId, "spendingProjectId": spendingProjectId, "projectPostingState": projectPostingState, "financeProjectId": financeProjectId, "importBatchId": importBatchId, "importFingerprint": importFingerprint, "importSourceRef": importSourceRef, "transferGroupId": transferGroupId, "transferFeeOfGroupId": transferFeeOfGroupId, "deletedAt": transactionSoftDelete.deletedAt, "deletedBatchId": transactionSoftDelete.deletedBatchId])
         
         // MARK: - Category Entity
         let categoryEntity = NSEntityDescription()

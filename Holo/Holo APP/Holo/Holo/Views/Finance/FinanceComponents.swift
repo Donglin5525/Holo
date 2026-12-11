@@ -224,12 +224,50 @@ struct TransactionRowView: View {
     /// 标题下方的退款族徽章：退款笔「退款」/ 原交易「已退 ¥X」。
     /// 独立成行不与标题挤同一行（徽章带金额太长会把科目名挤成省略号）
     private var refundBadgeText: String? {
+        if transaction.isTransfer { return nil }
         if transaction.isRefund { return String(localized: "退款") }
         let resolvedTotal = preloadedRefundTotal ?? refundedTotal
         if let resolvedTotal, resolvedTotal > 0 {
             return String(localized: "已退 ¥\(resolvedTotal.formattedAsCurrency())")
         }
         return nil
+    }
+
+    /// 转账行聚合信息（仅当 transaction.isTransfer 时懒解析）
+    private var transferRecord: FinanceRepository.TransferRecord? {
+        guard let gid = transaction.transferGroupId, !transaction.isInvalidated else { return nil }
+        return FinanceRepository.shared.fetchTransferRecord(groupId: gid)
+    }
+
+    /// 转账行主标题：总账本显示「A → B」，单账户详情页显示「转出至 B」/「自 A 转入」
+    private var transferTitleText: String {
+        guard let record = transferRecord else {
+            return String(localized: "账户间转账")
+        }
+        let fromName = record.fromAccount?.name ?? String(localized: "转出账户")
+        let toName = record.toAccount?.name ?? String(localized: "转入账户")
+        if ledgerStyle {
+            return "\(fromName) → \(toName)"
+        }
+        if transaction.isTransferOut {
+            return String(localized: "转出至 \(toName)")
+        }
+        return String(localized: "自 \(fromName) 转入")
+    }
+
+    /// 转账行副标题：备注 + 含手续费提示 / 不计收支
+    private var transferSubtitleText: String {
+        var parts: [String] = []
+        if let note = transaction.note, !note.isEmpty {
+            parts.append(note)
+        }
+        if let record = transferRecord, record.fee > 0 {
+            let feeStr = NumberFormatter.currency.string(from: NSDecimalNumber(decimal: record.fee)) ?? ""
+            parts.append(String(localized: "含手续费 \(feeStr)"))
+        } else if parts.isEmpty {
+            parts.append(String(localized: "不计收支"))
+        }
+        return parts.joined(separator: " · ")
     }
 
     /// 支出原交易的退款累计查询（列表行懒加载内跑，索引查询；父列表已批量预取时直接跳过）
@@ -285,12 +323,25 @@ struct TransactionRowView: View {
                 categoryIcon
 
                 VStack(alignment: .leading, spacing: 4) {
-                    // 主标题 + 分期标签
+                    // 主标题 + 分期/转账标签
                     HStack(spacing: 4) {
                         titleText
                             .foregroundColor(.holoToolText)
                             .lineLimit(1)
                             .layoutPriority(1)
+
+                        if transaction.isTransfer {
+                            Text(String(localized: "转账"))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Color.holoInfo)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(Color.holoInfo.opacity(0.45), lineWidth: 0.5)
+                                )
+                                .fixedSize()
+                        }
 
                         // 分期期数胶囊，如 "3/12期"
                         if let label = transaction.installmentLabel {
@@ -299,10 +350,13 @@ struct TransactionRowView: View {
                         }
                     }
 
-                    // 分类路径（父级 > 分类）：紧凑变体按需显示——标题是备注时路径行
-                    // 补分类身份；无备注时标题即分类名，恒显路径行是重复信息
-                    //（2026-11-16 明细页降密度拍板）。非紧凑（账本/搜索/双栏）保持恒显。
-                    if !isCompact || hasRemark {
+                    // 分类路径（父级 > 分类）：转账行展示简洁转账副标题，不走普通分类路径
+                    if transaction.isTransfer {
+                        Text(transferSubtitleText)
+                            .font(subtitleFont)
+                            .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
+                    } else if !isCompact || hasRemark {
                         TransactionCategoryPathView(presentation: categoryPresentation)
                     }
 
@@ -405,19 +459,30 @@ struct TransactionRowView: View {
         return (cat?.isDeleted ?? false) ? .holoPrimary : (cat?.swiftUIColor ?? .holoPrimary)
     }
 
-    /// 分类图标
+    /// 分类图标（转账行展示墨蓝双向箭头图标）
+    @ViewBuilder
     private var categoryIcon: some View {
-        let iconName = transaction.category?.icon ?? "cat_other_exp"
-        return CategoryIconBadge(iconName: iconName, color: categoryColor, diameter: (isCompact || ledgerStyle) ? 40 : 48)
+        let size: CGFloat = (isCompact || ledgerStyle) ? 40 : 48
+        if transaction.isTransfer {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: size * 0.38, weight: .medium))
+                .foregroundStyle(Color.holoInfo)
+                .frame(width: size, height: size)
+                .background(Circle().fill(Color.holoInfo.opacity(0.11)))
+        } else {
+            let iconName = transaction.category?.icon ?? "cat_other_exp"
+            CategoryIconBadge(iconName: iconName, color: categoryColor, diameter: size)
+        }
     }
 
     @ViewBuilder
     private var titleText: some View {
+        let displayTitle = transaction.isTransfer ? transferTitleText : categoryPresentation.title
         if ledgerStyle {
-            Text(categoryPresentation.title)
+            Text(displayTitle)
                 .font(.system(size: 15, weight: .medium))
         } else {
-            Text(categoryPresentation.title)
+            Text(displayTitle)
                 .holoText(.body)
         }
     }
@@ -426,10 +491,24 @@ struct TransactionRowView: View {
         ledgerStyle ? .system(size: 11) : .holoLabel
     }
 
-    /// 金额：账本流水行收入写绿色「+¥X」，与支出一眼区分
+    /// 金额：转账行用中性墨蓝（总账本无正负号，账户详情按方向带 ±）；账本流水行收入写绿色「+¥X」
     @ViewBuilder
     private var amountText: some View {
-        if ledgerStyle {
+        if transaction.isTransfer {
+            let formatted: String = {
+                if ledgerStyle { return transaction.formattedAmount }
+                return transaction.isTransferIn ? "+\(transaction.formattedAmount)" : "−\(transaction.formattedAmount)"
+            }()
+            if ledgerStyle {
+                Text(verbatim: formatted)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.holoInfo)
+            } else {
+                Text(verbatim: formatted)
+                    .holoText(.body)
+                    .foregroundColor(.holoInfo)
+            }
+        } else if ledgerStyle {
             let isIncome = transaction.transactionType == .income
             Text(verbatim: isIncome ? "+\(transaction.formattedAmount)" : transaction.formattedAmount)
                 .font(.system(size: 15))

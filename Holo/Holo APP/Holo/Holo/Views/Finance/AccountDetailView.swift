@@ -59,6 +59,12 @@ struct AccountDetailView: View {
     @State private var copyingTransaction: Transaction?
     /// 复制目标日期
     @State private var copyTargetDate = Date()
+    /// 账户间转账 / 信用卡还款启动请求
+    @State private var transferLaunchRequest: AccountTransferLaunchRequest?
+    /// 查看中的转账详情目标
+    @State private var viewingTransferTarget: AccountTransferDetailTarget?
+    /// 是否有至少 2 个活跃账户（决定是否露出转账/还款入口）
+    @State private var canTransferBetweenAccounts: Bool = false
 
     // 分类预算相关
     @State private var categoryBudgetStatuses: [(budget: Budget, status: BudgetStatus)] = []
@@ -279,6 +285,20 @@ struct AccountDetailView: View {
                 editingRefund: refund
             )
             .onDisappear { loadData() }
+        }
+        // 账户间转账 / 信用卡还款
+        .sheet(item: $transferLaunchRequest) { request in
+            AccountTransferSheet(request: request) {
+                loadData()
+            }
+            .holoSheetWidth(.form)
+        }
+        // 转账明细查看
+        .sheet(item: $viewingTransferTarget) { target in
+            AccountTransferDetailSheet(groupId: target.id) {
+                loadData()
+            }
+            .holoSheetWidth(.form)
         }
         // 复制交易日期选择
         .sheet(item: $copyingTransaction) { tx in
@@ -833,6 +853,30 @@ struct AccountDetailView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer()
+                if canTransferBetweenAccounts {
+                    Button {
+                        let suggestedAmount: Decimal? = balance < 0
+                            ? abs(balance)
+                            : (creditStatement.expense > 0 ? creditStatement.expense : nil)
+                        transferLaunchRequest = AccountTransferLaunchRequest(
+                            presetToAccount: account,
+                            presetAmount: suggestedAmount,
+                            presetNote: String(localized: "还\(account.name)")
+                        )
+                    } label: {
+                        Text(String(localized: "去还款"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolAction)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.holoToolAction.opacity(0.10)))
+                            .overlay(
+                                Capsule().strokeBorder(Color.holoToolAction.opacity(0.5), lineWidth: 0.5)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("accountDetail.repayButton")
+                }
             }
 
             HStack(spacing: HoloSpacing.md) {
@@ -1102,7 +1146,9 @@ struct AccountDetailView: View {
                                     }
 
                                     Button {
-                                        if tx.isRefund {
+                                        if let gid = tx.transferGroupId {
+                                            viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                                        } else if tx.isRefund {
                                             refundEditing = tx
                                         } else {
                                             editingTransaction = tx
@@ -1148,6 +1194,7 @@ struct AccountDetailView: View {
     // MARK: - Helpers
 
     private func loadData() {
+        canTransferBetweenAccounts = FinanceRepository.shared.getAccounts(includeArchived: false).count >= 2
         balance = FinanceRepository.shared.getAccountBalance(account)
         reconciliationStatus = FinanceRepository.shared.getReconciliationStatus(account)
         monthlySummary = FinanceRepository.shared.getAccountMonthlySummary(
@@ -1308,6 +1355,8 @@ private extension AccountDetailView {
         case refundTarget(Transaction)
         case refundEditing(Transaction)
         case copyTransaction(Transaction)
+        case transfer(AccountTransferLaunchRequest)
+        case transferDetail(UUID)
 
         var id: String {
             switch self {
@@ -1320,6 +1369,8 @@ private extension AccountDetailView {
             case .refundTarget(let tx): return "refund-\(tx.id.uuidString)"
             case .refundEditing(let tx): return "refundEdit-\(tx.id.uuidString)"
             case .copyTransaction(let tx): return "copyTx-\(tx.id.uuidString)"
+            case .transfer(let req): return "transfer-\(req.id.uuidString)"
+            case .transferDetail(let gid): return "transferDetail-\(gid.uuidString)"
             }
         }
     }
@@ -1336,6 +1387,8 @@ private extension AccountDetailView {
                 if let tx = refundTarget { return .refundTarget(tx) }
                 if let tx = refundEditing { return .refundEditing(tx) }
                 if let tx = copyingTransaction { return .copyTransaction(tx) }
+                if let req = transferLaunchRequest { return .transfer(req) }
+                if let target = viewingTransferTarget { return .transferDetail(target.id) }
                 return nil
             },
             set: { newValue in
@@ -1349,6 +1402,8 @@ private extension AccountDetailView {
                 if refundTarget != nil { refundTarget = nil; return }
                 if refundEditing != nil { refundEditing = nil; return }
                 if copyingTransaction != nil { copyingTransaction = nil; return }
+                if transferLaunchRequest != nil { transferLaunchRequest = nil; return }
+                if viewingTransferTarget != nil { viewingTransferTarget = nil; return }
             }
         )
     }
@@ -1415,6 +1470,12 @@ private extension AccountDetailView {
                     }
             }
             .holoMacSheetContainer(minWidth: 400, idealWidth: 440, minHeight: 400, idealHeight: 460)
+        case .transfer(let request):
+            AccountTransferSheet(request: request) { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 560, idealHeight: 680)
+        case .transferDetail(let groupId):
+            AccountTransferDetailSheet(groupId: groupId) { loadData() }
+                .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 440, idealHeight: 520)
         }
     }
 }

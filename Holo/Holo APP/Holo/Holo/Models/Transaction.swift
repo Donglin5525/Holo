@@ -69,6 +69,10 @@ public class Transaction: NSManagedObject {
     @NSManaged public var isReconciliationAdjustment: Bool
     /// 账单原始余额列（银行流水「交易后余额」），供导入后余额核对与连续性校验
     @NSManaged public var importBalance: NSDecimalNumber?
+    /// 账户间转账分组 ID：转出腿（expense）与转入腿（income）共享同一 UUID。nil = 非转账。
+    @NSManaged public var transferGroupId: UUID?
+    /// 转账手续费归属组 ID：指向所属转账的 transferGroupId。nil = 非转账手续费。
+    @NSManaged public var transferFeeOfGroupId: UUID?
 
     // MARK: - Computed Properties
 
@@ -86,6 +90,18 @@ public class Transaction: NSManagedObject {
 
     /// 是否为退款笔（关联原支出的冲减流水）
     var isRefund: Bool { refundOfTransactionId != nil }
+
+    /// 是否为账户间转账本体（转出腿或转入腿；参与余额计算，不计入收支统计）
+    var isTransfer: Bool { transferGroupId != nil }
+
+    /// 是否为转账转出腿（账本列表合并展示时以此腿代表整笔转账）
+    var isTransferOut: Bool { isTransfer && transactionType == .expense }
+
+    /// 是否为转账转入腿
+    var isTransferIn: Bool { isTransfer && transactionType == .income }
+
+    /// 是否为转账关联手续费支出
+    var isTransferFee: Bool { transferFeeOfGroupId != nil }
 
     /// 统计口径类型（收支统计/分类聚合/预算）：退款笔按支出侧参与（冲减原分类），不算收入。
     /// 余额计算不用这个——退款笔物理上是 income，余额层照常加回。

@@ -1,0 +1,1523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Holo · 账户间转账 — 三方向交互原型</title>
+<style>
+  :root {
+    --bg: #FDFCF8;
+    --surface: #FFFFFF;
+    --inset: #F7F1EA;
+    --text: #333333;
+    --text-2: #6E6E6E;
+    --text-3: #9A958E;
+    --border: #E9E4DA;
+    --accent: #EA580C;
+    --accent-soft: #FFF1E8;
+    --on-accent: #FFFFFF;
+    --success: #3A6E4D;
+    --success-soft: #E4EEE7;
+    --error: #A8432F;
+    --info: #40546B;
+    --info-soft: #EDF1F5;
+    --canvas-bg: #F3EFE8;
+    --phone-bezel: #1F1F22;
+    --kbd-bg: #F4F0E8;
+    --kbd-key: #FFFFFF;
+    --kbd-key-active: #ECE5DA;
+    --shadow-soft: 0 22px 54px rgba(28, 24, 18, 0.11), 0 4px 14px rgba(28, 24, 18, 0.05);
+  }
+
+  [data-theme="dark"] {
+    --bg: #0E0E10;
+    --surface: #18181B;
+    --inset: #222226;
+    --text: #F5F5F5;
+    --text-2: #A8A8A8;
+    --text-3: #71717A;
+    --border: #2C2C30;
+    --accent: #FF8A5C;
+    --accent-soft: #2D1F1A;
+    --on-accent: #1C1C1E;
+    --success: #86C399;
+    --success-soft: #1E2C24;
+    --error: #EDA49B;
+    --info: #A5B9CF;
+    --info-soft: #1E252D;
+    --canvas-bg: #09090B;
+    --phone-bezel: #27272A;
+    --kbd-bg: #141417;
+    --kbd-key: #222226;
+    --kbd-key-active: #2E2E34;
+    --shadow-soft: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    background: var(--canvas-bg);
+    color: var(--text);
+    line-height: 1.5;
+    min-height: 100vh;
+    transition: background 0.22s ease, color 0.22s ease;
+  }
+
+  .mono {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
+  .serif {
+    font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  }
+
+  /* 顶部控制台 */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: color-mix(in srgb, var(--canvas-bg) 88%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .topbar-inner {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 14px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .brand-title {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+
+  .brand-title h1 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-title span {
+    font-size: 13px;
+    color: var(--text-2);
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .seg {
+    display: inline-flex;
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .seg button {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+
+  .seg button.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  }
+
+  /* 页面说明条 */
+  .intro-strip {
+    max-width: 1360px;
+    margin: 22px auto 0;
+    padding: 0 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+
+  .intro-strip p {
+    font-size: 14px;
+    color: var(--text-2);
+    max-width: 780px;
+  }
+
+  .intro-strip strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .hint-pill {
+    font-size: 12px;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 999px;
+  }
+
+  /* 三列对比画布 */
+  .grid {
+    max-width: 1360px;
+    margin: 22px auto 48px;
+    padding: 0 28px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 28px;
+    align-items: start;
+  }
+
+  @media (max-width: 1180px) {
+    .grid { grid-template-columns: 1fr; max-width: 460px; }
+  }
+
+  .direction-col {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .dir-head {
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .dir-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--info);
+    margin-bottom: 4px;
+  }
+
+  .dir-tag.recommend {
+    color: var(--accent);
+  }
+
+  .dir-head h2 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin-bottom: 4px;
+  }
+
+  .dir-head p {
+    font-size: 13px;
+    color: var(--text-2);
+  }
+
+  /* iPhone 壳 */
+  .phone {
+    width: 100%;
+    max-width: 390px;
+    margin: 0 auto;
+    background: var(--bg);
+    border-radius: 40px;
+    border: 7px solid var(--phone-bezel);
+    box-shadow: var(--shadow-soft);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 760px;
+    position: relative;
+  }
+
+  /* 状态栏 */
+  .status-bar {
+    height: 36px;
+    padding: 10px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .status-dots {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--text-2);
+  }
+
+  /* Sheet 顶栏 */
+  .sheet-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 18px 6px;
+  }
+
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    border: none;
+    background: var(--inset);
+    color: var(--text-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  .sheet-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .save-text-btn {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 4px 6px;
+  }
+
+  /* 文字页签（与 Holo 现有 支出/收入 1:1 对齐） */
+  .type-tabs {
+    display: flex;
+    justify-content: center;
+    gap: 28px;
+    padding: 4px 20px 0;
+    border-bottom: 0.5px solid var(--border);
+  }
+
+  .type-tab {
+    border: none;
+    background: transparent;
+    padding: 8px 2px 10px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-2);
+    position: relative;
+    cursor: pointer;
+  }
+
+  .type-tab.active {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .type-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--text);
+    border-radius: 1px;
+  }
+
+  /* 屏幕内容区 */
+  .screen-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 20px 10px;
+    gap: 14px;
+    overflow-y: auto;
+  }
+
+  /* 大金额输入 */
+  .amount-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 6px 0 10px;
+    border-bottom: 0.5px solid var(--border);
+  }
+
+  .amount-display {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    cursor: pointer;
+  }
+
+  .amount-symbol {
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+
+  .amount-val {
+    font-size: 36px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  .amount-val.info-tint {
+    color: var(--info);
+  }
+
+  .amount-meta {
+    font-size: 12px;
+    color: var(--text-2);
+    text-align: right;
+  }
+
+  /* 方向 A：双槽横向账户轨 */
+  .pair-track {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .acct-slot {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+
+  .acct-slot:hover { border-color: var(--text-3); }
+
+  .acct-slot .label {
+    font-size: 11px;
+    color: var(--text-2);
+    margin-bottom: 3px;
+  }
+
+  .acct-slot .name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .acct-slot .bal {
+    font-size: 11px;
+    color: var(--text-2);
+    margin-top: 2px;
+  }
+
+  .swap-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    border: 0.5px solid var(--border);
+    background: var(--inset);
+    color: var(--text);
+    font-size: 14px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.18s ease;
+  }
+
+  .swap-btn:active { transform: rotate(180deg) scale(0.94); }
+
+  /* 无卡纸本行（Cardless by Default） */
+  .field-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .field-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 0;
+    border-bottom: 0.5px solid var(--border);
+    gap: 10px;
+    font-size: 14px;
+  }
+
+  .field-row:last-child { border-bottom: none; }
+
+  .field-key {
+    color: var(--text-2);
+    font-size: 13.5px;
+    flex-shrink: 0;
+  }
+
+  .field-val {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .fee-input-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--inset);
+    border-radius: 8px;
+    padding: 4px 8px;
+    border: 0.5px solid var(--border);
+  }
+
+  .fee-input-wrap.focused {
+    border-color: var(--accent);
+    background: var(--surface);
+  }
+
+  .fee-input-wrap span { font-size: 12px; color: var(--text-2); }
+
+  .fee-input {
+    width: 58px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: right;
+    outline: none;
+  }
+
+  .chip-mini {
+    border: 0.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 11px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .chip-mini.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .subtle-note {
+    font-size: 12px;
+    color: var(--text-2);
+    background: var(--inset);
+    padding: 8px 11px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* 方向 B：场景胶囊 + 纵向账户流 */
+  .scene-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .scene-pill {
+    border: 0.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .scene-pill.active {
+    background: var(--text);
+    color: var(--bg);
+    border-color: var(--text);
+  }
+
+  .flow-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .flow-card {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 14px;
+    padding: 11px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+
+  .flow-card-left .kicker {
+    font-size: 11px;
+    color: var(--text-2);
+  }
+
+  .flow-card-left .title {
+    font-size: 14.5px;
+    font-weight: 600;
+    margin-top: 1px;
+  }
+
+  .flow-card-right {
+    text-align: right;
+  }
+
+  .flow-card-right .before {
+    font-size: 11.5px;
+    color: var(--text-2);
+  }
+
+  .flow-card-right .after {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    margin-top: 1px;
+  }
+
+  .flow-card-right .after.down { color: var(--text-2); }
+  .flow-card-right .after.up { color: var(--success); }
+
+  .flow-connector {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+  }
+
+  .flow-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  .flow-arrow-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--inset);
+    border: 0.5px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  /* 方向 C：纸本划转凭证 */
+  .voucher-box {
+    background: var(--inset);
+    border: 0.5px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .voucher-route {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .voucher-acct {
+    flex: 1;
+    border: none;
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 10px;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .voucher-acct .role {
+    font-size: 10.5px;
+    color: var(--text-2);
+  }
+
+  .voucher-acct .name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .voucher-amount-center {
+    text-align: center;
+    padding: 6px 0 2px;
+  }
+
+  .voucher-amount-center .num {
+    font-size: 38px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--text);
+  }
+
+  .voucher-checkline {
+    border-top: 0.5px dashed var(--border);
+    padding-top: 8px;
+    font-size: 11.5px;
+    color: var(--text-2);
+    text-align: center;
+  }
+
+  .voucher-checkline strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  /* 数字键盘托盘（保持 Holo 打开即弹键盘硬口径） */
+  .keypad-tray {
+    background: var(--kbd-bg);
+    border-top: 0.5px solid var(--border);
+    padding: 8px 10px 18px;
+  }
+
+  .quick-amounts {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 0 2px;
+  }
+
+  .quick-amounts button {
+    flex: 1;
+    border: 0.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 0;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .kbd-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .kbd-key {
+    height: 44px;
+    border-radius: 10px;
+    border: none;
+    background: var(--kbd-key);
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 1px 0 rgba(0,0,0,0.06);
+  }
+
+  .kbd-key:active { background: var(--kbd-key-active); }
+
+  .kbd-key.fn {
+    font-size: 14px;
+    color: var(--text-2);
+    background: var(--inset);
+  }
+
+  .kbd-key.primary {
+    grid-row: span 2;
+    height: auto;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  /* 账本流水预览块 */
+  .ledger-preview {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .ledger-preview-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .tx-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-top: 0.5px solid var(--border);
+    gap: 10px;
+  }
+
+  .tx-row:first-of-type { border-top: none; padding-top: 2px; }
+
+  .tx-main {
+    min-width: 0;
+  }
+
+  .tx-name {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tx-badge {
+    font-size: 10.5px;
+    color: var(--info);
+    background: var(--info-soft);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 500;
+  }
+
+  .tx-sub {
+    font-size: 12px;
+    color: var(--text-2);
+    margin-top: 2px;
+  }
+
+  .tx-amt {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .tx-amt.neutral { color: var(--info); }
+  .tx-amt.expense { color: var(--text); }
+
+  /* 稀疏空态（单账户） */
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 40px 28px;
+    gap: 12px;
+  }
+
+  .empty-line {
+    width: 48px;
+    height: 1px;
+    background: var(--border);
+    margin-bottom: 4px;
+  }
+
+  .empty-state h3 {
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--text);
+  }
+
+  .empty-state p {
+    font-size: 13.5px;
+    color: var(--text-2);
+    max-width: 240px;
+  }
+
+  .empty-cta {
+    margin-top: 8px;
+    border: 0.5px solid var(--text);
+    background: transparent;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 500;
+    padding: 8px 18px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  /* 底部优缺点卡片 */
+  .pros-cons {
+    font-size: 13px;
+    color: var(--text-2);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 2px 0;
+  }
+
+  .pros-cons div strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  /* 轻提示 */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--text);
+    color: var(--bg);
+    font-size: 13.5px;
+    font-weight: 500;
+    padding: 10px 18px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.22s ease;
+    z-index: 100;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.22);
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body data-theme="light">
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-title">
+      <h1>账户间转账 · 三方向交互原型</h1>
+      <span>保持 Holo 纸本体系 · 含手续费 · 默认弹出数字键盘</span>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="演示场景">
+        <button class="active" data-scenario="withdraw" onclick="setScenario('withdraw')">微信提现（有手续费）</button>
+        <button data-scenario="credit" onclick="setScenario('credit')">还信用卡（无手续费）</button>
+        <button data-scenario="single" onclick="setScenario('single')">稀疏态（仅 1 个账户）</button>
+      </div>
+      <div class="seg" role="group" aria-label="外观模式">
+        <button class="active" data-theme-btn="light" onclick="setTheme('light')">浅色纸底</button>
+        <button data-theme-btn="dark" onclick="setTheme('dark')">深色模式</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="intro-strip">
+  <p>
+    三套方案都遵循同一套财务账务原则：<strong>转账本体不计入月度收支统计</strong>（总资产不变），
+    <strong>手续费单独作为一笔支出计入统计</strong>并从转出账户一并扣除。三者核心差异在<strong>入口位置、账户流向表达与手续费权重</strong>。
+  </p>
+  <div class="hint-pill">可直接点击键盘数字、互换箭头、0.1% 试算与保存按钮体验</div>
+</section>
+
+<main class="grid">
+
+  <!-- ==================== 方向 A ==================== -->
+  <section class="direction-col">
+    <div class="dir-head">
+      <div class="dir-tag">方向 A · 记一笔第三页签</div>
+      <h2>极速一体流</h2>
+      <p>沿用「记一笔」顶部页签，打开直接记，肌肉记忆零迁移。</p>
+    </div>
+
+    <div class="phone" id="phone-a">
+      <div class="status-bar">
+        <span class="mono">9:41</span>
+        <span class="status-dots">5G · 100%</span>
+      </div>
+
+      <div class="sheet-nav">
+        <button class="icon-btn" onclick="showToast('空内容直接关闭，已填金额弹底锚定确认')">✕</button>
+        <span class="sheet-title">记一笔</span>
+        <button class="save-text-btn" onclick="saveDemo('A')">保存</button>
+      </div>
+
+      <div class="type-tabs">
+        <button class="type-tab" onclick="showToast('切换回常规支出记账')">支出</button>
+        <button class="type-tab" onclick="showToast('切换回常规收入记账')">收入</button>
+        <button class="type-tab active">转账</button>
+      </div>
+
+      <div class="screen-body" id="body-a"></div>
+
+      <div class="keypad-tray" id="kbd-a"></div>
+    </div>
+
+    <div class="ledger-preview">
+      <div class="ledger-preview-title">
+        <span>账本流水呈现（不计入本月支出）</span>
+        <span class="mono" id="ledger-stat-a">本月支出 +¥1.00</span>
+      </div>
+      <div id="ledger-rows-a"></div>
+    </div>
+
+    <div class="pros-cons">
+      <div><strong>优势：</strong>路径最短（1 步直达），所有记账动作收口在同一个「记一笔」里，最贴近日常直觉。</div>
+      <div><strong>取舍：</strong>「记一笔」顶部由 2 页签变为 3 页签；还信用卡时不会像账户页那样自动预填本期应还金额。</div>
+    </div>
+  </section>
+
+  <!-- ==================== 方向 B ==================== -->
+  <section class="direction-col">
+    <div class="dir-head">
+      <div class="dir-tag">方向 B · 账户页发起</div>
+      <h2>场景化双向卡</h2>
+      <p>保持「记一笔」纯粹为收支；在账户页/信用卡页直接发起，实时预览余额变化。</p>
+    </div>
+
+    <div class="phone" id="phone-b">
+      <div class="status-bar">
+        <span class="mono">9:41</span>
+        <span class="status-dots">5G · 100%</span>
+      </div>
+
+      <div class="sheet-nav">
+        <button class="icon-btn" onclick="showToast('返回账户页')">✕</button>
+        <span class="sheet-title">账户间转账</span>
+        <button class="save-text-btn" onclick="saveDemo('B')">完成</button>
+      </div>
+
+      <div class="screen-body" id="body-b"></div>
+
+      <div class="keypad-tray" id="kbd-b"></div>
+    </div>
+
+    <div class="ledger-preview">
+      <div class="ledger-preview-title">
+        <span>账户详情流水呈现（双向各自可查）</span>
+        <span class="mono" id="ledger-stat-b">净资产不变</span>
+      </div>
+      <div id="ledger-rows-b"></div>
+    </div>
+
+    <div class="pros-cons">
+      <div><strong>优势：</strong>不打扰日常记一笔；余额变动前后对比清晰，信用卡详情页可直接点「还本期账单」自动带入金额。</div>
+      <div><strong>取舍：</strong>习惯点底部「+」记所有账的用户，第一次可能不会想到要去「账户」页里找转账。</div>
+    </div>
+  </section>
+
+  <!-- ==================== 方向 C ==================== -->
+  <section class="direction-col">
+    <div class="dir-head">
+      <div class="dir-tag recommend">方向 C · 双入口融合（推荐）</div>
+      <h2>纸本划转凭证</h2>
+      <p>「记一笔」第三页签 + 信用卡页「去还款」共用同一张极简纸本凭证，自带账务校验一行字。</p>
+    </div>
+
+    <div class="phone" id="phone-c">
+      <div class="status-bar">
+        <span class="mono">9:41</span>
+        <span class="status-dots">5G · 100%</span>
+      </div>
+
+      <div class="sheet-nav">
+        <button class="icon-btn" onclick="showToast('空内容直接关闭')">✕</button>
+        <span class="sheet-title">记一笔</span>
+        <button class="save-text-btn" onclick="saveDemo('C')">保存</button>
+      </div>
+
+      <div class="type-tabs">
+        <button class="type-tab" onclick="showToast('切换回常规支出记账')">支出</button>
+        <button class="type-tab" onclick="showToast('切换回常规收入记账')">收入</button>
+        <button class="type-tab active">转账</button>
+      </div>
+
+      <div class="screen-body" id="body-c"></div>
+
+      <div class="keypad-tray" id="kbd-c"></div>
+    </div>
+
+    <div class="ledger-preview">
+      <div class="ledger-preview-title">
+        <span>账本呈现（单条合并 + 手续费角标）</span>
+        <span class="mono" id="ledger-stat-c">仅手续费计支出</span>
+      </div>
+      <div id="ledger-rows-c"></div>
+    </div>
+
+    <div class="pros-cons">
+      <div><strong>优势：</strong>找得到（记一笔直达）也够体贴（信用卡页带金额直达）；纸本凭证最契合 Holo 气质，一行校验字彻底打消“会不会污染收支”的顾虑。</div>
+      <div><strong>取舍：</strong>双入口需要同步维护预填逻辑（例如从信用卡点进来时自动选中转入卡和待还金额）。</div>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const state = {
+    scenario: 'withdraw', // withdraw | credit | single
+    amount: '1000',
+    fee: '1',
+    feeExpandedB: true,
+    activeField: 'amount', // amount | fee
+    fromIdx: 0,
+    toIdx: 1,
+    note: '微信提现到招行',
+    accounts: [
+      { id: 'wechat', name: '微信零钱', type: '电子钱包', balance: 3280.50, isCredit: false },
+      { id: 'cmb', name: '招行储蓄卡', type: '储蓄卡', balance: 18420.00, isCredit: false },
+      { id: 'cmb_cc', name: '招行信用卡', type: '信用卡', balance: -4600.00, isCredit: true }
+    ]
+  };
+
+  function fmt(n) {
+    const num = Number(n) || 0;
+    return '¥' + num.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fmtBal(acct) {
+    if (acct.isCredit) return '待还 ' + fmt(Math.abs(acct.balance));
+    return '余额 ' + fmt(acct.balance);
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(window._t);
+    window._t = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function setTheme(theme) {
+    document.body.setAttribute('data-theme', theme);
+    document.querySelectorAll('[data-theme-btn]').forEach(b => {
+      b.classList.toggle('active', b.dataset.themeBtn === theme);
+    });
+  }
+
+  function setScenario(sc) {
+    state.scenario = sc;
+    document.querySelectorAll('[data-scenario]').forEach(b => {
+      b.classList.toggle('active', b.dataset.scenario === sc);
+    });
+    if (sc === 'withdraw') {
+      state.fromIdx = 0;
+      state.toIdx = 1;
+      state.amount = '1000';
+      state.fee = '1';
+      state.note = '微信提现到招行';
+      state.feeExpandedB = true;
+    } else if (sc === 'credit') {
+      state.fromIdx = 1;
+      state.toIdx = 2;
+      state.amount = '4600';
+      state.fee = '0';
+      state.note = '还 12 月招行信用卡';
+      state.feeExpandedB = false;
+    }
+    state.activeField = 'amount';
+    renderAll();
+  }
+
+  function swapAccounts() {
+    const tmp = state.fromIdx;
+    state.fromIdx = state.toIdx;
+    state.toIdx = tmp;
+    renderAll();
+  }
+
+  function cycleAccount(side) {
+    const len = state.accounts.length;
+    if (side === 'from') {
+      state.fromIdx = (state.fromIdx + 1) % len;
+      if (state.fromIdx === state.toIdx) state.fromIdx = (state.fromIdx + 1) % len;
+    } else {
+      state.toIdx = (state.toIdx + 1) % len;
+      if (state.toIdx === state.fromIdx) state.toIdx = (state.toIdx + 1) % len;
+    }
+    renderAll();
+  }
+
+  function applyRateFee() {
+    const amt = parseFloat(state.amount) || 0;
+    const calc = Math.max(0.1, Math.round(amt * 0.001 * 100) / 100);
+    state.fee = String(calc);
+    state.feeExpandedB = true;
+    showToast('已按 0.1% 填入提现手续费 ' + fmt(calc));
+    renderAll();
+  }
+
+  function pressKey(k) {
+    if (state.scenario === 'single') return;
+    const key = state.activeField;
+    let v = String(state[key] || '');
+    if (k === 'DEL') {
+      v = v.slice(0, -1);
+      if (v === '') v = '0';
+    } else if (k === 'CLR') {
+      v = '0';
+    } else if (k === '.') {
+      if (!v.includes('.')) v = (v === '' ? '0' : v) + '.';
+    } else {
+      if (v === '0') v = k;
+      else if (v.includes('.') && v.split('.')[1].length >= 2) return;
+      else if (v.length < 9) v += k;
+    }
+    state[key] = v;
+    renderAll();
+  }
+
+  function setQuickAmt(val) {
+    state.activeField = 'amount';
+    state.amount = String(val);
+    if (state.scenario === 'withdraw') {
+      state.fee = String(Math.round(val * 0.001 * 100) / 100);
+    }
+    renderAll();
+  }
+
+  function saveDemo(dir) {
+    if (state.scenario === 'single') {
+      showToast('引导前往「添加账户」');
+      return;
+    }
+    const from = state.accounts[state.fromIdx];
+    const to = state.accounts[state.toIdx];
+    const amt = parseFloat(state.amount) || 0;
+    const fee = parseFloat(state.fee) || 0;
+    if (amt <= 0) { showToast('请输入大于 0 的转账金额'); return; }
+    const feeTxt = fee > 0 ? `（含手续费 ${fmt(fee)} 计入支出）` : '（不计入收支）';
+    showToast(`方向 ${dir} 已记录：${from.name} → ${to.name} ${fmt(amt)}${feeTxt}`);
+  }
+
+  function renderKeypad(targetId, primaryLabel) {
+    const el = document.getElementById(targetId);
+    if (state.scenario === 'single') {
+      el.innerHTML = '';
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'block';
+    const quicks = state.scenario === 'credit'
+      ? [1000, 2000, 4600]
+      : [500, 1000, 5000];
+    el.innerHTML = `
+      <div class="quick-amounts">
+        ${quicks.map(q => `<button class="mono" onclick="setQuickAmt(${q})">${q === 4600 ? '全额 ¥4,600' : '¥' + q}</button>`).join('')}
+      </div>
+      <div class="kbd-grid">
+        <button class="kbd-key mono" onclick="pressKey('1')">1</button>
+        <button class="kbd-key mono" onclick="pressKey('2')">2</button>
+        <button class="kbd-key mono" onclick="pressKey('3')">3</button>
+        <button class="kbd-key fn" onclick="pressKey('DEL')">⌫</button>
+        <button class="kbd-key mono" onclick="pressKey('4')">4</button>
+        <button class="kbd-key mono" onclick="pressKey('5')">5</button>
+        <button class="kbd-key mono" onclick="pressKey('6')">6</button>
+        <button class="kbd-key fn" onclick="pressKey('CLR')">清空</button>
+        <button class="kbd-key mono" onclick="pressKey('7')">7</button>
+        <button class="kbd-key mono" onclick="pressKey('8')">8</button>
+        <button class="kbd-key mono" onclick="pressKey('9')">9</button>
+        <button class="kbd-key primary" onclick="saveDemo('${targetId.slice(-1).toUpperCase()}')">${primaryLabel}</button>
+        <button class="kbd-key mono" onclick="pressKey('.')">.</button>
+        <button class="kbd-key mono" onclick="pressKey('0')">0</button>
+        <button class="kbd-key fn" onclick="showToast('数字键盘可随时收起查看备注')">⌄</button>
+      </div>
+    `;
+  }
+
+  function renderEmptyState() {
+    return `
+      <div class="empty-state">
+        <div class="empty-line"></div>
+        <h3 class="serif">至少需要两个账户</h3>
+        <p>目前只有「微信零钱」一个账户。再添加一个银行卡或信用卡后，就能记录账户间互转与还款。</p>
+        <button class="empty-cta" onclick="showToast('打开「新建账户」抽屉')">添加第二个账户</button>
+      </div>
+    `;
+  }
+
+  function renderAll() {
+    const from = state.accounts[state.fromIdx];
+    const to = state.accounts[state.toIdx];
+    const amt = parseFloat(state.amount) || 0;
+    const fee = parseFloat(state.fee) || 0;
+    const totalOut = amt + fee;
+
+    if (state.scenario === 'single') {
+      document.getElementById('body-a').innerHTML = renderEmptyState();
+      document.getElementById('body-b').innerHTML = renderEmptyState();
+      document.getElementById('body-c').innerHTML = renderEmptyState();
+      renderKeypad('kbd-a', '保存');
+      renderKeypad('kbd-b', '完成');
+      renderKeypad('kbd-c', '完成转账');
+      ['a','b','c'].forEach(id => {
+        document.getElementById('ledger-rows-' + id).innerHTML = `
+          <div class="tx-row">
+            <div class="tx-main">
+              <div class="tx-name" style="color:var(--text-2)">尚无转账记录</div>
+              <div class="tx-sub">仅 1 个账户时优雅引导建卡，不报死胡同错误</div>
+            </div>
+          </div>`;
+      });
+      return;
+    }
+
+    // ---- 方向 A ----
+    document.getElementById('body-a').innerHTML = `
+      <div class="amount-row">
+        <div class="amount-display" onclick="state.activeField='amount';renderAll()">
+          <span class="amount-symbol">¥</span>
+          <span class="amount-val mono">${state.amount || '0'}</span>
+        </div>
+        <div class="amount-meta mono">
+          ${fee > 0 ? `实扣 ${fmt(totalOut)}<br>含手续费 ${fmt(fee)}` : '不计入本月收支'}
+        </div>
+      </div>
+
+      <div class="pair-track">
+        <div class="acct-slot" onclick="cycleAccount('from')" title="点击切换转出账户">
+          <div class="label">转出账户</div>
+          <div class="name">${from.name}</div>
+          <div class="bal mono">${fmtBal(from)}</div>
+        </div>
+        <button class="swap-btn" onclick="swapAccounts()" title="互换方向">⇄</button>
+        <div class="acct-slot" onclick="cycleAccount('to')" title="点击切换转入账户">
+          <div class="label">转入账户</div>
+          <div class="name">${to.name}</div>
+          <div class="bal mono">${fmtBal(to)}</div>
+        </div>
+      </div>
+
+      <div class="field-list">
+        <div class="field-row">
+          <span class="field-key">手续费</span>
+          <div class="field-val">
+            <button class="chip-mini ${fee > 0 ? 'active' : ''}" onclick="applyRateFee()">0.1%</button>
+            <div class="fee-input-wrap ${state.activeField === 'fee' ? 'focused' : ''}" onclick="state.activeField='fee';renderAll()">
+              <span>¥</span>
+              <input class="fee-input mono" value="${state.fee}" readonly />
+            </div>
+          </div>
+        </div>
+        <div class="field-row">
+          <span class="field-key">日期</span>
+          <span class="field-val">今天 · 12月11日</span>
+        </div>
+        <div class="field-row">
+          <span class="field-key">备注</span>
+          <span class="field-val" style="color:var(--text-2);font-weight:400">${state.note}</span>
+        </div>
+      </div>
+
+      ${fee > 0 ? `<div class="subtle-note"><span>手续费将自动记为「财务费用」支出</span><span class="mono">${fmt(fee)}</span></div>` : ''}
+    `;
+
+    // ---- 方向 B ----
+    const fromAfter = from.balance - totalOut;
+    const toAfter = to.balance + amt;
+    const toAfterText = to.isCredit
+      ? (toAfter >= 0 ? '已还清' : '待还 ' + fmt(Math.abs(toAfter)))
+      : fmt(toAfter);
+
+    document.getElementById('body-b').innerHTML = `
+      <div class="scene-pills">
+        <button class="scene-pill ${state.scenario === 'credit' ? 'active' : ''}" onclick="setScenario('credit')">还信用卡</button>
+        <button class="scene-pill ${state.scenario === 'withdraw' ? 'active' : ''}" onclick="setScenario('withdraw')">零钱提现</button>
+        <button class="scene-pill" onclick="showToast('普通账户互转，不预填手续费')">账户互转</button>
+      </div>
+
+      <div class="flow-stack">
+        <div class="flow-card" onclick="cycleAccount('from')">
+          <div class="flow-card-left">
+            <div class="kicker">转出 · 点击切换</div>
+            <div class="title">${from.name}</div>
+          </div>
+          <div class="flow-card-right mono">
+            <div class="before">${fmtBal(from)}</div>
+            <div class="after down">→ ${fmt(fromAfter)}</div>
+          </div>
+        </div>
+
+        <div class="flow-connector">
+          <div class="flow-line">
+            <button class="flow-arrow-badge" onclick="swapAccounts()" title="互换方向">↓</button>
+            <span>划转金额</span>
+          </div>
+          <div class="amount-display" onclick="state.activeField='amount';renderAll()">
+            <span class="amount-symbol" style="font-size:16px">¥</span>
+            <span class="amount-val mono" style="font-size:28px">${state.amount || '0'}</span>
+          </div>
+        </div>
+
+        <div class="flow-card" onclick="cycleAccount('to')">
+          <div class="flow-card-left">
+            <div class="kicker">转入 · 点击切换</div>
+            <div class="title">${to.name}</div>
+          </div>
+          <div class="flow-card-right mono">
+            <div class="before">${fmtBal(to)}</div>
+            <div class="after up">→ ${toAfterText}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field-list">
+        <div class="field-row">
+          <span class="field-key">手续费（单独计支出）</span>
+          <div class="field-val">
+            ${state.feeExpandedB ? `
+              <button class="chip-mini ${fee > 0 ? 'active' : ''}" onclick="applyRateFee()">0.1%</button>
+              <div class="fee-input-wrap ${state.activeField === 'fee' ? 'focused' : ''}" onclick="state.activeField='fee';renderAll()">
+                <span>¥</span>
+                <input class="fee-input mono" value="${state.fee}" readonly />
+              </div>
+            ` : `
+              <button class="chip-mini" onclick="state.feeExpandedB=true;state.activeField='fee';renderAll()">+ 添加手续费</button>
+            `}
+          </div>
+        </div>
+        <div class="field-row">
+          <span class="field-key">日期与备注</span>
+          <span class="field-val" style="font-size:13px;color:var(--text-2);font-weight:400">今天 · ${state.note}</span>
+        </div>
+      </div>
+    `;
+
+    // ---- 方向 C ----
+    document.getElementById('body-c').innerHTML = `
+      <div class="voucher-box">
+        <div class="voucher-route">
+          <button class="voucher-acct" onclick="cycleAccount('from')">
+            <div class="role">转出</div>
+            <div class="name">${from.name} ⌄</div>
+          </button>
+          <button class="swap-btn" onclick="swapAccounts()" title="对调账户">⇄</button>
+          <button class="voucher-acct" onclick="cycleAccount('to')">
+            <div class="role">转入</div>
+            <div class="name">${to.name} ⌄</div>
+          </button>
+        </div>
+
+        <div class="voucher-amount-center" onclick="state.activeField='amount';renderAll()">
+          <span class="amount-symbol">¥</span><span class="num mono">${state.amount || '0'}</span>
+        </div>
+
+        <div class="voucher-checkline">
+          ${fee > 0
+            ? `转账不计收支 · 仅手续费 <strong class="mono">${fmt(fee)}</strong> 计入本月支出`
+            : `总资产不变 · <strong>不计入本月收支统计</strong>`}
+        </div>
+      </div>
+
+      <div class="field-list">
+        <div class="field-row">
+          <span class="field-key">手续费</span>
+          <div class="field-val">
+            <button class="chip-mini ${fee > 0 ? 'active' : ''}" onclick="applyRateFee()">按 0.1% 填入</button>
+            <div class="fee-input-wrap ${state.activeField === 'fee' ? 'focused' : ''}" onclick="state.activeField='fee';renderAll()">
+              <span>¥</span>
+              <input class="fee-input mono" value="${state.fee}" readonly />
+            </div>
+          </div>
+        </div>
+        <div class="field-row">
+          <span class="field-key">日期</span>
+          <span class="field-val">今天 · 12月11日</span>
+        </div>
+        <div class="field-row">
+          <span class="field-key">备注</span>
+          <span class="field-val" style="color:var(--text-2);font-weight:400">${state.note}</span>
+        </div>
+      </div>
+    `;
+
+    renderKeypad('kbd-a', '保存');
+    renderKeypad('kbd-b', '完成');
+    renderKeypad('kbd-c', '完成转账');
+
+    // 账本流水预览同步
+    const feeRow = fee > 0 ? `
+      <div class="tx-row">
+        <div class="tx-main">
+          <div class="tx-name">转账手续费</div>
+          <div class="tx-sub">${from.name} · 财务费用（计入支出）</div>
+        </div>
+        <div class="tx-amt expense mono">-${fmt(fee)}</div>
+      </div>` : '';
+
+    document.getElementById('ledger-stat-a').textContent = fee > 0 ? `本月支出 +${fmt(fee)}` : '本月支出 +¥0.00';
+    document.getElementById('ledger-rows-a').innerHTML = `
+      <div class="tx-row">
+        <div class="tx-main">
+          <div class="tx-name">${from.name} → ${to.name} <span class="tx-badge">转账</span></div>
+          <div class="tx-sub">${state.note} · 不计收支</div>
+        </div>
+        <div class="tx-amt neutral mono">${fmt(amt)}</div>
+      </div>
+      ${feeRow}
+    `;
+
+    document.getElementById('ledger-stat-b').textContent = fee > 0 ? `手续费 -${fmt(fee)}` : '净资产不变';
+    document.getElementById('ledger-rows-b').innerHTML = `
+      <div class="tx-row">
+        <div class="tx-main">
+          <div class="tx-name">转出至 ${to.name} <span class="tx-badge">转账</span></div>
+          <div class="tx-sub">${from.name} 详情页视角${fee > 0 ? ` · 另扣手续费 ${fmt(fee)}` : ''}</div>
+        </div>
+        <div class="tx-amt neutral mono">-${fmt(amt)}</div>
+      </div>
+      <div class="tx-row">
+        <div class="tx-main">
+          <div class="tx-name">自 ${from.name} 转入 <span class="tx-badge">转账</span></div>
+          <div class="tx-sub">${to.name} 详情页视角</div>
+        </div>
+        <div class="tx-amt neutral mono">+${fmt(amt)}</div>
+      </div>
+    `;
+
+    document.getElementById('ledger-stat-c').textContent = fee > 0 ? `仅手续费 ${fmt(fee)} 计支出` : '不计入月度收支';
+    document.getElementById('ledger-rows-c').innerHTML = `
+      <div class="tx-row">
+        <div class="tx-main">
+          <div class="tx-name">${from.name} → ${to.name} <span class="tx-badge">转账</span></div>
+          <div class="tx-sub">${state.note}${fee > 0 ? ` · 含手续费 ${fmt(fee)} 已计支出` : ' · 不计收支'}</div>
+        </div>
+        <div class="tx-amt neutral mono">${fmt(amt)}</div>
+      </div>
+    `;
+  }
+
+  renderAll();
+</script>
+</body>
+</html>

@@ -576,5 +576,295 @@ extension FinanceRepository {
         }
         try? context.save()
     }
+
+    // MARK: - 账户间转账
+
+    /// 聚合后的账户间转账视图模型（由转出腿、转入腿与可选手续费支出组成）
+    struct TransferRecord: Identifiable {
+        let groupId: UUID
+        let outTransaction: Transaction
+        let inTransaction: Transaction
+        let feeTransaction: Transaction?
+
+        var id: UUID { groupId }
+        var fromAccount: Account? { outTransaction.account }
+        var toAccount: Account? { inTransaction.account }
+        var amount: Decimal { outTransaction.amountAsDecimal }
+        var fee: Decimal { feeTransaction?.amountAsDecimal ?? 0 }
+        var date: Date { outTransaction.date }
+        var createdAt: Date { outTransaction.createdAt }
+        var note: String? { outTransaction.note }
+    }
+
+    enum TransferError: LocalizedError {
+        case sameAccount
+        case invalidAmount
+        case invalidFee
+        case notFound
+
+        var errorDescription: String? {
+            switch self {
+            case .sameAccount: return String(localized: "转出与转入账户不能相同")
+            case .invalidAmount: return String(localized: "转账金额必须大于 0")
+            case .invalidFee: return String(localized: "手续费不能为负数")
+            case .notFound: return String(localized: "未找到对应的转账记录")
+            }
+        }
+    }
+
+    /// 新建一笔账户间转账（原子写入转出腿 + 转入腿 + 可选手续费支出）
+    /// - 转出/转入两条腿均标记 isReconciliationAdjustment=true 与同一 transferGroupId：
+    ///   双向精准联动余额，同时天然排除出全 App 所有收支统计与预算。
+    /// - 若 fee > 0，额外记录一笔普通支出流水（归属「财务费用」，计入支出统计并从转出账户扣除）。
+    @discardableResult
+    func createTransfer(
+        from fromAccount: Account,
+        to toAccount: Account,
+        amount: Decimal,
+        fee: Decimal = 0,
+        date: Date = Date(),
+        note: String? = nil
+    ) throws -> TransferRecord {
+        guard fromAccount.id != toAccount.id else { throw TransferError.sameAccount }
+        guard amount > 0 else { throw TransferError.invalidAmount }
+        guard fee >= 0 else { throw TransferError.invalidFee }
+
+        let groupId = UUID()
+        let now = Date()
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedNote = (trimmedNote?.isEmpty == false) ? trimmedNote : nil
+
+        let outTx = Transaction(context: context)
+        outTx.id = UUID()
+        outTx.amount = NSDecimalNumber(decimal: amount)
+        outTx.type = TransactionType.expense.rawValue
+        outTx.account = fromAccount
+        outTx.date = date
+        outTx.note = normalizedNote
+        outTx.isReconciliationAdjustment = true
+        outTx.transferGroupId = groupId
+        outTx.createdAt = now
+        outTx.updatedAt = now
+
+        let inTx = Transaction(context: context)
+        inTx.id = UUID()
+        inTx.amount = NSDecimalNumber(decimal: amount)
+        inTx.type = TransactionType.income.rawValue
+        inTx.account = toAccount
+        inTx.date = date
+        inTx.note = normalizedNote
+        inTx.isReconciliationAdjustment = true
+        inTx.transferGroupId = groupId
+        inTx.createdAt = now
+        inTx.updatedAt = now
+
+        var feeTx: Transaction?
+        if fee > 0 {
+            let feeCategory = try ensureTransferFeeCategory()
+            let tx = Transaction(context: context)
+            tx.id = UUID()
+            tx.amount = NSDecimalNumber(decimal: fee)
+            tx.type = TransactionType.expense.rawValue
+            tx.category = feeCategory
+            tx.account = fromAccount
+            tx.date = date
+            tx.note = String(localized: "转账手续费")
+            tx.remark = normalizedNote
+            tx.isReconciliationAdjustment = false
+            tx.transferFeeOfGroupId = groupId
+            tx.createdAt = now
+            tx.updatedAt = now
+            feeTx = tx
+        }
+
+        try context.save()
+        CreditCardDueReminderScheduler.shared.refresh()
+        broadcastFinanceDataDidChange()
+        return TransferRecord(groupId: groupId, outTransaction: outTx, inTransaction: inTx, feeTransaction: feeTx)
+    }
+
+    /// 更新一笔已有转账（原子同步更新转出腿、转入腿以及手续费的新增/修改/移除）
+    @discardableResult
+    func updateTransfer(
+        groupId: UUID,
+        from fromAccount: Account,
+        to toAccount: Account,
+        amount: Decimal,
+        fee: Decimal,
+        date: Date,
+        note: String?
+    ) throws -> TransferRecord {
+        guard fromAccount.id != toAccount.id else { throw TransferError.sameAccount }
+        guard amount > 0 else { throw TransferError.invalidAmount }
+        guard fee >= 0 else { throw TransferError.invalidFee }
+        guard let existing = fetchTransferRecord(groupId: groupId) else {
+            throw TransferError.notFound
+        }
+
+        let now = Date()
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedNote = (trimmedNote?.isEmpty == false) ? trimmedNote : nil
+
+        let outTx = existing.outTransaction
+        outTx.account = fromAccount
+        outTx.amount = NSDecimalNumber(decimal: amount)
+        outTx.date = date
+        outTx.note = normalizedNote
+        outTx.updatedAt = now
+
+        let inTx = existing.inTransaction
+        inTx.account = toAccount
+        inTx.amount = NSDecimalNumber(decimal: amount)
+        inTx.date = date
+        inTx.note = normalizedNote
+        inTx.updatedAt = now
+
+        var feeTx = existing.feeTransaction
+        if fee > 0 {
+            if let existingFee = feeTx {
+                existingFee.account = fromAccount
+                existingFee.amount = NSDecimalNumber(decimal: fee)
+                existingFee.date = date
+                existingFee.remark = normalizedNote
+                existingFee.updatedAt = now
+            } else {
+                let feeCategory = try ensureTransferFeeCategory()
+                let tx = Transaction(context: context)
+                tx.id = UUID()
+                tx.amount = NSDecimalNumber(decimal: fee)
+                tx.type = TransactionType.expense.rawValue
+                tx.category = feeCategory
+                tx.account = fromAccount
+                tx.date = date
+                tx.note = String(localized: "转账手续费")
+                tx.remark = normalizedNote
+                tx.isReconciliationAdjustment = false
+                tx.transferFeeOfGroupId = groupId
+                tx.createdAt = now
+                tx.updatedAt = now
+                feeTx = tx
+            }
+        } else if let existingFee = feeTx {
+            context.delete(existingFee)
+            feeTx = nil
+        }
+
+        try context.save()
+        CreditCardDueReminderScheduler.shared.refresh()
+        broadcastFinanceDataDidChange()
+        return TransferRecord(groupId: groupId, outTransaction: outTx, inTransaction: inTx, feeTransaction: feeTx)
+    }
+
+    /// 删除整笔转账（转出腿 + 转入腿 + 关联手续费打包进同一回收站批次原子软删，恢复时也一起恢复）
+    func deleteTransfer(groupId: UUID) throws {
+        let legsRequest = Transaction.fetchRequest()
+        legsRequest.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "transferGroupId == %@ OR transferFeeOfGroupId == %@", groupId as CVarArg, groupId as CVarArg),
+            Transaction.notDeletedPredicate
+        ])
+        let items = DuplicateRowFilter.deduplicatingCopies(try context.fetch(legsRequest))
+        guard !items.isEmpty else { return }
+
+        let now = Date()
+        let summary: String
+        if let record = buildTransferRecord(groupId: groupId, transactions: items) {
+            let fromName = record.fromAccount?.name ?? String(localized: "账户")
+            let toName = record.toAccount?.name ?? String(localized: "账户")
+            summary = String(localized: "转账 ¥\(String(describing: record.amount)) · \(fromName) → \(toName)")
+        } else {
+            summary = String(localized: "账户间转账")
+        }
+
+        let batch = makeFinanceRecycleBatch(summary: summary, now: now)
+        for tx in items {
+            tx.markDeleted(batchId: batch.id, at: now)
+        }
+        try context.save()
+        CreditCardDueReminderScheduler.shared.refresh()
+        broadcastFinanceDataDidChange()
+    }
+
+    /// 按 transferGroupId 查询单笔转账聚合记录
+    func fetchTransferRecord(groupId: UUID) -> TransferRecord? {
+        let request = Transaction.fetchRequest()
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "transferGroupId == %@ OR transferFeeOfGroupId == %@", groupId as CVarArg, groupId as CVarArg),
+            Transaction.notDeletedPredicate
+        ])
+        let items = DuplicateRowFilter.deduplicatingCopies((try? context.fetch(request)) ?? [])
+        return buildTransferRecord(groupId: groupId, transactions: items)
+    }
+
+    /// 批量按 transferGroupId 查询转账聚合记录（避免账本列表 N+1 查询）
+    func fetchTransferRecordsByGroupId(_ groupIds: [UUID]) -> [UUID: TransferRecord] {
+        let uniqueIds = Array(Set(groupIds))
+        guard !uniqueIds.isEmpty else { return [:] }
+        let request = Transaction.fetchRequest()
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "transferGroupId IN %@ OR transferFeeOfGroupId IN %@", uniqueIds, uniqueIds),
+            Transaction.notDeletedPredicate
+        ])
+        let items = DuplicateRowFilter.deduplicatingCopies((try? context.fetch(request)) ?? [])
+        var grouped: [UUID: [Transaction]] = [:]
+        for tx in items {
+            if let gid = tx.transferGroupId {
+                grouped[gid, default: []].append(tx)
+            } else if let gid = tx.transferFeeOfGroupId {
+                grouped[gid, default: []].append(tx)
+            }
+        }
+        var result: [UUID: TransferRecord] = [:]
+        for (gid, txs) in grouped {
+            if let record = buildTransferRecord(groupId: gid, transactions: txs) {
+                result[gid] = record
+            }
+        }
+        return result
+    }
+
+    private func buildTransferRecord(groupId: UUID, transactions: [Transaction]) -> TransferRecord? {
+        guard let outTx = transactions.first(where: { $0.transferGroupId == groupId && $0.transactionType == .expense }),
+              let inTx = transactions.first(where: { $0.transferGroupId == groupId && $0.transactionType == .income }) else {
+            return nil
+        }
+        let feeTx = transactions.first(where: { $0.transferFeeOfGroupId == groupId })
+        return TransferRecord(groupId: groupId, outTransaction: outTx, inTransaction: inTx, feeTransaction: feeTx)
+    }
+
+    /// 确保「财务费用」支出二级分类存在（供转账手续费归类，挂在「其他」支出父分类下）
+    private func ensureTransferFeeCategory() throws -> Category {
+        let feeName = String(localized: "财务费用")
+        let req = Category.fetchRequest()
+        req.predicate = NSPredicate(
+            format: "name == %@ AND type == %@ AND deletedAt == nil",
+            feeName,
+            TransactionType.expense.rawValue
+        )
+        req.fetchLimit = 1
+        if let existing = try context.fetch(req).first {
+            return existing
+        }
+
+        let parentName = FinanceSeedVocabulary.other.value(for: .seedLanguage)
+        let parentReq = Category.fetchRequest()
+        parentReq.predicate = NSPredicate(
+            format: "name == %@ AND type == %@ AND parentId == nil AND deletedAt == nil",
+            parentName,
+            TransactionType.expense.rawValue
+        )
+        parentReq.fetchLimit = 1
+        let parent = try context.fetch(parentReq).first
+
+        let category = Category(context: context)
+        category.id = UUID()
+        category.name = feeName
+        category.icon = "banknote"
+        category.color = parent?.color ?? "#6E6E6E"
+        category.type = TransactionType.expense.rawValue
+        category.isSystem = true
+        category.sortOrder = 98
+        category.parentId = parent?.id
+        return category
+    }
     
 }

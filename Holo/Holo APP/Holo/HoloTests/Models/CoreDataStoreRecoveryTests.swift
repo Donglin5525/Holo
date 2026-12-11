@@ -810,7 +810,7 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         "TodoTag": "oImgH+BtB4dN4b2PYdrrBOETV+jkkclUzO5fQ0eB8tg=",
         "TodoTask": "rlAXWgoKqzEqXHGR00PJ/52g3Ru07Vt1mEnM79i1Zg0=",
         "Topic": "a1FFJfgpbTGE899p4X+nEcRf1wS4NzNauPrGGitIsG8=",
-        "Transaction": "hwzFm4nOCJ6FC5U8SRyRtNs8cXXnn+iY9LLlxU67Bh8=",
+        "Transaction": "lY9YSCU4AwLtJc1GGPrJ302xVzxHbOmQnxX4aehSWzg=",
         "TransactionAttachment": "Co2y517EKCQINYHGpWgtLECXnnXlRbznoxBv70bTITQ=",
         "UserAvatarEntity": "RGNVTE+zZtYf/JzaxmJajBY2uPZUosC4XDgRpnKGkRQ=",
         "UserPreferenceEntity": "d2n0eWHrPSB5FoeLj71jqG8fF7dW6AiSeNin4WllQwY=",

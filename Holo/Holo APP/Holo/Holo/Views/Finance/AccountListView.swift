@@ -71,6 +71,8 @@ struct AccountListView: View {
     @State private var showAddProject = false
     @State private var editingAccount: Account?
     @State private var adjustingAccount: Account?
+    /// 账户间转账启动请求（净资产卡「账户转账」或信用卡行「去还款」）
+    @State private var transferLaunchRequest: AccountTransferLaunchRequest?
 
     @State private var errorMessage: String?
     @State private var showError = false
@@ -180,6 +182,12 @@ struct AccountListView: View {
                 )
                 .holoSheetWidth(.form)
             }
+            .sheet(item: $transferLaunchRequest) { request in
+                AccountTransferSheet(request: request) {
+                    loadData()
+                }
+                .holoSheetWidth(.form)
+            }
             #endif
             .alert("操作失败", isPresented: $showError) {
                 Button("确定", role: .cancel) {}
@@ -210,6 +218,7 @@ struct AccountListView: View {
         case addProject
         case editAccount(Account)
         case adjustAccount(Account)
+        case transfer(AccountTransferLaunchRequest)
 
         var id: String {
             switch self {
@@ -217,6 +226,7 @@ struct AccountListView: View {
             case .addProject: return "addProject"
             case .editAccount(let a): return "edit-\(a.id.uuidString)"
             case .adjustAccount(let a): return "adjust-\(a.id.uuidString)"
+            case .transfer(let req): return "transfer-\(req.id.uuidString)"
             }
         }
     }
@@ -228,6 +238,7 @@ struct AccountListView: View {
                 if showAddProject { return .addProject }
                 if let a = editingAccount { return .editAccount(a) }
                 if let a = adjustingAccount { return .adjustAccount(a) }
+                if let req = transferLaunchRequest { return .transfer(req) }
                 return nil
             },
             set: { newValue in
@@ -236,6 +247,7 @@ struct AccountListView: View {
                 if showAddProject { showAddProject = false; return }
                 if editingAccount != nil { editingAccount = nil; return }
                 if adjustingAccount != nil { adjustingAccount = nil; return }
+                if transferLaunchRequest != nil { transferLaunchRequest = nil; return }
             }
         )
     }
@@ -262,6 +274,9 @@ struct AccountListView: View {
                 onComplete: { loadData() }
             )
             .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        case .transfer(let request):
+            AccountTransferSheet(request: request) { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 560, idealHeight: 680)
         }
     }
     #endif
@@ -357,11 +372,37 @@ struct AccountListView: View {
 
     private var netWorthCard: some View {
         VStack(spacing: HoloSpacing.md) {
-            Text("总净资产 · NET WORTH")
-                .font(.system(size: 11, weight: .medium))
-                .tracking(1.1)
-                .foregroundColor(Color(hex: "#F0C9A8"))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .center) {
+                Text("总净资产 · NET WORTH")
+                    .font(.system(size: 11, weight: .medium))
+                    .tracking(1.1)
+                    .foregroundColor(Color(hex: "#F0C9A8"))
+
+                Spacer()
+
+                // 克制入口：仅当拥有 2 个及以上活跃账户时展示「账户转账」
+                if items.count >= 2 {
+                    Button {
+                        transferLaunchRequest = AccountTransferLaunchRequest()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text(String(localized: "账户转账"))
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                        .overlay(
+                            Capsule().strokeBorder(Color.white.opacity(0.26), lineWidth: 0.5)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("accounts.transferButton")
+                }
+            }
 
             Text(formatAmount(netWorthData.netWorth))
                 .font(.holoHeroNumber(size: 31))
@@ -586,6 +627,27 @@ struct AccountListView: View {
                         Label("取消归档", systemImage: "arrow.uturn.backward")
                     }
                 } else {
+                    if items.count >= 2 {
+                        if item.account.accountType.isCreditCard {
+                            Button {
+                                transferLaunchRequest = AccountTransferLaunchRequest(
+                                    presetToAccount: item.account,
+                                    presetAmount: item.outstanding,
+                                    presetNote: String(localized: "还\(item.account.name)")
+                                )
+                            } label: {
+                                Label(String(localized: "去还款"), systemImage: "arrow.left.arrow.right")
+                            }
+                        } else {
+                            Button {
+                                transferLaunchRequest = AccountTransferLaunchRequest(
+                                    presetFromAccount: item.account
+                                )
+                            } label: {
+                                Label(String(localized: "发起转账"), systemImage: "arrow.left.arrow.right")
+                            }
+                        }
+                    }
                     Button { editingAccount = item.account } label: {
                         Label("编辑账户", systemImage: "pencil")
                     }
