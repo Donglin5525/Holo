@@ -38,58 +38,68 @@ struct HoloPlusBenefitGroup: Identifiable {
 }
 
 enum HoloPlusBenefits {
-    /// 精简后的 8 项核心差异（与实际门禁及后端统一月度积分池 1:1 对齐）。
-    static let all: [HoloPlusBenefit] = [
-        .init(
-            icon: "circle.grid.2x2",
-            name: String(localized: "AI 积分额度"),
-            freeValue: .text(String(localized: "60 / 月")),
-            plusValue: .text(String(localized: "1,000 / 月"))
-        ),
-        .init(
-            icon: "timer",
-            name: String(localized: "单条语音时长"),
-            freeValue: .text(String(localized: "60 秒")),
-            plusValue: .text(String(localized: "5 分钟"))
-        ),
-        .init(
-            icon: "doc.text.magnifyingglass",
-            name: String(localized: "账单智能导入"),
-            detail: String(localized: "批量导入微信、支付宝与银行账单文件"),
-            freeValue: .feature(false),
-            plusValue: .feature(true)
-        ),
-        .init(
-            icon: "dot.radiowaves.left.and.right",
-            name: String(localized: "「一个发现」"),
-            freeValue: .text(String(localized: "1 件 / 周")),
-            plusValue: .text(String(localized: "最多 5 件 / 周"))
-        ),
-        .init(
-            icon: "clock.arrow.circlepath",
-            name: String(localized: "AI 记忆跨度"),
-            freeValue: .text(String(localized: "近 30 天")),
-            plusValue: .text(String(localized: "全部历史"))
-        ),
-        .init(
-            icon: "creditcard",
-            name: String(localized: "财务进阶工具"),
-            freeValue: .text(String(localized: "提醒限 3 张卡")),
-            plusValue: .text(String(localized: "全解锁"))
-        ),
-        .init(
-            icon: "square.grid.2x2",
-            name: String(localized: "4 类桌面小组件"),
-            freeValue: .feature(false),
-            plusValue: .text(String(localized: "全解锁"))
-        ),
-        .init(
-            icon: "arrow.uturn.backward.circle",
-            name: String(localized: "习惯连胜保护"),
-            freeValue: .text(String(localized: "限次补签")),
-            plusValue: .text(String(localized: "暂停 + 无限补签"))
-        ),
-    ]
+    /// 核心差异项（与实际门禁及后端统一月度积分池 1:1 对齐；Mac 暂隐藏尚未开放的桌面小组件权益）。
+    static let all: [HoloPlusBenefit] = {
+        var items: [HoloPlusBenefit] = [
+            .init(
+                icon: "circle.grid.2x2",
+                name: String(localized: "AI 积分额度"),
+                freeValue: .text(String(localized: "60 / 月")),
+                plusValue: .text(String(localized: "1,000 / 月"))
+            ),
+            .init(
+                icon: "timer",
+                name: String(localized: "单条语音时长"),
+                freeValue: .text(String(localized: "60 秒")),
+                plusValue: .text(String(localized: "5 分钟"))
+            ),
+            .init(
+                icon: "doc.text.magnifyingglass",
+                name: String(localized: "账单智能导入"),
+                detail: String(localized: "批量导入微信、支付宝与银行账单文件"),
+                freeValue: .feature(false),
+                plusValue: .feature(true)
+            ),
+            .init(
+                icon: "dot.radiowaves.left.and.right",
+                name: String(localized: "「一个发现」"),
+                freeValue: .text(String(localized: "1 件 / 周")),
+                plusValue: .text(String(localized: "最多 5 件 / 周"))
+            ),
+            .init(
+                icon: "clock.arrow.circlepath",
+                name: String(localized: "AI 记忆跨度"),
+                freeValue: .text(String(localized: "近 30 天")),
+                plusValue: .text(String(localized: "全部历史"))
+            ),
+            .init(
+                icon: "creditcard",
+                name: String(localized: "财务进阶工具"),
+                freeValue: .text(String(localized: "提醒限 3 张卡")),
+                plusValue: .text(String(localized: "全解锁"))
+            ),
+        ]
+        #if !os(macOS)
+        // Mac 桌面小组件 Extension 尚未挂接上线，暂不在 Mac 会员页展示该权益
+        items.append(
+            .init(
+                icon: "square.grid.2x2",
+                name: String(localized: "4 类桌面小组件"),
+                freeValue: .feature(false),
+                plusValue: .text(String(localized: "全解锁"))
+            )
+        )
+        #endif
+        items.append(
+            .init(
+                icon: "arrow.uturn.backward.circle",
+                name: String(localized: "习惯连胜保护"),
+                freeValue: .text(String(localized: "限次补签")),
+                plusValue: .text(String(localized: "暂停 + 无限补签"))
+            )
+        )
+        return items
+    }()
 
     /// 兼容既有的 groups 访问
     static let groups: [HoloPlusBenefitGroup] = [

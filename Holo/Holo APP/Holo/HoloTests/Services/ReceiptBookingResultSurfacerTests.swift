@@ -90,7 +90,7 @@ final class ReceiptBookingResultSurfacerTests: XCTestCase {
         let toast = ReceiptBookingResultSurfacer.message(for: result)
 
         XCTAssertEqual(toast?.type, .error)
-        XCTAssertTrue(toast?.text.contains("今天的识别次数用完了") == true)
+        XCTAssertTrue(toast?.text.contains("本月 AI 积分已用完") == true)
     }
 
     func testFailedGenericUsesRetryText() {

@@ -131,7 +131,16 @@ struct TasksView: View {
             #endif
         }
         .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
-        .onAppear { handleDeepLink() }
+        .onAppear {
+            handleDeepLink()
+            HoloSidebarContext.shared.isTaskAnniversaryTabActive = (selectedTab == .anniversary)
+        }
+        .onDisappear {
+            HoloSidebarContext.shared.isTaskAnniversaryTabActive = false
+        }
+        .onChange(of: selectedTab) { _, newTab in
+            HoloSidebarContext.shared.isTaskAnniversaryTabActive = (newTab == .anniversary)
+        }
         .onChange(of: deepLinkState.pendingTarget) { _, _ in
             handleDeepLink()
         }

@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import Combine
 #if canImport(UIKit)
 import UIKit
 #else
@@ -111,6 +112,16 @@ enum HoloSidebarDestination: String, CaseIterable, Identifiable, Equatable {
     }
 }
 
+// MARK: - 侧边栏上下文状态
+
+/// 子模块向侧边栏同步当前上下文（如任务模块切到「纪念日」页签时，左下角快捷按钮文案跟随切换）。
+@MainActor
+final class HoloSidebarContext: ObservableObject {
+    static let shared = HoloSidebarContext()
+    @Published var isTaskAnniversaryTabActive: Bool = false
+    private init() {}
+}
+
 // MARK: - 侧边栏视图
 
 struct HoloSidebarView: View {
@@ -138,6 +149,28 @@ struct HoloSidebarView: View {
 
     @Namespace private var sidebarSelectionNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    #if os(macOS)
+    @Environment(\.controlActiveState) private var controlActiveState
+    #endif
+    @ObservedObject private var sidebarContext = HoloSidebarContext.shared
+
+    /// 当前底部快捷按钮文案：在任务模块的「纪念日」页签下跟随切为「新建纪念日」
+    private var resolvedQuickCaptureTitle: String {
+        if selection == .tasks && sidebarContext.isTaskAnniversaryTabActive {
+            return String(localized: "新建纪念日")
+        }
+        return selection.quickCaptureTitle
+    }
+
+    /// 底部快捷按钮是否处于不可点/失焦态（深浅色下统一退为中性灰，避免深色模式下仍呈亮橙）
+    private var isQuickCaptureDimmed: Bool {
+        #if os(macOS)
+        return !isEnabled || controlActiveState == .inactive
+        #else
+        return !isEnabled
+        #endif
+    }
 
     private var isRail: Bool { visibility == .rail && !isDrawerOverlay }
 
@@ -401,9 +434,14 @@ struct HoloSidebarView: View {
         .modifier(SidebarMoonPhaseTargetModifier(enabled: item == .settings && !isDrawerOverlay))
     }
 
-    /// 底部唯一朱砂锚点：实色无阴影，按当前模块展示语义文案
+    /// 底部唯一朱砂锚点：实色无阴影，按当前模块展示语义文案；不可点/窗口失焦时退为中性灰
     private var quickCaptureButton: some View {
-        Button {
+        let title = resolvedQuickCaptureTitle
+        let dimmed = isQuickCaptureDimmed
+        let fillColor = dimmed ? Color.holoToolText.opacity(0.14) : Color.holoToolAction
+        let foregroundColor = dimmed ? Color.holoToolTextSecondary : Color.holoToolOnAction
+
+        return Button {
             onDidSelectDestination?()
             onQuickCapture()
         } label: {
@@ -411,31 +449,31 @@ struct HoloSidebarView: View {
                 if isRail {
                     Image(systemName: "plus")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.holoToolOnAction)
+                        .foregroundColor(foregroundColor)
                         .frame(width: 40, height: 40)
                         .background(
                             RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
-                                .fill(Color.holoToolAction)
+                                .fill(fillColor)
                         )
                 } else {
                     HStack(spacing: 6) {
                         Image(systemName: "plus")
                             .font(.system(size: 13, weight: .semibold))
-                        Text(selection.quickCaptureTitle)
+                        Text(title)
                             .font(.system(size: 13.5, weight: .semibold))
                         Text("⌘N")
                             .font(.system(size: 10, weight: .medium))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
-                            .background(Color.holoToolOnAction.opacity(0.18))
+                            .background(foregroundColor.opacity(0.18))
                             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     }
-                    .foregroundColor(.holoToolOnAction)
+                    .foregroundColor(foregroundColor)
                     .frame(maxWidth: .infinity)
                     .frame(height: 38)
                     .background(
                         RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
-                            .fill(Color.holoToolAction)
+                            .fill(fillColor)
                     )
                 }
             }
@@ -444,9 +482,9 @@ struct HoloSidebarView: View {
         .buttonStyle(HoloPressStyle())
         .holoHover()
         #if os(macOS)
-        .help("\(selection.quickCaptureTitle) (⌘N)")
+        .help("\(title) (⌘N)")
         #endif
-        .accessibilityLabel(selection.quickCaptureTitle)
+        .accessibilityLabel(title)
         .accessibilityIdentifier("sidebar.quickCapture")
     }
 

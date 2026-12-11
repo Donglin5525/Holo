@@ -93,7 +93,7 @@ enum ScreenshotCaptureReason: String, Codable, Sendable, Equatable, CaseIterable
         case .failureNetwork:
             return String(localized: "网络不可用，截图仍在照片里，可稍后重试。")
         case .failureRateLimited:
-            return String(localized: "今天的识别次数用完了，明天再试。")
+            return String(localized: "识别请求较频繁，请稍后再试。")
         case .failureQuotaExceeded:
             return String(localized: "本月的 AI 积分额度已用完，截图仍在照片里；升级 Holo Plus 或等待下月 1 日重置后可继续。")
         case .failureServer:

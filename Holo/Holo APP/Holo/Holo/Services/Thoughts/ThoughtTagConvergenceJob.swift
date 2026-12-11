@@ -153,9 +153,11 @@ final class ThoughtTagConvergenceJob: ObservableObject {
                 if persist { jobStore.clear() }
                 logger.info("收敛完成：\(filtered.count) 条建议")
             }
+        } catch is HoloQuotaError {
+            state = .failed(String(localized: "本月 AI 积分已用完，下月 1 日重置后可继续"))
         } catch let error as APIError {
             if case .rateLimited = error {
-                state = .failed(String(localized: "今日 AI 整理配额已用完，请稍后再试"))
+                state = .failed(String(localized: "本月 AI 积分已用完，下月 1 日重置后可继续"))
             } else {
                 state = .failed(String(localized: "AI 整理失败，请稍后重试"))
             }

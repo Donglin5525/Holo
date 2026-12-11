@@ -123,6 +123,7 @@ struct MacModuleRootView: View {
                         onOpenCommandPalette: { toggleCommandPalette() },
                         onQuickCapture: { triggerQuickCapture() }
                     )
+                    .disabled(activeRootSheet != nil || isCommandPalettePresented)
 
                     Rectangle()
                         .fill(Color.holoToolBorder.opacity(0.6))

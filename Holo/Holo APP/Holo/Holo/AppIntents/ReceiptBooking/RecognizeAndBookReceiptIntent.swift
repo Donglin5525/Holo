@@ -255,7 +255,7 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
         case .failureNetwork:
             return String(localized: "网络不可用，未入账。截图仍在照片里，可稍后重试。")
         case .failureRateLimited:
-            return String(localized: "今天的识别次数用完了，明天再试。")
+            return String(localized: "本月 AI 积分已用完或请求过于频繁，请稍后再试。")
         case .failureServer:
             return String(localized: "服务暂时不可用，未入账。截图仍在照片里，可稍后重试。")
         case .failureCancelled:
