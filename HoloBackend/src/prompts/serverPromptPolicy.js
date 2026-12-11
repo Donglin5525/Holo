@@ -132,6 +132,8 @@ const PROFILE_CHANNEL_PURPOSES = new Set([
   "goal_workshop",
   "matter_execution_plan",
   "today_relief_plan",
+  "today_daily_brief",
+  "discovery_insight_v2",
   "discovery_candidate_v1",
   "discovery_verify_v1",
 ]);

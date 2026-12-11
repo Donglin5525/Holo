@@ -12,7 +12,7 @@ import {
   FOREIGN_MONEY_PATTERN,
   VISION_CAPABILITY_PERSONAL_TRANSFER,
 } from "../src/vision/understandingContract.js";
-import { VISION_CLOSING_REMINDER, visionCaptionLine } from "../src/vision/visionPromptParts.js";
+import { VISION_CLOSING_REMINDER, visionCaptionLine, visionCustomCategoriesLine } from "../src/vision/visionPromptParts.js";
 
 // 截图识别记账契约（docs/plans/2026-09-09-screenshot-receipt-billing-plan.md §5）
 // 只验证本地网关契约与理解单护栏，不调真实 Provider（模型语义评测见
@@ -959,4 +959,10 @@ test("v4：提示词拼装片段——收尾提醒与附言行生产/评测共�
   assert.ok(VISION_CLOSING_REMINDER.includes("货币符号原文"), "收尾提醒内容不回退");
   assert.equal(visionCaptionLine("给房东"), "\n\n用户随图附言：「给房东」");
   assert.equal(visionCaptionLine(""), "\n\n用户没有附言。");
+  assert.equal(visionCustomCategoriesLine(null), "");
+  assert.equal(visionCustomCategoriesLine("   "), "");
+  const customBlock = visionCustomCategoriesLine("- 支出：宠物（猫粮、猫砂）");
+  assert.ok(customBlock.includes("用户自定义记账分类"));
+  assert.ok(customBlock.includes("宠物（猫粮、猫砂）"));
+  assert.ok(source.includes("visionCustomCategoriesLine(request.customCategoriesHint)"));
 });

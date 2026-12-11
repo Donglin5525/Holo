@@ -84,7 +84,7 @@ import { BRIEF_LIMITS } from "./thoughts/categoryBriefSchema.js";
 import { ORGANIZE_LIMITS } from "./thoughts/organizeSchema.js";
 import { extractJsonContent, normalizeUnderstanding, resolveVisionCapabilities } from "./vision/understandingContract.js";
 import { normalizeCapture, resolveCaptureEnabledDomains } from "./vision/captureContract.js";
-import { VISION_CLOSING_REMINDER, visionCaptionLine } from "./vision/visionPromptParts.js";
+import { VISION_CLOSING_REMINDER, visionCaptionLine, visionCustomCategoriesLine } from "./vision/visionPromptParts.js";
 
 const CLIENT_ROUTING_FIELDS = ["baseURL", "baseUrl", "apiKey", "provider", "model"];
 
@@ -2077,11 +2077,12 @@ export function createApp(overrides = {}) {
       purpose: "vision_extraction",
       buildPromptMessages: ({ request, caption }) => {
         const captionLine = visionCaptionLine(caption);
+        const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
         const serverPrompt = buildVisionExtractionMessages([
           { type: "text", text: VISION_CLOSING_REMINDER },
           { type: "image_url", image_url: { url: `data:image/jpeg;base64,${request.image}` } },
         ]);
-        serverPrompt.messages[0].content[0].text += captionLine;
+        serverPrompt.messages[0].content[0].text += captionLine + customCategoriesLine;
         return serverPrompt;
       },
       handleOutput: ({ content, request, result, finishLog, commitVisionQuota, releaseVisionQuota }) => {
@@ -2141,13 +2142,14 @@ export function createApp(overrides = {}) {
       purpose: "vision_capture",
       buildPromptMessages: ({ request, caption }) => {
         const captionLine = visionCaptionLine(caption);
+        const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
         const enabledDomains = resolveCaptureEnabledDomains(request);
         const domainLine = `\n\n本次启用识别范围：${enabledDomains.join("、")}。`;
         const serverPrompt = buildVisionCaptureMessages([
           { type: "text", text: VISION_CLOSING_REMINDER },
           { type: "image_url", image_url: { url: `data:image/jpeg;base64,${request.image}` } },
         ]);
-        serverPrompt.messages[0].content[0].text += domainLine + captionLine;
+        serverPrompt.messages[0].content[0].text += domainLine + captionLine + customCategoriesLine;
         return serverPrompt;
       },
       handleOutput: ({ content, request, result, finishLog, commitVisionQuota, releaseVisionQuota }) => {
@@ -3036,7 +3038,12 @@ async function handleInsightV2Completion(context, deps) {
   // 重试时用归一化后的 packet 重建消息（拒因以 retryHint 注入，v3 qwen 教训）。
   const buildMessages = (retryHint) => injectServerPrompt("discovery_insight_v2", [
     { role: "user", content: JSON.stringify(retryHint ? { ...packet, retryHint } : packet) },
-  ], { language }).messages;
+  ], {
+    language,
+    profileBrief: request.profileBrief,
+    profileChannelEnabled: config.features?.profileChannelEnabled !== false,
+    profileBriefMaxBytes: config.limits?.profileBriefMaxBytes,
+  }).messages;
 
   const generate = async () => {
     let lastReason = "not_json";

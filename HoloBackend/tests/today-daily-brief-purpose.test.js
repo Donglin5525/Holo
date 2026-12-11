@@ -21,11 +21,11 @@ test("today_daily_brief 路由已注册且参数受控", () => {
   assert.notEqual(route, config.routes.chat, "today_daily_brief 独立于前台 chat 路由");
 });
 
-test("today_daily_brief 归属后台成本桶且不注入原始档案", () => {
+test("today_daily_brief 归属后台成本桶且接入个人档案通道", () => {
   assert.ok(BACKGROUND_PURPOSES.has("today_daily_brief"),
     "today_daily_brief 必须在 BACKGROUND_PURPOSES 中受后台总预算约束");
-  assert.equal(isProfileChannelPurpose("today_daily_brief"), false,
-    "today_daily_brief 由共用理解快照透传已确认与黑名单规则，不重复注入 profileBrief");
+  assert.equal(isProfileChannelPurpose("today_daily_brief"), true,
+    "today_daily_brief 为用户每日直读输出，允许注入个人档案背景");
 });
 
 test("today_daily_brief 服务端 prompt 已注册且包含输出契约与防幻觉规则", () => {
