@@ -2103,6 +2103,13 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         for id in orphanedIDs {
             chatRepo?.finishStreaming(id, finalContent: String(localized: "已停止生成"), messageType: .userCancelled)
         }
+        var cancelledCloudIDs = Set(orphanedIDs)
+        if let cancelledMessageID {
+            cancelledCloudIDs.insert(cancelledMessageID)
+        }
+        if !cancelledCloudIDs.isEmpty {
+            HoloCloudAnalysisService.shared.cancelActiveTasks(forMessageIDs: cancelledCloudIDs)
+        }
         // 关键修复：Agent 深度分析跑在 Scheduler 独立 Task 上（activeTasks[jobID]），
         // 与 chat 的 currentTask 是不同对象。此前只取消 currentTask 对 Agent 无效，
         // 导致点「停止」后分析继续跑到预算耗尽。这里显式取消 Scheduler 上活跃的用户任务。

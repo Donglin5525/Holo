@@ -541,22 +541,36 @@ struct ReportShareCard: View {
     private func observationChapter(_ observation: AgentDeepAnalysisNarrativeModel.Observation) -> some View {
         let accent = accentPalette[observation.accentIndex % accentPalette.count]
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 7) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(accent)
-                    .frame(width: 3, height: 14)
-                    .padding(.top, 3)
-                Text(observation.title)
-                    .font(Font.custom("Songti SC", size: 14.5).weight(.bold))
-                    .foregroundColor(ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if !observation.title.isEmpty {
+                HStack(alignment: .top, spacing: 7) {
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(accent)
+                        .frame(width: 3, height: 14)
+                        .padding(.top, 3)
+                    Text(observation.title)
+                        .font(Font.custom("Songti SC", size: 14.5).weight(.bold))
+                        .foregroundColor(ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
-            Text(observation.body)
-                .font(bodyFont)
-                .foregroundColor(ink.opacity(0.82))
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(observation.body)
+                    .font(bodyFont)
+                    .foregroundColor(ink.opacity(0.82))
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(accent.opacity(0.75))
+                        .frame(width: 2.5)
+                        .padding(.vertical, 3)
+                    Text(observation.body)
+                        .font(bodyFont)
+                        .foregroundColor(ink.opacity(0.85))
+                        .lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
 
             if let interpretation = observation.interpretation {
                 Text(interpretation)
@@ -684,8 +698,11 @@ struct ReportShareSheet: View {
                                 }
                             }
                             .frame(maxWidth: .infinity)
-                            .background(previewPaperBackground)
-                            .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
+                            .clipped()
+                            .background(
+                                previewPaperBackground
+                                    .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
+                            )
                         }
                         .scrollIndicators(.hidden)
                     }

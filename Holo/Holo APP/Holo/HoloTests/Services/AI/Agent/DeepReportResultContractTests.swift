@@ -110,4 +110,13 @@ final class DeepReportResultContractTests: XCTestCase {
         XCTAssertEqual(result.snapshotCoverage?["finance.transactions"]?.truncated, false, "未截断不提示")
         XCTAssertEqual(result.taskRange?.label, "问句指定：最近30天", "范围行展示冻结窗")
     }
+
+    func test_缺claimTitle时不再截取正文前几个字当大标题() throws {
+        let result = try decodeResult()
+        let composed = HoloCloudAnalysisService.composedCloudNarrative(from: result)
+        XCTAssertFalse(composed.sections.isEmpty)
+        for section in composed.sections {
+            XCTAssertTrue(section.title.isEmpty, "无独立 claimTitle 时应留空，禁止机械截取正文前缀当标题，实际得到：\(section.title)")
+        }
+    }
 }

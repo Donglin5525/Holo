@@ -418,6 +418,12 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS + 后端**：深度分析与 Holo AI 四项老病灶彻底根治（2026-12-11；后端已随 `d92aedc5b` 线上发布，iOS 随本提交落地）
+  - **自动回放静默化、云端即时销毁与停止真取消**：后台自动周期回放不再往主聊天流插入「Holo 正在生成回放」转圈占位气泡，也不再顶亮输入框停止按钮，仅在生成入库后静默补落成品卡（老版本残留孤儿静默占位启动即清理）；修正云端周期回放落库校验改查 `insightResultJSON` / 洞察档案，确认持久化后立即发 `ackResult` 销毁云端副本；打通停止按钮与云端取消、将本进程发起的轮询统一纳入取消表并拦截已取消消息被迟到结果复活；用户主动提问/回放优先抢占静默回放通道且不误计自动失败账本。
+  - **彻底消除“截取正文前几个字当标题”**：后端强化深度报告分节标题约束；iOS 取消无独立标题时调用 `cloudSectionTitle` 硬截正文前 14 字当大标题的兜底逻辑，并在详情页与分享长图新增 5 字以上正文前缀截断标题展示清洗（存量旧报告同步变干净，保留 2～4 字合法分类/指标短标题）；无标题章节隐藏空标题行与空细线。
+  - **睡眠等单领域深度报告依据严格领域隔离（后端）**：给事实清单按 section 与文本打领域标签（含习惯区关联消费并列），重写依据匹配为「整份报告领域隔离 + 数字与单位族相容 + 相关性排序」，单领域报告（如睡眠/习惯）绝不因裸数字碰瓷或无匹配兜底混入财务依据，跨领域提问仍正常保留多领域合法依据。
+  - **分享长截图消除切片切割横线**：将 `ReportShareSheet` 完整长图预览的投影从 `LazyVStack` 移至外层连续纸张底板并裁剪切片容器，根治预览切片间每 2400px 出现的黑灰阴影横线。
+  - **验证**：后端全量测试通过（含深度报告 65 项 + 云端执行器 83 项及跨领域/单位对抗用例）；iOS `AgentReportStructureTests` 11/11、`DeepReportResultContractTests` 6/6、`ChatMessageViewDataAgentResultTests` 24/24 全绿，审美守门 0 新增违例；后端已线上发布并通过本机与公网健康及容器内代码核验。
 - **iOS 17 启动即崩（2026-12-10；建议紧急发版）**：iOS 17.x 的用户（反馈机型 iPhone 15 Pro Max / iOS 17.5.1）下载后一打开就闪退，1.1.7 起每个版本都受影响；已装过崩溃版的用户升级后还会停在「存储暂时打不开」。
   - **根因**：工程的「平易并发」编译设置（`SWIFT_APPROACHABLE_CONCURRENCY`）里有一项 `NonisolatedNonsendingByDefault`，会让 App 调用一个 iOS 17 系统库里不存在的函数（`swift_getExtendedFunctionTypeMetadata`），启动约 0.3 秒即 SIGSEGV。工程声明的最低支持是 iOS 17，但所有闸门都只在 iOS 26 模拟器上跑过。直接查三个系统的运行库：iOS 17.5 没有该函数，iOS 18.5 与 26.3 有（18.0–18.4 未逐个核对）。
   - **修法一（编译设置）**：关闭「平易并发」总开关，再用 `OTHER_SWIFT_FLAGS` 手工打开其中清白的四项（`DisableOutwardActorInference` / `GlobalActorIsolatedTypesUsability` / `InferIsolatedConformances` / `InferSendableFromCaptures`），八个配置块一致。副作用：`nonisolated async` 函数回到 Swift 6.2 之前的线程语义（跳到后台执行），需全量测试与真机走查覆盖。

@@ -163,24 +163,26 @@ struct AgentDeepReportView: View {
 
     private func sectionView(_ section: HoloRenderedReportStructure.Section, index: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .lastTextBaseline, spacing: 10) {
-                if !section.no.isEmpty {
-                    Text(section.no)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.holoPrimary)
-                        .tracking(1)
+            if !section.no.isEmpty || !section.title.isEmpty {
+                HStack(alignment: .lastTextBaseline, spacing: 10) {
+                    if !section.no.isEmpty {
+                        Text(section.no)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(.holoPrimary)
+                            .tracking(1)
+                    }
+                    Text(section.title)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(dark ? .white : .holoTextPrimary)
                 }
-                Text(section.title)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(dark ? .white : .holoTextPrimary)
+                .padding(.bottom, 12)
+                // 章节细线为通栏（原型 .sec-h border-bottom），不能缩成标题文字宽
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Color.holoTextSecondary.opacity(0.18)).frame(height: 1)
+                }
+                .padding(.top, 46)
             }
-            .padding(.bottom, 12)
-            // 章节细线为通栏（原型 .sec-h border-bottom），不能缩成标题文字宽
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Color.holoTextSecondary.opacity(0.18)).frame(height: 1)
-            }
-            .padding(.top, 46)
 
             if let kicker = section.kicker, !kicker.isEmpty {
                 Text(kicker)

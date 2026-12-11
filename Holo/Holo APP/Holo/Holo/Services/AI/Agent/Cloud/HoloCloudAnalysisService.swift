@@ -57,6 +57,11 @@ final class HoloCloudAnalysisService {
         /// 目标回顾范围（§6.4）：随任务登记持久化，冷启动恢复后 finalize 仍能把
         /// 报告归到正确目标（服务端回显缺失时的本地兜底）
         var goalScope: HoloAgentGoalScope? = nil
+        /// 后台自动周期回放（真正静默，不创建聊天占位气泡，可被用户主动任务抢占让位）
+        var isSilent: Bool = false
+        var replayPeriodTypeRaw: String? = nil
+        var replayPeriodStart: TimeInterval? = nil
+        var replayPeriodEnd: TimeInterval? = nil
     }
 
     /// 进行中的云端任务。回前台恢复轮询用；同步持久化（杀 App 后冷启动恢复领取
@@ -70,9 +75,10 @@ final class HoloCloudAnalysisService {
     /// 云端轮询的进度文案与结果落卡由回放侧接管（job 状态机制与深度分析的消息
     /// 进度机制不同；恢复场景据此重建处理路径）。
     var periodReplayProgressHandler: ((UUID, _ title: String, _ detail: String) -> Void)?
-    var periodReplayFinalizer: ((_ messageID: UUID, _ result: HoloCloudAnalysisClient.StatusResponse.CloudResult, _ snapshotHash: String?) -> Void)?
-    /// 云端失败/超时后的本地回落入口（Coordinator 提供本地生成路径）
-    var periodReplayFallbackHandler: ((_ messageID: UUID) -> Void)?
+    /// 云端周期回放终态落库：返回 true 表示已确认落库（洞察档案/消息），调用方据此发 ackResult 销毁云端副本
+    var periodReplayFinalizer: ((_ context: TaskContext, _ result: HoloCloudAnalysisClient.StatusResponse.CloudResult) -> Bool)?
+    /// 云端回放失败/超时收口入口（Coordinator 负责更新用户消息为失败卡或静默记入自动尝试账本）
+    var periodReplayFallbackHandler: ((_ context: TaskContext) -> Void)?
     /// 云端任务位释放（poll 结束、任务位清空）后触发：Coordinator 唤醒因
     /// 单飞排队等待的回放——云端终态不走本地 execute 的 defer 唤醒链，必须补这一枪。
     var cloudTaskSlotReleasedHandler: (() -> Void)?
@@ -132,6 +138,18 @@ final class HoloCloudAnalysisService {
                let json = String(data: data, encoding: .utf8) {
                 dict["goalScope"] = json
             }
+            if context.isSilent {
+                dict["isSilent"] = "1"
+            }
+            if let replayPeriodTypeRaw = context.replayPeriodTypeRaw {
+                dict["replayPeriodTypeRaw"] = replayPeriodTypeRaw
+            }
+            if let replayPeriodStart = context.replayPeriodStart {
+                dict["replayPeriodStart"] = String(replayPeriodStart)
+            }
+            if let replayPeriodEnd = context.replayPeriodEnd {
+                dict["replayPeriodEnd"] = String(replayPeriodEnd)
+            }
             return dict
         }
         UserDefaults.standard.set(payload, forKey: Self.activeTasksDefaultsKey)
@@ -158,7 +176,11 @@ final class HoloCloudAnalysisService {
                 taskType: taskType,
                 snapshotHash: dict["snapshotHash"],
                 scenarioID: dict["scenarioID"],
-                goalScope: goalScope
+                goalScope: goalScope,
+                isSilent: dict["isSilent"] == "1",
+                replayPeriodTypeRaw: dict["replayPeriodTypeRaw"],
+                replayPeriodStart: dict["replayPeriodStart"].flatMap(TimeInterval.init),
+                replayPeriodEnd: dict["replayPeriodEnd"].flatMap(TimeInterval.init)
             )
         }
         activeTasks = restored
@@ -186,6 +208,9 @@ final class HoloCloudAnalysisService {
     ) async -> HoloCloudAttemptOutcome {
         guard HoloAIFeatureFlags.cloudDeepAnalysisEnabled else { return .unavailable(.featureDisabled) }
         guard Self.privacyConsented else { return .unavailable(.needsConsent) }
+        if !activeTasks.isEmpty, !hasActiveUserTask {
+            await preemptSilentTasksIfNeeded()
+        }
         guard activeTasks.isEmpty else {
             // 同一时间只承载一个云端任务；云端独占语义下不排队、也不回落本地
             return .unavailable(.busy)
@@ -236,7 +261,12 @@ final class HoloCloudAnalysisService {
                 throw error
             }
             logger.info("云端任务已提交 taskId=\(started.taskId, privacy: .public) type=deep_analysis")
-            await poll(taskId: started.taskId, context: context)
+            let pollTask = Task<Void, Never> { @MainActor [weak self] in
+                guard let self else { return }
+                await self.poll(taskId: started.taskId, context: context)
+            }
+            pollingTasks[started.taskId] = pollTask
+            await pollTask.value
             return .handled
         } catch is CancellationError {
             await cancelActiveIfNeeded()
@@ -282,22 +312,34 @@ final class HoloCloudAnalysisService {
         periodType: MemoryInsightPeriodType,
         start: Date,
         end: Date,
-        sourceMessageID: UUID
+        sourceMessageID: UUID,
+        isSilent: Bool = false
     ) async -> Bool {
         guard HoloAIFeatureFlags.cloudDeepAnalysisEnabled else { return false }
         guard Self.privacyConsented else { return false }
+        if !isSilent, !activeTasks.isEmpty, !hasActiveUserTask {
+            await preemptSilentTasksIfNeeded()
+        }
         guard activeTasks.isEmpty else { return false }
 
-        periodReplayProgressHandler?(
-            sourceMessageID,
-            "正在加密上传回放素材…",
-            "素材仅用于这一次生成，结束即从云端删除；结果只保存在这台设备。"
-        )
+        if !isSilent {
+            periodReplayProgressHandler?(
+                sourceMessageID,
+                "正在加密上传回放素材…",
+                "素材仅用于这一次生成，结束即从云端删除；结果只保存在这台设备。"
+            )
+        }
 
         do {
             // 与本地生成共用同一份聚合器（素材口径零漂移；健康摘要随素材上云）
             let builder = MemoryInsightContextBuilder()
             let (context, snapshotHash) = await builder.build(periodType: periodType, start: start, end: end)
+            try Task.checkCancellation()
+            // 聚合素材耗时期间若有用户主动任务进场，静默任务立即让位，禁止并发写 activeTasks
+            if isSilent, !activeTasks.isEmpty {
+                logger.info("静默回放构建素材期间已有活跃云端任务，主动让位")
+                return false
+            }
             let material = try JSONEncoder().encode(context)
             let started = try await client.start(question: "period_replay", taskType: "period_replay")
             try Task.checkCancellation()
@@ -305,7 +347,11 @@ final class HoloCloudAnalysisService {
                 messageID: sourceMessageID,
                 question: "period_replay",
                 taskType: "period_replay",
-                snapshotHash: snapshotHash
+                snapshotHash: snapshotHash,
+                isSilent: isSilent,
+                replayPeriodTypeRaw: periodType.rawValue,
+                replayPeriodStart: start.timeIntervalSince1970,
+                replayPeriodEnd: end.timeIntervalSince1970
             )
             // 与深度分析同口径：start 成功即登记，上传失败自行撤回
             activeTasks[started.taskId] = taskContext
@@ -315,14 +361,19 @@ final class HoloCloudAnalysisService {
                 activeTasks[started.taskId] = nil
                 throw error
             }
-            logger.info("云端回放任务已提交 taskId=\(started.taskId, privacy: .public)")
-            await poll(taskId: started.taskId, context: taskContext)
+            logger.info("云端回放任务已提交 taskId=\(started.taskId, privacy: .public) silent=\(isSilent, privacy: .public)")
+            let pollTask = Task<Void, Never> { @MainActor [weak self] in
+                guard let self else { return }
+                await self.poll(taskId: started.taskId, context: taskContext)
+            }
+            pollingTasks[started.taskId] = pollTask
+            await pollTask.value
             return true
         } catch is CancellationError {
             await cancelActiveIfNeeded()
             return false
         } catch {
-            logger.error("云端回放轨道失败回落本地：\(String(describing: error), privacy: .public)")
+            logger.error("云端回放轨道失败：\(String(describing: error), privacy: .public)")
             return false
         }
     }
@@ -340,42 +391,57 @@ final class HoloCloudAnalysisService {
 
         let deadline = Date().addingTimeInterval(Self.pollTimeout)
         while Date() < deadline {
+            // 若任务已被主动取消或被用户任务抢占移除，立即退出轮询
+            guard activeTasks[taskId] != nil else { return }
             do {
                 try Task.checkCancellation()
                 let status = try await client.fetchStatus(taskId: taskId)
+                guard activeTasks[taskId] != nil else { return }
                 switch status.status {
                 case "completed":
+                    if !context.isSilent, repository.isUserCancelled(context.messageID) {
+                        // 用户已手动停止：不覆盖已停止的聊天消息，但立即通知云端销毁副本
+                        try? await client.ackResult(taskId: taskId)
+                        logger.info("用户已停止任务，忽略迟到云端结果并销毁副本 taskId=\(taskId, privacy: .public)")
+                        return
+                    }
                     if let result = status.result {
+                        let persisted: Bool
                         if context.taskType == "period_replay" {
-                            periodReplayFinalizer?(context.messageID, result, context.snapshotHash)
+                            persisted = periodReplayFinalizer?(context, result) ?? false
                         } else {
                             finalizeCloudResult(result, question: context.question, taskId: taskId, sourceMessageID: context.messageID, goalScope: context.goalScope)
+                            persisted = repository.agentResultJSON(context.messageID) != nil
                         }
-                        // R1 确认制（D02 收紧，2026-10-04 体检）：ack 即焚不可逆，
-                        // 必须确认结果已编码并持久化（agentResultJSON 可回读）才回执
-                        // 销毁云端副本。落库校验失败时保留副本（云端留存 ≤7 天），
-                        // 下次启动 recoverIfNeeded 重领补写——不因本地保存失败丢结果。
-                        if repository.agentResultJSON(context.messageID) != nil {
+                        // R1 确认制（D02 收紧）：ack 即焚不可逆，按任务类型核验实际落库结果
+                        // （深度分析查 agentResultJSON，周期回放查 insightResultJSON/洞察档案）后再销毁云端副本。
+                        if persisted {
                             try? await client.ackResult(taskId: taskId)
                         } else {
-                            logger.error("云端结果落库校验失败，保留云端副本待重领 taskId=\(taskId, privacy: .public) messageId=\(context.messageID, privacy: .public)")
+                            logger.error("云端结果落库校验失败，保留云端副本待重领 taskId=\(taskId, privacy: .public) type=\(context.taskType, privacy: .public) messageId=\(context.messageID, privacy: .public)")
                         }
                         return
                     }
                     // completed 但无结果（结果已失效或被领取）：如实落败，不再挂到超时
-                    markDeepAnalysisFailed(
-                        sourceMessageID: context.messageID,
-                        summary: "云端结果已失效。重新提问即可重试。"
-                    )
+                    if context.taskType == "period_replay" {
+                        periodReplayFallbackHandler?(context)
+                    } else {
+                        markDeepAnalysisFailed(
+                            sourceMessageID: context.messageID,
+                            summary: "云端结果已失效。重新提问即可重试。"
+                        )
+                    }
                     return
                 case "failed", "cancelled", "expired":
                     logger.log("云端任务终态=\(status.status, privacy: .public) type=\(context.taskType, privacy: .public)")
+                    if !context.isSilent, repository.isUserCancelled(context.messageID) {
+                        return
+                    }
                     if context.taskType == "period_replay" {
-                        // 回放失败统一回落本地执行链（Coordinator 接管）：额度类失败由本地
-                        // 生成路径撞额度墙后落标准额度卡，其余按本地重试语义续跑——
-                        // 云端/本地同一套终态呈现。
-                        periodReplayProgressHandler?(context.messageID, "云端生成中断", "这次回放没有生成完整，稍后重试即可。")
-                        periodReplayFallbackHandler?(context.messageID)
+                        if !context.isSilent {
+                            periodReplayProgressHandler?(context.messageID, "云端生成中断", "这次回放没有生成完整，稍后重试即可。")
+                        }
+                        periodReplayFallbackHandler?(context)
                         return
                     }
                     let reason = status.failureReason?.isEmpty == false
@@ -384,12 +450,18 @@ final class HoloCloudAnalysisService {
                     markDeepAnalysisFailed(sourceMessageID: context.messageID, summary: reason)
                     return
                 default:
+                    if !context.isSilent, repository.isUserCancelled(context.messageID) {
+                        try? await client.cancel(taskId: taskId)
+                        return
+                    }
                     if context.taskType == "period_replay" {
-                        periodReplayProgressHandler?(
-                            context.messageID,
-                            "回放云端生成中…",
-                            "生成在云端进行，锁屏或离开 App 都不影响；完成后结果自动出现在这里。"
-                        )
+                        if !context.isSilent {
+                            periodReplayProgressHandler?(
+                                context.messageID,
+                                "回放云端生成中…",
+                                "生成在云端进行，锁屏或离开 App 都不影响；完成后结果自动出现在这里。"
+                            )
+                        }
                     } else {
                         repository.updateAgentMessageProgress(context.messageID, status: HoloAgentChatStatus(
                             title: "云端深度分析中…",
@@ -405,8 +477,11 @@ final class HoloCloudAnalysisService {
                 if case .httpError(let statusCode, _) = error, statusCode == 404 {
                     logger.log("云端任务已过期清理 taskId=\(taskId, privacy: .public)")
                     activeTasks[taskId] = nil
+                    if !context.isSilent, repository.isUserCancelled(context.messageID) {
+                        return
+                    }
                     if context.taskType == "period_replay" {
-                        periodReplayFallbackHandler?(context.messageID)
+                        periodReplayFallbackHandler?(context)
                     } else {
                         markDeepAnalysisFailed(
                             sourceMessageID: context.messageID,
@@ -426,8 +501,11 @@ final class HoloCloudAnalysisService {
         }
         logger.log("云端任务等待超时 taskId=\(taskId, privacy: .public)")
         try? await client.cancel(taskId: taskId)
+        if !context.isSilent, repository.isUserCancelled(context.messageID) {
+            return
+        }
         if context.taskType == "period_replay" {
-            periodReplayFallbackHandler?(context.messageID)
+            periodReplayFallbackHandler?(context)
         } else {
             markDeepAnalysisFailed(
                 sourceMessageID: context.messageID,
@@ -436,10 +514,25 @@ final class HoloCloudAnalysisService {
         }
     }
 
-    /// 是否有云端任务在途（深度分析或回放）。Coordinator 的本地单飞检查
-    /// 必须同时覆盖它：云端回放进行中时，新回放不得绕过排队并行本地生成。
+    /// 是否有云端任务在途（深度分析或回放）。
     var hasActiveTask: Bool {
         !activeTasks.isEmpty
+    }
+
+    /// 是否有用户主动发起的云端任务在途（静默自动回放不计入，用户主动请求可抢占让位）。
+    var hasActiveUserTask: Bool {
+        activeTasks.values.contains { !$0.isSilent }
+    }
+
+    /// 是否有同周期的静默云端回放在途。
+    func hasActiveSilentReplay(periodType: MemoryInsightPeriodType, start: Date, end: Date) -> Bool {
+        activeTasks.values.contains { ctx in
+            ctx.isSilent
+                && ctx.taskType == "period_replay"
+                && ctx.replayPeriodTypeRaw == periodType.rawValue
+                && ctx.replayPeriodStart == start.timeIntervalSince1970
+                && ctx.replayPeriodEnd == end.timeIntervalSince1970
+        }
     }
 
     /// 指定消息是否有在途云端任务（轮询中，或冷启动恢复后待领取）。
@@ -449,10 +542,44 @@ final class HoloCloudAnalysisService {
         activeTasks.values.contains { $0.messageID == messageID }
     }
 
-    /// 云端轨道快查（不触发上云）：flag 开启 + 隐私 v2 已同意 + 无并发任务。
-    /// Coordinator 据此决定回放先走云端还是本地；真正接管以 attempt 系列的完整检查为准。
-    func canTakeCloudTask() -> Bool {
-        HoloAIFeatureFlags.cloudDeepAnalysisEnabled && Self.privacyConsented && activeTasks.isEmpty
+    /// 云端轨道快查（不触发上云）：flag 开启 + 隐私 v2 已同意 + 无并发冲突任务。
+    /// 用户主动任务（forSilent = false）允许抢占静默后台回放；静默任务要求完全空闲。
+    func canTakeCloudTask(forSilent: Bool = false) -> Bool {
+        let slotAvailable = forSilent ? activeTasks.isEmpty : !hasActiveUserTask
+        return HoloAIFeatureFlags.cloudDeepAnalysisEnabled && Self.privacyConsented && slotAvailable
+    }
+
+    /// 用户点击停止时取消对应消息的在途云端任务，切断“已停止后又被云端迟到结果复活”的竞态。
+    func cancelActiveTasks(forMessageIDs messageIDs: Set<UUID>) {
+        guard !messageIDs.isEmpty else { return }
+        let matched = activeTasks.filter { messageIDs.contains($0.value.messageID) }.map(\.key)
+        guard !matched.isEmpty else { return }
+        for taskId in matched {
+            pollingTasks[taskId]?.cancel()
+            pollingTasks[taskId] = nil
+            activeTasks[taskId] = nil
+        }
+        cloudTaskSlotReleasedHandler?()
+        Task { [client] in
+            for taskId in matched {
+                try? await client.cancel(taskId: taskId)
+            }
+        }
+    }
+
+    /// 用户主动请求到来时，取消在途的后台静默回放，让出唯一云端任务位。
+    private func preemptSilentTasksIfNeeded() async {
+        let silentTaskIDs = activeTasks.filter { $0.value.isSilent }.map(\.key)
+        guard !silentTaskIDs.isEmpty else { return }
+        for taskId in silentTaskIDs {
+            pollingTasks[taskId]?.cancel()
+            pollingTasks[taskId] = nil
+            activeTasks[taskId] = nil
+        }
+        for taskId in silentTaskIDs {
+            try? await client.cancel(taskId: taskId)
+        }
+        logger.info("用户主动请求优先，已让出静默云端回放任务位 count=\(silentTaskIDs.count, privacy: .public)")
     }
 
     /// 回前台恢复轮询：锁屏期间轮询随进程挂起，云端结果在等领取。
@@ -661,15 +788,15 @@ final class HoloCloudAnalysisService {
         }
         var usedTitles = Set<String>()
         let sections = usableClaims.map { claim in
-            // v23：云端点破式标题（资产管家式提炼）优先；旧结果无此字段或模型
-            // 偷懒复述正文时，回退正文首句短标题（既有口径，零回归）。
+            // 仅采用经过反偷懒校验的独立语义标题（claimTitle）；没有独立标题时留空，
+            // 禁止机械截取正文前 14 字当大标题（2026-12-11 根治老病灶）。
             let modelTitle = HoloAgentResultRenderer.validatedClaimTitle(claim.claimTitle, body: claim.body)
             let title: String
             if let modelTitle, !usedTitles.contains(modelTitle) {
                 usedTitles.insert(modelTitle)
                 title = modelTitle
             } else {
-                title = HoloAgentResultRenderer.cloudSectionTitle(for: claim.body, usedTitles: &usedTitles)
+                title = ""
             }
             return HoloRenderedAgentSection(
                 title: title,

@@ -941,6 +941,16 @@ final class ChatMessageRepository: ObservableObject {
         messageForUpdate(messageId)?.agentResultJSON
     }
 
+    /// 周期回放结果 JSON 回读：云端回放 ack 前的落库校验，确认 insightResultJSON 已持久化再销毁云端副本。
+    func insightResultJSON(_ messageId: UUID) -> String? {
+        messageForUpdate(messageId)?.insightResultJSON
+    }
+
+    /// 检查消息是否已被用户手动停止，防止云端迟到结果覆盖复活。
+    func isUserCancelled(_ messageId: UUID) -> Bool {
+        messageForUpdate(messageId)?.messageType == ChatMessageType.userCancelled.rawValue
+    }
+
     /// Agent 恢复回填：按 message id 结束原 streaming 消息，并写入结构化 Agent 结果。
     func finalizeAgentMessage(_ messageId: UUID,
                               rendered: HoloRenderedAgentResult,

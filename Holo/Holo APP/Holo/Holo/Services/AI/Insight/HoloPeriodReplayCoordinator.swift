@@ -75,20 +75,38 @@ final class HoloPeriodReplayCoordinator {
                 isStreaming: true
             )
         }
-        cloud.periodReplayFinalizer = { [weak self] messageId, result, snapshotHash in
-            self?.finalizeCloudReplay(messageId: messageId, result: result, snapshotHash: snapshotHash)
+        cloud.periodReplayFinalizer = { [weak self] context, result in
+            self?.finalizeCloudReplay(context: context, result: result) ?? false
         }
-        cloud.periodReplayFallbackHandler = { [weak self] messageId in
+        cloud.periodReplayFallbackHandler = { [weak self] context in
             guard let self else { return }
-            guard let job = self.repository.periodReplayJob(messageId: messageId) else { return }
+            if context.isSilent {
+                if let typeRaw = context.replayPeriodTypeRaw,
+                   let periodType = MemoryInsightPeriodType(rawValue: typeRaw),
+                   let startTS = context.replayPeriodStart {
+                    HoloInsightAutoAttemptLedger().recordFailure(
+                        periodKey: HoloInsightAutoAttemptLedger.periodKey(
+                            periodType,
+                            start: Date(timeIntervalSince1970: startTS)
+                        )
+                    )
+                }
+                // 兼容老版本残留的静默占位消息：顺手清掉
+                if let legacyJob = self.repository.periodReplayJob(messageId: context.messageID), legacyJob.isSilent {
+                    self.repository.deleteMessage(context.messageID)
+                }
+                self.logger.error("[silent-cloud-failed] period=\(context.replayPeriodTypeRaw ?? "unknown")")
+                return
+            }
+            guard let job = self.repository.periodReplayJob(messageId: context.messageID) else { return }
             // 静默（自动）任务失败不留失败卡：撤掉占位并计入自动尝试账本
             if job.isSilent {
-                self.discardSilentJob(messageId: messageId, job: job)
+                self.discardSilentJob(messageId: context.messageID, job: job)
                 return
             }
             // 软退役（2026-11-10 东林拍板本地分析退役）：云端生成中断不再回落
             // 本地执行链——诚实失败卡，重试即重新走云端（与深度分析 9-11 口径一致）
-            self.markFailed(messageId: messageId, job: job, category: "CLOUD_INTERRUPTED")
+            self.markFailed(messageId: context.messageID, job: job, category: "CLOUD_INTERRUPTED")
         }
         cloud.cloudTaskSlotReleasedHandler = { [weak self] in
             // 云端任务位已释放：唤醒因单飞排队的回放（含云端失败回落后排队的那个）
@@ -100,13 +118,62 @@ final class HoloPeriodReplayCoordinator {
     /// 解析失败如实落失败卡（云端额度已消耗，不自动重跑本地避免双扣）。
     /// 成功时同步落洞察档案并发 memoryInsightDidGenerate——与本地轨道同一真相源
     /// （此后再次发起同周期回放会命中档案复用；摘要归纳/记忆候选提取同样吃到）。
+    /// - Returns: true 表示结果已确认持久化，调用方可安全发 ackResult 销毁云端副本。
     private func finalizeCloudReplay(
-        messageId: UUID,
-        result: HoloCloudAnalysisClient.StatusResponse.CloudResult,
-        snapshotHash: String?
-    ) {
-        guard var job = repository.periodReplayJob(messageId: messageId) else { return }
+        context: HoloCloudAnalysisService.TaskContext,
+        result: HoloCloudAnalysisClient.StatusResponse.CloudResult
+    ) -> Bool {
+        let messageId = context.messageID
+        let snapshotHash = context.snapshotHash
         let output = result.output ?? ""
+
+        // 真正静默的后台自动回放：没有聊天占位消息，成功后直接落洞察档案并通过广播补落成品卡
+        if context.isSilent, repository.periodReplayJob(messageId: messageId) == nil {
+            guard let typeRaw = context.replayPeriodTypeRaw,
+                  let periodType = MemoryInsightPeriodType(rawValue: typeRaw),
+                  let startTS = context.replayPeriodStart,
+                  let endTS = context.replayPeriodEnd else {
+                logger.error("[silent-cloud-missing-period] message=\(messageId.uuidString)")
+                return true
+            }
+            let start = Date(timeIntervalSince1970: startTS)
+            let end = Date(timeIntervalSince1970: endTS)
+            let periodKey = HoloInsightAutoAttemptLedger.periodKey(periodType, start: start)
+            switch MemoryInsightResponseParser.parseResult(output) {
+            case .success(let parsed):
+                var processed = MemoryInsightResponseParser.fillModuleHints(parsed)
+                if InsightFeatureFlags.rerankEnabled {
+                    let profile = InsightPreferenceProfileService.shared.loadProfile()
+                    processed = MemoryInsightPayload(
+                        title: processed.title,
+                        summary: processed.summary,
+                        cards: InsightCardReranker.rerank(processed.cards, with: profile),
+                        suggestedQuestions: processed.suggestedQuestions,
+                        usedMemoryIDs: processed.usedMemoryIDs
+                    )
+                }
+                var silentJob = HoloPeriodReplayJob(periodType: periodType, periodStart: start, periodEnd: end)
+                silentJob.isSilent = true
+                let archived = persistCloudInsight(
+                    job: silentJob,
+                    payload: processed,
+                    rawResponse: output,
+                    snapshotHash: snapshotHash ?? "cloud-silent-\(Int(startTS))"
+                )
+                if archived {
+                    HoloInsightAutoAttemptLedger().reset(periodKey: periodKey)
+                    logger.info("[silent-cloud-completed] period=\(periodType.rawValue)")
+                }
+                return archived
+            case .failure(let failure):
+                HoloInsightAutoAttemptLedger().recordFailure(periodKey: periodKey)
+                logger.error("[silent-cloud-parse-failed] period=\(periodType.rawValue) \(String(describing: failure), privacy: .public)")
+                // 解析失败属于终态，应 ack 清理云端，避免下次重启重复拉取同一份坏结果
+                return true
+            }
+        }
+
+        guard var job = repository.periodReplayJob(messageId: messageId) else { return true }
         switch MemoryInsightResponseParser.parseResult(output) {
         case .success(let parsed):
             job.attemptCount += 1
@@ -123,7 +190,7 @@ final class HoloPeriodReplayCoordinator {
                     usedMemoryIDs: processed.usedMemoryIDs
                 )
             }
-            persistCloudInsight(job: job, payload: processed, rawResponse: output, snapshotHash: snapshotHash)
+            _ = persistCloudInsight(job: job, payload: processed, rawResponse: output, snapshotHash: snapshotHash)
             finalizeSuccess(messageId: messageId, job: &job, payload: processed)
             if job.isSilent {
                 HoloInsightAutoAttemptLedger().reset(
@@ -131,6 +198,7 @@ final class HoloPeriodReplayCoordinator {
                 )
             }
             logger.info("[cloud-completed] message=\(messageId.uuidString)")
+            return repository.insightResultJSON(messageId) != nil
         case .failure(let failure):
             if job.isSilent {
                 discardSilentJob(messageId: messageId, job: job)
@@ -143,18 +211,20 @@ final class HoloPeriodReplayCoordinator {
                 )
             }
             logger.error("[cloud-parse-failed] message=\(messageId.uuidString) \(String(describing: failure), privacy: .public)")
+            return true
         }
     }
 
     /// 云端回放结果写入洞察档案（本地轨道 generateInsight 的等价落库动作）。
     /// snapshotHash 缺失（杀 App 恢复等旧上下文）时降级只落卡不落档案，不阻塞展示。
+    @discardableResult
     private func persistCloudInsight(
         job: HoloPeriodReplayJob,
         payload: MemoryInsightPayload,
         rawResponse: String,
         snapshotHash: String?
-    ) {
-        guard let snapshotHash, !snapshotHash.isEmpty else { return }
+    ) -> Bool {
+        guard let snapshotHash, !snapshotHash.isEmpty else { return false }
         let insightRepo = MemoryInsightRepository()
         guard let insight = try? insightRepo.saveGenerating(
             periodType: job.periodType,
@@ -163,7 +233,7 @@ final class HoloPeriodReplayCoordinator {
             snapshotHash: snapshotHash
         ) else {
             logger.error("[cloud-archive] 云端结果落洞察档案失败 period=\(job.periodType.rawValue)")
-            return
+            return false
         }
         do {
             try insightRepo.saveReady(
@@ -175,7 +245,7 @@ final class HoloPeriodReplayCoordinator {
             )
         } catch {
             logger.error("[cloud-archive] 洞察档案写入 ready 失败：\(error.localizedDescription)")
-            return
+            return false
         }
         NotificationCenter.default.post(
             name: .memoryInsightDidGenerate,
@@ -191,14 +261,15 @@ final class HoloPeriodReplayCoordinator {
                 "cards": MemoryInsightService.cardPayloads(from: payload)
             ]
         )
+        return true
     }
 
     var hasActiveUserReplay: Bool {
         !activeTasks.isEmpty
     }
 
-    /// 自动（用户没点按钮）的云端回放：聊天里只放一个助手占位，不写用户发言；
-    /// 失败不留失败卡，只计入自动尝试账本。**绝不回落本地生成**。
+    /// 自动（用户没点按钮）的云端回放：真正静默执行，不往聊天流插「正在生成」占位气泡、
+    /// 也不触发输入栏停止按钮；只有云端生成成功落档案后才静默补落成品卡。失败不留痕迹，只计入自动尝试账本。
     /// - Returns: 是否已发起（已有在途/已有可复用洞察/云端不可用都返回 false）
     @discardableResult
     func startSilently(
@@ -211,29 +282,31 @@ final class HoloPeriodReplayCoordinator {
             logger.info("[silent] 同周期已有在途任务，跳过 period=\(periodType.rawValue)")
             return false
         }
+        guard !HoloCloudAnalysisService.shared.hasActiveSilentReplay(
+            periodType: periodType, start: start, end: end
+        ) else {
+            logger.info("[silent] 同周期已有静默云端回放在途，跳过 period=\(periodType.rawValue)")
+            return false
+        }
         if await reusableInsight(periodType: periodType, start: start, end: end) != nil {
             return false
         }
-        guard HoloCloudAnalysisService.shared.canTakeCloudTask() else { return false }
+        guard HoloCloudAnalysisService.shared.canTakeCloudTask(forSilent: true) else { return false }
 
-        var job = HoloPeriodReplayJob(periodType: periodType, periodStart: start, periodEnd: end)
-        job.isSilent = true
-        let messageId = repository.addStreamingMessage(
-            role: "assistant",
-            parentMessageId: nil,
-            messageType: .periodReplay,
-            extractedDataJSON: job.json
-        )
-        logger.info("[silent-created] message=\(messageId.uuidString) period=\(periodType.rawValue)")
+        let virtualTaskMessageId = UUID()
+        logger.info("[silent-started] id=\(virtualTaskMessageId.uuidString) period=\(periodType.rawValue)")
         Task { @MainActor in
             let handled = await HoloCloudAnalysisService.shared.attemptPeriodReplay(
                 periodType: periodType,
                 start: start,
                 end: end,
-                sourceMessageID: messageId
+                sourceMessageID: virtualTaskMessageId,
+                isSilent: true
             )
-            if !handled, let current = self.repository.periodReplayJob(messageId: messageId) {
-                self.discardSilentJob(messageId: messageId, job: current)
+            if !handled, !HoloCloudAnalysisService.shared.hasActiveUserTask {
+                HoloInsightAutoAttemptLedger().recordFailure(
+                    periodKey: HoloInsightAutoAttemptLedger.periodKey(periodType, start: start)
+                )
             }
         }
         return true
@@ -503,12 +576,11 @@ final class HoloPeriodReplayCoordinator {
             if let onlyState, record.job.state != onlyState {
                 continue
             }
-            // 静默（自动）任务只走云端：由云端任务恢复接管，绝不进本地执行链；
-            // 云端已无对应任务且超过 20 分钟的孤儿占位直接收口，避免聊天里留下永远转圈的气泡。
+            // 静默（自动）占位消息（老版本升级遗留）：新版静默回放不再创建聊天占位气泡；
+            // 只要云端已无对应活跃任务即立刻清掉，绝不让孤儿「正在生成回放」卡在聊天里转圈。
             if record.job.isSilent {
-                let orphaned = !HoloCloudAnalysisService.shared.hasActiveTask
-                    && Date().timeIntervalSince(record.job.updatedAt) > Self.silentOrphanTimeout
-                if orphaned {
+                let hasCloudJob = HoloCloudAnalysisService.shared.isActiveTask(forMessageID: record.messageId)
+                if !hasCloudJob {
                     discardSilentJob(messageId: record.messageId, job: record.job)
                 }
                 continue
@@ -529,9 +601,8 @@ final class HoloPeriodReplayCoordinator {
             logger.debug("[dedupe] 已有执行任务 message=\(messageId.uuidString)")
             return
         }
-        // 云端回放/分析在途同样占用「单飞」：新回放排队等待，不并行本地生成
-        // （并行会导致双卡转圈与 memoryInsight 额度双耗）。
-        guard activeTasks.isEmpty, !HoloCloudAnalysisService.shared.hasActiveTask else {
+        // 云端用户主动任务在途占用「单飞」（后台静默回放可让位，不阻塞用户主动请求）
+        guard activeTasks.isEmpty, !HoloCloudAnalysisService.shared.hasActiveUserTask else {
             var queuedJob = job
             queuedJob.state = .waitingForForeground
             queuedJob.updatedAt = Date()

@@ -592,4 +592,37 @@ final class ChatMessageViewDataAgentResultTests: XCTestCase {
             followUpSuggestion: nil
         )
     }
+
+    func testAgentDeepAnalysisNarrativeModelStripsTruncatedBodyPrefixTitles() {
+        let result = HoloRenderedAgentResult(
+            title: "最近一个月入睡依然偏晚",
+            summary: "这个月整体作息偏晚，起伏很大。",
+            sections: [
+                HoloRenderedAgentSection(
+                    title: "但 27 个晚上",
+                    body: "但 27 个晚上，没有一晚是在零点前睡的，全部都在零点以后躺下。",
+                    confidence: 0.9
+                ),
+                HoloRenderedAgentSection(
+                    title: "这一个月里有 7 晚睡不足",
+                    body: "这一个月里有 7 晚睡不足 6 小时，最短的一晚 0.8 小时，最长的一晚 9.1 小时。",
+                    confidence: 0.9
+                ),
+                HoloRenderedAgentSection(
+                    title: "具体是哪几晚构成了那 7 个",
+                    body: "具体是哪几晚构成了那 7 个短夜、哪一晚只有 0.8 小时，记录里没有对应到日期，判断不了。",
+                    confidence: 0.9
+                ),
+            ],
+            evidenceReferences: []
+        )
+
+        let model = AgentDeepAnalysisNarrativeModel(result: result)
+
+        XCTAssertEqual(model.observations.count, 3)
+        XCTAssertTrue(
+            model.observations.allSatisfy { $0.title.isEmpty },
+            "截取正文前缀生成的脏标题必须全部清空，实际：\(model.observations.map(\.title))"
+        )
+    }
 }
