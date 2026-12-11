@@ -4,9 +4,102 @@
 // - 没有 markdown 渲染 → 列表/加粗记号一律剥掉，一段 = 一条 claim
 // - reportStructure 仅当文本带 `## 小节标题` 时生成；结尾「数据说明：」段进 disclosureNotes
 // - taskRange.label/start/end 必填（秒）；evidence 用 rows 形态携带事实清单（依据页可读）
-import { extractStats, statMatches } from "./numberCheck.js";
+import { stripNonStats, extractStats, extractCountedStats, statMatches } from "./numberCheck.js";
 
 const FORBIDDEN_DOTTED = /(?:health|finance|habit|task|goal|thought|memory|insight|profile|conversation|dynamic)\.[a-zA-Z_][a-zA-Z0-9_.]*/gi;
+
+const DOMAIN_PATTERNS = [
+  ["finance", /财务|支出|消费|花钱|花费|花销|开销|钱包|收入|账单|记账|预算|存款|省钱|房租|退款|金额|笔均|买单|外卖|餐饮|咖啡|奶茶|购物|网购|红包|转账|元（|\d+(?:\.\d+)?\s*[元块]/],
+  ["health", /健康|睡眠|睡觉|入睡|熬夜|早睡|失眠|睡得|睡了|睡不足|晚睡|零点前睡|深睡|浅睡|REM|步数|走路|运动|体征|心率|体重|站立|活动时长|醒来|起床|短夜|\d+\s*晚/],
+  ["habit", /习惯|打卡|坚持|连续天数|戒烟|冥想|阅读打卡|健身/],
+  ["task", /任务|待办|逾期|高优先级|日程/],
+  ["thought", /想法|日记|随想|情绪记录|笔记/],
+  ["goal", /目标|里程碑|重心校准|言行偏差/],
+];
+
+/** 从自然语言文本中识别涉及的领域集合 */
+export function inferTextDomains(text) {
+  const s = String(text ?? "");
+  const out = new Set();
+  for (const [domain, re] of DOMAIN_PATTERNS) {
+    if (re.test(s)) out.add(domain);
+  }
+  return out;
+}
+
+/** 识别事实条目的所属领域（优先看 section 标题，跨领域段或习惯并列消费看具体事实文本） */
+export function inferEntryDomains(entry) {
+  const section = String(entry?.section ?? "");
+  const text = String(entry?.text ?? "");
+  const out = new Set();
+  if (/^财务/.test(section)) return new Set(["finance"]);
+  if (/^健康/.test(section)) return new Set(["health"]);
+  if (/^习惯/.test(section)) {
+    out.add("habit");
+    if (/相关消费|\d+(?:\.\d+)?\s*元/.test(text)) out.add("finance");
+    return out;
+  }
+  if (section === "任务") return new Set(["task"]);
+  if (section === "想法记录") return new Set(["thought"]);
+  if (/^目标复盘|^重心/.test(section)) {
+    out.add("goal");
+    for (const d of inferTextDomains(text)) out.add(d);
+    return out;
+  }
+  // 「一起变化检查」「图表数据」「其他背景与口径」或无 section 的单测数据：按文本识别
+  for (const d of inferTextDomains(text)) out.add(d);
+  return out;
+}
+
+/** 粗粒度单位族：用于避免「7 晚 / 6 小时」按裸数字误撞「7 笔 / 6 元」 */
+function unitFamily(unit) {
+  const s = String(unit ?? "");
+  if (/^(?:元|块|¥)/.test(s)) return "money";
+  if (/^(?:小时|时)/.test(s)) return "hours";
+  if (/^(?:分钟|分)/.test(s)) return "minutes";
+  if (/^步/.test(s)) return "steps";
+  if (/^(?:晚|夜)/.test(s)) return "nights";
+  if (/^笔/.test(s)) return "tx_count";
+  if (/^(?:%|％)/.test(s)) return "percent";
+  return null;
+}
+
+function statsWithUnit(text) {
+  const out = [];
+  const stripped = stripNonStats(text);
+  // 直接从去日期文本中提取「数字 + 紧跟单位」，补足 extractStats 不带后缀单位的盲区
+  const re = /(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(万|千|[kK](?![a-zA-Z]))?\s*(元|块|小时|分钟|步|晚|夜|笔|次|天|个|条|%|％)?/g;
+  for (const m of stripped.matchAll(re)) {
+    let v = Number(m[1].replace(/,/g, ""));
+    if (m[2] === "万") v *= 10000;
+    else if (m[2] === "千" || m[2] === "k" || m[2] === "K") v *= 1000;
+    if (!Number.isFinite(v)) continue;
+    const hasDecimal = m[1].includes(".");
+    if (v < 10 && !hasDecimal && !m[3]) continue;
+    out.push({ value: v, family: unitFamily(m[3]) });
+  }
+  // 补充中文数字与计数提取，保持与 numberCheck 口径一致
+  for (const s of [...extractStats(text, { decimals: true }), ...extractCountedStats(text)]) {
+    const fam = unitFamily(String(s.raw ?? "").replace(/^[\d.,一二两三四五六七八九十百千万多余来几\s]+/, ""));
+    if (!out.some((x) => Math.abs(x.value - s.value) < 1e-6 && x.family === fam)) {
+      out.push({ value: s.value, family: fam });
+    }
+  }
+  return out;
+}
+
+function hasIntersection(a, b) {
+  for (const x of a) if (b.has(x)) return true;
+  return false;
+}
+
+function isEntryAllowedForDomains(entryDomains, allowedDomains) {
+  if (!allowedDomains || allowedDomains.size === 0) return true;
+  if (!entryDomains || entryDomains.size === 0) return true;
+  // 含财务标签的事实，除非问题/正文明确涉及财务，否则一律拦截（根治睡眠/健康报告带出财务依据）
+  if (entryDomains.has("finance") && !allowedDomains.has("finance")) return false;
+  return hasIntersection(entryDomains, allowedDomains);
+}
 
 /** 段落级清洗：剥掉会被 iOS sanitizer 整段干掉的记号 */
 export function sanitizeParagraphText(text) {
@@ -76,18 +169,41 @@ export function parseReport(text) {
   return { title, sections, loose, disclosure };
 }
 
-/** 段落 → 引用的事实编号（按数字命中匹配） */
-function citedFactIds(paragraph, entries) {
-  const nums = extractStats(paragraph, { decimals: true }).map((s) => s.value);
-  if (!nums.length) return [];
-  const ids = [];
+/** 段落 → 引用的事实编号（领域隔离 + 单位相容 + 数字命中；彻底杜绝跨领域裸数字碰瓷） */
+function citedFactIds(paragraph, entries, reportDomains) {
+  const paraStats = statsWithUnit(paragraph);
+  if (!paraStats.length) return [];
+  const paraDomains = inferTextDomains(paragraph);
+
+  const scored = [];
   for (const e of entries) {
-    if ((e.values ?? []).some((v) => nums.some((n) => statMatches({ value: n }, [v]) || statMatches({ value: v }, [n])))) {
-      ids.push(e.id);
+    const eDomains = inferEntryDomains(e);
+    if (!isEntryAllowedForDomains(eDomains, reportDomains)) continue;
+
+    const eStats = statsWithUnit(e.text);
+    const fallbackValues = (e.values ?? []).map((v) => ({ value: v, family: null }));
+    const candidates = eStats.length ? eStats : fallbackValues;
+
+    let hitCount = 0;
+    let unitBonus = 0;
+    for (const ps of paraStats) {
+      for (const cs of candidates) {
+        if (ps.family && cs.family && ps.family !== cs.family) continue;
+        if (statMatches({ value: ps.value }, [cs.value]) || statMatches({ value: cs.value }, [ps.value])) {
+          hitCount += 1;
+          if (ps.family && cs.family && ps.family === cs.family) unitBonus += 2;
+          break;
+        }
+      }
     }
-    if (ids.length >= 8) break;
+    if (hitCount > 0) {
+      const domainBonus = paraDomains.size > 0 && hasIntersection(eDomains, paraDomains) ? 3 : 0;
+      scored.push({ id: e.id, score: hitCount * 2 + unitBonus + domainBonus });
+    }
   }
-  return ids;
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 8).map((x) => x.id);
 }
 
 /**
@@ -121,7 +237,7 @@ export function anchorComponents(components, sections, textById) {
   return out;
 }
 
-export function mapReportToResult({ reportText, sheet, window, snapshotCoverage }) {
+export function mapReportToResult({ reportText, sheet, window, question = "", snapshotCoverage }) {
   const parsed = parseReport(reportText);
   const paragraphs = [...parsed.loose, ...parsed.sections.flatMap((s) => s.paragraphs)];
   const title = parsed.title || "深度分析";
@@ -177,10 +293,14 @@ export function mapReportToResult({ reportText, sheet, window, snapshotCoverage 
     }
   }
 
-  // 证据全集 = 报告段落实际引用到的事实（按出现顺序，上限 20；iOS 依据页最多展示 8 条）
-  const citedIds = new Set(bodyParagraphs.flatMap((p) => citedFactIds(p, sheet.entries ?? [])));
-  const citedEntries = (sheet.entries ?? []).filter((e) => citedIds.has(e.id)).slice(0, 20);
-  const evidenceEntries = citedEntries.length ? citedEntries : (sheet.entries ?? []).slice(0, 8);
+  // 证据全集 = 报告段落实际引用到的同领域事实（按相关性排序，上限 20；iOS 依据页最多展示 8 条）
+  // 领域集合由「用户问题 + 报告标题 + 导语 + 正文」共同决定：单领域问题（如睡眠）绝不混入财务依据
+  const reportDomains = inferTextDomains([question, title, narrativeSummary, ...bodyParagraphs].join("\n"));
+  const allEntries = sheet.entries ?? [];
+  const citedIds = new Set(bodyParagraphs.flatMap((p) => citedFactIds(p, allEntries, reportDomains)));
+  const citedEntries = allEntries.filter((e) => citedIds.has(e.id)).slice(0, 20);
+  const fallbackEntries = allEntries.filter((e) => isEntryAllowedForDomains(inferEntryDomains(e), reportDomains)).slice(0, 8);
+  const evidenceEntries = citedEntries.length ? citedEntries : fallbackEntries;
   const evidence = evidenceEntries.map((e) => ({
     kind: "rows",
     metricKey: e.id,
