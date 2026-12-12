@@ -51,7 +51,7 @@ final class HealthInsightScheduler {
         cache: HealthInsightCache? = nil,
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = { Date() },
-        isConsentGranted: @escaping () -> Bool = { HoloAIFeatureFlags.aiDataProcessingConsentGranted }
+        isConsentGranted: (() -> Bool)? = nil
     ) {
         self.service = service ?? HealthInsightGenerationService(
             contextBuilder: HealthInsightContextBuilder(dataSource: HoloHealthInsightDataSource()),
@@ -60,7 +60,7 @@ final class HealthInsightScheduler {
         self.cache = cache ?? .shared
         self.defaults = defaults
         self.now = now
-        self.isConsentGranted = isConsentGranted
+        self.isConsentGranted = isConsentGranted ?? { HoloAIFeatureFlags.aiDataProcessingConsentGranted }
     }
 
     // MARK: - 触发入口

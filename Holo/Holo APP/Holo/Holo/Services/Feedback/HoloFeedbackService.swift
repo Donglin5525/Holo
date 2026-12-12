@@ -158,7 +158,7 @@ final class HoloFeedbackService {
 enum FeedbackImageCompressor {
 
     /// 单张截图上限（后端 1.5MB 余量之内）
-    static let maxBytes = 1_000_000
+    nonisolated static let maxBytes = 1_000_000
 
     /// 压缩截图：降采样到最长边 2400 + 循环降质直到 ≤1MB。
     /// 重绘（draw 进 renderer）同时剥离 EXIF 元数据，包括照片的 GPS 位置信息。

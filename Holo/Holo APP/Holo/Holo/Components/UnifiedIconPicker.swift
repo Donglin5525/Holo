@@ -45,13 +45,18 @@ struct UnifiedIconGrid: View {
         self._tab = State(initialValue: EmojiCatalog.isEmojiIcon(currentIcon) ? .emoji : .classic)
     }
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 5)
+    /// 自适应列宽：iPhone 竖屏自然 5 列，iPad 宽屏/分屏自动扩展至 7–10 列，避免宽屏下图标磁贴被拉稀
+    private let columns = [GridItem(.adaptive(minimum: 56, maximum: 72), spacing: 12)]
 
-    /// 当前图标既不是 emoji 也不在精选集（存量 SF Symbol / 历史资产），顶部单独展示避免「看不见自己选了什么」
+    /// 当前图标既不是 emoji 也不在精选集（存量未收录 SF Symbol / 历史资产），顶部单独展示避免「看不见自己选了什么」
+    private var resolvedCurrentIcon: String {
+        UnifiedIconCatalog.resolvedIconName(currentIcon)
+    }
+
     private var needsFallback: Bool {
-        !currentIcon.isEmpty
-            && !EmojiCatalog.isEmojiIcon(currentIcon)
-            && !UnifiedIconCatalog.contains(currentIcon)
+        !resolvedCurrentIcon.isEmpty
+            && !EmojiCatalog.isEmojiIcon(resolvedCurrentIcon)
+            && !UnifiedIconCatalog.contains(resolvedCurrentIcon)
     }
 
     var body: some View {
@@ -87,7 +92,7 @@ struct UnifiedIconGrid: View {
     }
 
     private var emojiGrid: some View {
-        EmojiCatalogGrid(currentIcon: currentIcon) { emoji in
+        EmojiCatalogGrid(currentIcon: currentIcon, embedded: emojiPaneMaxHeight != nil) { emoji in
             onSelect(emoji)
         }
     }
@@ -101,7 +106,7 @@ struct UnifiedIconGrid: View {
                     VStack(alignment: .leading, spacing: HoloSpacing.md) {
                         sectionHeader(title: String(localized: "当前图标"), icon: "circle.dashed")
                         LazyVGrid(columns: columns, spacing: 10) {
-                            iconCell(name: currentIcon, label: String(localized: "当前"), isAsset: UnifiedIconCatalog.isAssetIcon(currentIcon))
+                            iconCell(name: resolvedCurrentIcon, label: String(localized: "当前"), isAsset: UnifiedIconCatalog.isAssetIcon(resolvedCurrentIcon))
                         }
                     }
                 }
@@ -125,7 +130,7 @@ struct UnifiedIconGrid: View {
     private func sectionHeader(title: String, icon: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 14, weight: .regular))
                 .foregroundColor(.holoPrimary)
             Text(title)
                 .font(.holoLabel)
@@ -134,7 +139,7 @@ struct UnifiedIconGrid: View {
     }
 
     private func iconCell(name: String, label: String, isAsset: Bool) -> some View {
-        let isSelected = currentIcon == name
+        let isSelected = resolvedCurrentIcon == name
         return Button {
             onSelect(name)
         } label: {
@@ -144,7 +149,7 @@ struct UnifiedIconGrid: View {
                         .fill(isSelected ? Color.holoPrimary.opacity(0.14) : Color.holoCardBackground)
                         .frame(width: 52, height: 52)
 
-                    entityIconGlyph(name, size: 22, color: isSelected ? .holoPrimary : .holoTextPrimary)
+                    entityIconGlyph(name, size: 25, color: isSelected ? .holoPrimary : .holoTextPrimary)
                 }
                 .overlay(
                     RoundedRectangle(cornerRadius: HoloRadius.md)
@@ -217,6 +222,60 @@ struct UnifiedIconPickerSheet<Footer: View>: View {
 extension UnifiedIconPickerSheet where Footer == EmptyView {
     init(currentIcon: String, onSelect: @escaping (String) -> Void) {
         self.init(currentIcon: currentIcon, onSelect: onSelect) { EmptyView() }
+    }
+}
+
+// MARK: - 统一 12 色纸本双模调色盘（iPhone 6×2 / iPad 宽屏自适应不拉稀）
+
+/// 全 App 实体共用的 12 色精选双模调色盘网格。
+/// - iPhone 紧凑宽：固定 6 列 × 2 行，左右饱满对齐；
+/// - iPad 常规宽 / 分屏：自适应列宽（42–50pt），宽屏下 12 色舒展排布、绝不拉出巨型空隙；
+/// - 每个色点保底 44pt 触控热区，附中文色名无障碍标签。
+struct HoloColorPaletteGrid: View {
+    let selectedHex: String
+    var dotSize: CGFloat = 34
+    let onSelect: (String) -> Void
+
+    #if canImport(UIKit)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    private var columns: [GridItem] {
+        #if canImport(UIKit)
+        if horizontalSizeClass == .regular {
+            return [GridItem(.adaptive(minimum: max(dotSize + 10, 44), maximum: 52), spacing: 10)]
+        }
+        #endif
+        return Array(repeating: GridItem(.flexible(), spacing: 8), count: 6)
+    }
+
+    var body: some View {
+        let normalizedSelected = HoloEntityPalette.normalizedHex(selectedHex)
+        LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(HoloEntityPalette.swatches) { swatch in
+                let isSelected = normalizedSelected == swatch.lightHex
+                Button {
+                    HapticManager.selection()
+                    onSelect(swatch.lightHex)
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(swatch.color)
+                            .frame(width: dotSize, height: dotSize)
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: max(12, dotSize * 0.4), weight: .bold))
+                                .foregroundColor(.white)
+                        }
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(swatch.name))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
     }
 }
 

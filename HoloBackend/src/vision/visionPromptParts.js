@@ -10,3 +10,16 @@ export const VISION_CLOSING_REMINDER =
 export function visionCaptionLine(caption) {
   return caption ? `\n\n用户随图附言：「${caption}」` : "\n\n用户没有附言。";
 }
+
+const MAX_CUSTOM_CATEGORIES_HINT_CHARS = 3000;
+
+/** 用户自定义记账分类提示段（可选）：让识图模型优先对齐用户自建的一级/二级分类名。 */
+export function visionCustomCategoriesLine(hint) {
+  if (typeof hint !== "string") return "";
+  const trimmed = hint.trim();
+  if (!trimmed) return "";
+  const bounded = trimmed.length > MAX_CUSTOM_CATEGORIES_HINT_CHARS
+    ? trimmed.slice(0, MAX_CUSTOM_CATEGORIES_HINT_CHARS)
+    : trimmed;
+  return `\n\n用户自定义记账分类（若图中消费/收入语义符合下列自建分类，优先将 normalizedCategoryCandidate / semanticCategoryHint 对齐到对应分类原文）：\n${bounded}`;
+}

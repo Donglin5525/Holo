@@ -13,7 +13,7 @@ import os.log
 
 // MARK: - 通知名称
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 习惯数据变更通知（新增/编辑/删除习惯或记录时发送）
     static let habitDataDidChange = Notification.Name("habitDataDidChange")
 
@@ -617,13 +617,23 @@ class HabitRepository: ObservableObject {
         // 查找今日记录
         if let existingRecord = findTodayCheckInRecord(for: habit) {
             // 切换完成状态（取消打卡保留原备注）
-            let oldCompleted = existingRecord.isCompleted, oldNote = existingRecord.note
+            let oldCompleted = existingRecord.isCompleted, oldNote = existingRecord.note, oldDate = existingRecord.date
             existingRecord.isCompleted.toggle()
-            if existingRecord.isCompleted, let note, !note.isEmpty {
-                existingRecord.note = note
+            if existingRecord.isCompleted {
+                if !existingRecord.isRetroactive && existingRecord.date > Date() {
+                    existingRecord.date = Date()
+                }
+                if let note, !note.isEmpty {
+                    existingRecord.note = note
+                }
             }
             do { try context.save() }
-            catch { existingRecord.isCompleted = oldCompleted; existingRecord.note = oldNote; throw error }
+            catch {
+                existingRecord.isCompleted = oldCompleted
+                existingRecord.note = oldNote
+                existingRecord.date = oldDate
+                throw error
+            }
             notifyDataChange(habitId: habit.id)
             // 产品埋点：仅成功打卡记事件（撤销打卡不打），经通知总线送达主 App 侧
             if existingRecord.isCompleted {
@@ -887,6 +897,52 @@ class HabitRepository: ObservableObject {
         return .success(streakBefore: streakBefore, streakAfter: streakAfter)
     }
 
+    /// 补签窗口内已被补录的日子（升序，元素为 startOfDay）
+    func retroactiveDaysInWindow(for habit: Habit) -> [Date] {
+        guard retroactiveSupported(habit) else { return [] }
+        let calendar = Calendar.current
+        return retroactiveWindowDays(for: habit, calendar: calendar).filter { retroactiveRecord(for: habit, on: $0) != nil }
+    }
+
+    /// 该日的补录记录（最近一条；没有则 nil）。归属日与补录写入同口径。
+    func retroactiveRecord(for habit: Habit, on day: Date) -> HabitRecord? {
+        let dayStart = Calendar.current.startOfDay(for: day)
+        return records(for: habit, on: dayStart)
+            .filter { $0.isRetroactive && $0.deletedAt == nil && (habit.isCheckInType ? $0.isCompleted : true) }
+            .max { $0.createdAt < $1.createdAt }
+    }
+
+    /// 撤销一次补录：打卡型翻回未完成（与当日取消打卡同形态），数值型删除这条补录记录。
+    /// - Returns: 是否撤销了记录（false = 该日没有可撤销的补录，不抛错）
+    @discardableResult
+    func undoRetroactiveCheckIn(for habit: Habit, on day: Date) throws -> Bool {
+        guard let record = retroactiveRecord(for: habit, on: day) else { return false }
+        let consumedAt = record.createdAt
+        if habit.isCheckInType {
+            record.isCompleted = false
+            record.isRetroactive = false
+            try context.save()
+        } else {
+            try deleteRecord(record)
+        }
+        // 额度与扣减同口径：Plus 无限，不退；免费用户退回补录当月的次数
+        if !HoloEntitlementState.shared.isPlusActive {
+            HabitRetroactiveQuota.refund(consumedAt: consumedAt)
+        }
+        notifyDataChange(habitId: habit.id)
+        return true
+    }
+
+    /// 补签窗口内的全部日子（升序）：最近 N 天的过去日期，不早于习惯创建日
+    private func retroactiveWindowDays(for habit: Habit, calendar: Calendar) -> [Date] {
+        let today = habit.currentDay(calendar: calendar)
+        let createdDay = habit.creationDay(calendar: calendar)
+        return stride(from: -(HabitRetroactivePolicy.lookbackDays - 1), through: -1, by: 1).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today), day >= createdDay else { return nil }
+            return day
+        }
+    }
+
     /// 该习惯是否支持补签：打卡型/数值型的好习惯（坏习惯不参与）
     private func retroactiveSupported(_ habit: Habit) -> Bool {
         guard !habit.isBadHabit else { return false }
@@ -933,6 +989,22 @@ class HabitRepository: ObservableObject {
     /// 归属到 day 的全部有效记录（按 date 倒序）
     func records(for habit: Habit, on day: Date) -> [HabitRecord] {
         records(for: habit, from: day, through: day)
+    }
+
+    /// 该习惯全部「已完成」记录的归属日集合（一次 fetch）。
+    /// 主线程治理（2026-12-06）：连续天数倒查原先逐日 `hasCompletedRecord`，每天一次 Core Data
+    /// fetch，连续 N 天就是 N 次；真机录制里记一笔习惯光重算连续天数就占主线程约 360ms。
+    /// 口径与 `fetchRecords` 一致：同样的去重，实时记录按结算时间归属、整日坐标记录原样返回。
+    func completedDaySet(for habit: Habit) -> Set<Date> {
+        let calendar = Calendar.current
+        let dayEnd = habit.dayEndMinutes
+        var days = Set<Date>()
+        for row in getRecords(for: habit, in: nil) where row.isCompleted {
+            days.insert(dayEnd == 0
+                ? calendar.startOfDay(for: row.date)
+                : row.attributedDay(dayEndMinutes: dayEnd, calendar: calendar))
+        }
+        return days
     }
 
     /// day 是否有完成打卡（连续天数逐日倒查、补签幂等共用）
@@ -1169,6 +1241,7 @@ class HabitRepository: ObservableObject {
         guard habit.isCheckInType else { return 0 }
 
         let calendar = Calendar.current
+        let completedDays = completedDaySet(for: habit)
         var streak = 0
         var checkDate = habit.currentDay(calendar: calendar)
 
@@ -1190,7 +1263,7 @@ class HabitRepository: ObservableObject {
                 let dayStart = checkDate
                 guard dayStart >= creationDay else { break }
 
-                if hasCompletedRecord(for: habit, on: dayStart) {
+                if completedDays.contains(calendar.startOfDay(for: dayStart)) {
                     // 有打卡记录（做了坏事）→ 中断连续控制
                     break
                 } else if habit.isDayPaused(dayStart) {
@@ -1221,7 +1294,7 @@ class HabitRepository: ObservableObject {
         for _ in 0..<maxLookback {
             let dayStart = checkDate
 
-            if hasCompletedRecord(for: habit, on: dayStart) {
+            if completedDays.contains(calendar.startOfDay(for: dayStart)) {
                 streak += 1
             } else if habit.isDayPaused(dayStart) {
                 // 冻结日：不算断、不计数，继续向前（暂停当天已打卡的场景在上方 hasRecord 分支正常计数）
@@ -1276,14 +1349,8 @@ class HabitRepository: ObservableObject {
     /// 某日期所属自然周期的 [start, end) 区间（.weekOfYear=自然周 / .month=自然月）。
     /// streak 与习惯提醒调度共用，保证周期切分口径一致。
     static func periodInterval(periodComponent: Calendar.Component, containing date: Date, calendar: Calendar) -> (start: Date, end: Date)? {
-        let start: Date?
-        if periodComponent == .weekOfYear {
-            start = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date))
-        } else {
-            start = calendar.date(from: calendar.dateComponents([.year, .month], from: date))
-        }
-        guard let start, let end = calendar.date(byAdding: periodComponent, value: 1, to: start) else { return nil }
-        return (start, end)
+        guard let interval = calendar.dateInterval(of: periodComponent, for: date) else { return nil }
+        return (interval.start, interval.end)
     }
 
     /// 统计 [start, end) 范围内的不同打卡天数（按归属日）。
@@ -1311,7 +1378,7 @@ class HabitRepository: ObservableObject {
         periodComponent: Calendar.Component,
         periodCount: (Habit, Date, Date) -> Int
     ) -> Int {
-        let calendar = Calendar.current
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let today = habit.currentDay(calendar: calendar)
 
         // 计算当前周期区间（切分口径与提醒调度共用，见 periodInterval）
@@ -1328,10 +1395,11 @@ class HabitRepository: ObservableObject {
         if currentCount >= target {
             checkPeriodStart = currentPeriodStart
         } else {
-            guard let prevPeriod = calendar.date(byAdding: periodComponent, value: -1, to: currentPeriodStart) else {
+            guard let prevPeriod = Self.periodInterval(periodComponent: periodComponent,
+                                                       containing: currentPeriodStart.addingTimeInterval(-1), calendar: calendar) else {
                 return 0
             }
-            checkPeriodStart = prevPeriod
+            checkPeriodStart = prevPeriod.start
         }
 
         var streak = 0
@@ -1340,18 +1408,22 @@ class HabitRepository: ObservableObject {
         let creationDay = habit.creationDay(calendar: calendar)
 
         for _ in 0..<maxLookback {
-            guard let periodEnd = calendar.date(byAdding: periodComponent, value: 1, to: checkPeriodStart) else { break }
+            guard let period = Self.periodInterval(periodComponent: periodComponent,
+                                                   containing: checkPeriodStart, calendar: calendar) else { break }
+            let periodEnd = period.end
             guard periodEnd > creationDay else { break }
             // 整个周期都落在暂停窗口内 → 不参与判定（冻结：不断、不涨）
             if isPeriodFullyPaused(habit, periodStart: checkPeriodStart, periodEnd: periodEnd, calendar: calendar) {
-                guard let prevPeriod = calendar.date(byAdding: periodComponent, value: -1, to: checkPeriodStart) else { break }
-                checkPeriodStart = prevPeriod
+                guard let prevPeriod = Self.periodInterval(periodComponent: periodComponent,
+                                                           containing: checkPeriodStart.addingTimeInterval(-1), calendar: calendar) else { break }
+                checkPeriodStart = prevPeriod.start
                 continue
             }
             // 部分冻结的周期：冻结日不承担打卡义务，目标按可打卡天数比例折算（向上取整）。
             // 暂停横跨周格时（如周日为一周之始，9/28~10/4 盖住上礼拜 6/7 天），砍剩一两天的
             // 周期仍按满额目标判负必然误伤——冻结语义必须同时作用于天数和目标。
-            let periodDays = calendar.dateComponents([.day], from: checkPeriodStart, to: periodEnd).day ?? 0
+            let periodDays = periodComponent == .weekOfYear ? HabitFrequency.weekly.periodDays
+                : calendar.dateComponents([.day], from: checkPeriodStart, to: periodEnd).day ?? 0
             let lastDay = calendar.date(byAdding: .day, value: -1, to: periodEnd) ?? checkPeriodStart
             let frozenDays = pausedDayCount(for: habit, in: checkPeriodStart...lastDay)
             let effectiveTarget: Int
@@ -1364,8 +1436,9 @@ class HabitRepository: ObservableObject {
             guard count >= effectiveTarget else { break }
 
             streak += 1
-            guard let prevPeriod = calendar.date(byAdding: periodComponent, value: -1, to: checkPeriodStart) else { break }
-            checkPeriodStart = prevPeriod
+            guard let prevPeriod = Self.periodInterval(periodComponent: periodComponent,
+                                                       containing: checkPeriodStart.addingTimeInterval(-1), calendar: calendar) else { break }
+            checkPeriodStart = prevPeriod.start
         }
 
         return streak
@@ -1491,12 +1564,12 @@ class HabitRepository: ObservableObject {
     }
 
     /// 本周（含今日）各习惯逐日完成情况，供磁贴点阵一次取用
-    /// 返回 habitId -> [当天是否有记录]，下标 0 = 本周第一天（跟随系统 firstWeekday），末位 = 今天。
+    /// 返回 habitId -> [当天是否有记录]，下标 0 = 本周第一天（习惯设置），末位 = 今天。
     /// 周格按自然日排布；记录按各习惯的结算时间归属到格子
     func getWeekCompletionPatterns() -> [UUID: [Bool]] {
         guard isReady, !activeHabits.isEmpty else { return [:] }
 
-        let calendar = Calendar.current
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let today = calendar.startOfDay(for: Date())
         guard let week = calendar.dateInterval(of: .weekOfYear, for: today) else { return [:] }
         let dayEndById = Dictionary(activeHabits.map { ($0.id, $0.dayEndMinutes) }, uniquingKeysWith: { first, _ in first })
@@ -1514,18 +1587,18 @@ class HabitRepository: ObservableObject {
         let records = (try? context.fetch(request)) ?? []
         guard !records.isEmpty else { return [:] }
 
-        let dayCount = calendar.dateComponents([.day], from: week.start, to: today).day ?? 0
-        let totalDays = dayCount + 1
-        var hitDaysByHabit: [UUID: Set<Int>] = [:]
+        let days = (0...HabitStatsDisplaySettings.weekdayColumn(for: today, calendar: calendar)).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: week.start).map { calendar.startOfDay(for: $0) }
+        }
+        var hitDaysByHabit: [UUID: Set<Date>] = [:]
         for record in records {
             guard let dayEnd = dayEndById[record.habitId] else { continue }
             let recordDay = record.attributedDay(dayEndMinutes: dayEnd, calendar: calendar)
-            let day = calendar.dateComponents([.day], from: week.start, to: recordDay).day ?? 0
-            guard day >= 0, day < totalDays else { continue }
-            hitDaysByHabit[record.habitId, default: []].insert(day)
+            guard recordDay >= week.start, recordDay <= today else { continue }
+            hitDaysByHabit[record.habitId, default: []].insert(recordDay)
         }
         return hitDaysByHabit.mapValues { hitDays in
-            (0..<totalDays).map { hitDays.contains($0) }
+            days.map { hitDays.contains($0) }
         }
     }
 

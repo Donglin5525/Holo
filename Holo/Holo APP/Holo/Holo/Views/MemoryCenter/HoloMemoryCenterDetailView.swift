@@ -151,6 +151,12 @@ struct HoloMemoryCenterDetailView: View {
             await viewModel.load()
             if viewModel.autoOpenEdit { viewModel.showEditSheet = true }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $viewModel.showEditSheet) {
             if case .loaded(let record, _, _) = viewModel.state {
                 HoloMemoryEditView(originalRecord: record) { statement in
@@ -168,27 +174,77 @@ struct HoloMemoryCenterDetailView: View {
                 }
             )
         }
+        #endif
     }
 
-    private var navBar: some View {
-        HStack(spacing: HoloSpacing.sm) {
-            Button(action: { dismiss() }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.holoToolText)
-                    .frame(width: 34, height: 34)
-                    .background(Color.holoToolSurface, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
+    #if os(macOS)
+    private enum MacMemoryDetailSheet: Identifiable {
+        case edit
+        case inaccurate
+        case deleteConfirm
+        case evidence(HoloMemoryEvidenceRef)
+
+        var id: String {
+            switch self {
+            case .edit: return "edit"
+            case .inaccurate: return "inaccurate"
+            case .deleteConfirm: return "deleteConfirm"
+            case .evidence(let e): return "evidence-\(e.id)"
             }
-            .accessibilityLabel("返回")
-            Text("这条记忆")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.holoToolText)
-                .padding(.leading, 4)
-            Spacer()
         }
-        .padding(.horizontal, HoloSpacing.md)
-        .frame(height: 50)
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacMemoryDetailSheet?> {
+        Binding(
+            get: {
+                if viewModel.showEditSheet { return .edit }
+                if viewModel.showInaccurateSheet { return .inaccurate }
+                if viewModel.showDeleteConfirm { return .deleteConfirm }
+                if let e = selectedEvidence { return .evidence(e) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if viewModel.showEditSheet { viewModel.showEditSheet = false; return }
+                if viewModel.showInaccurateSheet { viewModel.showInaccurateSheet = false; return }
+                if viewModel.showDeleteConfirm { viewModel.showDeleteConfirm = false; return }
+                if selectedEvidence != nil { selectedEvidence = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacMemoryDetailSheet) -> some View {
+        switch sheet {
+        case .edit:
+            if case .loaded(let record, _, _) = viewModel.state {
+                HoloMemoryEditView(originalRecord: record) { statement in
+                    await viewModel.perform(.correct(statement: statement))
+                    return viewModel.notice == nil
+                }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 420, idealHeight: 500)
+            }
+        case .inaccurate:
+            HoloMemoryInaccurateFeedbackSheet(
+                onCancel: { viewModel.showInaccurateSheet = false },
+                onSubmit: { reason, _ in
+                    viewModel.showInaccurateSheet = false
+                    Task { await viewModel.perform(.markInaccurate(reason: reason)) }
+                }
+            )
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 380, idealHeight: 440)
+        case .deleteConfirm:
+            deleteConfirmSheet
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 340, idealHeight: 400)
+        case .evidence(let evidence):
+            sourcePreviewSheet(evidence)
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 420, idealHeight: 500)
+        }
+    }
+    #endif
+
+    private var navBar: some View {
+        HoloPageHeader(title: "这条记忆", style: .compact, onBack: { dismiss() })
     }
 
     @ViewBuilder
@@ -266,10 +322,12 @@ struct HoloMemoryCenterDetailView: View {
             .padding(.horizontal, HoloSpacing.page)
             .padding(.bottom, 28)
         }
+        #if !os(macOS)
         .sheet(isPresented: $viewModel.showDeleteConfirm) { deleteConfirmSheet }
         .sheet(item: $selectedEvidence) { evidence in
             sourcePreviewSheet(evidence)
         }
+        #endif
     }
 
     // MARK: - 依据段
@@ -556,7 +614,8 @@ struct HoloMemoryCenterDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.holoToolBackground)
         .presentationDragIndicator(.hidden)
-        .presentationDetents([.medium])
+        // 弹层高度跟内容走：内容多时不再卡在半屏被切掉
+        .holoContentFittedSheet()
         .task(id: evidence.id) {
             liveEvidenceText = await HoloMemoryEvidenceSourceLookup.liveText(for: evidence)
         }
@@ -597,14 +656,14 @@ struct HoloMemoryCenterDetailView: View {
                 Button {
                     viewModel.showInaccurateSheet = true
                 } label: {
-                    Text("不对")
+                    Text(HoloMemoryActionCopy.inaccurate)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color.holoToolText)
                         .frame(width: 76, height: 46)
                         .background(Color.holoToolSurface, in: RoundedRectangle(cornerRadius: HoloRadius.md))
                         .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
                 }
-                .accessibilityLabel("不对")
+                .accessibilityLabel(HoloMemoryActionCopy.inaccurate)
             }
 
             if hasOverflowActions(projection) {

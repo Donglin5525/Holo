@@ -16,6 +16,7 @@
 import SwiftUI
 
 struct StickerConfirmEditorView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: StickerMakerModel
     /// 底部主按钮文案（场景差异）
     var useTitle: String = String(localized: "使用这张贴纸")
@@ -119,10 +120,10 @@ struct StickerConfirmEditorView: View {
             pinchBase = model.scale
             model.schedulePreviewRender()
         }
-        .onChange(of: model.previewInputsStamp) { _ in model.schedulePreviewRender() }
-        .onChange(of: model.borderStyle) { _ in model.schedulePreviewRender() }
-        .onChange(of: model.borderWeight) { _ in model.schedulePreviewRender() }
-        .onChange(of: model.showOriginal) { _ in }
+        .onChange(of: model.previewInputsStamp) { model.schedulePreviewRender() }
+        .onChange(of: model.borderStyle) { model.schedulePreviewRender() }
+        .onChange(of: model.borderWeight) { model.schedulePreviewRender() }
+        .onChange(of: model.showOriginal) { }
     }
 
     /// 修边画布几何真源：工作图像素尺寸（mask 与工作图同尺寸）
@@ -353,7 +354,7 @@ struct StickerConfirmEditorView: View {
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color.holoToolInset)
             if model.showOriginal, let original = model.originalPreview() {
-                Image(uiImage: UIImage(cgImage: original))
+                Image(decorative: original, scale: 1.0)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
@@ -361,7 +362,7 @@ struct StickerConfirmEditorView: View {
                     .offset(allowsPositionAdjust ? model.offset : .zero)
                     .padding(14)
             } else if let preview = model.renderedPreview {
-                Image(uiImage: UIImage(cgImage: preview))
+                Image(decorative: preview, scale: 1.0)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
@@ -377,7 +378,7 @@ struct StickerConfirmEditorView: View {
         .background {
             GeometryReader { g in
                 Color.clear.onAppear { previewSize = g.size }
-                    .onChange(of: g.size) { previewSize = $0 }
+                    .onChange(of: g.size) { _, newSize in previewSize = newSize }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -403,7 +404,7 @@ struct StickerConfirmEditorView: View {
         .overlay(alignment: .topLeading) {
             if allowsPositionAdjust && hasTransform {
                 Button {
-                    withAnimation(.easeOut(duration: 0.18)) {
+                    withAnimation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion)) {
                         model.resetTransform()
                         dragBase = .zero
                         pinchBase = 1

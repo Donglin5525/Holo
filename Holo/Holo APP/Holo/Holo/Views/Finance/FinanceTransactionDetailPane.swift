@@ -29,6 +29,12 @@ struct FinanceTransactionDetailPane: View {
         }
     }
 
+    /// 桌面端空日概览所需的月度统计输入
+    var monthAnchor: Date? = nil
+    var monthExpense: Decimal? = nil
+    var monthIncome: Decimal? = nil
+    var monthBudget: Decimal? = nil
+
     let onEdit: () -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
@@ -36,23 +42,75 @@ struct FinanceTransactionDetailPane: View {
     var onRecordRefund: (() -> Void)? = nil
     /// 编辑已有退款（原交易退款属性行点击进入，多笔时先选哪笔）
     var onEditRefunds: (() -> Void)? = nil
+    /// 从退款记录跳回原消费（2026-12-02：iPad 详情栏同步支持点击跳转）
+    var onShowRefundOrigin: ((UUID, Date) -> Void)? = nil
+    /// 桌面端空日概览快速记一笔
+    var onQuickAdd: (() -> Void)? = nil
+    /// 桌面端就地修改保存后的回调
+    var onTransactionUpdated: (() -> Void)? = nil
 
     /// 原交易的累计退款（金额头徽章与「退款」属性行用；nil=未加载或无退款）
     @State private var refundSummary: (count: Int, total: Decimal)? = nil
 
+    #if os(macOS)
+    private struct DesktopCategorySlice: Identifiable {
+        let id: UUID
+        let name: String
+        let amount: Decimal
+        let percentage: Double
+    }
+
+    @State private var categories: [Category] = []
+    @State private var accounts: [Account] = []
+    @State private var loadedTransactionId: UUID? = nil
+    @State private var draftNote: String = ""
+    @State private var draftRemark: String = ""
+    @State private var isSavingInline: Bool = false
+    @State private var inlineError: String? = nil
+    @State private var monthTopCategories: [DesktopCategorySlice] = []
+    #endif
+
     var body: some View {
         Group {
             if let tx = transaction {
+                #if os(macOS)
+                macRecordDetail(tx)
+                #else
                 recordDetail(tx)
+                #endif
             } else {
+                #if os(macOS)
+                macEmptyOverview
+                #else
                 emptyGuidance
+                #endif
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(macOS)
+        .background(Color.holoToolBackground)
+        #else
         .background(Color.holoBackground)
-        .task(id: transaction?.id) { await loadRefundSummary() }
+        #endif
+        .task(id: transaction?.id) {
+            await loadRefundSummary()
+            #if os(macOS)
+            await syncMacEditorContext()
+            #endif
+        }
+        #if os(macOS)
+        .task(id: monthAnchor) {
+            await loadMonthCategories()
+        }
+        #endif
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
-            Task { await loadRefundSummary() }
+            Task {
+                await loadRefundSummary()
+                #if os(macOS)
+                await syncMacEditorContext()
+                await loadMonthCategories()
+                #endif
+            }
         }
     }
 
@@ -78,52 +136,70 @@ struct FinanceTransactionDetailPane: View {
         return tx.transactionType == .expense && !tx.isInstallment && !tx.isRefund
     }
 
-    // MARK: - 无选中：本日摘要 + 引导
+    // MARK: - 无选中：纸本无卡本日摘要 + 引导
 
     private var emptyGuidance: some View {
-        VStack(spacing: HoloSpacing.lg) {
+        VStack(alignment: .leading, spacing: 0) {
             Spacer()
 
-            VStack(spacing: HoloSpacing.md) {
-                summaryTile(
+            VStack(alignment: .leading, spacing: 0) {
+                Text(String(localized: "本日概况"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.6)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.bottom, 10)
+
+                HoloHairlineDivider()
+
+                summaryRow(
                     title: String(localized: "本日支出"),
                     amount: daySummary.expense,
-                    color: .holoError
+                    color: .holoToolText
                 )
-                summaryTile(
+
+                HoloHairlineDivider()
+
+                summaryRow(
                     title: String(localized: "本日收入"),
                     amount: daySummary.income,
-                    color: .holoSuccess
+                    color: .holoSuccessText
                 )
+
+                HoloHairlineDivider()
+
+                #if os(macOS)
+                Text(String(localized: "在左侧选择一笔交易，在这里核对金额、分类与账户。"))
+                    .font(.holoEditorialSerif(size: 15))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.top, 18)
+                #else
+                Text(String(localized: "轻点左侧一笔交易，在这里核对金额、分类与账户。"))
+                    .font(.holoEditorialSerif(size: 15))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.top, 18)
+                #endif
             }
+            .frame(maxWidth: 400, alignment: .leading)
             .padding(.horizontal, HoloSpacing.xl)
 
-            Text(String(localized: "轻点左侧一笔交易，在这里核对金额、分类与账户"))
-                .font(.holoBody)
-                .foregroundColor(.holoTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, HoloSpacing.xl)
-
             Spacer()
             Spacer()
         }
+        .frame(maxWidth: .infinity)
     }
 
-    private func summaryTile(title: String, amount: Decimal, color: Color) -> some View {
-        HStack {
+    private func summaryRow(title: String, amount: Decimal, color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline) {
             Text(title)
-                .font(.holoBody)
-                .foregroundColor(.holoTextSecondary)
+                .font(.system(size: 14))
+                .foregroundColor(.holoToolTextSecondary)
             Spacer()
             Text(NumberFormatter.currency.string(from: amount as NSDecimalNumber) ?? "¥0.00")
-                .font(.holoHeading)
+                .font(.holoHeroNumber(size: 24))
+                .monospacedDigit()
                 .foregroundColor(color)
         }
-        .padding(HoloSpacing.lg)
-        .background(
-            RoundedRectangle(cornerRadius: HoloRadius.lg)
-                .fill(Color.holoCardBackground)
-        )
+        .padding(.vertical, 16)
     }
 
     // MARK: - 选中：完整信息 + 处理入口
@@ -178,10 +254,24 @@ struct FinanceTransactionDetailPane: View {
 
                     if tx.isRefund, let originalId = tx.refundOfTransactionId,
                        let original = FinanceRepository.shared.findTransaction(by: originalId) {
-                        attributeRow(
-                            String(localized: "关联原交易"),
-                            value: "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
-                        )
+                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
+                        if let onShowRefundOrigin {
+                            Button {
+                                onShowRefundOrigin(original.id, original.date)
+                            } label: {
+                                HStack {
+                                    attributeRow(String(localized: "关联原交易"), value: summary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundColor(.holoTextSecondary)
+                                        .padding(.trailing, HoloSpacing.lg)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            attributeRow(String(localized: "关联原交易"), value: summary)
+                        }
                     } else if let refundSummary {
                         if let onEditRefunds {
                             Button {
@@ -293,6 +383,574 @@ struct FinanceTransactionDetailPane: View {
         formatter.dateFormat = "yyyy年M月d日 EEE HH:mm:ss"
         return formatter.string(from: date)
     }
+
+    #if os(macOS)
+    // MARK: - macOS 桌面详情栏（纸本就地编辑 + 空日当月概览）
+
+    private var hasUnsavedTextChanges: Bool {
+        guard let tx = transaction, !tx.isInvalidated, !tx.isRefund else { return false }
+        return draftNote != (tx.note ?? "") || draftRemark != (tx.remark ?? "")
+    }
+
+    private func syncMacEditorContext(forceReset: Bool = false) async {
+        guard let tx = transaction, !tx.isInvalidated else {
+            loadedTransactionId = nil
+            draftNote = ""
+            draftRemark = ""
+            categories = []
+            accounts = []
+            inlineError = nil
+            return
+        }
+        let isSameTransaction = loadedTransactionId == tx.id
+        if !isSameTransaction || forceReset || !hasUnsavedTextChanges {
+            loadedTransactionId = tx.id
+            draftNote = tx.note ?? ""
+            draftRemark = tx.remark ?? ""
+        }
+        inlineError = nil
+
+        if !tx.isRefund {
+            let loadedCategories = (try? await FinanceRepository.shared.getCategories(by: tx.transactionType)) ?? []
+            let loadedAccounts = (try? await FinanceRepository.shared.getAllAccounts()) ?? []
+            categories = loadedCategories
+            accounts = loadedAccounts
+        } else {
+            categories = []
+            accounts = []
+        }
+    }
+
+    private func loadMonthCategories() async {
+        let anchor = monthAnchor ?? Date()
+        let calendar = Calendar.current
+        guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: anchor)),
+              let monthEnd = calendar.date(byAdding: .month, value: 1, to: monthStart) else {
+            monthTopCategories = []
+            return
+        }
+        let aggregations = (try? await FinanceRepository.shared.getTopLevelCategoryAggregations(
+            from: monthStart,
+            to: monthEnd,
+            type: .expense
+        )) ?? []
+        monthTopCategories = aggregations.prefix(4).map { item in
+            DesktopCategorySlice(
+                id: item.id,
+                name: item.category.name,
+                amount: item.amount,
+                percentage: item.percentage
+            )
+        }
+    }
+
+    private func updateCategoryInline(_ category: Category, for tx: Transaction) {
+        guard !tx.isInvalidated, !tx.isRefund else { return }
+        inlineError = nil
+        let pendingNote = hasUnsavedTextChanges ? draftNote.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let pendingRemark = hasUnsavedTextChanges ? draftRemark.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        Task {
+            do {
+                try await FinanceRepository.shared.updateTransaction(
+                    tx,
+                    updates: TransactionUpdates(category: category, note: pendingNote, remark: pendingRemark)
+                )
+                onTransactionUpdated?()
+            } catch {
+                inlineError = error.localizedDescription
+            }
+        }
+    }
+
+    private func updateAccountInline(_ account: Account, for tx: Transaction) {
+        guard !tx.isInvalidated, !tx.isRefund else { return }
+        inlineError = nil
+        let pendingNote = hasUnsavedTextChanges ? draftNote.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let pendingRemark = hasUnsavedTextChanges ? draftRemark.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        Task {
+            do {
+                try await FinanceRepository.shared.updateTransaction(
+                    tx,
+                    updates: TransactionUpdates(account: account, note: pendingNote, remark: pendingRemark)
+                )
+                onTransactionUpdated?()
+            } catch {
+                inlineError = error.localizedDescription
+            }
+        }
+    }
+
+    private func commitInlineTextEdits(_ tx: Transaction) {
+        guard !tx.isInvalidated, !tx.isRefund, !isSavingInline else { return }
+        let trimmedNote = draftNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRemark = draftRemark.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedNote != (tx.note ?? "") || trimmedRemark != (tx.remark ?? "") else { return }
+
+        isSavingInline = true
+        inlineError = nil
+        Task {
+            defer { isSavingInline = false }
+            do {
+                try await FinanceRepository.shared.updateTransaction(
+                    tx,
+                    updates: TransactionUpdates(note: trimmedNote, remark: trimmedRemark)
+                )
+                onTransactionUpdated?()
+            } catch {
+                inlineError = error.localizedDescription
+            }
+        }
+    }
+
+    private var macEmptyOverview: some View {
+        let spent = monthExpense ?? 0
+        let income = monthIncome ?? 0
+        let budget = monthBudget ?? 0
+        let budgetProgress = budget > 0
+            ? min(max(Double(truncating: NSDecimalNumber(decimal: spent / budget)), 0), 1.0)
+            : 0
+        let usedPct = budget > 0
+            ? Int((Double(truncating: NSDecimalNumber(decimal: spent / budget)) * 100).rounded())
+            : 0
+
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(String(localized: "本日暂无记录 · 本月支出概览"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.4)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.bottom, 12)
+
+                HStack(alignment: .firstTextBaseline) {
+                    Text(NumberFormatter.currency.string(from: spent as NSDecimalNumber) ?? "¥0.00")
+                        .font(.holoHeroNumber(size: 32))
+                        .monospacedDigit()
+                        .foregroundColor(.holoToolText)
+
+                    Spacer()
+
+                    if income > 0 {
+                        Text(String(localized: "收入 +\(NumberFormatter.currency.string(from: income as NSDecimalNumber) ?? "¥0.00")"))
+                            .font(.system(size: 12.5))
+                            .monospacedDigit()
+                            .foregroundColor(.holoSuccessText)
+                    }
+                }
+
+                if budget > 0 {
+                    VStack(alignment: .leading, spacing: 6) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(Color.holoToolText.opacity(0.08))
+                                    .frame(height: 4)
+                                Capsule()
+                                    .fill(spent > budget ? Color.holoError : Color.holoToolAction)
+                                    .frame(width: geo.size.width * CGFloat(budgetProgress), height: 4)
+                            }
+                        }
+                        .frame(height: 4)
+
+                        HStack {
+                            Text(String(localized: "预算 \(NumberFormatter.currency.string(from: budget as NSDecimalNumber) ?? "¥0.00")"))
+                            Spacer()
+                            Text(String(localized: "已用 \(usedPct)%"))
+                        }
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundColor(.holoToolTextSecondary)
+                    }
+                    .padding(.top, 12)
+                }
+
+                HoloHairlineDivider()
+                    .padding(.vertical, 18)
+
+                Text(String(localized: "本月主要支出分类"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.bottom, 12)
+
+                if monthTopCategories.isEmpty {
+                    Text(String(localized: "本月还没有支出分类记录。"))
+                        .font(.system(size: 13))
+                        .foregroundColor(.holoToolTextSecondary)
+                } else {
+                    VStack(spacing: 12) {
+                        ForEach(Array(monthTopCategories.enumerated()), id: \.element.id) { index, item in
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(item.name)
+                                        .font(.system(size: 13, weight: index == 0 ? .semibold : .regular))
+                                        .foregroundColor(.holoToolText)
+                                    Text(String(format: "%.0f%%", item.percentage))
+                                        .font(.system(size: 11.5))
+                                        .monospacedDigit()
+                                        .foregroundColor(.holoToolTextSecondary)
+                                    Spacer()
+                                    Text(NumberFormatter.currency.string(from: item.amount as NSDecimalNumber) ?? "¥0.00")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundColor(.holoToolText)
+                                }
+
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule()
+                                            .fill(Color.holoToolText.opacity(0.06))
+                                            .frame(height: 3)
+                                        Capsule()
+                                            .fill(index == 0 ? Color.holoToolAction : Color.holoToolTextSecondary.opacity(0.4))
+                                            .frame(
+                                                width: max(4, geo.size.width * CGFloat(min(max(item.percentage / 100.0, 0), 1))),
+                                                height: 3
+                                            )
+                                    }
+                                }
+                                .frame(height: 3)
+                            }
+                        }
+                    }
+                }
+
+                HoloHairlineDivider()
+                    .padding(.vertical, 20)
+
+                if let onQuickAdd {
+                    Button(action: onQuickAdd) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(String(localized: "记一笔"))
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Text("⌘N")
+                                .font(.system(size: 10, weight: .medium))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Color.holoToolOnAction.opacity(0.18))
+                                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        }
+                        .foregroundColor(.holoToolOnAction)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 9)
+                        .background(Color.holoToolAction, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                }
+            }
+            .frame(maxWidth: 460, alignment: .leading)
+            .padding(.horizontal, 36)
+            .padding(.vertical, 40)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private func macRecordDetail(_ tx: Transaction) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                // 金额头
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(tx.isRefund
+                         ? String(localized: "退款")
+                         : (tx.transactionType == .income
+                            ? String(localized: "收入")
+                            : String(localized: "支出")))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+
+                    Text((tx.transactionType == .income ? "+" : "-") + tx.formattedAmount)
+                        .font(.holoHeroNumber(size: 36))
+                        .monospacedDigit()
+                        .foregroundColor(tx.transactionType == .income ? .holoSuccessText : .holoToolText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+
+                    HStack(spacing: 8) {
+                        if let label = tx.installmentLabel {
+                            CardBadge(text: label, color: .holoPrimary)
+                                .fixedSize()
+                        }
+                        if tx.isRefund {
+                            CardBadge(text: String(localized: "退款"), color: .holoSuccessDark)
+                                .fixedSize()
+                        } else if let refundSummary {
+                            CardBadge(
+                                text: String(localized: "已退 \(refundSummary.total.formattedAsCurrency())"),
+                                color: .holoSuccessDark
+                            )
+                            .fixedSize()
+                        }
+                    }
+                }
+                .padding(.bottom, 18)
+
+                // 票根区（属性区上方；有票才出现）
+                TransactionReceiptDetailSection(transaction: tx)
+
+                HoloHairlineDivider()
+
+                // 纸本无卡属性与就地编辑区
+                VStack(spacing: 0) {
+                    if !tx.isRefund {
+                        macEditableRow(title: String(localized: "名称")) {
+                            TextField(String(localized: "添加名称…"), text: $draftNote)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 13.5))
+                                .foregroundColor(.holoToolText)
+                                .onSubmit { commitInlineTextEdits(tx) }
+                        }
+                        HoloHairlineDivider()
+
+                        macEditableRow(title: String(localized: "分类")) {
+                            Menu {
+                                ForEach(categories.renderable, id: \.id) { category in
+                                    Button {
+                                        updateCategoryInline(category, for: tx)
+                                    } label: {
+                                        if tx.category?.id == category.id {
+                                            Label(category.name, systemImage: "checkmark")
+                                        } else {
+                                            Text(category.name)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(tx.category?.name ?? String(localized: "未分类"))
+                                        .font(.system(size: 13.5))
+                                        .foregroundColor(.holoToolText)
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundColor(.holoToolTextSecondary)
+                                }
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+                        }
+                        HoloHairlineDivider()
+
+                        macEditableRow(title: String(localized: "账户")) {
+                            Menu {
+                                ForEach(accounts.renderable, id: \.id) { account in
+                                    Button {
+                                        updateAccountInline(account, for: tx)
+                                    } label: {
+                                        if tx.account?.id == account.id {
+                                            Label(account.name, systemImage: "checkmark")
+                                        } else {
+                                            Text(account.name)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(tx.account?.name ?? String(localized: "未指定"))
+                                        .font(.system(size: 13.5))
+                                        .foregroundColor(.holoToolText)
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundColor(.holoToolTextSecondary)
+                                }
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+                        }
+                        HoloHairlineDivider()
+                    } else {
+                        macAttributeRow(String(localized: "分类"), value: tx.category?.name ?? String(localized: "未分类"))
+                        HoloHairlineDivider()
+                        macAttributeRow(String(localized: "账户"), value: tx.account?.name ?? String(localized: "未指定"))
+                        HoloHairlineDivider()
+                        if let note = tx.note, !note.isEmpty {
+                            macAttributeRow(String(localized: "名称"), value: note)
+                            HoloHairlineDivider()
+                        }
+                    }
+
+                    macAttributeRow(String(localized: "日期"), value: fullDateText(tx.date))
+                    HoloHairlineDivider()
+
+                    if !tx.isRefund {
+                        macEditableRow(title: String(localized: "备注")) {
+                            TextField(String(localized: "添加备注…"), text: $draftRemark)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 13.5))
+                                .foregroundColor(.holoToolText)
+                                .onSubmit { commitInlineTextEdits(tx) }
+                        }
+                        HoloHairlineDivider()
+                    } else if let remark = tx.remark, !remark.isEmptyForDisplay {
+                        macAttributeRow(String(localized: "备注"), value: remark)
+                        HoloHairlineDivider()
+                    }
+
+                    if tx.isRefund, let originalId = tx.refundOfTransactionId,
+                       let original = FinanceRepository.shared.findTransaction(by: originalId) {
+                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
+                        if let onShowRefundOrigin {
+                            Button {
+                                onShowRefundOrigin(original.id, original.date)
+                            } label: {
+                                HStack {
+                                    macAttributeRow(String(localized: "关联原交易"), value: summary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(.holoToolTextSecondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .holoHover()
+                        } else {
+                            macAttributeRow(String(localized: "关联原交易"), value: summary)
+                        }
+                        HoloHairlineDivider()
+                    } else if let refundSummary {
+                        if let onEditRefunds {
+                            Button {
+                                onEditRefunds()
+                            } label: {
+                                HStack {
+                                    macAttributeRow(
+                                        String(localized: "退款"),
+                                        value: String(localized: "\(refundSummary.count) 笔 · 共 ¥\(refundSummary.total.formattedAsCurrency())")
+                                    )
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(.holoToolTextSecondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .holoHover()
+                        } else {
+                            macAttributeRow(
+                                String(localized: "退款"),
+                                value: String(localized: "\(refundSummary.count) 笔 · 共 ¥\(refundSummary.total.formattedAsCurrency())")
+                            )
+                        }
+                        HoloHairlineDivider()
+                    }
+
+                    if let tags = tx.tags, !tags.isEmpty {
+                        macAttributeRow(String(localized: "标签"), value: tags.joined(separator: " · "))
+                        HoloHairlineDivider()
+                    }
+                    if tx.isAICreated {
+                        macAttributeRow(String(localized: "来源"), value: String(localized: "HoloAI 记录"))
+                        HoloHairlineDivider()
+                    }
+                }
+
+                if hasUnsavedTextChanges {
+                    HStack {
+                        Text(String(localized: "按回车或点击右侧保存名称与备注"))
+                            .font(.system(size: 12))
+                            .foregroundColor(.holoToolTextSecondary)
+                        Spacer()
+                        Button {
+                            commitInlineTextEdits(tx)
+                        } label: {
+                            Text(isSavingInline ? String(localized: "保存中…") : String(localized: "保存修改"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(.holoToolOnAction)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(Color.holoToolAction, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSavingInline)
+                    }
+                    .padding(.top, 12)
+                }
+
+                if let inlineError {
+                    Text(inlineError)
+                        .font(.system(size: 12))
+                        .foregroundColor(.holoError)
+                        .padding(.top, 8)
+                }
+
+                // 操作入口（纸本极细描边按钮）
+                HStack(spacing: 10) {
+                    macActionButton(String(localized: "完整编辑"), icon: "pencil") { onEdit() }
+                    macActionButton(String(localized: "复制"), icon: "doc.on.doc") { onCopy() }
+                    if canRecordRefund, let onRecordRefund {
+                        macActionButton(String(localized: "记退款"), icon: "arrow.uturn.backward") {
+                            onRecordRefund()
+                        }
+                    }
+                    macActionButton(String(localized: "删除"), icon: "trash", isDestructive: true) { onDelete() }
+                }
+                .padding(.top, 22)
+            }
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func macEditableRow<Control: View>(title: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundColor(.holoToolTextSecondary)
+                .frame(width: 72, alignment: .leading)
+            control()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func macAttributeRow(_ title: String, value: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundColor(.holoToolTextSecondary)
+                .frame(width: 72, alignment: .leading)
+            Text(value)
+                .font(.system(size: 13.5))
+                .foregroundColor(.holoToolText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func macActionButton(
+        _ title: String,
+        icon: String,
+        isDestructive: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(role: isDestructive ? .destructive : nil, action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .medium))
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+            }
+            .foregroundColor(isDestructive ? .holoError : .holoToolText)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                    .fill(Color.holoToolSurface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                    .strokeBorder(
+                        isDestructive ? Color.holoError.opacity(0.35) : Color.holoToolBorder,
+                        lineWidth: 0.5
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .holoHover()
+    }
+    #endif
 }
 
 private extension String {

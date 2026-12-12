@@ -43,10 +43,14 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
     static let openAppWhenRun = false
 
     // inputConnectionBehavior（2026-09-15 东林真机反馈）：声明自动连接上一个动作的输出，
-    // 否则快捷指令编辑器不会把「截屏/拍照」结果接进图片参数，运行时会弹文件选择器要图
+    // 否则快捷指令编辑器不会把「截屏/拍照」结果接进图片参数，运行时会弹文件选择器要图。
+    // supportedTypeIdentifiers（2026-12-03 线上实锤）：未限类型时默认 public.item，用户在「获取方向」
+    // 等非图片动作后直接挂本动作会把文本当成图片自动连入、导致本地解码失败；项目最低部署为 iOS 17，
+    // 按 SDK 要求使用 _const 字面量 ["public.image"]（升级 iOS 18 最低版本时可切 supportedContentTypes: [.image]）。
     @Parameter(
         title: "图片",
         description: "支付成功截图或小票照片（只取第一张）",
+        supportedTypeIdentifiers: ["public.image"],
         requestValueDialog: "选择要记账的图片",
         inputConnectionBehavior: .connectToPreviousIntentResult
     )
@@ -81,8 +85,8 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
             ))))
         }
 
-        // 2. 图片（IntentFile 系统显式传入；不读取照片库）
-        let imageData = image.data
+        // 2. 图片（IntentFile 系统显式传入；不读取照片库；空 data 时对文件型 fileURL 做安全作用域读取兜底）
+        let imageData = image.holoReadImageData()
 
         // 3. AppEntity → 纯值选择（§22.1 第 3 步）
         let accountChoice: ReceiptAccountChoice
@@ -251,7 +255,7 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
         case .failureNetwork:
             return String(localized: "网络不可用，未入账。截图仍在照片里，可稍后重试。")
         case .failureRateLimited:
-            return String(localized: "今天的识别次数用完了，明天再试。")
+            return String(localized: "本月 AI 积分已用完或请求过于频繁，请稍后再试。")
         case .failureServer:
             return String(localized: "服务暂时不可用，未入账。截图仍在照片里，可稍后重试。")
         case .failureCancelled:
@@ -261,5 +265,20 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
         default:
             return String(localized: "没有入账，请稍后重试。")
         }
+    }
+}
+
+extension IntentFile {
+    /// 安全读取快捷指令传入的图片字节：优先内存 data；为空时对文件型 IntentFile 开启安全作用域后
+    /// 从 fileURL 兜底读取，避免部分系统版本跨进程传递临时文件时 data 静默返回空字节。
+    nonisolated func holoReadImageData() -> Data {
+        let direct = data
+        if !direct.isEmpty { return direct }
+        guard let url = fileURL else { return direct }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        return (try? Data(contentsOf: url)) ?? direct
     }
 }

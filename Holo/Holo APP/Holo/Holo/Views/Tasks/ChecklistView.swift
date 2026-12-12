@@ -22,6 +22,7 @@ struct ChecklistView: View {
     @State private var displayedProgress: Double = 0
     @State private var showCompletionCelebration = false
     @State private var completionCelebrationID = UUID()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "ChecklistView")
 
@@ -108,6 +109,7 @@ struct ChecklistView: View {
                     .font(.holoCaption)
                     .foregroundColor(isComplete ? .holoSuccess : .holoTextSecondary)
                     .contentTransition(.numericText())
+                    .animation(HoloAnimation.quick, value: localProgressText)
             }
 
             ChecklistProgressBar(progress: progress, isComplete: isComplete)
@@ -358,12 +360,13 @@ struct ChecklistView: View {
         displayedProgress = min(max(startProgress, 0), 1)
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
-            withAnimation(.easeInOut(duration: 0.62)) {
+            withAnimation(HoloAnimation.smooth) {
                 displayedProgress = targetProgress
             }
         }
 
-        if !wasComplete && nextProgress >= 1.0 {
+        // 减少动态效果：进度条照常填满，不放彩带
+        if !wasComplete && nextProgress >= 1.0 && !reduceMotion {
             triggerCompletionCelebration(after: 0.58)
         } else if nextProgress < 1.0 {
             showCompletionCelebration = false
@@ -396,7 +399,7 @@ private struct ChecklistProgressBar: View {
                     .fill(isComplete ? Color.holoSuccess : Color.holoPrimary)
                     .frame(width: geometry.size.width * progress)
                     .shadow(color: (isComplete ? Color.holoSuccess : Color.holoPrimary).opacity(isComplete ? 0.25 : 0), radius: 5, x: 0, y: 0)
-                    .animation(.easeInOut(duration: 0.62), value: progress)
+                    .animation(HoloAnimation.smooth, value: progress)
             }
         }
         .frame(height: 6)

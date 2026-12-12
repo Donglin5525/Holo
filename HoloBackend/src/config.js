@@ -8,7 +8,7 @@ const DEFAULT_CONFIG = {
     deviceSessionTtlSeconds: Number(process.env.HOLO_DEVICE_SESSION_TTL_SECONDS ?? 86_400),
     deviceSessionChallengeTtlSeconds: Number(process.env.HOLO_DEVICE_SESSION_CHALLENGE_TTL_SECONDS ?? 300),
     appleClientIds: csv(
-      process.env.HOLO_APPLE_CLIENT_IDS ?? "com.tangyuxuan.holo-app,com.holo.Holo",
+      process.env.HOLO_APPLE_CLIENT_IDS ?? "com.tangyuxuan.holo-app,com.tangyuxuan.holo-app.mac,com.holo.Holo",
     ),
     internalDiagnosticsAppleSubs: csv(process.env.HOLO_INTERNAL_DIAGNOSTICS_APPLE_SUBS ?? ""),
     sessionSecret: process.env.HOLO_SESSION_SECRET ?? "",
@@ -48,13 +48,16 @@ const DEFAULT_CONFIG = {
     // 用户反馈（设置页「反馈给开发者」）：比举报更严，反馈无需高频。
     feedbackRequestsPerMinute: Number(process.env.HOLO_FEEDBACK_REQUESTS_PER_MINUTE ?? 1),
     feedbackRequestsPerDay: Number(process.env.HOLO_FEEDBACK_REQUESTS_PER_DAY ?? 5),
+    // 官网下载来源归因时间窗（小时）：同 IP 点过「下载」后在此窗口内首次联网的
+    // 设备判为官网来源（模糊匹配，IP+时间窗口径见 webAnalytics.js）。
+    webAttributionWindowHours: Number(process.env.HOLO_WEB_ATTRIBUTION_WINDOW_HOURS ?? 24),
     // 单张反馈图片解码后上限（App 端压缩承诺 ≤1MB，留余量），最多 3 张由路由校验。
     feedbackMaxImageBytes: Number(process.env.HOLO_FEEDBACK_MAX_IMAGE_BYTES ?? 1536 * 1024),
-    // 截图识别记账（2026-09-09 方案 §5）：单张图片上限与反馈对齐；识别不占会员池，
-    // 独立限流桶 20/天兜量（拍板 3：上线后测算成本再定额度策略）。
+    // 截图识别记账 & 全能截图捕捉：单张图片上限与反馈对齐；
+    // 商业额度由统一月度积分池把关，此处防刷限流放宽到 150/天避免误杀高频 Plus 用户。
     visionMaxImageBytes: Number(process.env.HOLO_VISION_MAX_IMAGE_BYTES ?? 1536 * 1024),
-    visionRequestsPerMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 5),
-    visionRequestsPerDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 20),
+    visionRequestsPerMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 10),
+    visionRequestsPerDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 150),
     // Agent 遥测批量上报：低频（前台化/冷却时 diff 上报），单批 ≤100 条由路由校验。
     agentTelemetryUploadsPerMinute: Number(process.env.HOLO_AGENT_TELEMETRY_UPLOADS_PER_MINUTE ?? 10),
     agentTelemetryUploadsPerDay: Number(process.env.HOLO_AGENT_TELEMETRY_UPLOADS_PER_DAY ?? 500),
@@ -337,6 +340,18 @@ const DEFAULT_CONFIG = {
         perDay: Number(process.env.HOLO_PORTRAIT_SYNTHESIS_REQUESTS_PER_DAY ?? 10),
       },
     },
+    // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：仅走 flash 档，每日首开 1 次 + 受控重排。
+    today_daily_brief: {
+      provider: process.env.HOLO_TODAY_DAILY_BRIEF_PROVIDER ?? process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER ?? process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+      model: process.env.HOLO_TODAY_DAILY_BRIEF_MODEL ?? process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL ?? process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      temperature: Number(process.env.HOLO_TODAY_DAILY_BRIEF_TEMPERATURE ?? 0.3),
+      maxTokens: Number(process.env.HOLO_TODAY_DAILY_BRIEF_MAX_TOKENS ?? 1400),
+      reasoningEffort: process.env.HOLO_TODAY_DAILY_BRIEF_REASONING_EFFORT ?? "none",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_TODAY_DAILY_BRIEF_REQUESTS_PER_MINUTE ?? 4),
+        perDay: Number(process.env.HOLO_TODAY_DAILY_BRIEF_REQUESTS_PER_DAY ?? 12),
+      },
+    },
     personal_context_extraction: {
       provider: process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
       model: process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
@@ -589,8 +604,21 @@ const DEFAULT_CONFIG = {
       // 实测关思考快 2-3 倍质量不掉）。与生产 env 对齐，env 仍可调档。
       reasoningEffort: process.env.HOLO_VISION_EXTRACTION_REASONING_EFFORT ?? "none",
       requestLimits: {
-        perMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 5),
-        perDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 20),
+        perMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 10),
+        perDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 150),
+      },
+    },
+    // 全能截图捕捉（2026-11-30）：账单 + 任务待办 + 想法灵感统一端点；
+    // 严格沿用 deepseek-flash + reasoningEffort=none 降延迟与成本红线。
+    vision_capture: {
+      provider: process.env.HOLO_VISION_CAPTURE_PROVIDER ?? process.env.HOLO_VISION_EXTRACTION_PROVIDER ?? "deepseek-vision",
+      model: process.env.HOLO_VISION_CAPTURE_MODEL ?? process.env.HOLO_VISION_EXTRACTION_MODEL ?? "deepseek-flash",
+      temperature: Number(process.env.HOLO_VISION_CAPTURE_TEMPERATURE ?? 0),
+      maxTokens: Number(process.env.HOLO_VISION_CAPTURE_MAX_TOKENS ?? 4000),
+      reasoningEffort: process.env.HOLO_VISION_CAPTURE_REASONING_EFFORT ?? "none",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_MINUTE ?? process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 10),
+        perDay: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_DAY ?? process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 150),
       },
     },
     // 深度报告 C 方案（2026-11-07 设计）：writer/checker 与 agent_loop 同档；
@@ -827,7 +855,12 @@ const DEFAULT_CONFIG = {
     // 密钥来自 App Store Connect 的 In-App Purchase key（.p8），二选一：内联 PEM 或文件路径。
     apple: {
       bundleId: process.env.HOLO_APPLE_BUNDLE_ID ?? "com.tangyuxuan.holo-app",
+      bundleIds: parseAllowedAppleBundleIds(
+        process.env.HOLO_APPLE_BUNDLE_IDS,
+        process.env.HOLO_APPLE_BUNDLE_ID ?? "com.tangyuxuan.holo-app",
+      ),
       appAppleId: Number(process.env.HOLO_APPLE_APP_APPLE_ID ?? 0) || 0,
+      macAppAppleId: Number(process.env.HOLO_APPLE_MAC_APP_APPLE_ID ?? 0) || 0,
       issuerId: process.env.HOLO_APPLE_ISSUER_ID ?? "",
       keyId: process.env.HOLO_APPLE_KEY_ID ?? "",
       privateKeyPem: process.env.HOLO_APPLE_PRIVATE_KEY_PEM ?? "",
@@ -1210,6 +1243,12 @@ export function loadConfig(overrides = {}) {
     feedbackStore: overrides.feedbackStore,
     agentTelemetryStore: overrides.agentTelemetryStore,
     productEventStore: overrides.productEventStore,
+    crashReportStore: overrides.crashReportStore,
+    webAnalytics: overrides.webAnalytics,
+    quotaModeDefault:
+      String(overrides.quotaModeDefault ?? process.env.HOLO_QUOTA_MODE_DEFAULT ?? "legacy").toLowerCase() === "credits"
+        ? "credits"
+        : "legacy",
     cloudAnalysisTaskStore: overrides.cloudAnalysisTaskStore,
     cloudAnalysisExecutor: overrides.cloudAnalysisExecutor,
     deviceTokenStore: overrides.deviceTokenStore,
@@ -1251,4 +1290,12 @@ export function loadConfig(overrides = {}) {
     logRetentionDays: Number(process.env.HOLO_LOG_RETENTION_DAYS ?? 30),
     dbPath: process.env.HOLO_DB_PATH ?? "/data/holo-backend.db",
   };
+}
+
+function parseAllowedAppleBundleIds(rawValue, primaryBundleId) {
+  if (typeof rawValue === "string" && rawValue.trim()) {
+    const parsed = rawValue.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parsed.length > 0) return [...new Set(parsed)];
+  }
+  return [...new Set([primaryBundleId, "com.tangyuxuan.holo-app.mac"].filter(Boolean))];
 }

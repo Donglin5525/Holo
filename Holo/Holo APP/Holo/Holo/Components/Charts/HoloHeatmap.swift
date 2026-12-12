@@ -27,11 +27,25 @@ struct HoloHeatmap: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var inspectedDate: Date?
     @State private var containerWidth: CGFloat = 320
+    /// 单格最大步长（pt）：宽屏下不按全宽无限等比放大，避免圆点/方格变成巨型色块
+    private static let maxPitch: CGFloat = 26
     private var labelWidth: CGFloat { weekdayLabels.count == 7 ? 22 : 0 }
-    private var gridHeight: CGFloat { max(containerWidth - labelWidth, 1) / CGFloat(weeks) * 7 }
+    private var gridHeight: CGFloat { resolvedPitch(forAvailableWidth: containerWidth - labelWidth) * 7 }
 
     private var weeks: Int { max(Int(ceil(Double(days.count) / 7)), 1) }
     private var focusedDate: Date? { selectedDate ?? inspectedDate }
+
+    private func resolvedPitch(forAvailableWidth availableWidth: CGFloat) -> CGFloat {
+        min(max(availableWidth, 1) / CGFloat(weeks), Self.maxPitch)
+    }
+
+    private var idleHintText: String {
+        #if os(macOS)
+        return String(localized: "点击或拖动查看日期")
+        #else
+        return String(localized: "点按查看 · 按住滑选日期")
+        #endif
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -39,15 +53,18 @@ struct HoloHeatmap: View {
                 Text("\(HoloChartFormat.date(day.date, template: "yMMMd")) · \(day.count) 条")
                     .font(.caption).monospacedDigit().foregroundStyle(Color.holoToolText)
             } else {
-                Text("点按查看 · 按住滑选日期")
+                Text(idleHintText)
                     .font(.caption).foregroundStyle(Color.holoToolTextSecondary)
             }
             GeometryReader { geometry in
-                let width = max(geometry.size.width - labelWidth, 1)
-                let pitch = width / CGFloat(weeks)
-                VStack(spacing: 0) {
+                let pitch = resolvedPitch(forAvailableWidth: geometry.size.width - labelWidth)
+                let gridWidth = pitch * CGFloat(weeks)
+                VStack(alignment: .leading, spacing: 0) {
                     if showsMonthAxis {
-                        monthAxis(pitch: pitch).padding(.leading, labelWidth).frame(height: 20).allowsHitTesting(false)
+                        monthAxis(pitch: pitch)
+                            .padding(.leading, labelWidth)
+                            .frame(width: gridWidth + labelWidth, height: 20, alignment: .leading)
+                            .allowsHitTesting(false)
                     }
                     HStack(spacing: weekdayLabels.count == 7 ? 6 : 0) {
                         if weekdayLabels.count == 7 {
@@ -58,9 +75,10 @@ struct HoloHeatmap: View {
                                 }
                             }
                         }
-                        grid(width: width, pitch: pitch)
+                        grid(width: gridWidth, pitch: pitch)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .onAppear { containerWidth = geometry.size.width }
                 .onChange(of: geometry.size.width) { _, width in containerWidth = width }
             }

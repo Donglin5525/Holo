@@ -15,41 +15,39 @@ struct FinanceSettingsView: View {
     @State private var showClearFinanceSheet = false
     /// 图片自动记账待复核数量（§11 角标）
     @State private var receiptDraftCount = 0
+    /// AI 分类记忆条数（财务设置置顶分组展示）
+    @State private var learnedMappingCount = 0
     /// 严格预算模式首次开启说明弹层（2026-09-27 方案一期：规则透明化）
     @State private var showStrictModeIntro = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-            // 顶部栏
-            HStack {
-                Button {
-                    onBack()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.holoToolText)
-                        .frame(width: 36, height: 36)
-                        .background(Color.holoToolSurface)
-                        .clipShape(Circle())
-                        .shadow(color: Color.black.opacity(0.05), radius: 4, x: 0, y: 2)
-                }
-
-                Spacer()
-
-                Text("设置")
-                    .holoText(.pageTitle)
-                    .foregroundColor(.holoToolText)
-
-                Spacer()
-
-                Color.clear.frame(width: 36, height: 36)
-            }
-            .padding(.horizontal, HoloSpacing.lg)
-            .padding(.top, 0)
-            .padding(.bottom, HoloSpacing.md)
+            // macOS：页签名在窗口工具栏的分段控件里，页内不占标题行
+            #if os(macOS)
+            Color.clear.frame(width: 0, height: 0)
+            #else
+            HoloPageHeader(title: String(localized: "设置"), style: .compact, onBack: onBack)
+            #endif
 
             ScrollView(showsIndicators: false) {
+                Group {
+                #if os(macOS)
+                // Mac 宽窗口：设置分两列并排（常用在左、数据与危险区在右）；窄窗自动退回单栏
+                HoloMacTwoColumn(spacing: HoloSpacing.xl) {
+                    VStack(spacing: HoloSpacing.xl) {
+                        categorySection
+                        strictBudgetSection
+                        billingCycleSection
+                    }
+                } right: {
+                    VStack(spacing: HoloSpacing.xl) {
+                        displaySection
+                        ImportExportView()
+                        clearDataSection
+                    }
+                }
+                #else
                 VStack(spacing: HoloSpacing.xl) {
                     // 排序原则：干活的入口在上（分类管理/图片记账为最高频）、
                     // 设一次不太动的开关居中、危险区永远垫底（2026-10-06 东林反馈重排）
@@ -57,8 +55,10 @@ struct FinanceSettingsView: View {
                     // 分类管理（最高频，置顶）
                     categorySection
 
-                    // 图片自动记账（高频入口，账本页顶栏另有直达）
+                    // 图片自动记账（Mac 版无截图记账能力，仅 iOS/iPadOS 展示）
+                    #if !os(macOS)
                     automationSection
+                    #endif
 
                     // 预算模块
                     strictBudgetSection
@@ -75,11 +75,21 @@ struct FinanceSettingsView: View {
                     // 危险区：清空财务数据（进 30 天回收站，设置-数据管理-最近删除可恢复）
                     clearDataSection
                 }
+                #endif
+                }
                 .padding(.top, HoloSpacing.md)
+                #if os(macOS)
+                .padding(.bottom, 36)
+                #else
                 .padding(.bottom, 100)
+                #endif
+                .holoDashboardColumn()
             }
         }
         .background(Color.holoToolBackground)
+        #if canImport(UIKit)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         }
         .sheet(isPresented: $showStrictModeIntro) { strictModeIntroSheet }
     }
@@ -169,14 +179,14 @@ private extension FinanceSettingsView {
 
     var automationSection: some View {
         // 直呼功能名不包「自动化」抽象分组：设置页里它是高频入口而非低频概念
-        HoloSettingsSection(title: "图片自动记账") {
+        HoloSettingsSection(title: "截图捕捉") {
             NavigationLink {
-                ReceiptBookingSettingsView()
+                ReceiptBookingSettingsView(showsCloseButton: false)
             } label: {
                 HoloSettingsRow(
-                    icon: "photo.badge.checkmark",
-                    title: "图片自动记账",
-                    subtitle: "操作按钮一按，自动识别账户与项目"
+                    icon: "viewfinder.circle",
+                    title: "截图捕捉",
+                    subtitle: "按一下操作按钮或敲背，自动记账、记待办与存想法"
                 ) {
                     HStack(spacing: HoloSpacing.sm) {
                         // 待复核角标（§11）：存在待复核项时显示数量
@@ -191,6 +201,7 @@ private extension FinanceSettingsView {
         }
         .onAppear {
             receiptDraftCount = ReceiptBookingResultStore.shared.loadDrafts().count
+                + ScreenshotCaptureResultStore.shared.loadDraftsSync().count
         }
     }
 }
@@ -269,6 +280,32 @@ private extension FinanceSettingsView {
                 }
             }
             .buttonStyle(.plain)
+
+            HoloSettingsDivider()
+
+            NavigationLink {
+                CategoryLearnedMappingView()
+            } label: {
+                HoloSettingsRow(
+                    icon: "arrow.triangle.2.circlepath",
+                    title: String(localized: "AI 分类记忆"),
+                    subtitle: String(localized: "记住你改过的商品与分类对应关系")
+                ) {
+                    HStack(spacing: HoloSpacing.xs) {
+                        if learnedMappingCount > 0 {
+                            Text(String(localized: "\(learnedMappingCount) 条"))
+                                .font(.holoCaption)
+                                .foregroundColor(.holoToolTextSecondary)
+                                .monospacedDigit()
+                        }
+                        HoloSettingsChevron()
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .onAppear {
+                learnedMappingCount = CategoryLearnedMapping.listAll().count
+            }
         }
     }
 }

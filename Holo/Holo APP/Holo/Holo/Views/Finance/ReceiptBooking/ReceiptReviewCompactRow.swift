@@ -34,13 +34,14 @@ struct ReceiptReviewCompactRow: View {
                         // L1：名称（弹性宽，空时回退占位防行头空白）… 金额（固定宽右对齐，多笔自然成列）
                         HStack(alignment: .firstTextBaseline) {
                             Text(displayTitle)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(hasTitle ? Color.holoTextPrimary : Color.holoTextPlaceholder)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(hasTitle ? Color.holoToolText : Color.holoTextPlaceholder)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                            Text(verbatim: "¥\(state.amountText)")
-                                .font(.body.weight(.bold))
+                            Text(verbatim: (state.typeIsIncome ? "+¥" : "¥") + state.amountText)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(state.typeIsIncome ? Color.holoSuccess : Color.holoToolText)
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .fixedSize()
@@ -56,8 +57,8 @@ struct ReceiptReviewCompactRow: View {
                     }
                     if !mergeMode {
                         Image(systemName: "chevron.right")
-                            .font(.footnote)
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.holoToolTextSecondary)
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     }
                 }
@@ -88,14 +89,14 @@ struct ReceiptReviewCompactRow: View {
         Button(action: onToggleIncluded) {
             ZStack {
                 Circle()
-                    .fill(state.included ? Color.holoPrimary : Color.clear)
+                    .fill(state.included ? Color.holoToolText : Color.clear)
                 if !state.included {
                     Circle()
-                        .strokeBorder(Color.holoTextSecondary.opacity(0.35), lineWidth: 1.5)
+                        .strokeBorder(Color.holoToolTextSecondary.opacity(0.5), lineWidth: 1)
                 } else {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.holoToolBackground)
                         .accessibilityHidden(true)
                 }
             }
@@ -110,16 +111,8 @@ struct ReceiptReviewCompactRow: View {
     // MARK: 方向胶囊（口径同 ReceiptReviewTransferLine：收入绿/支出橙）
 
     private var directionPill: some View {
-        Text(directionText)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(tint.opacity(0.15)))
-            .foregroundStyle(tint)
-            .fixedSize()
+        ReceiptReviewDirectionTag(text: directionText, isIncome: state.typeIsIncome)
     }
-
-    private var tint: Color { state.typeIsIncome ? .green : .orange }
 
     private var directionText: String {
         if let kind = state.item.transferKind {
@@ -137,12 +130,12 @@ struct ReceiptReviewCompactRow: View {
         HStack(spacing: 4) {
             if hasWarning {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Color.orange)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.holoToolAction)
             }
             Text(summaryText)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 12))
+                .foregroundStyle(Color.holoToolTextSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }

@@ -33,43 +33,47 @@ struct CategoryMoveTargetPicker: View {
 
     var body: some View {
         List {
-            if sortedCandidates.isEmpty {
-                Text("没有可用的转移目标")
-                    .foregroundColor(.holoTextSecondary)
-            }
-            ForEach(sortedCandidates) { candidate in
-                Button {
-                    selection = candidate
-                    if autoDismiss { dismiss() }
-                } label: {
-                    HStack(spacing: HoloSpacing.md) {
-                        CategoryIconBadge(
-                            iconName: candidate.icon,
-                            color: Color(hex: candidate.colorHex),
-                            diameter: 32
-                        )
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(candidate.name)
-                                .font(.holoBody)
-                                .foregroundColor(.holoTextPrimary)
-                            if let parentName = candidate.parentName {
-                                Text(String(localized: "属于「\(parentName)」"))
-                                    .font(.holoCaption)
-                                    .foregroundColor(.holoTextSecondary)
+            Group {
+                if sortedCandidates.isEmpty {
+                    Text("没有可用的转移目标")
+                        .foregroundColor(.holoTextSecondary)
+                }
+                ForEach(sortedCandidates) { candidate in
+                    Button {
+                        selection = candidate
+                        if autoDismiss { dismiss() }
+                    } label: {
+                        HStack(spacing: HoloSpacing.md) {
+                            CategoryIconBadge(
+                                iconName: candidate.icon,
+                                color: Color(hex: candidate.colorHex),
+                                diameter: 32
+                            )
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(candidate.name)
+                                    .font(.holoBody)
+                                    .foregroundColor(.holoTextPrimary)
+                                if let parentName = candidate.parentName {
+                                    Text(String(localized: "属于「\(parentName)」"))
+                                        .font(.holoCaption)
+                                        .foregroundColor(.holoTextSecondary)
+                                }
+                            }
+                            Spacer()
+                            if selection?.id == candidate.id {
+                                Image(systemName: "checkmark")
+                                    .foregroundColor(.holoPrimary)
                             }
                         }
-                        Spacer()
-                        if selection?.id == candidate.id {
-                            Image(systemName: "checkmark")
-                                .foregroundColor(.holoPrimary)
-                        }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "转移到\(candidate.name)"))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "转移到\(candidate.name)"))
             }
+            .listRowBackground(Color.holoToolSurface)
         }
+        .holoFormSurface()
         .navigationTitle(String(localized: "选择目标分类"))
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)

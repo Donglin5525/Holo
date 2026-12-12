@@ -23,6 +23,7 @@ struct TaskDetailView: View {
     var onBack: (() -> Void)? = nil
 
     @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 完成协调层（G1 完成契约：完成改走统一撤回窗口，confirm 落库成功后再弹时长面板）
     @ObservedObject private var completionCoordinator = HoloTaskCompletionCoordinator.shared
@@ -53,6 +54,7 @@ struct TaskDetailView: View {
     @State private var showActualDurationSheet = false
     @State private var showPostponeSheet = false
     @State private var showTaskVoiceInput = false
+    @State private var showVoiceActionSheet = false
     @State private var pendingTaskVoiceTranscriptToInsert: String? = nil
     @State private var isSaving = false
     @State private var showSaveErrorAlert = false
@@ -164,7 +166,7 @@ struct TaskDetailView: View {
             _hasRepeat = State(initialValue: false)
         }
 
-        _taskStatus = State(initialValue: task.taskStatus)
+        _taskStatus = State(initialValue: task.completed ? .completed : task.taskStatus)
         _classificationImportance = State(initialValue: task.importance)
         _classificationUrgencyMode = State(initialValue: task.urgencyMode)
     }
@@ -241,6 +243,11 @@ struct TaskDetailView: View {
                                 sourceThoughtSection(thought)
                             }
 
+                            // 专注（2026-12-04）：累计次数与时长、开始按钮；只对已创建的任务显示
+                            if let task = existingTask {
+                                TaskFocusSection(taskID: task.id, taskTitle: task.title, isCompleted: task.completed)
+                            }
+
                             TaskDetailChecklistSection(
                                 repository: repository,
                                 existingTask: existingTask,
@@ -273,6 +280,7 @@ struct TaskDetailView: View {
 
                             TaskDetailPropertiesSection(
                                 existingTask: existingTask,
+                                isCompletionPending: isCompletionPending,
                                 selectedListName: selectedListName,
                                 taskStatus: $taskStatus,
                                 showTimeSheet: $showTimeSheet,
@@ -344,27 +352,54 @@ struct TaskDetailView: View {
                             .foregroundColor(.holoTextPrimary)
                             .frame(width: 20, height: 44)
                     }
+                    .buttonStyle(.plain)
                     .disabled(isSaving)
                 }
 
-                // 破坏性操作收进「⋯」菜单，不常驻编辑视图
+                // 破坏性操作收进「⋯」菜单，不常驻编辑视图；macOS 增加「完成 ⌘↩」入口
                 ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                    if existingTask != nil {
-                        Menu {
-                            Button(role: .destructive) {
-                                showDeleteTaskAlert = true
+                    HStack(spacing: 4) {
+                        if existingTask != nil {
+                            Button {
+                                HapticManager.light()
+                                showVoiceActionSheet = true
                             } label: {
-                                Label("删除任务", systemImage: "trash")
+                                Image(systemName: "mic")
+                                    .holoIconSize(.md, weight: .medium)
+                                    .foregroundStyle(Color.holoToolText)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundColor(.holoTextPrimary)
-                                .frame(width: 32, height: 44)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(String(localized: "对 Holo 说"))
+                            .disabled(isSaving)
                         }
+
+                        TaskDetailTrailingToolbar(
+                            hasExistingTask: existingTask != nil,
+                            isSaving: isSaving,
+                            onDone: { handleBack() },
+                            onDelete: { showDeleteTaskAlert = true }
+                        )
                     }
                 }
             }
+            .sheet(isPresented: $showVoiceActionSheet) {
+                if let existingTask {
+                    TaskVoiceActionSheet(taskID: existingTask.id)
+                }
+            }
+            .taskVoiceUndoBanner()
+            #if os(macOS)
+            // 仅独立弹窗形态限定最小尺寸；嵌在双栏右栏时跟随父容器宽度，避免 900×520 小窗被裁（DA2-41）
+            .frame(
+                minWidth: onBack == nil ? 520 : nil,
+                idealWidth: onBack == nil ? 560 : nil,
+                minHeight: onBack == nil ? 460 : nil,
+                idealHeight: onBack == nil ? 640 : nil
+            )
+            .onExitCommand { handleBack() }
+            #endif
         }
         // 撤回窗口 banner（与任务列表同一样式；confirm 落库前可撤回）。
         // 只展示本页发起的完成：pending 是跨页共享的单一状态，
@@ -379,6 +414,19 @@ struct TaskDetailView: View {
                 initialTimingSignature = currentTimingSignature
             }
         }
+        .onChange(of: isCompletionPending) { _, pending in
+            if pending {
+                taskStatus = .completed
+            } else if let task = existingTask {
+                if task.completed {
+                    taskStatus = .completed
+                } else if task.taskStatus == .completed {
+                    taskStatus = .todo
+                } else {
+                    taskStatus = task.taskStatus
+                }
+            }
+        }
         // confirm 落库成功回执：命中当前详情任务且带计划时间段、未记录过时长 → 弹「实际用了多久」
         .onReceive(completionCoordinator.$lastConfirmed) { confirmed in
             guard let confirmed, let task = existingTask else { return }
@@ -391,6 +439,22 @@ struct TaskDetailView: View {
                 showActualDurationSheet = true
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: handleMacUnifiedSheetDismiss) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        .photosPicker(
+            isPresented: $showAttachmentPhotoPicker,
+            selection: $selectedAttachmentPhotos,
+            maxSelectionCount: existingTask != nil ? max(0, 9 - (existingTask?.sortedAttachments.count ?? 0)) : max(0, 9 - pendingImages.count),
+            matching: .images,
+            photoLibrary: .shared()
+        )
+        .onChange(of: selectedAttachmentPhotos) { _, newItems in
+            loadAttachmentPhotos(newItems)
+        }
+        #else
         .sheet(isPresented: $showListPicker) {
             TaskDetailListPickerSheet(
                 repository: repository,
@@ -512,7 +576,6 @@ struct TaskDetailView: View {
                 }
             }
         }
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $showAttachmentGallery) {
             if let task = existingTask {
                 AttachmentGalleryView(
@@ -522,17 +585,6 @@ struct TaskDetailView: View {
                 )
             }
         }
-        #else
-                .sheet(isPresented: $showAttachmentGallery) {
-            if let task = existingTask {
-                AttachmentGalleryView(
-                    attachments: task.sortedAttachments,
-                    startIndex: galleryStartIndex,
-                    taskId: task.id
-                )
-            }
-        }
-        #endif
         .photosPicker(
             isPresented: $showAttachmentPhotoPicker,
             selection: $selectedAttachmentPhotos,
@@ -543,24 +595,7 @@ struct TaskDetailView: View {
         .onChange(of: selectedAttachmentPhotos) { _, newItems in
             loadAttachmentPhotos(newItems)
         }
-        #if canImport(UIKit)
         .fullScreenCover(
-            isPresented: $showAttachmentCamera,
-            onDismiss: {
-                guard let data = pendingCameraImageData else { return }
-                pendingCameraImageData = nil
-                handleCapturedImageData(data)
-            }
-        ) {
-            CameraView(onCapture: { imageData in
-                pendingCameraImageData = imageData
-                showAttachmentCamera = false
-            }, onDismiss: {
-                showAttachmentCamera = false
-            })
-        }
-        #else
-                .sheet(
             isPresented: $showAttachmentCamera,
             onDismiss: {
                 guard let data = pendingCameraImageData else { return }
@@ -590,14 +625,21 @@ struct TaskDetailView: View {
         // 三条关闭路径（返回按钮 / 右滑 / 下拉）行为完全一致
         .interactiveDismissDisabled()
         .sheetDismissGuard { handleBack() }
-        .alert("删除任务", isPresented: $showDeleteTaskAlert) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                deleteTask()
-            }
-        } message: {
+        .holoBottomConfirm(
+            isPresented: $showDeleteTaskAlert,
+            title: String(localized: "删除任务"),
             // 单条删除已建批次进回收站（2026-09-06 拍板），30 天内可在最近删除自助恢复
-            Text(String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"))
+            message: String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"),
+            confirmTitle: String(localized: "删除"),
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }()
+        ) {
+            deleteTask()
         }
         .alert("保存失败", isPresented: $showSaveErrorAlert) {
             Button("好的", role: .cancel) {}
@@ -645,12 +687,12 @@ struct TaskDetailView: View {
                 || classificationImportance != task.importance
                 || classificationUrgencyMode != task.urgencyMode
         } else {
-            return !title.trimmingCharacters(in: .whitespaces).isEmpty
-                || !description.isEmpty
+            return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || hasCustomizedDefaultDueDate
                 || hasRepeat
                 || hasPlannedRange
-                || !pendingCheckItems.isEmpty
+                || pendingCheckItems.contains { !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 // 分类草稿离开预填初始值才算用户编辑（预填不算，§5.4）
                 || classificationImportance != (prefilledImportance ?? .unknown)
                 || classificationUrgencyMode != (prefilledUrgencyMode ?? .auto)
@@ -925,12 +967,13 @@ struct TaskDetailView: View {
         displayedChecklistProgress = startProgress
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
-            withAnimation(.easeInOut(duration: 0.62)) {
+            withAnimation(HoloAnimation.smooth) {
                 displayedChecklistProgress = targetProgress
             }
         }
 
-        if !wasComplete && targetProgress >= 1.0 {
+        // 减少动态效果：进度条照常填满，不放彩带
+        if !wasComplete && targetProgress >= 1.0 && !reduceMotion {
             triggerChecklistCompletionCelebration(after: 0.6)
         } else if targetProgress < 1.0 {
             showChecklistCompletionCelebration = false
@@ -1368,6 +1411,50 @@ struct TaskDetailView: View {
     }
 }
 
+private struct TaskDetailTrailingToolbar: View {
+    let hasExistingTask: Bool
+    let isSaving: Bool
+    let onDone: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            #if os(macOS)
+            Button(action: onDone) {
+                Text(String(localized: "完成 ⌘↩"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.holoToolOnAction)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.holoToolAction))
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .help(String(localized: "保存并关闭 (⌘↩)"))
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(isSaving)
+            #endif
+
+            if hasExistingTask {
+                Menu {
+                    Button(role: .destructive, action: onDelete) {
+                        Label("删除任务", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.holoTextPrimary)
+                        .frame(width: 32, height: 44)
+                }
+                #if os(macOS)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                #endif
+            }
+        }
+    }
+}
+
 // MARK: - 优先级短标签（行内胶囊空间有限，urgent 用两字短名）
 
 private extension TaskPriority {
@@ -1375,6 +1462,231 @@ private extension TaskPriority {
         self == .urgent ? String(localized: "紧急") : displayTitle
     }
 }
+
+// MARK: - macOS 统一单通道弹窗
+
+#if os(macOS)
+private extension TaskDetailView {
+    enum MacTaskDetailSheet: Identifiable {
+        case listPicker
+        case goalPicker
+        case timeSheet
+        case plannedRange
+        case moveToQuadrant
+        case actualDuration
+        case postpone
+        case classification
+        case taskSplit
+        case waitingCheckItem(CheckItem)
+        case voiceInput
+        case attachmentGallery
+        case attachmentCamera
+
+        var id: String {
+            switch self {
+            case .listPicker: return "listPicker"
+            case .goalPicker: return "goalPicker"
+            case .timeSheet: return "timeSheet"
+            case .plannedRange: return "plannedRange"
+            case .moveToQuadrant: return "moveToQuadrant"
+            case .actualDuration: return "actualDuration"
+            case .postpone: return "postpone"
+            case .classification: return "classification"
+            case .taskSplit: return "taskSplit"
+            case .waitingCheckItem(let item): return "waiting-\(item.id.uuidString)"
+            case .voiceInput: return "voiceInput"
+            case .attachmentGallery: return "attachmentGallery"
+            case .attachmentCamera: return "attachmentCamera"
+            }
+        }
+    }
+
+    var macUnifiedSheetBinding: Binding<MacTaskDetailSheet?> {
+        Binding(
+            get: {
+                if showListPicker { return .listPicker }
+                if showGoalPicker { return .goalPicker }
+                if showTimeSheet { return .timeSheet }
+                if showPlannedRangeSheet { return .plannedRange }
+                if showMoveToQuadrantSheet { return .moveToQuadrant }
+                if showActualDurationSheet { return .actualDuration }
+                if showPostponeSheet { return .postpone }
+                if showClassificationSheet { return .classification }
+                if showTaskSplitSheet { return .taskSplit }
+                if let item = waitingCheckItem { return .waitingCheckItem(item) }
+                if showTaskVoiceInput { return .voiceInput }
+                if showAttachmentGallery { return .attachmentGallery }
+                if showAttachmentCamera { return .attachmentCamera }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showListPicker { showListPicker = false; return }
+                if showGoalPicker { showGoalPicker = false; return }
+                if showTimeSheet { showTimeSheet = false; return }
+                if showPlannedRangeSheet { showPlannedRangeSheet = false; return }
+                if showMoveToQuadrantSheet { showMoveToQuadrantSheet = false; return }
+                if showActualDurationSheet { showActualDurationSheet = false; return }
+                if showPostponeSheet { showPostponeSheet = false; return }
+                if showClassificationSheet { showClassificationSheet = false; return }
+                if showTaskSplitSheet { showTaskSplitSheet = false; return }
+                if waitingCheckItem != nil { waitingCheckItem = nil; return }
+                if showTaskVoiceInput { showTaskVoiceInput = false; return }
+                if showAttachmentGallery { showAttachmentGallery = false; return }
+                if showAttachmentCamera { showAttachmentCamera = false; return }
+            }
+        )
+    }
+
+    func handleMacUnifiedSheetDismiss() {
+        insertPendingTaskVoiceTranscript()
+        if let data = pendingCameraImageData {
+            pendingCameraImageData = nil
+            handleCapturedImageData(data)
+        }
+    }
+
+    @ViewBuilder
+    func macUnifiedSheetContent(_ sheet: MacTaskDetailSheet) -> some View {
+        switch sheet {
+        case .listPicker:
+            TaskDetailListPickerSheet(
+                repository: repository,
+                selectedListId: $selectedListId,
+                showListPicker: $showListPicker,
+                onDeleteTarget: deleteTarget
+            )
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 400, idealHeight: 480)
+        case .goalPicker:
+            GoalPickerSheet(currentGoalId: existingTask?.goal?.id) { goal in
+                applyGoalSelection(goal)
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 420, idealHeight: 500)
+        case .timeSheet:
+            dateTimeSheet
+                .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 500, idealHeight: 580)
+        case .plannedRange:
+            PlannedTimeRangeSheet(
+                hasPlannedRange: $hasPlannedRange,
+                plannedStart: $plannedStart,
+                plannedEnd: $plannedEnd,
+                defaultDay: hasDueDate ? dueDate : nil,
+                taskId: existingTask?.id,
+                taskTitle: title.isEmpty ? (existingTask?.title ?? "") : title,
+                onPendingConflictMove: { move in
+                    if let move { pendingConflictMove = move }
+                }
+            )
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 460, idealHeight: 540)
+        case .moveToQuadrant:
+            if let task = existingTask {
+                TaskQuadrantMoveSheet(
+                    snapshot: TaskRecordSnapshot.make(from: task),
+                    repository: repository,
+                    now: Date(),
+                    calendar: TaskAnalyticsPeriod.makeCalendar(),
+                    onDone: { syncClassificationDraftFromTask() }
+                )
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 380, idealHeight: 440)
+            }
+        case .actualDuration:
+            if let task = existingTask {
+                ActualDurationSheet(task: task, repository: repository)
+                    .holoMacSheetContainer(minWidth: 400, idealWidth: 440, minHeight: 360, idealHeight: 420)
+            }
+        case .postpone:
+            if let task = existingTask {
+                TaskPostponeSheet(
+                    title: title.isEmpty ? task.title : title,
+                    dueDate: hasDueDate ? dueDate : nil,
+                    isAllDay: !hasTime,
+                    isOverdue: TodoTaskDatePolicy.isOverdue(
+                        dueDate: hasDueDate ? dueDate : nil,
+                        isAllDay: !hasTime,
+                        completed: task.completed
+                    ),
+                    taskId: task.id,
+                    onPostpone: applyDetailPostpone
+                )
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 400, idealHeight: 460)
+            }
+        case .classification:
+            TaskClassificationSheet(
+                initialImportance: classificationImportance,
+                initialUrgencyMode: classificationUrgencyMode,
+                contextEffectiveDue: TodoTaskDatePolicy.effectiveDueDate(
+                    dueDate: hasDueDate ? dueDate : nil,
+                    isAllDay: !hasTime
+                )
+            ) { importance, urgencyMode in
+                classificationImportance = importance
+                classificationUrgencyMode = urgencyMode
+            }
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 400, idealHeight: 460)
+        case .taskSplit:
+            if let task = existingTask {
+                TaskSplitSheet(task: task) { drafts in
+                    applySplitDrafts(drafts)
+                }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+            }
+        case .waitingCheckItem(let item):
+            CheckItemWaitSheet(item: item) { note, remindAt in
+                applyWaiting(note: note, remindAt: remindAt)
+            }
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 380, idealHeight: 440)
+        case .voiceInput:
+            Group {
+                if smartSummaryEnabled {
+                    VoiceInputSheet(
+                        speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .task),
+                        readySubtitle: String(localized: "确认后插入到任务描述"),
+                        submitButtonTitle: String(localized: "插入"),
+                        resultConfig: VoiceResultConfig(
+                            title: String(localized: "智能总结完成"),
+                            subtitle: String(localized: "已整理成更适合任务描述的表达"),
+                            showsOriginalToggle: true
+                        ),
+                        postProcessor: ThoughtVoiceSummaryProcessor(),
+                        transcriptFormatter: formatTaskVoiceTranscript
+                    ) { transcript in
+                        pendingTaskVoiceTranscriptToInsert = transcript
+                        showTaskVoiceInput = false
+                    }
+                } else {
+                    VoiceInputSheet(
+                        speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .task),
+                        readySubtitle: String(localized: "确认后插入到任务描述"),
+                        submitButtonTitle: String(localized: "插入"),
+                        transcriptFormatter: formatTaskVoiceTranscript
+                    ) { transcript in
+                        pendingTaskVoiceTranscriptToInsert = transcript
+                        showTaskVoiceInput = false
+                    }
+                }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 400, idealHeight: 460)
+        case .attachmentGallery:
+            if let task = existingTask {
+                AttachmentGalleryView(
+                    attachments: task.sortedAttachments,
+                    startIndex: galleryStartIndex,
+                    taskId: task.id
+                )
+                .holoMacSheetContainer(minWidth: 640, idealWidth: 760, minHeight: 520, idealHeight: 620)
+            }
+        case .attachmentCamera:
+            CameraView(onCapture: { imageData in
+                pendingCameraImageData = imageData
+                showAttachmentCamera = false
+            }, onDismiss: {
+                showAttachmentCamera = false
+            })
+            .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 400, idealHeight: 460)
+        }
+    }
+}
+#endif
 
 // MARK: - Preview
 

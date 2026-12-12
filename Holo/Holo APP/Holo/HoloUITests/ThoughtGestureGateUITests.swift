@@ -493,6 +493,91 @@ final class HoloVisualV2SmokeUITests: XCTestCase {
         }
     }
 
+    private func diagShot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = "DIAG-" + name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// iOS 17/18/26 回归探针：Holo AI、个人页、记忆长廊、五个模块（含任务视图切换与左缘右滑不退化）。
+    func testResidentModuleBackCloseAndSwipeRegression() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                               "-holo_onboarding_lightweight_v1_completed", "YES"]
+        app.launch()
+        let gallery = app.buttons.matching(NSPredicate(format: "label == '记忆长廊'")).firstMatch
+        XCTAssertTrue(gallery.waitForExistence(timeout: 15), "DIAG 首页没出现")
+        diagShot("00-home")
+
+        // 1. Holo AI：打开 → 点左上角关闭
+        app.buttons.matching(NSPredicate(format: "label == '与 Holo 对话'")).firstMatch.tap()
+        let aiClose = app.buttons.matching(NSPredicate(format: "label == '关闭'")).firstMatch
+        XCTAssertTrue(aiClose.waitForExistence(timeout: 10), "DIAG Holo AI 没打开")
+        sleep(2); diagShot("01-open-HoloAI")
+        aiClose.tap()
+        sleep(2); diagShot("02-after-tap-close-HoloAI")
+
+        // 2. 个人页：打开 → 关闭
+        app.buttons.matching(NSPredicate(format: "label == '个人'")).firstMatch.tap()
+        let meClose = app.buttons.matching(NSPredicate(format: "label == '关闭个人页'")).firstMatch
+        XCTAssertTrue(meClose.waitForExistence(timeout: 10), "DIAG 个人页没打开")
+        sleep(2); diagShot("03-open-个人")
+        meClose.tap()
+        sleep(2); diagShot("04-after-tap-close-个人")
+
+        // 3. 五个模块：打开 →（任务顺带验列表/时间轴切换）→ 点左上角返回
+        for (i, name) in ["任务", "想法", "财务", "健康", "习惯"].enumerated() {
+            app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch.tap()
+            let backQuery = app.buttons.matching(NSPredicate(format: "label == '返回' OR label == '返回 Holo'"))
+            XCTAssertTrue(backQuery.firstMatch.waitForExistence(timeout: 10), "DIAG " + name + " 模块页没打开")
+            sleep(2)
+            if name == "任务" {
+                let listBtn = app.buttons.matching(NSPredicate(format: "label == '列表'")).firstMatch
+                XCTAssertTrue(listBtn.waitForExistence(timeout: 5), "DIAG 任务列表按钮不存在")
+                listBtn.tap()
+                sleep(1); diagShot("05a-task-list")
+                let timelineBtn = app.buttons.matching(NSPredicate(format: "label == '时间轴'")).firstMatch
+                if timelineBtn.exists {
+                    timelineBtn.tap()
+                    sleep(1); diagShot("05b-task-timeline")
+                }
+            }
+            // 优先按当前可见页头返回钮的 frame（左上角 y < 140）精确点击，避免常驻栈隐藏页残留元素干扰
+            let candidates = backQuery.allElementsBoundByIndex.filter {
+                $0.frame.width > 0 && $0.frame.height > 0 && $0.frame.minY < 140 && $0.frame.minX < 80
+            }
+            let targetBack = candidates.first(where: { $0.isHittable }) ?? candidates.last ?? backQuery.firstMatch
+            let rect = targetBack.frame
+            if rect.width > 0 && rect.height > 0 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: rect.midX / app.frame.width, dy: rect.midY / app.frame.height)).tap()
+            } else {
+                targetBack.tap()
+            }
+            sleep(2); diagShot(String(format: "%02d-after-back-", i + 6) + name)
+        }
+
+        // 4. 记忆长廊：打开 → 点返回
+        gallery.tap()
+        sleep(2)
+        let backQuery = app.buttons.matching(NSPredicate(format: "label == '返回' OR label == '返回 Holo'"))
+        if let visibleBack = backQuery.allElementsBoundByIndex.last(where: { $0.isHittable }) {
+            visibleBack.tap()
+            sleep(2); diagShot("11-after-back-记忆长廊")
+        }
+
+        // 5. 右滑退出不退化：再进任务 → 从左边缘右滑退出
+        app.buttons.matching(NSPredicate(format: "label == '任务'")).firstMatch.tap()
+        sleep(2); diagShot("12-open-任务-for-swipe")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        sleep(2); diagShot("13-after-swipe-任务")
+
+        XCTAssertTrue(app.state == .runningForeground, "DIAG App 不在前台")
+    }
+
     private func calendarScale(_ name: String) throws -> XCUIElement {
         // iOS 26 的单元素优化查询会返回无限坐标；完整查询保留真实窗口坐标。
         let element = app.buttons.allElementsBoundByIndex.first {

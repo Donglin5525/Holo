@@ -8,6 +8,11 @@
 import CoreData
 import Foundation
 import WidgetKit
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 @MainActor
 final class HoloWidgetSnapshotService {
@@ -29,8 +34,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.finance)
+                    owner?.scheduleRefresh(.finance)
                 }
             }
         )
@@ -41,23 +47,27 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.thought)
+                    owner?.scheduleRefresh(.thought)
                 }
             }
         )
 
-        observers.append(
-            NotificationCenter.default.addObserver(
-                forName: .habitDataDidChange,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor in
-                    self?.scheduleRefresh(.habit)
+        for name in [Notification.Name.habitDataDidChange, .habitWeekStartDidChange] {
+            observers.append(
+                NotificationCenter.default.addObserver(
+                    forName: name,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    let owner = self
+                    Task { @MainActor in
+                        owner?.scheduleRefresh(.habit)
+                    }
                 }
-            }
-        )
+            )
+        }
 
         observers.append(
             NotificationCenter.default.addObserver(
@@ -65,8 +75,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.todo)
+                    owner?.scheduleRefresh(.todo)
                 }
             }
         )
@@ -77,8 +88,9 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.goal)
+                    owner?.scheduleRefresh(.goal)
                 }
             }
         )
@@ -89,8 +101,28 @@ final class HoloWidgetSnapshotService {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                let owner = self
                 Task { @MainActor in
-                    self?.scheduleRefresh(.anniversary)
+                    owner?.scheduleRefresh(.anniversary)
+                }
+            }
+        )
+
+        // App 退后台前立即落盘待刷新的小组件快照，避免避让动画窗口期间切回桌面看到旧状态
+        #if canImport(UIKit)
+        let willResignActive = UIApplication.willResignActiveNotification
+        #else
+        let willResignActive = NSApplication.willResignActiveNotification
+        #endif
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: willResignActive,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                let owner = self
+                Task { @MainActor in
+                    owner?.flushImmediatelyIfPending()
                 }
             }
         )
@@ -108,25 +140,68 @@ final class HoloWidgetSnapshotService {
     }
 
     private var pendingKinds: Set<RefreshKind> = []
-    private var isFlushScheduled = false
+    private var flushTask: Task<Void, Never>?
+    private var memoryRefreshTask: Task<Void, Never>?
     /// 财务刷新代数：异步轮次结束时若已有更新的请求，过期轮次不得覆盖新结果
     private var financeGeneration = 0
     /// 记忆长廊热力图增量刷新节流（避免高频记账/打卡反复全扫 80 天表）
     private var lastMemoryRefreshAt: Date?
     private static let memoryThrottleInterval: TimeInterval = 10
 
-    /// 合并窗口：密集变更在此时间内只安排一轮刷新
-    private static let coalesceWindow: TimeInterval = 0.3
+    /// 合并窗口：避让前台 1.6s 动效窗，密集变更在此时间内折叠为一轮刷新
+    private static let coalesceWindow: TimeInterval = 2.0
 
     private func scheduleRefresh(_ kind: RefreshKind) {
         pendingKinds.insert(kind)
-        guard !isFlushScheduled else { return }
-        isFlushScheduled = true
-        Task { @MainActor [weak self] in
+        guard flushTask == nil else { return }
+        flushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(Self.coalesceWindow))
-            guard let self else { return }
-            self.isFlushScheduled = false
-            self.flushPendingRefreshes()
+            // 主线程治理（2026-12-06）：固定延时之后还要等用户手停下来，且各刷新步骤之间让出主线程，
+            // 避免小组件快照（含想法正文解析、热力图重算）撞进动画/滑动里造成 60~250ms 连续占用
+            await HoloInteractionGate.shared.waitUntilIdle()
+            guard !Task.isCancelled, let self else { return }
+            self.flushTask = nil
+            await self.flushPendingRefreshesStaged()
+        }
+    }
+
+    private func flushImmediatelyIfPending() {
+        guard !pendingKinds.isEmpty else { return }
+        flushTask?.cancel()
+        flushTask = nil
+        flushPendingRefreshes()
+    }
+
+    /// 分步版：每个刷新步骤之间让出主线程并重新确认用户仍然安静（退后台走下面的同步版立即落盘）
+    private func flushPendingRefreshesStaged() async {
+        let kinds = pendingKinds
+        pendingKinds.removeAll()
+        var steps: [() -> Void] = []
+        if kinds.contains(.thought) {
+            steps.append { self.refreshThoughtMemorySnapshot() }
+            steps.append { self.refreshMemorySnapshot() }
+        }
+        if kinds.contains(.habit) {
+            steps.append { self.refreshHabitSnapshot() }
+            steps.append { self.refreshMemorySnapshot() }
+        }
+        if kinds.contains(.todo) {
+            steps.append { self.refreshTodoSnapshot() }
+            steps.append { self.refreshMemorySnapshot() }
+        }
+        if kinds.contains(.goal) { steps.append { self.refreshGoalSnapshot() } }
+        if kinds.contains(.anniversary) { steps.append { self.refreshAnniversarySnapshot() } }
+        for step in steps {
+            guard !Task.isCancelled else { return }
+            await HoloInteractionGate.shared.waitUntilIdle()
+            step()
+            await Task.yield()
+        }
+        if kinds.contains(.finance) {
+            await HoloInteractionGate.shared.waitUntilIdle()
+            await refreshFinanceSnapshot()
+            await Task.yield()
+            refreshMemorySnapshot()
         }
     }
 
@@ -156,20 +231,31 @@ final class HoloWidgetSnapshotService {
     }
 
     func refreshAllSnapshots() async {
+        // 主线程治理（2026-12-06）：全量刷新由一整段同步计算组成（冷启动实测连续占用主线程 400ms），
+        // 拆成一步一让：步间等用户安静并让出主线程，任何一步都不会连着下一步堵住触摸
+        let gate = HoloInteractionGate.shared
         refreshEntitlementSnapshot(
             isPlusActive: HoloEntitlementState.shared.isPlusActive,
             source: HoloEntitlementState.shared.source == .acceptance ? "acceptance" : "backend"
         )
         writeQuickActionsSnapshot()
+        await gate.waitUntilIdle()
         await refreshFinanceSnapshot()
+        await gate.waitUntilIdle()
         refreshThoughtMemorySnapshot()
+        await Task.yield()
+        await gate.waitUntilIdle()
         refreshHabitSnapshot()
+        await Task.yield()
         refreshTodoSnapshot()
+        await Task.yield()
         refreshGoalSnapshot()
         refreshAnniversarySnapshot()
+        await gate.waitUntilIdle()
         await refreshHealthSnapshot()
         refreshInsightSnapshot()
-        refreshMemorySnapshot(force: true)
+        await gate.waitUntilIdle()
+        await refreshMemorySnapshotAsync(force: true)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -275,7 +361,7 @@ final class HoloWidgetSnapshotService {
         var buckets: [String: Bucket] = [:]
         for transaction in monthTransactions where transaction.statisticsType == .expense {
             let name = transaction.category?.name ?? "未分类"
-            let colorHex = transaction.category?.color ?? "#F46D38"
+            let colorHex = transaction.category?.resolvedColorHex ?? HoloEntityPalette.terracotta.lightHex
             buckets[name, default: Bucket(name: name, colorHex: colorHex, sum: 0)]
                 .sum += transaction.statisticsAmount
         }
@@ -287,7 +373,11 @@ final class HoloWidgetSnapshotService {
     }
 
     func refreshThoughtMemorySnapshot(date: Date = Date()) {
-        guard let pool = buildThoughtWalkPool(date: date) else { return }
+        let pool = buildThoughtWalkPool(date: date) ?? HoloWidgetThoughtWalkSnapshot(
+            items: [],
+            featuredIndex: 0,
+            updatedAt: date
+        )
         try? store.writeThoughtWalkPool(pool)
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.thoughtMemory.rawValue)
     }
@@ -377,6 +467,7 @@ final class HoloWidgetSnapshotService {
         guard !activeGoals.isEmpty else {
             try? store.writeGoal(.empty(date: date))
             WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.goal.rawValue)
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
             return
         }
 
@@ -419,6 +510,7 @@ final class HoloWidgetSnapshotService {
 
         try? store.writeGoal(HoloWidgetGoalSnapshot(goal: items.first, updatedAt: date, goals: items))
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.goal.rawValue)
+        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
     }
 
     private func goalForecastText(_ metric: GoalMetricProgress) -> String? {
@@ -462,6 +554,7 @@ final class HoloWidgetSnapshotService {
 
         try? store.writeAnniversary(HoloWidgetAnniversarySnapshot(items: Array(items), updatedAt: date))
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.anniversary.rawValue)
+        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
     }
 
     // MARK: - 今日健康快照
@@ -574,100 +667,132 @@ final class HoloWidgetSnapshotService {
             return
         }
         lastMemoryRefreshAt = date
+        memoryRefreshTask?.cancel()
+        memoryRefreshTask = Task { [weak self] in
+            await self?.performRefreshMemorySnapshot(date: date)
+        }
+    }
 
+    func refreshMemorySnapshotAsync(date: Date = Date(), force: Bool = false) async {
+        if !force, let last = lastMemoryRefreshAt, date.timeIntervalSince(last) < Self.memoryThrottleInterval {
+            return
+        }
+        lastMemoryRefreshAt = date
+        memoryRefreshTask?.cancel()
+        memoryRefreshTask = nil
+        await performRefreshMemorySnapshot(date: date)
+    }
+
+    private func performRefreshMemorySnapshot(date: Date) async {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: date)
         let totalDays = 80
         guard let windowStart = calendar.date(byAdding: .day, value: -(totalDays - 1), to: todayStart),
-              let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) else {
+              let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart),
+              let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: date)) else {
             return
         }
 
-        let context = CoreDataStack.shared.viewContext
-        var heatScoreByDay: [Date: Int] = [:]
-        var rawCountByDay: [Date: Int] = [:]
+        // 80 天三表扫描搬入后台 CoreData 上下文（轻量字典查询，仅取日期列，零阻塞主线程）
+        let aggregated: (heatmapLevels: [Int], streak: Int, monthCount: Int)? = try? await CoreDataStack.shared.performBackgroundTask { context in
+            let bgCalendar = Calendar.current
+            var heatScoreByDay: [Date: Int] = [:]
+            var rawCountByDay: [Date: Int] = [:]
 
-        // 1. 交易记录
-        let txReq: NSFetchRequest<Transaction> = Transaction.fetchRequest()
-        txReq.predicate = NSPredicate(
-            format: "date >= %@ AND date < %@ AND deletedAt == nil",
-            windowStart as CVarArg,
-            tomorrowStart as CVarArg
-        )
-        if let txs = try? context.fetch(txReq) {
-            for tx in txs {
-                let day = calendar.startOfDay(for: tx.date)
-                heatScoreByDay[day, default: 0] += 1
-                rawCountByDay[day, default: 0] += 1
+            // 1. 交易记录
+            let txReq = NSFetchRequest<NSDictionary>(entityName: "Transaction")
+            txReq.resultType = .dictionaryResultType
+            txReq.propertiesToFetch = ["date"]
+            txReq.predicate = NSPredicate(
+                format: "date >= %@ AND date < %@ AND deletedAt == nil",
+                windowStart as CVarArg,
+                tomorrowStart as CVarArg
+            )
+            if let rows = try? context.fetch(txReq) {
+                for row in rows {
+                    guard let d = row["date"] as? Date else { continue }
+                    let day = bgCalendar.startOfDay(for: d)
+                    heatScoreByDay[day, default: 0] += 1
+                    rawCountByDay[day, default: 0] += 1
+                }
             }
-        }
 
-        // 2. 想法记录（热力图权重 ×2，真实条数 +1）
-        let thoughtReq: NSFetchRequest<Thought> = Thought.fetchRequest()
-        thoughtReq.predicate = NSPredicate(
-            format: "createdAt >= %@ AND createdAt < %@ AND deletedAt == nil",
-            windowStart as CVarArg,
-            tomorrowStart as CVarArg
-        )
-        if let thoughts = try? context.fetch(thoughtReq) {
-            for thought in thoughts {
-                let day = calendar.startOfDay(for: thought.createdAt)
-                heatScoreByDay[day, default: 0] += 2
-                rawCountByDay[day, default: 0] += 1
+            // 2. 想法记录（热力图权重 ×2，真实条数 +1）
+            let thoughtReq = NSFetchRequest<NSDictionary>(entityName: "Thought")
+            thoughtReq.resultType = .dictionaryResultType
+            thoughtReq.propertiesToFetch = ["createdAt"]
+            thoughtReq.predicate = NSPredicate(
+                format: "createdAt >= %@ AND createdAt < %@ AND deletedAt == nil",
+                windowStart as CVarArg,
+                tomorrowStart as CVarArg
+            )
+            if let rows = try? context.fetch(thoughtReq) {
+                for row in rows {
+                    guard let d = row["createdAt"] as? Date else { continue }
+                    let day = bgCalendar.startOfDay(for: d)
+                    heatScoreByDay[day, default: 0] += 2
+                    rawCountByDay[day, default: 0] += 1
+                }
             }
-        }
 
-        // 3. 习惯打卡记录
-        let habitReq: NSFetchRequest<HabitRecord> = HabitRecord.fetchRequest()
-        habitReq.predicate = NSPredicate(
-            format: "date >= %@ AND date < %@ AND isCompleted == YES AND deletedAt == nil",
-            windowStart as CVarArg,
-            tomorrowStart as CVarArg
-        )
-        if let records = try? context.fetch(habitReq) {
-            for record in records {
-                let day = calendar.startOfDay(for: record.date)
-                heatScoreByDay[day, default: 0] += 1
-                rawCountByDay[day, default: 0] += 1
+            // 3. 习惯打卡记录
+            let habitReq = NSFetchRequest<NSDictionary>(entityName: "HabitRecord")
+            habitReq.resultType = .dictionaryResultType
+            habitReq.propertiesToFetch = ["date"]
+            habitReq.predicate = NSPredicate(
+                format: "date >= %@ AND date < %@ AND isCompleted == YES AND deletedAt == nil",
+                windowStart as CVarArg,
+                tomorrowStart as CVarArg
+            )
+            if let rows = try? context.fetch(habitReq) {
+                for row in rows {
+                    guard let d = row["date"] as? Date else { continue }
+                    let day = bgCalendar.startOfDay(for: d)
+                    heatScoreByDay[day, default: 0] += 1
+                    rawCountByDay[day, default: 0] += 1
+                }
             }
-        }
 
-        let heatmapLevels: [Int] = (0..<totalDays).map { offset in
-            guard let day = calendar.date(byAdding: .day, value: offset, to: windowStart) else { return 0 }
-            let score = heatScoreByDay[day, default: 0]
-            switch score {
-            case 0: return 0
-            case 1: return 1
-            case 2...3: return 2
-            case 4...6: return 3
-            default: return 4
+            let heatmapLevels: [Int] = (0..<totalDays).map { offset in
+                guard let day = bgCalendar.date(byAdding: .day, value: offset, to: windowStart) else { return 0 }
+                let score = heatScoreByDay[day, default: 0]
+                switch score {
+                case 0: return 0
+                case 1: return 1
+                case 2...3: return 2
+                case 4...6: return 3
+                default: return 4
+                }
             }
+
+            // 连续活跃天数（从今天或昨天往回数）
+            var streak = 0
+            var cursor = todayStart
+            if rawCountByDay[cursor, default: 0] == 0,
+               let yesterday = bgCalendar.date(byAdding: .day, value: -1, to: todayStart) {
+                cursor = yesterday
+            }
+            while rawCountByDay[cursor, default: 0] > 0 {
+                streak += 1
+                guard let prev = bgCalendar.date(byAdding: .day, value: -1, to: cursor) else { break }
+                cursor = prev
+            }
+
+            let monthCount = rawCountByDay.reduce(0) { acc, pair in
+                pair.key >= monthStart ? acc + pair.value : acc
+            }
+
+            return (heatmapLevels, streak, monthCount)
         }
 
-        // 连续活跃天数（从今天或昨天往回数）
-        var streak = 0
-        var cursor = todayStart
-        if rawCountByDay[cursor, default: 0] == 0,
-           let yesterday = calendar.date(byAdding: .day, value: -1, to: todayStart) {
-            cursor = yesterday
-        }
-        while rawCountByDay[cursor, default: 0] > 0 {
-            streak += 1
-            guard let prev = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
-            cursor = prev
-        }
-
-        let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? todayStart
-        let monthCount = rawCountByDay.reduce(0) { acc, pair in
-            pair.key >= monthStart ? acc + pair.value : acc
-        }
+        guard !Task.isCancelled, let aggregated else { return }
 
         let onThisDay = buildOnThisDaySnapshot(date: date, calendar: calendar)
 
         let snapshot = HoloWidgetMemorySnapshot(
-            streakDays: streak,
-            monthRecordCount: monthCount,
-            heatmapLevels: heatmapLevels,
+            streakDays: aggregated.streak,
+            monthRecordCount: aggregated.monthCount,
+            heatmapLevels: aggregated.heatmapLevels,
             onThisDay: onThisDay,
             updatedAt: date
         )

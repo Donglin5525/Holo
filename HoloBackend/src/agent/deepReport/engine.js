@@ -14,7 +14,7 @@ export class DeepReportError extends Error {
   }
 }
 
-const WRITER_FORMAT_REMINDER = `再提醒一次格式：第一行「# 标题」；正文空行分段；分节用「## 小节标题」；最后一段以「数据说明：」开头；不用任何 markdown 记号、列表符号、下划线、「=」或带点的数据集名。`;
+const WRITER_FORMAT_REMINDER = `再提醒一次格式：第一行「# 标题」；正文空行分段并至少分 2 个「## 小节标题」（小节标题写一句有判断的短标题，不要抄正文开头）；最后一段以「数据说明：」开头；不用任何 markdown 记号、列表符号、下划线、「=」或带点的数据集名。`;
 
 // 用户确认理解通道（iOS 快照 confirmedKnowledgeBrief，d9ce7ecd0 起上行）：
 // 2026-11-20 补接——此前 prompt 已声明该字段但引擎从未拼入输入。条数/字数封顶防撑大成本。
@@ -189,7 +189,7 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
   log(`深度报告完成 flaggedNumbers=${stats.flaggedNumbers} semantic=${stats.semanticProblems} second=${stats.secondCheckProblems} deleted=${stats.deleted.length} checkerSkipped=${stats.checkerSkipped} whitelist=${allowed.length}`);
 
   // 4) 映射旧契约
-  const mapped = mapReportToResult({ reportText: report, sheet, window, snapshotCoverage: null });
+  const mapped = mapReportToResult({ reportText: report, sheet, window, question, snapshotCoverage: null });
   if (mapped.empty) throw new DeepReportError("DEEP_REPORT_EMPTY", "报告映射后为空");
   return { result: mapped.result, stats, sheet };
 }

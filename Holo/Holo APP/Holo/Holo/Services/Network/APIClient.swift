@@ -284,9 +284,12 @@ nonisolated final class APIClient {
         case 429:
             // 整理预算、日次数与分钟频率是不同等待条件，不能丢掉后端原因。
             if backendError?.code == "BUDGET_EXCEEDED" || backendError?.reason == "daily_limit" {
+                let fallbackMessage = backendError?.code == "BUDGET_EXCEEDED"
+                    ? String(localized: "本月 AI 积分已用完")
+                    : String(localized: "当前请求较频繁，请稍后重试")
                 throw APIError.backendError(statusCode: 429,
                     code: backendError?.reason == "daily_limit" ? "DAILY_RATE_LIMITED" : backendError?.code,
-                    message: backendMessage ?? String(localized: "今日处理次数已达上限"), requestId: requestId)
+                    message: backendMessage ?? fallbackMessage, requestId: requestId)
             }
             throw APIError.rateLimited(backendMessage)
         case 401:

@@ -24,10 +24,16 @@ struct AnniversaryListView: View {
 
     let onBack: () -> Void
 
+    @Environment(\.holoContentWidth) private var anniversaryContentWidth
     @State private var anniversaries: [Anniversary] = []
     @State private var isInitialContentReady = false
     @State private var detailAnniversary: Anniversary?
+    @State private var selectedSplitAnniversary: Anniversary?
     @State private var anniversaryToDelete: Anniversary?
+
+    private var isSplitLayout: Bool {
+        HoloLayoutPolicy.isSplitReady(contentWidth: anniversaryContentWidth)
+    }
 
     /// 统一的 sheet 状态：新增 / 编辑
     @State private var sheetTarget: AnniversarySheetTarget?
@@ -49,6 +55,27 @@ struct AnniversaryListView: View {
                     } else {
                         Spacer()
                     }
+                } else if isSplitLayout {
+                    let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: anniversaryContentWidth ?? 834)
+                    HStack(spacing: 0) {
+                        anniversaryList
+                            .frame(width: masterWidth)
+
+                        Rectangle()
+                            .fill(Color.holoToolBorder)
+                            .frame(width: 0.5)
+                            .ignoresSafeArea()
+
+                        if let current = selectedSplitAnniversary ?? heroItem ?? anniversaries.first {
+                            AnniversaryDetailView(anniversary: current) {
+                                selectedSplitAnniversary = nil
+                            }
+                            .id(current.id)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            Spacer()
+                        }
+                    }
                 } else {
                     anniversaryList
                 }
@@ -59,10 +86,13 @@ struct AnniversaryListView: View {
         #endif
         .task {
             await CoreDataStack.shared.waitUntilReady()
+            #if DEBUG && targetEnvironment(simulator)
+            AnniversaryRingUITestSeeder.seedIfNeeded(context: repository.context)
+            #endif
             repository.setup()
             _ = await AnniversaryTaskGenerator.shared.generateDueTasks()
             refreshList()
-            withAnimation(.easeIn(duration: 0.25)) {
+            withAnimation(HoloAnimation.enter) {
                 isInitialContentReady = true
             }
         }
@@ -77,8 +107,10 @@ struct AnniversaryListView: View {
             switch target {
             case .add:
                 AddAnniversarySheet()
+                    .macAnniversarySheetFrame()
             case .edit(let item):
                 AddAnniversarySheet(editingAnniversary: item)
+                    .macAnniversarySheetFrame()
             }
         }
         #if canImport(UIKit)
@@ -96,34 +128,36 @@ struct AnniversaryListView: View {
             .holoContentColumn()
         }
         #endif
-        .confirmationDialog(
-            "确认删除",
+        .holoBottomActionSheet(
             isPresented: Binding(
                 get: { anniversaryToDelete != nil },
                 set: { if !$0 { anniversaryToDelete = nil } }
             ),
-            presenting: anniversaryToDelete
-        ) { item in
-            let linkedCount = linkedTaskCount(for: item)
-            if linkedCount > 0 {
-                Button("删除纪念日及 \(linkedCount) 条关联任务", role: .destructive) {
-                    deleteAnniversary(item, deleteTasks: true)
-                }
-                Button("仅删除纪念日", role: .destructive) {
-                    deleteAnniversary(item, deleteTasks: false)
-                }
-            } else {
-                Button("删除纪念日", role: .destructive) {
-                    deleteAnniversary(item, deleteTasks: false)
-                }
+            title: String(localized: "确认删除"),
+            message: anniversaryToDelete.map { item in
+                let linkedCount = linkedTaskCount(for: item)
+                return linkedCount > 0
+                    ? String(localized: "这个纪念日已生成 \(linkedCount) 条关联任务，你想如何处理？")
+                    : String(localized: "删除后可在「设置 → 最近删除」中恢复。")
             }
-            Button("取消", role: .cancel) {}
-        } message: { item in
+        ) {
+            guard let item = anniversaryToDelete else { return [] }
             let linkedCount = linkedTaskCount(for: item)
             if linkedCount > 0 {
-                Text("这个纪念日已生成 \(linkedCount) 条关联任务，你想如何处理？")
+                return [
+                    HoloBottomAction(String(localized: "删除纪念日及 \(linkedCount) 条关联任务"), role: .destructive) {
+                        deleteAnniversary(item, deleteTasks: true)
+                    },
+                    HoloBottomAction(String(localized: "仅删除纪念日"), role: .destructive) {
+                        deleteAnniversary(item, deleteTasks: false)
+                    }
+                ]
             } else {
-                Text("删除后可在「设置 → 最近删除」中恢复。")
+                return [
+                    HoloBottomAction(String(localized: "删除纪念日"), role: .destructive) {
+                        deleteAnniversary(item, deleteTasks: false)
+                    }
+                ]
             }
         }
     }
@@ -137,23 +171,13 @@ struct AnniversaryListView: View {
     // MARK: - 顶部导航
 
     private var headerView: some View {
-        HStack {
-            HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true, action: onBack)
-
-            Spacer()
-
-            Text("纪念日")
-                .font(.holoHeading)
-                .foregroundColor(.holoToolText)
-
-            Spacer()
-
-            // 右下 FAB 已承担新增（含纪念日语境）；头部不再放第二个创建入口
-            Color.clear.frame(width: 44, height: 44)
-        }
-        .padding(.horizontal, HoloSpacing.page)
-        .padding(.top, 8)
-        .padding(.bottom, HoloSpacing.sm)
+        // 右下 FAB 已承担新增（含纪念日语境）；头部不再放第二个创建入口
+        // macOS：纪念日是侧边栏一级页面，标题在窗口工具栏，不显示返回与大标题
+        #if os(macOS)
+        EmptyView()
+        #else
+        HoloPageHeader(title: "纪念日", style: .large, kicker: HoloPageHeaderKicker.date(Date()), onBack: onBack)
+        #endif
     }
 
     // MARK: - 列表（Hero 主卡 + 三组分组，保留系统 List 的滑动操作）
@@ -189,11 +213,15 @@ struct AnniversaryListView: View {
             if let hero = heroItem {
                 Section {
                     AnniversaryHeroCard(anniversary: hero) {
-                        detailAnniversary = hero
+                        if isSplitLayout {
+                            selectedSplitAnniversary = hero
+                        } else {
+                            detailAnniversary = hero
+                        }
                     }
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 6, leading: HoloSpacing.md, bottom: 10, trailing: HoloSpacing.md))
+                    .listRowInsets(EdgeInsets(top: 8, leading: HoloSpacing.page, bottom: 4, trailing: HoloSpacing.page))
                     .contextMenu { rowContextMenu(hero) }
                 }
             }
@@ -207,7 +235,7 @@ struct AnniversaryListView: View {
             }
 
             if !yearlyItems.isEmpty {
-                section(title: String(localized: "每年循环")) {
+                section(title: String(localized: "每年")) {
                     ForEach(Array(yearlyItems.renderable.enumerated()), id: \.element) { index, item in
                         row(item).holoStaggeredAppear(index: upcomingOnceItems.count + index)
                     }
@@ -215,7 +243,7 @@ struct AnniversaryListView: View {
             }
 
             if !elapsedItems.isEmpty {
-                section(title: String(localized: "时光已过")) {
+                section(title: String(localized: "已过")) {
                     ForEach(Array(elapsedItems.renderable.enumerated()), id: \.element) { index, item in
                         row(item).holoStaggeredAppear(index: upcomingOnceItems.count + yearlyItems.count + index)
                     }
@@ -228,36 +256,36 @@ struct AnniversaryListView: View {
         .padding(.bottom, 100) // 给底部 Tab 栏留空间
     }
 
-    /// 分组 Section（小写间距标签 + 分隔线）
+    /// 分组 Section（小标签 + 发丝线，与详情页同源）
     private func section<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         Section {
             content()
         } header: {
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.system(size: 11.5, weight: .heavy))
-                    .kerning(1)
-                    .foregroundColor(Color.holoToolTextSecondary)
-                Rectangle()
-                    .fill(Color.holoBorder)
-                    .frame(height: 0.7)
-            }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
-            .textCase(nil)
-            .listRowInsets(EdgeInsets())
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(2.2)
+                .foregroundColor(Color.holoToolTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, 22)
+                .padding(.bottom, 2)
+                .textCase(nil)
+                .listRowInsets(EdgeInsets())
         }
     }
 
     /// 普通行卡片（右滑编辑/删除 · 左滑置顶 · 长按菜单）
     private func row(_ item: Anniversary) -> some View {
         AnniversaryCardView(anniversary: item) {
-            detailAnniversary = item
+            if isSplitLayout {
+                selectedSplitAnniversary = item
+            } else {
+                detailAnniversary = item
+            }
         }
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 6, leading: HoloSpacing.md, bottom: 6, trailing: HoloSpacing.md))
+        .listRowInsets(EdgeInsets(top: 0, leading: HoloSpacing.page, bottom: 0, trailing: HoloSpacing.page))
         // 右滑：编辑 + 删除
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button {
@@ -309,44 +337,58 @@ struct AnniversaryListView: View {
     // MARK: - 空状态
 
     private var emptyState: some View {
-        VStack(spacing: HoloSpacing.lg) {
-            Spacer()
-
-            ZStack {
-                Circle()
-                    .fill(Color.holoPrimary.opacity(0.12))
-                    .frame(width: 88, height: 88)
-
-                Image(systemName: "heart.circle")
-                    .font(.system(size: 36, weight: .medium))
-                    .foregroundColor(.holoPrimary)
-            }
-
-            VStack(spacing: HoloSpacing.sm) {
-                Text("点亮第一个重要的日子")
-                    .font(.holoHeading)
-                    .foregroundColor(.holoToolText)
-
-                Text("生日、纪念日、倒数日……\n每点亮一个日子，等待本身就开始发光")
-                    .font(.holoBody)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
-            }
-
-            // 右下 FAB 是本屏唯一橙主行动；空态引导退为灰描边次级（2026-10-12 橙纪律）
-            Button(action: { sheetTarget = .add }) {
-                Text("点亮一个日子")
-                .font(.holoLabel)
+        #if os(macOS)
+        // Mac 宽窗口：编辑式左对齐空状态会把内容甩在左下、上方大片空白——改为整页居中并给出明确入口
+        VStack(spacing: HoloSpacing.md) {
+            Text("记下一个日子，\n以后每年回来写一句话。")
+                .font(.holoEditorialSerif(size: 22))
+                .lineSpacing(6)
+                .multilineTextAlignment(.center)
+                .foregroundColor(.holoToolText)
+            Text("生日、在一起的那天、倒数日都可以。\n每过一年，多一圈年轮。")
+                .font(.system(size: 13))
+                .lineSpacing(5)
+                .multilineTextAlignment(.center)
                 .foregroundColor(.holoToolTextSecondary)
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.vertical, HoloSpacing.sm + 4)
-                .background(Capsule().strokeBorder(Color.holoDivider, lineWidth: 1))
+            Button {
+                sheetTarget = .add
+            } label: {
+                Text("添加纪念日")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Color.holoToolText).frame(height: 1) }
             }
-
+            .buttonStyle(.plain)
+            .padding(.top, HoloSpacing.xs)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #else
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer()
+            VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+                Text("记下一个日子，\n以后每年回来写一句话。")
+                    .font(.holoEditorialSerif(size: 22))
+                    .lineSpacing(6)
+                    .foregroundColor(.holoToolText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("生日、在一起的那天、倒数日都可以。\n每过一年，多一圈年轮。")
+                    .font(.system(size: 13))
+                    .lineSpacing(5)
+                    .foregroundColor(.holoToolTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.holoToolText).frame(height: 1)
+            }
+            .padding(.horizontal, HoloSpacing.page + 12)
+            Spacer()
             Spacer()
         }
         .frame(maxWidth: .infinity)
+        #endif
     }
 
     // MARK: - 操作
@@ -367,5 +409,18 @@ struct AnniversaryListView: View {
             }
             try? await repository.softDeleteAnniversary(item)
         }
+    }
+}
+
+
+private extension View {
+    /// Mac 弹窗限高：默认窗口下不得高于窗口，否则底部/取消钮被切（N-02）
+    @ViewBuilder
+    func macAnniversarySheetFrame() -> some View {
+        #if os(macOS)
+        self.frame(minWidth: 440, idealWidth: 480, minHeight: 420, idealHeight: 560, maxHeight: 640)
+        #else
+        self
+        #endif
     }
 }

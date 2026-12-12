@@ -9,7 +9,7 @@
 
 import SwiftUI
 
-enum ReportScenarioTag: String, CaseIterable, Sendable {
+nonisolated enum ReportScenarioTag: String, CaseIterable, Sendable {
     case crossDomain
     case finance
     case habit
@@ -39,11 +39,13 @@ enum ReportScenarioTag: String, CaseIterable, Sendable {
 
     /// 徽标配色：前景色按亮暗模式切换，背景由同色低透明生成；
     /// replay 复用类型徽标，不另显场景徽标。
+    @MainActor
     var badgeColors: (background: Color, foreground: Color) {
         let tint = badgeTint
         return (tint.opacity(0.12), tint)
     }
 
+    @MainActor
     private var badgeTint: Color {
         switch self {
         case .crossDomain:

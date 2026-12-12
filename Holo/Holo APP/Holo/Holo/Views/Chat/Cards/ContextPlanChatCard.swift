@@ -517,7 +517,10 @@ struct ContextPlanChatCard: View {
             HStack(spacing: 8) {
                 TextField(String(localized: "情况变了？说说变化，我重新安排"), text: $followUpText)
                     .font(.caption)
-                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: HoloRadius.sm))
+                    .overlay(RoundedRectangle(cornerRadius: HoloRadius.sm).stroke(Color.holoToolBorder, lineWidth: 0.5))
                 Button {
                     regenerate(draft)
                 } label: {
@@ -848,7 +851,8 @@ struct ContextPlanChatCard: View {
                 .buttonStyle(.plain)
             }
             .padding(18)
-            .presentationDetents([.medium])
+            // 弹层高度跟内容走：内容多时不再卡在半屏被切掉
+            .holoContentFittedSheet()
         }
     }
 

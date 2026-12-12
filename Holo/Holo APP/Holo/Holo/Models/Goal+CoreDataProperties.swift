@@ -8,7 +8,7 @@
 import Foundation
 import CoreData
 
-extension Goal {
+nonisolated extension Goal {
     @NSManaged var id: UUID
     @NSManaged var title: String
     @NSManaged var summary: String?

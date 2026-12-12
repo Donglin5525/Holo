@@ -13,6 +13,138 @@
 ## [Unreleased]
 
 ### Features
+- **iOS + iPadOS + macOS + 后端**: 打通「AI 真正懂你」的四处体验断点与「AI 分类记忆」入口前移（2026-12-11；后端已部署至 ECS `ced5158f`，零数据库结构变动，兼容老版本客户端）
+  - **自定义记账分类全链路同步给 AI**：新增 `HoloCustomCategoryPromptBuilder`，仅收集当前启用中的用户自定义分类并保留系统父级归组；200 个以内以紧凑树状格式全量送出、超过 200 个时保留全部自定义一级分类并按输入语境在本地智能召回相关冷门二级分类（已有「AI 分类记忆」优先 100% 命中）；全面接通聊天记账（`AIUserContextMessageBuilder`）及截图/发图记账（`/v1/ai/vision/extract` 与 `/v1/ai/vision/capture`）。
+  - **个人档案补齐最后两个高频入口**：开放「今天」每日简报（`today_daily_brief`）与首页「一个发现」（`discovery_insight_v2`）接入个人档案通道，双端白名单与契约测试同步锁定。
+  - **「AI 分类记忆」入口前移**：将原深藏在设置中的「分类学习映射」改名为「AI 分类记忆」并前移至「财务 → 设置 → 分类管理」分组第二行（实时显示记住条数，三端通用；原 HoloAI 设置保留同源入口）。
+  - **记忆中心新增「不再提醒的事」可看可恢复**：在记忆中心底部新增按需显示的纸本无卡区块（黑名单为空时隐藏），支持一键恢复并立刻失效今日简报缓存；同步更新「今天」页点「别再提这类」后的回执文案。
+  - **「今天」页快记抽屉一步直达**：点「交给 Holo」跳转对话页后直接自动发出（免二次点击）；新增快捷发图入口（iOS 相册选图 / Mac 选文件），选完图直接带进对话触发识图记账/问答。
+  - **验证**：后端全量测试 953/953 全绿并已上线 ECS；iOS 单测与契约测试 19/19 真绿（`HoloTodayBriefClaimFeedbackTests` 4、`ProfileChannelContractTests` 5、`VisionExtractionContractTests` 10）；`HoloMac` 编译真绿；审美与耦合守门 0 新增违例。
+- **iOS + iPadOS + macOS**: 财务新增「账户间转账（含手续费）」（2026-12-11；纯客户端，后端零改动；原型 `docs/design-prototypes/2026-12-11-账户间转账-方案C精雕原型.html`）
+  - **克制入口与还款直达**：保持「记一笔」纯粹为 `支出 / 收入` 不打扰单账户用户；当拥有 ≥2 个活跃账户时，账户总览净资产卡右上角提供「账户转账」入口，信用卡详情页账单区与账户菜单提供「去还款」一键预填收款卡与待还金额。
+  - **纸本划转表单与手续费**：直接落纸底 + 发丝线流向带，打开即弹数字键盘，实时预览双方余额与信用卡待还变化；行内输入手续费并支持 `0.1%` 一键试算（适合微信提现等场景），手续费自动从转出账户一并扣除并单独记为「财务费用」支出，转账本体完全不计入月度收支、预算与分析统计。
+  - **账本合并展示与原子级联**：总账本将同一笔转账合并为单行（`转出卡 → 转入卡` + 墨蓝「转账」细边标签），账户详情按视角显示转出/转入；点击进入专属转账明细页（精确到秒时间仅在明细页展示），支持编辑与原子级联软删（转出腿、转入腿与手续费打包同批次进回收站）。
+  - **数据模型与验证**：`Transaction` 增量新增可选字段 `transferGroupId` / `transferFeeOfGroupId` 并登记 `CoreDataStoreUpgrade.propertyHistory`；`CoreDataSchemaHistoryTests` 10/10 全绿、`FinanceTransferTests` 4/4 全绿，`Holo`（iOS）与 `HoloMac`（macOS）双端编译真绿，审美与全套构建守门 0 新增违例。
+- **iOS + iPadOS + macOS**: 跨端改版细节收尾（2026-12-11；纯客户端，零模型与后端改动）
+  - **月度积分制残留旧文案清扫**：将想法标签收敛任务、截图捕捉及快捷指令记账中残留的「今日 AI 整理配额已用完 / 今天的识别次数用完了，明天再试」统一对齐为月度积分与频控口径。
+  - **Mac 端三处显眼细节收口**：任务模块切至「纪念日」页签时侧边栏左下角快捷按钮实时切为「新建纪念日」（iPad 同步生效）；主窗口被弹窗/命令面板遮挡或失焦时左下角「+」在深浅色下统一退为不可点中性灰；Mac 会员权益对比表暂隐藏尚未挂接 Extension 的「4 类桌面小组件」（iOS / iPadOS 保持展示）。
+  - **验证**：`ReceiptBookingResultSurfacerTests` 16/16 全绿，`Holo` 与 `HoloMac` 双端编译真绿，审美守门 0 新增违例。
+- **iOS + 后端**: 闪退上报补齐（2026-12-10；**后端需发版**，iOS 待随 1.2.2 入包）
+  - **背景**：用户反馈下载后闪退。排查发现 Holo 没有崩溃上报——产品埋点在崩溃那一刻来不及说，装上就崩的用户在服务端完全看不见（近 7 天正式版 73 次使用全部正常收场，但这个盲区里的人不在统计内）。
+  - **iOS**：MetricKit 诊断采集器扩展为同时接收崩溃报告。崩溃全部上报、≥2 秒的卡顿上报，系统交回即尝试上报，启动最早的补报点不依赖业务库就绪；失败留本地队列随埋点冲刷重试。新增启动早期补报一行（`HoloApp.init`）。
+  - **后端**：新增 `POST /v1/product/crash-reports` 与 `crash_reports` 表（迁移 #31，纯新增表，不动既有数据），与产品埋点共用设备鉴权、总开关与限流。隐私政策三语补「崩溃与卡顿诊断」条款。
+  - **验证**：后端全量 952 项通过（新增 8 项）；`HoloProductAnalyticsTests` 19 项通过（新增 9 项，含上报体字段、响应形状、原文摘要抽取三组契约测试）；iOS 与 Mac 目标编译通过。**未做**：真机端到端未验——模拟器不派发 MetricKit 诊断，原文里的时间字段与调用栈符号化程度需真机崩溃一次后到 `crash_reports` 表核对。
+- **macOS**: Holo Mac 桌面版全面重构（2026-12-09；纯客户端，零 CoreData 模型变动，后端零改动）
+  - **止血与基础修复**：全量迁移 macOS 凭据至 Data Protection Keychain（消除每次启动/同步反复弹出登录钥匙串密码框）；收口主窗口与设置页并列 `.sheet` 通道（修复「开启授权」点击无响应）；随包注册自定义衬线/手写字体并修正 macOS 正文行距归零问题；补齐全局物理回车确认（兼容中文输入法组字与 `Shift+Return` 换行）；根治中文想法编辑时光标刷新触发的 `ThoughtEditorAppearance` 死循环栈溢出闪退。
+  - **去手机化减法**：移除 Mac 不支持的截图自动记账入口与文案（含排除 `CaptureScreenshotIntent`）；移除外观设置中「今天的纸色」与无感选项，设置页隐藏「我的贴纸」同时保留贴纸数据 iCloud 同步；清理触屏手势与面容文案，保留 Mac 麦克风语音输入；任务四象限侧栏迁至右侧边缘并在拖入象限后自动收起。
+  - **核心桌面工作台重做**：主侧栏默认收为 60pt 极简图标条并补齐全量悬停快捷键提示；**想法模块**按 flomo Mac 单流逻辑重做为「左侧累计统计/12 周热力图/同色系主题与 #标签目录 + 右侧常驻顶部快记输入框与完整可读卡片流」，支持点击卡片原地展开就地编辑、干净图片灯箱与无上下黑边排版；**财务账本**右侧自动选中当日首笔并支持就地修改名称/备注/分类/账户，空日展示本月支出、预算进度与前 4 大分类占比，日期头新增桌面翻天箭头；**今天**宽窗切换真实左右双栏并改用顶栏快记入口；**Holo AI** 重排桌面顶栏与未授权引导页。
+  - **键盘流与弹窗打磨**：补齐账本与想法列表 `↑ / ↓` 切换、财务与记忆长廊 `⌘[` / `⌘]` 翻天与 `⌘T` 回今日、记一笔与任务详情桌面弹窗尺寸 / `Esc` 收起 / `⌘↩` 保存。
+  - **验证**：`HoloMac`（macOS）与 `Holo`（iOS）双端编译真绿；六项构建守门（审美 / 视图体量 / ForEach 托管对象 / 禁用 API / 测试挂载 / ChatView 行数）全过；`PersonalPaperRenderSmokeTests` 全绿；本机实装 `/Applications/HoloMac.app` 实机截屏核验想法单流视觉与稳定性无崩溃。
+- **iOS + iPadOS + macOS**: 全 App 实体与财务图标统一线性风（2026-12-08；纯客户端，零 CoreData 模型变动，后端零改动）
+  - **破风资产原位统一**：修复记账一级大类「餐饮」（`cat_food`）原实心碗+粗筷与其余 8 大类割裂的问题，统一为同源 Phosphor Regular 线性碗筷；修复偏粗 20% 的 5 个二级图标（`finance_drink`、`finance_carwash`、`finance_parking`、`finance_laundry`、`finance_laundry2`）与带实心黑烟的戒烟图标（`habit_nosmoking`），全资产统一收口至 `256×256`、`16px` 线宽规格并双端同步（iOS + HoloMac）。
+  - **184 项选择器与三处实体全量收口**：将记账分类、习惯、财务项目共用的 `UnifiedIconCatalog`（184 项）全数升级为同源线性矢量资产（复用同源财务资产 + 新增 85 个 `entity_*` 资产，命名与图形零重复），同步去除分组标题与默认兜底科目（人情→其他、其他→其他、待分类、信用卡账户）的实心风格；建立 `UnifiedIconCatalog.sfSymbolToLinearAsset` 展示层 1:1 映射桥并新增一次性系统分类迁移 `migrateFinanceV5CategoryIcons`，老用户存量数据零损兼容，手选 Emoji 照旧保留。
+  - **视觉尺寸校准**：统一校准圆形徽章占比（`0.46 → 0.50`）、图标选择器磁贴尺寸（`22 → 25` / `20 → 23`）及习惯行渲染比例（`×1.12`），消除线性图标在网格与列表中偏小偏虚的问题。
+  - **验证**：SVG 规格与 iOS/Mac 双端一致性脚本 PASS；审美与耦合守门 0 新增违例；`UnifiedIconCatalogTests` 6/6、`CategoryDefaultIconTests` 3/3、`CategoryIconCatalogTests` 10/10、`CategorySFSymbolMapperTests` 7/7 全绿；iOS 构建真绿（HoloMac 仅受并行会话 `MacRichTextEditor` 既有错误阻断，本次图标与共享代码零报错）；无头模拟器实拍验证记一笔一/二级分类、选择器 3 屏、分类管理、账户页、习惯今天/回顾及深色模式通过。
+- **iOS + Backend**: Holo Plus 统一月度 AI 积分体系、截图识别纳入会员额度与付费墙/会员中心日夜自适应改版（2026-12-07；后端基线 `3464d7d0` 已线上发布并通过公网验收，新老版本按请求标识隔离，1.2.1 及更早老用户零影响）
+  - **统一月度积分池与截图计分**：将原有拆散的十余个日/周/月独立限次池收口为统一月度 AI 积分池（免费版 60 积分/月、Holo Plus 1,000 积分/月，每月 1 日重置）；将快捷指令截图捕捉与聊天发图识图正式纳入积分体系，同时明确「识别失败、重复/无关截图及后台主动整理（『一个发现』、每日简报、后台记忆整理等）均不扣分」，界面全程不展示单次扣分价目表。
+  - **新老版本平滑分流**：1.2.2+ 客户端在所有后端请求中声明新版积分能力标识（`x-holo-quota-mode: credits`），服务端据此切换统一积分池；线上 1.2.1 及更早老版本继续按原 8 项独立限次口径返回，不露出陌生字段、不拦截截图识别，且新老账本记录互不干扰（并预留服务端环境变量开关供后续全量收口）。
+  - **付费墙、8 项权益对比与会员中心改版**：按方向 A 最终确认版重做付费墙（7 天免费试用信任时间轴 / 按月灵活订阅卡、2 条核心摘要、底部年/月双卡与 3.1.2 合规披露）、精简为 8 项核心权益对比表，以及会员中心一体化月度剩余积分进度条与原则说明弹层，全套采用自适应主题色支持浅色/深色自动切换；截图捕捉与聊天发图积分用尽后均走温和的额度引导与通知提示。
+  - **验证**：后端全量测试 929/929 全绿（覆盖跨功能扣分、无关/失败释放、老版本 8 项口径与截图免扣分隔离）；ECS 生产发版 Migration #29 完成且公网 `/v1/health`、`/v1/release/status` 与管理员发布状态验收全通过；iOS Debug 编译通过，审美/耦合/全套构建守门 0 新增违例，`HoloPlusGateTests` + `SubscriptionCreditsContractTests` + `VisionCaptureContractTests` + `VisionExtractionContractTests` 25/25 全绿。
+- **iOS + iPadOS + macOS**: 新人引导收口为一套，并新增「起名页」（2026-12-08；纯客户端，后端零改动）
+  - **起名页**：引导的最后一站「希望 Holo 怎么称呼你？」，记好页之后与「先逛逛」之后各经过一次；名字可选，留空直接进入；已起过名字（含云端恢复）的用户不再问。填完后首页问候、今日看板、分享卡署名立即生效。
+  - **设置「重看」入口改指新版**：「重看新手引导」重新打开「选一扇门」首屏；「重看新人笔记」改为打开「如何使用 Holo」说明页（此前跳进预置欢迎笔记的编辑页，笔记被删后会开一个空白编辑页）。
+  - **拆除旧三步聚光灯导览**（`HomeCoachTour` / `CoachMark`）：其蒙版盖不到屏幕底栏、首页提示条浮在蒙版之上、第一步「下一步」按钮点不动，随组件一并移除。
+  - **验证**：`OnboardingDoorFlowCoordinatorTests` 15/15、`LightweightOnboardingSettingsTests`、`UserDisplayNameSettingsTests` 全绿；iOS 构建真绿；无头模拟器实走两条路径（先逛逛→起名页→首页带称呼的问候；一句话→记好页→起名页）与两个重看入口均通过。Mac 版因本机签名账号未登录未能编译验证，改动仅为与 iOS 对称的三处接线。未提交，待东林验收。
+- **iOS + iPadOS**: 1.2.2 首页默认皮肤切换为「盈亏月相」与升级老用户聚光灯引导（2026-12-07；纯客户端，零 CoreData 模型改动，后端零改动；原型 `docs/design/2026-12-07-1.2.2月相首页引导蒙版-原型.html`）
+  - **默认皮肤与外观排序调整**：未自定义过首页皮肤的用户默认展示「盈亏月相 · 晨昏」；「设置 → 外观 → 首页风格」排序调整为 `盈亏月相 · 晨昏`（附克制「默认」细线标签）→ `经典光球` → `纸本星象 · 日晷`，版本号推进至 `1.2.2`。
+  - **老用户首次聚光灯引导蒙版**：仅面向升级至 1.2.2 且此前从未改过首页皮肤的老用户弹出 1 次（新安装用户及曾手动选过皮肤的用户不打扰）；iPhone 精准高亮右上角设置按钮、iPad 横屏侧栏高亮设置行、iPad 竖屏高亮左上角侧栏开关；支持「知道了」（或点击暗区）永久关闭，以及「去设置看看 →」（或点击高亮区域）直接一步推入「外观」页，通过深链或快捷操作直达子页面时自动延后到真正回到首页再提示。Mac 版无手机首页与首页风格选项，不触发。
+  - **验证**：`HomeMoonPhaseCoachSettingsTests` 10/10 与 `LightweightOnboardingSettingsTests` 6/6 全绿；iOS 模拟器与 Mac（关签名）编译真绿；六项静态守门（审美 / 耦合 / 禁用 API / 测试挂载 / 视图体量 / ForEach 托管对象）0 新增违规；无头模拟器实拍核验 iPhone 17 浅色/深色月相蒙版、点击「去设置看看」直达外观页切回经典光球、重启不复弹以及 iPad Pro 11 寸竖屏抽屉挖洞截图全部通过（iPad 横屏常驻侧栏与真机未实拍）。
+- **iOS**: 健康模块新增独立「身体负荷」功能（2026-12-07；方向 A · 刻度留痕；纯客户端，零 CoreData 模型与权限改动）
+  - **平行主卡片与 24h 真实采样轨**：在健康页「今天」三环卡正下方新增「身体负荷」平行主卡片，左侧用 24 小时发丝时间尺还原夜间睡眠恢复底带、运动与冷静期斜纹排除带，以及白天手表真实离散 HRV 采样针；未测时段保持留白、不连假线、不打 0–100 伪精确分数。
+  - **去医疗化四档表达与冷启动坦诚**：仅对照用户近 30 天个人常态输出「放松 / 平稳 / 偏紧绷 / 高负荷」与晨起恢复胶囊；不足 7 天明确提示「建立常态中」，只记事实不下结论。
+  - **一秒体感校准与跨模块联动**：偏紧绷/高负荷时提供「事多心累 / 专注亢奋 / 刚喝咖啡/动完 / 身体不适」轻校准胶囊，选「事多心累」可经底锚定浮层一键存入「想法」；详情页聚合展示同日睡眠作息、咖啡/饮品账单流水与待办密度线索。
+  - **合并收口原「身体状态」入口**：移除健康页底部原「身体状态」窄条，将其静息心率、HRV、呼吸频率 30 天个人基线与趋势图完整并入「身体负荷」详情页底层生理依据区。
+  - **验证**：新增 `HealthBodyLoadAnalyzerTests` 6/6 全绿；健康核心 UI 走查 `HealthPhase2WalkthroughUITests` 9/9 全绿与实拍截图核对通过；iPhone 与 Mac（关签名）两个目标编译真绿；五大静态守门（审美 / 耦合 / 体量 / 禁用 API / 测试挂载）0 新增违规。真机多日 Apple Watch 采样体验待日常实测。
+- **iOS**: 主线程治理第一阶段（2026-12-06；「不跟手」真机取证 + 一批治理，纯客户端，后端零改动）
+  - **结论**：习惯记录、光球、弹窗全链路没有网络请求；「不跟手」来自主线程被与当前操作无关的本地衍生工作占满（小组件快照、记忆库迁移与来源失效、通知重排、目标评估、回放恢复）以及若干重复计算。取证用真机 Time Profiler 录制 + 符号化，固化为可重复工具 `BuildScripts/perf_trace_report.py`（一条命令出「谁占着界面线程」报告，含 SwiftUI 视图更新统计）。
+  - **新增交互闸门** `HoloInteractionGate`：窗口级被动触摸探针（不取消、不延迟、不参与手势仲裁）+ 纯判定 `HoloIdlePolicy`。衍生工作改为「手停下来才做」（静默 0.6s，最长等 8s 兜底），且步骤之间让出主线程；退后台前的立即落盘通道保持同步。已接入：小组件快照（刷新分步 + 全量刷新拆步）、回前台/启动错峰链、通知重排、目标里程碑评估、周期回放恢复扫描、记忆来源失效（同时改为 1.5s 合并）、「今天」快照重建（短静默窗，最长 1.5s）。
+  - **算法层根治**：想法 `plainContent` 按正文缓存（小组件挑选时同一篇 Markdown 原先反复解析上千次，独占约 880ms）；导览 `coachMarkTarget` 平时不再常驻 GeometryReader + 全局坐标 preference（全 App 滚动累计约 370ms），仅导览进行中上报；待办四象限看板四格共用一次分组排序（原每格各算一遍），新增 `sortedByDefaultOrder`（每个任务只算一次紧急分与有效截止，与逐对排序同序，单测锁定）；习惯连续天数由「逐日一次 fetch」改为一次取出已完成日集合（`completedDaySet`）；想法卡片文字测量按宽度缓存、内容/字号/行数/样式变化时整体作废；财务日历月汇总去掉循环内重复建 Calendar。
+  - **实测对比**（真机 Debug 包，同一套 4 分钟全模块逛法，第一批）：主线程连续占用 ≥16ms 264 → 184 次，≥50ms 108 → 53 次，≥100ms 29 → 9 次；总主线程 CPU 仅 33.0s → 31.5s——大头是 SwiftUI 自身的持续渲染（约 25.8s，光球/月相/拨轮等常驻动画与页面重算），属下一阶段。第二批（来源失效合并、文字测量缓存、今天快照让路）已装机但**未复测**。
+  - **验证**：新增 `MainThreadGovernanceTests` 4/4（闸门判定、批量排序与逐对排序同序）；`HabitStreakTests` 10、`HabitPauseTests` 23、`TaskCalendarProjectionTests` 10、`TaskPaperLogicTests` 8 全绿；构建守门全过。**未做**红线要求的模拟器五大入口走查（本批只改异步等待与计算方式，未改界面结构），真机由东林日用观察，未见闪退与白屏。
+- **iOS + Backend**: 共用理解底座与三端融合（「今天」读写重构 + 「记忆萃取」与「一个发现」底座统一；2026-12-06；方案 `docs/_common/plans/2026-12-06-Holo共用理解底座与三端融合实施方案.md`，后端通道 `e6019235f` 已独立隔离上线）
+  - **统一理解底座**：新增刚性消费与周期/分期账单识别（区分房租/分期/跨月周期账单与一次性购买记录，原始金额留本地）；习惯节律器剔除跨天补录与补签时间干扰，并兼容首日零记录活跃习惯；短期事件账本按 18h 瞬时疲惫 / 72h 开放反思 / 24h 流水分类保存于本机 JSON，支持跨消费面 72h 防重放锁（中文实义词组改写识别）、删除或设「不参与 AI」想法同步清出，以及删号/关授权全量清理。
+  - **新版「今天」可读写重排**：每日首开命中本机缓存（跨午夜自动清空刷新），首次或点「调整一下」走云端 `today_daily_brief` 轻量通道（不占会员聊天配额、无睡眠禁猜作息、无稳定窗口禁猜固定时段、禁自算中文/阿拉伯数字、医学/道德贬损拦截，失败自动回落本机确定性兜底）；记忆用户当日最新重排版本；支持 0 习惯纯待办用户直接承接今日到期/逾期任务及点击进详情、晚间全完成温和收尾；「日常习惯」方阵支持一键打卡与数值步进/录入抽屉；底部快捷栏纯本地零成本分流为今日待办或随手想法。
+  - **三端双向闭环与多语言保护**：坏习惯次数下降不再被「一个发现」误判为「想坚持的坏习惯」；「今天」「一个发现」「画像」任一端否决即写长期黑名单并失效今日缓存；纯特征发现卡否决同样闭环；上送云端黑名单封顶 40 条；多语言文本清洗保护英文习惯名与纯英文环境输出，`today_daily_brief` 提示词兼容 `en` / `zh-Hant`。
+  - **验证**：后端全量 922/922 通过（线上 `verify:prod` + 真模型 7 场景全 200 实测通过）；iOS 共用底座 15/15、今日契约 12/12、三端融汇 11/11、发现构建 32/32、今天焦点 27/27 全绿；审美/禁用 API/测试挂载/视图体量守门全部 0 违规；iPhone 17 无头模拟器「今天」开关打卡与数值保存走查 0 崩溃。
+- **iOS**: 专注（番茄钟）模块（2026-12-05；纯客户端；方案 `docs/habits/plans/2026-12-04-专注模块实施方案.md`，原型 `docs/design/2026-12-04-专注模块-完整交互原型.html`）
+  - **入口**：习惯模块新增第三个页签「专注」（今天 · 专注 · 回顾），页内「开始 | 统计」；习惯行入口见下条改版；任务详情新增「专注」区（累计次数与时长、最近记录、开始）；专注进行中，习惯模块底栏上方出现回到专注的墨色细条。
+  - **5 款意向**（线香 · 月相 · 墨晕 · 潮汐 · 年轮，全部免费）：开始弹层与专注页有缩略图加一句话说明，弹层里有会动的预览；专注中为全屏画面 + 衬线倒计时，休息态统一墨蓝。
+  - **打通**：专注可选关联习惯或任务；完成后习惯问「顺手打卡吗」（专注只触发打卡，数值型仍按「有记录即完成」口径），任务时长自动累计进实际耗时并可标记完成；放下只记一次空心虚线块，不惩罚。
+  - **统计**：只保留一种，版式对齐财务统计（日期胶囊、衬线大数字 + 完成/日均/放下、走势、花在哪、一天里的时段）；走势柱由一次次专注堆成，深浅区分习惯/任务/未关联，虚线日目标，点柱看当天；底部一句「有专注的日子，习惯完成率 X%；没专注的日子 Y%（近 90 天）」，两组各不足 5 天、差距不足 5 个百分点或反向时不显示。
+  - **锁屏与灵动岛**：专注进行中出现 Live Activity——锁屏卡片（衬线倒计时 + 细进度线 + 暂停/放下）与灵动岛紧凑 / 展开 / 极简三态；系统只让倒计时文字和进度线自己走，图形是静态小符号。按钮走 LiveActivityIntent 回主 App 执行；App 被划掉重开自动接回仍在进行的专注。`Info.plist` 新增 `NSSupportsLiveActivities`。模拟器实测紧凑 / 展开 / 暂停按钮 / 锁屏卡片均出画面，**真机待验**。
+  - **页签顺序统一**（东林 12-04 拍板）：日常功能在左 → 数据分析在右 → 设置最右。待办改为 任务 · 纪念日 · 统计，财务改为 账户 · 账本 · 固定支出 · 统计 · 设置；rawValue 不变，深链与持久化不受影响。
+  - **数据层**：新增 `FocusSession` 实体（纯加表，逻辑外键 + 标题快照，已挂 CloudKit 同步与重复修复，已更新模型快照）；计时按绝对时间推算（退后台 / 被杀不漂移），到点本地通知兜底。
+  - **习惯行专注入口改版（东林验收反馈 12-05）**：去掉每行的「专注」胶囊（挤占缝线）。①时长型习惯（单位分钟）的主按钮变成「▶ 25′」，点一下按上次设置直接开始，专注中变成「● 21:39」；②所有习惯的长按菜单第一项「开始专注」；③习惯行左滑露出「专注」键（复用任务行的手势组件，与长按菜单不冲突）；④专注页签开始页新增横滑的「关联到」习惯卡片条，点一张关联、点「开始专注」直接开始，调整时长走「25 分钟 · 休息 5 分 ›」。
+  - **时长拨轮**（东林选定刻度尺）：开始页与弹层的时长、休息都是可拨、可甩的线香刻度尺（时长 1–180 分钟、休息 0–30 分钟），松手吸附整分钟；每过 1 分钟 `selectionChanged`、整五 light、整十 medium、到头 rigid，快甩时普通格限速；VoiceOver 上下滑 ±1 分钟；macOS 退化为滑块。开始按钮贴底常驻。
+  - **五款意向动效重做**：专注中不再是静止画，开始页顶部预览与弹层预览也会动。线香一缕细烟（笔直→失稳→卷曲→散去）、香灰每 40 秒折断；月相加月海环形山、月晕光环、眨眼的星、飘云、流星；墨晕保留墨团洇开与每 6 秒一滴墨，质感精进；潮汐保留层层浪与朱砂日轮，精进为四层渐变浪、笔锋浪线、白描水纹、日从水里升起；年轮一分钟一圈，朱砂小点 60 秒绕一周当秒针。休息态同套动画换墨蓝并放慢。
+  - **电量调度 `FocusPowerGovernor`**：按电量、温度、低电量模式、减少动态效果、用户是否还在关注决定帧率——刚进入或刚触碰后 30 秒给最好（充足电量 60 帧，120Hz 机型也只开 60），30 秒不碰进入闲置档（30 帧起）；电量 20–50% / <20%、低电量模式、轻微 / 严重发热逐级降；预览最高 24 帧，切走、被盖住、滚出屏幕即暂停，闲置 20 秒降到 8 帧；暂停专注时画面冻结；降档同时减少粒子与层数，动画时间连续不跳变。
+  - **专注中避让后台刷新**：专注全屏页盖在习惯模块上时，习惯模块视同隐藏（iCloud 导入触发的习惯全库刷新延后，退出专注页补刷一次）；专注页只有画面层按帧率刷新，倒计时每半秒一刷，画布改后台线程渲染。针对真机「刚进专注页卡约十秒」的同步干扰假设，**尚待真机验证**。
+  - **动线补强**：专注中屏幕常亮；完成时触感；结算页对分钟型习惯改为「记入今天 N 分钟」；今日目标可调；今天的记录可长按删除；统计页空状态提示；已完成任务不再提供「开始」。
+  - **多语言**：新增 100+ 条词条（主 App 与小组件，英文 + 繁体）。
+  - **验证**：新增单测 62 个（计时 9、统计 15、仓库 7、引擎 12、洞察 4、刻度尺 3、电量调度 10、绘制冒烟 2）全绿；iPhone 与 Mac（关签名编译）两个目标构建真绿。**未做**：真机验证（震动手感、动画耗电与流畅度、锁屏与灵动岛）。
+- **macOS**: Mac 版全面整治：按桌面工具的交互与信息密度重做（2026-12-05；纯客户端，免后端发版；东林 12-05 交办「系统性查一遍、改到可用水平，对标 Obsidian / Notion / flomo」）
+  - **根因两条**：① Mac 专属目录（`HoloMac/`）一直不在审美 / ForEach / 禁用 API 三个机器守门的扫描范围里，长满了 iPhone 版早已禁掉的写法（`sparkles` 图标、逐行小圆角按钮、说明书式的分区图标与空态文案）；② 换用共用版之后，旧版任务页与旧版设置页约 3900 行没有删除，每天仍在被编译、文案早已过时
+  - **壳层**：侧边栏可收成 60pt 图标条并记住状态（退役 iPad 的浮层抽屉形态，窄窗自动用图标条）；窗口标题跟随当前模块（此前恒为「Holo Mac」）；侧边栏不再逐行标注 ⌘ 数字；⌘K 命令面板支持 ↑↓ 选择 / 回车执行 / 指针悬停跟随，条目收成单行、一屏放完，遮罩加深；⌘K / ⌘F / ⌘⌥S 并入系统「显示」菜单（不再另起一个名字相近的「视图」菜单）；无新建表单的模块下，侧边栏底部「快速记录」真的去写一条想法（此前弹出的是命令面板，按钮名不副实）；启动页只留「正在打开 Holo…」一句（超时与恢复说明归恢复引导页）；窗口最小宽度由被想法页顶到的 ≥1000 降为 900
+  - **想法页**：中栏由 iPhone 大卡片改为纸底紧凑行（正文至多 3 行 + 一行时间 / 图片数 / 标签，同屏可见条数约 3.5 → 8），选中态与侧边栏同一套语言，悬停出「⋯」、右键同菜单，行是真正的辅助功能按钮（可逐行聚焦并读出正文）；「发现新主题」从列表头收进「⋯」菜单；二级侧栏主题行由两行收成单行右对齐计数；详情页去掉内部样式名、「编辑 / 归档 / 删除」三个常驻描边按钮、每个分区标题前的装饰图标与底部「创建 / 更新 / 来源设备编号」信息区，补上所属主题；**写想法改为右栏就地编辑**——点「编辑」、双击行或 ⌘N 直接在右栏写，完成或 Esc 回到阅读态，图片缩略条紧跟在正文下方（原先被推到整栏最底部），编辑器底部 7 个心情平铺收成「心情」「样式」两个菜单，弹窗形态（其它模块的快速记录）放大到 820×640
+  - **各模块页在 Mac 上的壳**：任务 / 财务 / 习惯的页签切换、搜索、更多、图片记账、添加账户等操作进窗口标题栏（原生分段控件与工具栏按钮），页内不再重复大标题、日期刊头、返回钮与右下角悬浮加号（新建走侧边栏底部按钮与 ⌘N）；习惯「今天」页里「当前这条习惯」的管理菜单（设置 / 补录 / 回顾 / 暂停 / 归档）贴在右栏习惯名那一行的右端，不再和模块级「更多选项」挤成两个一模一样的「⋯」（解锁后实拍发现并修正）；今天 / 记忆长廊 / 个人 / 设置的一级页同样去掉返回钮与页内大标题；设置里 Mac 用不到的「首页风格」「小组件显示想法原文」不再显示，「日历接入」在 Mac 版申请对应系统权限之前先不露出，纸色开关副标题里「只影响首页」的说法在 Mac 上不显示；今天页正常状态下不再常驻「当天安排与原模块保持同步。」
+  - **顺带修掉的隐患**：Mac 想法页 4 处列表在对象被删后重算会闪退（ForEach 守门此前扫不到，已全部挂 `.renderable`）；1 处全库禁用的 `Dictionary(uniqueKeysWithValues:)`；习惯页窗口标题被清空、标题栏多出一枚与页签挤在一起的日期徽章；Mac 版「关于 Holo」版本号由 0.1.0 (1) 对齐到与 iOS 相同的 1.2.0 (64)
+  - **工程**：删除 14 个不再被任何代码引用的 Mac 文件（旧版任务页 / 旧版设置页 / 旧四象限看板）；`HoloMac/` 纳入 `aesthetic_guard.py` / `foreach_managed_object_guard.py` / `banned_api_guard.py` 三个守门（审美基线随当前代码收缩：裸阴影 167→144、圆体 89→81、旧白卡 8→6、sparkles 13→12；R8 浮空确认菜单对 Mac 豁免，macOS 原生边栏视为已处理）；新增 DEBUG 走查工具 `HoloMac/Debug/MacDebugWindowSnapshot.swift`（`--args --snapshot`：窗口离屏落盘、`debug.navCommand` 导航与视图树 dump，不进 Release）；多语言词条 +11（含英 / 繁）；红线文档 §9 增「Mac 版附注」
+  - 验证：HoloMac 与 iOS 两个目标构建真绿；编辑器输入法自检 P0–P8 全过；三个守门 0 新增违例。**实拍确认**（真实窗口截图，深色与浅色各看过一轮）：想法页列表 / 详情 / 图标条侧栏 / ⌘K 键盘导航 / 就地编辑与图片位置；财务五个页签、习惯（今天 / 回顾 / 单习惯回顾）、今天、记忆长廊、个人、设置、任务页的标题栏改造。两处曾疑为问题、高清放大后澄清：任务页「更多」右侧的「⌄」是 macOS 对带菜单工具栏项的下拉指示（不是多余的溢出箭头）；账户行「当前余额」小字完整（缩略图里的裁切是缩放伪影）。**输入法**：前台实测拼音可正常进入就地编辑器并组字显示；「空格选词上屏中文」与「回车换行」两步未测完（东林在用电脑，未抢前台），待亲手验。**未动**：AI 对话页左上角的关闭钮（`ChatView.swift` 属「改动须真机门禁」的限重红线文件，本次无真机）
+- **iOS + iPadOS**: 新手引导 V6「选一扇门」全链路重做（2026-12-04；客户端改动，后端 `onboarding_door` 埋点白名单已随 `d207e6c19` 同步发版）
+  - **首屏五扇门直达真实记录**：下线旧版 4 页滑动引导（`HoloLightweightOnboardingView` 及 4 个分页文件），新用户首屏直接展示「欢迎使用 Holo」+ 产品理念导语 + 「如何使用 Holo」入口与 5 扇真实功能门（**一句话 / 一件待办 / 一笔钱 / 一个习惯 / 一个目标**），点击直接打开对应原生真实新建页；底部提供「先逛逛，之后再说」与轻声授权说明；根容器覆盖层在 iPhone/iPad 横竖屏全屏呈现并屏蔽底层栏位穿透
+  - **「如何使用 Holo」指南页**：采用纸本排版展示核心记录理念与 7 大模块简明介绍（想法 / 待办 / 财务 / 习惯 / 目标 / 健康 / HoloAI），底部固定收口按钮并加滚动裁剪与发丝分隔线，消除安全区文字透出
+  - **完成页按门定制与原地修改习惯提醒时间**：记录首条内容后展示与当前门匹配的完成反馈与提醒说明（消除非财务门误显预算文案）；打卡型习惯在完成页及通知轻询问页均支持点击「修改时间」弹出滚轮时间选择器，修改实时回写提醒调度器或独立习惯提醒并即时刷新界面；同步修复设置页「周一晨报」前缀文字零宽折叠问题
+  - **统一即时 AI 授权与首页轻提示条**：新增 `HoloAIConsentCoordinator` + `HoloAIConsentSheet` 统一承接聊天、语音、目标工坊、账单识别、今日减负等所有 AI 入口的首次授权，文案全面口语化同时满足 App Store 5.1.1/5.1.2 合规披露；首页底部重构纸本无卡轻提示条（支持 iPhone/iPad，目标新建同步触发已激活消隐），移除老版自动跳欢迎想法与首页气泡教学
+  - 验证：单测 53/53 真绿（`OnboardingDoorFlowCoordinatorTests` 11、`NotificationPrimerPolicyTests` 12、`HoloProductAnalyticsTests` 11、`LightweightOnboardingSettingsTests` 6、`WelcomeNoteSeedTests` 13）；静态守门（`aesthetic_guard` / `coupling_guard` / `view_weight_guard` / `test_mount_guard`）0 新增违例；无头 iPhone 17 与 iPad Pro 11 寸横屏（亮/暗两态）全链路实拍验收通过，含「一个目标」新建、习惯提醒时间滚轮修改落盘（`20:30` → `23:30`）及「先逛逛」恢复首页侧边栏
+- **iOS + iPadOS**: 全 App 实体精选 12 色纸本双模调色盘、默认图标去紫升级与 48 个全新自绘科目矢量图标（2026-12-04，纯客户端免后端发版）
+  - **精选 12 色纸本双模调色盘（`HoloEntityPalette`）**：新增日间纸底与夜间炭黑底双值调校的 12 个纸本矿物色（赭橙、麦金、苔绿、橄榄、青瓷、湖青、墨蓝、靛灰、印泥红、砖粉、暗玫、暖石），彻底去除荧光紫、芭比粉、电光蓝等暗黑模式下突兀的原色；统一覆盖记账分类、账户、财务项目、任务清单、纪念日、习惯 6 大模块选色盘
+  - **系统预置默认图标去紫与用户手选色保护**：记账 13 组默认分类（居住改墨蓝、其他收入改青瓷、娱乐改暗玫、餐饮改赭橙、其他改暖石等）、账户默认色（储蓄卡改墨蓝）与纪念日默认色（里程碑改靛灰、纪念日改砖粉）全部升级为纸本双模色；老设备存量系统默认项在渲染层自动平滑生效，无需改库或清数据；用户新建分类或手动改选过颜色的条目原样保留，绝不覆盖；同步微调 `CategoryIconBadge` 夜间底圈通透度（0.12 → 0.16）
+  - **新增 48 个自绘线性矢量科目图标 & 选择器扩容至 184 个**：按统一 256×256 16px 圆角线描规格自绘 48 个高频生活科目图标（覆盖餐饮饮品、数码效率、悦己居家、运动旅行、理财置业、文化出行、宠物生活 7 大维度，含奶茶、拉面、手冲咖啡、滑雪护目镜、海岛度假、复古行李箱、温泉 SPA、自由泳、普拉提舞王式伸展、黑胶、盲盒、黄金、小猪存钱罐等），并同步开放 16 个既有财务矢量资产；`UnifiedIconCatalog` 精选集由 120 个（含 7 个自绘）扩容至 184 个（含 71 个精绘矢量资产）
+  - **iPad 宽屏与分屏专项兼容**：`UnifiedIconGrid` 改为自适应列宽（iPhone 维持 5 列，iPad 宽屏/分屏自动舒展至 7–10 列）；新增 `HoloColorPaletteGrid` 统一全 App 调色盘组件（iPhone 6×2 饱满排列，iPad 宽屏自适应排布不拉稀，保底 44pt 触控热区并附中文色名无障碍标签）
+  - 验证：`UnifiedIconCatalogTests` 6/6 真绿（全量 184 个图标零重复、71 个自绘矢量资产全部加载通过）；新增 `HoloPaperPaletteTests` 12 色日夜对比度与用户手选色保护单测；`aesthetic_guard.py` 0 新增违例
+- **iOS**: 桌面长按 App 图标快捷操作（Home Screen Quick Actions，2026-12-03，纯客户端免后端发版）
+  - 4 个高频瞬时录入入口（iOS 原生单色线性 SF Symbols 风格，对免费用户全部开放）：**记一笔**（`yensign.circle`，直达记账页并自动弹数字键盘）、**语音问 Holo**（`waveform`，直达 HoloAI 语音收音面板）、**写想法**（`square.and.pencil`，直达新建想法）、**加待办**（`checklist`，直达新建任务）
+  - 隐私友好的动态副标题：「记一笔」当日有记账时展示「今日已记 N 笔」（不暴露具体金额），「加待办」展示「今日剩余 N 项未完成」（与任务页及桌面待办小组件同口径）；监听记账/待办变更及退回桌面时自动合并刷新
+  - 冷/热启动全链路直达：新增 `HoloHomeScreenQuickActionService` 与 `HoloSceneDelegate`（通过 `HoloPushAppDelegate` 挂载）统一承接冷启动 `connectionOptions.shortcutItem` 与热启动 `performActionFor`，并在 `HomeView` 切换新建弹层时自动收起已有新建弹层避免叠加
+  - 验证：`HoloHomeScreenQuickActionServiceTests` 5/5 真绿；`aesthetic_guard.py` 0 新增违例；iPhone 17 无头模拟器实拍核验长按菜单视觉、热启动「记一笔」直达与冷启动「语音问 Holo」直达均通过
+- **iOS**: 精简纸感通用底座 + 个人页与设置页纸本改版（2026-12-03，纯客户端免后端发版；东林 12-02 拍板三条口径：页头用全 App 刚统一的 `HoloPageHeader`、个人页 Holo Plus 入口保留金线麦穗徽章、设置二级页与「去弹窗」一并对齐改推入）
+  - 精简底座（`Components/Paper/`，只做个人与设置页真正用到的部分）：纸感墨阶与细线令牌（`holoInkDeep` / `holoInkSoft` / `holoRule` / `holoRuleStrong` / `holoPaperWarm` 等）、固定字号衬线 `holoEditorialSerifFixed`、属性行 `HoloPropertyRow` / `HoloPropertyList`、细线框印记、单选行、小标题与脚注、状态大字、暖墨开关 `.holoPaper`、步进器、纸感按钮与下划线文字链接、下划线分段、确认弹窗与选择抽屉
+  - 个人页：去掉头像与圆底图标卡，改为弱化资料行 + 属性行；「我的积累」右侧衬线数字；新用户最惨态给一句衬线提示。**Holo Plus 入口融合金线麦穗**：免费态 = 深墨实心纸块 + 银灰肖像章，已开通态 = 发丝深墨线框 + 深墨圆章托底的金线麦穗徽章（旧焦糖渐变与泛橙描边退场，徽章与 PLUS 角标保留）
+  - 设置主页：账号条 + 六组无卡属性行 + 底部纯文字危险区；右侧当前值全部由纯函数生成（`SettingsRowValues`），异步值先空后补不阻塞首屏。区块顺序按原型调整并在提交说明单写：**「使用偏好」行序改为 外观 → 通知设置 → 我的贴纸；「纸张」组后移；新增「AI 与记忆」组**
+  - 二级页改版并推入（不再在个人页弹层上叠第二层）：外观（三张迷你页面 + 24 小时纸色色带 + 首页风格）、通知（首页 + 5 个内置详情页全部去灰卡改纸本统一页头，未授权时不再整行半透明）、iCloud 同步（状态大字先行）、应用锁（独立页 + 锁定时机下划线分段）、HoloAI 设置与周期回放、长期记忆、使用帮助、关于 Holo（去灰卡改发丝线）、AI 数据授权（去系统深灰 Form 改纸本发丝线）、个人资料（编辑头像与昵称去灰卡）、个人档案（去灰卡改暖纸面）；同步为我的积累、每周回顾、Holo Plus 会员中心统一紧凑页头 `HoloPageHeader`，彻底消除个人页推入子页时因系统导航栏显隐切换引起的掉帧，并清零全仓系统 `ToolbarItem` 嵌套圆底按钮在 iOS 26 上导致的返回/`+` 钮双层阴影
+  - 个人 → 我的目标（按 `10-P9-目标.md` 去灰蒙蒙卡片）：去掉旧版 16pt 灰白大卡片、大色块方块图标与橙色药丸分段，改为统一页头 `HoloPageHeader` + 下划线分段「进行中 | 已完成」+ 无卡纸本目标行（`GoalPaperRow`：衬线 21pt 标题、细线框状态词、衬线进展句、1pt 轨道配 3pt 暖墨进度条、等宽小字与发丝底线）+ 纸本空态与发丝恢复条
+  - 细节与排版收口：修复 `HoloPaperToggleStyle` 内冗余 `Spacer` 导致的开关行副标题在半屏处折行问题；为弹层内页头增加顶部呼吸留白（`topInset: 8`）避开 sheet 大圆角曲率，并为页头下方滚动区统一加 `.clipped()` 防止滚动文字钻进页头底下
+  - 仍为弹层的二级页（自带导航栈且含数据删除 / 相机 / 系统选择器，直接推入会触发「栈中栈」红线，需逐页单独验证）：我的贴纸、最近删除、数据管理、账单导入与导出、日历接入、不参与 AI 的想法、想法设置、隐私政策、意见反馈（表单）
+  - 内部回退开关 `uiPersonalV3Enabled`（默认开，不暴露界面；启动参数 `-uiPersonalV3Enabled NO` 回旧样式，数据与开关值不受影响）；iPad 宽屏双栏沿用旧版
+  - 验证：构建真绿；审美 / 禁用 API / ForEach / 视图体积 / 耦合守门在涉及模块 0 新增违例；`PersonalPaperLogicTests` 12 + 渲染冒烟 2 + 纸色调色板 10 + 应用锁 7 + iCloud 同步 23 = 54/54 全绿；`PersonalEdgeSwipeUITests` 3/3 全绿；主会话在 iPhone 17 无头模拟器实拍并逐张亲眼核验全部 20+ 张浅/深色真机渲染截图（个人页、编辑资料浅/深、个人档案、我的目标浅/深、我的积累、每周回顾、会员中心、设置上下半、外观、应用锁、通知首页与详情、HoloAI 设置、AI 数据授权深色、关于深色、金线麦穗亮/暗两态）。**未验证**：真机手感、Plus 已开通态真机（权益来自后端，仅渲染图验收）、iPad 竖横屏视觉、Mac 端视觉（存量图表 UIKit 依赖阻塞）
+- **iOS + 后端**: AI 全局数据链路止血修复、低成本盲区补齐与习惯快照瘦身 62%（2026-12-03，后端同步发版）
+  - 数据口径与合规止血：`HoloCrossDomainTool` 财务按日对齐由均值改为求和并补齐 `type` 字段默认排除收入；`UserContextBuilder` 修复 7 天比 14 天周环比、今日退款冲减支出与主线程全表扫 `Thought`；`FlexibleQueryExecutor` 补齐账户名过滤并统一排除对账调整/退款/未来定时单；`HoloCloudAnalysisService` 叠加全局 `HoloAIDataProcessingConsent` 双闸门校验；`HoloFinanceDataSource` 托管对象投影收口到 `MainActor` 消除跨线程读库隐患；`HoloLifeFeatureDataSource` 习惯记录改按时间倒序截断；后端 `cloudAnalysisExecutor.js` 改为按快照本地时区偏移格式化窗口日期，修复 UTC+8 零点错位 1 天
+  - 高价值数据盲区按需补齐（空集不发、日常高频聊天 0 Token 增量、不含历史图片）：`project.items`（固定支出/订阅/大件摊销）、`schedule.events`（系统日历，限近 30 天 + 未来 14 天 / 上限 200 条）、`matter` 只读工具与 `matter.active`（活跃「进行中的事」及未闭环项）、`health.vitals`（`HealthRepository` 4 路并发范围按日聚合体重/体脂/静息心率/HRV，同时去除 `HoloHealthTool` 一处 `metricKind!` 强解包）
+  - 习惯快照瘦身：`HoloAgentRuntimeShared` 休眠习惯不再发射每日 0 行，`HoloCloudAnalysisSnapshotBuilder` 云端快照剔除 `habit.daily` 未打卡零行；`iPhone 17 Pro` 13,140 笔真实交易实测 180 天快照体积由 1,002.7 KB 降至 380.6 KB（瘦身 62%，消除 8,101 行撞穿 2,000 行截断问题）
+  - 验证：`HoloBackend` 全量 904/904（含 `cloud-analysis-executor.test.js` 77/77）全绿；iOS `FlexibleQueryResultConsistencyTests`、`HoloCrossDomainToolTests`、`HoloToolRegistryTests` 全部真绿
+- **iOS**: 弹窗套弹窗首期整治（个人页 + 今日看板）与首页日晷/月相表盘及外观缩略图完善（2026-12-02，纯客户端免后端发版）
+  - 个人页与今日看板去双层抽屉：`PersonalView` 的设置、编辑头像与昵称、个人档案、记忆确认队列统一改为导航栈推入（`isPushed`），不再在弹层上叠第二层抽屉；`DailyKanbanView` / `TodayReadOnlySection` 接入统一紧凑页头 `HoloPageHeader`，并改为收起看板后通过深链整页进入对应模块；补充 `PersonalEdgeSwipeUITests` 推入回归用例与 `BuildScripts/nested_sheet_scan.py` 全仓扫描工具
+  - 首页日晷/月相表盘与设置外观月相缩略图重画：新增恒定明暗月相色令牌（`holoMoonShadowBase/Edge/Lit*`），24 小时日晷指针与真实球面晨昏月相切面路径（`DailyKanbanEntryButton.lunarLitPath`）同步复用到设置页外观缩略图，避免深色模式下月轮明暗反转；同步补齐星象微点缓慢巡游动效
+- **iOS**: 新建/编辑习惯弹层「纸笺题头」方向 A 重设计（2026-12-02，纯客户端免后端发版）
+  - 纸本无卡重构（`AddHabitSheet`）：彻底去除旧版 5 张白卡套娃、双层裸阴影与泛橙边框，改为纸底 + 0.5pt 发丝细线分层与一页一橙（仅底部主按钮与输入光标用朱砂橙，其余选中态收敛至暖墨色）
+  - 身份主舞台与原地抽屉：左侧 48pt 圆形图标徽章 + 右侧 21pt 无框大号标题输入，点圆章原地滑出 8 个常用图标与 6 个暖化色点（「全部图标 ›」继续接统一图标选择器）
+  - 精简记录方式与收起低频配置：极简下划线切换「打卡 / 累计 / 测量」，累计态以一行暖墨分段器「输数量 / 直接 +1」替代两张大图标选择卡；描述、分组、频率、设定目标、打卡提醒、坏习惯、每日结算时间、关联目标全部收进统一细线样式的「更多设置」折叠区，并支持 `360pt` / `500pt` / `.large` 三档自适应高度（顺手补齐 `hasUnsavedChanges` 对坏习惯开关的检测并消除 2 处裸 `.shadow(` 存量）
+  - 原型与验证：`docs/design/2026-12-02-新建习惯弹层-三方向原型.html`；`aesthetic_guard.py` 0 新增违例、`holo_build.py build` 真绿、无头模拟器多态实拍验收通过
+- **iOS**: 小组件系统纸本重构、新增负一屏「今日全览」大卡（方案 A）与 iOS 18 控制中心 3 个快捷按钮（2026-12-02，纯客户端免后端发版）
+  - 负一屏大号小组件「今日全览」（`HoloDailyKanbanWidget`，`systemLarge`）：四段式纸本无卡布局——报头（日期 + 今日推进计数）→ 三栏生活指标（本月支出 / 今日习惯 / 步数睡眠，未授权健康自动无缝回退最近纪念日或主目标，不露“未授权”占位）→ 行动区（前 3 条高优待办就地勾选 + 待打卡习惯胶囊就地打卡）→ 底部三联快捷条（记一笔 / 写想法 / 问 Holo）；长按编辑支持「隐藏支出金额」脱敏为 `¥****`
+  - iOS 18 控制中心与锁屏底栏快捷按钮（`HoloControlWidgets`）：注册「语音问 Holo」「快捷记一笔」「闪念速记」3 个 `ControlWidget`，对免费用户开放
+  - 存量 8 个小组件纸本统一与体验收口：`HoloWidgetChrome` 全面对齐纸本高审美色板（米白 `#FDFCF8` / 炭黑 `#0E0E10`、0.5pt 细线、一卡一橙、等宽数字、关闭系统双层边距 `.contentMarginsDisabled()`，去除旧版大光晕、有机斑点、半透明白卡套卡、圆体数字与装饰 emoji）；快捷控制台新增 S 尺寸 2×2 四宫格并对免费用户开放；本月收支接通长按「隐藏具体金额」开关；待办升级新四象限紧急分排序与 `逾期`/`P1`/`P2` 标签；习惯与待办打卡热区扩至 34pt 并接入跨天自动重算保鲜（根治跨天未开 App 桌面停在昨天）；空数据落体面空态不再回落假示例；目标 L 尺寸尊重长按指定目标；纪念日 M 尺寸修复单条稀疏态右侧留白并补齐锁屏跳转 `holo://anniversaries`；非 Plus 锁定态新增 `holo://plus` 直达订阅页，`DeepLinkState` 放行免费快捷入口
+  - 原型与验证：`docs/design/2026-12-02-小组件系统重构与负一屏大卡原型.html`；`pbxproj_surgery.py` 四连全过、`holo_build.py build` 真绿、`aesthetic_guard.py` 0 新增违例、`HoloWidgetModelsStandaloneTests` 全绿
 - **iOS**: 任务日程冲突提示与本地改期建议（P0+P1+P2 全链路落地，纯客户端本地规则、不调 AI、免后端发版）
   - 宽松判定与模糊时段：`TodoTask` 新增增量字段 `timeWindowRaw`（0 精确/1 上午/2 中午/3 下午/4 晚上，已在 `CoreDataStoreUpgrade` 登记升级簿；发版前需同步部署到 CloudKit 生产 Schema）；对话单任务自动从原话识别模糊时段，手改时间自动清回精确钟点；`ScheduleItem` 新增 `holoTaskId`（解析 `holo-task://`）剔除任务镜像日程避免自撞
   - 纯本地改期引擎（`Services/Tasks/Conflict/`）：按「优先挪模糊时段、绝不挪系统日历、绝不顺手挪已有重复任务」选目标，按「当天冲突后 → 次日同时段 → 当天冲突前」在 08:00–22:00 且 ≥ 当前+1 小时内找空档；`TaskConflictDismissalStore` 本地记忆「都保留」任务对与时间签名，任一方改时间后自动重新判断
@@ -293,6 +425,47 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS 17 模块「返回」、Holo AI「关闭」及页内按钮失灵根治（2026-12-11；纯客户端，零 CoreData 模型与后端改动，随 1.2.2 构建 67 归档）**
+  - **根因**：全屏左缘右滑手势层（`SwipeBackModifier`、`EdgeSwipeBack`）以及挂载在 window 上仅作 bounds 锚点的横滑手势层（想法侧栏 `SidebarOpenPanModifier` / `SidebarClosePanModifier`、卡片左滑 `SwipeActionView` / `TaskPaperSwipeRow`）在整屏铺开 `UIViewRepresentable` / `UIViewControllerRepresentable` 并依赖子视图 `hitTest` 返回 `nil` 穿透触摸；在 iOS 17 上 SwiftUI 的 `PlatformViewHost` 不会随子视图 `hitTest == nil` 穿透，导致整屏点击（含五个模块主页返回、Holo AI 关闭与开启授权、任务列表/时间轴切换）全部被吞掉。
+  - **修法**：① 将两套左缘右滑覆盖层（`SwipeBackModifier`、`EdgeSwipeBack`）约束在左缘 20pt 条带内（禁用时不挂载），手势起点与跟手拖拽不变、页面主体不再受遮挡；② 将四处 window-pan bounds 锚点覆盖层统一显式标记 `.allowsHitTesting(false)`（仅 UIKit 路径），消除 iOS 17 `PlatformViewHost` 误拦截。
+  - **验证**：新增 `HoloVisualV2SmokeUITests.testResidentModuleBackCloseAndSwipeRegression` 回归探针，在 iOS 17.5、iOS 18.0、iOS 26.3 三个模拟器上均 15/15 截图验绿（Holo AI 关闭、个人页开关、五个模块返回、任务列表/时间轴切换、记忆长廊返回、左缘右滑不退化）；iOS 17.5 Release 全新安装 + 覆盖安装冷启动均正常进入欢迎页，`swift_getExtendedFunctionTypeMetadata` 符号计数 0；`HoloMac` 目标编译真绿。**未做**：缺少 iOS 17 真机，真机侧待补验。
+- **iOS + 后端**：深度分析与 Holo AI 四项老病灶彻底根治（2026-12-11；后端已随 `d92aedc5b` 线上发布，iOS 随本提交落地）
+  - **自动回放静默化、云端即时销毁与停止真取消**：后台自动周期回放不再往主聊天流插入「Holo 正在生成回放」转圈占位气泡，也不再顶亮输入框停止按钮，仅在生成入库后静默补落成品卡（老版本残留孤儿静默占位启动即清理）；修正云端周期回放落库校验改查 `insightResultJSON` / 洞察档案，确认持久化后立即发 `ackResult` 销毁云端副本；打通停止按钮与云端取消、将本进程发起的轮询统一纳入取消表并拦截已取消消息被迟到结果复活；用户主动提问/回放优先抢占静默回放通道且不误计自动失败账本。
+  - **彻底消除“截取正文前几个字当标题”**：后端强化深度报告分节标题约束；iOS 取消无独立标题时调用 `cloudSectionTitle` 硬截正文前 14 字当大标题的兜底逻辑，并在详情页与分享长图新增 5 字以上正文前缀截断标题展示清洗（存量旧报告同步变干净，保留 2～4 字合法分类/指标短标题）；无标题章节隐藏空标题行与空细线。
+  - **睡眠等单领域深度报告依据严格领域隔离（后端）**：给事实清单按 section 与文本打领域标签（含习惯区关联消费并列），重写依据匹配为「整份报告领域隔离 + 数字与单位族相容 + 相关性排序」，单领域报告（如睡眠/习惯）绝不因裸数字碰瓷或无匹配兜底混入财务依据，跨领域提问仍正常保留多领域合法依据。
+  - **分享长截图消除切片切割横线**：将 `ReportShareSheet` 完整长图预览的投影从 `LazyVStack` 移至外层连续纸张底板并裁剪切片容器，根治预览切片间每 2400px 出现的黑灰阴影横线。
+  - **验证**：后端全量测试通过（含深度报告 65 项 + 云端执行器 83 项及跨领域/单位对抗用例）；iOS `AgentReportStructureTests` 11/11、`DeepReportResultContractTests` 6/6、`ChatMessageViewDataAgentResultTests` 24/24 全绿，审美守门 0 新增违例；后端已线上发布并通过本机与公网健康及容器内代码核验。
+- **iOS 17 启动即崩（2026-12-10；建议紧急发版）**：iOS 17.x 的用户（反馈机型 iPhone 15 Pro Max / iOS 17.5.1）下载后一打开就闪退，1.1.7 起每个版本都受影响；已装过崩溃版的用户升级后还会停在「存储暂时打不开」。
+  - **根因**：工程的「平易并发」编译设置（`SWIFT_APPROACHABLE_CONCURRENCY`）里有一项 `NonisolatedNonsendingByDefault`，会让 App 调用一个 iOS 17 系统库里不存在的函数（`swift_getExtendedFunctionTypeMetadata`），启动约 0.3 秒即 SIGSEGV。工程声明的最低支持是 iOS 17，但所有闸门都只在 iOS 26 模拟器上跑过。直接查三个系统的运行库：iOS 17.5 没有该函数，iOS 18.5 与 26.3 有（18.0–18.4 未逐个核对）。
+  - **修法一（编译设置）**：关闭「平易并发」总开关，再用 `OTHER_SWIFT_FLAGS` 手工打开其中清白的四项（`DisableOutwardActorInference` / `GlobalActorIsolatedTypesUsability` / `InferIsolatedConformances` / `InferSendableFromCaptures`），八个配置块一致。副作用：`nonisolated async` 函数回到 Swift 6.2 之前的线程语义（跳到后台执行），需全量测试与真机走查覆盖。
+  - **修法二（数据库保护闸）**：崩溃版的启动在「建库事务提交前」被打断，留下 4KB 零张表的空壳库文件；修复版启动时撞指纹预检的「Z_METADATA 不可读」拒开。现在零张表的空壳按新库放行（`CoreDataStack.isEmptyStoreShell`），带表但读不出指纹的照旧拒绝。
+  - **验证**：iOS 17.5 模拟器（iPhone 15 Pro Max）上，1.2.1 原版启动 0.3 秒 SIGSEGV（lldb 抓到跳空地址，返回地址在 `nonisolated(nonsending) () async -> ()` 的类型元数据访问器内）；修复后全新安装正常进入新手引导，还原半截库现场后覆盖安装也能正常建库进入。新增 2 条回归测试（空壳放行并可写可读 / 带表无指纹仍拒绝）。主工作区（含各线在途改动）全量 3538 条，75 条失败：62 条界面测试（与在途界面改版吻合，未逐条归因）；13 条非界面里 4 条在 2026-11-24 技术优化记录中即为存量红、1 条为守门登记表漏登记、其余 7 条做了对照实验——换回原编译设置后 6 条照样失败（存量），`HabitOverLimitHintTests` 原设置下全绿，而修复版单独连跑 3 次也全绿（全量并行时偶发 1 条，提示条串扰，未能在原设置下复现并行态，不能完全排除并行敏感度变化）。主工作区正式版配置在 iOS 17.5 与 iOS 26.3 模拟器上全新安装冷启动均正常。**未做**：真机未验；iOS 18.0–18.4 未实测。
+- **HoloAI 待办（iOS + macOS）**：语音识别到「8点50」时保留分钟，明确说「8点50提醒我」时按 08:50 设置提醒。只报截止时间的待办继续默认提前 15 分钟提醒。
+- **iOS**: 全 App 十轮设计交互走查与回归复核修复（2026-12-08；纯客户端，零 CoreData 模型与工程文件变动，免后端发版）
+  - **数据与交互缺陷修复**：修复目标删除二次确认读空目标 ID、进行中列表全完成后空白无空态及新建目标未改字误弹未保存提示；修复设置内嵌日历开关缺失；修复账户月度收支统计未对齐已发生口径与去重；修复 AI 目标规划启动未清分析场景面板及气泡未自动滚底；修复今天页进习惯返回跳首页；修复任务详情标记完成后状态行未同步；修复习惯打卡复用当天未来时间戳记录导致读写口径不一致
+  - **统一月度积分与入口口径收口**：全 App 清扫「今日额度 / 每日次数上限 / 明天重置」旧文案（覆盖报告追问栏、分析面板、目标规划预检、想法列表/关联/知识树/语义重试、截图识别结果与网络兜底），统一按月度 AI 积分池展示；统一「截图捕捉」「账单智能导入」「账单导入与导出」三入口边界与说明，并在会员中心对比表与付费墙补清账单批量导入说明、修复设置页导入副标题断行；普通账户负余额增加高对比红色提醒与一键「去对账」入口
+  - **底锚定确认与细节视觉打磨**：全量 24 处任务/财务/习惯/想法/设置 `.alert` 确认收口为 `.holoBottomConfirm`，其中嵌在底栏页签容器内的确认与操作卡统一走自适应高度顶层 `.sheet`（彻底解决财务删账户/删分类被底栏与「+」遮挡，并保证确认回调等弹层收起后执行）；财务明细统计图按周/月跨度自动聚合柱桶并保底最小柱宽，列表行去掉多余时分；想法编辑器补齐 `#`/`@` 单井号去重及点正文空白、移走光标、直接关闭时自动撤回孤立符号；首笔记账通知引导延后至 2 秒；修复个人页记忆胶囊外溢导航栈、目标选择器无空态、画像文案指代偏差、每周回顾周数非 ISO 8601、个人档案缺字数统计、任务日历英文星期、付费墙左上角「Holo Plus」被裁切及已完成目标卡达成日期重复显示
+  - **验证**：审美守门与模块耦合守门 0 新增违例；`holo_build.py build` 真绿；定向单元测试全过（`HabitActionCoordinatorTests` 15/15 含未来时间打卡回归用例、`MarkdownTextViewNodePipelineTests` 56/56 + 新增符号撤回用例 1/1、`TriggerDetectorTests` 14/14、`HoloPlusGateTests` 10/10、`SubscriptionCreditsContractTests` 4/4、`FinanceReconciliationTests` 23/23、`ThoughtSemanticSafetyTests` 19/19）
+- **macOS**: HoloMac 无法启动（编译失败）——记一笔保存逻辑里读取「减少动态效果」用了仅 iOS 可用的 `UIAccessibility`，Mac 目标整包编不过；现按平台分别读取（iOS 读 `UIAccessibility`、Mac 读 `NSWorkspace`），行为与原意一致（2026-12-05，纯客户端免后端发版；东林实报，`7a359529a` 引入）
+  - 根因：动效统一批在双端共用源码里裸写 iOS 专属系统接口，iOS 构建全绿所以没暴露；Mac 目标不在日常构建闸门内
+  - 验证：`holo_build.py build --scheme HoloMac` 真绿（109 秒，零编译错误）；**未做**：Mac 上实际启动点开 App 走一遍
+- **iOS**: 深色模式下开关看不出开还是关——新建习惯弹层「设定目标」、截图记账确认页「记这笔」修复并加守门防复发（2026-12-04，纯客户端免后端发版；东林实报）
+  - 根因：为做「暖墨开关」观感，给系统开关刷了会随深浅色翻转的文字色 `holoToolText` 当 tint——系统开关滑块恒为纯白，文字色深色下翻成近白（#F5F5F5），轨道与滑块对比只剩约 1.1:1；浅色下是深灰轨道所以一直没暴露
+  - 修复：换纸感底座的正品暖墨开关 `.toggleStyle(.holoPaper)`（滑块颜色随轨道一起翻转）；同根因的 2 处放大镜角标（截图记账确认页单笔卡与合并卡：固定白图标压墨色底，深色下图标消失）改用 `Color.holoToolBackground`
+  - 纸感底座组件 `HoloPaperControls.swift` / `HoloPaperMetrics.swift` 随本条入库（暖墨开关的定义处；其余纸感文件仍随纸感线提交）
+  - 同一问题的截图捕捉设置页 6 个开关已在工作区修复；该页新版属于尚未提交的截图捕捉线，随其一并入库
+  - 全局核查：全 App 91 处开关逐个归类（橙色系 72 / 其他彩色 5 / 纸感 11 / 出问题 3 处共 8 个），其余未发现同类问题；「墨色底 + 固定白」全库扫描仅上述 2 处角标
+  - 守门：`aesthetic_guard.py` 新增 R7 `toggleInkTint`（Toggle 自身修饰链禁用翻转文字/墨色当 tint），三连自验通过（现状绿 → 注入 3 处被拦 → 复绿），10 组正反例零误报；设计规范 §九 / §十、踩坑速查表、质量红线 §9 同步入册
+  - 验证：本次改动的 Swift 文件均拿到编译产物（补齐在途文件后的隔离副本完整构建真绿；基线提交因其他在途线半提交暂不能独立编译，与本次无关）；iPhone 17 无头模拟器（专用临时设备）深浅两色实拍，三个页面开关两态均可辨（深色开 = 米白轨道 + 深色滑块 17:1，关 = 灰轨道 + 浅色滑块在左 6.3:1），点击切换正常；放大镜角标深浅两色可见
+- **iOS + Mac**: 全量新建/编辑抽屉空内容直关校验与取消确认浮层底锚定（2026-12-04，纯客户端免后端发版）
+  - 根治取消确认弹窗浮在半空中：`UnsavedChangesAlert` 由系统居中 `.alert` 改造为锚定在当前抽屉内部底部的贴底确认卡片（弹出时自动收起键盘、遮罩仅覆盖当前抽屉、点击遮罩或「继续编辑」返回），无论 200pt/360pt 矮抽屉还是全屏抽屉均紧贴抽屉底部收口；同步收敛 `TaskCreationSheet` / `TaskPaperCreationSheet` / `MacTaskCreationView` 至同一确认层
+  - 补齐空内容校验与下拉守卫：`TaskCreationDraft.isBlank` 改为按当前字段与初始上下文实时比对（消除输入后删空或取消勾选仍因单向 `userEdited` 锁死误弹确认）；`AddTransactionSheet` 补齐 `0`/`0.`/`0.00`/空串、纯空白名称与补充备注及退款关联校验；统一 `TaskDetailView` / `AddHabitSheet` / `HabitTodayView` / `HabitRecordEditSheet` / `AddAnniversarySheet` / `GoalMetricLogSheet` / `GoalListView` / 文件夹·清单·分类抽屉的纯空白裁剪与下拉守卫
+  - 验证：`aesthetic_guard.py` 0 新增违例；iPhone 17 无头模拟器实测新建任务（360pt 矮抽屉）与记一笔空态直关及填后底锚定确认通过
+- **iOS**: 快捷指令识图记账入参防呆、文件型图片安全读取兜底与「未收到图片」误导文案根治（2026-12-03，纯客户端免后端发版；1.2.0 线上用户反馈在「综合操作」漏加截屏动作误把「获取方向」文本传进 Holo 却被误报「没认出可靠的金额」）
+  - 入参类型前置收敛：`RecognizeAndBookReceiptIntent`（同步覆盖在途 `CaptureScreenshotIntent`）的 `image: IntentFile` 参数显式声明 `supportedTypeIdentifiers: ["public.image"]`（适配 iOS 17 最低部署目标），阻止快捷指令把文本/方向/非图片输出自动连接进图片入参
+  - 读图与解码兜底：新增 `IntentFile.holoReadImageData()`，内存 `data` 为空时对文件型 `IntentFile` 开启安全作用域后从 `fileURL` 读取；`HoloVisionImagePipeline.compressedJPEG` 补齐 `CGImageSource` 解码兜底兼容特殊容器/HDR 截屏
+  - 原因码拆分与埋点补齐：`ReceiptBookingReason` 新增 `rejectImageUnreadable`（`reject.imageUnreadable`），本地 `jpeg == nil` 不再复用「没认出可靠的金额」（`.rejectInvalidImage`），明确提示检查快捷指令是否已添加并连接「截屏」（结果历史行与全能捕捉文案同步对齐），并补报 `receipt_booking_outcome (step: "capture", result: "failed")` 消除漏斗黑盒
+  - 验证：`Metadata.appintents/extract.actionsdata` 实证写入 `public.image`；`ReceiptBookingKernelTests` 57/57、`ReceiptBookingResultSurfacerTests` 16/16、`ScreenshotCapturePolicyTests` 10/10 全绿
 - **iOS**: 财务模块极端数值省略（`12345…`）全盘清扫与排版修复（2026-11-29，纯客户端免后端发版）
   - 统计分析-项目与账户页（`ProjectTabView` / `AccountTabView` / `ScopeInsightSections`）：项目详情头卡有预算时由单行四列拥挤排布改为 **2×2 双行网格**（上行总支出/总收入，下行净投入或净收益/预算剩余或超支），每格宽度翻倍并将「净收益」提升为列标题；`ScopeHeadCell` 水平内边距收至 10pt、缩放下限放宽至 `0.55`，「本期汇总」三格统一切换为 `NumberFormatter.compactCurrency`；项目与账户列表行右侧金额列声明 `.fixedSize(horizontal: true, vertical: true)` + `.layoutPriority(1)`，长项目名自动让位给金额与预算百分比
   - 账户与项目管理列表及详情页（`FinanceProjectListView` / `FinanceProjectDetailView` / `AccountListView` / `AccountDetailView`）：项目汇总卡支持收入超支出时自动显示「净收益」并补齐缩放保护；项目行与分类预算行副标预算改用 `compactCurrency` 且右侧金额列加 `.layoutPriority(1)`；项目详情与账户详情三列指标、36pt 账户大余额、信用卡本期账单与可用额度、分类构成百分比（`minWidth: 34` 兼容 `100%`）全量补齐 `.monospacedDigit()` + `.lineLimit(1)` + `.minimumScaleFactor`
@@ -362,6 +535,28 @@
 - **iOS**: 修复首页底部导航高亮残留——进入「记忆长廊」再退回首页，底部导航的「记忆长廊」一直保持选中态不消失。「个人」走 sheet 在 `onDismiss` 兜底复位，而「记忆长廊」走常驻导航栈，退回时无清理逻辑；改为在 `onChange(of: activeScreen)` 统一入口里「回到首页（activeScreen == nil）即复位 selectedTab」，覆盖所有常驻模块，不只是记忆长廊
 
 ### Improvements
+- **iOS + macOS**: Holo Plus 权益对比表对齐与编辑排版优化（2026-12-11；按方向 A 原型 1:1 落实，纯客户端，无需后端发版）
+  - **双轴严格对齐**：重构 `HoloPlusBenefitComparisonTable` 表头与数据列，「权益项 / 免费版 / Plus」三列按首行文字基线水平齐平，免费版与 Plus 两列数据统一右对齐形成笔直视觉轴线；「当前方案」标注移至对应列标题正下方右对齐，彻底解决胶囊横向挤歪表头的问题。
+  - **编辑质感与呼吸感**：Plus 整列铺极淡暖色高亮柱，克制收口配色（仅表头 `Plus` 与首行核心积分额度点睛品牌橙，其余行改用沉稳暖墨粗体）；加大行高与列间距确保「暂停 + 无限补签」「提醒限 3 张卡」等长项单行舒展不贴边；会员中心移除重复的「免费版 vs Plus」副标题，会员中心与付费墙对比页同步生效。
+  - **验证**：`HoloPlusGateTests` 10/10 全绿、`holo_build.py build` 真绿、`aesthetic_guard.py` 0 新增违例；无头模拟器实拍核验免费态与 Plus 态渲染效果通过。
+- **iOS**: 编译告警治理、并发隐患修复与 P0 构建提速/包体瘦身（2026-12-08；纯客户端，零 CoreData/CloudKit 模型改动，无需后端发版）
+  - **编译告警清零与并发隐患修复**：Swift 编译告警 `484 → 2`（-99.6%，仅保留 2 处同步 `performAndWait` `Notification` 捕获）、消除 13 处重复编入源码告警，同步修复 3 处真实并发风险（AppIntents CoreData 跨线程读取改用隔离投影、设备会话管理改用无阻塞锁、异步任务取消竞态与过期回调清理）。
+  - **P0 构建提速与安装包瘦身**：将误入包的 4 份文档移出编译同步目录；6 张 Debug 商店截图样照迁出 Release `Assets.car` 改为仅 Debug 拷贝；启动图改 JPEG、AppIcon 精简为 Xcode 16 单图模式；`EmojiSearchIndex` 外置 `EmojiSearchIndex.json` 懒加载；4 组构建守门脚本合并为并行 + Debug 指纹缓存入口（`BuildScripts/run_build_guards.py`）；关闭未用构建产物并开启 Release `-Osize` 与资源空间优化（4 套自研手写/衬线字体保留完整字库未裁剪）；Release `Holo.app` `112.18 MB → 90.25 MB`（-19.5%）、压缩包 `~64.01 MB → ~46.54 MB`（-27.3%）；`holo_build.py gc` 补齐 20 GB 缓存自动修剪（实测回收 74.1 GB）。
+  - **验证**：清零中间产物全量编译真绿（仅剩 2 条已知告警，0 重复编入），6 项构建守门 + 耦合守门 0 新增违规；单元测试累计通过 312 条、0 失败（Round 3 `AnniversaryRingTests`/`CoreDataStoreRecoveryTests`/`CoreDataSchemaHistoryTests`/`FinanceProjectRepositoryTests`/`GoalWorkshopCommitTests`/`ThoughtAIExclusionTests`/`HoloProductAnalyticsTests`/`EmojiCatalogSearchTests`/`GoalPlanContractTests` 121/121，最终回归 `VisualAsset*`/`Sticker*`/`MemoryRandomWalkCoreTests`/`ReceiptBooking*`/`PersonalContextIntegrationTests`/`FocusEngineTests`/`HealthBodyLoadAnalyzerTests`/`HoloLongTermMemoryStoreTests`/`ThoughtTagConvergenceJobTests`/`OnboardingDoorFlowCoordinatorTests` 191/191）。
+- **iOS**: 全 App 120Hz 交互防掉帧架构整治——隐藏常驻页零重算、后台联动避让动效窗与习惯页精准刷新（2026-12-05，纯客户端免后端发版）
+  - **隐藏常驻视图可见性门控**：`HoloTodayViewModel`（由 `HomeView` 按首页/今日看板可见态驱动）、`HabitModuleViewModel`（`HabitModuleContainer`）、`ThoughtListView`、`TaskStatsViewModel`（`TaskExperienceStatsView`）在隐藏期间收到 `*DataDidChange` 等刷新通知时一律只标记脏状态并跳过全库查算，恢复可见时补刷一次；`DailyKanbanEntryButton` 移除对 `TodoRepository` / `HabitRepository` 的全局 `@ObservedObject` 依赖，改为仅监听 `activeHabits.count` 并在可见时刷新
+  - **后台副作用避让 1.6s 动效窗 + 重查询离主线程**：`HoloWidgetSnapshotService` 合并窗口由 0.3s 延至 2.0s、`HoloHomeScreenQuickActionService` 延至 2.0s（均补 `willResignActive` 退后台前待刷即写盘），9 条本地通知排期器（`RollingNotificationScheduler` 家族与财务/目标提醒）防抖由 1.0s 延至 2.5s；`GoalMilestoneAnnouncer` 延至 1.8s 并按变动域与 `habitId` 精准过滤；`EffectiveRecordDayService` 加幂等守卫防重复挂载并设 2.0s 防抖与旧任务取消；小组件 80 天记忆长廊三表热力图扫描迁入 `CoreDataStack.performBackgroundTask` 轻量字典查询
+  - **习惯今天页精准增量刷新**：`GoalHabitSourceLink.tileSublines` 单趟批量匹配活跃目标；`HabitTodayView` 为数值/计数习惯加状态指纹门控，普通打卡变动不再触发数值习惯目标进度重算，并移除全局 `@ObservedObject HoloMotionFeedbackCenter` 改用 `subjectPublisher` 定向监听 `.habit` 域完成事件
+  - 验证：`ScrollAndMotionPerfGuardTests` 8/8（含 3 条新增回归测试）、`HoloHomeScreenQuickActionServiceTests` 5/5、`HabitTodayLightsTests` 4/4、`HoloWidgetSnapshotServiceTests` 1/1 全绿；审美/性能/耦合三项静态守门在本次改动文件上 0 新增违例
+- **iOS**: 全局深色模式去雾与冷门页面系统灰彻底清零（2026-12-03，纯客户端免后端发版）
+  - 基础色板与别名批量压深：8 组深色表面/边框色板统一去雾（`CardBackground`/`ToolSurface`/`GallerySurface` `#2C2C2E → #18181B`、`NestedCardBackground` `#353538 → #1F1F23`、`ToolInset` `#3A3A3C → #222226`、边框/分割线同步收暗，同步更新 `docs/standards/设计规范.md`）；4 组跨平台系统灰别名（`holoSecondaryGroupedBackground`/`holoTertiaryGroupedBackground`/`holoSystemGray6`/`holoSystemBackground`）收口到 Holo 去雾令牌，一次覆盖全仓 800+ 处卡片与面板；浅/深各 40 组对比度检查全过
+  - 弹层壳、脚手架与全量冷门页治理：`.holoSheetShell()` 追加 `.presentationBackground`、新增 `.holoFormSurface()`；`HoloSheetScaffold` 默认底栏由 `.ultraThinMaterial` 改为实体暗底 + 0.5pt 发丝线；`EmojiCatalogGrid` 嵌入表单态改透明底消除卡片内黑框；三轮全仓排查修复全部 45 处未去灰 `Form`/`List`（含分类管理/编辑分类、任务统计下钻、目标/习惯/想法设置、分类删除流等）、9 处漏设深色底的冷门二级弹层、4 处 `.roundedBorder` 系统灰输入框、5 处非照片场景毛玻璃顶/底栏及 `LegalDocumentSheet` 深色 CSS
+  - 机器守门防复发：`BuildScripts/aesthetic_guard.py` 新增 `rawSystemGray` 与 `unstyledFormList` 两条硬规则且存量清零（0 新增违例、`holo_build.py build` 真绿）
+- **iOS**: 个人页与今日看板不再「弹窗套弹窗」（2026-11-30，纯客户端免后端发版）
+  - 个人页里的「编辑头像与昵称 / 个人档案 / 设置 / 记忆确认队列」从再弹一个弹窗改为在个人页内进入下一页：左上是返回而不是关闭；有未保存修改时返回同样先确认。三个页面新增推入形态（`isPushed`，沿用外观选择器的双态惯例），以弹窗方式打开时行为不变
+  - 今日看板里「查看全部任务 / 全部习惯 / 今日支出 / 习惯行」改为收起看板、整页进入对应模块（走首页既有的模块深链，与看板「记账」按钮同一条路），不再把整个模块当弹窗叠在看板上——那会让模块里每个弹窗都多叠一层
+  - 验证：`holo_build.py build` 真绿；全新空模拟器上 `PersonalEdgeSwipeUITests.test_personal_pageEntries_openAsPushedPages_notStackedSheets`（新增）与 `GoalClosedLoopSmokeUITests.testReadOnlyNoGoalTodayOpensTaskModule`（补「看板应收起」断言）真绿
+  - 同批发现：`test_personal_memorySettings_edgeSwipeBack_popsToRoot` 自 10-25 记忆管理页默认开启起就已过时（等的是旧版记忆页文案），未在本次处理
 - **iOS**: 全 App 120Hz ProMotion 高刷启用、冷启动主线程风暴治理与习惯/HoloAI/列表滑动掉帧根治（2026-11-28，纯客户端免后端发版，零 Schema 改动）
   - 120Hz 高刷对齐：`Info.plist` 补齐 `CADisableMinimumFrameDurationOnPhone = true`；移除 `DailyKanbanEntryButton`（20fps）与 `MemoryWarmLightTransition`（60fps）的 `TimelineView` 帧率上限并补齐隐藏脏标记；`ChatScrollController` `CADisplayLink` 对齐 60–120Hz
   - 冷启动与 CloudKit 同步主线程风暴根治（iPhone 17 Pro 真机 `xctrace` 实证）：修复 `HoloApp` 冷启动 `.task` 与 `.onAppear → handleScenePhaseChange(.active)` 双倍重跑，非首屏通知排期/小组件快照/记忆观测/标签维护延后 2.5–4.0s 错峰并波次间 `Task.yield()`；`ThoughtSemanticChangeFeed` 将全量对账与 `ThoughtTopicVerifier.evaluationVersion` 移至后台 `newBackgroundContext()` 且每轮只算 1 次（消除每条想法主线程重扫 `Topic` 表 60ms+ 阻塞），远端变更 `handleRemoteChange` 加 2.0s 防抖

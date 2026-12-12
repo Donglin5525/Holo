@@ -26,6 +26,9 @@ nonisolated struct APIRequest {
     var bodySizeLimitBytes: Int?
 
     static let defaultBodySizeLimitBytes = 512 * 1024
+    /// 1.2.2+ 统一月度 AI 积分制能力标识：服务端据此区分新版（credits）与老版本（<=1.2.1 legacy）
+    static let quotaModeHeader = "x-holo-quota-mode"
+    static let quotaModeCreditsValue = "credits"
 
     init(
         baseURL: String,
@@ -70,6 +73,11 @@ nonisolated struct APIRequest {
         request.setValue(
             Bundle.main.preferredLocalizations.first ?? "zh-Hans",
             forHTTPHeaderField: "x-holo-language"
+        )
+        // 声明支持统一月度 AI 积分制（1.2.2+），确保线上老版本（<=1.2.1）不受影响
+        request.setValue(
+            Self.quotaModeCreditsValue,
+            forHTTPHeaderField: Self.quotaModeHeader
         )
 
         // 会话关联键（2026-10-19 前后端链路打通）：所有后端请求携带当前分析会话

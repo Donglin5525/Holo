@@ -13,8 +13,10 @@ import Foundation
 @MainActor
 enum GoalWorkshopCandidateBuilder {
 
-    static func build(habitRepository: HabitRepository = .shared,
-                      financeRepository: FinanceRepository = .shared) -> GoalWorkshopAuthorizedCandidates {
+    static func build(habitRepository: HabitRepository? = nil,
+                      financeRepository: FinanceRepository? = nil) -> GoalWorkshopAuthorizedCandidates {
+        let habitRepository = habitRepository ?? .shared
+        let financeRepository = financeRepository ?? .shared
         let habits = habitRepository.activeHabits
             .filter { $0.deletedAt == nil && !$0.isArchived }
             .map {

@@ -77,52 +77,33 @@ struct FinanceEvidenceReviewView: View {
     }
 
     private var headerView: some View {
-        HStack {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.holoTextPrimary)
-                    .frame(width: 36, height: 36)
-                    .background(Color.holoCardBackground)
-                    .clipShape(Circle())
-                    .shadow(color: Color.black.opacity(0.05), radius: 4, x: 0, y: 2)
-            }
-
-            Spacer()
-
-            VStack(spacing: 2) {
-                Text(link.title)
-                    .font(.holoTitle)
-                    .foregroundColor(.holoTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-
-                Text(rangeText(start: link.start, end: link.end))
-                    .font(.holoTinyLabel)
-                    .foregroundColor(.holoTextSecondary)
-            }
-
-            Spacer()
-
-            Button(action: onBackToAI) {
-                HStack(spacing: 4) {
-                    Image(systemName: "smallcircle.filled.circle")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("回到AI")
-                        .font(.holoTinyLabel)
-                        .fontWeight(.semibold)
+        VStack(spacing: 0) {
+            HoloPageHeader(title: link.title, style: .compact, onBack: onBack) {
+                Button(action: onBackToAI) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "smallcircle.filled.circle")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("回到AI")
+                            .font(.holoTinyLabel)
+                            .fontWeight(.semibold)
+                    }
+                    .foregroundColor(.holoPrimary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 36)
+                    .background(Color.holoPrimary.opacity(0.12))
+                    .clipShape(Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .foregroundColor(.holoPrimary)
-                .padding(.horizontal, 10)
-                .frame(height: 36)
-                .background(Color.holoPrimary.opacity(0.12))
-                .clipShape(Capsule())
+                .accessibilityLabel(String(localized: "回到这次分析"))
             }
-            .accessibilityLabel(String(localized: "回到这次分析"))
+
+            Text(rangeText(start: link.start, end: link.end))
+                .font(.holoTinyLabel)
+                .foregroundColor(.holoTextSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, HoloSpacing.sm)
         }
-        .padding(.horizontal, HoloSpacing.lg)
-        .padding(.top, 0)
-        .padding(.bottom, HoloSpacing.md)
     }
 
     private var loadingView: some View {
@@ -417,7 +398,7 @@ struct FinanceEvidenceReviewView: View {
                     id: category.id,
                     name: category.name,
                     icon: category.icon,
-                    color: category.color,
+                    color: category.resolvedColorHex,
                     parentID: category.parentId
                 ))
             }, uniquingKeysWith: { first, _ in first })

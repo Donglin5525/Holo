@@ -20,7 +20,7 @@ final class HoloKnowledgeMigrationEngine: Sendable {
     /// 旧命题，若新分类口径下属自动类，写 legacyRetire 操作退出当前理解。
     static let policyVersion = 2
     /// 单批上限（预算受控；重复执行续跑）
-    static let defaultBatchLimit = 400
+    nonisolated static let defaultBatchLimit = 400
 
     nonisolated struct Report: Equatable, Sendable {
         var scanned = 0

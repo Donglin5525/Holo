@@ -7,6 +7,8 @@
 
 import Foundation
 import os.log
+import CloudKit
+import CryptoKit
 
 @MainActor
 final class HoloBackendAIProvider: AIProvider {
@@ -345,6 +347,15 @@ final class HoloBackendAIProvider: AIProvider {
         return try await apiClient.send(request)
     }
 
+    /// 想法语义三端点（relate/topic-name/topic-summary）附带 iCloud 账号哈希，
+    /// 后端据此让同一账号的多台设备共享已算好的结果（不重复耗 token）。调用点均已过数据处理授权闸。
+    private static func withAccountHint(_ headers: [String: String]) -> [String: String] {
+        guard let hint = HoloBackendAccountHint.shared.headerValue() else { return headers }
+        var merged = headers
+        merged[HoloBackendAccountHint.headerName] = hint
+        return merged
+    }
+
     /// 想法语义关联 V3 专用无状态端点（POST /v1/thoughts/semantic-relate）。
     /// 与整理端点同隐私口径（服务端 metadata_only 强制），不得以 chat(purpose:) 绕过。
     func semanticRelate(_ body: ThoughtSemanticRelateRequestDTO) async throws -> ThoughtSemanticRelateResponseDTO {
@@ -353,10 +364,10 @@ final class HoloBackendAIProvider: AIProvider {
             baseURL: baseURL,
             path: "/v1/thoughts/semantic-relate",
             method: .post,
-            headers: [
+            headers: Self.withAccountHint([
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
-            ],
+            ]),
             body: body
         )
         return try await apiClient.send(request)
@@ -387,10 +398,10 @@ final class HoloBackendAIProvider: AIProvider {
             baseURL: baseURL,
             path: "/v1/thoughts/topic-summary",
             method: .post,
-            headers: [
+            headers: Self.withAccountHint([
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
-            ],
+            ]),
             body: body
         )
         return try await apiClient.send(request)
@@ -422,10 +433,10 @@ final class HoloBackendAIProvider: AIProvider {
             baseURL: baseURL,
             path: "/v1/thoughts/topic-name",
             method: .post,
-            headers: [
+            headers: Self.withAccountHint([
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
-            ],
+            ]),
             body: body
         )
         return try await apiClient.send(request)
@@ -806,6 +817,8 @@ enum HoloBackendPurpose: String {
     case goalWorkshop = "goal_workshop"
     // 「今天减负」当日安排整理（2026-10-03 实施方案 §10.2）：proposal/clarification/cannotHelp 契约
     case todayReliefPlan = "today_relief_plan"
+    /// 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：仅走 Flash，共用理解快照 → 当日行动建议。
+    case todayDailyBrief = "today_daily_brief"
 
     /// 个人档案通道（2026-11-01 东林拍板「档案=通用指令而非备注」）：
     /// 「用户直接阅读输出」的 purpose 随请求携带 profileBrief（用户亲写档案原文），
@@ -816,13 +829,13 @@ enum HoloBackendPurpose: String {
         switch self {
         case .chat, .analysis, .insight, .agentLoop, .healthInsightGeneration, .weeklyPlanGeneration,
              .personalContextPlanning, .matterReconciliation, .matterExecutionPlan,
-             .goalWorkshop, .todayReliefPlan:
+             .goalWorkshop, .todayReliefPlan, .todayDailyBrief, .discoveryInsightV2:
             return true
         case .intent, .flexibleQueryPlanner, .replayDigest, .thoughtVoiceSummary, .memoryObserver, .memoryDomainExtraction,
              .memoryCrossDomainFusion, .financeActionParser, .taskActionParser, .thoughtOrganization,
              .thoughtTaskExtraction, .thoughtTagConvergence, .categoryPatternInduction,
              .personalContextExtraction, .personalContextVerification, .understandingProposal, .portraitSynthesis,
-             .discoveryInsightV2, .billColumnMapping, .billCategorization:
+             .billColumnMapping, .billCategorization:
             return false
         }
     }
@@ -932,6 +945,57 @@ struct HoloBackendChatCompletionRequest: Encodable {    let purpose: String
     }
 }
 
+/// iCloud 账号的不可逆哈希标识（2026-12-09 想法语义跨设备复用）。
+/// 取 CloudKit userRecordID（App 容器内的不透明 ID，非 Apple ID/邮箱），加固定前缀做 SHA-256 后上送；
+/// 后端只拿到哈希，用于把「同一 iCloud 账号的设备」认作同一主体。
+/// 只在用户已授权 AI 数据处理后的请求里读取（调用点已过闸）；账号切换/登出即清除。
+nonisolated final class HoloBackendAccountHint: @unchecked Sendable {
+    static let shared = HoloBackendAccountHint()
+    static let headerName = "X-Holo-Account-Hint"
+
+    private let defaultsKey = "holo.backend.accountHint.v1"
+    private let lock = NSLock()
+    private var refreshStarted = false
+    private var observer: NSObjectProtocol?
+    private let logger = Logger(subsystem: "com.holo.Holo", category: "AccountHint")
+
+    /// 同步取值（读上次落盘的哈希）；首次调用顺带在后台刷新一次。
+    func headerValue() -> String? {
+        startRefreshIfNeeded()
+        let value = UserDefaults.standard.string(forKey: defaultsKey)
+        return (value?.isEmpty == false) ? value : nil
+    }
+
+    private func startRefreshIfNeeded() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !refreshStarted else { return }
+        refreshStarted = true
+        observer = NotificationCenter.default.addObserver(
+            forName: .CKAccountChanged, object: nil, queue: nil
+        ) { [weak self] _ in
+            UserDefaults.standard.removeObject(forKey: self?.defaultsKey ?? "")
+            Task.detached { await self?.refresh() }
+        }
+        Task.detached { [weak self] in await self?.refresh() }
+    }
+
+    private func refresh() async {
+        guard CloudKitRuntimeAvailability.isAvailable else { return }
+        let container = CKContainer(identifier: CloudKitRuntimeAvailability.containerIdentifier)
+        do {
+            let recordName = try await container.userRecordID().recordName
+            let digest = SHA256.hash(data: Data("holo-account-v1:\(recordName)".utf8))
+            let hex = digest.map { String(format: "%02x", $0) }.joined()
+            UserDefaults.standard.set(hex, forKey: defaultsKey)
+        } catch let error as CKError where error.code == .notAuthenticated {
+            UserDefaults.standard.removeObject(forKey: defaultsKey)
+        } catch {
+            logger.error("读取 iCloud 账号标识失败：\(error.localizedDescription, privacy: .public)")
+        }
+    }
+}
+
 nonisolated final class HoloBackendDeviceIdentity {
     static let shared = HoloBackendDeviceIdentity()
 
@@ -993,12 +1057,9 @@ nonisolated final class HoloBackendDeviceIdentity {
     }
 
     private static func loadFromKeychain() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
+        var query = KeychainService.baseQuery(account: keychainAccount)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess, let data = result as? Data else { return nil }
@@ -1006,16 +1067,11 @@ nonisolated final class HoloBackendDeviceIdentity {
     }
 
     private static func saveToKeychain(_ value: String) {
-        SecItemDelete([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount
-        ] as CFDictionary)
-        SecItemAdd([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-            kSecValueData as String: Data(value.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ] as CFDictionary, nil)
+        SecItemDelete(KeychainService.baseQuery(account: keychainAccount) as CFDictionary)
+        var addQuery = KeychainService.baseQuery(account: keychainAccount)
+        addQuery[kSecValueData as String] = Data(value.utf8)
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        SecItemAdd(addQuery as CFDictionary, nil)
     }
 
     private init(userDefaults: UserDefaults = .standard) {

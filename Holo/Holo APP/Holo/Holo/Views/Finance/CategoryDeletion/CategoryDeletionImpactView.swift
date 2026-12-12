@@ -90,19 +90,22 @@ struct CategoryDeletionImpactView: View {
     var body: some View {
         NavigationStack {
             List {
-                impactSummarySection
+                Group {
+                    impactSummarySection
 
-                if !snapshot.blockers.isEmpty {
-                    precheckBlockerSection
+                    if !snapshot.blockers.isEmpty {
+                        precheckBlockerSection
+                    }
+
+                    dispositionSection
+
+                    if option == .move, !budgetConflicts.isEmpty {
+                        budgetConflictSection
+                    }
+
+                    transactionListSection
                 }
-
-                dispositionSection
-
-                if option == .move, !budgetConflicts.isEmpty {
-                    budgetConflictSection
-                }
-
-                transactionListSection
+                .listRowBackground(Color.holoToolSurface)
             }
             .navigationTitle(String(localized: "删除「\(sourceName)」"))
             #if canImport(UIKit)
@@ -140,14 +143,6 @@ struct CategoryDeletionImpactView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
-            .alert(String(localized: "确认一并删除"), isPresented: $showFinalConfirmation) {
-                Button(String(localized: "取消"), role: .cancel) {}
-                Button(String(localized: "删除 \(snapshot.liveTransactions.count) 笔和分类"), role: .destructive) {
-                    Task { await submit() }
-                }
-            } message: {
-                Text(String(localized: "将删除 \(snapshot.liveTransactions.count) 笔账目、\(snapshot.budgets.count) 项预算和 \(snapshot.spendingProjects.count) 项固定支出，与分类一同移入回收站，30 天内可恢复。固定支出的未来自动记账将停止。"))
-            }
             .alert(String(localized: "分类数据已变化"), isPresented: $showStaleAlert) {
                 Button(String(localized: "知道了")) {
                     dismiss()
@@ -155,6 +150,14 @@ struct CategoryDeletionImpactView: View {
             } message: {
                 Text(String(localized: "打开此页面期间该分类的数据发生了变化，请返回分类列表重新发起删除。"))
             }
+        }
+        .holoBottomConfirm(
+            isPresented: $showFinalConfirmation,
+            title: String(localized: "确认一并删除"),
+            message: String(localized: "将删除 \(snapshot.liveTransactions.count) 笔账目、\(snapshot.budgets.count) 项预算和 \(snapshot.spendingProjects.count) 项固定支出，与分类一同移入回收站，30 天内可恢复。固定支出的未来自动记账将停止。"),
+            confirmTitle: String(localized: "删除 \(snapshot.liveTransactions.count) 笔和分类")
+        ) {
+            Task { await submit() }
         }
     }
 

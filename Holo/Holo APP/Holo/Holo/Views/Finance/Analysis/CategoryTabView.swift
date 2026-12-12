@@ -10,22 +10,31 @@ import SwiftUI
 
 // MARK: - CategoryTabView
 
+/// 类别页构成视图形态（2026-12-01 东林拍板方案 A：饼图 ⇄ 比例条双视图并记住上次偏好）
+private enum CategoryCompositionMode: String {
+    case donut
+    case bar
+}
+
 /// 类别 Tab 视图
 struct CategoryTabView: View {
     @ObservedObject var state: FinanceAnalysisState
 
     @State private var selectedCategory: Category?
     @State private var showIncomeView: Bool = false
-    /// 构成卡视图档：false = 环形（当期构成），true = 趋势（近 6 月堆叠面积）
-    @State private var showsCompositionTrend: Bool = false
-    @State private var trendSelection: String? = nil
+    /// 构成区视图偏好（默认饼图，持久化记住用户选择）
+    @AppStorage("finance.category.compositionMode") private var compositionModeRaw: String = CategoryCompositionMode.donut.rawValue
 
     // 交易明细弹窗状态
     @State private var transactionSheetData: TransactionSheetData?
 
-    // 图表颜色（比例条和下方分类列表共享，视觉 V4「纸本调性」）：
+    private var compositionMode: CategoryCompositionMode {
+        CategoryCompositionMode(rawValue: compositionModeRaw) ?? .donut
+    }
+
+    // 图表颜色（饼图/比例条和下方分类列表共享，视觉 V4「纸本调性」）：
     // 统一走 V4 分类色板（赭橙 / 墨蓝 / 麦金 / 藕紫 / 青瓷 / 砖粉，不含流入绿），
-    // 「其他」或第 6 类之后退石灰色，与趋势堆叠面积图保持同一色板语言。
+    // 「其他」或第 6 类之后退石灰色，保持全页色板语言一致。
     private var chartColors: [Color] {
         let palette = Color.holoChartCategoryPalette
         return currentAggregations.enumerated().map { index, aggregation in
@@ -34,6 +43,20 @@ struct CategoryTabView: View {
             }
             return palette.indices.contains(index) ? palette[index] : .holoChartStone
         }
+    }
+
+    private var compositionSectionTitle: String {
+        if state.isDrillingDown, let top = state.selectedTopCategory {
+            return String(localized: "\(top.name)明细构成")
+        }
+        return showIncomeView ? String(localized: "收入构成") : String(localized: "支出构成")
+    }
+
+    private var donutCenterIdleTitle: String {
+        if state.isDrillingDown, let top = state.selectedTopCategory {
+            return top.name
+        }
+        return showIncomeView ? String(localized: "本期收入") : String(localized: "本期支出")
     }
 
     var body: some View {
@@ -56,20 +79,17 @@ struct CategoryTabView: View {
                         .padding(.top, 8)
                 }
 
-                // 无卡构成区：构成（比例条）⇄ 近6月（月度堆叠柱图）
-                VStack(alignment: .leading, spacing: 12) {
+                // 无卡构成区：饼图 ⇄ 比例条（2026-12-01 方案 A 原型 1:1）
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .center) {
-                        Text(showIncomeView ? "收入构成" : "支出构成")
+                        Text(compositionSectionTitle)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(.holoToolText)
                         Spacer()
                         compositionSwitch
                     }
-                    if showsCompositionTrend {
-                        compositionTrendPane
-                            .task(id: "\(showIncomeView ? "income" : "expense")-\(state.categoryProjectFilter?.id.uuidString ?? "all")") {
-                                await state.loadCategoryTrend(type: showIncomeView ? .income : .expense)
-                            }
+                    if compositionMode == .donut {
+                        compositionDonutPane
                     } else {
                         compositionBarPane
                     }
@@ -88,13 +108,6 @@ struct CategoryTabView: View {
                     handleCategoryTap(category)
                 }
                 .padding(.top, 4)
-
-                // 选中分类的详情
-                if let category = selectedCategory,
-                   let agg = currentAggregations.first(where: { $0.category.id == category.id }) {
-                    selectedCategoryDetail(agg)
-                        .padding(.top, HoloSpacing.md)
-                }
             }
             .padding(.horizontal, HoloSpacing.page)
             .padding(.bottom, HoloSpacing.xxl)
@@ -190,17 +203,21 @@ struct CategoryTabView: View {
         }
     }
 
-    // MARK: - 构成卡分段切换（灰轨白块 + 0.5pt 描边，无裸阴影）
+    // MARK: - 构成区视图切换（灰轨白块 + 0.5pt 描边，无裸阴影）
 
     private var compositionSwitch: some View {
         HStack(spacing: 1) {
-            compositionSegment(String(localized: "构成"), active: !showsCompositionTrend) {
-                if !showsCompositionTrend { return }
-                showsCompositionTrend = false
+            compositionSegment(String(localized: "饼图"), active: compositionMode == .donut) {
+                if compositionMode == .donut { return }
+                withAnimation(HoloAnimation.quick) {
+                    compositionModeRaw = CategoryCompositionMode.donut.rawValue
+                }
             }
-            compositionSegment(String(localized: "近6月"), active: showsCompositionTrend) {
-                if showsCompositionTrend { return }
-                showsCompositionTrend = true
+            compositionSegment(String(localized: "比例条"), active: compositionMode == .bar) {
+                if compositionMode == .bar { return }
+                withAnimation(HoloAnimation.quick) {
+                    compositionModeRaw = CategoryCompositionMode.bar.rawValue
+                }
             }
         }
         .padding(2.5)
@@ -226,6 +243,68 @@ struct CategoryTabView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
+    }
+
+    /// 饼图档（2026-12-01 方案 A 原型 1:1：无卡纸本环形图 + 中心衬线大数字 + 环外引导线 + 底部轻提示条）
+    @ViewBuilder private var compositionDonutPane: some View {
+        let positive = currentAggregations.filter { $0.amount > 0 }
+        if positive.isEmpty {
+            Text(String(localized: "暂无数据，这就开始记一笔吧！"))
+                .font(.caption)
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 160)
+        } else {
+            let focusedAgg = selectedCategory.flatMap { sel in positive.first { $0.category.id == sel.id } }
+            VStack(spacing: 4) {
+                PieChartView(
+                    aggregations: currentAggregations,
+                    selectedCategory: selectedCategory,
+                    colors: chartColors,
+                    centerIdleTitle: donutCenterIdleTitle,
+                    onSelectCategory: { category in
+                        withAnimation(HoloAnimation.quick) {
+                            selectedCategory = category
+                        }
+                    }
+                )
+
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let focusedAgg {
+                        Text("\(focusedAgg.category.name) · \(focusedAgg.formattedCompactAmount)（占 \(focusedAgg.formattedPercentage)）")
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        Button {
+                            withAnimation(HoloAnimation.quick) {
+                                selectedCategory = nil
+                            }
+                        } label: {
+                            Text("查看全部")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(Color.holoPrimary)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else if let top = positive.first {
+                        Text("最大项：\(top.category.name) 占 \(top.formattedPercentage)")
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("点击扇区看占比")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(minHeight: 18)
+            }
+        }
     }
 
     /// 当期构成（2026-11-26 原型 1:1：28pt 衬线主角大数字 + 10pt 全宽交互比例条）
@@ -278,7 +357,7 @@ struct CategoryTabView: View {
                                 .opacity(dimmed ? 0.28 : 1)
                                 .frame(width: width, height: 10)
                                 .onTapGesture {
-                                    withAnimation(.easeOut(duration: 0.18)) {
+                                    withAnimation(HoloAnimation.quick) {
                                         selectedCategory = (selectedCategory?.id == agg.category.id) ? nil : agg.category
                                     }
                                 }
@@ -289,22 +368,6 @@ struct CategoryTabView: View {
                 .frame(height: 10)
                 .padding(.top, 2)
             }
-        }
-    }
-
-    /// 趋势档内容：近 6 月月度堆叠柱状图 + 2 列紧凑可点击图例
-    @ViewBuilder private var compositionTrendPane: some View {
-        if let trend = state.categoryTrend, !trend.series.isEmpty {
-            HoloStackedAreaChart(
-                buckets: trend.buckets,
-                series: trend.series,
-                selection: $trendSelection,
-                summary: "近 6 月",
-                presentation: .stackedBar,
-                valueText: { NumberFormatter.compactCurrency(Decimal($0)) })
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 160)
         }
     }
 
@@ -425,53 +488,6 @@ struct CategoryTabView: View {
             category: category,
             transactions: txns
         )
-    }
-
-    // MARK: - 选中分类详情
-
-    private func selectedCategoryDetail(_ aggregation: CategoryAggregation) -> some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.md) {
-            Text("分类详情")
-                .holoText(.sectionTitle)
-                .foregroundColor(.holoToolText)
-
-            HStack {
-                VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-                    HStack {
-                        Text("金额")
-                            .holoText(.supporting)
-                            .foregroundColor(.holoToolTextSecondary)
-                        Spacer()
-                        Text(aggregation.formattedAmount)
-                            .holoText(.body)
-                            .foregroundColor(.holoToolText)
-                    }
-
-                    HStack {
-                        Text("占比")
-                            .holoText(.supporting)
-                            .foregroundColor(.holoToolTextSecondary)
-                        Spacer()
-                        Text(aggregation.formattedPercentage)
-                            .holoText(.body)
-                            .foregroundColor(.holoToolText)
-                    }
-
-                    HStack {
-                        Text("交易笔数")
-                            .holoText(.supporting)
-                            .foregroundColor(.holoToolTextSecondary)
-                        Spacer()
-                        Text("\(aggregation.transactionCount) 笔")
-                            .holoText(.body)
-                            .foregroundColor(.holoToolText)
-                    }
-                }
-            }
-            .padding(HoloSpacing.md)
-            .background(Color.holoToolSurface.opacity(0.5))
-            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.sm))
-        }
     }
 }
 

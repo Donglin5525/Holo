@@ -117,12 +117,17 @@ struct TrendChartView: View {
                 Text("这个期间还没有收支记录")
                     .font(.holoCaption)
                     .foregroundStyle(Color.holoToolTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("记一笔，下次打开就能看到收支走势。")
                     .font(.caption)
                     .foregroundStyle(Color.holoToolTextSecondary.opacity(0.8))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: compactMode ? 84 : 120)
+            // 最小高度保留原版式，大字号下可向下撑开，不再用「…」截断
+            .frame(minHeight: compactMode ? 84 : 120)
         }
     }
 
@@ -295,8 +300,10 @@ struct TrendChartView: View {
             ForEach(availableModes, id: \.self) { item in
                 modeSegment(title(for: item), active: activePane == item) {
                     if activePane == item { return }
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        selection = nil
+                    // 选中读数先直接清空（不进动画事务，避免 Chart 内 RuleMark 增删被插值，开发规范 §11.6），
+                    // 只让分段高亮与图表整块替换走轻量淡入淡出
+                    selection = nil
+                    withAnimation(HoloAnimation.quick) {
                         activePane = item
                     }
                 }

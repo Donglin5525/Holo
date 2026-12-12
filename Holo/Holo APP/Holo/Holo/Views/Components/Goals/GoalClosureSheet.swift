@@ -18,24 +18,33 @@ import UIKit
 struct GoalClosureSheet: View {
     @ObservedObject var goal: Goal
     let isEarlyStop: Bool
+    var isGracefulPivot: Bool = false
     var onFinished: ((_ nextGoalID: UUID?) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var card: GoalClosureRecordV1?
+    @State private var pivotReason: String = ""
     @State private var isSaving = false
     @State private var errorText: String?
     @State private var shareImageURL: URL?
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "GoalClosure")
 
+    private var sheetTitle: String {
+        if isGracefulPivot { return String(localized: "体面放下") }
+        return isEarlyStop ? String(localized: "结束这个目标") : String(localized: "收个尾")
+    }
+
     var body: some View {
         HoloSheetScaffold(
-            title: isEarlyStop ? String(localized: "结束这个目标") : String(localized: "收个尾"),
+            title: sheetTitle,
             onClose: { dismiss() }
         ) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                    if let card {
+                    if isGracefulPivot, let card {
+                        gracefulPivotContent(card: card)
+                    } else if let card {
                         GoalClosureCardView(card: card)
                             .accessibilityIdentifier("goal-closure-card")
 
@@ -96,9 +105,110 @@ struct GoalClosureSheet: View {
             }
         }
         .onAppear {
-            let built = GoalClosureService.buildCard(for: goal, isEarlyStop: isEarlyStop)
+            let built = GoalClosureService.buildCard(
+                for: goal,
+                isEarlyStop: isEarlyStop || isGracefulPivot,
+                isGracefulPivot: isGracefulPivot
+            )
             card = built
-            renderShareImage(card: built)
+            if !isGracefulPivot {
+                renderShareImage(card: built)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func gracefulPivotContent(card: GoalClosureRecordV1) -> some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.md) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(String(localized: "GRACEFUL PIVOT · 卸下旧惯性"))
+                    .holoText(.metadata)
+                    .fontWeight(.semibold)
+                    .tracking(1.1)
+                    .foregroundStyle(Color.holoToolAction)
+
+                Text(String(localized: "体面放下「\(goal.title)」"))
+                    .font(.custom("Songti SC", size: 22, relativeTo: .title2))
+                    .fontWeight(.bold)
+                    .foregroundStyle(Color.holoToolText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(String(localized: "放下不再契合当下的旧目标不是失败，而是一次清醒的转向。已留下的记录会完整保留。"))
+                    .holoText(.supporting)
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(String(localized: "当时为什么立下它，现在又为什么决定放下？（选填）"))
+                    .holoText(.metadata)
+                    .foregroundStyle(Color.holoToolTextSecondary)
+
+                ZStack(alignment: .topLeading) {
+                    if pivotReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(String(localized: "写给现在的自己一句话，比如重心已经转向了更让你充实的事…"))
+                            .holoText(.supporting)
+                            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.65))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                    }
+                    TextEditor(text: $pivotReason)
+                        .holoText(.supporting)
+                        .foregroundStyle(Color.holoToolText)
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 96)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                }
+                .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.holoToolBorder, lineWidth: 0.5)
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(String(localized: "将作为一枚「航向校准」印记收入记忆长廊"))
+                    .holoText(.metadata)
+                    .foregroundStyle(Color.holoToolTextSecondary)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(String(localized: "航向校准"))
+                            .holoText(.metadata)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.holoToolAction)
+                        Text(String(localized: "卸下「\(goal.title)」"))
+                            .font(.custom("Songti SC", size: 15, relativeTo: .subheadline))
+                            .fontWeight(.bold)
+                            .foregroundStyle(Color.holoToolText)
+                    }
+                    Spacer(minLength: 8)
+                    Text(String(localized: "陪伴 \(card.daysElapsed) 天"))
+                        .holoText(.metadata)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.holoToolBorder, lineWidth: 0.75)
+                )
+            }
+
+            Button(String(localized: "封存旧目标，轻装前行")) {
+                let finalCard = GoalClosureService.buildCard(
+                    for: goal,
+                    isEarlyStop: true,
+                    isGracefulPivot: true,
+                    userReason: pivotReason
+                )
+                complete(card: finalCard)
+            }
+            .buttonStyle(.holoPrimaryFullWidth)
+            .disabled(isSaving)
+            .accessibilityIdentifier("goal-closure-graceful-pivot-confirm")
         }
     }
 

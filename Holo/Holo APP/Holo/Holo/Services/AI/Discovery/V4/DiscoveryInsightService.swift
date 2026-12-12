@@ -66,7 +66,9 @@ enum DiscoveryInsightService {
         store: DiscoveryTopicStore,
         now: Date
     ) async -> DiscoveryInsightCandidateBuilder.Output? {
+        let dir = HoloPortraitSynthesisRuntime.storeDirectory()
         let portraitStore = HoloPortraitSynthesisRuntime.loadStore()
+        let ledger = HoloShortTermEventLedger.load(directory: dir, now: now)
         guard let featurePacket = await HoloLifeFeatureDataSource.buildPacket(now: now) else { return nil }
         return DiscoveryInsightCandidateBuilder.build(
             portraitStore: portraitStore,
@@ -74,7 +76,8 @@ enum DiscoveryInsightService {
             proposals: proposals,
             recentTopics: store.recentAngleKeys(now: now),
             rejectedAngles: store.rejectedAngleKeys,
-            now: now
+            now: now,
+            shortTermLedger: ledger
         )
     }
 
@@ -110,6 +113,7 @@ enum DiscoveryInsightService {
                 var queued = card
                 if isFocusedPick { queued.isFocusedPick = true }
                 store.enqueue(queued)
+                markRelatedShortTermEventsAddressedOnDiscovery(selected: selected, now: now)
                 // 预告：成功出卡后保存没用上的特征（已排除本次依据引用，01 §5 第 7 条）。
                 store.saveTeasers(DiscoveryTeaserBuilder.build(
                     packet: built.packet, phrases: built.teaserPhrases,
@@ -215,6 +219,28 @@ enum DiscoveryInsightService {
         return false
     }
 
+    private static func markRelatedShortTermEventsAddressedOnDiscovery(
+        selected: InsightDraft.Selected,
+        now: Date
+    ) {
+        let dir = HoloPortraitSynthesisRuntime.storeDirectory()
+        var ledger = HoloShortTermEventLedger.load(directory: dir, now: now)
+        let activeReflections = ledger.activeEvents(for: .discovery, now: now)
+        guard !activeReflections.isEmpty else { return }
+
+        let combinedCopy = ([selected.headline, selected.insight] + selected.evidence.map(\.template)).joined(separator: " ")
+        var touched = false
+        for event in activeReflections {
+            if HoloShortTermEventLedger.text(combinedCopy, referencesSummary: event.summary) {
+                ledger.markAddressed(eventID: event.id, surface: .discovery, now: now)
+                touched = true
+            }
+        }
+        if touched {
+            try? ledger.save(to: dir)
+        }
+    }
+
     // MARK: - 网络请求
 
     protocol InsightClient: Sendable {
@@ -222,7 +248,7 @@ enum DiscoveryInsightService {
     }
 
     /// 默认客户端：走后端网关（SSE 心跳 + 最终 chunk），累积为完整 JSON 文本。
-    private struct RealInsightClient: InsightClient {
+    private nonisolated struct RealInsightClient: InsightClient {
         func stream(messages: [ChatMessageDTO]) async throws -> String {
             let provider = await MainActor.run { HoloBackendAIProvider() }
             var accumulated = ""

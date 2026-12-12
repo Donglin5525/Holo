@@ -70,7 +70,7 @@ struct ThoughtGoalBridgeBar: View {
                     Button {
                         ThoughtGoalDetector.dismiss(thoughtID: thoughtID)
                         HoloToastCenter.shared.show(String(localized: "这条想法不再提示"), type: .info)
-                        withAnimation(.easeOut(duration: 0.2)) { showOffer = false }
+                        withAnimation(HoloAnimation.standard) { showOffer = false }
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 12, weight: .medium))
@@ -85,6 +85,8 @@ struct ThoughtGoalBridgeBar: View {
             }
         }
         .frame(maxWidth: .infinity)
+        // 从确认弹层定成目标回来时，「定成目标」淡换为「已定成目标」，不硬切
+        .animation(HoloAnimation.standard, value: linkedGoal?.id)
         .onAppear(perform: reload)
         .onChange(of: content) { _, _ in reload() }
         .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in reload() }

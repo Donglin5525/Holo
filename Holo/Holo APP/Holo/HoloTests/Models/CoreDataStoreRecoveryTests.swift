@@ -11,6 +11,7 @@
 import XCTest
 import CoreData
 import os.log
+import SQLite3
 @testable import Holo
 
 final class CoreDataStoreRecoveryTests: XCTestCase {
@@ -157,6 +158,57 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
         XCTAssertTrue(CoreDataStack.isModelMismatch(fingerprintRejection), "预检拒绝应属指纹不一致族")
         // 原库必须原地保留——预检绝不移动/改写任何库文件
         XCTAssertTrue(FileManager.default.fileExists(atPath: storeURL.path), "原库必须原地保留")
+    }
+
+    // MARK: - 建库半途被打断的空壳（2026-12-10 iOS 17/18 启动崩溃事故）
+
+    /// 造一个「有效 SQLite 文件、占一页 4KB、零张表」的空壳，对齐事故现场
+    /// （建库事务提交前进程崩溃、日志回滚后的残留形态）
+    private func makeEmptyShell(at storeURL: URL) throws {
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(storeURL.path, &database), SQLITE_OK)
+        XCTAssertEqual(
+            sqlite3_exec(database, "CREATE TABLE Z_NOTE (Z_PK INTEGER PRIMARY KEY); DROP TABLE Z_NOTE;", nil, nil, nil),
+            SQLITE_OK)
+        sqlite3_close(database)
+        let size = try FileManager.default.attributesOfItem(atPath: storeURL.path)[.size] as? NSNumber
+        XCTAssertGreaterThanOrEqual(size?.intValue ?? 0, 4096, "空壳文件本身应存在")
+        XCTAssertTrue(CoreDataStack.isEmptyStoreShell(at: storeURL))
+    }
+
+    func test_emptyStoreShell_isTreatedAsNewStoreAndLoads() throws {
+        let storeURL = workDir.appendingPathComponent("Shell.sqlite")
+        try makeEmptyShell(at: storeURL)
+        XCTAssertTrue(CoreDataStack.isEmptyStoreShell(at: storeURL))
+        let model = makeNoteModel(titleType: .stringAttributeType)
+        XCTAssertNil(
+            CoreDataStack.storeFingerprintRejection(at: storeURL, model: model),
+            "零张表的空壳应按新库放行")
+
+        // 放行后真能建起来、能写能读：用户从崩溃版升级过来不会停在保护页
+        let container = makeSyncContainer(model: model, storeURL: storeURL)
+        XCTAssertNil(loadAndWait(container), "在空壳上建库应成功")
+        let context = container.viewContext
+        let note = NSEntityDescription.insertNewObject(forEntityName: "Note", into: context)
+        note.setValue("升级后第一条", forKey: "title")
+        try context.save()
+        let fetched = try context.fetch(NSFetchRequest<NSManagedObject>(entityName: "Note"))
+        XCTAssertEqual(fetched.count, 1)
+        XCTAssertFalse(CoreDataStack.isEmptyStoreShell(at: storeURL), "建好后不再是空壳")
+    }
+
+    func test_storeWithTablesButNoMetadata_isStillRejected() throws {
+        // 有表却读不出指纹 = 不是空壳，仍按未知差异拒绝（保护闸原口径不变）
+        let storeURL = workDir.appendingPathComponent("HasTable.sqlite")
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(storeURL.path, &database), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(database, "CREATE TABLE Z_NOTE (Z_PK INTEGER PRIMARY KEY)", nil, nil, nil), SQLITE_OK)
+        sqlite3_close(database)
+        XCTAssertFalse(CoreDataStack.isEmptyStoreShell(at: storeURL))
+        XCTAssertTrue(
+            CoreDataStack.storeFingerprintRejection(at: storeURL, model: makeNoteModel(titleType: .stringAttributeType))
+                is CoreDataStack.StoreFingerprintRejection,
+            "带表但无指纹的库必须继续拒绝")
     }
 
     func test_storeFingerprintRejection_rejectsUnreadableMetadata() throws {
@@ -332,8 +384,9 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         let added = actual.keys.filter { expected[$0] == nil }.sorted()
         let removed = expected.keys.filter { actual[$0] == nil }.sorted()
         let changedDetail = changed.map { "\($0)=\(actual[$0] ?? "")" }
+        let addedDetail = added.map { "\($0)=\(actual[$0] ?? "")" }
         XCTAssertTrue(changed.isEmpty && added.isEmpty && removed.isEmpty, """
-            数据模型变了——改动实体 \(changedDetail)，新增实体 \(added)，消失实体 \(removed)。
+            数据模型变了——改动实体 \(changedDetail)，新增实体 \(addedDetail)，消失实体 \(removed)。
             给已有实体加可选属性/关系：在 CoreDataStoreUpgrade.propertyHistory 登记新批次并更新本快照；
             只加新表：只更新快照；删改属性或改类型：破坏性变更，先报东林。
             """)
@@ -695,6 +748,7 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
     static let currentEntityHashes: [String: String] = [
         "Account": "2x54m/FMsSkocs81CnrvmpFy1rsAH0PrLI0lR7ds+ek=",
         "Anniversary": "CsOU1vM24WP4iciccGy3T9+iiqEqRk1dwgfd7Vy8Ecc=",
+        "AnniversaryRing": "cg4a48Dcd5NmIqXek9rYRGfrRX/i1CCCDvD89W/5yfM=",
         "Budget": "hdkln9Baf0drjJZw054cMs0Gtigdoci+V3WZykA58Oc=",
         "Category": "ZYvOYKKZXU45rtHC2nOFDvl5Km6D8UYs41PAeB3lNr8=",
         "CategoryInductionRuleEntity": "zhmtSqr5/P2SVEMH1yYBioTo/eeOwzEdugrBHG0BqvA=",
@@ -702,6 +756,7 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         "ChatMessage": "k8PzLmnOXfDd66YKDOymMmc6p5B4lYAvWYq18eXCkUw=",
         "CheckItem": "3nWdfd6a6vRzYdpnBVaPUNOiva5OaL8h/q7boT09ZBQ=",
         "FinanceProject": "sNx7xspijU0EKfDd3ivrxILuLyf+dFmCoVn9QkuJyGE=",
+        "FocusSession": "tYD5rB8tiCmCPt5hZZ/TI9fzFAqlauE5cCI+SHEGgNQ=",
         "Goal": "OctYDLr2+/DaVCrMO1R9Wa/tkZfW7vjhEOQZUCwgMr8=",
         "GoalMetricLog": "xuieECsr9ezrYOW+O2udaRnXD0G0r9yhuT6xCwEThoY=",
         "GoalPlanRevisionMO": "rYag1nJkfPRtCQdkWPfbDtajnruma0TiuvBlFsQJjgA=",
@@ -755,7 +810,7 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         "TodoTag": "oImgH+BtB4dN4b2PYdrrBOETV+jkkclUzO5fQ0eB8tg=",
         "TodoTask": "rlAXWgoKqzEqXHGR00PJ/52g3Ru07Vt1mEnM79i1Zg0=",
         "Topic": "a1FFJfgpbTGE899p4X+nEcRf1wS4NzNauPrGGitIsG8=",
-        "Transaction": "hwzFm4nOCJ6FC5U8SRyRtNs8cXXnn+iY9LLlxU67Bh8=",
+        "Transaction": "lY9YSCU4AwLtJc1GGPrJ302xVzxHbOmQnxX4aehSWzg=",
         "TransactionAttachment": "Co2y517EKCQINYHGpWgtLECXnnXlRbznoxBv70bTITQ=",
         "UserAvatarEntity": "RGNVTE+zZtYf/JzaxmJajBY2uPZUosC4XDgRpnKGkRQ=",
         "UserPreferenceEntity": "d2n0eWHrPSB5FoeLj71jqG8fF7dW6AiSeNin4WllQwY=",

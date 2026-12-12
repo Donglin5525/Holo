@@ -38,9 +38,8 @@ final class HoloCloudPushTokenService {
     /// 注册结果经 AppDelegate 回调（didRegister/didFail），与 UI 无耦合。
     func requestAuthorizationAndRegister() {
         Task { @MainActor in
-            _ = try? await TodoNotificationService.shared.requestAuthorization()
-            // 产品埋点：授权弹窗返回瞬间记一次权限状态（冷启动另有快照，共用去重闸）
-            await HoloProductAnalytics.shared.trackNotificationPermissionSnapshot()
+            // 询问结果上报与权限快照由协调器统一完成（冷启动另有快照，共用去重闸）
+            await TodoNotificationService.shared.requestAuthorization(source: .cloudAnalysis)
             #if !targetEnvironment(simulator)
             // 模拟器跳过注册：其 token 非 64 位十六进制，后端 ^[0-9a-f]{64}$ 校验必回
             // 400（生产实证 7 天 561 次），且模拟器收不到 Holo 推送（真实 APNs）
@@ -110,9 +109,23 @@ final class HoloCloudPushTokenService {
     }
 }
 
-/// UIApplicationDelegate 最小实现：只为接收 APNs token 回调（SwiftUI App 无此回调入口）。
+/// UIApplicationDelegate 最小实现：接收 APNs token 回调，并挂载 HoloSceneDelegate 承接
+/// 桌面长按快捷操作（Home Screen Quick Actions）的冷/热启动回调。
 /// 其余生命周期（前台/后台）由 SwiftUI scenePhase 承担。
 final class HoloPushAppDelegate: NSObject, UIApplicationDelegate {
+
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(
+            name: nil,
+            sessionRole: connectingSceneSession.role
+        )
+        configuration.delegateClass = HoloSceneDelegate.self
+        return configuration
+    }
 
     func application(
         _ application: UIApplication,

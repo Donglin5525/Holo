@@ -26,7 +26,7 @@ nonisolated enum ChatMessageMetadataState: Equatable, Sendable {
     case loaded        // 已完成加载（解码结果可以为空）
 }
 
-enum ChatMessageType: String, Codable, Sendable {
+nonisolated enum ChatMessageType: String, Codable, Sendable {
     case normal
     case goalPlanning
     case periodReplay   // 周期回放（原记忆长廊 AI 回放，迁移到聊天）

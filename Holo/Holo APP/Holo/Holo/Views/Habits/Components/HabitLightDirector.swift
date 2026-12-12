@@ -191,7 +191,7 @@ final class HabitLightFlightStore: ObservableObject {
 final class HabitLightDirector: ObservableObject {
 
     /// 落地兜底：光点起飞后无论是否落地，到时都放行页头小灯（默认 1.2s）
-    private static let defaultLandingTimeout: TimeInterval = 1.2
+    private nonisolated static let defaultLandingTimeout: TimeInterval = 1.2
     /// 点亮令牌的生命周期：动画播完后即清空，行被 LazyVStack 回收重挂时不重播
     /// （光晕时长 + 收尾余量）
     private static let ignitionLifetime: TimeInterval = HoloAnimation.lampHaloDuration + 0.1
@@ -397,7 +397,7 @@ private struct HabitLightFlightDot: View {
 /// iOS 18+ 无需在滚动内容上挂 GeometryReader；仅 iOS 17 兜底使用 HabitContentTopKey。
 struct HabitLegacyContentTopReporter: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             content
         } else {
             content.background {
@@ -418,7 +418,7 @@ struct HabitScrollOffsetTracker: ViewModifier {
     let director: HabitLightDirector
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             content.onScrollGeometryChange(for: CGFloat.self) { geo in
                 -geo.visibleRect.minY
             } action: { _, contentTop in
@@ -443,7 +443,7 @@ struct HabitTallyGeometryReporter: ViewModifier {
     let director: HabitLightDirector
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, macOS 15.0, *) {
             content
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.frame(in: .named(HabitTodayLightSpace.content)).minY

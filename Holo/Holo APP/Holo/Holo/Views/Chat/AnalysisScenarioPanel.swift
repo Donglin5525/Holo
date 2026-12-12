@@ -14,8 +14,9 @@ import SwiftUI
 
 /// 分析场景目录。问句是我们自己预填的，词表封闭——
 /// 档案场景归类（关键词匹配）与此处同源，未来意图识别出场景字段可零成本切换。
-enum AnalysisScenario: String, CaseIterable, Identifiable {
+nonisolated enum AnalysisScenario: String, CaseIterable, Identifiable, Sendable {
     case crossDomain
+    case priorityDrift
     case finance
     case habit
     case health
@@ -29,6 +30,7 @@ enum AnalysisScenario: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .crossDomain: return String(localized: "生活体检")
+        case .priorityDrift: return String(localized: "重心校准")
         case .finance: return String(localized: "财务分析")
         case .habit: return String(localized: "习惯分析")
         case .health: return String(localized: "睡眠与健康")
@@ -42,6 +44,7 @@ enum AnalysisScenario: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .crossDomain: return String(localized: "最近30天整体过得怎么样，哪些变化是一起发生的")
+        case .priorityDrift: return String(localized: "嘴上立的目标 vs 钱和时间真正投向哪")
         case .finance: return String(localized: "钱花在哪 / 大额还是小额 / 与上段相比")
         case .habit: return String(localized: "哪项在变 / 何时中断 / 怎么恢复")
         case .health: return String(localized: "睡眠与作息的变化和边界")
@@ -56,6 +59,7 @@ enum AnalysisScenario: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .crossDomain: return "link"
+        case .priorityDrift: return "scale.3d"
         case .finance: return "banknote"
         case .habit: return "calendar.badge.checkmark"
         case .health: return "moon.zzz"
@@ -76,6 +80,7 @@ enum AnalysisScenario: String, CaseIterable, Identifiable {
     var question: String {
         switch self {
         case .crossDomain: return "把我最近30天的账单、习惯、睡眠、任务、想法放在一起看看：整体过得怎么样？哪些变化是一起发生的？接下来最值得调整的是哪一件事？"
+        case .priorityDrift: return "把我近90天立下的目标、账单支出、任务完成和想法放在一起对对账：我嘴上最看重的目标，和我实际花钱花时间的方向一致吗？有没有哪个旧目标其实已经停滞、只是靠惯性挂着？"
         case .finance: return "最近的钱主要花在了哪里？是少数大额支出，还是多笔小额慢慢累积？如果与上一段可比时间不同，变化主要来自哪些分类？"
         case .habit: return "最近哪项习惯的记录出现了明显变化？我更容易在哪些时候中断，又通常怎样重新开始？"
         case .health: return "最近我的睡眠时长和作息节奏有变化吗？哪些天与平时不同，现有记录能说明到什么程度？"
@@ -93,7 +98,7 @@ enum AnalysisScenario: String, CaseIterable, Identifiable {
     var answerTaskKind: String {
         switch self {
         case .crossDomain: return "correlation"
-        case .finance, .habit, .health, .goal: return "diagnosis"
+        case .priorityDrift, .finance, .habit, .health, .goal: return "diagnosis"
         case .task: return "decision"
         case .thought: return "fact"
         case .longTermPattern: return "general"
@@ -104,6 +109,7 @@ enum AnalysisScenario: String, CaseIterable, Identifiable {
     var answerChecklist: [String] {
         switch self {
         case .crossDomain: return ["整体判断：这30天过得怎么样", "账单、习惯、健康、任务、想法各自的变化（没记录的领域直说）", "哪些变化是一起发生的、时间对不对得上", "一个值得马上做的小调整"]
+        case .priorityDrift: return ["账面上置顶的目标现状（哪些在推进，哪些连续停滞）", "钱、时间和想法真正集中投向了哪些方向", "主观目标与客观投入是否一致（样本不足 14 天直接说明无法判断）", "一个值得马上做的减法或校准动作"]
         case .finance: return ["钱主要花在了哪里（大额还是小额累积）", "与上一段可比时间的变化", "变化主要来自哪些分类"]
         case .habit: return ["哪项习惯记录明显变化", "更容易在哪些时候中断", "通常怎样重新开始"]
         case .health: return ["睡眠时长与作息节奏的变化", "哪些天与平时不同", "现有记录能说明到什么程度"]
@@ -115,11 +121,12 @@ enum AnalysisScenario: String, CaseIterable, Identifiable {
     }
 
     /// 主时间范围默认窗（天）。nil = 不冻结主范围（目标复盘看目标全程、
-    /// 长期模式走普通对话），由快照窗口兜底；其余场景默认最近 30 天，
+    /// 长期模式走普通对话），由快照窗口兜底；其余场景默认最近 30 天（重心校准默认 90 天），
     /// 用户在问句中自己指定的时间始终优先。
     var defaultRangeDays: Int? {
         switch self {
         case .crossDomain, .finance, .habit, .health, .task, .thought: return 30
+        case .priorityDrift: return 90
         case .goal, .longTermPattern: return nil
         }
     }
@@ -138,18 +145,15 @@ struct AnalysisScenarioPanel: View {
     /// 额度随订阅状态实时刷新（选场景时也会触发一次 refreshStatus）
     @ObservedObject private var entitlement = HoloEntitlementState.shared
 
-    /// 额度快照未就绪时不显示数字（不猜），只说明共用关系
+    /// 月度积分快照（优先服务端下发，离线按档位兜底）
     private var quotaSuffix: String {
-        guard let snapshot = entitlement.quotas["deepAnalysis"] else {
-            return ""
-        }
-        return String(localized: " · 今日剩余 \(snapshot.remaining)/\(snapshot.limit)")
+        let snapshot = entitlement.creditQuota
+        return String(localized: " · 本月剩余 \(snapshot.remaining)/\(snapshot.limit) 积分")
     }
 
-    /// 后端口径为按天（免费 2/天、Plus 10/天）；用尽当天置灰场景卡，长期模式不受影响
-    private var dailyQuotaExhausted: Bool {
-        guard let snapshot = entitlement.quotas["deepAnalysis"] else { return false }
-        return snapshot.remaining <= 0
+    /// 月度 AI 积分用尽时置灰场景卡，长期模式问答不受影响
+    private var monthlyQuotaExhausted: Bool {
+        entitlement.creditQuota.remaining <= 0
     }
 
     var body: some View {
@@ -161,7 +165,7 @@ struct AnalysisScenarioPanel: View {
 
                 Spacer(minLength: 8)
 
-                Text("分析场景共用每日深度洞察额度\(quotaSuffix)")
+                Text("分析场景共用月度 AI 积分池\(quotaSuffix)")
                     .font(.system(size: 9.5, weight: .medium))
                     .foregroundColor(.holoStarTint)
                     .lineLimit(1)
@@ -172,13 +176,13 @@ struct AnalysisScenarioPanel: View {
                 // 问答，与「消耗深度分析额度」的七个场景分开展示，避免误导。
                 ForEach(AnalysisScenario.allCases.filter(\.consumesAnalysisQuota)) { scenario in
                     scenarioCard(scenario)
-                        .disabled(dailyQuotaExhausted)
-                        .opacity(dailyQuotaExhausted ? 0.45 : 1)
+                        .disabled(monthlyQuotaExhausted)
+                        .opacity(monthlyQuotaExhausted ? 0.45 : 1)
                 }
             }
 
-            if dailyQuotaExhausted {
-                Text("今日分析额度已用完，明天重置；长期模式问答不受影响")
+            if monthlyQuotaExhausted {
+                Text("本月 AI 积分已用完，下月 1 日重置；长期模式问答不受影响")
                     .font(.system(size: 9.5, weight: .medium))
                     .foregroundColor(.holoStarTint)
             }

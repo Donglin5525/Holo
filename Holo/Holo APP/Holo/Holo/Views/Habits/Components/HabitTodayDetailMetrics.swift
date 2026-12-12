@@ -220,7 +220,7 @@ struct HabitTodayDetailSummary: Equatable {
         let bestStreak = max(currentStreak, computeBestCheckInStreak(allTimeSnapshot, calendar: calendar))
 
         let monthDone = monthSnapshot?.recordedDayCount ?? 0
-        let monthElapsed = max(monthSnapshot?.elapsedDays ?? 1, 1)
+        let monthElapsed = max(monthSnapshot?.elapsedDays ?? 1, monthDone, 1)
         let monthRate = Int((Double(monthDone) / Double(monthElapsed) * 100).rounded())
 
         let monthSub: String
@@ -734,8 +734,12 @@ struct HabitTodayDetailSummary: Equatable {
         today: Date,
         calendar: Calendar
     ) -> Int {
+        // 今天已发生则清零；刚创建当天未满一天不提前算作已坚持 1 天（R07-03 东林拍板）
+        if occurredDays.contains(today) { return 0 }
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today),
+              yesterday >= creationDay else { return 0 }
         var count = 0
-        var cursor = today
+        var cursor = yesterday
         while cursor >= creationDay {
             if occurredDays.contains(cursor) { break }
             count += 1
@@ -751,10 +755,12 @@ struct HabitTodayDetailSummary: Equatable {
         today: Date,
         calendar: Calendar
     ) -> Int {
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today),
+              yesterday >= creationDay else { return 0 }
         var best = 0
         var current = 0
         var cursor = creationDay
-        while cursor <= today {
+        while cursor <= yesterday {
             if occurredDays.contains(cursor) {
                 current = 0
             } else {

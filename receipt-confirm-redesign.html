@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>截图记账 · 确认页风格统一</title>
+<link rel="stylesheet" href="docs/design/2026-11-28-探索五轮/_base.css">
+<style>
+.nb{height:52px;display:flex;align-items:center;justify-content:center;position:relative;font-size:16px;font-weight:600}
+.nb .bt{position:absolute;left:10px;width:34px;height:34px;border-radius:50%;background:var(--paper-warm);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--ink-mid);font-weight:400}
+.pg{padding:6px 22px 0}
+.meta{font-size:12px;color:var(--ink-mid)}
+.warn{font-size:13px;margin-top:8px;display:flex;gap:6px;align-items:center}
+.warn i{font-style:normal;color:var(--vermilion);font-size:12px}
+.tag{display:inline-block;font-size:11px;color:var(--ink-mid);border:.5px solid var(--rule-strong);border-radius:10px;padding:0 7px;height:20px;line-height:19px}
+.tag.in{color:var(--moss);border-color:rgba(78,140,100,.5)}
+/* 汇总 */
+.sum{display:flex;justify-content:space-between;align-items:baseline;padding:14px 0 8px;border-bottom:.5px solid var(--rule)}
+.sum span{font-size:13px;font-weight:600;color:var(--ink-mid)}
+.sum b{font-family:var(--serif);font-size:30px;font-weight:700;letter-spacing:-.4px}
+.sum b small{font-size:18px}
+.row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:.5px solid var(--rule)}
+.row .ck{width:24px;height:24px;border-radius:50%;background:var(--ink-deep);color:var(--paper);display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.row .ck.off{background:none;border:1px solid var(--stone);color:transparent}
+.row .m{flex:1;min-width:0}
+.row .t{display:flex;justify-content:space-between;font-size:15px;font-weight:600}
+.row .t em{font-style:normal;font-size:17px;font-variant-numeric:tabular-nums}
+.row .t em.in{color:var(--moss)}
+.row .s{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink-mid);margin-top:4px}
+.row .c{color:var(--ink-soft);font-size:13px}
+.mode{text-align:center;font-size:14px;font-weight:500;height:44px;line-height:44px}
+/* 编辑 */
+.ed{padding-top:12px}
+.amt{display:flex;justify-content:space-between;align-items:center}
+.amt b{font-family:var(--serif);font-size:34px;font-weight:700;letter-spacing:-.4px}
+.amt b small{font-size:22px}
+.tabs{display:flex;gap:20px;font-size:15px;color:var(--ink-mid)}
+.tabs span{padding-bottom:6px;border-bottom:2px solid transparent}
+.tabs span.on{color:var(--ink-deep);font-weight:600;border-color:var(--ink-deep)}
+.nm{font-size:16px;padding:10px 0 8px;border-bottom:.5px solid var(--rule)}
+.gr{display:grid;grid-template-columns:1fr 1fr;column-gap:20px}
+.gr div{padding:8px 0;border-bottom:.5px solid var(--rule);min-height:52px}
+.gr small{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-mid)}
+.gr b{display:block;font-size:15px;font-weight:500;margin-top:2px}
+.sw{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:13px;margin-bottom:6px}
+.tg{width:44px;height:26px;border-radius:13px;background:var(--ink);position:relative}
+.tg::after{content:"";position:absolute;right:2px;top:2px;width:22px;height:22px;border-radius:50%;background:#fff}
+.ev{display:flex;gap:9px;align-items:center;height:44px;border-bottom:.5px solid var(--rule);font-size:14px}
+.ev small{font-size:11px;color:var(--ink-mid)}
+.bar{position:absolute;left:0;right:0;bottom:0;background:var(--paper);border-top:.5px solid var(--rule);padding:10px 22px 10px;text-align:center}
+.bar .go{height:44px;border-radius:22px;background:var(--vermilion);color:#fff;font-weight:600;font-size:15px;line-height:44px}
+.bar .lo{font-size:14px;color:var(--ink-mid);margin-top:8px}
+.bar .lo u{text-decoration:none;color:var(--seal);margin-left:18px}
+.box{background:#fff;border:.5px solid var(--rule-strong);border-radius:6px;padding:16px 20px;margin-top:14px;max-width:980px;font-size:13.5px;line-height:1.85}
+.box ul{padding-left:20px}
+</style></head><body><div class="wrap">
+<div class="head"><div class="kicker">HOLO · 截图记账</div><h1>确认页 · 与记一笔 / 账本首页统一</h1>
+<p class="lead">截图识别后弹出的「确认这笔账 / 这几笔账」页，现在是白卡片 + 灰底输入框 + 橙色勾选圈、橙色胶囊、圆角橙按钮。下面把它翻成和记一笔同一套：无卡片、发丝线、衬线大数字、墨色为主、整页只留一块朱砂（底部确认按钮）。功能与交互不变。</p></div>
+
+<div class="sec"><div class="sec-h"><h2><i>01</i>三个状态</h2><small>单笔 · 多笔 · 合并为一笔</small></div>
+<div class="row" style="display:flex;gap:34px;flex-wrap:wrap;align-items:flex-start;padding:16px 4px">
+
+<div class="col"><div class="col-h">① 单笔</div>
+<div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="scr">
+<div class="nb"><div class="bt">‹</div>确认这笔账</div>
+<div class="pg"><div class="meta">识别于 今天 11:25</div>
+<div class="warn"><i>▲</i>金额没认准，请核对。</div>
+<div class="sw" style="margin-top:12px">记这笔 <div class="tg"></div></div>
+<div class="amt"><b><small>¥</small>36.00</b><div class="tabs"><span class="on">支出</span><span>收入</span></div></div>
+<div class="nm" style="margin-top:10px">瑞幸咖啡</div>
+<div class="gr"><div><small>科目 <span>⌃⌄</span></small><b>餐饮 · 咖啡</b></div><div><small>账户 <span>⌃⌄</span></small><b>微信</b></div><div><small>项目 <span>⌃⌄</span></small><b>不挂项目</b></div><div><small>日期 <span>⌃⌄</span></small><b>12月2日</b></div></div>
+</div>
+<div class="bar"><div class="go">确认记账 ¥36.00</div><div class="lo">稍后处理<u>删除草稿</u></div></div>
+</div></div></div>
+
+<div class="col"><div class="col-h">② 多笔</div>
+<div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="scr">
+<div class="nb"><div class="bt">‹</div>确认这几笔账</div>
+<div class="pg"><div class="meta">识别于 今天 11:25</div>
+<div class="ev" style="margin-top:6px">🖼 <b style="font-weight:500">查看原图核对</b><small>仅在本机暂存</small><span style="margin-left:auto;color:var(--ink-soft)">›</span></div>
+<div class="sum"><span>3 笔待确认</span><b><small>¥</small>92.50</b></div>
+<div class="row"><div class="ck">✓</div><div class="m"><div class="t">海底捞<em>¥58.00</em></div><div class="s"><span class="tag">支</span>餐饮 · 微信</div></div><span class="c">›</span></div>
+<div class="row"><div class="ck">✓</div><div class="m"><div class="t">滴滴出行<em>¥22.50</em></div><div class="s"><span class="tag">支</span>交通 · 微信</div></div><span class="c">›</span></div>
+<div class="row"><div class="ck off">✓</div><div class="m" style="opacity:.45"><div class="t">便利店<em>¥12.00</em></div><div class="s"><span class="tag">支</span>购物 · 微信</div></div><span class="c">›</span></div>
+<div class="mode">合并记为一笔</div>
+</div>
+<div class="bar"><div class="go">确认记 2 笔 · ¥80.50</div><div class="lo">稍后处理<u>删除草稿</u></div></div>
+</div></div></div>
+
+<div class="col"><div class="col-h">③ 多笔 · 合并为一笔</div>
+<div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="scr">
+<div class="nb"><div class="bt">‹</div>确认这几笔账</div>
+<div class="pg"><div class="sum" style="padding-top:6px"><span>3 笔 · 合成 <b style="font-family:var(--sans);font-size:13px;color:var(--ink-deep)">1 笔</b></span><b><small>¥</small>92.50</b></div>
+<div class="row" style="padding:6px 0"><div class="ck">✓</div><div class="m"><div class="t" style="font-size:14px">海底捞<em style="font-size:15px">¥58.00</em></div></div></div>
+<div class="row" style="padding:6px 0"><div class="ck">✓</div><div class="m"><div class="t" style="font-size:14px">滴滴出行<em style="font-size:15px">¥22.50</em></div></div></div>
+<div class="row" style="padding:6px 0"><div class="ck">✓</div><div class="m"><div class="t" style="font-size:14px">便利店<em style="font-size:15px">¥12.00</em></div></div></div>
+<div class="mode" style="color:var(--ink-mid)">分开记</div>
+<div class="ed" style="padding-top:4px"><div style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;color:var(--ink-mid)"><span class="tag">支</span>这一笔将记为</div>
+<div class="nm" style="margin-top:6px">海底捞等 3 笔</div>
+<div class="nm" style="font-size:14px"><small style="color:var(--ink-mid);font-size:12px;display:block">备注</small>共 3 笔，合并记账</div>
+<div class="gr"><div><small>科目 <span>⌃⌄</span></small><b>餐饮</b></div><div><small>账户 <span>⌃⌄</span></small><b>微信</b></div><div><small>项目 <span>⌃⌄</span></small><b>不挂项目</b></div><div><small>日期 <span>⌃⌄</span></small><b>12月2日</b></div></div></div>
+</div>
+<div class="bar"><div class="go">确认记 1 笔 · ¥92.50</div><div class="lo">稍后处理<u>删除草稿</u></div></div>
+</div></div></div>
+
+</div></div>
+
+<div class="sec"><div class="sec-h"><h2><i>02</i>改了什么</h2></div>
+<div class="box"><ul>
+<li><b>去卡片</b>：白色圆角卡片、灰底输入框、灰底字段块全部去掉，内容直落纸底，用 0.5pt 发丝线分隔。</li>
+<li><b>数字</b>：多笔合计、单笔金额改衬线大数字（和账本首页「本月支出」同款）；收入金额绿色带「+」，支出墨色。</li>
+<li><b>勾选圈 / 开关</b>：橙色勾选圈改墨色实心圈；「记这笔」开关改墨色。</li>
+<li><b>支 / 收标签</b>：橙色、绿色填充胶囊改为发丝描边小标签（支出墨灰，收入绿）。</li>
+<li><b>支出 / 收入切换</b>：系统分段控件改为文字页签 + 墨色下划线（同记一笔）。</li>
+<li><b>四个字段</b>（科目/账户/项目/日期）：灰底圆角块改为「灰标签在上、墨色值在下、底部发丝线」，不再有图标。</li>
+<li><b>警示</b>：橙色文字改墨色文字，前面一个朱砂小三角。</li>
+<li><b>底部</b>：毛玻璃底改纸色底 + 顶部发丝线；「确认记账」是整页唯一的朱砂大块；「稍后处理」灰、「删除草稿」红，不变。</li>
+<li><b>待复核列表</b>（进入确认页前的那一页）同样去掉白色分组底，金额 18pt，标签描边。</li>
+</ul></div>
+<div class="box"><b>需要你定的</b><ul>
+<li>勾选圈和开关用墨色（而不是橙色）——整页只让底部确认按钮亮朱砂。我推荐这样。</li>
+<li>警示三角保留一点朱砂，让「金额没认准」不被忽略；若想完全墨色也可以。</li>
+</ul></div></div>
+</div></body></html>

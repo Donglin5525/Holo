@@ -89,6 +89,23 @@ final class VisionExtractionContractTests: XCTestCase {
         XCTAssertEqual(tx.categoryCandidate, "瑞幸咖啡")
     }
 
+    func testMixedPaymentStatementDecodesIncomeTransferAndExpense() throws {
+        // 混合账单明细（微信零钱明细，2026-12-04）：payment_screenshot 中收入转账带 transfer，消费笔 transfer 为 null
+        let payload = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"payment_screenshot","confidence":0.95,"paymentStatus":"completed","paymentStatusOriginalText":null,"summary":"微信零钱明细","merchant":null,"paidAt":"2026-08-09","paymentChannel":"微信零钱","currency":"CNY","amountOriginalText":"+500.00","items":[],"transactions":[{"type":"income","amount":500,"note":"转账-来自阿姨","date":"2026-08-09","amountOriginalText":"+500.00","paymentChannel":"微信零钱","confidence":{"amount":0.98,"direction":0.97,"paymentStatus":0.96,"date":0.95,"merchant":0.95,"paymentChannel":0.96},"categoryCandidate":"阿姨","normalizedCategoryCandidate":"转入","semanticCategoryHint":"人情来往","transfer":{"kind":"transfer","counterparty":"阿姨","counterpartyAccount":null,"awaitingReceipt":false}},{"type":"expense","amount":33.19,"note":"滴滴出行","date":"2026-08-06","amountOriginalText":"-33.19","paymentChannel":"微信零钱","confidence":{"amount":0.98,"direction":0.98,"paymentStatus":0.96,"date":0.95,"merchant":0.96,"paymentChannel":0.96},"categoryCandidate":"滴滴出行","normalizedCategoryCandidate":"打车","semanticCategoryHint":"交通","transfer":null}],"rejectReason":null},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v1"}}
+        """
+        let r = try decode(payload)
+        XCTAssertEqual(r.understanding.imageType, "payment_screenshot")
+        XCTAssertEqual(r.understanding.transactions.count, 2)
+        let incomeTx = r.understanding.transactions[0]
+        XCTAssertTrue(incomeTx.isIncome, "收到转账必须算收入")
+        XCTAssertEqual(incomeTx.amount, 500)
+        XCTAssertEqual(incomeTx.transfer?.counterparty, "阿姨")
+        let expenseTx = r.understanding.transactions[1]
+        XCTAssertFalse(expenseTx.isIncome)
+        XCTAssertNil(expenseTx.transfer, "普通消费笔 transfer 为 nil")
+    }
+
     // MARK: - 请求包（HoloVisionExtractionRequest：能力声明字段）
 
     func testRequestEncodesCapabilityDeclaration() throws {
@@ -98,5 +115,64 @@ final class VisionExtractionContractTests: XCTestCase {
         XCTAssertTrue(json.contains("\"capabilities\":[\"personal_transfer\"]"),
                       "新版客户端必须声明 personal_transfer 能力（老后端忽略未知字段）")
         XCTAssertFalse(json.contains("\"text\""), "可选 text 为 nil 时不出现（既有行为不变）")
+        XCTAssertFalse(json.contains("\"customCategoriesHint\""), "无自定义分类时不得编码 customCategoriesHint 键")
+    }
+
+    func testRequestEncodesCustomCategoriesHintWhenPresent() throws {
+        let request = HoloVisionExtractionRequest(
+            image: "<jpeg>",
+            text: "买猫砂",
+            customCategoriesHint: "- 支出：宠物（猫粮、猫砂）"
+        )
+        let data = try JSONEncoder().encode(request)
+        let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertTrue(json.contains("\"customCategoriesHint\":\"- 支出：宠物（猫粮、猫砂）\""))
+    }
+
+    // MARK: - 自定义分类紧凑树构建（全量 + 超 200 智能召回）
+
+    func testCustomCategoryPromptBuilderReturnsNilWhenOnlyDefaults() {
+        let food = HoloCustomCategoryPromptBuilder.Item(
+            id: UUID(), name: "餐饮", type: .expense, parentId: nil,
+            isDefault: true, isSystem: false, sortIndex: 0
+        )
+        let pending = HoloCustomCategoryPromptBuilder.Item(
+            id: UUID(), name: "待分类", type: .expense, parentId: nil,
+            isDefault: true, isSystem: true, sortIndex: 1
+        )
+        XCTAssertNil(HoloCustomCategoryPromptBuilder.buildCompactTree(from: [food, pending]))
+    }
+
+    func testCustomCategoryPromptBuilderGroupsCustomSubUnderSystemParent() {
+        let foodID = UUID()
+        let petID = UUID()
+        let items: [HoloCustomCategoryPromptBuilder.Item] = [
+            .init(id: foodID, name: "餐饮", type: .expense, parentId: nil, isDefault: true, isSystem: false, sortIndex: 0),
+            .init(id: UUID(), name: "手冲咖啡", type: .expense, parentId: foodID, isDefault: false, isSystem: false, sortIndex: 1),
+            .init(id: petID, name: "宠物", type: .expense, parentId: nil, isDefault: false, isSystem: false, sortIndex: 2),
+            .init(id: UUID(), name: "猫砂", type: .expense, parentId: petID, isDefault: false, isSystem: false, sortIndex: 3),
+            .init(id: UUID(), name: "副业咨询", type: .income, parentId: nil, isDefault: false, isSystem: false, sortIndex: 4),
+        ]
+        let tree = HoloCustomCategoryPromptBuilder.buildCompactTree(from: items)
+        XCTAssertEqual(tree, "- 支出：宠物（猫砂）、餐饮（手冲咖啡）\n- 收入：副业咨询")
+    }
+
+    func testCustomCategoryPromptBuilderIncludesAllUnder200AndRecallsColdSubOver200() {
+        let parentID = UUID()
+        var items: [HoloCustomCategoryPromptBuilder.Item] = [
+            .init(id: parentID, name: "爱好", type: .expense, parentId: nil, isDefault: false, isSystem: false, sortIndex: 0)
+        ]
+        for i in 1...220 {
+            let name = i == 220 ? "黑胶唱片" : "自定义子项\(i)"
+            items.append(.init(
+                id: UUID(), name: name, type: .expense, parentId: parentID,
+                isDefault: false, isSystem: false, sortIndex: i
+            ))
+        }
+        // 超过 200 时，排在最末尾（第 220 位）的冷门分类在语境命中“黑胶”时必须被召回
+        let tree = HoloCustomCategoryPromptBuilder.buildCompactTree(from: items, queryText: "刚买了张黑胶")
+        XCTAssertNotNil(tree)
+        XCTAssertTrue(tree?.contains("爱好（") == true, "自定义一级分类必须保留")
+        XCTAssertTrue(tree?.contains("黑胶唱片") == true, "超过 200 时与当前输入沾边的冷门二级分类必须被智能召回")
     }
 }

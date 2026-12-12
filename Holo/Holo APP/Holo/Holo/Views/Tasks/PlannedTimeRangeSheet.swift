@@ -68,6 +68,8 @@ struct PlannedTimeRangeSheet: View {
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.md)
                     .padding(.bottom, HoloSpacing.lg)
+                    // 弹层高度随开关与冲突提示卡片动态贴合，不再写死高度档
+                    .holoContentFittedSheet(navigationBar: true)
                 }
             }
             .navigationTitle("计划时间段")
@@ -96,7 +98,6 @@ struct PlannedTimeRangeSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(hasConflictBanner ? 440 : 360), .large])
         .presentationDragIndicator(.visible)
         .onAppear { applyDefaultsIfNeeded() }
         .task(id: conflictCheckKey) {

@@ -189,12 +189,12 @@ nonisolated enum TaskQuadrant: Equatable, CaseIterable, Sendable {
 
 extension TodoTask {
 
-    private static let classificationLogger = Logger(
+    private nonisolated static let classificationLogger = Logger(
         subsystem: "com.holo.app", category: "TaskClassification"
     )
 
     /// 重要性（未知 raw 读取为 unknown 并记诊断日志，不批量改写）
-    var importance: TaskImportance {
+    nonisolated var importance: TaskImportance {
         get {
             let raw = TaskImportance(rawValue: importanceRaw)
             if raw == nil {
@@ -208,7 +208,7 @@ extension TodoTask {
     }
 
     /// 紧急方式（未知 raw 读取为 auto 并记诊断日志）
-    var urgencyMode: TaskUrgencyMode {
+    nonisolated var urgencyMode: TaskUrgencyMode {
         get {
             let raw = TaskUrgencyMode(rawValue: urgencyModeRaw)
             if raw == nil {

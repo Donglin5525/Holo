@@ -48,8 +48,8 @@ enum ThoughtTypography {
         guard let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.traitItalic)) else { return base }
         return UIFont(descriptor: descriptor, size: size)
         #else
-        // macOS：NSFontDescriptor 的斜体用 withSymbolicTraits(.italic)（非 OptionSet 形态）
-        let descriptor = base.fontDescriptor.withSymbolicTraits(.italic)
+        // macOS：保留既有粗体等特征再叠加斜体，避免粗斜体丢失粗体
+        let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(.italic))
         return NSFont(descriptor: descriptor, size: size) ?? base
         #endif
     }

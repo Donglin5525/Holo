@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>专注时长 · 跟手拨轮原型</title>
+<style>
+/* 目标：时长不再是「−5 / +5」步进器，而是一个能用手指「拨」的东西，每过一分钟就「嗒」一下。
+   三种形态都能拖、能甩（惯性），每过一格触发一次「震动」（网页里用左侧指示灯 + 声音示意，真机是 UISelectionFeedbackGenerator）。 */
+:root{--page:#EFE8DA;--paper:#F6F0E4;--home:#FDFBF6;--ink:#33302B;--ink2:#8B8378;--ink3:#B8AE9D;--hair:rgba(51,48,43,.14);--orange:#F46D38;--inset:#F1EBDD;--serif:"Songti SC","STSong",serif}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none}
+body{background:var(--page);color:var(--ink);font:14px/1.55 -apple-system,"PingFang SC",sans-serif;padding:26px}
+.wrap{max-width:1100px;margin:0 auto;display:flex;gap:34px;flex-wrap:wrap;align-items:flex-start}
+.left{width:430px}
+h1{font-size:21px}.sub{color:var(--ink2);margin:4px 0 14px;font-size:13px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{border:1px solid var(--hair);background:#fff;border-radius:99px;padding:5px 13px;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.tabs button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.box{background:var(--paper);border:1px solid var(--hair);border-radius:16px;padding:14px 16px;margin-bottom:12px;font-size:13px}
+.box h3{font-family:var(--serif);font-size:16px;margin-bottom:4px}
+.box .k{color:var(--ink2)}
+.tag{font-size:11px;border:1px solid var(--ink);border-radius:99px;padding:0 9px;margin-left:6px}
+.tag.rec{background:var(--ink);color:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:12px;background:#fff;border:1px solid var(--hair);margin-bottom:12px}
+td,th{padding:6px 9px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}th{background:var(--paper)}
+/* 震动示意 */
+.hap{display:flex;align-items:center;gap:12px}
+.dot{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--ink);flex:none;transition:transform .08s,background .08s}
+.dot.t1{background:var(--ink);transform:scale(1.15)}
+.dot.t2{background:var(--orange);border-color:var(--orange);transform:scale(1.5)}
+.hap .log{font-size:12px;color:var(--ink2);line-height:1.5}
+.hap b{color:var(--ink)}
+.snd{margin-top:8px;font-size:12px;color:var(--ink2);display:flex;gap:6px;align-items:center}
+/* 手机 */
+.phone{width:350px;height:690px;border-radius:44px;border:8px solid #1c1c1e;background:var(--home);position:relative;overflow:hidden;box-shadow:0 14px 34px rgba(80,60,30,.2);flex:none}
+.notch{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:96px;height:26px;border-radius:99px;background:#000;z-index:20}
+.hd{padding:56px 18px 0;text-align:center}
+.hd .k{font-size:11px;color:var(--ink2);letter-spacing:2px}
+.big{font-family:var(--serif);font-weight:700;font-size:92px;line-height:1.05;letter-spacing:-2px;margin-top:14px;font-variant-numeric:tabular-nums}
+.unit{font-size:14px;color:var(--ink2);margin-top:-2px}
+.end{font-size:12px;color:var(--ink2);margin-top:6px}
+.picker{position:absolute;left:0;right:0;top:300px;height:190px}
+.chips{position:absolute;left:0;right:0;top:500px;display:flex;gap:6px;justify-content:center}
+.chip{border-radius:99px;background:#fff;border:1px solid var(--hair);padding:5px 12px;font-size:12.5px;cursor:pointer}
+.chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.go{position:absolute;left:18px;right:18px;bottom:26px;height:50px;border-radius:99px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-size:16px;font-family:var(--serif)}
+.rest{position:absolute;left:0;right:0;bottom:84px;text-align:center;font-size:12px;color:var(--ink2)}
+/* A 刻度尺 */
+.ruler{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none}
+.ruler .tr{position:absolute;left:0;top:0;bottom:0;will-change:transform}
+.tk{position:absolute;top:60px;width:1.5px;background:var(--ink);opacity:.38}
+.tk.m5{height:34px;opacity:.7;top:52px}.tk.m10{height:46px;opacity:1;top:46px}.tk.m1{height:20px;top:66px}
+.lb{position:absolute;top:100px;transform:translateX(-50%);font-family:var(--serif);font-size:15px;color:var(--ink2)}
+.needle{position:absolute;left:50%;top:30px;width:2.5px;height:88px;margin-left:-1.25px;background:var(--orange);border-radius:2px}
+.needle:before{content:"";position:absolute;left:50%;top:-6px;width:9px;height:9px;margin-left:-4.5px;background:var(--orange);border-radius:50%}
+.fade{position:absolute;top:0;bottom:0;width:70px;pointer-events:none}
+.fade.l{left:0;background:linear-gradient(90deg,var(--home),transparent)}.fade.r{right:0;background:linear-gradient(270deg,var(--home),transparent)}
+.cap{position:absolute;left:0;right:0;bottom:22px;text-align:center;font-size:11.5px;color:var(--ink3)}
+/* B 圆形拨盘 */
+.dial{position:absolute;left:50%;top:-6px;width:200px;height:200px;margin-left:-100px;touch-action:none;cursor:grab}
+.dial svg{width:100%;height:100%}
+/* C 竖向滚轮 */
+.wheel{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none}
+.wheel .band{position:absolute;left:70px;right:70px;top:78px;height:36px;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);pointer-events:none}
+.wheel .it{position:absolute;left:0;right:0;text-align:center;font-family:var(--serif);height:36px;line-height:36px;transform-origin:center}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="left">
+  <h1>专注时长 · 跟手拨轮</h1>
+  <div class="sub">三种形态都能拖、能甩，每过 1 分钟「嗒」一下。右边手机里直接试，左边小圆点是震动的示意。</div>
+
+  <div class="tabs" id="tabs">
+    <button data-v="ruler" class="on">A 刻度尺（推荐）</button>
+    <button data-v="dial">B 圆形拨盘</button>
+    <button data-v="wheel">C 竖向滚轮</button>
+  </div>
+
+  <div class="box">
+    <div class="hap">
+      <div class="dot" id="dot"></div>
+      <div class="log">震动示意（真机是 Taptic）<br>已触发 <b id="cnt">0</b> 次 · 最近一次：<b id="last">—</b></div>
+    </div>
+    <label class="snd"><input type="checkbox" id="snd" checked> 同时发出「嗒」声（电脑上没有震动马达，用声音代替手感）</label>
+  </div>
+
+  <div class="box" id="desc"></div>
+
+  <table>
+    <tr><th>手感规格</th><th>说明</th></tr>
+    <tr><td>每 1 分钟</td><td>轻一下（<code>selectionChanged</code>）——就是系统选择器的「嗒」</td></tr>
+    <tr><td>每 5 分钟</td><td>稍重一下（<code>impact · light</code>），指尖能摸出「整五」</td></tr>
+    <tr><td>每 10 分钟</td><td>再重一点（<code>impact · medium</code>）+ 刻度更长、带数字</td></tr>
+    <tr><td>顶到头（1 / 180）</td><td>一记 <code>rigid</code>，像撞到挡板，数字不再动</td></tr>
+    <tr><td>甩得很快</td><td>系统马达一秒跟不上十几下，超出的跳过，只保证每 5、10 分钟的重点一定响；减速后恢复每分钟一下</td></tr>
+    <tr><td>松手</td><td>惯性滑行后自动吸附到整分钟；吸附到位不再额外震动</td></tr>
+    <tr><td>范围 / 默认</td><td>1–180 分钟；默认取上次用的</td></tr>
+    <tr><td>快捷</td><td>15 · 25 · 45 · 60 · 90 点一下，刻度尺滑过去（沿途照样嗒嗒响）</td></tr>
+    <tr><td>无障碍</td><td>VoiceOver 上滑 / 下滑 = ±1 分钟；「减少动态效果」时无惯性、直接吸附；系统关闭触感则静音</td></tr>
+  </table>
+</div>
+
+<div class="phone">
+  <div class="notch"></div>
+  <div class="hd">
+    <div class="k">专 注 时 长</div>
+    <div class="big" id="big">25</div>
+    <div class="unit">分钟</div>
+    <div class="end" id="end"></div>
+  </div>
+  <div class="picker" id="picker"></div>
+  <div class="chips" id="chips"></div>
+  <div class="rest">专注结束后休息 5 分钟 ›</div>
+  <div class="go">开始专注</div>
+</div>
+</div>
+
+<script>
+const MIN=1,MAX=180;
+let value=25;           // 浮点分钟，渲染用；离散值 = round
+let lastInt=25;
+let kind='ruler';
+let count=0;
+const $=s=>document.querySelector(s);
+
+/* ---------- 震动 / 声音示意 ---------- */
+let ac;
+function click(level){
+  if(!$('#snd').checked) return;
+  ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+  const o=ac.createOscillator(),g=ac.createGain();
+  o.frequency.value=level===0?1500:level===1?1050:level===2?780:420;
+  g.gain.setValueAtTime(level===0?.05:.1,ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+.04);
+  o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.045);
+}
+const NAMES=['每分钟 · selection','整五 · light','整十 · medium','到头 · rigid'];
+let lastBuzz=0;
+function buzz(level){
+  const now=performance.now();
+  // 马达限速：非重点的轻震最快 ~60ms 一次，重点永远放行
+  if(level===0 && now-lastBuzz<60) return;
+  lastBuzz=now;count++;
+  $('#cnt').textContent=count;$('#last').textContent=NAMES[level];
+  const d=$('#dot');d.className='dot '+(level>=1?'t2':'t1');
+  setTimeout(()=>d.className='dot',70);
+  click(level);
+  if(navigator.vibrate)navigator.vibrate(level>=1?14:6);
+}
+function tickFor(m){return m%10===0?2:m%5===0?1:0}
+
+/* ---------- 数值更新（所有形态共用） ---------- */
+function setValue(v,silent){
+  const c=Math.max(MIN,Math.min(MAX,v));
+  const hitEdge=(v<=MIN||v>=MAX)&&Math.round(c)!==lastInt;
+  value=c;
+  const i=Math.round(c);
+  if(i!==lastInt){
+    // 跨过的每一格都响（快速甩动时由限速兜底）
+    const step=i>lastInt?1:-1;
+    for(let m=lastInt+step;step>0?m<=i:m>=i;m+=step){ if(!silent) buzz(tickFor(m)); }
+    lastInt=i;
+    if(hitEdge&&!silent) buzz(3);
+  }
+  render();
+}
+function render(){
+  const i=Math.round(value);
+  $('#big').textContent=i;
+  const t=new Date(Date.now()+i*60000);
+  $('#end').textContent='预计 '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+' 结束';
+  document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',+c.dataset.m===i));
+  paint[kind]&&paint[kind]();
+}
+
+/* ---------- 通用「拖 + 惯性 + 吸附」引擎 ---------- */
+function drag(el,{toDelta,onEnd}){
+  let down=false,last=0,lastT=0,vel=0,raf=0,pos=0;
+  el.addEventListener('pointerdown',e=>{down=true;cancelAnimationFrame(raf);last=pos=coord(e);lastT=performance.now();vel=0;el.setPointerCapture(e.pointerId);el.style.cursor='grabbing'});
+  el.addEventListener('pointermove',e=>{
+    if(!down)return;
+    const p=coord(e),dt=Math.max(1,performance.now()-lastT);
+    const d=toDelta(p-last,e);
+    setValue(value+d);
+    vel=.8*vel+.2*(d/dt*16);   // 每帧分钟数
+    last=p;lastT=performance.now();
+  });
+  const up=()=>{
+    if(!down)return;down=false;el.style.cursor='grab';
+    const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const fling=()=>{
+      if(Math.abs(vel)>.012&&!reduce){setValue(value+vel);vel*=.955;if(value<=MIN||value>=MAX)vel=0;raf=requestAnimationFrame(fling)}
+      else snap();
+    };
+    const snap=()=>{
+      const target=Math.round(value);
+      const s=()=>{const d=target-value;if(Math.abs(d)<.02){value=target;render();return}
+        value+=d*.28;render();raf=requestAnimationFrame(s)};
+      s();
+    };
+    fling();
+  };
+  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+  function coord(e){return el.dataset.axis==='y'?e.clientY:e.clientX}
+  el._glideTo=(target)=>{       // 点快捷：滑过去，沿途照样嗒嗒
+    cancelAnimationFrame(raf);
+    const step=()=>{const d=target-value;
+      if(Math.abs(d)<.05){setValue(target);return}
+      setValue(value+Math.sign(d)*Math.min(Math.abs(d),Math.max(.35,Math.abs(d)*.12)));
+      raf=requestAnimationFrame(step)};
+    step();
+  };
+}
+
+/* ---------- A 刻度尺 ---------- */
+const PX=15; // 每分钟像素
+const paint={};
+function buildRuler(){
+  const p=$('#picker');p.innerHTML='';
+  const r=document.createElement('div');r.className='ruler';r.dataset.axis='x';
+  const tr=document.createElement('div');tr.className='tr';tr.style.width=(MAX*PX+400)+'px';
+  for(let m=MIN;m<=MAX;m++){
+    const t=document.createElement('div');
+    t.className='tk '+(m%10===0?'m10':m%5===0?'m5':'m1');
+    t.style.left=(m*PX)+'px';tr.appendChild(t);
+    if(m%10===0){const l=document.createElement('div');l.className='lb';l.textContent=m;l.style.left=(m*PX)+'px';tr.appendChild(l)}
+  }
+  r.appendChild(tr);
+  r.insertAdjacentHTML('beforeend','<div class="needle"></div><div class="fade l"></div><div class="fade r"></div><div class="cap">左右拨动 · 每 1 分钟一下</div>');
+  p.appendChild(r);
+  paint.ruler=()=>{tr.style.transform=`translateX(${p.clientWidth/2-value*PX}px)`};
+  drag(r,{toDelta:dx=>-dx/PX});
+  p.glide=t=>r._glideTo(t);
+}
+
+/* ---------- B 圆形拨盘 ---------- */
+function buildDial(){
+  const p=$('#picker');p.innerHTML='';
+  const d=document.createElement('div');d.className='dial';
+  let s='<svg viewBox="-100 -100 200 200"><circle r="92" fill="#fff" stroke="rgba(51,48,43,.14)"/><g id="ring">';
+  for(let i=0;i<60;i++){const a=i*6,long=i%5===0,l=i%15===0?16:long?11:6;
+    s+=`<line x1="0" y1="${-84}" x2="0" y2="${-84+l}" stroke="#33302B" stroke-opacity="${long?.8:.35}" stroke-width="${long?2:1.2}" transform="rotate(${a})"/>`;
+    if(i%15===0)s+=`<text x="0" y="-56" font-family="Songti SC,serif" font-size="13" fill="#8B8378" text-anchor="middle" transform="rotate(${a})">${i===0?60:i}</text>`}
+  s+='</g><circle r="30" fill="#F6F0E4" stroke="rgba(51,48,43,.14)"/><text id="lap" y="5" text-anchor="middle" font-family="Songti SC,serif" font-size="15" fill="#33302B"></text>'
+    +'<path d="M0 -98 L-6 -88 L6 -88Z" fill="#F46D38"/></svg>';
+  d.innerHTML=s;d.dataset.axis='a';
+  p.appendChild(d);
+  p.insertAdjacentHTML('beforeend','<div class="cap" style="bottom:2px">绕圈转动 · 一圈 60 分钟，可转多圈</div>');
+  paint.dial=()=>{
+    d.querySelector('#ring').setAttribute('transform',`rotate(${-value*6})`);
+    d.querySelector('#lap').textContent=Math.floor((Math.round(value)-1)/60)+1+' / 3 圈';
+  };
+  // 角度拖动
+  let down=false,prev=0,vel=0,raf=0;
+  const ang=e=>{const b=d.getBoundingClientRect();return Math.atan2(e.clientY-(b.top+b.height/2),e.clientX-(b.left+b.width/2))*180/Math.PI};
+  d.addEventListener('pointerdown',e=>{down=true;cancelAnimationFrame(raf);prev=ang(e);vel=0;d.setPointerCapture(e.pointerId)});
+  d.addEventListener('pointermove',e=>{if(!down)return;let a=ang(e),da=a-prev;if(da>180)da-=360;if(da<-180)da+=360;prev=a;
+    setValue(value+da/6);vel=.8*vel+.2*da/6});
+  const up=()=>{if(!down)return;down=false;
+    const f=()=>{if(Math.abs(vel)>.012){setValue(value+vel);vel*=.955;raf=requestAnimationFrame(f)}else sn()};
+    const sn=()=>{const t=Math.round(value),s=()=>{const x=t-value;if(Math.abs(x)<.02){value=t;render();return}value+=x*.28;render();raf=requestAnimationFrame(s)};s()};f()};
+  d.addEventListener('pointerup',up);d.addEventListener('pointercancel',up);
+  p.glide=t=>{cancelAnimationFrame(raf);const st=()=>{const x=t-value;if(Math.abs(x)<.05){setValue(t);return}setValue(value+Math.sign(x)*Math.min(Math.abs(x),Math.max(.35,Math.abs(x)*.12)));raf=requestAnimationFrame(st)};st()};
+}
+
+/* ---------- C 竖向滚轮 ---------- */
+function buildWheel(){
+  const p=$('#picker');p.innerHTML='';
+  const w=document.createElement('div');w.className='wheel';w.dataset.axis='y';
+  const items=[];
+  for(let k=-3;k<=3;k++){const e=document.createElement('div');e.className='it';w.appendChild(e);items.push(e)}
+  w.insertAdjacentHTML('beforeend','<div class="band"></div><div class="fade" style="left:0;right:0;top:0;height:60px;background:linear-gradient(var(--home),transparent)"></div><div class="fade" style="left:0;right:0;bottom:0;height:60px;background:linear-gradient(0deg,var(--home),transparent)"></div>');
+  p.appendChild(w);
+  paint.wheel=()=>{
+    const base=Math.floor(value),frac=value-base;
+    items.forEach((e,idx)=>{const k=idx-3,m=base+k;
+      const off=k-frac;                       // 离中心几格
+      e.style.display=(m<MIN||m>MAX)?'none':'';
+      e.textContent=m;
+      e.style.top=(78+off*36)+'px';
+      const a=Math.abs(off);
+      e.style.fontSize=(26-a*3.4)+'px';e.style.opacity=Math.max(.12,1-a*.3);
+      e.style.color=a<.5?'var(--ink)':'var(--ink2)';
+      e.style.transform=`scaleY(${Math.max(.55,1-a*.14)})`});
+  };
+  drag(w,{toDelta:dy=>dy/36});          // 手指上推 → 数值变大
+  p.glide=t=>w._glideTo(t);
+}
+
+/* ---------- 切换 / 快捷 ---------- */
+const DESC={
+ruler:'<h3>A 刻度尺 <span class="tag rec">推荐</span></h3><span class="k">一把线香刻度尺：细线=1 分钟，稍长=5，带数字的最长=10；正中一根朱砂指针。左右拨动，像拨算盘。<br><br>与 Holo 的契合：纸面 + 墨线，正好呼应「线香」意向；占地小（一条横带），能放进开始页和弹层；拇指单手最顺；最容易甩远（5 分钟到 90 分钟一甩就到）。</span>',
+dial:'<h3>B 圆形拨盘</h3><span class="k">转旋钮的感觉，一圈 60 分钟，可连转三圈。最有「器物」感，也最像计时器；但占地大（要一个圆），甩到 90 分钟得转一圈半，拇指转圈容易累；圈数要额外提示。</span>',
+wheel:'<h3>C 竖向滚轮</h3><span class="k">就是 iOS 日期选择器的做法，用户零学习成本，手感也最熟；但与 Holo 的纸墨气质贴合最弱，1–180 个数字太长，要甩很久。</span>'
+};
+function show(k){
+  kind=k;
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===k));
+  $('#desc').innerHTML=DESC[k];
+  ({ruler:buildRuler,dial:buildDial,wheel:buildWheel})[k]();
+  render();
+}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+[15,25,45,60,90].forEach(m=>{const c=document.createElement('div');c.className='chip';c.dataset.m=m;c.textContent=m;
+  c.onclick=()=>$('#picker').glide(m);$('#chips').appendChild(c)});
+show('ruler');
+</script>
+</body>
+</html>

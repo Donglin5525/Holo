@@ -154,6 +154,28 @@ extension NSAttributedString.Key {
     static let holoTaskSourceLength = NSAttributedString.Key("holoTaskSourceLength")
     /// 手动加粗标记（区别于系统 boldFont）：token 属性剥离时保留
     static let holoBold = NSAttributedString.Key("holoMarkdownBold")
+    /// 手动斜体标记（跨平台共用属性键）
+    static let holoItalic = NSAttributedString.Key("holoMarkdownItalic")
+    /// 手动下划线标记（区别于任务作用范围的 underlineStyle）
+    static let holoUnderline = NSAttributedString.Key("holoMarkdownUnderline")
+    /// 手动删除线标记
+    static let holoStrikethrough = NSAttributedString.Key("holoMarkdownStrikethrough")
+    /// 行内代码标记
+    static let holoInlineCode = NSAttributedString.Key("holoMarkdownInlineCode")
+    /// 代码块标记
+    static let holoCodeBlock = NSAttributedString.Key("holoMarkdownCodeBlock")
+    /// 标题级别（Int: 1/2/3）
+    static let holoHeadingLevel = NSAttributedString.Key("holoMarkdownHeadingLevel")
+    /// 引用块标记（Bool）
+    static let holoBlockquote = NSAttributedString.Key("holoMarkdownBlockquote")
+    /// 分割线标记（Bool）
+    static let holoHorizontalRule = NSAttributedString.Key("holoMarkdownHorizontalRule")
+    /// 列表缩进层级（Int: 0...4）
+    static let holoListIndentLevel = NSAttributedString.Key("holoMarkdownListIndentLevel")
+    /// 待办复选框状态（Bool: false=未完成, true=已完成）
+    static let holoChecklistState = NSAttributedString.Key("holoMarkdownChecklistState")
+    /// 链接地址（String）
+    static let holoLinkURL = NSAttributedString.Key("holoMarkdownLinkURL")
     /// 手动颜色标记（hex 字符串）：token 属性剥离时保留
     static let holoColorHex = NSAttributedString.Key("holoMarkdownColorHex")
 }

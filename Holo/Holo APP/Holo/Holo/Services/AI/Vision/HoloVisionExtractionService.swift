@@ -31,6 +31,8 @@ struct HoloVisionExtractionRequest: Encodable {
     /// 客户端能力声明（契约 v4，2026-11-06）：声明 personal_transfer 才会收到可记账的转账/红包；
     /// 老后端忽略未知字段，不声明的老客户端恒按旧口径拦截
     var capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities
+    /// 用户自定义记账分类紧凑树（可选；无自定义分类时不编码该键，兼容老后端）
+    var customCategoriesHint: String? = nil
 
     static let supportedCapabilities = [HoloVisionUnderstanding.personalTransfer]
 }
@@ -82,12 +84,16 @@ struct HoloVisionUnderstanding: Decodable {
     /// v4 收窄：自己账户之间挪钱（还款/提现/充值/理财申赎），仍拒识
     static let transferScreenshot = "transfer_screenshot"
 
-    /// 客户端护栏（v4）：转账对象是用户自己名下的卡 = 自己账户之间挪钱（B 类），剔除该笔；
+    /// 客户端护栏（v4/v5）：转账对象是用户自己名下的卡 = 自己账户之间挪钱（B 类），剔除该笔；
+    /// 适用于 personal_transfer 截图，以及 payment_screenshot 混合账单列表中的个人转账笔。
     /// 全部剔除则整单改判 transfer_screenshot 走 B 类拒识。返回剔除笔数。
     mutating func removeOwnAccountTransfers(isOwnAccount: (String?) -> Bool) -> Int {
-        guard imageType == Self.personalTransfer else { return 0 }
+        guard imageType == Self.personalTransfer || imageType == Self.paymentScreenshot else { return 0 }
         let before = transactions.count
-        transactions.removeAll { isOwnAccount($0.transfer?.counterpartyAccount) }
+        transactions.removeAll { tx in
+            guard let account = tx.transfer?.counterpartyAccount else { return false }
+            return isOwnAccount(account)
+        }
         let removed = before - transactions.count
         if removed > 0, transactions.isEmpty {
             imageType = Self.transferScreenshot
@@ -127,8 +133,9 @@ struct HoloVisionTransaction: Decodable {
     // ---- v3 逐笔新增：该笔自己的支付渠道（契约 2026-09-19，一图多笔渠道可能不同）----
     /// 旧服务端无此字段 → nil，账户解析回落整单顶层渠道
     let paymentChannel: String?
-    // ---- v4 逐笔新增：转账/红包信息（契约 2026-11-06）----
-    /// 仅 personal_transfer 的交易非 nil（后端恒输出该键；旧服务端缺键 → nil）
+    // ---- v4/v5 逐笔新增：转账/红包信息（契约 2026-11-06 / 2026-12-04）----
+    /// personal_transfer 截图，以及 payment_screenshot 混合账单列表中的个人转账/红包/收款条目非 nil
+    /// （后端恒输出该键；普通消费笔与旧服务端缺键 → nil）
     let transfer: HoloVisionTransferInfo?
 
     var isIncome: Bool { type == "income" }
@@ -168,7 +175,7 @@ struct HoloVisionGuard: Decodable {
 
 // MARK: - 图片管线
 
-enum HoloVisionImagePipeline {
+nonisolated enum HoloVisionImagePipeline {
 
     /// 上行标准：长边 2000 像素起步 + 循环降质 ≤1MB，重绘剥离 EXIF/GPS（隐私红线：不上传位置元数据）。
     /// 不复用 AttachmentFileManager.compressImage：它按「点」降采样，在 scale 3 屏上
@@ -177,7 +184,15 @@ enum HoloVisionImagePipeline {
     /// 保证产出 ≤ 服务端 1.5MB 上限。aggressive=true 是服务端 413 后的二次尝试（1200px 起步）。
     static func compressedJPEG(from rawData: Data, aggressive: Bool = false) -> Data? {
         #if canImport(UIKit)
-        guard let source = UIImage(data: rawData) else { return nil }
+        let source: UIImage
+        if let direct = UIImage(data: rawData) {
+            source = direct
+        } else if let imageSource = CGImageSourceCreateWithData(rawData as CFData, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) {
+            source = UIImage(cgImage: cgImage)
+        } else {
+            return nil
+        }
         let pixelWidth = source.size.width * source.scale
         let pixelHeight = source.size.height * source.scale
         let longestPixel = max(pixelWidth, pixelHeight)
@@ -405,6 +420,9 @@ final class HoloVisionExtractionService {
             jpeg = compressed
         }
 
+        let customCategoriesHint = await MainActor.run {
+            HoloCustomCategoryPromptBuilder.currentHint(queryText: caption)
+        }
         let request = APIRequest(
             baseURL: HoloBackendEnvironment.baseURL,
             path: "/v1/ai/vision/extract",
@@ -415,7 +433,8 @@ final class HoloVisionExtractionService {
             ],
             body: HoloVisionExtractionRequest(
                 image: jpeg.base64EncodedString(),
-                text: caption?.isEmpty == false ? caption : nil
+                text: caption?.isEmpty == false ? caption : nil,
+                customCategoriesHint: customCategoriesHint
             ),
             // 合法大 body：压缩图 base64（链路自带压缩纪律，10MB 防真正异常巨物）。
             bodySizeLimitBytes: 10 * 1024 * 1024
@@ -460,6 +479,11 @@ final class HoloVisionExtractionService {
 
         switch understanding.imageType {
         case HoloVisionUnderstanding.receipt, HoloVisionUnderstanding.paymentScreenshot:
+            // 全额退款（契约 v5）：后端清空交易并置 refunded，明确说「不用记账」，
+            // 不能落成下面的「没认出金额」误导用户重拍
+            if understanding.paymentStatus == "refunded" {
+                return String(localized: "这笔订单已全额退款，不用记账。")
+            }
             // 可记账图型但没有可解析的交易
             return String(localized: "图里像是消费凭证，但我没能可靠地认出金额。重新拍一张，或手动记一笔？")
         case HoloVisionUnderstanding.personalTransfer:

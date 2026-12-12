@@ -10,7 +10,7 @@
 
 import Foundation
 
-enum TestHostEnvironment {
+nonisolated enum TestHostEnvironment {
     /// 当前进程是否作为 XCTest 宿主运行（模拟器 hosted test 注入后进程名仍是 Holo）。
     static let isHostedByXCTest: Bool = {
         let env = ProcessInfo.processInfo.environment

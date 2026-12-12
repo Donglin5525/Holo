@@ -14,26 +14,27 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
     func balanceDiagnosis() async -> HoloFinanceBalanceDiagnosis? {
         let repository = FinanceRepository.shared
         guard let transactions = try? await repository.getAllTransactions() else { return nil }
-        let accountMetadata = await MainActor.run { () -> (count: Int, openingBalance: Double) in
+        let projected = await MainActor.run { () -> (count: Int, openingBalance: Double, entries: [HoloFinanceBalanceEntry]) in
             let accounts = repository.getAccounts(includeArchived: false)
+            let entries = transactions.map { transaction in
+                HoloFinanceBalanceEntry(
+                    amount: transaction.amount.doubleValue,
+                    isIncome: transaction.transactionType == .income,
+                    expenseSource: transaction.spendingProjectId == nil ? .manual : .recurring,
+                    categoryName: transaction.category?.name ?? "未分类",
+                    excerpt: Self.sampleExcerpt(for: transaction)
+                )
+            }
             return (
                 accounts.count,
-                accounts.reduce(0) { $0 + $1.initialBalance.doubleValue }
-            )
-        }
-        let entries = transactions.map { transaction in
-            HoloFinanceBalanceEntry(
-                amount: transaction.amount.doubleValue,
-                isIncome: transaction.transactionType == .income,
-                expenseSource: transaction.spendingProjectId == nil ? .manual : .recurring,
-                categoryName: transaction.category?.name ?? "未分类",
-                excerpt: Self.sampleExcerpt(for: transaction)
+                accounts.reduce(0) { $0 + $1.initialBalance.doubleValue },
+                entries
             )
         }
         return HoloFinanceBalanceCalculator.calculate(
-            activeAccountCount: accountMetadata.count,
-            openingBalance: accountMetadata.openingBalance,
-            entries: entries
+            activeAccountCount: projected.count,
+            openingBalance: projected.openingBalance,
+            entries: projected.entries
         )
     }
 
@@ -49,36 +50,48 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
         // 消费统计对比——调整不是行为变化，混入会把修正余额当消费突变。
         // 对账调整的合法去处是余额视图（balanceDiagnosis 走 getAllTransactions）与明细列表。
         guard let transactions = try? await FinanceRepository.shared.getStatisticsTransactions(from: start, to: end) else { return [] }
-        // 项目名映射一次性取好，避免逐行查库
-        let projectNames = await MainActor.run { () -> [UUID: String] in
-            FinanceProjectRepository.shared.allProjects().reduce(into: [:]) { map, project in
+        // 退款净额口径：退款折回原支出（amount=实际支出），退款笔不单独上云，全额退掉的支出不上云。
+        // 这样老版本后端直接求和也不会把「花 1000 退 300」算成支出 1000 + 收入 300。
+        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
+        // viewContext 托管对象属性统一在 MainActor 内投影成 Sendable 值类型，避免跨线程读 NSManagedObject
+        return await MainActor.run {
+            let projectNames = FinanceProjectRepository.shared.allProjects().reduce(into: [UUID: String]()) { map, project in
                 map[project.id] = project.name
             }
-        }
-        return transactions.map { tx in
-            let text = [tx.note, tx.remark, tx.tags?.joined(separator: " ")].compactMap { $0 }.joined(separator: " ")
-            var fields: [String: HoloQueryValue] = [
-                "date": .date(tx.date),
-                "amount": .number(tx.amount.doubleValue),
-                "type": .text(tx.transactionType == .expense ? "expense" : "income"),
-                "category": .text(tx.category?.name ?? "未分类"),
-                "account": .text(tx.account?.name ?? "未指定账户"),
-                "text": .text(text)
-            ]
-            if let projectId = tx.financeProjectId, let projectName = projectNames[projectId] {
-                fields["project"] = .text(projectName)
+            return transactions.compactMap { tx in
+                if tx.isRefund { return nil }
+                let refunded = tx.transactionType == .expense ? (refundedTotals[tx.id] ?? 0) : 0
+                if tx.transactionType == .expense,
+                   !RefundNetting.isStillConsumption(gross: tx.amountAsDecimal, refunded: refunded) { return nil }
+                let text = [tx.note, tx.remark, tx.tags?.joined(separator: " ")].compactMap { $0 }.joined(separator: " ")
+                var fields: [String: HoloQueryValue] = [
+                    "date": .date(tx.date),
+                    "amount": .number(NSDecimalNumber(decimal: tx.netExpenseAmount(refunded: refunded)).doubleValue),
+                    "type": .text(tx.transactionType == .expense ? "expense" : "income"),
+                    "category": .text(tx.category?.name ?? "未分类"),
+                    "account": .text(tx.account?.name ?? "未指定账户"),
+                    "text": .text(text)
+                ]
+                if let projectId = tx.financeProjectId, let projectName = projectNames[projectId] {
+                    fields["project"] = .text(projectName)
+                }
+                if refunded > 0 {
+                    fields["grossAmount"] = .number(tx.amount.doubleValue)
+                    fields["refunded"] = .number(NSDecimalNumber(decimal: refunded).doubleValue)
+                    fields["refundNote"] = .text(RefundNetting.narration(gross: tx.amountAsDecimal, refunded: refunded))
+                }
+                // 周期固定支出的自动落账（2026-11-21）：带 true 标记上传，云端据此把
+                // 「00:00 补记」与「固定支出自动记账」分开说明，不混为一谈
+                if tx.spendingProjectId != nil, tx.remark == FinanceTransactionOccurrencePolicy.recurringRemark {
+                    fields["fixed"] = .boolean(true)
+                }
+                return HoloQueryRow(
+                    id: tx.id.uuidString,
+                    occurredAt: tx.date,
+                    fields: fields,
+                    excerpt: Self.sampleExcerpt(for: tx, refunded: refunded)
+                )
             }
-            // 周期固定支出的自动落账（2026-11-21）：带 true 标记上传，云端据此把
-            // 「00:00 补记」与「固定支出自动记账」分开说明，不混为一谈
-            if tx.spendingProjectId != nil, tx.remark == FinanceTransactionOccurrencePolicy.recurringRemark {
-                fields["fixed"] = .boolean(true)
-            }
-            return HoloQueryRow(
-                id: tx.id.uuidString,
-                occurredAt: tx.date,
-                fields: fields,
-                excerpt: Self.sampleExcerpt(for: tx)
-            )
         }
     }
 
@@ -176,29 +189,32 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
                 )
             )
         }
+        let refundedTotals = (try? await repo.refundedTotalsByOriginal()) ?? [:]
         let keyword = Self.keyword(from: parameters)
-        let currentKeyword = Self.keywordSummary(currentTransactions, keyword: keyword)
-        let baselineKeyword = Self.keywordSummary(baselineTransactions, keyword: keyword)
-        return HoloFinanceToolRecord(
-            nighttimeMealCurrent: Self.nighttimeMealCount(currentTransactions),
-            nighttimeMealBaseline: Self.nighttimeMealCount(baselineTransactions),
-            categoryCounts: Self.categoryCounts(currentTransactions),
-            categoryAmounts: Self.categoryAmounts(currentTransactions),
-            totalCurrentAmount: Self.totalExpense(currentTransactions),
-            totalBaselineAmount: Self.totalExpense(baselineTransactions),
-            transactionCount: Self.expenseCount(currentTransactions),
-            currentRange: currentRange,
-            baselineRange: baselineRange,
-            keyword: keyword.isEmpty ? nil : keyword,
-            keywordCurrentCount: currentKeyword.count,
-            keywordBaselineCount: baselineKeyword.count,
-            keywordCurrentAmount: currentKeyword.amount,
-            keywordBaselineAmount: baselineKeyword.amount,
-            keywordSampleExcerpts: currentKeyword.samples,
-            topExpenseExcerpts: Self.topExpenseSamples(currentTransactions),
-            budget: financeMetadata.0,
-            account: financeMetadata.1
-        )
+        return await MainActor.run {
+            let currentKeyword = Self.keywordSummary(currentTransactions, keyword: keyword, refundedTotals: refundedTotals)
+            let baselineKeyword = Self.keywordSummary(baselineTransactions, keyword: keyword, refundedTotals: refundedTotals)
+            return HoloFinanceToolRecord(
+                nighttimeMealCurrent: Self.nighttimeMealCount(currentTransactions),
+                nighttimeMealBaseline: Self.nighttimeMealCount(baselineTransactions),
+                categoryCounts: Self.categoryCounts(currentTransactions),
+                categoryAmounts: Self.categoryAmounts(currentTransactions),
+                totalCurrentAmount: Self.totalExpense(currentTransactions),
+                totalBaselineAmount: Self.totalExpense(baselineTransactions),
+                transactionCount: Self.expenseCount(currentTransactions),
+                currentRange: currentRange,
+                baselineRange: baselineRange,
+                keyword: keyword.isEmpty ? nil : keyword,
+                keywordCurrentCount: currentKeyword.count,
+                keywordBaselineCount: baselineKeyword.count,
+                keywordCurrentAmount: currentKeyword.amount,
+                keywordBaselineAmount: baselineKeyword.amount,
+                keywordSampleExcerpts: currentKeyword.samples,
+                topExpenseExcerpts: Self.topExpenseSamples(currentTransactions, refundedTotals: refundedTotals),
+                budget: financeMetadata.0,
+                account: financeMetadata.1
+            )
+        }
     }
 
     /// 晚间（22:00–06:00）餐饮类支出笔数（退款笔不算消费行为）。
@@ -248,7 +264,7 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func keywordSummary(_ txs: [Transaction], keyword: String) -> (count: Int, amount: Double, samples: [String]) {
+    private static func keywordSummary(_ txs: [Transaction], keyword: String, refundedTotals: [UUID: Decimal] = [:]) -> (count: Int, amount: Double, samples: [String]) {
         guard !keyword.isEmpty else { return (0, 0, []) }
         let matches = txs.filter { tx in
             guard tx.statisticsType == .expense else { return false }
@@ -256,17 +272,23 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
         }
         // 统计口径：退款笔按负支出冲减（statisticsAmount 取负），命中同一关键词时自然抵扣
         let amount = matches.reduce(0.0) { $0 + NSDecimalNumber(decimal: $1.statisticsAmount).doubleValue }
-        let samples = matches.prefix(5).map(sampleExcerpt)
+        let samples = matches.filter { !$0.isRefund }.prefix(5).map { sampleExcerpt(for: $0, refunded: refundedTotals[$0.id] ?? 0) }
         // 笔数只数真实消费行：退款负冲行不是一笔新消费
         return (matches.filter { !$0.isRefund }.count, amount, samples)
     }
 
-    private static func topExpenseSamples(_ txs: [Transaction]) -> [String] {
+    /// 单笔最大支出样本：按实际支出（扣退款）排序，全额退掉的不入榜，文案带「支出/退款/实际」
+    private static func topExpenseSamples(_ txs: [Transaction], refundedTotals: [UUID: Decimal]) -> [String] {
         txs
-            .filter { $0.transactionType == .expense }
-            .sorted { $0.amount.doubleValue > $1.amount.doubleValue }
+            .filter { $0.transactionType == .expense && !$0.isRefund }
+            .compactMap { tx -> (Transaction, Decimal, Decimal)? in
+                let refunded = refundedTotals[tx.id] ?? 0
+                guard RefundNetting.isStillConsumption(gross: tx.amountAsDecimal, refunded: refunded) else { return nil }
+                return (tx, refunded, tx.netExpenseAmount(refunded: refunded))
+            }
+            .sorted { $0.2 > $1.2 }
             .prefix(5)
-            .map(sampleExcerpt)
+            .map { sampleExcerpt(for: $0.0, refunded: $0.1) }
     }
 
     private static func searchableText(for tx: Transaction) -> String {
@@ -280,7 +302,7 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
             .joined(separator: " ")
     }
 
-    nonisolated private static func sampleExcerpt(for tx: Transaction) -> String {
+    nonisolated private static func sampleExcerpt(for tx: Transaction, refunded: Decimal = 0) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日"
@@ -289,6 +311,9 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
         let note = [tx.note, tx.remark]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty } ?? "无备注"
+        if refunded > 0 {
+            return "\(date) \(category) \(note) \(RefundNetting.narration(gross: tx.amountAsDecimal, refunded: refunded))"
+        }
         let amount = tx.amount.doubleValue
         let amountText = amount.rounded() == amount ? String(format: "%.0f", amount) : String(format: "%.2f", amount)
         return "\(date) \(category) \(note) -¥\(amountText)"

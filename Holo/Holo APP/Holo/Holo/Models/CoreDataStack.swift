@@ -197,6 +197,8 @@ nonisolated class CoreDataStack: @unchecked Sendable {
         let fm = FileManager.default
         guard fm.fileExists(atPath: url.path) else { return .success(.identical) }
         guard let storeHashes = readStoreModelVersionHashes(at: url) else {
+            // 建库半途被中断留下的空壳：没有任何表 = 没有任何记录，按新库继续建
+            if isEmptyStoreShell(at: url) { return .success(.identical) }
             return .failure(StoreFingerprintRejection(
                 storePath: url.path,
                 reason: .unreadableMetadata(detail: "Z_METADATA 不可读")
@@ -285,6 +287,26 @@ nonisolated class CoreDataStack: @unchecked Sendable {
         let hashes = readStoreModelVersionHashes(at: url, immutable: true)
         guard !storeHasPendingWAL(at: url) else { return nil }
         return hashes
+    }
+
+    /// 库文件在、但一张用户表都没有 = 建库事务提交前进程被打断留下的空壳。
+    /// 事故（2026-12-10）：iOS 17/18 上 App 启动即崩，崩在建库途中，回滚后只剩 4KB 空文件
+    /// 加回滚日志；修复崩溃后的新版本一启动就撞「Z_METADATA 不可读」保护闸，用户从闪退变成
+    /// 永远停在「存储打不开」。空壳里不可能有记录（记录只能住在表里），按新库处理；
+    /// 只要出现任何表就不算空壳，照常走指纹校验。
+    nonisolated static func isEmptyStoreShell(at url: URL) -> Bool {
+        var database: OpaquePointer?
+        guard sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+              let database else {
+            sqlite3_close(database)
+            return false
+        }
+        defer { sqlite3_close(database) }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(database, "SELECT COUNT(*) FROM sqlite_master", -1, &statement, nil) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW else { return false }
+        return sqlite3_column_int(statement, 0) == 0
     }
 
     private nonisolated static func storeHasPendingWAL(at url: URL) -> Bool {
@@ -694,6 +716,7 @@ nonisolated class CoreDataStack: @unchecked Sendable {
         entities.append(contentsOf: HoloMemoryManagedObjectModelFactory.makeEntities())
         // 纪念日模块使用程序化 Core Data 模型；必须在首屏仓库查询前注册实体。
         entities.append(createAnniversaryEntity())
+        entities.append(createAnniversaryRingEntity())
         entities.append(goalEntity)
         // 量化目标手动记录（goalId 外键关联 Goal，不建 relationship）
         entities.append(createGoalMetricLogEntity())
@@ -712,6 +735,8 @@ nonisolated class CoreDataStack: @unchecked Sendable {
         entities.append(contentsOf: createTodayPlanEntities())
         // 贴纸与跨模块视觉素材三实体（纯加表；素材/位置版本/删除墓碑，2026-11-16 方案 02 §4）
         entities.append(contentsOf: CoreDataStack.createVisualAssetEntities())
+        // 专注（番茄钟）会话（纯加表；ID 逻辑外键，2026-12-04）
+        entities.append(contentsOf: createFocusEntities())
         model.entities = entities
         return model
     }
@@ -719,7 +744,7 @@ nonisolated class CoreDataStack: @unchecked Sendable {
     // MARK: - Store 位置（App Group 共享区）
 
     /// App Group 标识（与小组件等扩展共享的数据区，须与 entitlements 一致）
-    private static let appGroupIdentifier = "group.com.tangyuxuan.holo-app"
+    static let appGroupIdentifier = "group.com.tangyuxuan.holo-app"
 
     /// 数据库应处的位置：App Group 共享区（小组件等扩展进程可直接读写）
     nonisolated static var sharedStoreURL: URL {

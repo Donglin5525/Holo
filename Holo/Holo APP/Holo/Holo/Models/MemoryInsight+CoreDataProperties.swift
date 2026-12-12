@@ -114,10 +114,11 @@ extension MemoryInsight {
     ) {
         let request = MemoryInsight.fetchRequest()
         request.predicate = NSPredicate(
-            format: "periodType == %@ AND periodStart == %@ AND status == %@",
+            format: "periodType == %@ AND periodStart == %@ AND status IN %@",
             periodType.rawValue,
             start as CVarArg,
-            MemoryInsightStatus.failed.rawValue
+            // 同周期旧的 failed 与残留 generating 一并清理：重试不再叠出第二条「生成中」
+            [MemoryInsightStatus.failed.rawValue, MemoryInsightStatus.generating.rawValue]
         )
 
         guard let failed = try? context.fetch(request) else { return }

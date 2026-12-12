@@ -29,7 +29,8 @@ struct GoalMetricLogSheet: View {
     }
 
     private var hasUnsavedChanges: Bool {
-        !valueText.isEmpty || !note.isEmpty
+        !valueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func requestDismiss() {

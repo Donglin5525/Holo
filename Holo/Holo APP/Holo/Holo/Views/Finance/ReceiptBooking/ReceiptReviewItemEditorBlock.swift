@@ -58,8 +58,8 @@ struct ReceiptReviewItemEditorBlock: View {
             } else if showsEvidenceThumb {
                 // 剔除降级文案只属单笔态（开关关闭）；多笔剔除=行淡出，无占位行
                 Text("这笔不记，确认时将跳过")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
             }
         }
     }
@@ -75,14 +75,15 @@ struct ReceiptReviewItemEditorBlock: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
                         // 放大镜角标：点缩略图弹原图大图（弹层，页面位置不动）
+                        // 图标用 holoToolBackground 而非固定白：底色 holoToolText 深色下翻成近白，固定白图标会消失
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.holoToolBackground)
                             .frame(width: 16, height: 16)
-                            .background(Circle().fill(Color.holoPrimary))
-                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                            .background(Circle().fill(Color.holoToolText))
+                            .overlay(Circle().stroke(Color.holoToolBackground, lineWidth: 2))
                             .offset(x: 4, y: 4)
                     }
                     .contentShape(Rectangle())
@@ -91,11 +92,12 @@ struct ReceiptReviewItemEditorBlock: View {
                 .accessibilityLabel(Text("查看原图核对"))
             }
             Spacer(minLength: 12)
-            // fixedSize：压回内容宽让「记这笔 [开关]」紧排成组；开关用系统绿——
-            // 主按钮已是大块主题橙，同为橙则撞色（2026-10-13 东林「不和谐」反馈）
+            // fixedSize：压回内容宽让「记这笔 [开关]」紧排成组；开关用暖墨纸感开关 .holoPaper——
+            // 主按钮已是大块主题橙，同为橙则撞色（2026-10-13 东林「不和谐」反馈）；
+            // 不能给系统开关刷文字色 tint：滑块恒为纯白，深色模式下文字色翻成近白，两者撞成一片。
             Toggle("记这笔", isOn: $state.included)
-                .font(.footnote)
-                .toggleStyle(.switch)
+                .font(.system(size: 13))
+                .toggleStyle(.holoPaper)
                 .disabled(isCommitting)
                 .fixedSize()
         }
@@ -115,18 +117,21 @@ struct ReceiptReviewItemEditorBlock: View {
         if let notes = state.item.reviewNotes, !notes.isEmpty {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(Color.orange)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolAction)
                 Text(Self.reviewNotesText(notes))
-                    .font(.caption)
-                    .foregroundStyle(Color.orange)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolText)
             }
         }
         HStack(alignment: .center, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text("¥").font(.title2.weight(.semibold))
+                Text("¥")
+                    .font(.holoEditorialSerif(size: 22, bold: true))
+                    .foregroundStyle(state.typeIsIncome ? Color.holoSuccess : Color.holoToolText)
                 TextField("0.00", text: $state.amountText)
-                    .font(.system(.title, design: .rounded).weight(.bold))
+                    .font(.holoEditorialSerif(size: 34, bold: true))
+                    .foregroundStyle(state.typeIsIncome ? Color.holoSuccess : Color.holoToolText)
                     #if canImport(UIKit)
                     .keyboardType(.decimalPad)
                     #endif
@@ -134,12 +139,8 @@ struct ReceiptReviewItemEditorBlock: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            Picker("方向", selection: $state.typeIsIncome) {
-                Text("支出").tag(false)
-                Text("收入").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 108, height: 32)
+            ReceiptReviewDirectionTabs(isIncome: $state.typeIsIncome)
+            .fixedSize()
             .onChange(of: state.typeIsIncome) { _, _ in
                 state.selectedCategoryID = nil
                 if state.typeIsIncome { state.selectedProjectID = nil }
@@ -148,29 +149,24 @@ struct ReceiptReviewItemEditorBlock: View {
         }
         // 票面脚注：只在票面原文与当前输入值不一致时出现（东林 11-11 拍板②：对得上是废话）
         if let faceAmountText {
-            Text("票面原文 ¥\(faceAmountText)")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            Text(faceAmountText)
+                .font(.system(size: 12))
+                .foregroundStyle(Color.holoToolTextSecondary)
                 .monospacedDigit()
-        }
-        // 名称=这笔账在账本里的显示名（Transaction.note），对方名唯一出现地；
+        }        // 名称=这笔账在账本里的显示名（Transaction.note），对方名唯一出现地；
         // 预填逻辑在宿主 load()；纯输入框（原型画板①：无常驻标签，placeholder「名称」兜底）
         TextField("名称", text: $state.note)
-            .font(.body)
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.holoSystemGray6)
-            )
-        Divider().overlay(Color.holoDivider)
+            .font(.system(size: 16))
+            .foregroundStyle(Color.holoToolText)
+            .padding(.vertical, 8)
+            .overlay(alignment: .bottom) { HoloHairlineDivider() }
         fieldGrid
     }
 
     // MARK: - 四字段 2×2 宫格（科目/账户/项目/日期，替代四整行）
 
     private var fieldGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible(), spacing: 20)], spacing: 0) {
             Menu {
                 let categories = state.typeIsIncome ? incomeCategories : expenseCategories
                 ForEach(Self.topLevelCategories(in: categories), id: \.id) { top in
@@ -187,7 +183,6 @@ struct ReceiptReviewItemEditorBlock: View {
                 }
             } label: {
                 ReceiptReviewChipField(
-                    icon: "tag",
                     label: "科目",
                     value: Self.categoryTitle(for: state, expense: expenseCategories, income: incomeCategories)
                 )
@@ -198,7 +193,6 @@ struct ReceiptReviewItemEditorBlock: View {
                 }
             } label: {
                 ReceiptReviewChipField(
-                    icon: "creditcard",
                     label: "账户",
                     value: Self.accountTitle(for: state, accounts: accounts)
                 )
@@ -206,7 +200,6 @@ struct ReceiptReviewItemEditorBlock: View {
             if state.typeIsIncome {
                 // 收入笔不挂项目：整格置灰、无箭头、不响应点击
                 ReceiptReviewChipField(
-                    icon: "folder",
                     label: "项目",
                     value: String(localized: "收入不挂"),
                     dimmed: true
@@ -219,7 +212,6 @@ struct ReceiptReviewItemEditorBlock: View {
                     }
                 } label: {
                     ReceiptReviewChipField(
-                        icon: "folder",
                         label: "项目",
                         value: Self.projectTitle(for: state, projects: projects)
                     )
@@ -227,7 +219,6 @@ struct ReceiptReviewItemEditorBlock: View {
             }
             Button(action: onTapDateChip) {
                 ReceiptReviewChipField(
-                    icon: "calendar",
                     label: "日期",
                     value: Self.dateChipText(state.date)
                 )
@@ -238,7 +229,9 @@ struct ReceiptReviewItemEditorBlock: View {
 
     // MARK: - 派生文本（紧凑行与 chip 共用同一套口径）
 
-    /// 票面脚注文本：与当前输入值数值一致时返回 nil（不显示）
+    /// 票面脚注：与当前输入值数值一致时返回 nil（不显示）。
+    /// 部分退款账单的逐笔原文是后端拼好的「¥5000.00（已退¥1338.90）」（契约 v5），
+    /// 去掉前导 ¥ 后正好复用既有词条「票面原文 ¥%@」显示「票面原文 ¥5000.00（已退¥1338.90）」。
     private var faceAmountText: String? {
         guard let original = state.item.amountOriginalText?
             .trimmingCharacters(in: .whitespacesAndNewlines), !original.isEmpty else {
@@ -248,9 +241,11 @@ struct ReceiptReviewItemEditorBlock: View {
         let originalValue = ReceiptBookingCoordinator.decimal(fromText: stripped)
         let currentValue = ReceiptBookingCoordinator.decimal(fromText: state.amountText)
         if let originalValue, let currentValue {
-            return originalValue == currentValue ? nil : stripped
+            if originalValue == currentValue { return nil }
+        } else if stripped == state.amountText {
+            return nil
         }
-        return stripped == state.amountText ? nil : stripped
+        return String(localized: "票面原文 ¥\(stripped)")
     }
 
     /// 当前生效科目名：用户改选 > AI 解析建议

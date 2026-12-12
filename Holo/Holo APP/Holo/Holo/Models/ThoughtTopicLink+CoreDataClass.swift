@@ -13,7 +13,7 @@ import Foundation
 
 @objc(ThoughtTopicLink)
 class ThoughtTopicLink: NSManagedObject {
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<ThoughtTopicLink> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<ThoughtTopicLink> {
         NSFetchRequest<ThoughtTopicLink>(entityName: "ThoughtTopicLink")
     }
 
@@ -48,7 +48,7 @@ class ThoughtTopicLink: NSManagedObject {
 
 // MARK: - 枚举与判定
 
-extension ThoughtTopicLink {
+nonisolated extension ThoughtTopicLink {
 
     enum LinkSource: String {
         case userManual = "user/manual"
@@ -127,6 +127,6 @@ extension ThoughtTopicLink {
 
 // MARK: - Relationships Accessors
 
-extension ThoughtTopicLink {
+nonisolated extension ThoughtTopicLink {
     // to-one 关系无需集合 accessor；两端对象访问用 thought / topic。
 }

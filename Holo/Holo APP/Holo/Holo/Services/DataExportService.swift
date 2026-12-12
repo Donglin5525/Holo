@@ -377,11 +377,17 @@ class DataExportService {
         }
     }
     
-    /// CSV 字段转义：包含逗号、引号、换行时用双引号包裹
-    private func escapeCSVField(_ field: String) -> String {
-        if field.contains(",") || field.contains("\"") || field.contains("\n") {
+    /// CSV 字段转义：包含逗号、引号、换行（\n 或 \r）时用双引号包裹。
+    /// 单独的 \r 也要包：流式读取器把未加引号的 \r 当作记录结束，漏包会把一条备注切成两行。
+    static func escapeCSVField(_ field: String) -> String {
+        let needsQuoting = field.unicodeScalars.contains { [",", "\"", "\n", "\r"].contains($0) }
+        if needsQuoting {
             return "\"\(field.replacingOccurrences(of: "\"", with: "\"\""))\""
         }
         return field
+    }
+
+    private func escapeCSVField(_ field: String) -> String {
+        Self.escapeCSVField(field)
     }
 }

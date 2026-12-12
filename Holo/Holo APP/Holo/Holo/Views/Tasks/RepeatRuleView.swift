@@ -70,6 +70,7 @@ struct RepeatRuleView: View {
                         }
                     }
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 Section("结束条件") {
                     Picker("结束方式", selection: $untilDate) {
@@ -90,11 +91,13 @@ struct RepeatRuleView: View {
                     //                        set: { untilCount = $0 > 0 ? $0 : nil }
                     //                    ), in: 0...100)
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 Section("跳过规则") {
                     Toggle("跳过周末", isOn: $skipWeekends)
                     Toggle("跳过节假日", isOn: $skipHolidays)
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 if task.repeatRule != nil {
                     Section("当前规则") {
@@ -102,16 +105,18 @@ struct RepeatRuleView: View {
                             showDeleteRuleConfirm = true
                         }
                     }
+                    .listRowBackground(Color.holoToolSurface)
                 }
             }
-            .confirmationDialog("删除这条重复规则？后续将不再自动生成重复任务。", isPresented: $showDeleteRuleConfirm, titleVisibility: .visible) {
-                Button("删除重复规则", role: .destructive) {
-                    deleteRepeatRule()
-                }
-                Button("取消", role: .cancel) {}
+            .holoBottomConfirm(
+                isPresented: $showDeleteRuleConfirm,
+                title: String(localized: "删除这条重复规则？后续将不再自动生成重复任务。"),
+                confirmTitle: String(localized: "删除重复规则")
+            ) {
+                deleteRepeatRule()
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle("重复规则")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

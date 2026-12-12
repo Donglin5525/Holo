@@ -12,7 +12,7 @@ import os.log
 
 // MARK: - Notification Names
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 观点数据变更通知（新增/编辑/删除想法时发送）
     static let thoughtDataDidChange = Notification.Name("thoughtDataDidChange")
     /// 请求观点列表按标签筛选（编辑器内「查看标签」，object 为标签路径 String）

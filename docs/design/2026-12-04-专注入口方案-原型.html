@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holo 专注 · 入口方案 · 原型</title>
+<style>
+/* 专注入口方案：首页 6 种、任务/习惯详情 3 种、手机外入口。每个方案都画「开始前」和「专注中」两个状态。
+   首页骨架沿用现有结构：问候 + 设置、待办胶囊、五角形模块轨道、中央「今天」光球、底部三栏。 */
+:root{
+  --page:#EFE8DA; --paper:#F6F0E4; --home:#FDFBF6; --ink:#33302B; --ink2:#8B8378; --ink3:#B8AE9D;
+  --hair:rgba(51,48,43,.16); --orange:#F46D38; --blue:#40546B; --blue-lt:#A9B8CC;
+  --night:#26211C; --moon:#F2E8D2; --serif:"Songti SC","STSong",serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--ink);font:14px/1.55 -apple-system,"PingFang SC",sans-serif;padding:28px 28px 90px}
+h1{font-size:22px}
+.sub{color:var(--ink2);max-width:820px;margin:4px 0 6px}
+h2{font-family:var(--serif);font-size:22px;margin:44px 0 4px;padding-top:14px;border-top:1px solid var(--hair)}
+.sec{color:var(--ink2);max-width:820px;margin-bottom:10px}
+.opt{margin-top:26px}
+.opt h3{font-family:var(--serif);font-size:17px}
+.opt .why{font-size:12.5px;color:var(--ink2);max-width:860px;margin:2px 0 12px}
+.opt .why b{color:var(--ink)}
+.tag{font-size:11px;border:1px solid var(--ink);border-radius:99px;padding:0 9px;margin-left:8px;vertical-align:middle;font-family:-apple-system,sans-serif}
+.tag.rec{background:var(--ink);color:var(--paper)}
+.row{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.cap{font-size:12px;color:var(--ink2);text-align:center;margin-top:6px}
+.phone{width:262px;height:540px;border-radius:38px;border:6px solid #1c1c1e;position:relative;overflow:hidden;background:var(--home);box-shadow:0 12px 30px rgba(80,60,30,.16)}
+.phone.paper{background:var(--paper)}
+.phone.dark{background:linear-gradient(170deg,#3b2f28,#1b1815);color:var(--moon)}
+.notch{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:84px;height:24px;border-radius:99px;background:#000;z-index:9}
+.abs{position:absolute}
+.small{font-size:10px;color:var(--ink2)}
+.greet .s{font-size:10px;letter-spacing:1px;color:var(--ink2)}
+.greet .n{font-size:17px;font-weight:700}
+.gear{width:34px;height:34px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.08);display:grid;place-items:center;font-size:14px;color:var(--ink2)}
+.pill{background:#fff;border-radius:99px;padding:6px 14px;font-size:11px;box-shadow:0 1px 6px rgba(0,0,0,.07);white-space:nowrap;display:flex;align-items:center;gap:6px}
+.dot{width:6px;height:6px;border-radius:50%;background:#E8A25C;display:inline-block}
+.pill .sep{width:1px;height:12px;background:var(--hair)}
+.pill .go{color:var(--ink);font-weight:600}
+.pill.live,.capl,.strip{background:var(--ink);color:var(--paper)}
+.pill.live .dot,.capl .dot,.strip .dot{background:var(--orange)}
+.capl{border-radius:99px;padding:5px 11px;font-size:11px;display:flex;align-items:center;gap:6px}
+.capl .tm,.strip .tm,.pill .tm{font-family:var(--serif);font-weight:600;font-variant-numeric:tabular-nums}
+.capo{border:1px solid var(--hair);background:#fff;border-radius:99px;padding:5px 11px;font-size:11px;display:flex;align-items:center;gap:5px}
+.strip{border-radius:99px;padding:6px 14px;font-size:11px;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.orbit{position:absolute;border-radius:50%;border:1px dashed rgba(146,112,64,.22)}
+.mod{position:absolute;width:34px;height:34px;border-radius:12px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.07);display:grid;place-items:center;color:#D9602F}
+.modl{position:absolute;font-size:9px;color:var(--ink2);width:40px;text-align:center}
+.orb{position:absolute;border-radius:50%;background:radial-gradient(circle at 30% 25%,#FDBE8B,#F46D38 78%);box-shadow:0 8px 26px rgba(244,109,56,.28)}
+.orbt{position:absolute;text-align:center;font-size:9px;color:#fff;letter-spacing:1px}
+.nav{position:absolute;left:18px;right:18px;bottom:16px;height:48px;border-radius:24px;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.08);display:flex;align-items:center;justify-content:space-around;font-size:9px;color:var(--ink2)}
+.nav .star{width:34px;height:34px;border-radius:50%;background:var(--orange);color:#fff;display:grid;place-items:center;font-size:15px}
+.menu{background:#fff;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.16);padding:4px 0;font-size:12px;width:128px}
+.menu div{padding:8px 14px;display:flex;gap:8px;align-items:center}
+.menu div+div{border-top:1px solid var(--hair)}
+.menu .hl{font-weight:700}
+.hint{position:absolute;left:0;right:0;text-align:center;font-size:10px;color:var(--ink3)}
+.ttl{font-family:var(--serif);font-size:24px;font-weight:700}
+.card{background:#fff;border:1px solid var(--hair);border-radius:16px;padding:10px 13px}
+.card .k{font-size:11px;color:var(--ink2)}
+.btn{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:6px 13px;font-size:12px;border:1px solid var(--ink);background:none}
+.btn.fill{background:var(--ink);color:var(--paper)}
+.row-i{background:#fff;border:1px solid var(--hair);border-radius:12px;padding:10px 12px;font-size:12px;display:flex;align-items:center;gap:8px}
+.row-i .ck{width:14px;height:14px;border-radius:50%;border:1.3px solid var(--ink3)}
+.swp{display:flex;gap:0;position:absolute;right:0;top:0;bottom:0}
+.swp span{display:grid;place-items:center;width:54px;font-size:12px;color:#fff}
+.dkp{background:#1d1a17;color:var(--moon)}
+.panel{background:#1d1a17;border-radius:26px;padding:18px;color:var(--moon);width:262px}
+.tile{width:100%;aspect-ratio:1;border-radius:22px;background:rgba(242,232,210,.12);display:grid;place-items:center;font-size:20px}
+.tile+.tl{font-size:10px;text-align:center;margin-top:4px;opacity:.8}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px}
+.newt{outline:2px dashed var(--orange);outline-offset:3px}
+.bubble{background:#fff;border:1px solid var(--hair);border-radius:16px;padding:10px 14px;font-size:13px;margin-bottom:8px;max-width:300px}
+.final{margin-top:44px;background:#fff;border:1px solid var(--hair);border-radius:18px;padding:18px 22px;max-width:860px}
+.final li{margin-left:18px;margin-bottom:5px}
+</style>
+</head>
+<body>
+<h1>Holo 专注 · 入口方案 · 原型</h1>
+<p class="sub">你现在没思路，所以这一版把能想到的入口都画出来：<b>首页 6 种</b>、<b>任务/习惯里 3 种</b>、<b>手机外 4 种</b>。每个方案都画「开始前」和「专注中」两个状态，因为专注中怎么回来，和怎么开始一样重要。图里的小月亮只是皮肤示意，实际跟随用户选的皮肤。</p>
+
+<div id="root"></div>
+
+<script>
+/* ---------- 基础 ---------- */
+const INK='#33302B', MOON='#F2E8D2';
+const moonIco=(c='#33302B',s=14)=>`<svg width="${s}" height="${s}" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.6" fill="none" stroke="${c}" stroke-width="1.1"/><path d="M7 1.4 A5.6 5.6 0 0 1 7 12.6 A3 5.6 0 0 0 7 1.4Z" fill="${c}"/></svg>`;
+const G={
+ task:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3" y="2.5" width="10" height="11" rx="2"/><path d="M5.5 7l1.6 1.6L10.5 5.5"/></svg>',
+ fin:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="9" rx="2"/><path d="M2 7h12"/></svg>',
+ hab:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 13C3 7 7 3 13 3c0 6-4 10-10 10z"/></svg>',
+ hea:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 13S2.5 9.5 2.5 6a3 3 0 0 1 5.5-1.6A3 3 0 0 1 13.5 6C13.5 9.5 8 13 8 13z"/></svg>',
+ idea:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="6.5" r="3.5"/><path d="M6.5 12h3"/></svg>'
+};
+const cx=125, cy=292, R=92;
+const MODS=[['任务',-90,'task'],['财务',-18,'fin'],['习惯',54,'hab'],['健康',126,'hea'],['想法',198,'idea']];
+function homeBase(o={}){
+  const mods=MODS.map(([n,a,g])=>{const r=a*Math.PI/180,x=cx+R*Math.cos(r),y=cy+R*Math.sin(r);
+    return `<div class="mod" style="left:${x-17}px;top:${y-17}px">${G[g]}</div><div class="modl" style="left:${x-20}px;top:${y+19}px">${n}</div>`}).join('');
+  return `<div class="phone"><div class="notch"></div>
+    <div class="abs greet" style="left:18px;top:60px"><div class="s">Holo</div><div class="n">晚上好，东林</div></div>
+    <div class="abs" style="right:14px;top:58px;display:flex;gap:8px;align-items:center">${o.top||''}<div class="gear">⚙</div></div>
+    <div class="abs" style="left:0;right:0;top:114px;display:flex;justify-content:center">${o.pill||'<div class="pill"><span class="dot"></span>有 4 个任务待完成</div>'}</div>
+    <div class="orbit" style="left:${cx-R}px;top:${cy-R}px;width:${2*R}px;height:${2*R}px"></div>
+    ${mods}
+    ${o.orb||`<div class="orb" style="left:${cx-54}px;top:${cy-54}px;width:108px;height:108px"></div><div class="orbt" style="left:${cx-54}px;width:108px;top:${cy+22}px">今天有 4 项安排</div>`}
+    ${o.extra||''}
+    <div class="nav"><span>个人</span><span class="star">✦</span><span>记忆长廊</span></div></div>`;
+}
+const pair=(a,b,la,lb)=>`<div class="row"><div>${a}<div class="cap">${la}</div></div><div>${b}<div class="cap">${lb}</div></div></div>`;
+const opt=(t,why,body,rec)=>`<div class="opt"><h3>${t}${rec?'<span class="tag rec">我的推荐</span>':''}</h3><p class="why">${why}</p>${body}</div>`;
+
+/* ---------- 首页 6 种 ---------- */
+const H=[];
+H.push(opt('首页 A · 问候区小胶囊',
+ '<b>像什么</b>：设置按钮左边多一个小胶囊「◔ 专注」。专注中它变成墨色的倒计时胶囊，点一下回专注页。<b>好处</b>：位置固定、一眼能找到，不碰五角形模块和光球。<b>代价</b>：右上角会变得有点挤，设置按钮离问候语更远。',
+ pair(homeBase({top:`<div class="capo">${moonIco()}专注</div>`}),
+      homeBase({top:`<div class="capl"><span class="dot"></span><span class="tm">21:40</span></div>`}),'开始前','专注中')));
+
+H.push(opt('首页 B · 并进待办胶囊',
+ '<b>像什么</b>：「有 4 个任务待完成」后面接一个分隔线加「◔ 专注」。专注中整颗胶囊变成墨色，写着「专注中 21:40 · 写周报」。<b>好处</b>：待办和专注都是"现在做什么"，语义最近；零新增元素，不挤任何地方；专注中信息最完整（带任务名）。<b>代价</b>：胶囊变长，要注意小屏不截断。',
+ pair(homeBase({pill:`<div class="pill"><span class="dot"></span>有 4 个任务待完成<span class="sep"></span><span class="go">${moonIco(INK,12)} 专注</span></div>`}),
+      homeBase({pill:`<div class="pill live"><span class="dot"></span>专注中 <span class="tm">21:40</span> · 写周报</div>`}),'开始前','专注中'),true));
+
+H.push(opt('首页 C · 长按中央光球',
+ '<b>像什么</b>：长按「今天」光球弹出轻菜单：今天 / 开始专注 / 记一笔。专注中，光球下方出现一条墨色细条。<b>好处</b>：首页界面完全不加东西，最干净；还能顺带收纳别的快捷动作。<b>代价</b>：发现性差，靠首次引导和小提示；长按已被「拖拽排序」占用的区域要避开光球。',
+ pair(homeBase({extra:`<div class="abs menu" style="left:${cx-64}px;top:${cy-150}px"><div>今天</div><div class="hl">${moonIco(INK,12)} 开始专注</div><div>记一笔</div></div>`}),
+      homeBase({extra:`<div class="abs" style="left:0;right:0;top:398px;display:flex;justify-content:center"><div class="strip"><span class="dot"></span><span class="tm">21:40</span> · 写周报</div></div>`}),'长按光球','专注中')));
+
+H.push(opt('首页 D · 轨道上的小月亮',
+ '<b>像什么</b>：五个模块之外，轨道外圈多一颗更小的卫星「专注」，不是第六个模块，所以不破坏五角形。专注中卫星带一圈进度环，旁边写时间。<b>好处</b>：有"星球绕着转"的 Holo 味道，视觉上最有特色。<b>代价</b>：触点小（要做大点击热区）；和五个模块并排，用户可能误以为是模块。',
+ pair(homeBase({extra:`<div class="mod" style="left:182px;top:164px;width:28px;height:28px;border-radius:50%;background:var(--night);color:var(--moon)">${moonIco(MOON,13)}</div><div class="modl" style="left:176px;top:194px">专注</div>`}),
+      homeBase({extra:`<svg class="abs" style="left:176px;top:158px" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="none" stroke="rgba(51,48,43,.15)" stroke-width="2"/><circle cx="20" cy="20" r="17" fill="none" stroke="#F46D38" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="48 107" transform="rotate(-90 20 20)"/></svg><div class="mod" style="left:182px;top:164px;width:28px;height:28px;border-radius:50%;background:var(--night);color:var(--moon)">${moonIco(MOON,13)}</div><div class="modl" style="left:168px;top:200px;width:56px;font-family:var(--serif);font-size:11px;color:var(--ink);font-weight:600">21:40</div>`}),'开始前','专注中')));
+
+H.push(opt('首页 E · 光球翻面',
+ '<b>像什么</b>：中央光球可以左右滑，在「今天」和「专注」两面之间切换，下方两个小圆点提示。专注面是当前皮肤的大图形（比如月亮），专注中整个光球就是那轮正在变圆的月亮。<b>好处</b>：最有仪式感，首页本身变成专注的画面；入口和状态合二为一。<b>代价</b>：改动首页最核心的元素；用户得先发现能滑动；和「点光球进今天」的既有肌肉记忆并存，需要谨慎。',
+ pair(homeBase({extra:`<div class="abs" style="left:0;right:0;top:392px;display:flex;justify-content:center;gap:5px"><i style="width:14px;height:5px;border-radius:3px;background:var(--ink)"></i><i style="width:5px;height:5px;border-radius:50%;background:var(--ink3)"></i></div><div class="hint" style="top:406px">‹ 滑动切换到「专注」</div>`}),
+      homeBase({orb:`<div class="orb" style="left:${cx-54}px;top:${cy-54}px;width:108px;height:108px;background:var(--night);box-shadow:0 8px 26px rgba(38,33,28,.3);overflow:hidden"><svg width="108" height="108" viewBox="0 0 108 108"><path d="M54 0 A54 54 0 0 1 54 108 A20 54 0 0 0 54 0Z" fill="#F2E8D2"/></svg></div>`,
+        extra:`<div class="abs" style="left:0;right:0;top:388px;text-align:center"><div style="font-family:var(--serif);font-weight:600;font-size:20px">21:40</div><div class="small">一轮月盈 · 写周报</div></div><div class="abs" style="left:0;right:0;top:442px;display:flex;justify-content:center;gap:5px"><i style="width:5px;height:5px;border-radius:50%;background:var(--ink3)"></i><i style="width:14px;height:5px;border-radius:3px;background:var(--ink)"></i></div>`}),
+      '今天面（向左滑）','专注面 · 进行中')));
+
+// 首页 F：今天页
+const todayPage=(live)=>`<div class="phone paper"><div class="notch"></div>
+  <div class="abs" style="left:18px;top:62px"><div class="ttl">今天</div><div class="small">12月4日 周四 · 4 项安排</div></div>
+  <div class="abs" style="left:14px;right:14px;top:116px">
+    ${live?`<div class="strip" style="border-radius:16px;padding:12px 14px;justify-content:space-between"><span style="display:flex;gap:8px;align-items:center"><span class="dot"></span>专注中 · 写周报</span><span class="tm" style="font-size:18px">21:40</span></div>`
+    :`<div class="card"><div class="k">下一件事</div><div style="font-weight:700;margin:2px 0 8px">写周报 <span class="small" style="font-weight:400">18:00 前 · 预计 25 分钟</span></div><span class="btn fill">${moonIco(MOON,12)} 专注 25 分钟</span> <span class="btn">完成</span></div>`}
+    <div style="height:10px"></div>
+    <div class="row-i"><span class="ck"></span>整理发票<span class="small" style="margin-left:auto">${live?'':'▸'}</span></div><div style="height:7px"></div>
+    <div class="row-i"><span class="ck"></span>读 30 页书<span class="small" style="margin-left:auto">习惯</span></div><div style="height:7px"></div>
+    <div class="row-i"><span class="ck"></span>给妈妈打电话</div></div></div>`;
+H.push(opt('首页 F · 「今天」页里的「下一件事」卡',
+ '<b>像什么</b>：不动首页，而是在进入「今天」之后，顶部那张「下一件事」卡上直接带一个「专注 25 分钟」按钮，时长取任务的预计时长。专注中这张卡变成墨色进行条。<b>好处</b>：你每天本来就会点进「今天」，那一刻最想"现在就开始做"，转化最自然，还能和 AI 推荐"现在适合专注做这个"串起来。<b>代价</b>：从首页要点两下才到；没打开「今天」的人看不到入口，所以要配合 A 或 B 使用。',
+ pair(todayPage(false),todayPage(true),'开始前','专注中'),true));
+
+/* ---------- 任务 / 习惯详情 3 种 ---------- */
+const T=[];
+const taskDetail=(inner,bottom='')=>`<div class="phone paper"><div class="notch"></div>
+  <div class="abs" style="left:14px;top:56px;color:var(--ink2)">‹ 任务详情</div>
+  <div class="abs" style="left:16px;right:16px;top:90px"><div class="ttl" style="font-size:21px">写周报</div><div class="small" style="margin-bottom:12px">今天 18:00 前 · 工作</div>${inner}
+  <div class="card" style="margin-top:9px"><div class="k">备注</div>整理本周三条进展，附数据截图</div></div>${bottom}</div>`;
+T.push(opt('详情 A · 标题下的整张卡',
+ '<b>像什么</b>：标题下第一张卡，写着「开始专注」和已累计的专注次数、时长。任务和习惯详情都用同一个样子。<b>好处</b>：最显眼，还能顺便展示累计专注，是个小成就。<b>代价</b>：占一张卡的高度。',
+ `<div class="row"><div>${taskDetail(`<div class="card" style="border-color:rgba(244,109,56,.35)"><div style="display:flex;align-items:center;gap:10px">${moonIco(INK,22)}<div><b>开始专注</b><div class="small">已专注 3 次 · 75 分钟</div></div><span style="margin-left:auto;color:var(--ink2)">›</span></div></div>`)}<div class="cap">任务详情</div></div></div>`,true));
+T.push(opt('详情 B · 底部操作栏并列',
+ '<b>像什么</b>：详情页底部固定一排：「完成」和「◔ 专注」并列。<b>好处</b>：拇指最好够到，两个动作本来就是"做这件事"的一前一后；不占内容区。<b>代价</b>：不显示累计数据；习惯详情的底部没有"完成"，要换成"打卡"。',
+ `<div class="row"><div>${taskDetail('',`<div class="abs" style="left:14px;right:14px;bottom:20px;display:flex;gap:10px"><span class="btn" style="flex:1;justify-content:center;padding:11px">完成</span><span class="btn fill" style="flex:1;justify-content:center;padding:11px">${moonIco(MOON,13)} 专注</span></div>`)}<div class="cap">任务详情</div></div></div>`));
+T.push(opt('详情 C · 列表右滑出现「专注」',
+ '<b>像什么</b>：任务行和习惯行左滑，露出「专注」按钮（墨色，不用橙色）。<b>好处</b>：不进详情页就能开始，路径最短；项目里已有滑动行为组件。<b>代价</b>：滑动操作隐藏，要靠用过才知道，适合作为 A 或 B 的补充。',
+ `<div class="row"><div><div class="phone paper"><div class="notch"></div><div class="abs" style="left:18px;top:62px"><div class="ttl">任务</div></div>
+   <div class="abs" style="left:14px;right:14px;top:112px">
+   <div class="row-i" style="margin-bottom:8px"><span class="ck"></span>整理发票</div>
+   <div style="position:relative;margin-bottom:8px;border-radius:12px;overflow:hidden"><div class="swp"><span style="background:var(--ink)">专注</span><span style="background:#B84A3E">删除</span></div><div class="row-i" style="transform:translateX(-108px);padding-left:120px"><span class="ck"></span>写周报</div></div>
+   <div class="row-i"><span class="ck"></span>给妈妈打电话</div></div></div><div class="cap">任务列表 · 左滑</div></div></div>`));
+
+/* ---------- 手机外 ---------- */
+const X=`<div class="opt"><h3>手机外 · 控制中心、锁屏、Siri、Action 按钮</h3><p class="why">现有 3 个控件（语音、记一笔、闪念）已经证明这条路走得通。<b>专注最适合手机外入口</b>：想专注的那一刻，往往不想先解锁、找图标。这一组不用改首页，成本低，建议第二批一起做。</p>
+ <div class="row">
+  <div><div class="panel"><div style="font-size:11px;opacity:.6;margin-bottom:12px">控制中心</div><div class="grid4">
+    <div><div class="tile">◎</div><div class="tl">问 Holo</div></div><div><div class="tile">¥</div><div class="tl">记一笔</div></div><div><div class="tile">✎</div><div class="tl">闪念</div></div>
+    <div class="newt" style="border-radius:22px"><div class="tile" style="background:var(--orange)">${moonIco('#fff',22)}</div><div class="tl">专注</div></div></div></div><div class="cap">控制中心（iOS 18）：点一下直接开始，用上次的时长和皮肤</div></div>
+  <div><div class="phone dark"><div class="notch"></div><div class="abs" style="left:0;right:0;top:92px;text-align:center"><div class="small" style="color:rgba(242,232,210,.7)">12月4日 周四</div><div style="font-family:var(--serif);font-size:56px;font-weight:200;line-height:1.1">9:41</div></div>
+   <div class="abs newt" style="left:34px;bottom:44px;width:50px;height:50px;border-radius:50%;background:rgba(242,232,210,.16);display:grid;place-items:center">${moonIco(MOON,20)}</div>
+   <div class="abs" style="right:34px;bottom:44px;width:50px;height:50px;border-radius:50%;background:rgba(242,232,210,.16);display:grid;place-items:center;font-size:18px">¥</div></div><div class="cap">锁屏底栏的两个按钮之一换成专注</div></div>
+  <div style="max-width:300px"><div class="bubble">“嘿 Siri，开始专注”</div><div class="bubble">“用 Holo 专注 25 分钟”</div><div class="bubble">“Holo，专注写周报 45 分钟” <span class="small">→ 自动绑定任务「写周报」</span></div><div class="bubble" style="background:var(--ink);color:var(--paper)">Action 按钮（iPhone 15 Pro 及以上）：可设为「开始专注」</div><div class="cap" style="text-align:left">Siri 和快捷指令：需要新增 App Shortcuts，目前项目里还没有</div></div>
+ </div></div>`;
+
+/* ---------- 推荐 ---------- */
+const FINAL=`<div class="final"><b>我的推荐组合</b>
+ <ul><li><b>首页：B（并进待办胶囊）+ F（今天页下一件事卡）</b>。B 解决"随时能开始、专注中能回来"，F 解决"选定下一件事就开做"，两者都不动首页骨架。</li>
+ <li><b>详情页：A（整卡）</b>，习惯和任务通用；<b>C（左滑）</b>作为老用户的快捷补充。</li>
+ <li><b>手机外：控制中心 + 锁屏按钮 + Siri</b>，放第二批。</li>
+ <li><b>C（长按光球）</b>可以顺手加，几乎零成本；<b>D（小月亮）和 E（光球翻面）</b>更大胆，特色强但改动首页核心，建议第一版不做，看用户反馈再说。</li></ul></div>`;
+
+document.getElementById('root').innerHTML=
+ `<h2>一、首页入口（6 种）</h2><p class="sec">首页骨架来自现有代码：问候 + 设置、待办胶囊、五角形模块轨道、中央「今天」光球、底部三栏。你说先不进底部导航，所以这里都不动底栏。</p>`+H.join('')+
+ `<h2>二、任务与习惯里的入口（3 种）</h2><p class="sec">习惯详情页用同样的样式，绑定对象换成习惯。</p>`+T.join('')+
+ `<h2>三、手机外的入口</h2>`+X+FINAL;
+</script>
+</body>
+</html>

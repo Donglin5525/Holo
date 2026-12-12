@@ -21,7 +21,7 @@ struct HoloStaggeredAppear: ViewModifier {
             .opacity(appeared || !motion.isActive ? 1 : 0)
             .onAppear {
                 guard !appeared else { return }
-                withAnimation(motion.isActive ? .easeOut(duration: 0.3).delay(Double(max(0, min(index, 3))) * 0.1) : nil) {
+                withAnimation(motion.isActive ? HoloAnimation.replayReveal.delay(HoloAnimation.replayDelay(order: index)) : nil) {
                     appeared = true
                 }
             }

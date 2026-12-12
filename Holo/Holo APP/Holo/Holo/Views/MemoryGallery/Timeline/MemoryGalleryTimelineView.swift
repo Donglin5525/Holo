@@ -831,7 +831,7 @@ enum MemoryGalleryThumbnailCache {
 
     /// 长廊图片最大显示宽≈345pt（3x=1035px）；横幅 fill 裁切只显示图的一部分，
     /// 长边 2400 对常见手机照片/截图都保住显示区清晰度，同时把位图压回可缓存的大小。
-    static let maxPixelSize = 2400
+    nonisolated static let maxPixelSize = 2400
 
     private static func key(for data: Data) -> NSString {
         NSString(string: String(data.hashValue) + "-" + String(data.count))
@@ -845,19 +845,27 @@ enum MemoryGalleryThumbnailCache {
     /// 查缓存 → 后台解码降采样 → 入缓存。首次显示走这条：解码不再堵主线程。
     static func decodeImage(for data: Data) async -> UIImage? {
         if let cached = cachedImage(for: data) { return cached }
-        let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+        let decoded: UIImage? = await Task.detached(priority: .userInitiated) { () -> UIImage? in
             // kCGImageSourceShouldCacheImmediately 在生成缩略图时立即解码像素，
-            // 后台线程把解码做完，主线程拿到的 UIImage 已是可绘制的解码位图。
+            // 后台线程把解码做完，主线程拿到的图像已是可绘制的解码位图。
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let cgImage = CGImageSourceCreateThumbnailAtIndex(
                       source, 0,
                       [kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
                        kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
             else { return nil }
+            #if canImport(UIKit)
             return UIImage(cgImage: cgImage)
+            #else
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            #endif
         }.value
         if let decoded {
+            #if canImport(UIKit)
             let cost = decoded.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+            #else
+            let cost = decoded.cgImage(forProposedRect: nil, context: nil, hints: nil).map { $0.bytesPerRow * $0.height } ?? 0
+            #endif
             cache.setObject(decoded, forKey: key(for: data), cost: cost)
         }
         return decoded
@@ -879,7 +887,11 @@ private struct MemoryGalleryThumbnail: View {
     var body: some View {
         Group {
             if let image {
+                #if canImport(UIKit)
                 Image(uiImage: image).resizable().scaledToFill()
+                #else
+                Image(nsImage: image).resizable().scaledToFill()
+                #endif
             } else {
                 Color.galleryInset
             }

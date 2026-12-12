@@ -29,18 +29,47 @@ struct HoloAIUserSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            HoloAIUserSettingsContent(
-                discoveryState: discoveryState,
-                discoveryService: discoveryService,
-                onOpenMemoryGallery: onOpenMemoryGallery
-            )
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                    Button("关闭") { dismiss() }
-                        .accessibilityIdentifier("settings.holoai.close")
+            if HoloUIRollout.isPersonalV3Enabled() {
+                Self.makePaperContent(
+                    discoveryState: discoveryState,
+                    discoveryService: discoveryService,
+                    onOpenMemoryGallery: onOpenMemoryGallery,
+                    isPushed: false
+                )
+            } else {
+                HoloAIUserSettingsContent(
+                    discoveryState: discoveryState,
+                    discoveryService: discoveryService,
+                    onOpenMemoryGallery: onOpenMemoryGallery
+                )
+                .toolbar {
+                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                        Button("关闭") { dismiss() }
+                            .accessibilityIdentifier("settings.holoai.close")
+                    }
                 }
             }
         }
+    }
+
+    /// 供设置页与对话页共用：集中注入跨模块子页工厂，避免纸本视图文件重复耦合 Views/Thoughts 与 Views/Personal。
+    static func makePaperContent(
+        discoveryState: DiscoverySettingsDetailState,
+        discoveryService: any DiscoveryService,
+        onOpenMemoryGallery: @escaping () -> Void,
+        isPushed: Bool,
+        showsBackButton: Bool = true
+    ) -> HoloAIUserSettingsPaperContent {
+        HoloAIUserSettingsPaperContent(
+            discoveryState: discoveryState,
+            discoveryService: discoveryService,
+            onOpenMemoryGallery: onOpenMemoryGallery,
+            memoryDestination: { AnyView(PersonalMemorySettingsView(onOpenMemoryGallery: onOpenMemoryGallery)) },
+            thoughtOrganizationSheet: { AnyView(ThoughtOrganizationSettingsView()) },
+            thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
+            isPushed: isPushed,
+            showsBackButton: showsBackButton
+        )
     }
 }
 
@@ -102,6 +131,12 @@ struct HoloAIUserSettingsContent: View {
                 replayTogglesCard
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showsProfileEditor) {
             NavigationStack { HoloProfileEditorView() }
         }
@@ -114,7 +149,56 @@ struct HoloAIUserSettingsContent: View {
         .sheet(isPresented: $showsThoughtAIScope) {
             ThoughtAIScopeSettingsView()
         }
+        #endif
     }
+
+    #if os(macOS)
+    private enum MacHoloAIUserSettingsSheet: Identifiable {
+        case profileEditor
+        case thoughtOrganization
+        case aiConsent
+        case thoughtAIScope
+
+        var id: String { String(describing: self) }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacHoloAIUserSettingsSheet?> {
+        Binding(
+            get: {
+                if showsProfileEditor { return .profileEditor }
+                if showsThoughtOrganization { return .thoughtOrganization }
+                if showsAIConsent { return .aiConsent }
+                if showsThoughtAIScope { return .thoughtAIScope }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showsProfileEditor { showsProfileEditor = false; return }
+                if showsThoughtOrganization { showsThoughtOrganization = false; return }
+                if showsAIConsent { showsAIConsent = false; return }
+                if showsThoughtAIScope { showsThoughtAIScope = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacHoloAIUserSettingsSheet) -> some View {
+        switch sheet {
+        case .profileEditor:
+            NavigationStack { HoloProfileEditorView() }
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        case .thoughtOrganization:
+            ThoughtOrganizationSettingsView()
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        case .aiConsent:
+            NavigationStack { AIDataProcessingConsentView() }
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        case .thoughtAIScope:
+            ThoughtAIScopeSettingsView()
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        }
+    }
+    #endif
 
     // MARK: 主条目（首卡无组标题，与 prototype 同构）
 

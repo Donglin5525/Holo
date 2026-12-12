@@ -150,8 +150,8 @@ final class HoloMatterReconciliationCoordinator {
     private let provider: AIProvider
     private let logger = Logger(subsystem: "com.holo.app", category: "MatterReconciliation")
 
-    init(repository: HoloMatterRepository = .shared, provider: AIProvider? = nil) {
-        self.repository = repository
+    init(repository: HoloMatterRepository? = nil, provider: AIProvider? = nil) {
+        self.repository = repository ?? .shared
         self.provider = provider ?? HoloBackendAIProvider()
     }
 

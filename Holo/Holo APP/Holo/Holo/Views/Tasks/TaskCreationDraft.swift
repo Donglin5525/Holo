@@ -10,7 +10,7 @@ import Foundation
 import Combine
 
 /// 新增入口上下文（方案 §5.2 各入口预填表；多视图 §7.1 补计划时段）
-struct TaskCreationContext: Equatable {
+nonisolated struct TaskCreationContext: Equatable {
     /// 重要性预填（象限新增时非 unknown）
     var importance: TaskImportance = .unknown
     /// 紧急方式预填（象限新增为手动；普通新增双未判断 → 待确认，2026-11-05）
@@ -76,9 +76,34 @@ final class TaskCreationDraft: ObservableObject {
         userEdited = true
     }
 
-    /// 空白草稿：标题空白且用户没有编辑过任何字段（预填上下文不算编辑）
+    /// 空白草稿：标题与备注均为空白，且所有可选字段均与初始预填上下文一致
+    /// （即使用户输入后又删空、或点选后又取消，仍判定为空白，不误弹放弃确认）
     var isBlank: Bool {
-        !userEdited && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard importance == context.importance else { return false }
+        guard urgencyMode == context.urgencyMode else { return false }
+        guard listID == context.listID else { return false }
+
+        let initialHasDue = context.dueDate != nil
+        if hasDueDate != initialHasDue { return false }
+        if let initialDue = context.dueDate, hasDueDate {
+            if dueIsAllDay != context.dueIsAllDay { return false }
+            if !previewCalendar.isDate(dueDate, equalTo: initialDue, toGranularity: .minute) {
+                return false
+            }
+        }
+
+        let initialHasPlanned = context.plannedStart != nil && context.plannedEnd != nil
+        if hasPlannedRange != initialHasPlanned { return false }
+        if let initialStart = context.plannedStart, let initialEnd = context.plannedEnd, hasPlannedRange {
+            if !previewCalendar.isDate(plannedStart, equalTo: initialStart, toGranularity: .minute)
+                || !previewCalendar.isDate(plannedEnd, equalTo: initialEnd, toGranularity: .minute) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// 提交标题：去首尾空白与换行后非空才可保存（方案 §5.1）

@@ -205,18 +205,15 @@ struct HoloSheetScaffold<Content: View, PrimaryAccessory: View>: View {
         .disabled(primaryDisabled)
     }
 
-    /// 底栏衬底：默认 ultraThinMaterial；传 footerBackground 时为实底（可关闭顶部发丝线）
+    /// 底栏衬底：默认使用实体工具背景 + 顶部 0.5 发丝线（避免深色模式下 ultraThinMaterial 产生灰雾）
     @ViewBuilder
     private var footerBackdrop: some View {
-        if let footerBackground {
-            ZStack(alignment: .top) {
-                Rectangle().fill(footerBackground)
-                if footerShowsDivider {
-                    Rectangle().fill(Color.holoToolBorder).frame(height: 0.5)
-                }
+        let fillColor = footerBackground ?? Color.holoToolBackground
+        ZStack(alignment: .top) {
+            Rectangle().fill(fillColor)
+            if footerShowsDivider {
+                Rectangle().fill(Color.holoToolBorder).frame(height: 0.5)
             }
-        } else {
-            Rectangle().fill(.ultraThinMaterial)
         }
     }
 }

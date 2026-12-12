@@ -8,7 +8,7 @@
 import SwiftUI
 
 /// 日历视图聚合的 5 个模块
-enum CalendarModule: String, CaseIterable, Identifiable, Hashable {
+nonisolated enum CalendarModule: String, CaseIterable, Identifiable, Hashable, Sendable {
     case finance
     case habit
     case todo
@@ -30,6 +30,7 @@ enum CalendarModule: String, CaseIterable, Identifiable, Hashable {
 
     /// 模块代表色（与 Holo 设计系统一致）
     /// 说明：项目里记账/待办原都占橙，日历分色场景会撞，故待办改靛蓝（取自记账分类色「购物」）
+    @MainActor
     var color: Color {
         switch self {
         case .finance: return .holoPrimary   // 橙 #F46D38

@@ -179,32 +179,42 @@ final class HoloPlusGateTests: XCTestCase {
 
     func testPaywallPresentationHighlightsDeepAnalysis1PerDay() {
         let presentation = HoloPlusPaywallPresentation.make(for: .deepAnalysis)
-        XCTAssertEqual(presentation.items.count, 4)
+        XCTAssertEqual(presentation.items.count, 2)
         XCTAssertTrue(presentation.items[0].isFeatured)
-        XCTAssertTrue(presentation.items[0].title.contains("1 次"))
-        XCTAssertTrue(presentation.items[0].title.contains("10 次"))
-        // 去重校验：后续 3 条不应重复出现同类别
+        XCTAssertEqual(presentation.items[0].axis, .credits)
+        XCTAssertTrue(presentation.items[0].title.contains("1,000"))
+        // 去重校验：第二条不应重复出现同类别
         let trailingAxes = presentation.items.dropFirst().map(\.axis)
         XCTAssertFalse(trailingAxes.contains(presentation.items[0].axis))
     }
 
     func testPaywallPresentationHighlightsFinanceForBudgetGate() {
         let presentation = HoloPlusPaywallPresentation.make(for: .budget)
-        XCTAssertEqual(presentation.items.count, 4)
+        XCTAssertEqual(presentation.items.count, 2)
         XCTAssertTrue(presentation.items[0].isFeatured)
         XCTAssertEqual(presentation.items[0].axis, .finance)
-        XCTAssertTrue(presentation.items[0].title.contains("预算"))
+        XCTAssertTrue(presentation.items[0].title.contains("财务"))
     }
 
     func testBenefitComparisonTableAlignsWithDeepAnalysisAndAllLocalGates() {
         let all = HoloPlusBenefits.all
-        let deepAnalysis = all.first { $0.name == "深度洞察" }
-        XCTAssertEqual(deepAnalysis?.freeValue, .text("1 次/天"))
-        XCTAssertEqual(deepAnalysis?.plusValue, .text("10 次/天"))
+        XCTAssertEqual(all.count, 8)
+        let credits = all.first { $0.name == "AI 积分额度" }
+        XCTAssertEqual(credits?.freeValue, .text("60 / 月"))
+        XCTAssertEqual(credits?.plusValue, .text("1,000 / 月"))
 
-        let requiredNames = ["账单智能导入", "预算管理", "财务分期", "自定义账单周期", "信用卡还款提醒", "习惯补签"]
+        let requiredNames = [
+            "AI 积分额度",
+            "单条语音时长",
+            "账单智能导入",
+            "「一个发现」",
+            "AI 记忆跨度",
+            "财务进阶工具",
+            "4 类桌面小组件",
+            "习惯连胜保护",
+        ]
         for name in requiredNames {
-            XCTAssertTrue(all.contains { $0.name == name }, "完整权益表漏掉了实际拦截项：\(name)")
+            XCTAssertTrue(all.contains { $0.name == name }, "精简权益表缺少项目：\(name)")
         }
     }
 }
@@ -448,3 +458,139 @@ final class HoloTopSheetPresenterTests: XCTestCase {
     }
 }
 #endif
+
+// MARK: - 统一月度积分池跨端契约测试
+
+@MainActor
+final class SubscriptionCreditsContractTests: XCTestCase {
+
+    func testDecodeSubscriptionStatusWithUnifiedCreditsAndVisionQuota() throws {
+        // 响应形状真源：HoloBackend/src/app.js buildSubscriptionStatus()
+        let json = """
+        {
+          "tier": "free",
+          "isPlusActive": false,
+          "productId": null,
+          "expiresAt": null,
+          "source": "acceptance",
+          "acceptanceMode": "free",
+          "products": {
+            "plusMonthly": "com.holo.plus.monthly",
+            "plusYearly": "com.holo.plus.yearly"
+          },
+          "quotas": {
+            "credits": {
+              "limit": 60,
+              "used": 12,
+              "remaining": 48,
+              "period": "month",
+              "resetAt": "2027-01-01T00:00:00+08:00"
+            },
+            "vision": {
+              "limit": 60,
+              "used": 12,
+              "remaining": 48,
+              "period": "month",
+              "resetAt": "2027-01-01T00:00:00+08:00"
+            },
+            "asr": {
+              "limit": 60,
+              "used": 12,
+              "remaining": 48,
+              "period": "month",
+              "resetAt": "2027-01-01T00:00:00+08:00",
+              "maxSeconds": 60
+            }
+          }
+        }
+        """
+
+        let response = try JSONDecoder().decode(HoloSubscriptionStatusResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(response.tier, "free")
+        XCTAssertFalse(response.isPlusActive)
+        XCTAssertEqual(response.quotas["credits"]?.limit, 60)
+        XCTAssertEqual(response.quotas["credits"]?.used, 12)
+        XCTAssertEqual(response.quotas["credits"]?.remaining, 48)
+        XCTAssertEqual(response.quotas["credits"]?.period, "month")
+        XCTAssertEqual(response.quotas["vision"]?.remaining, 48)
+        XCTAssertEqual(response.quotas["asr"]?.maxSeconds, 60)
+
+        let state = HoloEntitlementState.shared
+        state.apply(status: response)
+        XCTAssertEqual(state.creditQuota.limit, 60)
+        XCTAssertEqual(state.creditQuota.remaining, 48)
+        XCTAssertEqual(state.currentAsrMaxSeconds, 60)
+    }
+
+    func testDecodeQuotaExceededErrorUsesCalmMonthlyCreditsCopyWithoutRateTable() throws {
+        // 响应形状真源：HoloBackend/src/app.js quotaExceededError()
+        let freeJson = """
+        {
+          "error": {
+            "code": "QUOTA_EXCEEDED",
+            "message": "Membership quota exceeded",
+            "quotaType": "credits",
+            "tier": "free",
+            "limit": 60,
+            "used": 60,
+            "remaining": 0,
+            "resetAt": "2027-01-01T00:00:00+08:00",
+            "period": "month",
+            "upgradeAvailable": true
+          }
+        }
+        """
+        let plusJson = """
+        {
+          "error": {
+            "code": "QUOTA_EXCEEDED",
+            "message": "Membership quota exceeded",
+            "quotaType": "credits",
+            "tier": "plus",
+            "limit": 1000,
+            "used": 1000,
+            "remaining": 0,
+            "resetAt": "2027-01-01T00:00:00+08:00",
+            "period": "month",
+            "upgradeAvailable": false
+          }
+        }
+        """
+
+        let freeError = try XCTUnwrap(HoloQuotaError.decode(from: Data(freeJson.utf8)))
+        let plusError = try XCTUnwrap(HoloQuotaError.decode(from: Data(plusJson.utf8)))
+
+        XCTAssertTrue(freeError.upgradeAvailable)
+        XCTAssertTrue(freeError.userMessage.contains("1,000"))
+        XCTAssertFalse(freeError.userMessage.contains("/次"))
+
+        XCTAssertFalse(plusError.upgradeAvailable)
+        XCTAssertTrue(plusError.userMessage.contains("下月 1 日"))
+        XCTAssertFalse(plusError.userMessage.contains("/次"))
+    }
+
+    func testScreenshotCapturePaywallPresentationAnd8BenefitsHaveNoPerActionPrices() {
+        let presentation = HoloPlusPaywallPresentation.make(for: .screenshotCapture)
+        XCTAssertEqual(presentation.items.count, 2)
+        XCTAssertEqual(presentation.items[0].axis, .credits)
+        XCTAssertTrue(presentation.items[0].title.contains("1,000"))
+
+        XCTAssertEqual(HoloPlusBenefits.all.count, 8)
+        for item in HoloPlusBenefits.all {
+            XCTAssertFalse(item.name.contains("/次"))
+        }
+    }
+
+    func testAPIRequestAttachesUnifiedCreditsQuotaModeHeader() throws {
+        let request = APIRequest(
+            baseURL: "https://example.invalid",
+            path: "/v1/ai/vision/capture",
+            method: .post
+        )
+        let urlRequest = try request.toURLRequest()
+        XCTAssertEqual(
+            urlRequest.value(forHTTPHeaderField: APIRequest.quotaModeHeader),
+            APIRequest.quotaModeCreditsValue
+        )
+    }
+}

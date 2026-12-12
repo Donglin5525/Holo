@@ -22,14 +22,20 @@ struct TaskRowActionHandlers {
     let onDelete: (TaskRecordSnapshot) -> Void
     let onToggleCheckItem: (TaskRecordSnapshot, CheckItemSnapshot) -> Void
     let onAddCheckItem: (TaskRecordSnapshot, String) -> Bool
+    /// 方案 A：长按菜单第一项 & 左滑快捷入口「对 Holo 说」
+    var onVoiceAction: ((TaskRecordSnapshot) -> Void)? = nil
 }
 
 // MARK: - 任务行
 
 enum TaskExperienceRowLayout {
     static let horizontalInset: CGFloat = 14
-    static let gap: CGFloat = 14
+    /// 勾选圈靠左贴在 44pt 热区内，文字紧随（纸页化：圈与标题间视觉距约 26pt）
+    static let gap: CGFloat = 4
     static let actionSide: CGFloat = 44
+    /// 勾选圈直径与描边（纸页化：墨色细线圈）
+    static let ringDiameter: CGFloat = 22
+    static let ringLineWidth: CGFloat = 1.2
     static let textInset: CGFloat = horizontalInset + actionSide + gap
 }
 
@@ -43,6 +49,8 @@ struct TaskExperienceRow: View {
 
     /// 是否已加入今日安排（长按菜单文案与动作状态化）
     var isInTodayPlan: Bool = false
+    /// 行左右内边距：纸页列表（通栏发丝线、无卡）传 0，与分组头对齐
+    var horizontalInset: CGFloat = TaskExperienceRowLayout.horizontalInset
 
     let onToggleCompletion: () -> Void
     let onOpenDetail: () -> Void
@@ -73,7 +81,7 @@ struct TaskExperienceRow: View {
         HStack(alignment: .top, spacing: TaskExperienceRowLayout.gap) {
             // 进度环：点=完成/撤回整卡；弧=子任务进度（无子任务是细空环）
             Button(action: onToggleCompletion) {
-                progressRing.frame(width: TaskExperienceRowLayout.actionSide, height: TaskExperienceRowLayout.actionSide, alignment: .top)
+                progressRing.frame(width: TaskExperienceRowLayout.actionSide, height: TaskExperienceRowLayout.actionSide, alignment: .topLeading)
                     .contentShape(Rectangle())
             }
                 .buttonStyle(.plain)
@@ -90,13 +98,13 @@ struct TaskExperienceRow: View {
                     }
                     withAnimation(HoloAnimation.snappy) { isExpanded.toggle() }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         // 完成即划掉：墨线从左往右划过标题，划完文字淡为完成色（审美七项 P2）
                         HoloInkStrikeText(
                             text: member.title,
                             isStruck: isCompleting || isCompleted,
-                            font: .system(.body).weight(.semibold),
-                            activeColor: .holoTextPrimary,
+                            font: .system(.body),
+                            activeColor: .holoToolText,
                             doneColor: .holoToolTextSecondary,
                             strikeColor: .holoToolText.opacity(0.75)
                         )
@@ -107,7 +115,7 @@ struct TaskExperienceRow: View {
                         // 唯一辅助信息：历史行报完成时间；进行中报截止（今天橙/逾期红）
                         if let auxiliary = auxiliaryText {
                             Text(auxiliary.text)
-                                .holoText(.metadata)
+                                .font(.caption)
                                 .foregroundColor(auxiliary.color)
                         }
 
@@ -136,8 +144,8 @@ struct TaskExperienceRow: View {
                 .accessibilityLabel(isExpanded ? String(localized: "收起子任务") : String(localized: "展开子任务"))
             }
         }
-        .padding(.horizontal, TaskExperienceRowLayout.horizontalInset)
-        .padding(.vertical, 14)
+        .padding(.horizontal, horizontalInset)
+        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .contextMenu { rowActions }
         .opacity(isCompleting ? 0.55 : 1)
@@ -150,24 +158,24 @@ struct TaskExperienceRow: View {
         let fraction = items.isEmpty ? 0 : Double(items.filter(\.isChecked).count) / Double(items.count)
         return ZStack {
             Circle()
-                .stroke(Color.holoToolTextSecondary.opacity(0.24), lineWidth: 1.2)
+                .strokeBorder(Color.holoToolText.opacity(0.85), lineWidth: TaskExperienceRowLayout.ringLineWidth)
             if !items.isEmpty {
                 // 至少留一粒起点弧：0 完成也能看出「这行有进度系统」
                 Circle()
                     .trim(from: 0, to: max(fraction, 0.05))
-                    .stroke(Color.holoTextPrimary,
-                            style: StrokeStyle(lineWidth: 3.2, lineCap: .round))
+                    .stroke(Color.holoToolText,
+                            style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(HoloAnimation.snappy, value: fraction)
             }
             if isCompleting || isCompleted {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(.holoTextPrimary)
+                    .foregroundColor(.holoToolText)
             }
         }
-        .frame(width: 26, height: 26)
-        .padding(.top, 1)
+        .frame(width: TaskExperienceRowLayout.ringDiameter, height: TaskExperienceRowLayout.ringDiameter)
+        .padding(.top, 11)
         .contentShape(Circle())
     }
 
@@ -266,8 +274,9 @@ struct TaskExperienceRow: View {
         if isOverdueRow {
             return (natural + String(localized: " · 已逾期"), .holoToolError)
         }
+        // 今天到期用墨色（不再用品牌橙：一页的橙只留给主操作钮）
         if calendar.isDateInToday(due) {
-            return (natural, .holoPrimary)
+            return (natural, .holoToolText)
         }
         return (natural, .holoToolTextSecondary)
     }
@@ -374,23 +383,28 @@ struct TaskDueQuickEditSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Toggle(String(localized: "设置截止"), isOn: $hasDue)
-                if hasDue {
-                    Toggle(String(localized: "全天"), isOn: $isAllDay)
-                    if isAllDay {
-                        DatePicker(String(localized: "截止日期"), selection: $dueDate, displayedComponents: [.date])
-                            .environment(\.locale, Locale(identifier: "zh_CN"))
-                    } else {
-                        DatePicker(String(localized: "截止时间"), selection: $dueDate)
-                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                Group {
+                    Toggle(String(localized: "设置截止"), isOn: $hasDue)
+                    if hasDue {
+                        Toggle(String(localized: "全天"), isOn: $isAllDay)
+                        if isAllDay {
+                            DatePicker(String(localized: "截止日期"), selection: $dueDate, displayedComponents: [.date])
+                                .environment(\.locale, Locale(identifier: "zh_CN"))
+                        } else {
+                            DatePicker(String(localized: "截止时间"), selection: $dueDate)
+                                .environment(\.locale, Locale(identifier: "zh_CN"))
+                        }
+                    }
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.holoCaption)
+                            .foregroundColor(.holoToolError)
                     }
                 }
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.holoCaption)
-                        .foregroundColor(.holoToolError)
-                }
+                .listRowBackground(Color.holoToolSurface)
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(String(localized: "截止日期"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -405,7 +419,8 @@ struct TaskDueQuickEditSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        // Form 容器无法量自然高度，补全屏档避免开启截止或报错时半屏装不下
+        .presentationDetents([.medium, .large])
     }
 
     private func save() {
@@ -437,6 +452,8 @@ struct TaskPlannedRangeQuickSheet: View {
     let snapshot: TaskRecordSnapshot
     /// 新安排的默认日期（日历待安排入口传当前选中日，§5.3；nil=今天）
     var defaultDay: Date? = nil
+    /// 从时间轴空档进入时预填的起始时间（优先于 defaultDay 默认刻度）
+    var preferredStart: Date? = nil
     /// 保存成功回执（携带新计划日；调用方据此定位日历）
     var onApplied: ((Date?) -> Void)? = nil
     /// 旧兼容回调（成功后 reload）
@@ -455,16 +472,23 @@ struct TaskPlannedRangeQuickSheet: View {
         repository: TodoRepository,
         snapshot: TaskRecordSnapshot,
         defaultDay: Date? = nil,
+        preferredStart: Date? = nil,
         onApplied: ((Date?) -> Void)? = nil,
         onDone: (() -> Void)? = nil
     ) {
         self.repository = repository
         self.snapshot = snapshot
         self.defaultDay = defaultDay
+        self.preferredStart = preferredStart
         self.onApplied = onApplied
         self.onDone = onDone
-        // 有现成计划默认原日期；新安排默认选中日（无则今天）的默认时段（§5.3）
-        if snapshot.hasValidPlannedRange,
+        // 有现成计划默认原日期；有 preferredStart（空档排入）默认起一小时；否则走 defaultDay 默认时段
+        if let preferredStart {
+            let cal = TaskAnalyticsPeriod.makeCalendar()
+            let dayEnd = PlannedRangeContract.dayEnd(from: preferredStart, calendar: cal)
+            _start = State(initialValue: preferredStart)
+            _end = State(initialValue: min(preferredStart.addingTimeInterval(3600), dayEnd))
+        } else if snapshot.hasValidPlannedRange,
            let taskStart = repository.findTask(by: snapshot.id)?.plannedStart,
            let taskEnd = repository.findTask(by: snapshot.id)?.plannedEnd {
             _start = State(initialValue: taskStart)
@@ -489,54 +513,59 @@ struct TaskPlannedRangeQuickSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text("\(snapshot.title)")
-                        .font(.holoBody.weight(.medium))
-                        .foregroundColor(.holoTextPrimary)
-                    Text("此次只调整计划，截止时间保持为：\(dueSummary)")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-                }
-                Section {
-                    DatePicker(String(localized: "计划日期"), selection: dateBinding, displayedComponents: [.date])
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
-                    DatePicker(String(localized: "开始"), selection: $start, displayedComponents: [.hourAndMinute])
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
-                    DatePicker(String(localized: "结束"), selection: $end, displayedComponents: [.hourAndMinute])
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
-                    if !isValid {
-                        Label(String(localized: "结束时间需晚于开始时间，且安排在同一天。"), systemImage: "exclamationmark.triangle")
-                            .font(.holoCaption)
-                            .foregroundColor(.holoToolError)
-                    }
-                    if let unavailableMessage {
-                        Label(unavailableMessage, systemImage: "exclamationmark.triangle")
-                            .font(.holoCaption)
-                            .foregroundColor(.holoToolError)
-                    }
-                }
-                if let warning = warningsText {
+                Group {
                     Section {
-                        Text(warning)
+                        Text("\(snapshot.title)")
+                            .font(.holoBody.weight(.medium))
+                            .foregroundColor(.holoTextPrimary)
+                        Text("此次只调整计划，截止时间保持为：\(dueSummary)")
                             .font(.holoCaption)
                             .foregroundColor(.holoTextSecondary)
                     }
-                }
-                if let errorMessage {
                     Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
-                            .font(.holoCaption)
-                            .foregroundColor(.holoToolError)
+                        DatePicker(String(localized: "计划日期"), selection: dateBinding, displayedComponents: [.date])
+                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                        DatePicker(String(localized: "开始"), selection: $start, displayedComponents: [.hourAndMinute])
+                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                        DatePicker(String(localized: "结束"), selection: $end, displayedComponents: [.hourAndMinute])
+                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                        if !isValid {
+                            Label(String(localized: "结束时间需晚于开始时间，且安排在同一天。"), systemImage: "exclamationmark.triangle")
+                                .font(.holoCaption)
+                                .foregroundColor(.holoToolError)
+                        }
+                        if let unavailableMessage {
+                            Label(unavailableMessage, systemImage: "exclamationmark.triangle")
+                                .font(.holoCaption)
+                                .foregroundColor(.holoToolError)
+                        }
                     }
-                }
-                if hasExistingPlan {
-                    Section {
-                        Button(role: .destructive, action: clearPlan) {
-                            Text("移除计划时间")
+                    if let warning = warningsText {
+                        Section {
+                            Text(warning)
+                                .font(.holoCaption)
+                                .foregroundColor(.holoTextSecondary)
+                        }
+                    }
+                    if let errorMessage {
+                        Section {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle")
+                                .font(.holoCaption)
+                                .foregroundColor(.holoToolError)
+                        }
+                    }
+                    if hasExistingPlan {
+                        Section {
+                            Button(role: .destructive, action: clearPlan) {
+                                Text("移除计划时间")
+                            }
                         }
                     }
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(hasExistingPlan ? String(localized: "调整计划时间") : String(localized: "安排时间"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -716,9 +745,13 @@ struct TaskExperienceSearchView: View {
                 } else {
                     List(results) { snapshot in
                         searchRow(snapshot)
+                            .listRowBackground(Color.holoToolSurface)
                     }
+                    .holoFormSurface()
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(String(localized: "搜索任务"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

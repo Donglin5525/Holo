@@ -61,11 +61,11 @@ struct QuickTagBar: View {
 
 extension Color {
     static var transactionKeypadTrayBackground: Color {
-        Color.holoCardBackground
+        Color.holoToolBackground
     }
 
     static var transactionQuickTagBarBackground: Color {
-        Color.holoCardBackground
+        Color.holoToolBackground
     }
 
     static var transactionQuickTagChipBackground: Color {
@@ -104,16 +104,12 @@ struct QuickTagChip: View {
                     .font(.holoLabel)
                     .lineLimit(1)
             }
-            .foregroundColor(.holoTextPrimary)
+            .foregroundColor(.holoToolText)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(
+            .overlay(
                 Capsule()
-                    .fill(Color.transactionQuickTagChipBackground)
-                    .overlay(
-                        Capsule()
-                            .stroke(Color.holoBorder.opacity(0.9), lineWidth: 1)
-                    )
+                    .stroke(Color.holoToolBorder, lineWidth: 0.5)
             )
             // 标签内容来自用户数据，横向滚动时按内容取宽，避免首字符被压缩裁掉
             .fixedSize(horizontal: true, vertical: false)

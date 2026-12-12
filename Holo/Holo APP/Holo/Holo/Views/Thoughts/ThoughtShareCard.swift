@@ -10,6 +10,10 @@
 
 import SwiftUI
 import CoreData
+import UniformTypeIdentifiers
+#if !canImport(UIKit)
+import AppKit
+#endif
 
 // MARK: - 分享卡（渲染目标）
 
@@ -378,8 +382,7 @@ struct ThoughtShareSheet: View {
                     ) {
                         actionLabel(title: String(localized: "分享图片"), icon: "square.and.arrow.up", filled: true)
                     }
-                    // 保存到相册仅 iOS：macOS 无相册写入 API，原先只弹 Mac 上不可见
-                    // 的 toast（等于按钮点了没反应），Mac 上不渲染该按钮
+                    // Mac 版提供原生「复制图片」和「存为图片」，iOS 提供「保存到相册」
                     #if canImport(UIKit)
                     Button {
                         saveToAlbum(renderedImage)
@@ -391,12 +394,40 @@ struct ThoughtShareSheet: View {
                         )
                     }
                     .disabled(saveState == .saved)
+                    #else
+                    Button {
+                        copyImageToPasteboard(renderedImage)
+                    } label: {
+                        actionLabel(
+                            title: String(localized: "复制图片"),
+                            icon: "doc.on.doc",
+                            filled: false
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        saveImageWithPanel(renderedImage)
+                    } label: {
+                        actionLabel(
+                            title: saveState == .saved ? String(localized: "已保存") : String(localized: "存为图片"),
+                            icon: saveState == .saved ? "checkmark" : "square.and.arrow.down",
+                            filled: false
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(saveState == .saved)
                     #endif
                 } else {
                     actionLabel(title: String(localized: "分享图片"), icon: "square.and.arrow.up", filled: true)
                         .opacity(0.4)
                     #if canImport(UIKit)
                     actionLabel(title: String(localized: "保存到相册"), icon: "square.and.arrow.down", filled: false)
+                        .opacity(0.4)
+                    #else
+                    actionLabel(title: String(localized: "复制图片"), icon: "doc.on.doc", filled: false)
+                        .opacity(0.4)
+                    actionLabel(title: String(localized: "存为图片"), icon: "square.and.arrow.down", filled: false)
                         .opacity(0.4)
                     #endif
                 }
@@ -558,9 +589,51 @@ struct ThoughtShareSheet: View {
             Unmanaged.passRetained(target).toOpaque())
     }
 #else
-    /// macOS：无系统相册写入 API；保存按钮给出如实反馈（Phase A）
-    private func saveToAlbum(_ image: UIImage) {
-        HoloToastCenter.shared.show(String(localized: "Mac 版暂不支持保存到相册"), type: .warning)
+    private func copyImageToPasteboard(_ image: UIImage) {
+        guard let pngData = pngRepresentation(of: image) else {
+            HoloToastCenter.shared.show(String(localized: "复制图片失败"), type: .error)
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+        HoloToastCenter.shared.show(String(localized: "已复制图片到剪贴板"), type: .success)
+    }
+
+    private func saveImageWithPanel(_ image: UIImage) {
+        guard let pngData = pngRepresentation(of: image) else {
+            HoloToastCenter.shared.show(String(localized: "生成图片失败"), type: .error)
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "Holo-想法.png"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                do {
+                    try pngData.write(to: url, options: .atomic)
+                    saveState = .saved
+                    HoloToastCenter.shared.show(String(localized: "已保存图片"), type: .success)
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    saveState = .idle
+                } catch {
+                    HoloToastCenter.shared.show(String(localized: "保存失败：\(error.localizedDescription)"), type: .error)
+                }
+            }
+        }
+    }
+
+    private func pngRepresentation(of image: NSImage) -> Data? {
+        if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            return NSBitmapImageRep(cgImage: cgImage).representation(using: .png, properties: [:])
+        }
+        if let tiffData = image.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiffData) {
+            return rep.representation(using: .png, properties: [:])
+        }
+        return nil
     }
 #endif
 }

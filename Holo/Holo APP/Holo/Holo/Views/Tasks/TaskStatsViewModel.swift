@@ -18,6 +18,7 @@ import Combine
 final class TaskStatsViewModel: ObservableObject {
 
     // MARK: - 期间状态
+    private static let weekStartDayKey = "taskStatsWeekStartDay"
 
     enum PeriodKind: String, CaseIterable {
         case week, month, year, custom
@@ -39,6 +40,8 @@ final class TaskStatsViewModel: ObservableObject {
     @Published var yearAnchor: Date = Date()
     @Published var customStart: Date = Calendar.current.date(byAdding: .day, value: -6, to: Calendar.current.startOfDay(for: Date())) ?? Date()
     @Published var customEnd: Date = Calendar.current.startOfDay(for: Date())
+    @Published private(set) var weekStartDay =
+        Weekday(rawValue: UserDefaults.standard.integer(forKey: TaskStatsViewModel.weekStartDayKey)) ?? .monday
 
     var period: TaskAnalyticsPeriod {
         switch kind {
@@ -76,8 +79,17 @@ final class TaskStatsViewModel: ObservableObject {
     private let service = TaskAnalyticsService.shared
     private let todayRepository = HoloTodayPlanRepository(context: CoreDataStack.shared.viewContext)
     private var cancellables: Set<AnyCancellable> = []
+    private var isPresentationVisible = true
+    private var needsReloadWhileHidden = false
 
-    var calendar: Calendar { TaskAnalyticsPeriod.makeCalendar() }
+    var calendar: Calendar { TaskAnalyticsPeriod.makeCalendar(firstWeekday: weekStartDay.rawValue) }
+
+    func setWeekStartDay(_ day: Weekday) {
+        guard day != weekStartDay else { return }
+        weekStartDay = day
+        UserDefaults.standard.set(day.rawValue, forKey: Self.weekStartDayKey)
+        reload()
+    }
 
     init() {
         // 期间一切变化（含自定义起止日）→ 全部内容一起重算（§7.2 末段）。
@@ -100,7 +112,14 @@ final class TaskStatsViewModel: ObservableObject {
         // 数据变化刷新（保存/完成/归档/删除/云端合并，§7.10）
         NotificationCenter.default.publisher(for: .todoDataDidChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reload(markUpdated: true) }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if self.isPresentationVisible {
+                    self.reload(markUpdated: true)
+                } else {
+                    self.needsReloadWhileHidden = true
+                }
+            }
             .store(in: &cancellables)
 
         #if canImport(UIKit)
@@ -110,20 +129,39 @@ final class TaskStatsViewModel: ObservableObject {
         #endif
         NotificationCenter.default.publisher(for: activeName)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reload(markUpdated: true) }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if self.isPresentationVisible {
+                    self.reload(markUpdated: true)
+                } else {
+                    self.needsReloadWhileHidden = true
+                }
+            }
             .store(in: &cancellables)
+    }
+
+    func setPresentationVisible(_ visible: Bool) {
+        guard visible != isPresentationVisible else { return }
+        isPresentationVisible = visible
+        if visible && needsReloadWhileHidden {
+            needsReloadWhileHidden = false
+            reload(markUpdated: true)
+        }
     }
 
     // MARK: - 加载
 
     func reload(markUpdated: Bool = false) {
+        // 日期选择器可以暂时填反起止；保留已显示的统计，等日期有效再计算。
+        guard canUseSelectedPeriod else { return }
         let version = service.nextRequestVersion()
+        let calendar = self.calendar
         isLoading = result == nil
         do {
             let loaded = try service.load(period: period, calendar: calendar)
             guard service.isCurrent(version) else { return } // 旧响应丢弃（§9.10）
             result = loaded
-            reloadTodayPlanWeek(from: loaded)
+            reloadTodayPlanWeek(from: loaded, calendar: calendar)
             isLoading = false
             loadFailed = false
             if markUpdated {
@@ -145,41 +183,44 @@ final class TaskStatsViewModel: ObservableObject {
 
     /// 逐日读 Today 计划 head：显式计划日的 entries 数为「计划」，
     /// entries 中完成时间落当日的为「完成」；无计划/继承基础/不可读 = nil 日。
-    private func reloadTodayPlanWeek(from loaded: TaskAnalyticsService.Result) {
+    private func reloadTodayPlanWeek(from loaded: TaskAnalyticsService.Result, calendar: Calendar) {
         guard case .week = kind else {
             todayPlanWeek = nil
             return
         }
         let timeZone = calendar.timeZone
         var days: [TodayPlanDay?] = []
-        var cursor = loaded.analytics.start
-        while cursor < loaded.analytics.endExclusive {
-            let scope = HoloTodayDayScope(referenceTime: cursor, calendar: calendar, timeZone: timeZone)
+        for bucket in loaded.analytics.buckets {
+            let scope = HoloTodayDayScope(referenceTime: bucket.start, calendar: calendar, timeZone: timeZone)
             if case .active(let payload, _) = todayRepository.currentPlan(scope: scope).state,
                payload.selectionMode == .explicit {
                 let done = payload.entries.filter { entry in
                     guard let record = loaded.recordsByID[entry.taskID],
                           let completedAt = record.completedAt else { return false }
-                    return completedAt >= scope.dayStart && completedAt < scope.dayEnd
+                    return completedAt >= bucket.start && completedAt < bucket.endExclusive
                 }.count
                 days.append(TodayPlanDay(date: scope.dayStart, planned: payload.entries.count, done: done))
             } else {
                 days.append(nil)
             }
-            cursor = calendar.date(byAdding: .day, value: 1, to: cursor)!
         }
         todayPlanWeek = TodayPlanWeek(days: days)
     }
 
     // MARK: - 周期切换（左右箭头，§7.2）
 
-    var canGoPrevious: Bool { true }
+    private var canUseSelectedPeriod: Bool {
+        kind != .custom || customValidationMessage == nil
+    }
+
+    var canGoPrevious: Bool { canUseSelectedPeriod }
 
     var canGoNext: Bool {
-        TaskAnalyticsPeriodResolver.nextAllowed(period, asOf: Date(), calendar: calendar)
+        canUseSelectedPeriod && TaskAnalyticsPeriodResolver.nextAllowed(period, asOf: Date(), calendar: calendar)
     }
 
     func goPrevious() {
+        guard canGoPrevious else { return }
         let previous = TaskAnalyticsPeriodResolver.previous(of: period, calendar: calendar)
         apply(previous)
     }
@@ -229,7 +270,6 @@ final class TaskStatsViewModel: ObservableObject {
     /// 「截至」信息独立为 asOfTitle 分层展示，避免长串括号混排不受控折行出孤行
     var rangeTitle: String {
         guard let analytics else { return "" }
-        let calendar = TaskAnalyticsPeriod.makeCalendar()
         let startFormatter = DateFormatter()
         startFormatter.locale = Locale(identifier: "zh_CN")
         startFormatter.dateFormat = "yyyy年M月d日"

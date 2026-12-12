@@ -214,6 +214,11 @@ struct DirectionalChartGestureOverlay: View {
     var body: some View {
         Color.clear
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                if case .active(let location) = phase, !hasBegunChildGesture {
+                    onChanged(location)
+                }
+            }
             .gesture(
                 DragGesture(minimumDistance: 1)
                     .onChanged { value in

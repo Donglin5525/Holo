@@ -110,6 +110,24 @@ struct HoloDefaultHealthDataSource: HoloHealthDataSource {
         }
     }
 
+    func vitalsRecords(timeRange: HoloAgentTimeRange?) async -> [HoloHealthVitalsRecord] {
+        let window = Self.repositoryWindow(for: timeRange)
+        guard window.start <= window.inclusiveEnd else { return [] }
+        let items = await HealthRepository.shared.fetchDailyBodyAndVitalsRange(
+            from: window.start,
+            to: window.inclusiveEnd
+        )
+        return items.map { item in
+            HoloHealthVitalsRecord(
+                date: item.date,
+                weightKg: item.weightKg.map { ($0 * 10).rounded() / 10 },
+                bodyFatPercent: item.bodyFatPercent.map { ($0 * 10).rounded() / 10 },
+                restingHeartRate: item.restingHeartRate.map { $0.rounded() },
+                hrvMs: item.hrvMs.map { $0.rounded() }
+            )
+        }
+    }
+
     // MARK: - 严格查询（§7.1 P0-4：锁屏错误必须显式传播，不得伪装空数组/0）
 
     func dailyRecordsStrict(

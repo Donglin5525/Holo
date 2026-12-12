@@ -17,7 +17,7 @@ import OSLog
 
 @MainActor
 enum HoloContextChatPlanner {
-    private static let logger = Logger(
+    private nonisolated static let logger = Logger(
         subsystem: "com.holo.app",
         category: "PersonalContextPlanner"
     )
@@ -34,8 +34,14 @@ enum HoloContextChatPlanner {
     }
 
     /// 情境库条数回传盒（recordsProvider 在协调器内部异步执行，诊断用）。
-    private final class ContextCountBox: @unchecked Sendable {
-        var value = 0
+    private nonisolated final class ContextCountBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage = 0
+
+        var value: Int {
+            get { lock.withLock { storage } }
+            set { lock.withLock { storage = newValue } }
+        }
     }
 
     /// 统一构建规划协调器：语义检索（检索闸开时）+ 想法原文兜底（rawFallback 闸开时）。

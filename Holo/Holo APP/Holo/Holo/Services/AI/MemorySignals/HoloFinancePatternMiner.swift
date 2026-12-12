@@ -347,9 +347,13 @@ nonisolated enum HoloFinancePatternMiningRuntime {
         let windowStart = now.addingTimeInterval(-TimeInterval(HoloFinancePatternMiner.lookbackDays) * 86_400)
         let raw = (try? await FinanceRepository.shared.getAllTransactions())?
             .filter { !$0.isReconciliationAdjustment } ?? []
+        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
         return raw.compactMap { transaction -> FinanceMemoryTransactionInput? in
             guard !transaction.isRefund else { return nil }
             guard transaction.transactionType == .expense else { return nil }
+            // 退款净额口径：全额退掉的不算消费行为，部分退款按实际支出
+            let refunded = refundedTotals[transaction.id] ?? 0
+            guard RefundNetting.isStillConsumption(gross: transaction.amountAsDecimal, refunded: refunded) else { return nil }
             guard transaction.date > windowStart, transaction.date <= now else { return nil }
             let merchant = transaction.note?.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let merchant, !merchant.isEmpty else { return nil }
@@ -357,7 +361,7 @@ nonisolated enum HoloFinancePatternMiningRuntime {
             let names = FinanceRepository.shared.resolveCategoryNames(from: category)
             return FinanceMemoryTransactionInput(
                 id: transaction.id.uuidString,
-                amount: transaction.amount.doubleValue,
+                amount: NSDecimalNumber(decimal: transaction.netExpenseAmount(refunded: refunded)).doubleValue,
                 isExpense: true,
                 categoryID: category.id.uuidString,
                 categoryName: names.sub ?? names.primary,

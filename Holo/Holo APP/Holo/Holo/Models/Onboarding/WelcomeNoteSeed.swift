@@ -22,7 +22,7 @@ import Foundation
 enum WelcomeNoteSeed {
 
     /// 预置笔记身份键：深链直达、激活/统计/AI 管线排除、设置页找回入口共用同一 UUID
-    static let noteId = UUID(uuidString: "7A90B5C4-3E21-4F8B-9D06-5E1A2C3B4D5F")!
+    nonisolated static let noteId = UUID(uuidString: "7A90B5C4-3E21-4F8B-9D06-5E1A2C3B4D5F")!
 
     /// 欢迎笔记跳转待送达标记（落盘 key 注册在 OnboardingProgressStore）
     private static let pendingKey = OnboardingProgressStore.welcomeNotePendingKey

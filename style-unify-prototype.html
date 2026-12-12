@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>财务 · 任务 风格统一原型</title>
+<link rel="stylesheet" href="docs/design/2026-11-28-探索五轮/_base.css">
+<style>
+.row{flex-wrap:wrap}
+.toc{display:flex;gap:22px;flex-wrap:wrap;margin-top:18px;font-size:13px}
+.toc a{color:var(--ink-deep);text-decoration:none;border-bottom:.5px solid var(--ink-mid);padding-bottom:1px}
+:root{--teal:#4F8A8B}
+.pick{font-size:12.5px;margin-top:6px;max-width:900px;line-height:1.8}
+.pick b{font-family:var(--serif)}
+.pick .y{color:var(--moss);font-weight:600}.pick .m{color:var(--ochre);font-weight:600}.pick .n{color:var(--seal);font-weight:600}
+
+/* 手机内通用 */
+.phone.dark{--teal:#7FB5B6;--paper:#141311;--ink:#ECE7DD;--ink-deep:#F5F1E8;--ink-mid:#A39C90;--ink-soft:#7D776C;--rule:rgba(236,231,221,.14);--rule-strong:rgba(236,231,221,.32);
+  --vermilion:#F08A5B;--moss:#7DBF92;--seal:#E57A6E;--slate:#A5B9CF;--ochre:#D9B06A;--plum:#B79BBB;--stone:#6F6A60;--paper-warm:#1D1B18}
+.rd .l{font-size:12px;color:var(--ink-mid);display:flex;justify-content:space-between;align-items:baseline}
+.rd .l a{font-size:11.5px;border-bottom:.5px solid var(--ink-mid)}
+.rd .n{font-family:var(--serif);font-weight:700;font-size:40px;line-height:1.12;font-variant-numeric:tabular-nums;letter-spacing:-.3px;margin-top:2px}
+.rd .n small{font-size:20px;font-weight:400;color:var(--ink-mid)}
+.rd .n.s34{font-size:34px}
+.rd .s{font-family:var(--serif);font-size:13.5px;margin-top:3px;color:var(--ink);line-height:1.6}
+.rd .s u{text-decoration:none;border-bottom:1px solid var(--ink)}
+.segt{display:flex;gap:16px;font-size:12px;color:var(--ink-soft);justify-content:flex-end;margin:6px 0 4px}
+.segt .on{color:var(--ink-deep);font-weight:600;border-bottom:1.5px solid var(--ink-deep);padding-bottom:1px}
+.tabs2{display:flex;gap:22px;font-size:14px;color:var(--ink-soft);margin:8px 0 0;align-items:flex-end}
+.tabs2 .on{color:var(--ink-deep);font-weight:600;border-bottom:1.5px solid var(--ink-deep);padding-bottom:5px}
+.tabs2 .sp{flex:1}
+.tabs2 .mini{font-size:12px;display:flex;gap:10px;padding-bottom:5px}
+.tabs2 .mini .on{border:none;padding:0;font-weight:600}
+.period{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--ink-mid);padding:6px 0 6px}
+.period b{font-family:var(--serif);font-size:15px;color:var(--ink);font-weight:700}
+.stats{display:flex;justify-content:space-between;margin-top:6px;padding:8px 0;border-top:.5px solid var(--rule);border-bottom:.5px solid var(--rule)}
+.stats div{font-size:10.5px;color:var(--ink-soft);line-height:1.4}
+.stats b{display:block;font-size:13.5px;color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.stats div:last-child{text-align:right}
+.day{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;padding-bottom:5px;border-bottom:.5px solid var(--rule-strong);font-size:12px;color:var(--ink-mid)}
+.day b{color:var(--ink);font-weight:600}
+.tx{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:.5px solid var(--rule)}
+.tx .dot,.crow .dot{width:7px;height:7px;border-radius:50%;flex:none}
+.tx .t{flex:1;min-width:0}
+.tx .t b{display:block;font-weight:500;font-size:15px;line-height:1.3}
+.tx .t em{font-style:normal;font-size:11px;color:var(--ink-soft)}
+.tx .amt{font-size:15px;font-variant-numeric:tabular-nums}
+.pend{font-size:10px;border:.5px solid var(--seal);color:var(--seal);border-radius:3px;padding:0 5px;margin-left:6px;vertical-align:1px;font-weight:500}
+.fade{overflow:hidden;-webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
+.hint{font-family:var(--serif);font-size:13.5px;color:var(--ink-soft);line-height:1.8;margin-top:12px}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:56px;border-top:.5px solid var(--rule);display:flex;justify-content:space-around;align-items:flex-start;padding-top:8px;background:var(--paper);font-size:10px;color:var(--ink-soft);z-index:4}
+.tabbar span{display:flex;flex-direction:column;align-items:center;gap:3px}
+.tabbar .on{color:var(--ink-deep);font-weight:600}
+.tabbar .ic{width:20px;height:20px}
+.crow{display:grid;grid-template-columns:7px 1fr 54px 70px 32px;gap:10px;align-items:center;padding:10px 0;border-bottom:.5px solid var(--rule);font-size:15px}
+.crow .a{text-align:right;font-variant-numeric:tabular-nums}
+.crow .p{text-align:right;font-size:11.5px;color:var(--ink-soft)}
+.crow.fadeo{opacity:.28}
+.lnk{display:flex;justify-content:space-between;padding:12px 0;font-size:13px;color:var(--ink-mid);border-bottom:.5px solid var(--rule)}
+.sh{font-size:11px;letter-spacing:1.6px;color:var(--ink-soft);font-weight:600;margin:16px 0 6px}
+.drawer{position:absolute;left:0;right:0;background:var(--paper-warm);border-top:.5px solid var(--rule-strong);border-radius:20px 20px 0 0;padding:8px 22px 0}
+.drawer .grab{width:36px;height:4px;border-radius:2px;background:var(--stone);margin:0 auto 6px;opacity:.7}
+.arow{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:.5px solid var(--rule);font-size:14.5px}
+.arow em{font-style:normal;font-size:11px;color:var(--ink-soft);display:block}
+.arow .v{font-variant-numeric:tabular-nums}
+.arow .l{display:flex;gap:11px;align-items:center}
+.arow .l i{width:7px;height:7px;border-radius:50%}
+.blk{margin-top:14px}
+.srow{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-top:12px}
+.srow b{font-weight:500}
+.srow span{color:var(--ink-mid);font-size:11.5px;font-variant-numeric:tabular-nums}
+.sm{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;margin-top:8px}
+.sm .c{border-top:.5px solid var(--rule-strong);padding-top:5px}
+.sm .c .h{display:flex;justify-content:space-between;font-size:12px;align-items:baseline}
+.sm .c .h span{font-size:10.5px;color:var(--ink-soft)}
+.big-sentence{font-family:var(--serif);font-size:19px;line-height:1.7;margin-top:6px}
+.big-sentence u{text-decoration:none;border-bottom:1px solid var(--vermilion)}
+.mrow{display:grid;grid-template-columns:22px 1fr 56px;gap:8px;align-items:center;font-size:11px;color:var(--ink-mid);height:24px}
+.mrow .v{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.brow{margin-top:12px}
+.brow .h{display:flex;justify-content:space-between;align-items:baseline;font-size:14.5px}
+.brow .h span{font-size:11.5px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+.brow .h em{font-style:normal;font-size:11.5px}
+.ghostlink{display:inline-block;margin-top:14px;font-size:13.5px;border-bottom:1px solid var(--ink);padding-bottom:1px}
+.legend{font-size:10.5px;color:var(--ink-soft);display:flex;gap:14px;margin-top:6px}
+.legend i{display:inline-block;width:14px;height:0;border-top:1.5px solid var(--ink);vertical-align:3px;margin-right:4px}
+.legend i.d{border-top:1.5px dashed var(--stone)}
+
+.row{flex-wrap:wrap}
+.box{background:#fff;border:.5px solid var(--rule-strong);border-radius:6px;padding:16px 20px;margin-top:14px;max-width:980px;font-size:13.5px;line-height:1.85}
+.box b{font-family:var(--serif)}
+.box ol,.box ul{padding-left:20px}
+table.mx{border-collapse:collapse;background:#fff;font-size:12.5px;max-width:1180px;margin-top:12px}
+table.mx td,table.mx th{border:.5px solid var(--rule-strong);padding:8px 11px;text-align:left;vertical-align:top;line-height:1.6}
+table.mx th{background:var(--paper-warm);font-weight:600}
+table.mx td.bad{color:var(--seal)} table.mx td.ok{color:var(--moss)}
+.tg{font-size:11px;padding:1px 8px;border-radius:99px;color:#fff;margin-left:8px;font-weight:500}
+.tg.rec{background:#2E9E5B}.tg.old{background:#C4574A}.tg.alt{background:#8A8578}
+/* ===== E1 页面头 ===== */
+.eh .eb{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 10px}
+.eh .bt{width:34px;height:34px;border-radius:50%;background:var(--paper-warm);display:flex;align-items:center;justify-content:center;color:var(--ink-deep)}
+.eh .bt svg{width:17px;height:17px;stroke-width:1.7}
+.eh .rt{display:flex;gap:8px}
+.eh .et{padding:6px 22px 0 24px}
+.eh .ek{font-size:10.5px;letter-spacing:1.3px;color:var(--ink-mid);display:flex;justify-content:space-between;align-items:center}
+.eh .ett{font-family:var(--serif);font-weight:700;font-size:31px;letter-spacing:1px;line-height:1.2;margin-top:5px;color:var(--ink-deep)}
+.eh .ett small{font-size:12px;font-family:var(--sans);font-weight:400;color:var(--ink-soft);margin-left:4px}
+.eh .er{height:.5px;background:var(--rule-strong);margin-top:9px;position:relative}
+.eh .er i{position:absolute;left:0;top:-.75px;width:34px;height:2px;background:var(--vermilion)}
+.stp{font-size:9.5px;border:.5px solid var(--ink-soft);color:var(--ink-mid);border-radius:3px;padding:0 5px;letter-spacing:.3px}
+.verd{font-family:var(--serif);font-size:14px;line-height:1.7;color:var(--ink);margin:10px 0 2px}
+.verd u{text-decoration:none;border-bottom:1px solid var(--ink)}
+.scope{display:flex;gap:14px;font-size:12px;color:var(--ink-mid);margin:11px 0 0}
+.scope b{color:var(--ink-deep);font-weight:600}
+/* 紧凑页面头（财务等数据密集页） */
+.ch .eb{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;position:relative}
+.ch .ct{position:absolute;left:50%;transform:translateX(-50%);font-size:16px;font-weight:600;color:var(--ink-deep)}
+.ch .bt{width:34px;height:34px;border-radius:50%;background:var(--paper-warm);display:flex;align-items:center;justify-content:center;position:relative}
+.ch .bt svg{width:17px;height:17px;stroke-width:1.7}
+.ch .rt{display:flex;gap:8px}
+.ch .bt b{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--seal)}
+.ch .hr{height:.5px;background:var(--rule)}
+.rd2{padding:10px 22px 0}
+.rd2 .l{font-size:11.5px;color:var(--ink-mid);display:flex;justify-content:space-between;align-items:center}
+.rd2 .l a{border-bottom:.5px solid var(--ink-mid);font-size:11px;padding-bottom:1px}
+.rd2 .nn{font-family:var(--serif);font-weight:700;font-size:31px;letter-spacing:-.3px;line-height:1.15;margin-top:2px;font-variant-numeric:tabular-nums}
+.rd2 .nn small{font-size:16px;font-weight:400;color:var(--ink-mid)}
+.rd2 .vv{font-family:var(--serif);font-size:13px;color:var(--ink);margin-top:2px}
+.rd2 .vv u{text-decoration:none;border-bottom:1px solid var(--ink)}
+.hnd{height:18px;display:flex;align-items:center;justify-content:center}
+.hnd i{width:34px;height:4px;border-radius:2px;background:var(--ink-soft);opacity:.4}
+.mg{display:grid;grid-template-columns:repeat(7,1fr);margin:0 14px}
+.mw{font-size:10px;color:var(--ink-soft);text-align:center;padding:4px 0}
+.mc{height:39px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:7px;margin:1px;font-size:12.5px;line-height:1.1;color:var(--ink)}
+.mc small{font-size:9.5px;color:var(--ink-mid);margin-top:2px;font-variant-numeric:tabular-nums}
+.mc.e{color:var(--stone)} .mc.f{color:var(--stone)}
+.mc.h1{background:rgba(47,43,38,.05)}.mc.h2{background:rgba(47,43,38,.11)}.mc.h3{background:rgba(47,43,38,.19)}
+.mc.o small{color:var(--seal);font-weight:600}
+.mc.s{box-shadow:inset 0 0 0 1.5px var(--ink-deep)}
+.mc.t b{color:var(--vermilion);font-weight:700}
+.mc b{font-weight:400}
+.lgd{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:9.5px;color:var(--ink-soft);padding:4px 16px 0}
+.lgd i{width:11px;height:11px;border-radius:3px;display:inline-block}
+.bud{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:.5px solid var(--rule);font-size:11.5px;color:var(--ink-mid)}
+.bud .bar{flex:1;height:4px;border-radius:2px;background:rgba(47,43,38,.10);position:relative}
+.bud .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--ink-deep)}
+.bud .bar u{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--ink-mid)}
+.bud b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+/* 新款外壳 */
+.tabbar.nw .on{color:var(--ink-deep)}
+.fab.nw{box-shadow:none}
+/* 旧款外壳（现状 / P6 保持） */
+.tabbar.od{height:60px;background:#fff;border-top:.5px solid #E4E0D8;color:#9B968B}
+.tabbar.od .on{color:#F46D38;font-weight:600}
+.tabbar.od .ic{width:22px;height:22px;stroke-width:2}
+.fab.od{width:54px;height:54px;background:#F46D38;box-shadow:0 6px 14px rgba(244,109,56,.4)}
+/* 现状：账本 */
+.cur-t{font-size:27px;font-weight:700;text-align:center;margin-top:2px;letter-spacing:.5px}
+.cur-wk{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:10px;color:#B5B0A4;margin:10px 14px 0}
+.cur-wk b{display:block;font-weight:400;margin-top:5px;font-size:13px;color:#C9C4B9}
+.cur-wk b.t{color:#F46D38;background:#FCE6DB;border-radius:12px;font-weight:700;padding:3px 0}
+.cur-sheet{background:#fff;border-radius:22px 22px 0 0;margin-top:16px;padding:20px 14px;height:420px;box-shadow:0 -2px 10px rgba(0,0,0,.04)}
+.cur-card{background:#F3F6FA;border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.cur-card .a{font-size:11px;color:#8A93A3;display:flex;justify-content:space-between}
+.cur-card .b{font-size:20px;font-weight:700;margin-top:4px;display:flex;justify-content:space-between}
+/* 纸页任务行 */
+.ring{width:20px;height:20px;border:1.4px solid var(--ink);border-radius:50%;flex:none;margin-top:1px}
+.ring.hot{border-color:var(--vermilion)} .ring.done{background:var(--ink)}
+.tr{display:flex;gap:13px;align-items:flex-start;padding:11px 0;border-bottom:.5px solid var(--rule)}
+.tr .tt{font-size:15.5px;line-height:1.35;color:var(--ink-deep)} .tr .ts{font-size:11.5px;color:var(--ink-soft);margin-top:2px}
+.tr .od{color:var(--seal)}
+.grp{font-size:10.5px;letter-spacing:1.6px;color:var(--ink-soft);font-weight:600;margin:14px 0 0;padding-bottom:5px;border-bottom:.5px solid var(--rule-strong)}
+/* 四象限·现状（粉绿黄紫色块） */
+.qg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 10px 0}
+.qc{border-radius:14px;overflow:hidden;background:#fff;height:238px}
+.qc .h{padding:8px 10px;display:flex;justify-content:space-between;align-items:flex-start}
+.qc .h b{font-size:12.5px} .qc .h em{font-style:normal;font-size:9.5px;display:block;opacity:.75;margin-top:2px}
+.qc .h i{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:15px}
+.qc .it{display:flex;gap:7px;padding:6px 8px;font-size:11.5px;align-items:flex-start;line-height:1.3}
+.qc .it s{width:13px;height:13px;border-radius:50%;border:1.3px solid #D9B5AE;flex:none;margin-top:1px}
+.qc .it small{display:block;font-size:9.5px;color:#C4574A;margin-top:1px}
+.q1 .h{background:#FBE4E0;color:#A8473B}.q2 .h{background:#E3F0E7;color:#2F7A4A}.q3 .h{background:#F9EBCB;color:#9A6A1C}.q4 .h{background:#E9E6F6;color:#5C4FA0}
+.q1 .h i{background:#F3C9C2}.q2 .h i{background:#C7E2CF}.q3 .h i{background:#F0D9A4}.q4 .h i{background:#D5D0EC}
+/* 四象限·方案二（十字发丝线 + 细色条） */
+.xg{display:grid;grid-template-columns:1fr 1fr;margin:12px 18px 0;border-top:.5px solid var(--rule-strong)}
+.xc{padding:9px 8px 6px 0;height:236px;border-bottom:.5px solid var(--rule)}
+.xc:nth-child(odd){border-right:.5px solid var(--rule);padding-right:10px}
+.xc:nth-child(even){padding-left:10px;padding-right:0}
+.xc .h{display:flex;justify-content:space-between;align-items:baseline;border-top:2px solid var(--q);padding-top:6px;margin-top:-10px}
+.xc .h b{font-size:12.5px;font-weight:600;color:var(--q)} .xc .h b span{color:var(--ink-soft);font-weight:400;margin-left:4px}
+.xc .h u{text-decoration:none;font-size:16px;color:var(--ink-soft);line-height:1}
+.xc .m{font-size:9.5px;color:var(--ink-soft);margin:2px 0 4px}
+.xc .it{display:flex;gap:7px;padding:5px 0;font-size:11.5px;align-items:flex-start;line-height:1.3;border-bottom:.5px solid var(--rule)}
+.xc .it s{width:13px;height:13px;border-radius:50%;border:1.2px solid var(--ink);flex:none;margin-top:1px}
+.xc .it small{display:block;font-size:9.5px;color:var(--seal);margin-top:1px}
+.axis{display:flex;justify-content:space-between;font-size:9.5px;color:var(--ink-soft);letter-spacing:1px;margin:10px 18px 0}
+.tag-x{position:absolute;top:50px;right:14px;font-size:10px;background:var(--ink-deep);color:var(--paper);padding:2px 8px;border-radius:3px;z-index:6}
+
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M9 3.5v4M15 3.5v4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+<symbol id="i-card" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M3.5 10.5h17"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M6 4.5h10a2 2 0 012 2V19.5H8a2 2 0 01-2-2z"/><path d="M9 9h6M9 12.5h4"/></symbol>
+<symbol id="i-bars" viewBox="0 0 24 24"><path d="M6 19V11M12 19V5M18 19v-6"/></symbol>
+<symbol id="i-repeat" viewBox="0 0 24 24"><path d="M5 10V8.5a2 2 0 012-2h11M15.5 3.5l3 3-3 3M19 14v1.5a2 2 0 01-2 2H6M8.5 20.5l-3-3 3-3"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 5v14M7 5L4 8M7 5l3 3M17 19V5M17 19l-3-3M17 19l3-3"/></symbol>
+<symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8.5a2 2 0 012-2h2l1.5-2h5l1.5 2h2a2 2 0 012 2V17a2 2 0 01-2 2H6a2 2 0 01-2-2z"/><circle cx="12" cy="12.5" r="3.2"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></symbol></defs></svg>
+<div class="wrap">
+<div class="head"><div class="kicker">HOLO · 2026-11-30 · 风格统一（第二版）</div><h1>财务 · 任务：对齐新页面头</h1>
+<p class="lead">按东林反馈改了两处：① 财务不再丢「下拉日历」，改成<b>融合版</b>；② 任务按<b>方案二</b>画。页面头沿用今天的 E1，财务这种数据密集页用它的<b>紧凑档</b>（一行），避免文字叠成一摞。示例数据均为虚构。</p></div>
+
+<section class="sec"><div class="sec-h"><h2><i>01</i>财务 · 账本首页（融合版）</h2><small>P2 的趋势线 ＋ 你原有的下拉月历，合成一个</small></div>
+<div class="row" id="rFin"></div>
+<div class="box"><b>怎么融合的：</b><ul>
+<li><b>趋势线＝收起的日历。</b>原来的「周条」只有 7 天，趋势线一次给整个月；拖动它读每天金额，作用和周条一样。</li>
+<li><b>下拉手柄保留。</b>往下拉，展开整月日历，<b>每格写当日金额</b>（原来月历格只有一个小点，这是新增的）；格子底色深浅表示金额多少。</li>
+<li><b>文字少了一半：</b>去掉大标题、日期刊头、朱砂线（这三样财务页用不上），标题改单行居中；读数区只留「标签 · 大数 · 一句话」。</li>
+<li><b>入口收拢：</b>顶部只留「图片记账（带待复核红点）」和「搜索」；「今」和弹窗月历（长按某天快速记账）收进读数行的「11 月 ▾」和「今」。</li></ul>
+<b>必须保留、一项不丢：</b>下拉月历与每日金额 · 左右滑切天 · 点某天读数与流水联动 · 「今」回今天 · 长按某天快速记账 · 图片记账角标 · 搜索 · 预算入口（第三格「预算还剩」可点）· 本月收入显示开关 · 流水行菜单（编辑 / 复制 / 记退款 / 删除）。<br>
+<b>需要改的规格：</b>P2 原文把「周条 / 月历展开手柄」列为「有意去掉」，要改成「保留，并给月历格加金额」；旧的月历文件 <code>ExpandedCalendarView</code> / <code>DayCellView</code> 需要新增「金额格」样式（加不改）。<br>
+<b>如果你更想稳一点：</b>财务整体先不动，只保持今天已统一的页面头，这一页留到下一批。我的建议是做融合版，因为它不丢功能，而且是文字更少的那一版。</div></section>
+
+<section class="sec"><div class="sec-h"><h2><i>02</i>任务（已定方案二）</h2><small>列表 / 时间轴换纸页（P6）+ 四象限只换皮肤（P6.5）</small></div>
+<div class="row" id="rTask"></div>
+<div class="box"><b>要提前说清的代价：</b>① 四象限要改，P6 里「四象限零改动」的出口标准作废，拖拽 UI 测试（<code>TaskQuadrantDragUITests</code>）必须重跑；② 底栏、右下 ＋、撤销条是任务和纪念日共用，要一起换；③ 建议把四象限和外壳单独成一期（P6.5），P6 先做列表 / 详情，不和四象限混一个提交。</div></section>
+
+<section class="sec"><div class="sec-h"><h2><i>03</i>确认后的执行顺序</h2><small>实施包的分期不变，只改两处规格</small></div>
+<div class="box"><ol>
+<li><b>今天这批（随 1.2.1）：</b>页面头统一 + 找日期日历，已完成，等你验收提交。</li>
+<li><b>实施包第一批：</b>P0 底座（页面骨架一节按 E1 改写）→ P2 财务账本首页（按融合版改写）→ P3 / P4。</li>
+<li><b>实施包第二批：</b>P6 任务列表 / 详情 → P6.5 四象限与外壳换皮肤 → P7。</li></ol>
+<b>待你确认：</b>① 财务融合版可以吗（不行就退回「财务先不动」）；② 页面头以 E1 为准、P0 页面骨架一节随之改写，可以吗。</div></section>
+</div>
+<script>
+/* ================= 数据（示例，虚构） ================= */
+const D=[86,42,128,35,210,64,58,312,96,44,140,72,486,38,92,120,66,158,52,230,84,48,110,76,132,90,150,61.4]; // 11/1–11/28，合计 3280.40
+const SPARSE=Array(28).fill(null);SPARSE[25]=25;SPARSE[26]=38;SPARSE[27]=19.4;
+const CATS=[['餐饮','moss',1086.5],['购物','ochre',812],['居家','slate',402.5],['交通','plum',318.4],['娱乐','teal',264],['其他','stone',397]];
+const TOTAL=3280.4;
+const LAST=[['餐饮',1290],['购物',620],['居家',440],['交通',372],['娱乐',330],['其他',640.4]]; // 上月同期 3692.4
+const M=[3980,2640,3420,3150,3560,3890,4380,3720,3340,3470,3280.4]; // 1–11 月
+const PM=[3700,2900,3300,3500,3300,3600,4100,3900,3100,3800,3600]; // 去年同月
+const WK='日一二三四五六';
+const dow=d=>(d-1)%7;
+const f=n=>Math.round(n*10)/10;
+const m2=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const m0=n=>Math.round(n).toLocaleString('en-US');
+const colOf={moss:'moss',ochre:'ochre',slate:'slate',plum:'plum',seal:'seal',stone:'stone'};
+
+/* ================= SVG 小工具（颜色全走 CSS 变量，深色自动适配） ================= */
+const V=n=>`var(--${n})`;
+const T=(x,y,s,o={})=>`<text x="${f(x)}" y="${f(y)}" font-size="${o.s||9}" text-anchor="${o.a||'start'}" style="fill:${V(o.c||'ink-soft')};${o.halo?'paint-order:stroke;stroke:var(--paper);stroke-width:3;stroke-linejoin:round;':''}${o.b?'font-weight:600;':''}${o.serif?'font-family:var(--serif);':''}">${s}</text>`;
+const L=(x1,y1,x2,y2,o={})=>`<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" style="stroke:${V(o.c||'rule')}" stroke-width="${o.w||.5}"${o.d?` stroke-dasharray="${o.d}"`:''}${o.op?` opacity="${o.op}"`:''}/>`;
+const R=(x,y,w,h,o={})=>`<rect x="${f(x)}" y="${f(y)}" width="${f(Math.max(w,0))}" height="${f(Math.max(h,0))}" rx="${o.r||0}" style="fill:${o.fill===false?'none':V(o.c||'ink')};${o.stroke?`stroke:${V(o.stroke)};stroke-width:${o.sw||1};`:''}"${o.op!=null?` opacity="${o.op}"`:''}${o.d?` stroke-dasharray="${o.d}"`:''}/>`;
+const C=(x,y,r,o={})=>`<circle cx="${f(x)}" cy="${f(y)}" r="${r}" style="fill:${o.hollow?V('paper'):V(o.c||'ink')};${o.ring?`stroke:${V(o.ring)};stroke-width:${o.rw||1.5};`:''}"/>`;
+const P=(d,o={})=>`<path d="${d}" style="fill:${o.fill?V(o.fill):'none'};${o.c?`stroke:${V(o.c)};`:''}" stroke-width="${o.w||1.4}" stroke-linejoin="round" stroke-linecap="round"${o.op!=null?` opacity="${o.op}"`:''}${o.d?` stroke-dasharray="${o.d}"`:''}/>`;
+const svg=(w,h,inner)=>`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;overflow:visible">${inner}</svg>`;
+
+/* 通用折线/面积 */
+function line({w,h,vals,pad=3,min,max,area=false,dot=true,sw=1.3,c='ink',dotc='vermilion',op}){
+  const mn=min!=null?min:Math.min(...vals),mx=max!=null?max:Math.max(...vals);
+  const X=i=>pad+i*(w-2*pad)/(vals.length-1),Y=v=>pad+(h-2*pad)*(1-(v-mn)/((mx-mn)||1));
+  const d=vals.map((v,i)=>(i?'L':'M')+f(X(i))+' '+f(Y(v))).join('');
+  let s='';
+  if(area)s+=P(d+`L${f(X(vals.length-1))} ${h-pad}L${f(X(0))} ${h-pad}Z`,{fill:c,op:.07,w:0});
+  s+=P(d,{c,w:sw,op});
+  if(dot)s+=C(X(vals.length-1),Y(vals[vals.length-1]),2.6,{c:dotc});
+  return svg(w,h,s);
+}
+
+/* ===== 每日支出：面积折线，支持拖动选中 / 稀疏 ===== */
+function daily({w=274,h=168,data=D,sel=null,sparse=false,max=500,grid=[0,250,500],avg=true,peak=true}){
+  const n=30,pl=3,pr=3,pt=20,pb=2,ph=h-pt-pb;
+  const X=i=>pl+i*(w-pl-pr)/(n-1),Y=v=>pt+ph*(1-v/max);
+  let s='';
+  grid.forEach(g=>{s+=L(0,Y(g),w,Y(g));if(g>0)s+=T(w,Y(g)-3,'¥'+g,{a:'end'})});
+  const pts=data.map((v,i)=>v==null?null:[X(i),Y(v),v,i]);
+  const ok=pts.filter(Boolean);
+  if(!sparse){
+    const d=ok.map((p,k)=>(k?'L':'M')+f(p[0])+' '+f(p[1])).join('');
+    s+=P(d+`L${f(ok[ok.length-1][0])} ${f(Y(0))}L${f(ok[0][0])} ${f(Y(0))}Z`,{fill:'ink',op:.07,w:0});
+    s+=P(d,{c:'ink',w:1.4});
+    if(avg){const a=data.filter(v=>v!=null).reduce((x,y)=>x+y,0)/ok.length;
+      s+=L(0,Y(a),w,Y(a),{c:'ink-mid',d:'1.5 3',w:.8});s+=T(pl,Y(a)-4,'日均 ¥'+Math.round(a),{c:'ink-mid',halo:1})}
+    if(peak){const pk=ok.reduce((a,b)=>b[2]>a[2]?b:a);const a=pk[0]<44?'start':pk[0]>w-44?'end':'middle';
+      s+=C(pk[0],pk[1],3,{c:'ink'});s+=T(pk[0],pk[1]-8,`${pk[3]+1}日 ¥${pk[2]}`,{a,c:'ink',s:9.5,b:1,halo:1})}
+  }else{
+    for(let i=0;i<pts.length-1;i++)if(pts[i]&&pts[i+1])s+=L(pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1],{c:'ink',w:1.4});
+    ok.forEach(p=>{s+=C(p[0],p[1],3.2,{c:'ink'})});const mx=Math.max(...ok.map(p=>p[1]));s+=T(ok[ok.length-1][0],Math.min(...ok.map(p=>p[1]))-9,'26–28 日 ¥25 · ¥38 · ¥19.4',{a:'end',c:'ink',s:9.5,halo:1});
+    s+=T(X(11),Y(0)-26,'1–25 日没有记录',{a:'middle',c:'ink-soft',s:12,serif:1});
+  }
+  const t=data[27];
+  if(t!=null&&sel!==27)s+=C(X(27),Y(t),4,{c:'vermilion',ring:'paper',rw:1.5});
+  if(sel!=null){const p=pts[sel];s+=L(p[0],pt-8,p[0],Y(0),{c:'ink',w:.8});s+=C(p[0],p[1],5,{c:'ink',ring:'paper',rw:2});}
+  [1,10,20,30].forEach(d=>{s+=T(X(d-1),h+11,d,{a:d===1?'start':d===30?'end':'middle',s:9.5})});
+  return svg(w,h+14,s);
+}
+
+const tx=(name,meta,amt,dot,pend)=>`<div class="tx"><i class="dot" style="background:var(--${dot})"></i><div class="t"><b>${name}${pend?'<span class="pend">待归类</span>':''}</b><em>${meta}</em></div><span class="amt">${amt}</span></div>`;
+const day=(l,r)=>`<div class="day"><b>${l}</b><span class="num">${r}</span></div>`;
+const stats=(a)=>`<div class="stats">${a.map(([l,v])=>`<div>${l}<b>${v}</b></div>`).join('')}</div>`;
+
+const ICON=n=>`<svg class="ic"><use href="#i-${n}"/></svg>`;
+const eh=(o)=>`<div class="eh"><div class="eb"><span class="bt">${ICON('back')}</span><div class="rt">${(o.r||[]).map(i=>`<span class="bt">${ICON(i)}</span>`).join('')}</div></div><div class="et"><div class="ek"><span>${o.k}</span>${o.kr?`<span class="stp">${o.kr}</span>`:''}</div><div class="ett">${o.t}</div><div class="er"><i></i></div></div></div>`;
+const TABS=(items,a,cls)=>`<div class="tabbar ${cls}">${items.map(([i,n])=>`<span class="${a===n?'on':''}">${ICON(i)}${n}</span>`).join('')}</div>`;
+const FT=[['card','账户'],['book','账本'],['bars','统计'],['repeat','固定支出'],['gear','设置']];
+const TT=[['bars','统计'],['book','任务'],['cal','纪念日']];
+const ph=(inner,o={})=>`<div class="phone${o.dark?' dark':''}"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="scr">${inner}${o.tabs?TABS(o.tabs,o.on,o.old?'od':'nw'):''}${o.fab?`<div class="fab ${o.old?'od':'nw'}" style="bottom:${o.tabs?(o.old?76:70):24}px">${ICON('plus')}</div>`:''}</div></div>`;
+const colx=(t,tag,p,cap,cls='')=>`<div class="col"><div class="col-h"><span>${t}</span><span class="tag ${cls}">${tag}</span></div>${p}<div class="cap">${cap}</div></div>`;
+const K0='11 月 28 日 · 星期六 · 第 48 周';
+const trw=(t,s,o={})=>`<div class="tr"><i class="ring${o.hot?' hot':''}${o.done?' done':''}"></i><div><div class="tt">${t}</div>${s?`<div class="ts ${o.od?'od':''}">${s}</div>`:''}</div></div>`;
+const grp=t=>`<div class="grp">${t}</div>`;
+
+/* —— 财务 现状 —— */
+function finOld(){return ph(`<div class="nav"><svg class="ic"><use href="#i-back"/></svg><div class="r"><svg class="ic"><use href="#i-search"/></svg><svg class="ic"><use href="#i-cal"/></svg></div></div>
+<div class="cur-t">今日账本</div>
+<div class="cur-wk">${['一','二','三','四','五','六','日'].map((d,i)=>`<span>${d}<b class="${i===0?'t':''}">${30+i>30?i:30}</b></span>`).join('')}</div>
+<div class="cur-sheet"><div class="cur-card"><div class="a"><span>↘ 本月支出</span><span>今日</span></div><div class="b"><span style="font-family:var(--serif)">¥3,280.40</span><span style="color:#8A93A3;font-weight:400">¥61.40</span></div></div>
+<div class="cur-card" style="padding:10px 14px"><div class="a"><span style="font-size:13px;color:#8A93A3">月度预算</span><span>¥5,700.00</span></div></div>
+<div style="font-size:22px;font-weight:700;margin:16px 2px 8px">交易记录</div>
+<div class="tx"><i class="dot" style="background:var(--moss)"></i><div class="t"><b>午餐 麻辣烫</b><em>餐饮 · 微信</em></div><span class="amt">38.00</span></div></div>`,{tabs:FT,on:'账本',old:1,fab:1});}
+/* —— 财务 融合版：趋势线 = 收起的日历；下拉 = 月历（每格金额） —— */
+const chd=(t,r)=>`<div class="ch"><div class="eb"><span class="bt">${ICON('back')}</span><span class="ct">${t}</span><div class="rt">${r.map(i=>`<span class="bt">${ICON(i)}${i==='cam'?'<b></b>':''}</span>`).join('')}</div></div><div class="hr"></div></div>`;
+function monthGrid(data,sel){let h='';'一二三四五六日'.split('').forEach(d=>h+=`<div class="mw">${d}</div>`);
+ for(let i=0;i<6;i++)h+='<div></div>';
+ for(let d=1;d<=30;d++){const v=d<=28?data[d-1]:null;let c='mc';let amt='';
+  if(d>28)c+=' f';else if(v==null)c+=' e';else{c+=v>=150?' h3':v>=60?' h2':' h1';if(v>133.3)c+=' o';amt=`<small>${v>=1000?(v/1000).toFixed(1)+'k':Math.round(v)}</small>`}
+  if(d===28)c+=' t';if(d===sel)c+=' s';
+  h+=`<div class="${c}"><b>${d}</b>${amt||'<small>&nbsp;</small>'}</div>`}
+ return `<div class="mg">${h}</div>`}
+function finFuse(o={}){
+  const hdr=chd('账本',['cam','search']);
+  if(o.open){
+    const dt=o.sparse?SPARSE:D;
+    return ph(`${hdr}<div class="rd2"><div class="l"><span>本月已支出 · 11 月 ▾</span><a>今</a></div><div class="nn">${o.sparse?'¥82<small>.40</small>':'¥3,280<small>.40</small>'}</div><div class="vv">${o.sparse?'本月只记了 3 笔。':'比上月同期少 <u>¥412</u>，周五最花钱'}</div></div>
+    <div style="padding:4px 22px 0">${line({w:272,h:22,vals:dt.map(v=>v==null?0:v),pad:2,area:true,dot:true})}</div>
+    <div style="height:2px"></div>${monthGrid(dt,28)}
+    <div class="lgd">${o.sparse?'没有记录的日子不上色':'格内为当日支出 · 少<i style="background:rgba(47,43,38,.05)"></i><i style="background:rgba(47,43,38,.11)"></i><i style="background:rgba(47,43,38,.19)"></i>多 · <span style="color:var(--seal)">红字</span>＝超日预算'}</div>
+    <div class="hnd"><i></i></div><div class="pad" style="padding:0 22px">${day('今天 · 周六','−¥61.40')}${tx('午餐 麻辣烫','餐饮 · 微信','38.00','moss')}</div>`,{tabs:FT,on:'账本',fab:1});
+  }
+  return ph(`${hdr}<div class="rd2"><div class="l"><span>本月已支出 · 11 月 ▾</span><a>今</a></div><div class="nn">¥3,280<small>.40</small></div><div class="vv">比上月同期少 <u>¥412</u>，周五最花钱</div></div>
+  <div style="padding:6px 22px 0">${daily({h:104})}</div><div class="hnd"><i></i></div>
+  <div style="padding:0 22px">${stats([['日均','¥117'],['最高日','13日 ¥486'],['预算还剩','¥719.60']])}<div class="bud"><span>月度预算</span><div class="bar"><i style="width:82%"></i><u style="left:93%"></u></div><span><b>¥3,280</b> / ¥4,000</span></div><div class="fade" style="height:70px">${day('今天 · 周六','−¥61.40')}${tx('午餐 麻辣烫','餐饮 · 微信','38.00','moss')}${tx('地铁','交通 · 支付宝','4.00','plum')}</div></div>`,{tabs:FT,on:'账本',fab:1});
+}
+/* —— 任务 现状（四象限，缩略） —— */
+function taskOld(newHead){const oldHead=`<div class="nav" style="padding:0 14px"><div class="bt0" style="width:30px;height:30px;border-radius:50%;background:#F1EEE8;display:flex;align-items:center;justify-content:center"><svg class="ic"><use href="#i-back"/></svg></div><div style="font-size:26px;font-weight:700;margin-left:60px">任务</div><div class="r" style="gap:8px"><span style="width:30px;height:30px;border-radius:50%;background:#F1EEE8;display:flex;align-items:center;justify-content:center"><svg class="ic"><use href="#i-search"/></svg></span><span style="width:30px;height:30px;border-radius:50%;background:#F1EEE8;display:flex;align-items:center;justify-content:center">···</span></div></div>`;
+return ph((newHead||oldHead)+`<div style="display:flex;gap:8px;align-items:center;font-size:12px;color:#8A8578;margin:8px 14px 0">全部未完成 <span style="background:#EFEDE8;padding:1px 7px;border-radius:7px">18</span><span style="background:#FCE6DB;color:#C0602F;padding:1px 8px;border-radius:9px">待确认 6</span>⌄</div>
+<div class="qg">
+<div class="qc q1"><div class="h"><div><b>优先处理 4</b><em>重要且紧急</em></div><i>+</i></div><div class="it"><s></s><div>给设计师提意见<small>8/1 · 已逾期</small></div></div><div class="it"><s></s><div>双十一复盘需求…<small>11/24 · 已逾期</small></div></div><div class="it"><s></s><div>十一月复盘 kickoff</div></div></div>
+<div class="qc q2"><div class="h"><div><b>留出时间 1</b><em>重要不紧急</em></div><i>+</i></div><div class="it"><s></s><div>格内新增 EADB00</div></div></div>
+<div class="qc q3"><div class="h"><div><b>集中处理 7</b><em>不重要但紧急</em></div><i>+</i></div><div class="it"><s></s><div>做月报<small>10/13 · 已逾期</small></div></div><div class="it"><s></s><div>整理需求池<small>11/16 · 已逾期</small></div></div></div>
+<div class="qc q4"><div class="h"><div><b>稍后再看</b><em>不重要不紧急</em></div><i>+</i></div><div class="it" style="color:#9A92C4;justify-content:center;margin-top:50px">有空再做～</div></div></div>`,{tabs:TT,on:'任务',old:1,fab:1});}
+/* —— 任务 列表（纸页 + E1 头） —— */
+function taskList(o={}){return ph(`${eh({k:K0,kr:'待确认 6',t:'今天 <small>▾</small>',r:['search','dots']})}<div class="pad"><div class="verd">还剩 4 件。其中 <u>2 件已经过期</u>，先看它们。</div>
+${grp('已过期')}${trw('回复房东关于续租的消息','11 月 26 日 · 过期 2 天',{hot:1,od:1})}${trw('整理上周的报销单','11 月 27 日 · 过期 1 天',{od:1})}${grp('下午')}${trw('和老王过一下方案','14:00 · 工作')}${trw('提交周报','15:30 · 工作')}<div class="grp" style="border:none;margin-top:16px">已完成 · 2</div></div>`,{tabs:TT,on:'任务',old:o.old,fab:1});}
+/* —— 任务 四象限·方案一（只换头，其余一像素不动） —— */
+function taskQ1(){return taskOld(eh({k:K0,t:'任务',r:['search','dots']}));}
+/* —— 任务 四象限·方案二（十字发丝线 + 细色条） —— */
+function taskQ2(){const c=(q,t,n,m,items)=>`<div class="xc" style="--q:${q}"><div class="h"><b>${t}<span>${n}</span></b><u>＋</u></div><div class="m">${m}</div>${items.map(([a,b])=>`<div class="it"><s></s><div>${a}${b?`<small>${b}</small>`:''}</div></div>`).join('')}</div>`;
+return ph(`${eh({k:K0,t:'任务',r:['search','dots']})}<div class="pad"><div class="scope"><span><b>全部未完成</b> 18</span><span class="stp" style="align-self:center">待确认 6</span></div></div>
+<div class="axis"><span>↑ 重要</span><span>紧急 →</span></div>
+<div class="xg">${c('var(--seal)','优先处理',4,'重要且紧急',[['给设计师提意见','8/1 · 已逾期'],['双十一复盘需求…','11/24 · 已逾期'],['十一月复盘 kickoff']])}${c('var(--moss)','留出时间',1,'重要不紧急',[['格内新增 EADB00']])}${c('var(--ochre)','集中处理',7,'不重要但紧急',[['做月报','10/13 · 已逾期'],['整理需求池','11/16 · 已逾期']])}${c('var(--plum)','稍后再看',0,'不重要不紧急',[])}</div>`,{tabs:TT,on:'任务',fab:1});}
+const put=(id,arr)=>{document.getElementById(id).innerHTML=arr.join('')};
+put('rFin',[
+ colx('现状：账本首页','现状',finOld(),'<b>现状：</b>居中粗黑体标题、蓝灰卡片、周条显示每日金额、拖手柄下拉月历。','old'),
+ colx('融合版 · 收起（默认）','趋势线＝收起的日历',finFuse(),'<b>趋势线就是「收起的日历」：</b>拖它读每天金额；下面的手柄一拉，展开月历。<b>月度预算进度条保留</b>：细条＝已用比例，竖线＝今天走到月的哪里（条没追上竖线就是花得比时间慢），点它进预算详情。','new'),
+ colx('融合版 · 下拉展开月历','每格金额 + 热度',finFuse({open:1}),'<b>保留你的下拉月历，并且每格直接写当日金额：</b>底色深浅＝金额多少（和「找日期」同一套热度语言），红字＝超日预算；点某天，读数和流水切到那天。','new'),
+ colx('融合版 · 展开 · 稀疏态','只记了 3 笔',finFuse({open:1,sparse:1}),'<b>稀疏：</b>没有记录的日子只是淡灰数字，不上色，不会糊成一坨。','new')]);
+put('rTask',[
+ colx('现状：四象限','现状',taskOld(),'<b>割裂点：</b>四块大色面、每块一个彩色 ＋、悬浮 ＋、居中粗黑体标题。','old'),
+ colx('已定：方案二 · 列表（默认视图）','P6 纸页 + E1',taskList(),'<b>＝ P6 规格 + 今天的 E1：</b>日期刊头、衬线「今天 ▾」点开切范围、一句结论、分组小标题、勾选圈。底栏、＋ 是纸感款。','new'),
+ colx('已定：方案二 · 四象限','十字发丝线',taskQ2(),'<b>只换皮肤：</b>色块卡片 → 十字发丝线；象限色只留顶部 2pt 细条 + 小标题；每格的彩色 ＋ 变灰色线条；橙色只留右下一颗。象限含义、拖拽、规则弹窗不变。','new')]);
+
+</script></body></html>

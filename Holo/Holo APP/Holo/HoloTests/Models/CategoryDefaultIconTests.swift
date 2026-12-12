@@ -52,11 +52,11 @@ final class CategoryDefaultIconTests: XCTestCase {
         )
         XCTAssertEqual(
             Category.defaultIconName(name: "其他", type: .expense, parentName: "人情"),
-            "ellipsis.circle.fill"
+            "finance_other_exp"
         )
         XCTAssertEqual(
             Category.defaultIconName(name: "其他", type: .expense, parentName: "其他"),
-            "questionmark.folder.fill"
+            "cat_other_exp"
         )
     }
 

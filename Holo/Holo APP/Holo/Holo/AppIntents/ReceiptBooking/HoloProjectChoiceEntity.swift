@@ -64,40 +64,41 @@ struct HoloProjectChoiceQuery: EntityStringQuery {
         }
         guard !realProjectIDs.isEmpty else { return result }
 
-        let projects = await MainActor.run {
-            FinanceProjectRepository.shared.allProjects()
-        }
-        for identifier in realProjectIDs {
-            guard let uuid = UUID(uuidString: String(identifier.dropFirst("project:".count))) else {
-                continue
+        let requestedProjectIDs = realProjectIDs
+        let matched = await MainActor.run {
+            let projects = FinanceProjectRepository.shared.allProjects()
+            return requestedProjectIDs.compactMap { identifier -> HoloProjectChoiceEntity? in
+                guard let uuid = UUID(uuidString: String(identifier.dropFirst("project:".count))) else {
+                    return nil
+                }
+                // 进行中 → 可用；仍存在但完结/归档 → 不可用快照；已删除（仓库层已过滤）→ 不返回
+                guard let project = projects.first(where: { $0.id == uuid }) else { return nil }
+                let active = project.statusEnum == .active
+                return HoloProjectChoiceEntity(
+                    id: identifier,
+                    name: project.name,
+                    subtitle: active ? nil : String(localized: "已结束"),
+                    isAvailable: active
+                )
             }
-            // 进行中 → 可用；仍存在但完结/归档 → 不可用快照；已删除（仓库层已过滤）→ 不返回
-            let project = projects.first(where: { $0.id == uuid })
-            guard let project else { continue }
-            let active = project.statusEnum == .active
-            result.append(HoloProjectChoiceEntity(
-                id: identifier,
-                name: project.name,
-                subtitle: active ? nil : String(localized: "已结束"),
-                isAvailable: active
-            ))
         }
+        result.append(contentsOf: matched)
         return result
     }
 
     func suggestedEntities() async throws -> [HoloProjectChoiceEntity] {
         var suggestions: [HoloProjectChoiceEntity] = [.noProject, .explicitTextMatch]
-        let projects = await MainActor.run {
-            FinanceProjectRepository.shared.activeProjects()
+        let projectEntities = await MainActor.run {
+            FinanceProjectRepository.shared.activeProjects().map { project in
+                HoloProjectChoiceEntity(
+                    id: "project:\(project.id.uuidString)",
+                    name: project.name,
+                    subtitle: nil,
+                    isAvailable: true
+                )
+            }
         }
-        for project in projects {
-            suggestions.append(HoloProjectChoiceEntity(
-                id: "project:\(project.id.uuidString)",
-                name: project.name,
-                subtitle: nil,
-                isAvailable: true
-            ))
-        }
+        suggestions.append(contentsOf: projectEntities)
         return suggestions
     }
 

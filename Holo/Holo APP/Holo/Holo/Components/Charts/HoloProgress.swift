@@ -35,7 +35,7 @@ struct HoloProgress: View {
                 .frame(height: lineWidth)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: value)
+        .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: value)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(value.map { "完成 \(HoloChartFormat.number($0 * 100))%" } ?? "暂无进度数据")
     }

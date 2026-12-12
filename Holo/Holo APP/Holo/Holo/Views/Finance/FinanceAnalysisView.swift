@@ -15,6 +15,13 @@ struct FinanceAnalysisView: View {
     @ObservedObject var state: FinanceAnalysisState
     @Binding var selectedTab: AnalysisTab
     @State private var showCustomDateSheet: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// 同层 push 页进出：右侧滑入滑出；减少动态效果时只淡入淡出
+    private var pushTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
+    }
+
     /// 顶部内联时间筛选条展开态（点胶囊切换，不弹抽屉）
     @State private var showTimeFilterBlock: Bool = false
     /// 分类明细 push 覆盖层：总览点分类不再切页签，而是推入明细页。
@@ -58,10 +65,12 @@ struct FinanceAnalysisView: View {
 
                 // Tab 栏 + 0.5pt 暖灰细线
                 tabBar
+                    .holoDashboardColumn()
                 HoloHairlineDivider()
 
                 // 内容区
                 tabContentBody
+                    .holoDashboardColumn()
                     .overlay { if state.isLoading { loadingView } }
             }
 
@@ -75,10 +84,7 @@ struct FinanceAnalysisView: View {
                         pushedCategory = nil
                     }
                 }
-                .transition(.asymmetric(
-                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                    removal: .move(edge: .trailing).combined(with: .opacity)
-                ))
+                .transition(pushTransition)
             }
 
             // 账户/项目子视图的分类下钻 push：同层渲染，同一全屏覆盖语义
@@ -92,10 +98,7 @@ struct FinanceAnalysisView: View {
                         pushedScopeDrillDown = nil
                     }
                 }
-                .transition(.asymmetric(
-                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                    removal: .move(edge: .trailing).combined(with: .opacity)
-                ))
+                .transition(pushTransition)
             }
         }
         .background(Color.holoToolBackground)
@@ -107,6 +110,7 @@ struct FinanceAnalysisView: View {
                     state.setCustomDateRange(start: start, end: end)
                 }
             )
+            .holoSheetWidth(.form)
         }
         // 节流合并：同步/导入风暴时 financeDataDidChange 连发，每条都全量重算图表会打爆主线程；
         // 首发立即刷（保持「记一笔立刻可见」），风暴窗口内只保留最新一条，终态与逐条刷新一致（体检 R0-11）
@@ -142,20 +146,25 @@ struct FinanceAnalysisView: View {
     // MARK: - 顶部栏
 
     private var headerView: some View {
-        HStack(spacing: HoloSpacing.sm) {
-            Button {
-                onBack()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .holoIconSize(.sm, weight: .semibold)
-                    .foregroundColor(.holoToolText)
-                    .frame(width: 34, height: 34)
-                    .background(Color.holoToolSurface)
-                    .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
+        #if os(macOS)
+        // macOS：统计是侧边栏一级页面，没有「返回」；时间范围胶囊进窗口工具栏
+        Color.clear
+            .frame(width: 0, height: 0)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    TimeRangeLabel(state: state, isCompactHeader: true) {
+                        withAnimation(HoloAnimation.standard) {
+                            showTimeFilterBlock.toggle()
+                        }
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "返回"))
+        #else
+        HStack(spacing: HoloSpacing.sm) {
+            HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
+                onBack()
+            }
+            .accessibilityIdentifier("page.back")
 
             Spacer(minLength: 4)
 
@@ -168,11 +177,12 @@ struct FinanceAnalysisView: View {
             Spacer(minLength: 4)
 
             // 占位保持日期胶囊严格居中
-            Color.clear.frame(width: 34, height: 34)
+            Color.clear.frame(width: 44, height: 44)
         }
-        .padding(.horizontal, HoloSpacing.md)
+        .padding(.horizontal, HoloSpacing.sm)
         .padding(.top, 4)
         .padding(.bottom, HoloSpacing.xs)
+        #endif
     }
 
     // MARK: - Tab 栏
@@ -273,6 +283,7 @@ private struct CategoryDetailPushPage: View {
             ScopeSubHeaderView(title: category.name, onBack: onBack)
 
             DetailTabView(state: state, isPushed: true)
+                .holoContentColumn(paintsBackground: false)
         }
         .background(Color.holoToolBackground)
     }

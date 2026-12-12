@@ -50,9 +50,9 @@ final class GoalWorkshopCoordinator {
     private var inFlight: Set<UUID> = []
 
     init(service: GoalWorkshopModelServicing,
-         store: GoalWorkshopStore = .shared) {
+         store: GoalWorkshopStore? = nil) {
         self.service = service
-        self.store = store
+        self.store = store ?? .shared
     }
 
     // MARK: - 对外操作

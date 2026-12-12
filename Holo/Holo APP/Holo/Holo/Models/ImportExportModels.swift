@@ -348,6 +348,8 @@ struct ImportTransactionItem {
     var source: BillSourceKind? = nil
     /// 账单原始余额列（银行流水「交易后余额」，可正可负）；无余额列的账单为 nil
     var importBalance: Decimal? = nil
+    /// 账单状态里带的部分退款金额（微信「已退款(¥50.00)」）；导入时自动补一笔关联退款
+    var refundedAmount: Decimal? = nil
 }
 
 /// 批量导入结果
@@ -366,6 +368,10 @@ struct BatchImportResult {
     let batchId: UUID?
     /// 最终存盘是否成功（失败时部分数据可能未落库，需提示用户重试）
     let saveSucceeded: Bool
+    /// 账单导入时自动关联到原消费的退款笔数
+    var refundLinkedCount: Int = 0
+    /// 账单里找不到原消费、已跳过的退款行数
+    var refundUnmatchedCount: Int = 0
 
     init(
         successCount: Int,

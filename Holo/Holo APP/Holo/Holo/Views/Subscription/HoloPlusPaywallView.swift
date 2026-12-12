@@ -2,15 +2,14 @@
 //  HoloPlusPaywallView.swift
 //  Holo
 //
-//  Holo Plus 统一付费墙（2026-11-26 编辑感重构）。
+//  Holo Plus 统一付费墙（2026-12-07 统一积分制确认版，1:1 对齐原型并自适应浅色/深色模式）。
 //
 //  结构与原则：
-//  - 纸底无卡 + 衬线主标题 + 一页一橙（主焦点仅留在底部主按钮与选中方案描边）
-//  - 场景化动态置顶：按触发来源把用户刚被拦的能力放在第一条，其余从统一核心卖点池去重拼装
-//  - 吸底决策区：左右并排双卡（年订默认选中 + 立省徽章）+ 主购买按钮，打开第一眼即可闭环
-//  - 完整 App Store 3.1.2 自动续费披露置于滚动区底部，不挤占吸底高度且 100% 合规
-//  - 无障碍大字体下自动取消吸底、改为整页滚动，避免小屏视口死锁
-//  - 价格与试用资格一律实时取自 StoreKit 商品，不硬编码金额
+//  - 顶部单行栏（徽章 + Holo Plus + 关闭）→ Hero 徽章+标题 → 7 天试用时间轴（年订且具备资格）或灵活订阅说明卡
+//  - 2 条克制摘要行 + 「查看全部 8 项权益对比」入口 + 永久免费承诺 + App Store 3.1.2 披露
+//  - 吸底决策区：年/月并排双卡（年订默认选中 + 省 X% 徽章）+ 主购买按钮 + 续订副文 + 恢复/条款链接
+//  - 严禁出现单次动作积分价目表（1/2/3/40）
+//  - 价格与试用资格一律实时取自 StoreKit 商品，无障碍大字体自动取消吸底防死锁
 //
 
 import StoreKit
@@ -38,7 +37,6 @@ struct HoloPlusPaywallView: View {
         NavigationStack {
             Group {
                 if dynamicTypeSize.isAccessibilitySize {
-                    // 无障碍大字体：取消固定吸底，整页随动滚动避免视口锁死
                     ScrollView {
                         VStack(alignment: .leading, spacing: HoloSpacing.lg) {
                             scrollableContent
@@ -68,21 +66,21 @@ struct HoloPlusPaywallView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color.holoToolAction)
-                            .frame(width: 6, height: 6)
-                        Text("HOLO PLUS")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .tracking(1.4)
-                            .foregroundStyle(Color.holoToolTextSecondary)
+                    HStack(spacing: 8) {
+                        HoloPlusEmblem(size: 22, tier: .plus)
+                        Text("Holo Plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.holoToolAction)
+                            .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
                     Button("关闭") {
                         HoloPlusActionCoordinator.shared.dismissPaywall()
                         dismiss()
                     }
+                    .font(.system(size: 14))
                     .foregroundStyle(Color.holoToolTextSecondary)
                 }
             }
@@ -103,98 +101,245 @@ struct HoloPlusPaywallView: View {
         }
     }
 
-    // MARK: - 上半区：场景化价值 + 4 条质变卖点 + 合规披露
+    // MARK: - 上半区：Hero + 7 天信任时间轴 / 灵活订阅卡 + 2 条精简卖点
 
     private var scrollableContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(presentation.kicker)
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(1.4)
-                .foregroundStyle(Color.holoToolAction)
-                .padding(.bottom, 8)
+            heroSection
+                .padding(.bottom, 12)
 
-            Text(presentation.headline)
-                .font(.holoEditorialSerif(size: 24, bold: true))
-                .foregroundStyle(Color.holoToolText)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text(presentation.subtitle)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Color.holoToolTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 7)
+            if showsTrialTimelineCard {
+                trialTimelineCard
+                    .padding(.bottom, 12)
+            } else {
+                flexiblePlanCard
+                    .padding(.bottom, 12)
+            }
 
             HoloHairlineDivider()
-                .padding(.vertical, 14)
 
             benefitList
 
             comparisonEntry
-                .padding(.top, 8)
+                .padding(.top, 4)
 
-            Text("日常记账、待办、想法与习惯打卡永久免费，你的个人记录始终归你所有。")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Color.holoToolTextSecondary.opacity(0.85))
+            Text("日常手动记账、待办、想法与习惯打卡永久免费，你的个人记录始终归你所有。")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.holoToolTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
 
             subscriptionDisclosure
-                .padding(.top, 14)
+                .padding(.top, 8)
         }
     }
 
-    private var benefitList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(presentation.items.enumerated()), id: \.element.id) { index, item in
-                benefitRow(index: index + 1, item: item)
-
-                if !item.isFeatured && index < presentation.items.count - 1 {
-                    HoloHairlineDivider()
-                }
-            }
+    private var heroHeadline: String {
+        if context == .membershipCenter {
+            return showsTrialTimelineCard
+                ? String(localized: "7 天免费试用 Holo Plus")
+                : String(localized: "解锁 Holo Plus 全部功能")
         }
+        return presentation.headline
     }
 
-    private func benefitRow(index: Int, item: HoloPlusPaywallBenefitItem) -> some View {
-        HStack(alignment: .top, spacing: 11) {
-            Text(String(format: "%02d", index))
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(item.isFeatured ? Color.holoToolAction : Color.holoToolTextSecondary.opacity(0.75))
-                .padding(.top, 2)
-                .frame(width: 20, alignment: .leading)
+    private var heroSection: some View {
+        HStack(alignment: .center, spacing: 12) {
+            HoloPlusEmblem(size: 46, tier: .plus)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(item.title)
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(Color.holoToolText)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(heroHeadline)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Color.holoToolText)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    if let badge = item.badge {
-                        Text(badge)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.holoToolAction)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(Color.holoToolAction.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    }
-                }
-
-                Text(item.detail)
-                    .font(.system(size: 12.5))
+                Text(presentation.subtitle)
+                    .font(.system(size: 13))
                     .foregroundStyle(Color.holoToolTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, item.isFeatured ? 11 : 10)
-        .padding(.horizontal, item.isFeatured ? 11 : 0)
+    }
+
+    private var selectedIsYearly: Bool {
+        if let selected = selectedProduct {
+            return selected.id == HoloSubscriptionProduct.plusYearly.rawValue
+        }
+        if showsSamplePlans {
+            return (selectedProductId ?? "sample.yearly") == "sample.yearly"
+        }
+        return yearlyProduct != nil
+    }
+
+    private var showsTrialTimelineCard: Bool {
+        if let selected = selectedProduct {
+            return selected.id == HoloSubscriptionProduct.plusYearly.rawValue
+                && isTrialEligible(selected)
+        }
+        if showsSamplePlans {
+            return (selectedProductId ?? "sample.yearly") == "sample.yearly"
+        }
+        return false
+    }
+
+    private var yearlyPriceRenewalDescription: String {
+        if let yearly = yearlyProduct {
+            return String(localized: "若未取消，将按 \(yearly.displayPrice)/年 自动续订")
+        }
+        return String(localized: "若未取消，将按方案价格自动续订")
+    }
+
+    private var trialTimelineCard: some View {
+        let nodes: [(day: String, title: String, detail: String, active: Bool)] = [
+            (
+                String(localized: "今天"),
+                String(localized: "解锁全部权益"),
+                String(localized: "获得每月 1,000 积分与进阶功能，今日不扣费"),
+                true
+            ),
+            (
+                String(localized: "第 5 天"),
+                String(localized: "到期前提醒"),
+                String(localized: "续费前会收到通知，随时可在系统设置取消"),
+                false
+            ),
+            (
+                String(localized: "第 7 天"),
+                String(localized: "开始订阅"),
+                yearlyPriceRenewalDescription,
+                false
+            ),
+        ]
+
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(nodes.enumerated()), id: \.offset) { index, node in
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(spacing: 0) {
+                        Circle()
+                            .fill(node.active ? Color.holoToolAction : Color.holoToolSurface)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        node.active ? Color.holoToolAction : Color.holoToolTextSecondary.opacity(0.45),
+                                        lineWidth: 2
+                                    )
+                            )
+                            .frame(width: 13, height: 13)
+                            .padding(.top, 3)
+
+                        if index < nodes.count - 1 {
+                            Rectangle()
+                                .fill(
+                                    index == 0
+                                        ? AnyShapeStyle(
+                                            LinearGradient(
+                                                colors: [Color.holoToolAction, Color.holoToolBorder],
+                                                startPoint: .top,
+                                                endPoint: .bottom
+                                            )
+                                        )
+                                        : AnyShapeStyle(Color.holoToolBorder)
+                                )
+                                .frame(width: 2)
+                                .frame(maxHeight: .infinity)
+                                .padding(.top, 3)
+                        }
+                    }
+                    .frame(width: 16)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(node.day)
+                                .font(.system(size: 12, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(node.active ? Color.holoToolAction : Color.holoToolTextSecondary)
+
+                            Text(node.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.holoToolText)
+                        }
+
+                        Text(node.detail)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.bottom, index < nodes.count - 1 ? 10 : 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 12)
         .background(
-            item.isFeatured
-                ? RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.holoToolAction.opacity(0.07))
-                : nil
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.holoToolSurface)
         )
-        .padding(.bottom, item.isFeatured ? 4 : 0)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.holoToolBorder, lineWidth: 1)
+        )
+    }
+
+    private var flexiblePlanCard: some View {
+        let yearlyHasTrial = yearlyProduct.map(isTrialEligible) ?? showsSamplePlans
+
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(selectedIsYearly ? String(localized: "年订阅开通即享全部权益") : String(localized: "按月灵活订阅，随时可取消"))
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(Color.holoToolText)
+
+            Text(
+                yearlyHasTrial && !selectedIsYearly
+                    ? String(localized: "开通即享每月 1,000 AI 积分、5 分钟长语音，以及财务与习惯全部进阶功能。如需免费试用 7 天，可切换左侧年订阅方案。")
+                    : String(localized: "开通即享每月 1,000 AI 积分、5 分钟长语音，以及财务与习惯全部进阶功能，随时可在系统设置取消。")
+            )
+            .font(.system(size: 13))
+            .foregroundStyle(Color.holoToolTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.holoToolSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.holoToolBorder, lineWidth: 1)
+        )
+    }
+
+    private var benefitList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(presentation.items) { item in
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.holoToolText)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text(item.detail)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let badge = item.badge {
+                        Text(badge)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Color.holoToolAction)
+                    }
+                }
+                .padding(.vertical, 8)
+
+                HoloHairlineDivider()
+            }
+        }
     }
 
     private var comparisonEntry: some View {
@@ -210,7 +355,7 @@ struct HoloPlusPaywallView: View {
                     .holoIconSize(.xs, weight: .semibold)
                     .foregroundStyle(Color.holoToolTextSecondary)
             }
-            .frame(minHeight: 40)
+            .frame(minHeight: 38)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -219,8 +364,8 @@ struct HoloPlusPaywallView: View {
     /// 完整自动续费披露（App Store 3.1.2 必备，放在滚动区末尾不占吸底高度）
     private var subscriptionDisclosure: some View {
         Text("订阅会自动续费，除非在当前订阅期结束前至少 24 小时关闭自动续订。续订将在到期前 24 小时内按对应方案扣款。可在「系统设置 › Apple ID › 订阅」中管理或取消。")
-            .font(.system(size: 11))
-            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
+            .font(.system(size: 11.5))
+            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.8))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -231,15 +376,15 @@ struct HoloPlusPaywallView: View {
         VStack(spacing: 0) {
             HoloHairlineDivider()
             decisionDockContent
-                .padding(.horizontal, HoloSpacing.page)
-                .padding(.top, 12)
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
                 .padding(.bottom, 10)
         }
         .background(Color.holoToolBackground)
     }
 
     private var decisionDockContent: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             planSection
             purchaseSection
             legalRow
@@ -311,7 +456,6 @@ struct HoloPlusPaywallView: View {
                 }
             }
         } else {
-            // 最惨异常态：温和告知 + 重试，不暴露开发术语
             VStack(spacing: 8) {
                 Text("暂时无法获取订阅方案")
                     .font(.system(size: 13.5, weight: .semibold))
@@ -340,7 +484,6 @@ struct HoloPlusPaywallView: View {
         let name: String
         let priceText: String
         let periodText: String
-        /// 单行副文（年卡固定放「折合 ¥X/月」，不与试用文字混排避免小屏截断）
         let metaText: String
         let savingsBadgeText: String?
     }
@@ -355,7 +498,6 @@ struct HoloPlusPaywallView: View {
         #endif
     }
 
-    /// 样例价格对齐 B 方案（月 ¥12 / 年 ¥98，省 32%）
     private var samplePlans: [PlanCardData] {
         [
             PlanCardData(
@@ -373,7 +515,7 @@ struct HoloPlusPaywallView: View {
                 periodText: String(localized: "/月"),
                 metaText: String(localized: "按月灵活续订"),
                 savingsBadgeText: nil
-            )
+            ),
         ]
     }
 
@@ -397,7 +539,7 @@ struct HoloPlusPaywallView: View {
         Button {
             withAnimation(HoloAnimation.snappy) { selectedProductId = plan.id }
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Text(plan.name)
                         .font(.system(size: 12.5, weight: .semibold))
@@ -408,10 +550,10 @@ struct HoloPlusPaywallView: View {
 
                     if let savings = plan.savingsBadgeText {
                         Text(savings)
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color.holoToolOnAction)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 1.5)
                             .background(Color.holoToolAction, in: Capsule())
                             .lineLimit(1)
                     }
@@ -426,30 +568,30 @@ struct HoloPlusPaywallView: View {
                         .minimumScaleFactor(0.85)
 
                     Text(plan.periodText)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(Color.holoToolTextSecondary)
                         .lineLimit(1)
                 }
 
                 Text(plan.metaText)
-                    .font(.system(size: 11, weight: isSelected ? .medium : .regular))
+                    .font(.system(size: 12, weight: isSelected ? .medium : .regular))
                     .monospacedDigit()
                     .foregroundStyle(isSelected ? Color.holoToolAction : Color.holoToolTextSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 11)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? Color.holoToolAction.opacity(0.07) : Color.clear)
+                    .fill(isSelected ? Color.holoToolAction.opacity(0.1) : Color.holoToolSurface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
                         isSelected ? Color.holoToolAction : Color.holoToolBorder,
-                        lineWidth: isSelected ? 1.5 : 0.9
+                        lineWidth: 1.5
                     )
             )
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -481,7 +623,7 @@ struct HoloPlusPaywallView: View {
 
             if let message = entitlementState.lastErrorMessage {
                 Text(message)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundStyle(Color.holoToolTextSecondary)
                     .multilineTextAlignment(.center)
             }
@@ -490,10 +632,10 @@ struct HoloPlusPaywallView: View {
             purchaseButton(
                 title: isYearly
                     ? String(localized: "开启 7 天免费试用")
-                    : String(localized: "立即开通 · ¥12/月"),
+                    : String(localized: "立即开通（¥12/月）"),
                 subline: isYearly
-                    ? String(localized: "试用结束后按 ¥98/年 自动续订，随时可取消")
-                    : String(localized: "自动续订，可随时在系统设置中取消")
+                    ? String(localized: "7 天后 ¥98/年，随时可取消")
+                    : String(localized: "按月自动续费，随时可取消")
             ) {}
         }
     }
@@ -512,7 +654,7 @@ struct HoloPlusPaywallView: View {
                             .tint(Color.holoToolOnAction)
                     }
                     Text(title)
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(Color.holoToolOnAction)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -522,7 +664,7 @@ struct HoloPlusPaywallView: View {
             .disabled(subscriptionService.isPurchasing || subscriptionService.isRestoring)
 
             Text(subline)
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundStyle(Color.holoToolTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -534,14 +676,14 @@ struct HoloPlusPaywallView: View {
             let trialLabel = trialDurationLabel(offer.period)
             return String(localized: "开启 \(trialLabel)免费试用")
         }
-        return String(localized: "立即开通 · \(product.displayPrice)\(billingPeriodLabel(for: product))")
+        return String(localized: "立即开通（\(product.displayPrice)\(billingPeriodLabel(for: product))）")
     }
 
     private func ctaSubline(for product: Product) -> String {
         if isTrialEligible(product) {
-            return String(localized: "试用结束后按 \(product.displayPrice)\(billingPeriodLabel(for: product)) 自动续订，随时可取消")
+            return String(localized: "试用结束后 \(product.displayPrice)\(billingPeriodLabel(for: product))，随时可取消")
         }
-        return String(localized: "自动续订，可随时在系统设置中取消")
+        return String(localized: "自动续费，可随时在系统设置取消")
     }
 
     private func isTrialEligible(_ product: Product) -> Bool {
@@ -585,7 +727,7 @@ struct HoloPlusPaywallView: View {
     // MARK: - 底部轻链接（恢复购买 + 合规链接）
 
     private var legalRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button {
                 Task { await subscriptionService.restorePurchases() }
             } label: {
@@ -598,41 +740,40 @@ struct HoloPlusPaywallView: View {
             }
             .disabled(subscriptionService.isPurchasing || subscriptionService.isRestoring)
 
-            Text("·")
+            Text("｜")
 
             Button("隐私政策") {
                 guard let url = URL(string: "https://www.holoapp.cn/privacy") else { return }
                 openURL(url)
             }
 
-            Text("·")
+            Text("｜")
 
             Button("订阅条款") {
                 guard let url = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/") else { return }
                 openURL(url)
             }
 
-            Text("·")
+            Text("｜")
 
             Button("管理订阅") {
                 guard let url = URL(string: "https://apps.apple.com/account/subscriptions") else { return }
                 openURL(url)
             }
         }
-        .font(.system(size: 11))
-        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.85))
+        .font(.system(size: 12))
+        .foregroundStyle(Color.holoToolTextSecondary)
         .frame(maxWidth: .infinity)
-        .padding(.top, 2)
     }
 }
 
-// MARK: - 场景化文案与单一核心卖点池
+// MARK: - 场景化文案与统一 2 条核心卖点
 
 struct HoloPlusPaywallBenefitItem: Identifiable {
     enum BenefitAxis: Hashable {
-        case discovery
-        case deepAnalysis
+        case credits
         case voiceAndAI
+        case discovery
         case finance
         case widgetsAndHabits
     }
@@ -651,107 +792,125 @@ struct HoloPlusPaywallPresentation {
     let subtitle: String
     let items: [HoloPlusPaywallBenefitItem]
 
-    /// 统一核心卖点池（单一真源，避免 18 个拦截场景各自硬编码漂移）
-    private static let corePool: [HoloPlusPaywallBenefitItem] = [
-        .init(
-            id: "core.discovery",
-            axis: .discovery,
-            title: String(localized: "每周最多 5 件「一个发现」"),
-            detail: String(localized: "免费每周 1 件；Plus 几乎每天帮你留意生活里值得说的变化"),
-            badge: nil,
-            isFeatured: false
-        ),
-        .init(
-            id: "core.deepAnalysis",
-            axis: .deepAnalysis,
-            title: String(localized: "深度洞察 10 次/天 · 5 分钟长语音"),
-            detail: String(localized: "跨模块深度复盘更从容，长段口述与记忆洞察刷新不设卡"),
-            badge: nil,
-            isFeatured: false
-        ),
-        .init(
-            id: "core.finance",
-            axis: .finance,
-            title: String(localized: "财务进阶管理"),
-            detail: String(localized: "解锁预算、分期、自定义账单周期与不限张数信用卡提醒"),
-            badge: nil,
-            isFeatured: false
-        ),
-        .init(
-            id: "core.widgetsHabits",
-            axis: .widgetsAndHabits,
-            title: String(localized: "4 类桌面小组件与习惯保护"),
-            detail: String(localized: "桌面一键记录与回看，支持习惯暂停与无限次补签"),
-            badge: nil,
-            isFeatured: false
-        ),
-    ]
+    private static let defaultCreditsItem = HoloPlusPaywallBenefitItem(
+        id: "core.credits",
+        axis: .credits,
+        title: String(localized: "每月 1,000 AI 积分"),
+        detail: {
+            #if os(macOS)
+            return String(localized: "对话、5 分钟语音与深度洞察通用")
+            #else
+            return String(localized: "截图、对话、5 分钟语音与深度洞察通用")
+            #endif
+        }(),
+        badge: String(localized: "16 倍额度"),
+        isFeatured: true
+    )
+
+    private static let defaultToolsItem = HoloPlusPaywallBenefitItem(
+        id: "core.tools",
+        axis: .widgetsAndHabits,
+        title: String(localized: "主动发现与进阶工具"),
+        detail: String(localized: "批量导入账单文件、每周 5 件发现与预算分期"),
+        badge: String(localized: "全部解锁"),
+        isFeatured: false
+    )
 
     static func make(for context: HoloPlusGateContext) -> HoloPlusPaywallPresentation {
         if context == .membershipCenter {
             return HoloPlusPaywallPresentation(
                 kicker: "HOLO PLUS",
                 headline: context.title,
-                subtitle: String(localized: "更主动的 AI 洞察、5 分钟长语音，以及财务与习惯的进阶工具。"),
-                items: corePool
+                subtitle: String(localized: "每月 1,000 AI 积分，覆盖全套进阶功能"),
+                items: [defaultCreditsItem, defaultToolsItem]
             )
         }
 
         let (kicker, subtitle, featured) = featuredSpec(for: context)
-        let rest = corePool.filter { $0.axis != featured.axis }.prefix(3)
+        let trailing: HoloPlusPaywallBenefitItem = featured.axis == .credits
+            ? defaultToolsItem
+            : defaultCreditsItem
         return HoloPlusPaywallPresentation(
             kicker: kicker,
             headline: context.title,
             subtitle: subtitle,
-            items: [featured] + rest
+            items: [featured, trailing]
         )
     }
 
     private static func featuredSpec(
         for context: HoloPlusGateContext
     ) -> (kicker: String, subtitle: String, featured: HoloPlusPaywallBenefitItem) {
-        let unlockTag = String(localized: "当前解锁")
+        let unlockTag = String(localized: "全部解锁")
+        let expandedTag = String(localized: "16 倍额度")
+
         switch context {
         case .membershipCenter:
-            return ("HOLO PLUS", "", corePool[0])
+            return ("HOLO PLUS", "", defaultCreditsItem)
+
+        case .screenshotCapture:
+            return (
+                String(localized: "AI 积分不足"),
+                {
+                    #if os(macOS)
+                    return String(localized: "升级 Holo Plus，每月享 1,000 积分，继续使用全部 AI 功能。")
+                    #else
+                    return String(localized: "升级 Holo Plus，每月享 1,000 积分，继续使用截图整理与全部 AI 功能。")
+                    #endif
+                }(),
+                HoloPlusPaywallBenefitItem(
+                    id: "feat.screenshotCapture",
+                    axis: .credits,
+                    title: String(localized: "每月 1,000 AI 积分"),
+                    detail: {
+                        #if os(macOS)
+                        return String(localized: "对话、语音转写与深度洞察共享月度积分，下月 1 日自动重置")
+                        #else
+                        return String(localized: "截图识图、快速记账与深度洞察共享月度积分，下月 1 日自动重置")
+                        #endif
+                    }(),
+                    badge: expandedTag,
+                    isFeatured: true
+                )
+            )
 
         case .deepAnalysis:
             return (
-                String(localized: "深度洞察 · 今日 1 次已用完"),
-                String(localized: "免费版每天可做 1 次深度洞察；升级 Plus 提升至 10 次/天，跨模块复盘与追问不再中断。"),
-                .init(
+                String(localized: "AI 积分不足"),
+                String(localized: "升级 Holo Plus，每月享 1,000 积分，随时开启跨模块深度洞察。"),
+                HoloPlusPaywallBenefitItem(
                     id: "feat.deepAnalysis",
-                    axis: .deepAnalysis,
-                    title: String(localized: "深度洞察：每天 1 次 → 10 次"),
-                    detail: String(localized: "支持多轮跨模块追问、消费与习惯归因分析，升级后立即解锁今日额度"),
-                    badge: unlockTag,
+                    axis: .credits,
+                    title: String(localized: "每月 1,000 AI 积分"),
+                    detail: String(localized: "支持跨模块消费与习惯深度归因，记忆跨度解锁全部历史记录"),
+                    badge: expandedTag,
                     isFeatured: true
                 )
             )
 
-        case .holoAI:
+        case .holoAI, .naturalLanguageFinance, .naturalLanguageTask, .taskSplit, .asrQuota, .lifePlan, .memoryGallery:
             return (
-                String(localized: "HOLOAI 对话 · 今日 15 次已用完"),
-                String(localized: "免费版每天 15 次对话（含目标规划）已用完；升级后每日额度翻倍，随时接着聊。"),
-                .init(
-                    id: "feat.holoAI",
+                String(localized: "AI 积分不足"),
+                String(localized: "升级 Holo Plus，每月享 1,000 AI 积分，对话、语音、计划与识图畅快使用。"),
+                HoloPlusPaywallBenefitItem(
+                    id: "feat.credits",
+                    axis: .credits,
+                    title: String(localized: "每月 1,000 AI 积分"),
+                    detail: String(localized: "对话、生活计划、任务拆解、记忆洞察与 5 分钟长语音统一通用"),
+                    badge: expandedTag,
+                    isFeatured: true
+                )
+            )
+
+        case .asrDuration:
+            return (
+                String(localized: "单条语音已达 60 秒上限"),
+                String(localized: "升级 Holo Plus，单条语音最长支持 5 分钟，并享有每月 1,000 AI 积分。"),
+                HoloPlusPaywallBenefitItem(
+                    id: "feat.asrDuration",
                     axis: .voiceAndAI,
-                    title: String(localized: "HoloAI 对话：每天 15 次 → 30 次"),
-                    detail: String(localized: "日常提问、回顾检索与目标规划额度翻倍，升级后立即恢复对话"),
-                    badge: unlockTag,
-                    isFeatured: true
-                )
-            )
-
-        case .lifePlan:
-            return (
-                String(localized: "每周生活计划 · 本周已用完"),
-                String(localized: "免费版每周可生成 1 次生活计划；升级后每周 2 次，节奏有变随时重排。"),
-                .init(
-                    id: "feat.lifePlan",
-                    axis: .deepAnalysis,
-                    title: String(localized: "每周生活计划：每周 1 次 → 2 次"),
-                    detail: String(localized: "结合本周待办、预算与习惯动态调整计划，同时解锁深度洞察 10 次/天"),
+                    title: String(localized: "单条语音时长延长至 5 分钟"),
+                    detail: String(localized: "适合睡前复盘与长段口述整理，不再每分钟打断"),
                     badge: unlockTag,
                     isFeatured: true
                 )
@@ -759,55 +918,13 @@ struct HoloPlusPaywallPresentation {
 
         case .discoveryInsightWeekly:
             return (
-                String(localized: "一个发现 · 周额度已用完"),
-                String(localized: "本周免费 1 件发现已送达；升级后 Holo 几乎每天都会帮你留意值得说的事。"),
-                .init(
+                String(localized: "每周主动发现已送达"),
+                String(localized: "升级 Holo Plus，每周最多可接收 5 件主动发现，随时留意生活里的细微变化。"),
+                HoloPlusPaywallBenefitItem(
                     id: "feat.discovery",
                     axis: .discovery,
-                    title: String(localized: "一个发现：每周 1 件 → 最多 5 件"),
-                    detail: String(localized: "有值得说的就及时告诉你；想先看某件事，点一下即可优先查看"),
-                    badge: unlockTag,
-                    isFeatured: true
-                )
-            )
-
-        case .memoryGallery:
-            return (
-                String(localized: "记忆洞察 · 本周已刷新"),
-                String(localized: "免费版每周可刷新 1 次记忆洞察；升级后每天都能基于最新记录更新。"),
-                .init(
-                    id: "feat.memory",
-                    axis: .deepAnalysis,
-                    title: String(localized: "记忆洞察刷新：每周 1 次 → 每天 1 次"),
-                    detail: String(localized: "同步提升深度洞察至 10 次/天，随时回看最新生活脉络"),
-                    badge: unlockTag,
-                    isFeatured: true
-                )
-            )
-
-        case .asrDuration:
-            return (
-                String(localized: "语音录制已达 60 秒上限"),
-                String(localized: "升级后单条语音最长支持 5 分钟，适合睡前复盘、散步记录长想法。"),
-                .init(
-                    id: "feat.asrDuration",
-                    axis: .voiceAndAI,
-                    title: String(localized: "单条语音时长：60 秒 → 5 分钟"),
-                    detail: String(localized: "识别次数同步提升至 50 次/天，长段口述自动整理成条理记录"),
-                    badge: unlockTag,
-                    isFeatured: true
-                )
-            )
-
-        case .asrQuota:
-            return (
-                String(localized: "语音识别 · 今日额度已用完"),
-                String(localized: "免费版每天可识别 20 次语音；升级后提升至 50 次/天且单条最长 5 分钟。"),
-                .init(
-                    id: "feat.asrQuota",
-                    axis: .voiceAndAI,
-                    title: String(localized: "语音识别：20 次/天 → 50 次/天"),
-                    detail: String(localized: "单条录音时长同步延长至 5 分钟，口述记账与写想法更顺手"),
+                    title: String(localized: "每周最多 5 件「一个发现」"),
+                    detail: String(localized: "后台主动分析不扣个人积分，且不额外消耗月度额度"),
                     badge: unlockTag,
                     isFeatured: true
                 )
@@ -816,40 +933,12 @@ struct HoloPlusPaywallPresentation {
         case .billImportAI:
             return (
                 String(localized: "账单智能导入"),
-                String(localized: "一键导入并由 AI 自动分类历史账单，省去逐笔手动录入的麻烦。"),
-                .init(
+                String(localized: "升级 Holo Plus，批量导入微信、支付宝与银行账单文件并自动归类，同步解锁全套财务进阶工具。"),
+                HoloPlusPaywallBenefitItem(
                     id: "feat.billImport",
                     axis: .finance,
-                    title: String(localized: "账单智能导入 · 财务进阶全解锁"),
-                    detail: String(localized: "支持 AI 解析导入账单，同时解锁预算、分期与自定义账单周期"),
-                    badge: unlockTag,
-                    isFeatured: true
-                )
-            )
-
-        case .taskSplit:
-            return (
-                String(localized: "AI 任务拆解 · 本月 5 次已用完"),
-                String(localized: "免费版每月 5 次任务拆解已用完；升级后提升至 100 次/月，大任务轻松落地。"),
-                .init(
-                    id: "feat.taskSplit",
-                    axis: .voiceAndAI,
-                    title: String(localized: "AI 任务拆解：5 次/月 → 100 次/月"),
-                    detail: String(localized: "复杂事项一键拆成清晰子步骤，智能任务解析同步升至 50 次/天"),
-                    badge: unlockTag,
-                    isFeatured: true
-                )
-            )
-
-        case .naturalLanguageFinance, .naturalLanguageTask:
-            return (
-                String(localized: "智能解析 · 今日额度已用完"),
-                String(localized: "免费版每天 20 次自然语言解析已用完；升级后提升至 50 次/天。"),
-                .init(
-                    id: "feat.nlParse",
-                    axis: .voiceAndAI,
-                    title: String(localized: "智能记账与任务：20 次/天 → 50 次/天"),
-                    detail: String(localized: "一句话记账、建待办额度大幅提升，开通后立即可用"),
+                    title: String(localized: "账单智能导入与财务进阶"),
+                    detail: String(localized: "批量导入账单文件并自动匹配分类，同步解锁预算、分期与自定义周期"),
                     badge: unlockTag,
                     isFeatured: true
                 )
@@ -857,13 +946,13 @@ struct HoloPlusPaywallPresentation {
 
         case .budget, .financeInstallment, .billingCycle, .creditCardReminder, .subscriptionReminder:
             return (
-                String(localized: "财务进阶管理"),
-                String(localized: "日常记账永久免费；升级 Plus 解锁全套进阶财务管理，开通后直接回到刚才的设置。"),
-                .init(
+                String(localized: "财务进阶工具"),
+                String(localized: "日常手动记账永久免费；升级 Holo Plus 解锁全套财务进阶管理。"),
+                HoloPlusPaywallBenefitItem(
                     id: "feat.finance",
                     axis: .finance,
-                    title: String(localized: "预算、分期、周期与不限张数信用卡提醒"),
-                    detail: String(localized: "按月控预算、自动拆解分期、自定义统计周期，并突破免费 3 张卡提醒上限"),
+                    title: String(localized: "财务进阶工具全解锁"),
+                    detail: String(localized: "含预算、分期、自定义周期及不限张数信用卡与订阅提醒"),
                     badge: unlockTag,
                     isFeatured: true
                 )
@@ -872,12 +961,12 @@ struct HoloPlusPaywallPresentation {
         case .desktopWidget:
             return (
                 String(localized: "桌面小组件"),
-                String(localized: "在手机桌面直接语音记录、查看财务概览与随手漫步历史想法。"),
-                .init(
+                String(localized: "升级 Holo Plus，解锁全部 4 类桌面小组件，记录与回看抬手即达。"),
+                HoloPlusPaywallBenefitItem(
                     id: "feat.widget",
                     axis: .widgetsAndHabits,
-                    title: String(localized: "解锁全部 4 类桌面小组件"),
-                    detail: String(localized: "含语音启动、快捷控制台、财务概览与随机漫步，开通后立即生效"),
+                    title: String(localized: "解锁 4 类桌面小组件"),
+                    detail: String(localized: "含语音启动、快捷控制台、财务概览与随机漫步历史想法"),
                     badge: unlockTag,
                     isFeatured: true
                 )
@@ -886,12 +975,12 @@ struct HoloPlusPaywallPresentation {
         case .habitPause, .habitRetroactiveCheckIn:
             return (
                 String(localized: "习惯连胜保护"),
-                String(localized: "日常打卡永久免费；升级 Plus 解锁习惯暂停与无限次补签，护住长期积累。"),
-                .init(
+                String(localized: "日常打卡永久免费；升级 Holo Plus 解锁习惯暂停与无限次补签。"),
+                HoloPlusPaywallBenefitItem(
                     id: "feat.habit",
                     axis: .widgetsAndHabits,
-                    title: String(localized: "习惯暂停 · 无限次补签"),
-                    detail: String(localized: "生病或出行可安心暂停不断签，漏打随时补签，开通后自动续接刚才操作"),
+                    title: String(localized: "习惯暂停与无限次补签"),
+                    detail: String(localized: "生病或出行时可安心暂停，漏打随时补签不断连"),
                     badge: unlockTag,
                     isFeatured: true
                 )

@@ -41,7 +41,6 @@ final class FullScreenCoverEdgeSwipeBackAuditTests: XCTestCase {
         "PhotoLibraryPickerView": "系统照片选择器（UIImagePickerController 包装）：系统自带取消与交互，不适用滑动退出（同 CameraView）",
         "UserAvatarCropView": "头像裁剪操作页：拖动/双指缩放调整裁剪框，右滑会与拖动手势冲突，走明确取消/确认按钮（同 ThoughtEditorView 逻辑）",
         "CloudRepullView": "iCloud 重新拉取确认流程页：有明确的开始/取消按钮与进度状态，多步流程走按钮退出（同 CSVQuickImportView）",
-        "HoloLightweightOnboardingView": "轻量新人引导页：选择式流程（尾闭包构造），右滑误退会丢引导进度，走明确选项按钮退出",
     ]
 
     /// 需要右滑返回的全屏页（阅读/详情/检索类）。定义文件必须挂手势。
@@ -50,6 +49,7 @@ final class FullScreenCoverEdgeSwipeBackAuditTests: XCTestCase {
     /// 不在此登记，否则反向核对（登记但无使用）会误报。
     private static let pagesNeedingSwipe: [String] = [
         "ReportFavoritesView",     // 报告收藏夹
+        "FocusSessionView",        // 专注中全屏页（右滑 = 收起，专注继续计时）
         "FinanceSearchView",       // 财务数据依据/交易检索页（2026-09-01 事故页）
         "AnniversaryDetailView",   // 纪念日详情
         "AttachmentGalleryView",   // 任务附件画廊

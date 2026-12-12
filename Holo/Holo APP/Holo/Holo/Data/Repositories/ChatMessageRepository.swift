@@ -58,7 +58,7 @@ final class ChatMessageRepository: ObservableObject {
 
     /// 同 id 消息字典行去重（CloudKit 副本行），保留首个。
     /// 字典结果类型拿不到 objectID/物理行号；fetch 均按时间倒序，首个即最新的一行。
-    private static func uniqueById(_ rows: [[String: Any]]) -> [[String: Any]] {
+    nonisolated private static func uniqueById(_ rows: [[String: Any]]) -> [[String: Any]] {
         var seen = Set<UUID>()
         return rows.filter { row in
             guard let id = row["id"] as? UUID else { return true }
@@ -941,6 +941,16 @@ final class ChatMessageRepository: ObservableObject {
         messageForUpdate(messageId)?.agentResultJSON
     }
 
+    /// 周期回放结果 JSON 回读：云端回放 ack 前的落库校验，确认 insightResultJSON 已持久化再销毁云端副本。
+    func insightResultJSON(_ messageId: UUID) -> String? {
+        messageForUpdate(messageId)?.insightResultJSON
+    }
+
+    /// 检查消息是否已被用户手动停止，防止云端迟到结果覆盖复活。
+    func isUserCancelled(_ messageId: UUID) -> Bool {
+        messageForUpdate(messageId)?.messageType == ChatMessageType.userCancelled.rawValue
+    }
+
     /// Agent 恢复回填：按 message id 结束原 streaming 消息，并写入结构化 Agent 结果。
     func finalizeAgentMessage(_ messageId: UUID,
                               rendered: HoloRenderedAgentResult,
@@ -1098,10 +1108,12 @@ final class ChatMessageRepository: ObservableObject {
 
     /// 刷新交易卡片显示数据（用户编辑交易后调用）
     /// 同步 Core Data 中的 executionBatchJSON + extractedDataJSON，并刷新内存快照
-    func refreshTransactionCard(transactionId: UUID) {
+    func refreshTransactionCard(transactionId: UUID, replacingTransactionId: UUID? = nil) {
+        let lookupId = replacingTransactionId ?? transactionId
         // 1. 找到关联此交易的消息（多卡消息按全量 ID 匹配，消息级缓存只有最后一个）
         guard let messageIndex = messages.firstIndex(where: { msg in
-            msg.allLinkedEntityIds(for: .finance).contains(transactionId)
+            let ids = msg.allLinkedEntityIds(for: .finance)
+            return ids.contains(lookupId) || ids.contains(transactionId)
         }) else { return }
 
         let messageId = messages[messageIndex].id
@@ -1112,11 +1124,14 @@ final class ChatMessageRepository: ObservableObject {
 
         let (primaryCategory, subCategory) = FinanceRepository.shared.resolveCategoryNames(from: category)
 
-        // 同步金额、类型、日期。
+        // 同步金额、类型、日期、账户、名称。
         // 日期必须写 NLDateParser 可回解的标准格式（yyyy-MM-dd HH:mm）：
         // "M月d日" 无年份回解失败，卡片会整行丢日期显示
         let updatedAmount = transaction.amount.stringValue
         let updatedType = transaction.type // "expense" / "income"
+        let updatedIntent: AIIntent = updatedType == "income" ? .recordIncome : .recordExpense
+        let updatedAccountName = transaction.account?.name
+        let cleanedNote = InstallmentNoteSanitizer.clean(transaction.note)
         let dateFormatter = DateFormatter()
         dateFormatter.locale = Locale(identifier: "zh_CN")
         dateFormatter.dateFormat = "yyyy-MM-dd HH:mm"
@@ -1130,25 +1145,40 @@ final class ChatMessageRepository: ObservableObject {
 
         var updatedBatch: AIExecutionBatch?
         var updatedExtractedJSON: String?
+        var updatedIntentRaw: String?
+        let txIdStr = transactionId.uuidString
+        let lookupIdStr = lookupId.uuidString
 
         // 4. 更新 executionBatchJSON（新路径）
         if let batchJSON = message.executionBatchJSON,
            let batchData = batchJSON.data(using: .utf8),
            let batch = try? JSONDecoder().decode(AIExecutionBatch.self, from: batchData) {
-            let txIdStr = transactionId.uuidString
             let newItems = batch.items.map { item in
-                guard item.linkedEntityId == txIdStr else { return item }
+                guard item.linkedEntityId == lookupIdStr || item.linkedEntityId == txIdStr else { return item }
                 var rd = item.renderData ?? [:]
                 rd["amount"] = updatedAmount
                 rd["type"] = updatedType
                 rd["date"] = updatedDate
+                rd["transactionDate"] = updatedDate
                 rd["primaryCategory"] = primaryCategory
+                rd["entityId"] = txIdStr
+                rd["transactionId"] = txIdStr
                 if let sub = subCategory { rd["subCategory"] = sub } else { rd.removeValue(forKey: "subCategory") }
-                if let note = transaction.note, !note.isEmpty { rd["note"] = note } else { rd.removeValue(forKey: "note") }
+                if let accountName = updatedAccountName, !accountName.isEmpty {
+                    rd["accountName"] = accountName
+                } else {
+                    rd.removeValue(forKey: "accountName")
+                }
+                if let note = cleanedNote, !note.isEmpty {
+                    rd["note"] = note
+                } else {
+                    rd.removeValue(forKey: "note")
+                    rd.removeValue(forKey: "categoryCandidate")
+                }
                 return AIExecutionItem(
-                    id: item.id, parseItemId: item.parseItemId, intent: item.intent,
+                    id: item.id, parseItemId: item.parseItemId, intent: updatedIntent,
                     status: item.status, summaryText: item.summaryText, renderData: rd,
-                    linkedEntityType: item.linkedEntityType, linkedEntityId: item.linkedEntityId,
+                    linkedEntityType: item.linkedEntityType, linkedEntityId: txIdStr,
                     errorText: item.errorText
                 )
             }
@@ -1163,13 +1193,29 @@ final class ChatMessageRepository: ObservableObject {
         // 5. 更新 extractedDataJSON（旧路径兜底）
         if let json = message.extractedDataJSON,
            let data = json.data(using: .utf8),
-           var dict = try? JSONDecoder().decode([String: String].self, from: data) {
+           var dict = try? JSONDecoder().decode([String: String].self, from: data),
+           dict["transactionId"] == lookupIdStr || dict["entityId"] == lookupIdStr
+               || dict["transactionId"] == txIdStr || dict["entityId"] == txIdStr
+               || message.executionBatchJSON == nil {
             dict["amount"] = updatedAmount
             dict["type"] = updatedType
             dict["date"] = updatedDate
+            dict["transactionDate"] = updatedDate
             dict["primaryCategory"] = primaryCategory
+            dict["entityId"] = txIdStr
+            dict["transactionId"] = txIdStr
             if let sub = subCategory { dict["subCategory"] = sub } else { dict.removeValue(forKey: "subCategory") }
-            if let note = transaction.note, !note.isEmpty { dict["note"] = note } else { dict.removeValue(forKey: "note") }
+            if let accountName = updatedAccountName, !accountName.isEmpty {
+                dict["accountName"] = accountName
+            } else {
+                dict.removeValue(forKey: "accountName")
+            }
+            if let note = cleanedNote, !note.isEmpty {
+                dict["note"] = note
+            } else {
+                dict.removeValue(forKey: "note")
+                dict.removeValue(forKey: "categoryCandidate")
+            }
             if let data = try? JSONEncoder().encode(dict),
                let str = String(data: data, encoding: .utf8) {
                 message.extractedDataJSON = str
@@ -1177,16 +1223,24 @@ final class ChatMessageRepository: ObservableObject {
             }
         }
 
+        if message.intent == AIIntent.recordExpense.rawValue || message.intent == AIIntent.recordIncome.rawValue {
+            if updatedBatch == nil || updatedBatch?.items.count == 1 {
+                message.intent = updatedIntent.rawValue
+                updatedIntentRaw = updatedIntent.rawValue
+            }
+        }
+
         save()
 
         // 6. 单次 snapshot 更新
         updateSnapshot(messageId) { snapshot in
+            if let intentRaw = updatedIntentRaw { snapshot.intent = intentRaw }
             if let batch = updatedBatch { snapshot.executionBatch = batch }
             if let json = updatedExtractedJSON { snapshot.extractedDataJSON = json }
         }
     }
 
-    /// 刷新任务卡片显示数据（任务在任务页被改名/改期后调用），与 refreshTransactionCard 对称
+    /// 刷新任务卡片显示数据（任务在任务页被改名/改期/改描述/改清单等后调用），与 refreshTransactionCard 对称
     func refreshTaskCard(taskId: UUID) {
         guard let messageIndex = messages.firstIndex(where: { msg in
             msg.allLinkedEntityIds(for: .task).contains(taskId)
@@ -1197,6 +1251,34 @@ final class ChatMessageRepository: ObservableObject {
 
         let titleText = task.title
         let dueDateText = Self.taskCardDateText(task.dueDate, isAllDay: task.isAllDay)
+        let descText = task.desc?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let priorityText = String(task.priority)
+        let listNameText = task.list?.name
+        let subtaskTitles = ((task.checkItems as? Set<CheckItem>) ?? [])
+            .filter { !$0.isDeleted }
+            .sorted { $0.order < $1.order }
+            .map(\.title)
+        let reminders = Array(task.remindersSet)
+        let encodedReminders = (try? JSONEncoder().encode(reminders))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+
+        let applyTaskFields: (inout [String: String]) -> Void = { rd in
+            rd["title"] = titleText
+            rd["priority"] = priorityText
+            if let desc = descText, !desc.isEmpty { rd["description"] = desc } else { rd.removeValue(forKey: "description") }
+            if let dueDateText {
+                rd["dueDate"] = dueDateText
+                rd["userDueDate"] = Self.userDueDateText(task.dueDate, isAllDay: task.isAllDay)
+            } else {
+                rd.removeValue(forKey: "dueDate")
+                rd.removeValue(forKey: "reminderDate")
+                rd.removeValue(forKey: "userDueDate")
+            }
+            rd["userListName"] = listNameText ?? ""
+            if let listNameText { rd["listName"] = listNameText } else { rd.removeValue(forKey: "listName") }
+            rd["userSubtasks"] = subtaskTitles.joined(separator: "\n")
+            rd["userReminders"] = encodedReminders
+        }
 
         let request = ChatMessage.fetchRequest()
         request.predicate = NSPredicate(format: "id == %@", messageId as CVarArg)
@@ -1213,8 +1295,7 @@ final class ChatMessageRepository: ObservableObject {
             let newItems = batch.items.map { item in
                 guard item.linkedEntityId == taskIdStr else { return item }
                 var rd = item.renderData ?? [:]
-                rd["title"] = titleText
-                if let dueDateText { rd["dueDate"] = dueDateText } else { rd.removeValue(forKey: "dueDate") }
+                applyTaskFields(&rd)
                 return AIExecutionItem(
                     id: item.id, parseItemId: item.parseItemId, intent: item.intent,
                     status: item.status, summaryText: item.summaryText, renderData: rd,
@@ -1234,8 +1315,78 @@ final class ChatMessageRepository: ObservableObject {
            let data = json.data(using: .utf8),
            var dict = try? JSONDecoder().decode([String: String].self, from: data),
            dict["taskId"] == taskId.uuidString || dict["entityId"] == taskId.uuidString {
-            dict["title"] = titleText
-            if let dueDateText { dict["dueDate"] = dueDateText } else { dict.removeValue(forKey: "dueDate") }
+            applyTaskFields(&dict)
+            if let data = try? JSONEncoder().encode(dict),
+               let str = String(data: data, encoding: .utf8) {
+                message.extractedDataJSON = str
+                updatedExtractedJSON = str
+            }
+        }
+
+        save()
+
+        updateSnapshot(messageId) { snapshot in
+            if let batch = updatedBatch { snapshot.executionBatch = batch }
+            if let json = updatedExtractedJSON { snapshot.extractedDataJSON = json }
+        }
+    }
+
+    /// 刷新纪念日卡片显示数据（纪念日在详情页被编辑后调用），与 refreshTransactionCard 对称
+    func refreshAnniversaryCard(anniversaryId: UUID) {
+        guard let messageIndex = messages.firstIndex(where: { msg in
+            msg.allLinkedEntityIds(for: .anniversary).contains(anniversaryId)
+        }) else { return }
+
+        let messageId = messages[messageIndex].id
+        guard let anniversary = AnniversaryRepository.shared.anniversary(by: anniversaryId) else { return }
+
+        let titleText = anniversary.title
+        let typeText = anniversary.type
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "zh_CN")
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let dateText = dateFormatter.string(from: anniversary.date)
+
+        let request = ChatMessage.fetchRequest()
+        request.predicate = NSPredicate(format: "id == %@", messageId as CVarArg)
+        request.fetchLimit = 1
+        guard let message = try? context.fetch(request).first else { return }
+
+        var updatedBatch: AIExecutionBatch?
+        var updatedExtractedJSON: String?
+
+        if let batchJSON = message.executionBatchJSON,
+           let batchData = batchJSON.data(using: .utf8),
+           let batch = try? JSONDecoder().decode(AIExecutionBatch.self, from: batchData) {
+            let annIdStr = anniversaryId.uuidString
+            let newItems = batch.items.map { item in
+                guard item.linkedEntityId == annIdStr else { return item }
+                var rd = item.renderData ?? [:]
+                rd["anniversaryTitle"] = titleText
+                rd["anniversaryDate"] = dateText
+                rd["typeCandidate"] = typeText
+                return AIExecutionItem(
+                    id: item.id, parseItemId: item.parseItemId, intent: item.intent,
+                    status: item.status, summaryText: item.summaryText, renderData: rd,
+                    linkedEntityType: item.linkedEntityType, linkedEntityId: item.linkedEntityId,
+                    errorText: item.errorText
+                )
+            }
+            let newBatch = AIExecutionBatch(mode: batch.mode, items: newItems, finalText: batch.finalText)
+            updatedBatch = newBatch
+            if let data = try? JSONEncoder().encode(newBatch),
+               let str = String(data: data, encoding: .utf8) {
+                message.executionBatchJSON = str
+            }
+        }
+
+        if let json = message.extractedDataJSON,
+           let data = json.data(using: .utf8),
+           var dict = try? JSONDecoder().decode([String: String].self, from: data),
+           dict["anniversaryId"] == anniversaryId.uuidString || dict["entityId"] == anniversaryId.uuidString {
+            dict["anniversaryTitle"] = titleText
+            dict["anniversaryDate"] = dateText
+            dict["typeCandidate"] = typeText
             if let data = try? JSONEncoder().encode(dict),
                let str = String(data: data, encoding: .utf8) {
                 message.extractedDataJSON = str
@@ -1257,6 +1408,14 @@ final class ChatMessageRepository: ObservableObject {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = isAllDay ? "M月d日" : "M月d日 HH:mm"
+        return formatter.string(from: date)
+    }
+
+    private static func userDueDateText(_ date: Date?, isAllDay: Bool) -> String? {
+        guard let date else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = isAllDay ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm"
         return formatter.string(from: date)
     }
 
@@ -1785,7 +1944,7 @@ final class ChatMessageRepository: ObservableObject {
     /// 报告档案行的轻量 DTO：只携带列表所需字段。
     /// 深度分析的完整结果（含证据链的大 JSON）在后台解码为摘要后立即丢弃，
     /// 完整报告延迟到进详情页时再按消息 ID 取。
-    struct ReportArchiveDTO: Identifiable, Equatable, Sendable {
+    nonisolated struct ReportArchiveDTO: Identifiable, Equatable, Sendable {
         enum Kind: String, Sendable {
             case deepAnalysis
             case periodReplay
@@ -2100,13 +2259,13 @@ final class ChatMessageRepository: ObservableObject {
 
     /// 档案场景归类（目标闭环 §6.4）：goalScope 权威优先，其次才是问句关键词推断。
     /// 独立成函数供回归测试直接断言（存钱类目标报告不得被「预算/存」关键词归到财务）。
-    static func archiveScenarioTag(rendered: HoloRenderedAgentResult, question: String?) -> ReportScenarioTag {
+    nonisolated static func archiveScenarioTag(rendered: HoloRenderedAgentResult, question: String?) -> ReportScenarioTag {
         rendered.goalScope != nil ? .goal : ReportScenarioTag.classify(question: question)
     }
 
     /// 档案行字典 → DTO 的唯一出口（列表/搜索/收藏/追问共用）：
     /// 深度分析走 agentResultJSON 解码，回放走 content/extratedData。
-    private static func makeArchiveDTO(
+    nonisolated private static func makeArchiveDTO(
         id: UUID?,
         timestamp: Date?,
         messageType: String?,
@@ -2171,7 +2330,7 @@ final class ChatMessageRepository: ObservableObject {
         return ChatMessageViewData(message: message)
     }
 
-    private static func makeReplayArchiveDTO(
+    nonisolated private static func makeReplayArchiveDTO(
         id: UUID,
         timestamp: Date,
         jobJSON: String?,
@@ -2202,7 +2361,7 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 搜索命中判定：回放对 content 精确匹配；深度分析解码后对报告字段匹配。
-    private static func archiveSearchHit(
+    nonisolated private static func archiveSearchHit(
         messageType: String?,
         agentResultJSON: String?,
         content: String?,
@@ -2219,7 +2378,7 @@ final class ChatMessageRepository: ObservableObject {
         return reportMatches(rendered, keyword: keyword)
     }
 
-    private static func cleanOptionalText(_ text: String?) -> String? {
+    nonisolated private static func cleanOptionalText(_ text: String?) -> String? {
         guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty else { return nil }
         return trimmed
@@ -2285,7 +2444,7 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 报告文本匹配范围：提问 / 标题 / 摘要三级 / 正文（观察小节标题+全文）。
-    private static func reportMatches(_ rendered: HoloRenderedAgentResult, keyword: String) -> Bool {
+    nonisolated private static func reportMatches(_ rendered: HoloRenderedAgentResult, keyword: String) -> Bool {
         var haystacks: [String] = [
             rendered.question ?? "",
             rendered.rootUserQuestion ?? "",
@@ -2303,7 +2462,7 @@ final class ChatMessageRepository: ObservableObject {
 
     /// 回放档案卡称谓：按真实起止日期生成相对词，不再按 periodType 套固定标签——
     /// 旧逻辑对任何 monthly 回放都说「上月」，10 月看「上月 · 10/1–10/8」自相矛盾。
-    private static func replayPeriodLabel(_ job: HoloPeriodReplayJob) -> String {
+    nonisolated private static func replayPeriodLabel(_ job: HoloPeriodReplayJob) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "M/d"
         let range = "\(formatter.string(from: job.periodStart))–\(formatter.string(from: job.periodEnd))"
@@ -2344,7 +2503,7 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 回放去重键的天粒度日期格式（POSIX 固定格式，避免随系统语言漂移）
-    private static let replayDayKeyFormatter: DateFormatter = {
+    nonisolated private static let replayDayKeyFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
@@ -2352,11 +2511,11 @@ final class ChatMessageRepository: ObservableObject {
     }()
 
     /// 回放去重键：起始日|结束日（天粒度），同键报告在档案列表只展示最新一份
-    private static func replayDedupeKey(_ job: HoloPeriodReplayJob) -> String {
+    nonisolated private static func replayDedupeKey(_ job: HoloPeriodReplayJob) -> String {
         "\(replayDayKeyFormatter.string(from: job.periodStart))|\(replayDayKeyFormatter.string(from: job.periodEnd))"
     }
 
-    private static func emptyReasonText(_ reason: HoloAgentEmptyReason) -> String {
+    nonisolated private static func emptyReasonText(_ reason: HoloAgentEmptyReason) -> String {
         switch reason {
         case .noData:
             return "所选范围内没有可用数据"

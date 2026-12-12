@@ -15,13 +15,13 @@ import CoreData
 import os.log
 
 /// 一条日历记录的稳定身份（模块 + 业务 UUID）。
-struct CalendarEventKey: Hashable {
+nonisolated struct CalendarEventKey: Hashable {
     let module: CalendarModule
     let id: UUID
 }
 
 /// 「哪些本地日有记录」的轻量索引；只存身份与日聚合，不持有展示数据。
-struct MemoryRandomWalkDayIndex: Equatable {
+nonisolated struct MemoryRandomWalkDayIndex: Equatable {
     /// 有记录的本地日（startOfDay），升序。
     let days: [Date]
     /// 日 → 该日记录身份集合（去重后的代表）。
@@ -50,7 +50,7 @@ struct MemoryRandomWalkDayIndex: Equatable {
     }
 }
 
-enum MemoryRandomWalkDayIndexBuilder {
+nonisolated enum MemoryRandomWalkDayIndexBuilder {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "RandomWalkIndex")
 

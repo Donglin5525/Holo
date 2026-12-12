@@ -58,18 +58,23 @@ struct TaskDetailAttachmentSection: View {
         }
         .background(Color.holoCardBackground)
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-        .confirmationDialog("添加附件", isPresented: $showAttachmentSourceChoice) {
-            Button("拍照") {
-                requestCameraAccess()
-            }
-            Button("从相册选择") {
-                Task { @MainActor in
-                    // 相册读取权限前置申请：iCloud 原图自动下载的前提；被拒不阻断选图
-                    await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
-                    showAttachmentPhotoPicker = true
+        .holoBottomActionSheet(
+            isPresented: $showAttachmentSourceChoice,
+            title: String(localized: "添加附件"),
+            presentation: .sheet
+        ) {
+            [
+                HoloBottomAction(String(localized: "拍照")) {
+                    requestCameraAccess()
+                },
+                HoloBottomAction(String(localized: "从相册选择")) {
+                    Task { @MainActor in
+                        // 相册读取权限前置申请：iCloud 原图自动下载的前提；被拒不阻断选图
+                        await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
+                        showAttachmentPhotoPicker = true
+                    }
                 }
-            }
-            Button("取消", role: .cancel) {}
+            ]
         }
         .alert("无法访问", isPresented: $showCameraPermissionAlert) {
             Button("取消", role: .cancel) {}
@@ -101,7 +106,13 @@ struct TaskDetailAttachmentSection: View {
             attachments: attachmentItems,
             taskId: task.id,
             maxCount: 9,
-            onAdd: { showAttachmentSourceChoice = true },
+            onAdd: {
+                #if os(macOS)
+                showAttachmentPhotoPicker = true
+                #else
+                showAttachmentSourceChoice = true
+                #endif
+            },
             onDelete: { attachmentID in
                 do {
                     try repository.deleteAttachment(with: attachmentID)
@@ -142,6 +153,7 @@ struct TaskDetailAttachmentSection: View {
                                         .foregroundColor(.white)
                                         .shadow(color: .black.opacity(0.3), radius: 2)
                                 }
+                                .buttonStyle(.plain)
                                 .padding(4)
                             }
                         #else
@@ -160,6 +172,7 @@ struct TaskDetailAttachmentSection: View {
                                         .foregroundColor(.white)
                                         .shadow(color: .black.opacity(0.3), radius: 2)
                                 }
+                                .buttonStyle(.plain)
                                 .padding(4)
                             }
                         #endif
@@ -177,7 +190,11 @@ struct TaskDetailAttachmentSection: View {
 
     private var addAttachmentButton: some View {
         Button {
+            #if os(macOS)
+            showAttachmentPhotoPicker = true
+            #else
             showAttachmentSourceChoice = true
+            #endif
         } label: {
             HStack {
                 Image(systemName: "paperclip")

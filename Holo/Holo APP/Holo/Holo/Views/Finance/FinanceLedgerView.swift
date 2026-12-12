@@ -30,6 +30,9 @@ struct FinanceLedgerView: View {
     /// 待删除的交易（滑动删除确认用）
     @State private var transactionToDelete: Transaction? = nil
 
+    /// 是否显示普通交易删除确认卡
+    @State private var showDeleteTransactionConfirm: Bool = false
+
     /// 是否显示分期删除选项
     @State private var showInstallmentDeleteOptions: Bool = false
 
@@ -64,6 +67,7 @@ struct FinanceLedgerView: View {
     /// 待复核数量：顶栏按钮角标，不进设置页也能看见「有账等你确认」
     @State private var receiptDraftCount: Int = 0
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// iPad 双栏（方案 2A）：宽屏左账本 + 右详情面板；记录在右栏核对与处理，
     /// 账本侧的日期、筛选、滚动位置在切换记录时保持不动。
@@ -72,6 +76,9 @@ struct FinanceLedgerView: View {
         HoloLayoutPolicy.isSplitReady(contentWidth: ledgerContentWidth)
     }
     @State private var selectedTransactionId: UUID? = nil
+    #if os(macOS)
+    @FocusState private var isLedgerListFocused: Bool
+    #endif
 
     /// 首屏内容是否已就绪（预算 + 日历数据全部加载完成后，内容区一次性淡入，
     /// 避免入场转场期间各区域随 @Published 逐次更新而分批弹入）
@@ -111,12 +118,13 @@ struct FinanceLedgerView: View {
     /// 拖拽过程中的增量位移
     @State private var dragTranslation: CGFloat = 0
 
-    /// 月历完全展开高度：按当月网格行数动态算。写死 280 会把 6 行月的最后
-    /// 一两行永久裁掉且无处可滚（11-05 挑刺专项A「只露一周」的根因）。
-    /// 预算：标题 26 + 间距 16 + 星期行 14 + 行高 40×rows + 行距 2×(rows-1) + 底距 4
+    /// 下拉月历金额放法（与 ExpandedCalendarView 同一 key；「全部」模式行高更大）
+
+    /// 月历完全展开高度：按当月网格行数 + 当前模式行高动态算（含月历头一行）。
+    /// 写死会把 6 行月的最后一两行永久裁掉且无处可滚（11-05 挑刺专项A「只露一周」的根因）。
     private var maxCalendarHeight: CGFloat {
         let rows = CalendarGridGenerator.generateGrid(for: calendarState.currentMonth).count / 7
-        return 26 + 16 + 14 + CGFloat(rows) * 40 + CGFloat(rows - 1) * 2 + 4
+        return LedgerCalendarLayout.contentHeight(rows: rows)
     }
     
     /// 实时生效高度 = 已锁定 + 拖拽增量，限制在 [0, max]，取整避免亚像素抖动
@@ -130,10 +138,10 @@ struct FinanceLedgerView: View {
         effectiveCalendarHeight / maxCalendarHeight
     }
 
-    /// 周视图固定高度：内容约 81pt，多留 9pt 让日期行与下方卡片保持呼吸间距
-    private let weekViewHeight: CGFloat = 90
+    /// 周条固定高度：上距 4 + 星期行 13 + 间距 4 + 格子 54 + 底距 2 ≈ 77，留 3pt 余量
+    private let weekViewHeight: CGFloat = 80
 
-    /// 日历区域总高度（唯一驱动外层布局的值）：90 → 280 线性过渡
+    /// 日历区域总高度（唯一驱动外层布局的值）：周条 → 完全展开线性过渡
     private var calendarAreaHeight: CGFloat {
         weekViewHeight + (maxCalendarHeight - weekViewHeight) * revealProgress
     }
@@ -148,6 +156,10 @@ struct FinanceLedgerView: View {
             FinanceTransactionDetailPane(
                 transaction: selectedTransaction,
                 daySummary: daySummaryForPane,
+                monthAnchor: calendarState.currentMonth,
+                monthExpense: calendarState.currentMonthExpense,
+                monthIncome: calendarState.currentMonthIncome,
+                monthBudget: globalBudgetSummary?.totalBudgetAmount,
                 onEdit: {
                     if let tx = selectedTransaction {
                         // 退款笔不走通用编辑表单（类型/分类不属于退款语义），弹退款编辑层
@@ -167,7 +179,11 @@ struct FinanceLedgerView: View {
                 onDelete: {
                     if let tx = selectedTransaction {
                         transactionToDelete = tx
-                        if tx.isInstallment { showInstallmentDeleteOptions = true }
+                        if tx.isInstallment {
+                            showInstallmentDeleteOptions = true
+                        } else {
+                            showDeleteTransactionConfirm = true
+                        }
                     }
                 },
                 onRecordRefund: {
@@ -175,6 +191,17 @@ struct FinanceLedgerView: View {
                 },
                 onEditRefunds: {
                     if let tx = selectedTransaction { refundListTarget = tx }
+                },
+                onShowRefundOrigin: { originalID, originalDate in
+                    calendarState.locate(transactionID: originalID, on: originalDate)
+                    selectedTransactionId = originalID
+                },
+                onQuickAdd: {
+                    showAddTransaction = true
+                },
+                onTransactionUpdated: {
+                    calendarState.refreshAfterDataChange()
+                    showOperationMessage(String(localized: "已保存"), isError: false)
                 }
             )
         }
@@ -182,11 +209,20 @@ struct FinanceLedgerView: View {
         .environment(\.holoMotionSurfaceIsActive, parentMotionSurfaceActive && !showAddTransaction && editingTransaction == nil && quickAddDate == nil && refundTarget == nil && refundEditing == nil && !showSearch)
         .overlay(alignment: .top) {
             if let operationMessage {
-                operationToast(operationMessage)
+                FinanceOperationToast(text: operationMessage.text, isError: operationMessage.isError)
                     .padding(.top, 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        .onChange(of: searchTrigger) { _, _ in
+            showSearch = true
+        }
+        #else
         // --- 弹窗月历（底部抽屉） ---
         // 预算详情页（预算总览卡点击进入）
         .sheet(isPresented: $showBudgetDetail) {
@@ -200,6 +236,12 @@ struct FinanceLedgerView: View {
                 calendarState.refreshAfterDataChange()
                 showOperationMessage(String(localized: "记账已保存"), isError: false)
             }
+        }
+        .sheet(item: $viewingTransferTarget) { target in
+            AccountTransferDetailSheet(groupId: target.id) {
+                calendarState.refreshAfterDataChange()
+            }
+            .holoSheetWidth(.form)
         }
         // 记退款（从原支出发起）：成功后刷新日历与统计
         .sheet(item: $refundTarget) { original in
@@ -233,17 +275,10 @@ struct FinanceLedgerView: View {
                 }
             }
         }
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $showSearch) {
-            FinanceSearchView()
+            FinanceSearchView(onAction: handleSearchAction)
                 .holoContentColumn()
         }
-        #else
-                .sheet(isPresented: $showSearch) {
-            FinanceSearchView()
-                .holoContentColumn()
-        }
-        #endif
         .onChange(of: searchTrigger) { _, _ in
             showSearch = true
         }
@@ -273,35 +308,16 @@ struct FinanceLedgerView: View {
         }
         // 复制交易日期选择
         .sheet(item: $copyingTransaction) { tx in
-            NavigationStack {
-                DatePicker(
-                    "",
-                    selection: $copyTargetDate,
-                    displayedComponents: [.date]
-                )
-                .datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
-                .padding(.horizontal, HoloSpacing.lg)
-                .navigationTitle("复制到")
-                #if canImport(UIKit)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") {
-                            copyingTransaction = nil
-                        }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("确认") {
-                            performCopyTransaction(tx, targetDate: copyTargetDate)
-                            copyingTransaction = nil
-                        }
-                    }
+            FinanceCopyDateSheet(
+                targetDate: $copyTargetDate,
+                onCancel: { copyingTransaction = nil },
+                onConfirm: {
+                    performCopyTransaction(tx, targetDate: copyTargetDate)
+                    copyingTransaction = nil
                 }
-            }
-            .presentationDetents([.medium])
+            )
         }
+        #endif
         .task(id: parentMotionSurfaceActive) {
             guard parentMotionSurfaceActive else { return }
             // 等 Core Data store 就绪再读数：未就绪时 fetch 静默返回空，
@@ -318,11 +334,24 @@ struct FinanceLedgerView: View {
             withAnimation(HoloAnimation.quick) {
                 isInitialContentReady = true
             }
+            #if os(macOS)
+            syncDesktopTransactionSelection()
+            #endif
         }
+        #if os(macOS)
+        .onChange(of: calendarState.liveDayTransactions.map(\.id)) { _, _ in
+            syncDesktopTransactionSelection()
+        }
+        #endif
         .onChange(of: parentMotionSurfaceActive, initial: true) { _, visible in
             calendarState.setPresentationVisible(visible)
         }
-        .onDisappear { calendarState.setPresentationVisible(false) }
+        .onDisappear {
+            calendarState.setPresentationVisible(false)
+            // 页面不在时不留悬挂的高亮清除任务
+            locateClearTask?.cancel()
+            locatedTransactionID = nil
+        }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
             // 账本数据刷新由 CalendarState 统一监听通知负责，这里只补视图本地的预算数据
             guard parentMotionSurfaceActive, isInitialContentReady else { return }
@@ -337,119 +366,180 @@ struct FinanceLedgerView: View {
             }
         }
     }
+
+    #if os(macOS)
+    private enum MacFinanceLedgerSheet: Identifiable {
+        case budgetDetail
+        case popupCalendar
+        case editTransaction(Transaction)
+        case refundTarget(Transaction)
+        case refundEditing(Transaction)
+        case refundList(Transaction)
+        case quickAdd(Date)
+        case search
+        case copyTransaction(Transaction)
+        case transferDetail(UUID)
+
+        var id: String {
+            switch self {
+            case .budgetDetail: return "budgetDetail"
+            case .popupCalendar: return "popupCalendar"
+            case .editTransaction(let tx): return "edit-\(tx.id.uuidString)"
+            case .refundTarget(let tx): return "refund-\(tx.id.uuidString)"
+            case .refundEditing(let tx): return "refundEdit-\(tx.id.uuidString)"
+            case .refundList(let tx): return "refundList-\(tx.id.uuidString)"
+            case .quickAdd(let d): return "quickAdd-\(d.timeIntervalSince1970)"
+            case .search: return "search"
+            case .copyTransaction(let tx): return "copy-\(tx.id.uuidString)"
+            case .transferDetail(let gid): return "transferDetail-\(gid.uuidString)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacFinanceLedgerSheet?> {
+        Binding(
+            get: {
+                if showBudgetDetail { return .budgetDetail }
+                if calendarState.isPopupVisible { return .popupCalendar }
+                if let tx = editingTransaction { return .editTransaction(tx) }
+                if let tx = refundTarget { return .refundTarget(tx) }
+                if let tx = refundEditing { return .refundEditing(tx) }
+                if let tx = refundListTarget { return .refundList(tx) }
+                if let date = quickAddDate { return .quickAdd(date) }
+                if showSearch { return .search }
+                if let tx = copyingTransaction { return .copyTransaction(tx) }
+                if let target = viewingTransferTarget { return .transferDetail(target.id) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showBudgetDetail { showBudgetDetail = false; return }
+                if calendarState.isPopupVisible { calendarState.isPopupVisible = false; return }
+                if editingTransaction != nil { editingTransaction = nil; return }
+                if refundTarget != nil { refundTarget = nil; return }
+                if refundEditing != nil { refundEditing = nil; return }
+                if refundListTarget != nil { refundListTarget = nil; return }
+                if quickAddDate != nil { quickAddDate = nil; return }
+                if showSearch { showSearch = false; return }
+                if copyingTransaction != nil { copyingTransaction = nil; return }
+                if viewingTransferTarget != nil { viewingTransferTarget = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacFinanceLedgerSheet) -> some View {
+        switch sheet {
+        case .budgetDetail:
+            BudgetDetailView(anchoredAccountId: nil)
+                .holoMacSheetContainer(minWidth: 540, idealWidth: 620, minHeight: 520, idealHeight: 620)
+        case .popupCalendar:
+            PopupCalendarSheet(calendarState: calendarState)
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 480)
+        case .editTransaction(let transaction):
+            AddTransactionSheet(editingTransaction: transaction) { _ in
+                calendarState.refreshAfterDataChange()
+                showOperationMessage(String(localized: "记账已保存"), isError: false)
+            }
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .refundTarget(let original):
+            RefundEntrySheet(original: original)
+                .onDisappear { calendarState.refreshAfterDataChange() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .refundEditing(let refund):
+            RefundEntrySheet(
+                original: refund.refundOfTransactionId.flatMap { FinanceRepository.shared.findTransaction(by: $0) } ?? refund,
+                editingRefund: refund
+            )
+            .onDisappear { calendarState.refreshAfterDataChange() }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .refundList(let original):
+            RefundPickerSheet(original: original) { refund in
+                refundListTarget = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { refundEditing = refund }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 380, idealHeight: 440)
+        case .quickAdd(let date):
+            AddTransactionSheet(editingTransaction: nil, presetDate: date) { _ in
+                calendarState.refreshAfterDataChange()
+                showOperationMessage(String(localized: "记账已保存"), isError: false)
+            }
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .search:
+            FinanceSearchView(onAction: handleSearchAction)
+                .holoContentColumn()
+                .holoMacSheetContainer(minWidth: 580, idealWidth: 660, minHeight: 520, idealHeight: 620)
+        case .copyTransaction(let tx):
+            FinanceCopyDateSheet(
+                targetDate: $copyTargetDate,
+                onCancel: { copyingTransaction = nil },
+                onConfirm: {
+                    performCopyTransaction(tx, targetDate: copyTargetDate)
+                    copyingTransaction = nil
+                }
+            )
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 480)
+        case .transferDetail(let groupId):
+            AccountTransferDetailSheet(groupId: groupId) {
+                calendarState.refreshAfterDataChange()
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 440, idealHeight: 520)
+        }
+    }
+    #endif
     
     // MARK: - 顶部导航栏
-    
-    /// 修复 #3（安全区）#4（单日期）#5（返回按钮）
-    /// 2026-10-12 视觉改版：头钮统一 34pt 灰圆（无阴影），页边距统一 20pt
+
+    /// 2026-11-30 风格统一：紧凑单行页面头「账本」，右侧只留图片记账与搜索；
+    /// 原顶栏的日历入口移到读数行「11 月 ▾」，「今」移到读数行右侧文字链接
     private var headerView: some View {
-        VStack(spacing: 0) {
-            // Row 1: 返回按钮 | Spacer | 搜索 + 日历按钮
-            HStack {
-                Button(action: { onBack() }) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.holoToolText)
-                        .frame(width: 34, height: 34)
-                        .background(Color.holoToolSurface)
-                        .clipShape(Circle())
-                }
-
-                Spacer()
-
-                HStack(spacing: 8) {
-                    // 图片自动记账按钮：待复核有账时挂数字角标；
-                    // 点击有待复核直达复核列表，无则进图片记账页
+        #if os(macOS)
+        // macOS：「账本」这个页签名在窗口工具栏的分段控件里；页内不再占一行标题，
+        // 桌面端无截图记账能力，工具栏仅保留搜索。
+        Color.clear
+            .frame(width: 0, height: 0)
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
                     Button {
-                        if receiptDraftCount > 0 {
-                            showReceiptReviewList = true
-                        } else {
-                            showReceiptBookingEntry = true
-                        }
+                        showSearch = true
                     } label: {
-                        Image(systemName: "camera.viewfinder")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.holoToolTextSecondary)
-                            .frame(width: 34, height: 34)
-                            .background(Color.holoToolSurface)
-                            .clipShape(Circle())
-                            .overlay(alignment: .topTrailing) {
-                                if receiptDraftCount > 0 {
-                                    Text(receiptDraftCount >= 100 ? "99+" : "\(receiptDraftCount)")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.holoError))
-                                        .fixedSize()
-                                        .offset(x: 4, y: -3)
-                                }
-                            }
-                    }
-                    .accessibilityLabel(Text("图片自动记账"))
-
-                    // 搜索按钮
-                    Button { showSearch = true } label: {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.holoToolTextSecondary)
-                            .frame(width: 34, height: 34)
-                            .background(Color.holoToolSurface)
-                            .clipShape(Circle())
                     }
-
-                    // 「返回今天」按钮 — 仅在选中日期非今天时显示
-                    if !calendarState.selectedDate.isToday {
-                        Button {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                calendarState.goToToday()
-                            }
-                        } label: {
-                            Text("今")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(.holoPrimary)
-                                .frame(width: 34, height: 34)
-                                .background(Color.holoPrimary.opacity(0.1))
-                                .clipShape(Circle())
-                        }
-                        .transition(.scale.combined(with: .opacity))
-                    }
-
-                    // 日历 icon → 弹出底部抽屉
-                    Button(action: { calendarState.showPopupCalendar() }) {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(calendarState.isPopupVisible ? .holoPrimary : .holoToolTextSecondary)
-                            .frame(width: 34, height: 34)
-                            .background(Color.holoToolSurface)
-                            .clipShape(Circle())
-                    }
+                    .accessibilityLabel(String(localized: "搜索"))
                 }
             }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
+        #else
+        HoloPageHeader(title: String(localized: "账本"), style: .compact, onBack: isWideLayout ? nil : onBack) {
+            HStack(spacing: HoloSpacing.xs) {
+                // 截图捕捉按钮：待复核有账时挂数字角标；
+                // 点击有待复核直达复核列表，无则进截图捕捉页
+                HoloIconButton(systemName: "camera.viewfinder", title: "截图捕捉", showsSurface: true) {
+                    if receiptDraftCount > 0 {
+                        showReceiptReviewList = true
+                    } else {
+                        showReceiptBookingEntry = true
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if receiptDraftCount > 0 {
+                        Text(receiptDraftCount >= 100 ? "99+" : "\(receiptDraftCount)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.holoError))
+                            .fixedSize()
+                            .allowsHitTesting(false)
+                    }
+                }
 
-            // Row 2: 标题居中（不受左右按钮宽度影响）
-            Text(headerTitle)
-                .holoText(.sectionTitle)
-                .foregroundColor(.holoToolText)
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 10)
+                // 搜索按钮
+                HoloIconButton(systemName: "magnifyingglass", title: "搜索", showsSurface: true) {
+                    showSearch = true
+                }
+            }
         }
-        .background(Color.holoToolBackground)
-    }
-    
-    private static let headerMonthDayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("MMMd")
-        return f
-    }()
-
-    /// 标题：今天显示"今日账本"，其他日期仅显示"M月d日"
-    private var headerTitle: String {
-        if calendarState.selectedDate.isToday { return String(localized: "今日账本") }
-        return Self.headerMonthDayFormatter.string(from: calendarState.selectedDate)
+        #endif
     }
 
     /// 待复核角标刷新：读草稿目录计数（轻量小文件，与设置页同款口径）
@@ -505,7 +595,7 @@ struct FinanceLedgerView: View {
 
     /// 带动画的月历展开/收起
     private func animateCalendarExpand(_ expand: Bool) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+        withAnimation(HoloAnimation.resolved(HoloAnimation.smooth, reduceMotion: reduceMotion, fallback: HoloAnimation.reducedFade)) {
             calendarRevealHeight = expand ? maxCalendarHeight : 0
         }
         calendarState.expandState = expand ? .expanded : .collapsed
@@ -519,6 +609,29 @@ struct FinanceLedgerView: View {
     private var selectedTransaction: Transaction? {
         guard let id = selectedTransactionId else { return nil }
         return calendarState.liveDayTransactions.first { $0.id == id }
+    }
+
+    /// 搜索页回调：轻点结果行保持原行为（打开编辑）；「跳当日」与长按「记退款」由此页承接。
+    /// 搜索页关掉后按 ID 重取对象（跨页只传纯值，不传托管对象）
+    private func handleSearchAction(_ action: FinanceSearchResultAction) {
+        let repository = FinanceRepository.shared
+        switch action {
+        case .edit(let transactionID):
+            guard let transaction = repository.findTransaction(by: transactionID) else { return }
+            if transaction.isRefund {
+                refundEditing = transaction
+            } else {
+                editingTransaction = transaction
+            }
+        case .jumpToDay(let transactionID, let date):
+            calendarState.locate(transactionID: transactionID, on: date)
+            #if os(macOS)
+            selectedTransactionId = transactionID
+            #endif
+        case .recordRefund(let transactionID):
+            guard let transaction = repository.findTransaction(by: transactionID) else { return }
+            refundTarget = transaction
+        }
     }
 
     /// 可对一笔交易发起退款：普通支出（非分期、自身非退款笔）
@@ -538,11 +651,27 @@ struct FinanceLedgerView: View {
         return .init(expense: expense, income: income, count: dayTx.count)
     }
 
-    /// 账本列（原单列整页内容）：顶部导航 + 日历 + 汇总 + 交易列表
+    /// 账本列（原单列整页内容）：顶部导航 + 读数 + 日历 + 预算 + 交易列表
+    /// 2026-11-30 风格统一：去掉白色圆角大面板与蓝灰卡片，全部落在暖纸底上，用发丝线分层
     private var ledgerColumn: some View {
         VStack(spacing: 0) {
             // 顶部导航（安全区内，避开灵动岛）
             headerView
+
+            // 扁平读数（左：本月支出 · 11 月 ▾ ／ 大数字；右：涨跌列）
+            monthReadout
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, HoloSpacing.xs)
+                .opacity(isInitialContentReady ? 1 : 0)
+
+            // 月度预算行（上行文字 + 3pt 细线，点击进预算详情）
+            if let summary = globalBudgetSummary {
+                BudgetSummaryCard(summary: summary, warnings: categoryWarnings) {
+                    showBudgetDetail = true
+                }
+                .padding(.horizontal, HoloSpacing.page)
+                .opacity(isInitialContentReady ? 1 : 0)
+            }
 
             // 日历区域：ZStack 统一容器，单一高度值驱动外层布局
             ZStack(alignment: .top) {
@@ -573,28 +702,18 @@ struct FinanceLedgerView: View {
             }
             .frame(height: calendarAreaHeight)
             .clipped()
+            // 展开态下切「全部」模式或换到行数不同的月份：锁定高度跟到新的完全展开高度
+            .onChange(of: maxCalendarHeight) { _, newMax in
+                guard isCalendarExpanded else { return }
+                withAnimation(HoloAnimation.quick) { calendarRevealHeight = newMax }
+            }
 
-            // ===== Bottom Sheet 容器 =====
             VStack(spacing: 0) {
                 // 拖拽手柄
                 calendarDragHandle
 
-                // 收支概览
-                summaryCards
-                    .padding(.top, HoloSpacing.xs)
-
-                // 预算总览卡片
-                if let summary = globalBudgetSummary {
-                    BudgetSummaryCard(summary: summary, warnings: categoryWarnings) {
-                        showBudgetDetail = true
-                    }
-                    .padding(.horizontal, HoloSpacing.page)
-                    .padding(.top, HoloSpacing.sm)
-                    .padding(.bottom, 8)
-                }
-
                 // 交易列表（支持左右滑动切换日期）：滑动状态隔离在子容器，
-                // 避免每帧拖动重算整页 body（头部/汇总卡/列表陪跑，行多时跟手性下降）
+                // 避免每帧拖动重算整页 body（头部/读数/列表陪跑，行多时跟手性下降）
                 DaySwipeContainer(state: daySwipeState, onDayChange: { forward in
                     if let newDate = Calendar.current.date(
                         byAdding: .day,
@@ -606,202 +725,301 @@ struct FinanceLedgerView: View {
                 }) {
                     ScrollView(showsIndicators: false) {
                         transactionListView
-                            .padding(.bottom, HoloSpacing.lg)
+                            #if os(macOS)
+                            .padding(.bottom, 28)
+                            #else
+                            .padding(.bottom, 120)
+                            #endif
                     }
                     .frame(maxHeight: .infinity)
                 }
             }
             .opacity(isInitialContentReady ? 1 : 0)
-            .background(Color.holoToolSurface)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
         }
+        .background(Color.holoToolBackground)
     }
 
-    // MARK: - 月度收支概览卡片
+    // MARK: - 月度读数（取代蓝灰双卡片，数据口径不变）
 
-    private var summaryCards: some View {
+    private var monthReadout: some View {
         @ObservedObject var displaySettings = FinanceDisplaySettings.shared
 
         let showExpense = displaySettings.showMonthlyExpense
         let showIncome = displaySettings.showMonthlyIncome
+        let kind: FinanceMonthReadout.ReadoutKind? = showExpense ? .expense : (showIncome ? .income : nil)
 
-        return Group {
-            if showExpense && showIncome {
-                HStack(spacing: HoloSpacing.sm) {
-                    monthlyCard(String(localized: "本月支出"), amount: calendarState.currentMonthExpense,
-                                previous: calendarState.previousPeriodExpense,
-                                icon: "arrow.down.right", color: .holoError,
-                                compact: true)
-                    monthlyCard(String(localized: "本月收入"), amount: calendarState.currentMonthIncome,
-                                previous: calendarState.previousPeriodIncome,
-                                icon: "arrow.up.right", color: .holoSuccess,
-                                compact: true)
+        return FinanceMonthReadout(
+            kind: kind,
+            monthTitle: FinanceMonthReadout.monthTitle(for: calendarState.currentMonth),
+            amount: kind == .income ? calendarState.currentMonthIncome : calendarState.currentMonthExpense,
+            previousAmount: kind == .income ? calendarState.previousPeriodIncome : calendarState.previousPeriodExpense,
+            // 两项都开时，本月收入放右列下方小字（原双卡片右卡的信息不丢）
+            monthIncome: (showExpense && showIncome) ? calendarState.currentMonthIncome : nil,
+            showsBackToToday: !calendarState.selectedDate.isToday,
+            onMonthTap: { calendarState.showPopupCalendar() },
+            onBackToToday: {
+                withAnimation(HoloAnimation.standard) {
+                    calendarState.goToToday()
                 }
-            } else if showExpense {
-                monthlyCard(String(localized: "本月支出"), amount: calendarState.currentMonthExpense,
-                            previous: calendarState.previousPeriodExpense,
-                            icon: "arrow.down.right", color: .holoError,
-                            compact: false,
-                            todayAmount: calendarState.selectedDayExpense)
-            } else if showIncome {
-                monthlyCard(String(localized: "本月收入"), amount: calendarState.currentMonthIncome,
-                            previous: calendarState.previousPeriodIncome,
-                            icon: "arrow.up.right", color: .holoSuccess,
-                            compact: false,
-                            todayAmount: calendarState.selectedDayIncome)
             }
-        }
-        .padding(.horizontal, HoloSpacing.page)
-    }
-
-    /// 构建月度卡片，减少重复代码
-    private func monthlyCard(_ title: String, amount: Decimal, previous: Decimal?,
-                             icon: String, color: Color, compact: Bool,
-                             todayAmount: Decimal? = nil) -> some View {
-        MonthlySummaryCard(
-            title: title,
-            amount: amount,
-            previousAmount: previous,
-            iconName: icon,
-            iconColor: color,
-            isCompact: compact,
-            todayAmount: todayAmount
         )
     }
 
     // MARK: - 交易列表（按选中日期）
 
+    /// 定位高亮的行（搜索「跳当日」/长按退款「查看原消费」落点），约 2 秒后自动清除
+    @State private var locatedTransactionID: UUID?
+    @State private var locateClearTask: Task<Void, Never>?
+
+    /// 等目标行渲染进当日列表后滚动定位并高亮；最多等 20 帧（明细加载 + 首帧渲染足够）
+    private func performLocate(_ request: FinanceLedgerLocateRequest, proxy: ScrollViewProxy) async {
+        defer { calendarState.locateRequest = nil }
+        for _ in 0..<20 {
+            if calendarState.liveDayTransactions.contains(where: { $0.id == request.transactionID }) { break }
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled else { return }
+        }
+        withAnimation(HoloAnimation.standard) {
+            proxy.scrollTo(request.transactionID, anchor: .center)
+        }
+        locatedTransactionID = request.transactionID
+        locateClearTask?.cancel()
+        locateClearTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            withAnimation(HoloAnimation.standard) { locatedTransactionID = nil }
+        }
+    }
+
     private var transactionListView: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("交易记录")
-                    .holoText(.sectionTitle)
-                    .foregroundColor(.holoToolText)
-                Spacer()
-            }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.top, 24)
-            .padding(.bottom, HoloSpacing.xs)
+            ledgerDayHeader
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.top, HoloSpacing.sm)
+                .padding(.bottom, HoloSpacing.xs)
             
             // LazyVStack：账单一天可能几十上百行，懒加载只布局可见行
-            LazyVStack(spacing: 0) {
-                ForEach(Array(calendarState.liveDayTransactions.enumerated()), id: \.element) { index, tx in
-                    TransactionRowView(transaction: tx, isSelected: selectedTransactionId == tx.id) {
-                        // 容器 allowsHitTesting 在快速轻扫时会滞后一帧，执行时再查实时手势状态兜底
-                        guard !daySwipeState.isSwiping else { return }
-                        if isWideLayout {
-                            // 宽屏：右栏核对详情，编辑走右栏「编辑」入口（方案 2A）
-                            withAnimation(HoloAnimation.quick) {
-                                selectedTransactionId = tx.id
+            // ScrollViewReader + 行 .id(tx.id)：搜索「跳当日」/长按退款「查看原消费」要滚动定位到行
+            ScrollViewReader { listProxy in
+                LazyVStack(spacing: 0) {
+                    // 总账本合并展示每笔转账：只渲染转出腿代表整笔划转，过滤转入腿避免重复出现两行
+                    let visibleDayTransactions = calendarState.liveDayTransactions.filter { !$0.isTransferIn }
+                    ForEach(Array(visibleDayTransactions.enumerated()), id: \.element) { index, tx in
+                        TransactionRowView(
+                            transaction: tx,
+                            isSelected: selectedTransactionId == tx.id,
+                            ledgerStyle: true,
+                            isLocateHighlighted: locatedTransactionID == tx.id
+                        ) {
+                            // 容器 allowsHitTesting 在快速轻扫时会滞后一帧，执行时再查实时手势状态兜底
+                            guard !daySwipeState.isSwiping else { return }
+                            if let gid = tx.transferGroupId {
+                                viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                            } else if isWideLayout {
+                                // 宽屏：右栏核对详情，编辑走右栏「编辑」入口（方案 2A）
+                                #if os(macOS)
+                                isLedgerListFocused = true
+                                #endif
+                                withAnimation(HoloAnimation.quick) {
+                                    selectedTransactionId = tx.id
+                                }
+                            } else if tx.isRefund {
+                                // 退款笔不走通用编辑表单，直接进退款编辑层
+                                refundEditing = tx
+                            } else {
+                                editingTransaction = tx
                             }
-                        } else if tx.isRefund {
-                            // 退款笔不走通用编辑表单，直接进退款编辑层
-                            refundEditing = tx
-                        } else {
-                            editingTransaction = tx
                         }
-                    }
-                    .contextMenu {
-                            Button {
-                                if tx.isRefund {
+                        .id(tx.id)
+                        .financeLedgerRowMenu(
+                            canRecordRefund: canRecordRefund(tx),
+                            refundOrigin: FinanceRefundOriginState.resolve(for: tx),
+                            onEdit: {
+                                if let gid = tx.transferGroupId {
+                                    viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                                } else if tx.isRefund {
                                     refundEditing = tx
                                 } else {
                                     editingTransaction = tx
                                 }
-                            } label: {
-                                Label("编辑", systemImage: "pencil")
-                            }
-
-                            Button {
+                            },
+                            onCopy: {
                                 copyingTransaction = tx
                                 copyTargetDate = tx.date
-                            } label: {
-                                Label("复制", systemImage: "doc.on.doc")
-                            }
-
-                            if canRecordRefund(tx) {
-                                Button {
-                                    refundTarget = tx
-                                } label: {
-                                    Label("记退款", systemImage: "arrow.uturn.backward")
+                            },
+                            onRecordRefund: { refundTarget = tx },
+                            onShowRefundOrigin: { origin in
+                                calendarState.locate(transactionID: origin.transactionID, on: origin.date)
+                                if isWideLayout {
+                                    selectedTransactionId = origin.transactionID
                                 }
-                            }
-
-                            Button(role: .destructive) {
+                            },
+                            onDelete: {
                                 transactionToDelete = tx
                                 if tx.isInstallment {
                                     showInstallmentDeleteOptions = true
+                                } else {
+                                    showDeleteTransactionConfirm = true
                                 }
-                            } label: {
-                                Label("删除", systemImage: "trash")
                             }
-                        }
+                        )
                     // 行离场（删除/删分期）向右滑出淡出，与想法列表同一离场语言
                     // （不挂错峰入场：账本 DaySwipe 滑切天高频整体刷新，行行重播淡入是噪音）
                     .transition(.asymmetric(
                         insertion: .opacity,
-                        removal: .opacity.combined(with: .move(edge: .trailing))
+                        removal: reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing))
                     ))
                 }
 
                 if calendarState.liveDayTransactions.isEmpty && !calendarState.isLoading {
-                    EmptyStateView(
-                        // 真·第一笔（全库无任何已发生交易）才走激活引导；老用户空天只留陈述句
-                        isFirstRecord: !calendarState.hasAnyTransaction,
-                        ctaTitle: String(localized: "记一笔"),
-                        ctaAction: { showAddTransaction = true }
-                    )
-                    .padding(.top, 40)
+                    ledgerEmptyState
+                }
+                }
+                .padding(.horizontal, HoloSpacing.lg)
+                #if os(macOS)
+                .focusable()
+                .focusEffectDisabled()
+                .focused($isLedgerListFocused)
+                .onKeyPress(.upArrow) {
+                    stepDesktopTransactionSelection(by: -1, proxy: listProxy)
+                }
+                .onKeyPress(.downArrow) {
+                    stepDesktopTransactionSelection(by: 1, proxy: listProxy)
+                }
+                .onKeyPress(.return) {
+                    guard isWideLayout, let tx = selectedTransaction else { return .ignored }
+                    if tx.isRefund {
+                        refundEditing = tx
+                    } else {
+                        editingTransaction = tx
+                    }
+                    return .handled
+                }
+                #endif
+                .onChange(of: calendarState.locateRequest, initial: false) { _, request in
+                    guard let request else { return }
+                    // selectDate 后当日明细是异步加载的：等目标行进入列表再滚，滚不到就下一帧重试
+                    Task { @MainActor in
+                        await performLocate(request, proxy: listProxy)
+                    }
                 }
             }
-            .padding(.horizontal, HoloSpacing.lg)
         }
         // 普通交易删除确认
-        .confirmationDialog(
-            "确认删除",
-            isPresented: Binding(
-                get: { transactionToDelete != nil && !showInstallmentDeleteOptions },
-                set: { if !$0 { transactionToDelete = nil } }
-            ),
-            titleVisibility: .visible
+        .holoBottomConfirm(
+            isPresented: $showDeleteTransactionConfirm,
+            title: String(localized: "确认删除"),
+            message: String(localized: "删除后会移入回收站，30 天内可恢复。"),
+            confirmTitle: String(localized: "删除这笔交易"),
+            presentation: .sheet,
+            onCancel: { transactionToDelete = nil }
         ) {
-            Button("删除这笔交易", role: .destructive) {
-                if let tx = transactionToDelete {
-                    deleteTransactionFromList(tx)
-                }
-            }
-            Button("取消", role: .cancel) {
+            if let tx = transactionToDelete {
                 transactionToDelete = nil
+                deleteTransactionFromList(tx)
             }
-        } message: {
-            Text("删除后会移入回收站，30 天内可恢复。")
         }
         // 分期交易删除选项
-        .confirmationDialog(
-            "删除分期交易",
+        .holoBottomActionSheet(
             isPresented: $showInstallmentDeleteOptions,
-            titleVisibility: .visible
+            title: String(localized: "删除分期交易"),
+            message: transactionToDelete.map { String(localized: "这是一笔分期交易（\($0.installmentLabel ?? "")），请选择删除方式") },
+            presentation: .sheet
         ) {
-            Button("仅删除此期", role: .destructive) {
-                if let tx = transactionToDelete {
-                    deleteTransactionFromList(tx)
+            [
+                HoloBottomAction(String(localized: "仅删除此期"), role: .destructive) {
+                    if let tx = transactionToDelete {
+                        deleteTransactionFromList(tx)
+                    }
+                },
+                HoloBottomAction(String(localized: "删除全部分期"), role: .destructive) {
+                    if let tx = transactionToDelete, let groupId = tx.installmentGroupId {
+                        deleteInstallmentGroupFromList(groupId)
+                    }
+                },
+                HoloBottomAction(String(localized: "取消"), role: .cancel) {
+                    transactionToDelete = nil
                 }
-            }
-            Button("删除全部分期", role: .destructive) {
-                if let tx = transactionToDelete, let groupId = tx.installmentGroupId {
-                    deleteInstallmentGroupFromList(groupId)
-                }
-            }
-            Button("取消", role: .cancel) {
-                transactionToDelete = nil
-            }
-        } message: {
-            if let tx = transactionToDelete {
-                Text("这是一笔分期交易（\(tx.installmentLabel ?? "")），请选择删除方式")
-            }
+            ]
         }
     }
     
+    /// 流水日期头：「28 日 · 周六」+ 当日合计（macOS 增加前后一天切换箭头）
+    private var ledgerDayHeader: some View {
+        let date = calendarState.selectedDate
+        let expense = calendarState.selectedDayExpense
+        #if os(macOS)
+        return LedgerDayHeader(
+            date: date,
+            dayExpense: expense,
+            dayIncome: calendarState.selectedDayIncome,
+            onPreviousDay: { stepSelectedDay(-1) },
+            onNextDay: { stepSelectedDay(1) }
+        )
+        #else
+        return LedgerDayHeader(
+            date: date,
+            dayExpense: expense,
+            dayIncome: calendarState.selectedDayIncome
+        )
+        #endif
+    }
+
+    #if os(macOS)
+    private func stepSelectedDay(_ delta: Int) {
+        if let newDate = Calendar.current.date(byAdding: .day, value: delta, to: calendarState.selectedDate) {
+            calendarState.selectDate(newDate)
+        }
+    }
+
+    /// 桌面宽屏下切天/首载时自动选中当日第一笔，避免右栏悬空
+    private func syncDesktopTransactionSelection() {
+        guard isWideLayout else { return }
+        let ids = calendarState.liveDayTransactions.map(\.id)
+        if let current = selectedTransactionId, ids.contains(current) {
+            return
+        }
+        selectedTransactionId = ids.first
+    }
+
+    private func stepDesktopTransactionSelection(by delta: Int, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard isWideLayout else { return .ignored }
+        let items = calendarState.liveDayTransactions
+        guard !items.isEmpty else { return .ignored }
+        let currentIndex = selectedTransactionId.flatMap { id in items.firstIndex { $0.id == id } }
+        let nextIndex: Int
+        if let currentIndex {
+            nextIndex = min(max(currentIndex + delta, 0), items.count - 1)
+        } else {
+            nextIndex = delta >= 0 ? 0 : items.count - 1
+        }
+        let targetId = items[nextIndex].id
+        withAnimation(HoloAnimation.quick) {
+            selectedTransactionId = targetId
+            proxy.scrollTo(targetId, anchor: .center)
+        }
+        return .handled
+    }
+    #endif
+
+    /// 空态：衬线短句。真·第一笔（全库无任何已发生交易）才给「记一笔」链接；
+    /// 老用户空天只留一句陈述（右下「＋」已是本屏橙色主行动，链接用墨色）
+    @ViewBuilder
+    private var ledgerEmptyState: some View {
+        if calendarState.hasAnyTransaction {
+            HoloQuietEmptyState(line: "这一天还没有记录")
+        } else {
+            HoloQuietEmptyState(
+                line: "从第一笔开始",
+                byline: "说一句话或手动记一笔，都可以",
+                actionTitle: "记一笔",
+                actionStyle: .ink,
+                action: { showAddTransaction = true },
+                actionIdentifier: "financeEmptyCta"
+            )
+        }
+    }
+
     /// 从列表直接删除交易
     private func deleteTransactionFromList(_ transaction: Transaction) {
         // 删除已过确认，先带动画从当日明细乐观移除（行滑出），删库失败时由 refresh 还原
@@ -872,7 +1090,7 @@ struct FinanceLedgerView: View {
 
     private func showOperationMessage(_ text: String, isError: Bool) {
         let message = OperationMessage(text: text, isError: isError)
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
+        withAnimation(HoloAnimation.standard) {
             operationMessage = message
         }
 
@@ -880,28 +1098,12 @@ struct FinanceLedgerView: View {
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             await MainActor.run {
                 guard operationMessage == message else { return }
-                withAnimation(HoloAnimation.enter) {
+                withAnimation(HoloAnimation.standard) {
                     operationMessage = nil
                 }
             }
         }
     }
-
-    private func operationToast(_ message: OperationMessage) -> some View {
-        Label(message.text, systemImage: message.isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundColor(message.isError ? .holoToolError : .holoToolSuccess)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(
-                Capsule()
-                    // 深色下固定浅红/浅绿底糊成脏色：改自染低透明底（两模式自然）
-                    .fill(message.isError ? Color.holoError.opacity(0.12) : Color.holoSuccess.opacity(0.12))
-                    .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
-            )
-    }
-
-    // MARK: - 日期滑动切换（两阶段动画，复用 WeekView 模式）
 
     // MARK: - Budget Data
 
@@ -915,211 +1117,4 @@ struct FinanceLedgerView: View {
 private struct OperationMessage: Equatable {
     let text: String
     let isError: Bool
-}
-
-/// 日切换滑动容器（账本交易列表与健康看板/详情页共用）：
-/// 把手势状态（偏移量/滑动中标记）隔离在子视图，
-/// 拖动期间的每帧写入只失效本容器，不再重算整页 body
-/// （账单页头部、汇总卡、列表此前都跟着每帧陪跑，行多时横滑跟手性下降）。
-///
-/// `state` 是父视图持有的引用对象：isSwiping 的 @State 写入要等重绘才对
-/// allowsHitTesting 生效，快速轻扫（下探-横移-抬起挤在同一两帧）时点击回调
-/// 会抢在重绘前执行，所以点击方必须同步读 `state.isSwiping` 兜底。
-struct DaySwipeContainer<Content: View>: View {
-    /// 实时滑动标记（供行点击回调同步读取）
-    let state: DaySwipeGestureState
-    /// 提交切换回调：forward = 左滑切到后一天
-    let onDayChange: (Bool) -> Void
-    /// 左滑切向未来方向是否放行：健康页封顶今天（今天再左滑只回弹），账本页恒放行
-    var canSwipeForward: Bool = true
-    /// 起点落在容器左缘该宽度内的拖动不参与切天：健康页整页挂着右滑返回手势
-    /// （只接管屏幕左缘约 20pt），左缘起步的横向拖动留给返回，避免一次拖动既切天又返回
-    var edgeExclusionWidth: CGFloat = 0
-    @ViewBuilder let content: () -> Content
-
-    @State private var offset: CGFloat = 0
-    @State private var isSwiping = false
-    @State private var gestureLock = HorizontalGestureLock()
-    /// 本次拖动已命中豁免区（左缘返回带、图表卡片豁免区或子图表横滑进行中）：整段拖动让位
-    @State private var gestureExcluded = false
-    /// 子视图通过 `.daySwipeExcluded()` 上报的切天豁免区域（相对本容器坐标系）
-    @State private var excludedFrames: [CGRect] = []
-
-    var body: some View {
-        content()
-            .environment(\.daySwipeGestureState, state)
-            .allowsHitTesting(!isSwiping) // 滑动中禁止点击账单（含 contextMenu）
-            .scrollDisabled(isSwiping) // 水平滑动时锁定垂直滚动
-            .offset(x: offset)
-            .coordinateSpace(name: DaySwipeCoordinateSpace.name)
-            .onPreferenceChange(DaySwipeExcludedFramesKey.self) { frames in
-                excludedFrames = frames
-            }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 15, coordinateSpace: .named(DaySwipeCoordinateSpace.name))
-                    .onChanged { value in
-                        if gestureExcluded { return }
-                        if state.isChildGestureActive || DaySwipeExclusionPolicy.shouldExclude(
-                            startLocation: value.startLocation,
-                            edgeExclusionWidth: edgeExclusionWidth,
-                            excludedFrames: excludedFrames
-                        ) {
-                            gestureExcluded = true
-                            endSwipe()
-                            isSwiping = false
-                            offset = 0
-                            return
-                        }
-                        switch gestureLock.update(translation: value.translation) {
-                        case .horizontal:
-                            isSwiping = true
-                            state.isSwiping = true
-                            offset = value.translation.width * 0.3
-                        case .vertical:
-                            endSwipe()
-                            offset = 0
-                        case .undecided:
-                            break
-                        }
-                    }
-                    .onEnded { value in
-                        defer {
-                            gestureLock.reset()
-                            gestureExcluded = false
-                        }
-                        guard !gestureExcluded, !state.isChildGestureActive, gestureLock.axis == .horizontal else {
-                            endSwipe()
-                            isSwiping = false
-                            offset = 0
-                            return
-                        }
-
-                        let threshold: CGFloat = 50
-                        if value.translation.width < -threshold {
-                            if canSwipeForward {
-                                performDaySwipe(forward: true)
-                            } else {
-                                bounceBack()
-                            }
-                        } else if value.translation.width > threshold {
-                            performDaySwipe(forward: false)
-                        } else {
-                            bounceBack()
-                        }
-                    }
-            )
-    }
-
-    /// 滑动收尾：清实时标记（渲染用的 isSwiping 由各自分支按需复位）
-    private func endSwipe() {
-        state.isSwiping = false
-    }
-
-    /// 未过阈值的回弹（含未来方向被封顶时的左滑）
-    private func bounceBack() {
-        withAnimation(.spring(response: 0.3)) { offset = 0 }
-        endSwipe()
-        isSwiping = false
-    }
-
-    /// 执行日期切换动画
-    /// - Parameter forward: true = 左滑 → 后一天，false = 右滑 → 前一天
-    private func performDaySwipe(forward: Bool) {
-        // 阶段1: 快速滑出
-        let slideOut: CGFloat = forward
-            ? -holoScreenWidth() * 0.3
-            : holoScreenWidth() * 0.3
-
-        withAnimation(HoloAnimation.enter) {
-            offset = slideOut
-        }
-
-        // 阶段2: 更新数据 + 弹入新一天
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            onDayChange(forward)
-
-            // 瞬移到对侧，然后弹入
-            offset = -slideOut
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                offset = 0
-            }
-
-            isSwiping = false
-            state.isSwiping = false
-        }
-    }
-}
-
-/// 日滑动容器的命名坐标系：让豁免区 frame 与 DragGesture.startLocation 严格同源，
-/// 不受安全区、导航栏或滚动位置偏移影响。
-enum DaySwipeCoordinateSpace {
-    static let name = "holo.daySwipeContainer"
-}
-
-/// 子视图向外层 `DaySwipeContainer` 上报「禁止切天手势介入」的矩形集合（如趋势图、时间轴卡片）。
-struct DaySwipeExcludedFramesKey: PreferenceKey {
-    static var defaultValue: [CGRect] { [] }
-    static func reduce(value: inout [CGRect], nextValue: () -> [CGRect]) {
-        value.append(contentsOf: nextValue().filter { !$0.isEmpty })
-    }
-}
-
-/// 切天手势豁免判定（纯逻辑，便于单测）：左缘返回带或任意交互图表卡片区域内的起手拖动直接放行。
-enum DaySwipeExclusionPolicy {
-    static func shouldExclude(
-        startLocation: CGPoint,
-        edgeExclusionWidth: CGFloat,
-        excludedFrames: [CGRect]
-    ) -> Bool {
-        if startLocation.x < edgeExclusionWidth {
-            return true
-        }
-        return excludedFrames.contains { !$0.isEmpty && $0.contains(startLocation) }
-    }
-}
-
-extension View {
-    /// 声明本视图区域为 `DaySwipeContainer` 的切天手势豁免区：
-    /// 起手落在该区域内的横向拖动交由内部控件（如图表横滑、分段切换）独占，不触发整页切天。
-    func daySwipeExcluded() -> some View {
-        background(
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: DaySwipeExcludedFramesKey.self,
-                    value: [proxy.frame(in: .named(DaySwipeCoordinateSpace.name))]
-                )
-            }
-        )
-    }
-}
-
-/// 日滑动的实时手势标记：引用类型，跨视图共享同一份状态，
-/// 点击回调与图表手势协调器执行时同步读写，不等 SwiftUI 重绘。
-final class DaySwipeGestureState {
-    var isSwiping = false
-    /// 子视图内部横向手势（如图表横滑查看数据）正在进行的计数：> 0 时外层切天必须让位
-    private(set) var activeChildGestureCount = 0
-
-    var isChildGestureActive: Bool { activeChildGestureCount > 0 }
-
-    nonisolated deinit {}
-
-    func beginChildGesture() {
-        activeChildGestureCount += 1
-    }
-
-    func endChildGesture() {
-        activeChildGestureCount = max(activeChildGestureCount - 1, 0)
-    }
-}
-
-private struct DaySwipeGestureStateKey: EnvironmentKey {
-    static let defaultValue: DaySwipeGestureState? = nil
-}
-
-extension EnvironmentValues {
-    var daySwipeGestureState: DaySwipeGestureState? {
-        get { self[DaySwipeGestureStateKey.self] }
-        set { self[DaySwipeGestureStateKey.self] = newValue }
-    }
 }

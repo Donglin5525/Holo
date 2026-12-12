@@ -52,9 +52,10 @@ const DEFAULT_METADATA_ONLY_PURPOSES = [
   // 任务分步推进（2026-09-25 实施规格 §11.4）：请求含任务正文/清单/障碍原话，
   // 响应含结果条件与步骤建议——一律 metadata_only，任务内容不落任何日志。
   'matter_execution_plan',
-  // 截图识别（2026-09-09 方案 §5.1）：请求含用户图片本体，识别完即弃，
-  // 日志只留元数据（图片字节数/图型/置信度），任何情况下不落图片与正文。
+  // 截图识别（2026-09-09 方案 §5.1）与全能截图捕捉（2026-11-30）：请求含用户图片本体，
+  // 识别完即弃，日志只留元数据（图片字节数/图型/置信度），任何情况下不落图片与聊天/想法正文。
   'vision_extraction',
+  'vision_capture',
   // 目标共创（2026-09-17 完整开发计划任务 3）：请求含用户愿望原话与会话快照，
   // 响应含目标定义与行动建议——一律 metadata_only，原话/标题/草案不落任何日志。
   'goal_workshop',
@@ -89,6 +90,7 @@ const DEFAULT_METADATA_ONLY_PURPOSES = [
   // 响应含候选/核验正文——一律 metadata_only，正文与 quote 不落任何日志/缓存/错误。
   'discovery_candidate_v1',
   'discovery_verify_v1',
+  'today_daily_brief',
 ];
 
 /** request 侧白名单：只有这些键允许进入 entry（metadata_only purpose）。 */
@@ -102,8 +104,8 @@ const METADATA_RESPONSE_KEYS = new Set([
   'stage', 'outcome', 'anchorCount', 'assignmentCount', 'catalogSize',
   'finishReason', 'idempotencyHit', 'status', 'runId', 'stepId',
   'labels', 'riskLevel',
-  // 截图识别理解单的观测元数据（图型/置信度/交易笔数，无用户内容）
-  'imageType', 'confidence', 'transactionCount',
+  // 截图识别理解单的观测元数据（图型/置信度/交易笔数/任务数/想法存在性，无用户内容）
+  'imageType', 'confidence', 'transactionCount', 'captureIntent', 'taskCount', 'hasThought',
   // 「一个发现」阶段结果计数（候选条数/核验条数，纯数字无内容）
   'resultCount',
 ]);
@@ -162,7 +164,8 @@ export function createAdminLogStore(options = {}) {
           prompt_tokens = COALESCE(?, prompt_tokens),
           completion_tokens = COALESCE(?, completion_tokens),
           cached_tokens = COALESCE(?, cached_tokens),
-          reasoning_tokens = COALESCE(?, reasoning_tokens)
+          reasoning_tokens = COALESCE(?, reasoning_tokens),
+          replay_source = COALESCE(?, replay_source)
         WHERE rowid = ?
       `),
       listLogs: db.prepare(`
@@ -301,6 +304,7 @@ export function createAdminLogStore(options = {}) {
           usage?.completionTokens ?? null,
           usage?.cachedTokens ?? null,
           usage?.reasoningTokens ?? null,
+          result.replaySource ?? null,
           entry._rowId
         );
       } catch (err) {

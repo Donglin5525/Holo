@@ -53,6 +53,7 @@ final class AppleSignInAuthService: ObservableObject {
     private let credentialProvider: ASAuthorizationAppleIDProvider
     private let apiClient: APIClient
     private let baseURL: String
+    private var hasLinkedCurrentSessionToBackend = false
     #if DEBUG || INTERNAL_DIAGNOSTICS
     private let internalAccessService: HoloInternalAccessService
     #endif
@@ -95,7 +96,9 @@ final class AppleSignInAuthService: ObservableObject {
             object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                // 系统在 App 启动时，若本 App 名下没有任何 Apple 登录凭证也会发这条通知。
+                // 本来就没登录的用户不该被判成「登录已失效」——没有会话就无事可撤。
+                guard let self, self.session != nil else { return }
                 authLogger.warning("Apple ID 凭证已被用户撤销")
                 try? sessionStore.delete()
                 #if DEBUG || INTERNAL_DIAGNOSTICS
@@ -151,6 +154,12 @@ final class AppleSignInAuthService: ObservableObject {
                 session = authSession
                 status = .signedIn
                 errorMessage = nil
+                hasLinkedCurrentSessionToBackend = false
+                if let token = authSession.identityToken, !token.isEmpty {
+                    Task {
+                        await linkDeviceToAppleAccount(identityToken: token)
+                    }
+                }
                 #if DEBUG || INTERNAL_DIAGNOSTICS
                 Task {
                     await internalAccessService.establishSession(
@@ -203,6 +212,10 @@ final class AppleSignInAuthService: ObservableObject {
             case .authorized, .transferred:
                 status = .signedIn
                 errorMessage = nil
+                if !hasLinkedCurrentSessionToBackend,
+                   let token = session.identityToken, !token.isEmpty {
+                    await linkDeviceToAppleAccount(identityToken: token)
+                }
             case .revoked, .notFound:
                 try? sessionStore.delete()
                 #if DEBUG || INTERNAL_DIAGNOSTICS
@@ -229,17 +242,22 @@ final class AppleSignInAuthService: ObservableObject {
         }
 
         session = nil
+        hasLinkedCurrentSessionToBackend = false
         #if DEBUG || INTERNAL_DIAGNOSTICS
         internalAccessService.clear()
         #endif
         status = .signedOut
         errorMessage = nil
+        Task {
+            await unlinkDeviceFromAppleAccount()
+        }
     }
 
     /// 标记账号删除完成，将状态设为已注销。
     /// 删除前先尽力撤销 Sign in with Apple 凭证（App Store Guideline 5.1.1v）；
     /// 撤销失败不阻断本地数据删除——但必须发起调用。
     func markAccountDeleted() async {
+        await unlinkDeviceFromAppleAccount()
         await revokeAppleCredential()
 
         if let error = tryDeleteSession() {
@@ -247,6 +265,7 @@ final class AppleSignInAuthService: ObservableObject {
         }
 
         session = nil
+        hasLinkedCurrentSessionToBackend = false
         #if DEBUG || INTERNAL_DIAGNOSTICS
         internalAccessService.clear()
         #endif
@@ -303,6 +322,45 @@ final class AppleSignInAuthService: ObservableObject {
         } catch {
             authLogger.warning("Apple 撤销凭证登记失败（不影响登录）：\(error.localizedDescription)")
         }
+    }
+
+    /// 将当前设备与已登录的 Apple ID 绑定到服务端，使同账号的 iPhone / iPad / Mac 共享 Plus 会员权益。
+    func linkDeviceToAppleAccount(identityToken: String) async {
+        guard !identityToken.isEmpty else { return }
+        let request = APIRequest(
+            baseURL: baseURL,
+            path: "/v1/auth/apple/link-device",
+            method: .post,
+            headers: ["X-Holo-Device-Id": HoloBackendDeviceIdentity.shared.deviceId],
+            body: AppleDeviceLinkRequest(identityToken: identityToken)
+        )
+        do {
+            let response: AppleDeviceLinkResponse = try await apiClient.send(request)
+            if response.linked {
+                hasLinkedCurrentSessionToBackend = true
+                await HoloSubscriptionService.shared.refreshStatus()
+            }
+        } catch {
+            authLogger.warning("Apple 账号绑定设备失败（不影响本地登录）：\(error.localizedDescription)")
+        }
+    }
+
+    /// 退出或注销时解除当前设备的跨端权益绑定并刷新会员状态。
+    func unlinkDeviceFromAppleAccount() async {
+        hasLinkedCurrentSessionToBackend = false
+        let request = APIRequest(
+            baseURL: baseURL,
+            path: "/v1/auth/apple/link-device",
+            method: .delete,
+            headers: ["X-Holo-Device-Id": HoloBackendDeviceIdentity.shared.deviceId],
+            body: nil
+        )
+        do {
+            let _: AppleDeviceLinkResponse = try await apiClient.send(request)
+        } catch {
+            authLogger.warning("解除 Apple 设备绑定失败：\(error.localizedDescription)")
+        }
+        await HoloSubscriptionService.shared.refreshStatus()
     }
 
     private func tryDeleteSession() -> Error? {
@@ -375,4 +433,13 @@ private struct RegisterRevocationTokenRequest: Encodable {
 
 private struct RevokeResponse: Decodable {
     let ok: Bool
+}
+
+private struct AppleDeviceLinkRequest: Encodable {
+    let identityToken: String
+}
+
+struct AppleDeviceLinkResponse: Decodable, Equatable {
+    let ok: Bool
+    let linked: Bool
 }

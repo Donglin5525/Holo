@@ -99,6 +99,16 @@ nonisolated struct HoloHealthWorkoutSessionRecord: Codable, Equatable, Sendable 
     var sourceName: String
 }
 
+/// 每日身体与体征日摘要（体重/体脂/静息心率/HRV）。
+/// 可选字段缺失 = 当天无该项记录（不是 0）。
+nonisolated struct HoloHealthVitalsRecord: Codable, Equatable, Sendable {
+    var date: Date
+    var weightKg: Double?
+    var bodyFatPercent: Double?
+    var restingHeartRate: Double?
+    var hrvMs: Double?
+}
+
 protocol HoloHealthDataSource: Sendable {
     func dailyRecords(
         for metric: HoloHealthMetricKind,
@@ -116,6 +126,8 @@ protocol HoloHealthDataSource: Sendable {
     func energyRecords(timeRange: HoloAgentTimeRange?) async -> [HoloHealthDailyRecord]
     /// 每日步行+跑步距离（公里）。默认空实现。
     func distanceRecords(timeRange: HoloAgentTimeRange?) async -> [HoloHealthDailyRecord]
+    /// 每日身体与体征摘要（体重/体脂/静息心率/HRV）。默认空实现。
+    func vitalsRecords(timeRange: HoloAgentTimeRange?) async -> [HoloHealthVitalsRecord]
 
     /// 严格查询（§7.1 P0-4）：生产实现必须读取 HK error，锁屏返回 waitingForUnlock，
     /// 禁止把锁屏/查询错误伪装成空数组或 0。默认实现回落 best-effort 包装（fake/旧实现兼容）。
@@ -137,6 +149,7 @@ extension HoloHealthDataSource {
     func energyRecords(timeRange: HoloAgentTimeRange?) async -> [HoloHealthDailyRecord] { [] }
     func distanceRecords(timeRange: HoloAgentTimeRange?) async -> [HoloHealthDailyRecord] { [] }
     func workoutSessionRecords(timeRange: HoloAgentTimeRange?) async -> [HoloHealthWorkoutSessionRecord] { [] }
+    func vitalsRecords(timeRange: HoloAgentTimeRange?) async -> [HoloHealthVitalsRecord] { [] }
 
     func sleepRecords(timeRange: HoloAgentTimeRange?) async -> [HoloSleepRecord] {
         await dailyRecords(for: .sleep, timeRange: timeRange).map {
@@ -300,6 +313,23 @@ struct HoloHealthTool: HoloDataTool {
                 sensitivity: .sensitive,
                 maximumRangeDays: 366,
                 coverageSemantics: .eventRecords
+            ),
+            HoloDataSetSchema(
+                name: "health.vitals",
+                domain: "health",
+                description: "每日身体与体征日摘要（体重/体脂/静息心率/HRV）。字段缺失=当天无测量记录，不是 0；单日波动正常，仅看自身趋势",
+                label: "体征与体重",
+                timeField: "date",
+                fields: [
+                    HoloDataField(name: "date", type: .date, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "记录日期"),
+                    HoloDataField(name: "weightKg", type: .number, unit: "kg", filterable: true, groupable: false, aggregatable: true, description: "当日体重（公斤）", label: "体重"),
+                    HoloDataField(name: "bodyFatPercent", type: .number, unit: "%", filterable: true, groupable: false, aggregatable: true, description: "当日体脂率（%）", label: "体脂率"),
+                    HoloDataField(name: "restingHeartRate", type: .number, unit: "bpm", filterable: true, groupable: false, aggregatable: true, description: "当日静息心率（次/分，需 Watch 等设备）", label: "静息心率"),
+                    HoloDataField(name: "hrvMs", type: .number, unit: "ms", filterable: true, groupable: false, aggregatable: true, description: "当日心率变异性 HRV SDNN 日均值（毫秒，需 Watch）", label: "HRV")
+                ],
+                sensitivity: .sensitive,
+                maximumRangeDays: 366,
+                coverageSemantics: .dailyObservations
             )
         ]
     )
@@ -473,8 +503,20 @@ extension HoloHealthTool {
                 .map { $0.filter { $0.value > 0 }.map { Self.scalarDailyQueryRow($0, source: "distance", label: "步行距离") } }
             baselineRowsOutcome = await dataSource.distanceRecordsStrict(timeRange: baselineRange)
                 .map { $0.filter { $0.value > 0 }.map { Self.scalarDailyQueryRow($0, source: "distance", label: "步行距离") } }
+        case "health.workout":
+            let currentWorkouts = await dataSource.workoutSessionRecords(timeRange: currentRange).map(Self.workoutSessionQueryRow)
+            let baselineWorkouts = await dataSource.workoutSessionRecords(timeRange: baselineRange).map(Self.workoutSessionQueryRow)
+            currentRowsOutcome = currentWorkouts.isEmpty ? .noData : .value(currentWorkouts)
+            baselineRowsOutcome = baselineWorkouts.isEmpty ? .noData : .value(baselineWorkouts)
+        case "health.vitals":
+            let currentVitals = await dataSource.vitalsRecords(timeRange: currentRange).map(Self.vitalsQueryRow)
+            let baselineVitals = await dataSource.vitalsRecords(timeRange: baselineRange).map(Self.vitalsQueryRow)
+            currentRowsOutcome = currentVitals.isEmpty ? .noData : .value(currentVitals)
+            baselineRowsOutcome = baselineVitals.isEmpty ? .noData : .value(baselineVitals)
         default:
-            let kind = Self.metricKind(for: plan.source)!
+            guard let kind = Self.metricKind(for: plan.source) else {
+                return error(request, reason: "不支持的健康数据源：\(plan.source)")
+            }
             if kind == .sleep {
                 currentRowsOutcome = await dataSource.sleepRecordsStrict(timeRange: currentRange)
                     .map { $0.filter { $0.totalHours > 0 }.map(Self.sleepQueryRow) }
@@ -548,6 +590,33 @@ extension HoloHealthTool {
             occurredAt: record.date,
             fields: ["date": .date(record.date), "value": .number(record.value)],
             excerpt: "\(displayFormatter.string(from: record.date)) \(kind.displayLabel) \(record.value)"
+        )
+    }
+
+    static func vitalsQueryRow(_ record: HoloHealthVitalsRecord) -> HoloQueryRow {
+        var fields: [String: HoloQueryValue] = ["date": .date(record.date)]
+        var parts: [String] = []
+        if let weight = record.weightKg {
+            fields["weightKg"] = .number(weight)
+            parts.append("体重 \(weight)kg")
+        }
+        if let fat = record.bodyFatPercent {
+            fields["bodyFatPercent"] = .number(fat)
+            parts.append("体脂 \(fat)%")
+        }
+        if let rhr = record.restingHeartRate {
+            fields["restingHeartRate"] = .number(rhr)
+            parts.append("静息心率 \(Int(rhr.rounded()))bpm")
+        }
+        if let hrv = record.hrvMs {
+            fields["hrvMs"] = .number(hrv)
+            parts.append("HRV \(Int(hrv.rounded()))ms")
+        }
+        return HoloQueryRow(
+            id: "vitals-\(idFormatter.string(from: record.date))",
+            occurredAt: record.date,
+            fields: fields,
+            excerpt: "\(displayFormatter.string(from: record.date)) \(parts.joined(separator: "，"))"
         )
     }
 

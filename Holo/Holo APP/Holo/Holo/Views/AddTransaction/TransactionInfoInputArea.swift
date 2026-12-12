@@ -18,34 +18,31 @@ extension AddTransactionSheet {
             // 账户行（点击弹窗选择）
             accountRow
 
-            Divider().padding(.leading, 44)
+            HoloHairlineDivider()
 
             // 票根行（空态=添加入口；有票=N 张 · 再贴；满 3 张=禁用提示。
             // 贴上后信息卡上方出现出票舞台，此行转为再贴入口）
             receiptRow
 
-            Divider().padding(.leading, 44)
+            HoloHairlineDivider()
 
             // 项目行（收支都可挂靠；点击弹窗选择挂靠的财务项目）
             financeProjectRow
 
-            Divider().padding(.leading, 44)
+            HoloHairlineDivider()
 
             // 日期行（点击弹窗选择）
             dateRow
 
             // 分期设置（点击弹窗）
-            Divider().padding(.leading, 44)
+            HoloHairlineDivider()
             installmentRow
 
-            Divider().padding(.leading, 44)
+            HoloHairlineDivider()
 
             // 补充备注（始终可见的大文本框）
             remarkSection
         }
-        .padding(.vertical, 4)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
     }
 
     // MARK: - 账户选择行
@@ -59,15 +56,10 @@ extension AddTransactionSheet {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: selectedAccount?.icon ?? "wallet.pass")
-                    .font(.system(size: 18))
-                    .foregroundColor(selectedAccount?.swiftUIColor ?? .green)
-                    .frame(width: 24)
 
                 Text("账户")
                     .font(.system(size: 15))
                     .foregroundColor(.holoTextSecondary)
-                    .frame(width: 36, alignment: .leading)
 
                 Spacer()
 
@@ -80,8 +72,7 @@ extension AddTransactionSheet {
                         .foregroundColor(.holoTextSecondary.opacity(0.5))
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -105,15 +96,10 @@ extension AddTransactionSheet {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 18))
-                    .foregroundColor(.holoPrimary)
-                    .frame(width: 24)
 
                 Text("票根")
                     .font(.system(size: 15))
                     .foregroundColor(.holoTextSecondary)
-                    .frame(width: 36, alignment: .leading)
 
                 Spacer()
 
@@ -121,11 +107,9 @@ extension AddTransactionSheet {
                     Text(receiptRowValue)
                         .font(.system(size: 15))
                         .foregroundColor(
-                            receiptItems.isEmpty
-                                ? .holoPrimary
-                                : (receiptItems.count >= Transaction.maxReceiptCount
-                                   ? .holoTextSecondary.opacity(0.5)
-                                   : .holoPrimary)
+                            receiptItems.count >= Transaction.maxReceiptCount
+                                ? .holoTextSecondary.opacity(0.5)
+                                : .holoTextPrimary
                         )
                     if receiptItems.count < Transaction.maxReceiptCount {
                         Image(systemName: "chevron.right")
@@ -134,8 +118,7 @@ extension AddTransactionSheet {
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -153,15 +136,10 @@ extension AddTransactionSheet {
             }
         } label: {
             HStack(spacing: 12) {
-                Text(selectedProject?.icon ?? "🗂")
-                    .font(.system(size: 15))
-                    .foregroundColor(selectedProject != nil ? .primary : .secondary)
-                    .frame(width: 24)
 
                 Text("项目")
                     .font(.system(size: 15))
                     .foregroundColor(.holoTextSecondary)
-                    .frame(width: 36, alignment: .leading)
 
                 Spacer()
 
@@ -175,8 +153,7 @@ extension AddTransactionSheet {
                         .foregroundColor(.holoTextSecondary.opacity(0.5))
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -194,15 +171,10 @@ extension AddTransactionSheet {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 18))
-                    .foregroundColor(.purple)
-                    .frame(width: 24)
 
                 Text("日期")
                     .font(.system(size: 15))
                     .foregroundColor(.holoTextSecondary)
-                    .frame(width: 36, alignment: .leading)
 
                 Spacer()
 
@@ -215,8 +187,7 @@ extension AddTransactionSheet {
                         .foregroundColor(.holoTextSecondary.opacity(0.5))
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -245,15 +216,10 @@ extension AddTransactionSheet {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "repeat")
-                    .font(.system(size: 18))
-                    .foregroundColor(.orange)
-                    .frame(width: 24)
 
                 Text("分期")
                     .font(.system(size: 15))
                     .foregroundColor(.holoTextSecondary)
-                    .frame(width: 36, alignment: .leading)
 
                 Spacer()
 
@@ -261,7 +227,7 @@ extension AddTransactionSheet {
                     if isInstallment {
                         Text("\(installmentPeriods)期")
                             .font(.system(size: 15))
-                            .foregroundColor(.holoPrimary)
+                            .foregroundColor(.holoTextPrimary)
                     } else {
                         Text("未设置")
                             .font(.system(size: 15))
@@ -272,8 +238,7 @@ extension AddTransactionSheet {
                         .foregroundColor(.holoTextSecondary.opacity(0.5))
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -283,17 +248,11 @@ extension AddTransactionSheet {
 
     /// 补充备注（始终可见的大文本框）
     private var remarkSection: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Image(systemName: "note.text")
-                    .font(.system(size: 18))
-                    .foregroundColor(.orange)
-                    .frame(width: 24)
-
                 Text("备注")
                     .font(.system(size: 15))
                     .foregroundColor(.holoTextSecondary)
-                    .frame(width: 36, alignment: .leading)
 
                 Spacer()
             }
@@ -302,24 +261,20 @@ extension AddTransactionSheet {
                 TextEditor(text: $remark)
                     .font(.system(size: 15))
                     .focused($isRemarkFocused)
-                    .frame(minHeight: 80)
+                    .frame(minHeight: 64)
                     .scrollContentBackground(.hidden)
+                    .padding(.leading, -5)
 
                 if remark.isEmpty {
                     Text("添加补充备注（可选）…")
                         .font(.system(size: 15))
                         .foregroundColor(.holoTextSecondary.opacity(0.5))
-                        .padding(.horizontal, 5)
                         .padding(.vertical, 8)
                         .allowsHitTesting(false)
                 }
             }
-            .padding(12)
-            .background(Color.holoBackground)
-            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
+        .padding(.vertical, 12)
     }
 
     // MARK: - 分期详情设置（弹窗中使用）

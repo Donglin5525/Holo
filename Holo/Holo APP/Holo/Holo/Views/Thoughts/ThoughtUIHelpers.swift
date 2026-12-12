@@ -134,10 +134,25 @@ extension Thought {
     }
 
     /// 去除格式的完整纯文本（保留段落换行，用于卡片自适应显示）
+    ///
+    /// 2026-12-06 主线程治理：这是计算属性，每次访问都会整篇重新解析 Markdown，
+    /// 而小组件挑选想法时排序比较器、过滤、取摘要各取一遍，120 条想法一轮就是上千次
+    /// 解析（真机录制里这一项独占主线程约 780ms）。按正文内容缓存结果，正文没变就不再解析；
+    /// NSCache 线程安全、内存吃紧时自动清，卡片重渲染也同样受益。
     var plainContent: String {
-        MarkdownParser.stripFormatting(content)
+        let key = content as NSString
+        if let hit = Self.plainContentCache.object(forKey: key) { return hit as String }
+        let value = MarkdownParser.stripFormatting(content)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        Self.plainContentCache.setObject(value as NSString, forKey: key)
+        return value
     }
+
+    private static let plainContentCache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 800
+        return cache
+    }()
 
     /// 内容中的内联标签名称（与编辑器提取口径一致：支持路径、CJK 前置、校验触发位置）
     var inlineTags: [String] {

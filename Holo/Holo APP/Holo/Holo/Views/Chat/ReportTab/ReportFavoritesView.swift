@@ -72,75 +72,51 @@ struct ReportFavoritesView: View {
             )
         }
         #endif
-        .confirmationDialog(
-            "删除这份报告？",
+        .holoBottomConfirm(
             isPresented: Binding(
                 get: { pendingDeleteEntry != nil },
                 set: { if !$0 { pendingDeleteEntry = nil } }
             ),
-            titleVisibility: .visible
+            title: String(localized: "删除这份报告？"),
+            message: pendingDeleteEntry.map { String(localized: "「\($0.scopeLabel ?? "报告")」及聊天里的提问和回答都会删除，此操作不可撤销。") },
+            confirmTitle: String(localized: "删除报告与对应对话"),
+            onCancel: { pendingDeleteEntry = nil }
         ) {
-            Button("删除报告与对应对话", role: .destructive) {
-                if let entry = pendingDeleteEntry {
-                    deleteReport(entry)
-                }
-                pendingDeleteEntry = nil
-            }
-            Button("取消", role: .cancel) {
-                pendingDeleteEntry = nil
-            }
-        } message: {
             if let entry = pendingDeleteEntry {
-                Text("「\(entry.scopeLabel ?? "报告")」及聊天里的提问和回答都会删除，此操作不可撤销。")
+                deleteReport(entry)
             }
+            pendingDeleteEntry = nil
         }
     }
 
     // MARK: - 导航
 
     private var navBar: some View {
-        HStack {
-            Button {
-                dismiss()
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("报告")
-                        .font(.system(size: 12.5))
-                }
-                .foregroundColor(.holoTextSecondary)
-                .frame(height: 32)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "返回报告"))
-
-            Spacer()
-
-            Text("我的收藏")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(.holoTextPrimary)
-
-            Spacer()
-
-            Color.clear
-                .frame(width: 48, height: 32)
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
-        .background(Color.holoBackground)
+        HoloPageHeader(
+            title: String(localized: "我的收藏"),
+            style: .compact,
+            onBack: { dismiss() },
+            backAccessibilityLabel: String(localized: "返回报告")
+        ) { EmptyView() }
     }
 
     // MARK: - 列表
 
     private var favoriteList: some View {
         List {
+            #if os(macOS)
+            Text("按收藏时间排序 · 右键可取消收藏或删除")
+                .font(.system(size: 11))
+                .foregroundColor(.holoTextSecondary.opacity(0.85))
+                .frame(maxWidth: .infinity, alignment: .center)
+                .reportFavoriteRowChrome()
+            #else
             Text("按收藏时间排序 · 右滑可取消收藏 · 左侧边缘右滑返回")
                 .font(.system(size: 11))
                 .foregroundColor(.holoTextSecondary.opacity(0.85))
                 .frame(maxWidth: .infinity, alignment: .center)
                 .reportFavoriteRowChrome()
+            #endif
 
             ForEach(entries) { entry in
                 favoriteRow(entry)
@@ -197,12 +173,21 @@ struct ReportFavoritesView: View {
                 .foregroundColor(.holoTextPrimary)
                 .padding(.bottom, 7)
 
+            #if os(macOS)
+            Text("在报告列表里右键收藏一份好报告，\n把它收进来，随时翻出来看、接着问。")
+                .font(.system(size: 12))
+                .foregroundColor(.holoTextSecondary)
+                .multilineTextAlignment(.center)
+                .lineSpacing(4)
+                .padding(.bottom, 18)
+            #else
             Text("在报告列表里右滑一份好报告，\n把它收进来，随时翻出来看、接着问。")
                 .font(.system(size: 12))
                 .foregroundColor(.holoTextSecondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(4)
                 .padding(.bottom, 18)
+            #endif
 
             Button {
                 dismiss()

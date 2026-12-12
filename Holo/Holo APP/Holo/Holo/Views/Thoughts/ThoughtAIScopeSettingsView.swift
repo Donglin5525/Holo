@@ -21,9 +21,12 @@ struct ThoughtAIScopeSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                introSection
-                summarySection
-                tagSection
+                Group {
+                    introSection
+                    summarySection
+                    tagSection
+                }
+                .listRowBackground(Color.holoToolSurface)
             }
             .tint(.holoPrimary)
             .navigationTitle("AI 分析范围")

@@ -19,7 +19,7 @@ import CryptoKit
 // MARK: - 结果来源
 
 /// 结果来源类型；与 GoalMetricSource 同义，但独立定义以免 UI 枚举顺序绑死契约
-enum GoalResultSourceKind: String, Codable, Equatable, Sendable {
+nonisolated enum GoalResultSourceKind: String, Codable, Equatable, Sendable {
     case manual
     case habit
     case ledger
@@ -27,7 +27,7 @@ enum GoalResultSourceKind: String, Codable, Equatable, Sendable {
 }
 
 /// 财务范围（§6.2）：老目标空值按 wholeLedgerDelta 解释，不静默切账户余额
-enum GoalLedgerScopeKind: String, Codable, Equatable, Sendable {
+nonisolated enum GoalLedgerScopeKind: String, Codable, Equatable, Sendable {
     case wholeLedgerDelta = "whole_ledger_delta"
     case accountBalance = "account_balance"
     /// 指定账户净结余增加（2026-11-14 表单暴露账本范围：累积型选具体账本时用）
@@ -42,20 +42,20 @@ enum GoalLedgerScopeKind: String, Codable, Equatable, Sendable {
     }
 }
 
-struct GoalLedgerScopePayload: Codable, Equatable, Hashable, Sendable {
+nonisolated struct GoalLedgerScopePayload: Codable, Equatable, Hashable, Sendable {
     var kind: GoalLedgerScopeKind
     /// kind == .accountBalance / .accountDelta 时必填：单一真实资产账户
     var accountID: UUID?
 }
 
 /// 习惯来源聚合语义（§6.2）：体重 latest、练习时长 sum、限制按原始数量
-enum GoalHabitAggregationKind: String, Codable, Equatable, Sendable {
+nonisolated enum GoalHabitAggregationKind: String, Codable, Equatable, Sendable {
     case sum
     case latest
     case windowTrend = "window_trend"
 }
 
-enum GoalResultComparison: String, Codable, Equatable, Sendable {
+nonisolated enum GoalResultComparison: String, Codable, Equatable, Sendable {
     case reach          // 达到目标值（>=）
     case stayBelow      // 不超过目标值（<=）
     case trendDown      // 向下趋势（减重）
@@ -83,7 +83,7 @@ enum GoalResultComparison: String, Codable, Equatable, Sendable {
     }
 }
 
-struct GoalPlanResultSourceV2: Codable, Equatable, Sendable {
+nonisolated struct GoalPlanResultSourceV2: Codable, Equatable, Sendable {
     var sourceType: GoalResultSourceKind
     /// habit → 数值习惯 id；ledger 账户口径（accountBalance/accountDelta）以 ledgerScope.accountID 为准；manual → nil
     var sourceID: UUID?
@@ -112,14 +112,14 @@ struct GoalPlanResultSourceV2: Codable, Equatable, Sendable {
 
 // MARK: - 绑定
 
-enum GoalPlanBindingRole: String, Codable, Equatable, Sendable {
+nonisolated enum GoalPlanBindingRole: String, Codable, Equatable, Sendable {
     case result
     case action
     case constraint
     case context
 }
 
-enum GoalPlanBindingEntityType: String, Codable, Equatable, Sendable {
+nonisolated enum GoalPlanBindingEntityType: String, Codable, Equatable, Sendable {
     case task
     case habit
     case budget
@@ -127,7 +127,7 @@ enum GoalPlanBindingEntityType: String, Codable, Equatable, Sendable {
     case fundSchedule = "fund_schedule"
 }
 
-struct GoalPlanBindingV2: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalPlanBindingV2: Codable, Equatable, Identifiable, Sendable {
     /// bindingID：计划内稳定标识，跨版本沿用
     var id: UUID
     var entityType: GoalPlanBindingEntityType
@@ -169,13 +169,13 @@ struct GoalPlanBindingV2: Codable, Equatable, Identifiable, Sendable {
 
 // MARK: - 安排与限制
 
-struct GoalFundInstallmentV2: Codable, Equatable, Sendable {
+nonisolated struct GoalFundInstallmentV2: Codable, Equatable, Sendable {
     var dueDate: Date
     var amount: Decimal
     var note: String?
 }
 
-struct GoalBudgetRuleV2: Codable, Equatable, Sendable {
+nonisolated struct GoalBudgetRuleV2: Codable, Equatable, Sendable {
     var bindingID: UUID
     var accountID: UUID
     var categoryID: UUID?
@@ -188,7 +188,7 @@ struct GoalBudgetRuleV2: Codable, Equatable, Sendable {
 }
 
 /// 限制型要求（如「每周奶茶 ≤ 2 杯」）：从原始数值另算，不改习惯模块通用完成规则（§3.2）
-struct GoalConstraintRuleV2: Codable, Equatable, Sendable {
+nonisolated struct GoalConstraintRuleV2: Codable, Equatable, Sendable {
     var bindingID: UUID
     var habitID: UUID?
     var draftRef: String?
@@ -201,7 +201,7 @@ struct GoalConstraintRuleV2: Codable, Equatable, Sendable {
 
 // MARK: - 回顾
 
-struct GoalPlanReviewV2: Codable, Equatable, Sendable {
+nonisolated struct GoalPlanReviewV2: Codable, Equatable, Sendable {
     /// nil = 关闭定期回顾
     var cadenceDays: Int?
     var nextReviewAt: Date?
@@ -224,7 +224,7 @@ struct GoalPlanReviewV2: Codable, Equatable, Sendable {
 
 // MARK: - 用户原意与决策依据
 
-struct GoalPlanIntentV2: Codable, Equatable, Sendable {
+nonisolated struct GoalPlanIntentV2: Codable, Equatable, Sendable {
     var originalWish: String?
     var successCriteria: String?
     var deadline: Date?
@@ -234,7 +234,7 @@ struct GoalPlanIntentV2: Codable, Equatable, Sendable {
 }
 
 /// 第三批 ⑥：目标达成或主动结束后的回顾卡快照（随 PlanRevision 跨设备同步，供记忆长廊展示）
-struct GoalClosureRecordV1: Codable, Equatable, Sendable, Identifiable {
+nonisolated struct GoalClosureRecordV1: Codable, Equatable, Sendable, Identifiable {
     var goalID: UUID
     var title: String
     var isEarlyStop: Bool
@@ -247,11 +247,17 @@ struct GoalClosureRecordV1: Codable, Equatable, Sendable, Identifiable {
     var sparklinePoints: [Double]
     var narrative: String
     var savedToGallery: Bool
+    /// 收尾类型："achieved" / "earlyStop" / "gracefulPivot"（nil 按旧字段 isEarlyStop 回退）
+    var closureKind: String? = nil
+    /// 用户亲手写下的「为什么放下/转向」原话
+    var userReason: String? = nil
+    /// 航向校准摘要（如「卸下『CFA 二级』」）
+    var pivotSummary: String? = nil
 
     var id: UUID { goalID }
 }
 
-enum GoalPlanOrigin: String, Codable, Equatable, Sendable {
+nonisolated enum GoalPlanOrigin: String, Codable, Equatable, Sendable {
     case workshop
     case planning
     case manual
@@ -259,7 +265,7 @@ enum GoalPlanOrigin: String, Codable, Equatable, Sendable {
     case adjustment
 }
 
-struct GoalPlanDecisionBasisV2: Codable, Equatable, Sendable {
+nonisolated struct GoalPlanDecisionBasisV2: Codable, Equatable, Sendable {
     var origin: GoalPlanOrigin
     var sourceSessionID: UUID?
     var sourceReportMessageID: UUID?
@@ -270,7 +276,7 @@ struct GoalPlanDecisionBasisV2: Codable, Equatable, Sendable {
 
 // MARK: - 生效计划 payload
 
-struct GoalPlanPayloadV2: Codable, Equatable, Sendable {
+nonisolated struct GoalPlanPayloadV2: Codable, Equatable, Sendable {
     static let currentSchemaVersion = 4
 
     var schemaVersion: Int = 3
@@ -300,7 +306,7 @@ struct GoalPlanPayloadV2: Codable, Equatable, Sendable {
 
 // MARK: - payload 信封解码（旧版兼容）
 
-enum GoalPlanPayloadDecodeResult: Equatable, Sendable {
+nonisolated enum GoalPlanPayloadDecodeResult: Equatable, Sendable {
     case current(GoalPlanPayloadV2)
     /// 首版共创决策摘要（无类型化绑定），由调用方生成 legacy 基线
     case legacyDecisionSummary
@@ -310,7 +316,7 @@ enum GoalPlanPayloadDecodeResult: Equatable, Sendable {
     case corrupted
 }
 
-enum GoalPlanPayloadCodec {
+nonisolated enum GoalPlanPayloadCodec {
     private struct VersionProbe: Decodable { let schemaVersion: Int? }
 
     /// 写入带毫秒的 ISO8601；读取兼容带/不带毫秒（旧串）
@@ -380,14 +386,14 @@ enum GoalPlanPayloadCodec {
     }
 }
 
-enum GoalPlanContractError: Error, Equatable {
+nonisolated enum GoalPlanContractError: Error, Equatable {
     case encodingFailed
     case invalidOperation(String)
 }
 
 // MARK: - 修正草案（§6.5）
 
-enum GoalAdjustmentOperationKind: String, Codable, Equatable, CaseIterable, Sendable {
+nonisolated enum GoalAdjustmentOperationKind: String, Codable, Equatable, CaseIterable, Sendable {
     case createTask = "create_task"
     case reuseTask = "reuse_task"
     case updateTask = "update_task"
@@ -416,7 +422,7 @@ enum GoalAdjustmentOperationKind: String, Codable, Equatable, CaseIterable, Send
     }
 }
 
-struct GoalAdjustmentTaskSpecV2: Codable, Equatable, Sendable {
+nonisolated struct GoalAdjustmentTaskSpecV2: Codable, Equatable, Sendable {
     var title: String
     var dueDate: Date?
     var plannedStart: Date?
@@ -425,7 +431,7 @@ struct GoalAdjustmentTaskSpecV2: Codable, Equatable, Sendable {
     var note: String?
 }
 
-struct GoalAdjustmentHabitSpecV2: Codable, Equatable, Sendable {
+nonisolated struct GoalAdjustmentHabitSpecV2: Codable, Equatable, Sendable {
     var name: String
     /// HabitFrequency.rawValue
     var frequency: String
@@ -441,14 +447,14 @@ struct GoalAdjustmentHabitSpecV2: Codable, Equatable, Sendable {
     var constraintWindowDays: Int?
 }
 
-struct GoalAdjustmentCriteriaChangeV2: Codable, Equatable, Sendable {
+nonisolated struct GoalAdjustmentCriteriaChangeV2: Codable, Equatable, Sendable {
     var newSuccessCriteria: String?
     var newTargetValue: Double?
     var newDeadline: Date?
     var reason: String?
 }
 
-struct GoalAdjustmentOperationV2: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalAdjustmentOperationV2: Codable, Equatable, Identifiable, Sendable {
     /// 操作稳定 id（模型给出或代码生成）；用于逐项取消/编辑对账
     var id: String
     var kind: GoalAdjustmentOperationKind
@@ -505,7 +511,7 @@ struct GoalAdjustmentOperationV2: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct GoalAdjustmentDraftV2: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalAdjustmentDraftV2: Codable, Equatable, Identifiable, Sendable {
     static let currentSchemaVersion = 1
     static let defaultValidity: TimeInterval = 7 * 24 * 60 * 60
 
@@ -533,7 +539,7 @@ struct GoalAdjustmentDraftV2: Codable, Equatable, Identifiable, Sendable {
 
 // MARK: - 目标分析范围（§6.4）
 
-struct HoloAgentGoalScope: Equatable, Sendable {
+nonisolated struct HoloAgentGoalScope: Equatable, Sendable {
     static let currentSchemaVersion = 1
 
     var schemaVersion: Int = HoloAgentGoalScope.currentSchemaVersion
@@ -565,7 +571,7 @@ struct HoloAgentGoalScope: Equatable, Sendable {
     }()
 }
 
-extension HoloAgentGoalScope: Codable {
+nonisolated extension HoloAgentGoalScope: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaVersion, goalID, planRevisionID, reviewID
         case windowStart, windowEndExclusive, snapshotCutoffAt, timeZoneID, sourceDigest
@@ -615,7 +621,7 @@ extension HoloAgentGoalScope: Codable {
 
 // MARK: - 资金期次演算（§4.1 / R26 / R27）
 
-enum GoalFundScheduleMath {
+nonisolated enum GoalFundScheduleMath {
 
     enum Status: String, Codable, Equatable, Sendable {
         case achieved
@@ -729,7 +735,7 @@ enum GoalFundScheduleMath {
 
 // MARK: - 时间窗口（§6.2）：[start, min(endExclusive, cutoff))
 
-struct GoalObservationWindow: Equatable, Sendable {
+nonisolated struct GoalObservationWindow: Equatable, Sendable {
     var start: Date
     var endExclusive: Date
     var cutoff: Date
@@ -755,7 +761,7 @@ struct GoalObservationWindow: Equatable, Sendable {
 
 // MARK: - 目标局部要求（schema 3）
 
-enum GoalRequirementMetric: String, Codable, CaseIterable, Sendable {
+nonisolated enum GoalRequirementMetric: String, Codable, CaseIterable, Sendable {
     case recordedDays, eventCount, sum, latest, taskCompletion
     var title: String {
         switch self {
@@ -768,7 +774,7 @@ enum GoalRequirementMetric: String, Codable, CaseIterable, Sendable {
     }
 }
 
-struct GoalBindingRequirement: Codable, Equatable, Sendable {
+nonisolated struct GoalBindingRequirement: Codable, Equatable, Sendable {
     var metric: GoalRequirementMetric
     var target: Double
     var comparison: GoalResultComparison = .reach
@@ -778,9 +784,9 @@ struct GoalBindingRequirement: Codable, Equatable, Sendable {
     var closedDaysOnly: Bool = false
 }
 
-enum GoalRequirementState: String, Codable, Sendable { case met, unmet, observing, missing, unavailable }
+nonisolated enum GoalRequirementState: String, Codable, Sendable { case met, unmet, observing, missing, unavailable }
 
-struct GoalRequirementObservation: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct GoalRequirementObservation: Codable, Equatable, Identifiable, Sendable {
     var id: UUID
     var title: String
     var entityID: UUID?

@@ -101,7 +101,7 @@ enum HealthMetricType: String, CaseIterable, Identifiable {
 enum HealthThresholds {
     // 每日目标
     static let stepsDailyGoal: Double = 10000
-    static let sleepGoalHours: Double = 8
+    nonisolated static let sleepGoalHours: Double = 8
     static let standGoalHours: Double = 12
     static let activityGoalMinutes: Double = 30
     /// 运动目标（分钟）＝「运动充足日」判定口径，复用同一常量
@@ -111,7 +111,7 @@ enum HealthThresholds {
     static let sleepQualityGoodHours: Double = 7
     static let sleepQualityFairHours: Double = 6
     /// AI 工具低睡眠日
-    static let sleepLowHours: Double = 6
+    nonisolated static let sleepLowHours: Double = 6
     /// 核心洞察文案分档（介于「好」与「低」之间的中性带不再触发专门文案）
     static let sleepInsightGoodHours: Double = 7.5
     static let sleepInsightLowHours: Double = 6.5
@@ -124,7 +124,7 @@ enum HealthThresholds {
     /// 健康洞察分析窗口（天）
     static let insightWindowDays = 14
     /// 身体状态页基线窗口（天）
-    static let vitalsWindowDays = 30
+    nonisolated static let vitalsWindowDays = 30
 
     /// 生活方式洞察的咖啡关键词（中英文流水都命中）
     static let coffeeKeywords = ["咖啡", "coffee"]

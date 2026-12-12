@@ -286,6 +286,7 @@ final class HoloCloudAnalysisClient {
         request.timeoutInterval = 60
         request.httpBody = snapshotJSON
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        request.setValue(APIRequest.quotaModeCreditsValue, forHTTPHeaderField: APIRequest.quotaModeHeader)
         // S01：直连上传也带设备会话（与 APIClient 主链路同一注入规则）
         await HoloDeviceSessionManager.shared.attachAuthorization(to: &request)
         let (data, response) = try await urlSession.data(for: request)

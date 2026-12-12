@@ -32,8 +32,7 @@ struct HabitTodayVizCard: View {
     @State private var selectedDay: Date
     @State private var selectedBarId: String? = nil
 
-    private let calendar = Calendar.current
-    private let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
+    private let calendar: Calendar
 
     init(
         row: HabitRowSnapshot,
@@ -42,6 +41,7 @@ struct HabitTodayVizCard: View {
         recentNumericSnapshot: HabitRangeSnapshot?,
         projectionNow: Date,
         habitToday: Date,
+        calendar: Calendar,
         dayNotes: [Date: String],
         dayTimes: [Date: String],
         onOpenReview: @escaping () -> Void,
@@ -53,6 +53,7 @@ struct HabitTodayVizCard: View {
         self.recentNumericSnapshot = recentNumericSnapshot
         self.projectionNow = projectionNow
         self.habitToday = habitToday
+        self.calendar = calendar
         self.dayNotes = dayNotes
         self.dayTimes = dayTimes
         self.onOpenReview = onOpenReview
@@ -62,7 +63,7 @@ struct HabitTodayVizCard: View {
         _selectedDay = State(initialValue: habitToday)
     }
 
-    private var accent: Color { Color(hex: row.colorHex) }
+    private var accent: Color { HoloEntityPalette.color(forHex: row.colorHex) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -175,33 +176,36 @@ struct HabitTodayVizCard: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: 1. 本月交互式日历（周一优先）
+    // MARK: 1. 本月交互式日历
 
     private var monthCalendarSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 星期标题
-            HStack(spacing: 0) {
-                ForEach(weekdays, id: \.self) { label in
-                    Text(label)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
-                        .frame(maxWidth: .infinity)
+            // 星期标题 + 日期格：宽屏下限制网格最大宽度，避免 7 列正方形日历格被拉成巨型方块
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 0) {
+                    ForEach(HabitStatsDisplaySettings.orderedWeekdays(in: calendar), id: \.self) { day in
+                        Text(day.shortDisplayTitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-            }
 
-            // 日期格
-            let cells = monthGridCells()
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
-            LazyVGrid(columns: columns, spacing: 5) {
-                ForEach(cells) { cell in
-                    if let day = cell.date, let snapshot = monthSnapshot {
-                        let info = snapshot.day(day, today: projectionNow, calendar: calendar)
-                        calendarCell(day: day, info: info)
-                    } else {
-                        Color.clear.aspectRatio(1, contentMode: .fit)
+                // 日期格
+                let cells = monthGridCells()
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
+                LazyVGrid(columns: columns, spacing: 5) {
+                    ForEach(cells) { cell in
+                        if let day = cell.date, let snapshot = monthSnapshot {
+                            let info = snapshot.day(day, today: projectionNow, calendar: calendar)
+                            calendarCell(day: day, info: info)
+                        } else {
+                            Color.clear.aspectRatio(1, contentMode: .fit)
+                        }
                     }
                 }
             }
+            .frame(maxWidth: 420, alignment: .leading)
 
             // 选中日内联明细条
             if let snapshot = monthSnapshot {
@@ -223,9 +227,7 @@ struct HabitTodayVizCard: View {
               let dayRange = calendar.range(of: .day, in: .month, for: monthStart) else {
             return []
         }
-        // Swift weekday: 1=Sun, 2=Mon... -> Monday-first offset (0..6)
-        let firstWeekday = calendar.component(.weekday, from: monthStart)
-        let leadingEmpty = (firstWeekday + 5) % 7
+        let leadingEmpty = HabitStatsDisplaySettings.weekdayColumn(for: monthStart, calendar: calendar)
 
         var slots: [CalendarCellSlot] = (0..<leadingEmpty).map {
             CalendarCellSlot(id: "empty-\($0)", date: nil)
@@ -463,6 +465,7 @@ struct HabitTodayVizCard: View {
                     }
                 }
             }
+            .frame(maxWidth: 420, alignment: .leading)
 
             footerRow(legend: Text(String(localized: "过去 30 天节奏（从左到右至今天）"))
                 .font(.system(size: 11))
@@ -523,12 +526,17 @@ struct HabitTodayVizCard: View {
                     let label = String(localized: "目标 \(HabitPresentationProjector.formatValue(target))")
                     return [HoloChartRule(value: target, label: label, color: accent)]
                 }()
+                #if os(macOS)
+                let countChartSummary = String(localized: "点击或拖动查看每日数值")
+                #else
+                let countChartSummary = String(localized: "点按或横滑查看每日数值")
+                #endif
                 HoloBarChart(
                     buckets: buckets,
                     series: [HoloChartSeries(id: "count", title: row.name, color: accent)],
                     selection: $selectedBarId,
                     height: 136,
-                    summary: String(localized: "点按或横滑查看每日数值"),
+                    summary: countChartSummary,
                     valueText: { val in
                         let formatted = HabitPresentationProjector.formatValue(val)
                         return row.unit.isEmpty ? formatted : "\(formatted) \(row.unit)"

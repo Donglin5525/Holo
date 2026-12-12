@@ -18,7 +18,7 @@ import CoreData
 import Foundation
 import CryptoKit
 
-enum ThoughtTopicLinkProjection {
+nonisolated enum ThoughtTopicLinkProjection {
 
     // MARK: - 行级原语
 
@@ -181,7 +181,7 @@ enum ThoughtTopicLinkProjection {
     }
 
     /// 正文短哈希进程缓存：避免列表滚动时每张 ThoughtCardView 在 body 里重复跑两遍 SHA256 + String(format:)
-    private final class ContentHashCache {
+    private final class ContentHashCache: @unchecked Sendable {
         static let shared = ContentHashCache()
         private let lock = NSLock()
         private var cache: [ObjectIdentifier: (updatedAt: Date?, contentLength: Int, hash: String)] = [:]
@@ -423,7 +423,7 @@ enum ThoughtTopicLinkProjection {
 }
 
 /// fetch 兼容层：隔离泛型 NSFetchRequest 在不同 context 类型下的调用样板。
-enum ManagedObjectContextCompat {
+nonisolated enum ManagedObjectContextCompat {
     static func fetch<T: NSManagedObject>(_ request: NSFetchRequest<T>, in context: NSManagedObjectContext?) throws -> [T] {
         guard let context else { return [] }
         return try context.fetch(request)

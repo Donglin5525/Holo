@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holo 纪念日仪式感 · 融合方案原型</title>
+<style>
+  :root {
+    --holo: #F46D38; --ink: #3D3229; --ink-soft: #8A7A6A; --paper: #FDFCF8;
+    --paper-eve: #FAF3E6; --line: #E6DFD2; --stage: #E9E4DB;
+    --serif: "Songti SC", "Noto Serif SC", "STSong", "New York", Georgia, serif;
+    --sans: "PingFang SC", -apple-system, "Helvetica Neue", sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: var(--sans); background: var(--stage); color: var(--ink); padding: 48px 24px 100px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 26px; font-weight: 800; }
+  .sub { color: #7A6E5F; font-size: 14px; margin-top: 8px; line-height: 1.8; max-width: 860px; }
+  h2 { font-size: 18px; font-weight: 800; margin-top: 60px; }
+  h2 em { font-style: normal; color: var(--holo); }
+  p.desc { font-size: 13px; color: #857767; margin: 8px 0 24px; line-height: 1.8; max-width: 860px; }
+
+  .main { display: flex; gap: 48px; flex-wrap: wrap; align-items: flex-start; margin-top: 30px; }
+  .side { flex: 1; min-width: 320px; max-width: 520px; }
+  .ctrl { display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  .ctrl button { font: 600 13px var(--sans); border-radius: 99px; padding: 8px 18px; cursor: pointer; border: 1px solid var(--ink); background: transparent; color: var(--ink); }
+  .ctrl button.primary { background: var(--ink); color: #fff; }
+  .steps { list-style: none; }
+  .steps li { padding: 14px 0 14px 18px; border-bottom: 1px solid #d6cdbd; cursor: pointer; border-left: 2px solid transparent; transition: .3s; opacity: .5; }
+  .steps li.on { opacity: 1; border-left-color: var(--holo); }
+  .steps li b { font-size: 14px; display: block; }
+  .steps li span { font-size: 12.5px; color: #6f6254; line-height: 1.75; display: block; margin-top: 4px; }
+  .steps li i { font-style: normal; font-size: 11px; letter-spacing: 1.5px; color: var(--holo); font-weight: 700; margin-right: 8px; }
+
+  /* ===== 手机 ===== */
+  .phone { width: 360px; height: 740px; border-radius: 44px; background: #111; padding: 9px; box-shadow: 0 22px 44px rgba(61,50,41,.25); flex-shrink: 0; position: relative; }
+  .phone.sm { width: 300px; height: 620px; border-radius: 38px; }
+  .screen { width: 342px; height: 722px; border-radius: 36px; overflow: hidden; position: relative; background: var(--paper); }
+  .sm .screen { width: 282px; height: 602px; border-radius: 30px; }
+  .notch { position: absolute; top: 17px; left: 50%; transform: translateX(-50%); width: 96px; height: 26px; background: #111; border-radius: 99px; z-index: 40; }
+  .serif { font-family: var(--serif); }
+  .kicker { font-size: 11px; letter-spacing: 2.2px; font-weight: 600; color: var(--ink-soft); }
+
+  /* 暗幕层 */
+  .dark { position: absolute; inset: 0; background: #0F0F13; color: #fff; z-index: 10; transition: opacity 1.3s ease; }
+  .dark.gone { opacity: 0; pointer-events: none; }
+  .dark .b-kicker { position: absolute; top: 78px; width: 100%; text-align: center; font-size: 11px; letter-spacing: 3px; color: rgba(255,255,255,.55); font-weight: 600; }
+  .dark .b-title { position: absolute; top: 102px; width: 100%; text-align: center; font-family: var(--serif); font-size: 28px; letter-spacing: 3px; }
+  .flip { position: absolute; top: 178px; width: 100%; display: flex; justify-content: center; gap: 7px; }
+  .flip .d { width: 60px; height: 88px; border-radius: 14px; background: linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.05));
+    border: 1px solid rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-weight: 600; font-size: 56px; position: relative; }
+  .flip .d::after { content: ""; position: absolute; left: 7px; right: 7px; top: 50%; height: 1px; background: rgba(0,0,0,.35); }
+  .dark .b-unit { position: absolute; top: 284px; width: 100%; text-align: center; font-size: 12px; letter-spacing: 5px; color: rgba(255,255,255,.55); }
+  .dark .b-line { position: absolute; top: 620px; width: 100%; text-align: center; font-family: var(--serif); font-size: 14px; line-height: 1.9; color: rgba(255,255,255,.8); opacity: 0; transition: opacity .6s; }
+  .dark .b-line.on { opacity: 1; }
+  canvas.cf { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 12; pointer-events: none; }
+
+  /* 共享圆环（贯穿全程） */
+  .ring { position: absolute; z-index: 20; transition: left .95s cubic-bezier(.5,.1,.2,1), top .95s cubic-bezier(.5,.1,.2,1), width .95s cubic-bezier(.5,.1,.2,1), height .95s cubic-bezier(.5,.1,.2,1), opacity .5s; }
+  .ring svg { width: 100%; height: 100%; display: block; transform: rotate(-90deg); }
+  .ring circle.arc { fill: none; stroke: #F46D38; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 289; stroke-dashoffset: 289; }
+  .ring circle.arc.draw { transition: stroke-dashoffset 1s cubic-bezier(.4,.1,.2,1); stroke-dashoffset: 0; }
+  .ring .stamp-tx { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff;
+    font-family: var(--serif); transition: opacity .4s; opacity: 0; }
+  .ring .stamp-tx.on { opacity: 1; }
+  .ring .stamp-tx b { font-size: 21px; letter-spacing: 3px; }
+  .ring .stamp-tx i { font-style: normal; font-size: 8px; letter-spacing: 2.5px; margin-top: 4px; opacity: .75; }
+
+  /* 纸页块 */
+  .blk { position: absolute; inset: 0; padding: 0 26px; opacity: 0; transition: opacity .7s; pointer-events: none; color: var(--ink); }
+  .blk.show { opacity: 1; pointer-events: auto; }
+  .nav { position: absolute; top: 56px; left: 26px; right: 26px; display: flex; justify-content: space-between; font-size: 18px; color: var(--ink-soft); }
+  .big { position: absolute; left: 26px; top: 112px; font-family: var(--serif); font-weight: 600; font-size: 104px; line-height: 1; letter-spacing: -2px; }
+  .big small { font-size: 24px; font-weight: 400; letter-spacing: 4px; margin-left: 6px; }
+  .quote { position: absolute; left: 26px; right: 26px; top: 300px; border-left: 2px solid var(--holo); padding: 2px 0 2px 14px; }
+  .quote .yr { font-size: 11px; letter-spacing: 1.8px; color: var(--ink-soft); font-weight: 600; }
+  .quote .tx { font-family: var(--serif); font-size: 17px; line-height: 1.9; margin-top: 6px; }
+  .quote.q2 { top: 410px; border-left-color: #cfc5b3; }
+  .quote.q2 .tx { font-size: 15px; color: #5a4d40; }
+  .bottom-link { position: absolute; left: 26px; bottom: 44px; font-size: 15px; color: var(--holo); border-bottom: 1px solid rgba(244,109,56,.4); padding-bottom: 2px; }
+  .cta { position: absolute; left: 26px; right: 26px; bottom: 36px; background: var(--ink); color: #fff; text-align: center; padding: 15px; border-radius: 14px; font-size: 15px; font-weight: 600; }
+  .cta.ghost { background: transparent; color: var(--ink); border: 1px solid var(--ink); bottom: 94px; }
+  .w-title { position: absolute; left: 26px; top: 112px; font-family: var(--serif); font-size: 28px; line-height: 1.4; }
+  .w-field { position: absolute; left: 26px; right: 26px; top: 240px; }
+  .w-field .cap { font-size: 11px; letter-spacing: 1.6px; color: var(--ink-soft); font-weight: 600; }
+  .w-field .val { font-family: var(--serif); font-size: 18px; line-height: 1.9; padding: 10px 0 12px; border-bottom: 1px solid var(--line); min-height: 100px; }
+  .w-field .caret { display: inline-block; width: 1.5px; height: 20px; background: var(--holo); vertical-align: -4px; animation: bl 1s steps(1) infinite; }
+  @keyframes bl { 50% { opacity: 0; } }
+  .photo { position: absolute; left: 26px; right: 26px; top: 410px; height: 110px; border: 1px dashed #cfc5b3; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--ink-soft); }
+  .rings-svg { position: absolute; left: 81px; top: 90px; width: 180px; height: 180px; opacity: 0; transition: opacity .8s; }
+  .rings-svg.show { opacity: 1; }
+  .r-kicker { position: absolute; top: 112px; left: 0; right: 0; text-align: center; }
+  .rows { position: absolute; left: 26px; right: 26px; top: 300px; }
+  .ring-row { display: flex; align-items: baseline; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .ring-row .y { font-family: var(--serif); font-size: 22px; width: 30px; }
+  .ring-row .t { font-family: var(--serif); font-size: 14px; line-height: 1.7; color: #5a4d40; flex: 1; }
+  .ring-row .d { font-size: 10.5px; color: var(--ink-soft); letter-spacing: 1px; }
+  .ring-row.now .y { color: var(--holo); }
+  .ring-row.empty .t { color: #b9ad9b; }
+  .poster-big { position: absolute; left: 66px; top: 96px; width: 210px; height: 372px; background: var(--paper-eve); padding: 22px 20px; box-shadow: 0 12px 28px rgba(61,50,41,.2); border-radius: 3px; }
+  .poster-big .k { font-size: 9px; letter-spacing: 2px; color: var(--ink-soft); }
+  .poster-big .n { font-family: var(--serif); font-size: 100px; line-height: 1; font-weight: 600; margin-top: 54px; }
+  .poster-big .u { font-family: var(--serif); font-size: 18px; letter-spacing: 5px; }
+  .poster-big .q { font-family: var(--serif); font-size: 13px; line-height: 1.9; margin-top: 32px; padding-left: 11px; border-left: 2px solid var(--holo); }
+  .poster-big .f { position: absolute; left: 20px; bottom: 16px; font-size: 9px; letter-spacing: 2px; color: var(--ink-soft); }
+  .thumbs { position: absolute; left: 0; right: 0; top: 486px; display: flex; justify-content: center; gap: 12px; font-size: 11px; color: var(--ink-soft); text-align: center; }
+  .thumbs div { width: 52px; } .thumbs i { display: block; height: 82px; border-radius: 3px; margin-bottom: 5px; }
+  .thumbs .a i { background: var(--paper-eve); border: 1.5px solid var(--ink); } .thumbs .b i { background: #0F0F13; } .thumbs .c i { background: linear-gradient(160deg,#cdb894,#8e7554); }
+  .toast { position: absolute; left: 0; right: 0; top: 640px; text-align: center; font-size: 12.5px; color: var(--ink-soft); }
+
+  /* 对比卡 */
+  .weights { display: grid; grid-template-columns: repeat(3, minmax(240px, 1fr)); gap: 20px; margin-top: 20px; }
+  .wcard { background: #15151a; color: #fff; border-radius: 6px; padding: 22px 22px 24px; min-height: 270px; position: relative; }
+  .wcard .tag { font-size: 11px; letter-spacing: 2px; color: rgba(255,255,255,.5); font-weight: 600; }
+  .wcard .ttl { font-family: var(--serif); font-size: 22px; margin-top: 8px; }
+  .wcard ul { list-style: none; margin-top: 16px; }
+  .wcard li { font-size: 12.5px; line-height: 1.8; color: rgba(255,255,255,.72); padding: 6px 0; border-top: 1px solid rgba(255,255,255,.1); }
+  .wcard li b { color: #fff; font-weight: 600; }
+  .wcard.hi .ttl { color: var(--holo); }
+  .table { margin-top: 20px; max-width: 760px; font-size: 13px; }
+  .table .tr { display: flex; padding: 11px 0; border-bottom: 1px solid #d6cdbd; gap: 16px; align-items: baseline; }
+  .table .tr .a { width: 150px; font-family: var(--serif); font-size: 17px; }
+  .table .tr .b { flex: 1; color: #6f6254; line-height: 1.7; }
+  .titles { font-family: var(--serif); font-size: 15px; line-height: 2.1; margin-top: 10px; color: #4a3f34; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>纪念日仪式感 · 融合方案原型</h1>
+  <p class="sub">
+    把「典礼」的当天高光和「年轮册」的逐年累积接成一条线。贯穿全程的是同一个<b>橙色圆环</b>：它在暗幕里是印章的外沿，暗幕褪成纸页后飞到页面一角等你落笔，写完后落进年轮，成为新的一圈。<br>
+    右侧「播放全程」会自动走完下面 5 个阶段，也可以点任一阶段单独看。
+  </p>
+
+  <div class="main">
+    <!-- 主手机 -->
+    <div class="phone"><div class="notch"></div>
+      <div class="screen" id="scr">
+
+        <!-- 纸页层 -->
+        <div class="blk" id="b-open">
+          <div class="nav"><span>‹</span><span>⤴</span></div>
+          <div class="kicker" style="position:absolute;top:92px;left:26px">第 1096 天 · 在一起</div>
+          <div class="big">3<small>周年</small></div>
+          <div class="quote"><div class="yr">去年今天 · 2025</div><div class="tx">下雨也去了那家面馆，你说明年还来。</div></div>
+          <div class="quote q2"><div class="yr">前年 · 2024</div><div class="tx">第一次一起过冬天，围巾是你织歪的那条。</div></div>
+          <div class="bottom-link">写下今年这一圈 →</div>
+        </div>
+
+        <div class="blk" id="b-write">
+          <div class="nav"><span>‹</span><span></span></div>
+          <div class="kicker" style="position:absolute;top:92px;left:26px">第 3 圈 · 2026</div>
+          <div class="w-title">今年想对<br>这一天说什么</div>
+          <div class="w-field"><div class="cap">写一句就好</div><div class="val" id="typed"></div></div>
+          <div class="photo">放一张照片（可选）</div>
+          <div class="cta">落进年轮</div>
+        </div>
+
+        <div class="blk" id="b-rings">
+          <div class="nav"><span>‹</span><span>⤴</span></div>
+          <div class="kicker r-kicker">年 轮</div>
+          <div class="rows">
+            <div class="ring-row now"><span class="y">3</span><span class="t" id="rowText">三年了，面馆老板都认得我们了。</span><span class="d">2026</span></div>
+            <div class="ring-row"><span class="y">2</span><span class="t">下雨也去了那家面馆，你说明年还来。</span><span class="d">2025</span></div>
+            <div class="ring-row"><span class="y">1</span><span class="t">第一次一起过冬天，围巾是你织歪的那条。</span><span class="d">2024</span></div>
+            <div class="ring-row empty"><span class="y">4</span><span class="t">明年 12 月 2 日，再续一圈</span><span class="d">—</span></div>
+          </div>
+          <div class="cta ghost">生成分享海报</div>
+          <div class="toast"></div>
+        </div>
+        <svg class="rings-svg" id="ringsSvg" viewBox="-90 -90 180 180">
+          <circle r="6" fill="#3D3229"/>
+          <circle r="24" fill="none" stroke="#cdbfa9" stroke-width="1"/>
+          <circle r="42" fill="none" stroke="#cdbfa9" stroke-width="1"/>
+          <circle r="78" fill="none" stroke="#e6dfd2" stroke-width="1" stroke-dasharray="2 5"/>
+        </svg>
+
+        <div class="blk" id="b-poster">
+          <div class="nav"><span>✕</span><span></span></div>
+          <div class="poster-big">
+            <div class="k">1096 天</div><div class="n">3</div><div class="u">周年</div>
+            <div class="q">三年了，面馆老板都认得我们了。</div>
+            <div class="f">HOLO</div>
+          </div>
+          <div class="thumbs"><div class="a"><i></i>纸页</div><div class="b"><i></i>数字</div><div class="c"><i></i>照片</div></div>
+          <div class="toast" style="top:612px">话默认不上海报，已按你的选择带上</div>
+          <div class="cta">保存到相册</div>
+        </div>
+
+        <!-- 暗幕层 -->
+        <div class="dark" id="dark">
+          <div class="b-kicker">在 一 起</div>
+          <div class="b-title">三周年</div>
+          <div class="flip" id="flip"><div class="d">0</div><div class="d">0</div><div class="d">0</div><div class="d">0</div></div>
+          <div class="b-unit">D A Y S</div>
+          <div class="b-line" id="bline">2023.12.02 → 今天<br>每一天都算数</div>
+          <canvas class="cf" id="cv"></canvas>
+        </div>
+
+        <!-- 共享圆环 -->
+        <div class="ring" id="ring" style="left:96px;top:420px;width:150px;height:150px;">
+          <svg viewBox="0 0 100 100"><circle class="arc" id="arc" cx="50" cy="50" r="46"/></svg>
+          <div class="stamp-tx" id="stampTx"><b>已走过</b><i>3 YEARS</i></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 说明 -->
+    <div class="side">
+      <div class="ctrl">
+        <button class="primary" onclick="playAll()">播放全程</button>
+        <button onclick="go(Math.max(0, cur-1))">上一步</button>
+        <button onclick="go(Math.min(4, cur+1))">下一步</button>
+      </div>
+      <ul class="steps" id="steps">
+        <li onclick="go(0)"><b><i>01</i>暗幕开场</b><span>翻牌 0→1096 约 1.1 秒；落定时圆环画满，成为印章外沿；彩带 ≤1.6 秒，不留常驻光晕。点推送直接到这里。</span></li>
+        <li onclick="go(1)"><b><i>02</i>暗幕褪成纸页</b><span>暗幕在 1.3 秒里褪去，像拉开幕布。圆环飞到右上角，在这里等你落笔。页面翻出去年今天和前年写的话。</span></li>
+        <li onclick="go(2)"><b><i>03</i>写下今年这一圈</b><span>一句话，可选一张照片。没有任何预置文案，话是你自己的。</span></li>
+        <li onclick="go(3)"><b><i>04</i>圆环落进年轮</b><span>圆环落到同心圈的最外一环，成为第 3 圈；逐年的话在下面同步长出。同一个圆环，没有换元素。</span></li>
+        <li onclick="go(4)"><b><i>05</i>分享海报</b><span>海报取自年轮内容，纸页 / 数字 / 照片三款。话默认不上海报，手动勾选才带。</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>仪式的分量<em>随年轮累积</em></h2>
+  <p class="desc">同一个入口，开场的分量取决于这一天有多少年的内容、是不是整年节点。稀缺才有仪式感，所以普通年份克制。</p>
+  <div class="weights">
+    <div class="wcard"><div class="tag">第 1 年 · 新点亮</div><div class="ttl">轻量</div>
+      <ul><li><b>开场</b>翻牌 + 印章，无彩带</li><li><b>纸页</b>没有「去年」可翻，展示创建时那一句话</li><li><b>年轮</b>只有一圈 + 一个圆点</li></ul></div>
+    <div class="wcard"><div class="tag">第 3 年 · 普通周年</div><div class="ttl">有分量</div>
+      <ul><li><b>开场</b>翻牌 + 印章 + 彩带 1.6 秒</li><li><b>纸页</b>翻出去年和前年的话</li><li><b>年轮</b>三圈，落笔后长出第 3 圈</li></ul></div>
+    <div class="wcard hi"><div class="tag">第 5 年 · 整年节点</div><div class="ttl">隆重</div>
+      <ul><li><b>开场</b>圆环不是画满，而是整圈合拢（多一拍），彩带略长，仍 ≤1.6 秒</li><li><b>称号</b>恋爱/结婚类显示「5 周年 · 木婚」</li><li><b>海报</b>落笔后自动弹出分享</li></ul></div>
+  </div>
+
+  <h2>周年称号<em>对照表</em>（仅恋爱/结婚类场景）</h2>
+  <p class="desc">只是一张静态表，不需要任何文案。其他场景（生日、入职、里程碑等）只显示「第 N 年」。</p>
+  <div class="titles">1 纸婚 · 2 棉婚 · 3 皮婚 · 4 丝婚 · 5 木婚 · 6 铁婚 · 7 铜婚 · 8 陶婚 · 9 柳婚 · 10 锡婚 · 15 水晶婚 · 20 瓷婚 · 25 银婚 · 30 珍珠婚 · 40 红宝石婚 · 50 金婚 · 60 钻石婚</div>
+  <div class="table">
+    <div class="tr"><div class="a">圆环的三种形态</div><div class="b">暗幕里 = 印章外沿；纸页里 = 等你落笔的一圈；年轮里 = 最外那一环。同一个视觉元素，中间只做位置与大小的过渡。</div></div>
+    <div class="tr"><div class="a">没写过话的纪念日</div><div class="b">不硬塞空年轮。开场结束后直接给「写下今年这一圈」，也可以略过——略过就停在方案二的纯典礼。</div></div>
+    <div class="tr"><div class="a">减掉的东西</div><div class="b">暗幕里原有的常驻光晕与旋转弧线去掉；暗幕本身保留，因为它是仪式的"开场"，数秒后即退场。</div></div>
+  </div>
+</div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const TARGET = 1096, TEXT = '三年了，面馆老板都认得我们了。';
+  let cur = 0, timers = [], raf = null;
+
+  function fit() { const r = cv.getBoundingClientRect(); cv.width = r.width * 2; cv.height = r.height * 2; }
+  fit();
+
+  function burst() {
+    const colors = ['#F46D38', '#FDFCF8', '#E7C9A0', '#8A7A6A'];
+    const ps = Array.from({length: 70}, () => ({
+      x: cv.width / 2, y: cv.height * 0.58, vx: (Math.random() - .5) * 16, vy: -Math.random() * 15 - 4,
+      w: 6 + Math.random() * 6, h: 3 + Math.random() * 4, r: Math.random() * 6, vr: (Math.random() - .5) * .4,
+      c: colors[Math.floor(Math.random() * 4)] }));
+    const t0 = performance.now(); cancelAnimationFrame(raf);
+    (function tick(now) {
+      const t = now - t0; ctx.clearRect(0, 0, cv.width, cv.height);
+      if (t > 1600) return;
+      const fade = t > 1100 ? 1 - (t - 1100) / 500 : 1;
+      ps.forEach(p => { p.vy += .5; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        ctx.save(); ctx.globalAlpha = fade; ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h); ctx.restore(); });
+      raf = requestAnimationFrame(tick);
+    })(t0);
+  }
+
+  function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+  function show(id, on) { $(id).classList.toggle('show', on); }
+  function ringAt(l, t, s) { const r = $('ring'); r.style.left = l + 'px'; r.style.top = t + 'px'; r.style.width = s + 'px'; r.style.height = s + 'px'; }
+
+  function resetAll() {
+    clearTimers(); cancelAnimationFrame(raf); ctx.clearRect(0, 0, cv.width, cv.height);
+    ['b-open','b-write','b-rings','b-poster','ringsSvg'].forEach(i => show(i, false));
+    $('dark').classList.remove('gone');
+    const arc = $('arc'); arc.classList.remove('draw'); arc.style.transition = 'none'; arc.style.strokeDashoffset = 289; arc.getBoundingClientRect(); arc.style.transition = '';
+    $('stampTx').classList.remove('on'); $('bline').classList.remove('on');
+    $('ring').style.opacity = 1; ringAt(96, 420, 150);
+    document.querySelectorAll('.flip .d').forEach(d => d.textContent = '0');
+    $('typed').innerHTML = '<span class="caret"></span>';
+  }
+
+  function setStep(n) {
+    cur = n;
+    [...$('steps').children].forEach((li, i) => li.classList.toggle('on', i === n));
+  }
+
+  /* 阶段 0：暗幕开场 */
+  function s0() {
+    setStep(0);
+    const ds = document.querySelectorAll('.flip .d'), t0 = performance.now(), dur = 1100;
+    (function step(now) {
+      const p = Math.min((now - t0) / dur, 1), e = 1 - Math.pow(1 - p, 3);
+      const s = String(Math.round(TARGET * e)).padStart(4, '0'); ds.forEach((d, i) => d.textContent = s[i]);
+      if (p < 1) requestAnimationFrame(step);
+      else { $('arc').classList.add('draw'); later(() => { $('stampTx').classList.add('on'); $('bline').classList.add('on'); burst(); }, 700); }
+    })(t0);
+  }
+  /* 阶段 1：褪成纸页，圆环飞到右上 */
+  function s1() {
+    setStep(1);
+    $('stampTx').classList.remove('on'); $('bline').classList.remove('on');
+    $('dark').classList.add('gone');
+    ringAt(240, 92, 76);
+    show('b-write', false); show('b-open', true);
+  }
+  /* 阶段 2：写 */
+  function s2() {
+    setStep(2);
+    show('b-open', false); show('b-write', true);
+    let i = 0; $('typed').innerHTML = '<span class="caret"></span>';
+    (function type() {
+      if (i > TEXT.length) return;
+      $('typed').innerHTML = TEXT.slice(0, i) + '<span class="caret"></span>'; i++;
+      timers.push(setTimeout(type, 70));
+    })();
+  }
+  /* 阶段 3：落进年轮 */
+  function s3() {
+    setStep(3);
+    show('b-write', false); show('b-poster', false); show('b-rings', true); show('ringsSvg', true);
+    $('ring').style.opacity = 1;
+    ringAt(111, 120, 120);
+  }
+  /* 阶段 4：海报 */
+  function s4() {
+    setStep(4);
+    show('b-rings', false); show('ringsSvg', false); show('b-poster', true);
+    $('ring').style.opacity = 0;
+  }
+  const fns = [s0, s1, s2, s3, s4];
+
+  /* 跳到指定阶段：先把前置状态摆到位 */
+  function go(n) {
+    clearTimers();
+    if (n === 0) { resetAll(); s0(); return; }
+    cancelAnimationFrame(raf); ctx.clearRect(0, 0, cv.width, cv.height);
+    $('dark').classList.add('gone'); $('arc').classList.add('draw'); $('arc').style.strokeDashoffset = 0;
+    $('stampTx').classList.remove('on'); $('bline').classList.remove('on');
+    document.querySelectorAll('.flip .d').forEach((d, i) => d.textContent = '1096'[i]);
+    $('ring').style.opacity = 1;
+    if (n !== 3) show('ringsSvg', false);
+    if (n !== 1) show('b-open', false);
+    if (n !== 2) show('b-write', false);
+    if (n !== 3) show('b-rings', false);
+    if (n !== 4) show('b-poster', false);
+    fns[n]();
+  }
+  function playAll() {
+    resetAll(); s0();
+    later(() => { s1(); }, 3500);
+    later(() => { s2(); }, 7200);
+    later(() => { s3(); }, 11200);
+    later(() => { s4(); }, 15000);
+  }
+  window.addEventListener('load', playAll);
+</script>
+</body>
+</html>

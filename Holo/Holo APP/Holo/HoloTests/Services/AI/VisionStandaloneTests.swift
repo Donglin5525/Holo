@@ -133,6 +133,41 @@ final class VisionStandaloneTests: XCTestCase {
         XCTAssertNotNil(rejection, "低置信红线：金额不确定必须拒识引导重拍")
     }
 
+    // MARK: - 全额退款（契约 v5，2026-12-02 用户实报：含退款账单被一刀切记成退款收入）
+
+    private func makePaymentScreenshot(paymentStatus: String, transactionsJSON: String) throws -> HoloVisionUnderstanding {
+        let json = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"payment_screenshot","confidence":0.95,"paymentStatus":"\(paymentStatus)","summary":null,"merchant":"市第一医院","paidAt":"2026-08-03","paymentChannel":null,"currency":"CNY","amountOriginalText":null,"items":[],"transactions":\(transactionsJSON),"rejectReason":null},"guards":[]}
+        """
+        return try decode(json).understanding
+    }
+
+    @MainActor
+    func testFullyRefundedBillSaysFullyRefundedNotUnreadable() throws {
+        // 后端对全额退款清空交易并置 refunded：聊天入口必须说「已全额退款」，不能落成「没认出金额」误导重拍
+        let fullyRefunded = try makePaymentScreenshot(paymentStatus: "refunded", transactionsJSON: "[]")
+        let text = HoloVisionExtractionService.shared.rejectionText(for: fullyRefunded)
+        XCTAssertTrue(text?.contains("全额退款") == true, "实际文案：\(text ?? "nil")")
+        XCTAssertFalse(text?.contains("认出金额") == true, "不得误导用户重拍")
+    }
+
+    @MainActor
+    func testPartialRefundNetExpenseDecodesAndIsNotRejected() throws {
+        // 部分退款：后端已算好净支出 3661.10 并把方向归一为 expense，新增 originalAmount/refundedAmount 不破坏解码
+        let json = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"payment_screenshot","confidence":0.95,"paymentStatus":"completed","paymentStatusOriginalText":"已退款(¥1338.90)","summary":null,"merchant":"解放军第九医学中心-消费","paidAt":"2026-08-03","paymentChannel":"工商银行储蓄卡1060","currency":"CNY","amountOriginalText":"-5000.00","items":[],"transactions":[{"type":"expense","amount":3661.1,"originalAmount":5000,"refundedAmount":1338.9,"note":"解放军第九医学中心-消费","date":"2026-08-03","amountOriginalText":"¥5000.00（已退¥1338.90）","paymentChannel":"工商银行储蓄卡1060","confidence":{"amount":0.98,"direction":0.98,"paymentStatus":0.96,"date":0.96,"merchant":0.95,"paymentChannel":0.97},"categoryCandidate":"解放军第九医学中心-消费","normalizedCategoryCandidate":"医疗","semanticCategoryHint":"医疗","transfer":null}],"rejectReason":null},"guards":[]}
+        """
+        let understanding = try decode(json).understanding
+        XCTAssertNil(HoloVisionExtractionService.shared.rejectionText(for: understanding), "部分退款净支出是正常可记账账单，不得拒识")
+        XCTAssertEqual(understanding.transactions.count, 1)
+        XCTAssertEqual(understanding.transactions[0].amount, 3661.1)
+        XCTAssertFalse(understanding.transactions[0].isIncome, "必须记支出")
+        XCTAssertEqual(
+            understanding.transactions[0].amountOriginalText, "¥5000.00（已退¥1338.90）",
+            "票面脚注直接露出核算依据"
+        )
+    }
+
     // MARK: - 转账/红包（契约 v4，2026-11-06 开放 A 类）
 
     private func makeTransfer(paymentStatus: String = "completed", transactionsJSON: String) throws -> HoloVisionUnderstanding {

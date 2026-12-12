@@ -803,7 +803,7 @@ nonisolated struct HoloPersonalContextExtractor: Sendable {
     }
 }
 
-extension HoloContextReconcileDecision {
+nonisolated extension HoloContextReconcileDecision {
     /// mergeIntoExisting 动作的记录 ID 便捷访问。
     var targetRecordID: String? {
         if case .mergeIntoExisting(let recordID) = action {

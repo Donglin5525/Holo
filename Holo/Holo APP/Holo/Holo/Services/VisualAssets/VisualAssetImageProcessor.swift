@@ -20,21 +20,21 @@ import UniformTypeIdentifiers
 import CoreVideo
 
 /// 工作图：管线各阶段的统一载体（sRGB、方向已摆正、长边 ≤ 上限、元数据已丢弃）
-struct VisualWorkingImage {
+nonisolated struct VisualWorkingImage {
     let cgImage: CGImage
     let hasAlpha: Bool
     var width: Int { cgImage.width }
     var height: Int { cgImage.height }
 }
 
-enum VisualAssetImageError: Error, Equatable {
+nonisolated enum VisualAssetImageError: Error, Equatable {
     /// 数据不是可解码的图片（格式探测失败或解码失败）；携带探测到的 UTType 供诊断
     case corruptedOrUnsupported(String?)
     /// 超过初始上限（60MB 编码文件 / 100MP）
     case tooLarge(bytes: Int, megapixels: Double)
 }
 
-enum VisualAssetImageProcessor {
+nonisolated enum VisualAssetImageProcessor {
 
     static let maxEncodedBytes = 60 * 1024 * 1024
     static let maxMegapixels = 100.0
@@ -157,7 +157,7 @@ enum VisualAssetImageProcessor {
         // 外部传入的 CGColor 可能未指定空间（GenericRGB 宽色域会导致纯色串色），统一转到 sRGB
         let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         let edgeCGColor = edge.color.converted(to: srgbSpace, intent: .defaultIntent, options: nil) ?? edge.color
-        let edgeColor = CIImage(color: CIColor(cgColor: edgeCGColor) ?? CIColor(red: 1, green: 1, blue: 1, alpha: 1))
+        let edgeColor = CIImage(color: CIColor(cgColor: edgeCGColor))
             .cropped(to: baseExtent)
         let paperLayer = blend(input: edgeColor, background: transparent, mask: ring)
         let over = CIFilter.sourceOverCompositing()

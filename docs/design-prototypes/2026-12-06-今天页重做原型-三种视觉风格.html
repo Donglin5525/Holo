@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holo「今天」页 · 三种视觉风格</title>
+<style>
+  :root{--holo:#F46D38;--ink:#3D3229;--soft:#8A7A6A;--paper:#FDFCF8;--line:#E6DFD2;--stage:#E9E4DB;--sand:#F4EEE3;
+    --blue:#5B7C99;--green:#6E8F6A;--gold:#C9A24B;
+    --serif:"Songti SC","Noto Serif SC","New York",Georgia,serif;--sans:"PingFang SC",-apple-system,sans-serif}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:var(--sans);background:var(--stage);color:var(--ink);padding:40px 24px 90px}
+  .wrap{max-width:1240px;margin:0 auto}
+  h1{font-size:24px;font-weight:800}
+  .sub{font-size:13.5px;color:#7A6E5F;line-height:1.8;margin-top:8px;max-width:860px}
+  .row{display:flex;gap:44px;flex-wrap:wrap;margin-top:30px;align-items:flex-start}
+  .cap{font-size:13px;font-weight:800;margin-bottom:4px}
+  .cap2{font-size:12px;color:#7A6E5F;margin-bottom:10px;max-width:340px;line-height:1.7}
+  .phone{width:360px;height:740px;border-radius:44px;background:#111;padding:9px;box-shadow:0 22px 44px rgba(61,50,41,.25)}
+  .screen{width:342px;height:722px;border-radius:36px;overflow:hidden;background:var(--paper);display:flex;flex-direction:column}
+  .body{flex:1;overflow-y:auto;padding:56px 18px 12px;scrollbar-width:none}
+  .body::-webkit-scrollbar{display:none}
+  .serif{font-family:var(--serif)}
+  .ck{width:24px;height:24px;border-radius:50%;border:1.5px solid #b9ad9c;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:13px;color:transparent;background:#fff}
+  .done .ck{background:var(--holo);border-color:var(--holo);color:#fff}
+  .done .nm{text-decoration:line-through;color:var(--soft)}
+  .bar{border-top:1px solid var(--line);padding:10px 14px 18px;background:var(--paper);display:flex;gap:10px;align-items:center}
+  .in{flex:1;border:1px solid var(--line);border-radius:99px;padding:10px 16px;font-size:14px;color:#a99d8c;background:#fff}
+  .ico{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:16px;background:#fff}
+  .top{display:flex;justify-content:space-between;align-items:baseline}
+  .top .t{font-family:var(--serif);font-size:26px;font-weight:700}
+  .top .d{font-size:12px;color:var(--soft)}
+  .open{font-family:var(--serif);font-size:14.5px;line-height:1.7;margin:8px 0 14px;color:#5d5144}
+  .h{font-size:11px;letter-spacing:2px;color:var(--soft);font-weight:700;margin:20px 0 8px}
+
+  /* ===== B 时间轴 ===== */
+  .tl{position:relative;padding-left:44px;margin-top:6px}
+  .tl::before{content:"";position:absolute;left:15px;top:6px;bottom:6px;width:2px;background:var(--line)}
+  .ev{position:relative;margin-bottom:12px;cursor:pointer}
+  .ev .dot{position:absolute;left:-37px;top:12px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--soft)}
+  .ev.now .dot{background:var(--holo);border-color:var(--holo);box-shadow:0 0 0 5px rgba(244,109,56,.18)}
+  .ev .time{position:absolute;left:-44px;top:-12px;font-size:10px;color:var(--soft)}
+  .blk{background:var(--sand);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center}
+  .ev.now .blk{background:var(--ink);color:#fff;padding:16px 14px}
+  .ev.now .blk .tt{font-family:var(--serif);font-size:18px;font-weight:700}
+  .ev.now .sm{color:#d8cfc2}
+  .blk .nm{font-size:14.5px;flex:1}
+  .sm{font-size:11.5px;color:var(--soft);margin-top:2px}
+  .ev.now .ck{border-color:#fff;background:transparent}
+  .ev.now.done .ck{background:var(--holo);border-color:var(--holo)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{display:flex;align-items:center;gap:6px;background:var(--sand);border-radius:99px;padding:7px 12px 7px 8px;font-size:13px;cursor:pointer}
+  .chip .ck{width:20px;height:20px;font-size:11px}
+  .chip.done{background:#FBE6DA}
+
+  /* ===== C 进度环 + 横向卡 ===== */
+  .ringrow{display:flex;gap:16px;align-items:center;margin:6px 0 16px}
+  .ring{width:96px;height:96px;flex-shrink:0;position:relative}
+  .ring svg{transform:rotate(-90deg)}
+  .ring .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ring .c b{font-family:var(--serif);font-size:26px}
+  .ring .c i{font-style:normal;font-size:10.5px;color:var(--soft)}
+  .stat{display:flex;gap:18px}
+  .stat div{font-size:11px;color:var(--soft)}
+  .stat b{display:block;font-family:var(--serif);font-size:19px;color:var(--ink)}
+  .hs{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;margin:0 -18px;padding:0 18px 4px}
+  .hs::-webkit-scrollbar{display:none}
+  .card{flex:0 0 138px;height:150px;border-radius:18px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;position:relative}
+  .card .em{font-size:30px}
+  .card .tt{font-size:14.5px;font-weight:700;line-height:1.4}
+  .card .sm{font-size:11px;opacity:.75}
+  .card.a{background:#FBE6DA}.card.b{background:#E3EBF2}.card.c{background:#E6EEE2}.card.d{background:#F5ECD2}
+  .card.done{opacity:.45}
+  .card.done::after{content:"✓";position:absolute;right:12px;top:10px;color:var(--holo);font-weight:800;font-size:16px}
+  .hab{display:flex;gap:6px;align-items:center;justify-content:space-between}
+  .hab .d{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:var(--soft);cursor:pointer}
+  .hab .d i{width:34px;height:34px;border-radius:50%;background:var(--sand);display:flex;align-items:center;justify-content:center;font-style:normal;font-size:16px;transition:.2s}
+  .hab .d.done i{background:var(--holo);color:#fff}
+  .goalv{background:var(--sand);border-radius:16px;padding:12px 14px;display:flex;gap:12px;align-items:center}
+  .goalv .cov{width:44px;height:58px;border-radius:5px;background:var(--blue);color:#fff;font-family:var(--serif);font-size:10px;padding:6px 5px;line-height:1.3;flex-shrink:0}
+  .goalv .tx{font-size:13px;flex:1;line-height:1.6}
+  .goalv .tx span{color:var(--soft);font-size:11.5px}
+
+  /* ===== D 大色块头图 ===== */
+  .hero{margin:-56px -18px 14px;padding:62px 20px 22px;background:var(--holo);color:#fff;position:relative;overflow:hidden}
+  .hero::after{content:"";position:absolute;right:-30px;bottom:-40px;width:150px;height:150px;border-radius:50%;border:26px solid rgba(255,255,255,.14)}
+  .hero .t{font-family:var(--serif);font-size:15px;opacity:.9}
+  .hero .big{font-family:var(--serif);font-size:23px;font-weight:700;line-height:1.45;margin-top:10px;max-width:250px}
+  .hero .btn{display:inline-block;margin-top:14px;background:#fff;color:var(--holo);font-weight:700;font-size:13px;padding:8px 16px;border-radius:99px}
+  .hero.done-h{background:var(--green)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .tile{border-radius:16px;padding:14px;background:var(--sand);min-height:96px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer}
+  .tile .k{font-size:11px;color:var(--soft)}
+  .tile .v{font-family:var(--serif);font-size:22px;font-weight:700}
+  .tile .s{font-size:11px;color:var(--soft)}
+  .tile.on{background:#FBE6DA}
+  .mini{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:14.5px;cursor:pointer}
+  .mini .nm{flex:1}
+  .mini .tm{font-size:11.5px;color:var(--soft)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>「今天」页 · 三种视觉风格</h1>
+  <p class="sub">信息结构和上一版一样（现在 → 接下来 → 日常 → 目标，底部同一个输入框），只换「长什么样」。三种都可以点：圆圈、卡片、习惯点一下会勾选。上一版纯文字的保留在 <code>2026-12-06-今天页重做原型.html</code>。</p>
+
+  <div class="row">
+    <!-- B -->
+    <div>
+      <div class="cap">B · 时间轴</div>
+      <div class="cap2">一条竖线把一天串起来，「现在」是黑色大块、前面一个发光的点。像一天的路线图，层级靠位置而不是文字。</div>
+      <div class="phone"><div class="screen">
+        <div class="body">
+          <div class="top"><div class="t">今天</div><div class="d">12月6日 周日</div></div>
+          <p class="open">周末放缓，先把周报收个尾。</p>
+          <div class="tl">
+            <div class="ev now" onclick="tg(this)"><span class="time">现在</span><span class="dot"></span>
+              <div class="blk"><div style="flex:1"><div class="tt nm">提交周报</div><div class="sm">今天截止 · 约 20 分钟</div></div><div class="ck">✓</div></div></div>
+            <div class="ev" onclick="tg(this)"><span class="time">下午</span><span class="dot"></span>
+              <div class="blk"><div class="nm">回复设计评审意见</div><div class="ck">✓</div></div></div>
+            <div class="ev" onclick="tg(this)"><span class="time">15:00</span><span class="dot"></span>
+              <div class="blk"><div style="flex:1"><div class="nm">与房东通电话</div><div class="sm">日程</div></div><div class="ck">✓</div></div></div>
+            <div class="ev"><span class="time">晚上</span><span class="dot"></span>
+              <div class="chips">
+                <div class="chip" onclick="tg(this)"><div class="ck">✓</div><span class="nm">维生素</span></div>
+                <div class="chip" onclick="tg(this)"><div class="ck">✓</div><span class="nm">给猫换水</span></div>
+                <div class="chip" onclick="tg(this)"><div class="ck">✓</div><span class="nm">拉伸</span></div>
+                <div class="chip" onclick="tg(this)"><div class="ck">✓</div><span class="nm">冥想</span></div>
+              </div></div>
+          </div>
+          <div class="h">目标</div>
+          <div class="goalv"><div class="cov">设计心理学</div><div class="tx">今天读 20 页<br><span>「读完 12 本书」· 已 4 本</span></div></div>
+        </div>
+        <div class="bar"><div class="in">问 Holo，或随手记一句…</div><div class="ico">¥</div></div>
+      </div></div>
+    </div>
+
+    <!-- C -->
+    <div>
+      <div class="cap">C · 进度环 + 横向卡片</div>
+      <div class="cap2">顶部一个大圆环看完成度，习惯做成一排彩色小卡可左右滑，今天要做的事压成几张卡。图形多、字少。</div>
+      <div class="phone"><div class="screen">
+        <div class="body">
+          <div class="top"><div class="t">今天</div><div class="d">12月6日 周日</div></div>
+          <div class="ringrow">
+            <div class="ring">
+              <svg width="96" height="96"><circle cx="48" cy="48" r="41" fill="none" stroke="#E6DFD2" stroke-width="9"/><circle id="rg" cx="48" cy="48" r="41" fill="none" stroke="#F46D38" stroke-width="9" stroke-linecap="round" stroke-dasharray="257.6" stroke-dashoffset="215"/></svg>
+              <div class="c"><b id="rn">1</b><i id="rt">/ 7 完成</i></div>
+            </div>
+            <div style="flex:1"><p class="open" style="margin:0;font-size:14px">周末放缓，先把周报收个尾，其余顺手。</p></div>
+          </div>
+          <div class="h" style="margin-top:6px">今天要做</div>
+          <div class="hs">
+            <div class="card a" data-c onclick="tc(this)"><div class="em">📄</div><div><div class="tt">提交周报</div><div class="sm">今天截止</div></div></div>
+            <div class="card b" data-c onclick="tc(this)"><div class="em">💬</div><div><div class="tt">回复评审意见</div><div class="sm">下午</div></div></div>
+            <div class="card c" data-c onclick="tc(this)"><div class="em">📞</div><div><div class="tt">与房东通电话</div><div class="sm">15:00</div></div></div>
+          </div>
+          <div class="h">日常习惯</div>
+          <div class="hab">
+            <div class="d done" data-c onclick="tc(this)"><i>💧</i>喝水</div>
+            <div class="d" data-c onclick="tc(this)"><i>💊</i>维生素</div>
+            <div class="d" data-c onclick="tc(this)"><i>🐈</i>换水</div>
+            <div class="d" data-c onclick="tc(this)"><i>🧘</i>冥想</div>
+            <div class="d" data-c onclick="tc(this)"><i>📖</i>阅读</div>
+          </div>
+          <div class="h">目标</div>
+          <div class="goalv"><div class="cov">设计心理学</div><div class="tx">今天读 20 页<br><span>「读完 12 本书」· 已 4 本</span></div></div>
+        </div>
+        <div class="bar"><div class="in">问 Holo，或随手记一句…</div><div class="ico">¥</div></div>
+      </div></div>
+    </div>
+
+    <!-- D -->
+    <div>
+      <div class="cap">D · 橙色主图 + 双列方块</div>
+      <div class="cap2">顶部一整块品牌橙，只放「现在最该做的一件事」和一个按钮，做完变绿。下面是两列方块（日常 / 目标）和简短清单。视觉重心最强。</div>
+      <div class="phone"><div class="screen">
+        <div class="body">
+          <div class="hero" id="hero">
+            <div class="t">12月6日 周日 · 现在</div>
+            <div class="big" id="hb">先把周报交了，今天就轻松了</div>
+            <span class="btn" id="hbtn" onclick="hd()">完成「提交周报」</span>
+          </div>
+          <div class="two">
+            <div class="tile on" data-t onclick="tt(this)"><div class="k">日常</div><div class="v"><span id="tn">1</span> / 6</div><div class="s">点一下打一个卡</div></div>
+            <div class="tile"><div class="k">目标 · 读书</div><div class="v">20 页</div><div class="s">今天的下一步</div></div>
+          </div>
+          <div class="h">接下来</div>
+          <div class="mini" onclick="tg(this)"><div class="ck">✓</div><span class="nm">回复设计评审意见</span><span class="tm">下午</span></div>
+          <div class="mini" onclick="tg(this)"><div class="ck">✓</div><span class="nm">与房东通电话</span><span class="tm">15:00</span></div>
+          <div class="mini" onclick="tg(this)"><div class="ck">✓</div><span class="nm">给猫换水</span><span class="tm">习惯</span></div>
+          <div class="mini" onclick="tg(this)"><div class="ck">✓</div><span class="nm">维生素</span><span class="tm">习惯</span></div>
+        </div>
+        <div class="bar"><div class="in">问 Holo，或随手记一句…</div><div class="ico">¥</div></div>
+      </div></div>
+    </div>
+  </div>
+</div>
+<script>
+function tg(el){el.classList.toggle('done')}
+function tc(el){
+  el.classList.toggle('done');
+  const all=[...document.querySelectorAll('[data-c]')];
+  const n=all.filter(x=>x.classList.contains('done')).length+0;
+  const total=all.length;
+  document.getElementById('rn').textContent=n;
+  document.getElementById('rt').textContent='/ '+total+' 完成';
+  document.getElementById('rg').setAttribute('stroke-dashoffset',257.6*(1-n/total));
+}
+// 初始环：喝水已完成
+(function(){const all=document.querySelectorAll('[data-c]');document.getElementById('rn').textContent=1;
+document.getElementById('rt').textContent='/ '+all.length+' 完成';
+document.getElementById('rg').setAttribute('stroke-dashoffset',257.6*(1-1/all.length));})();
+function hd(){
+  const h=document.getElementById('hero');h.classList.toggle('done-h');
+  const d=h.classList.contains('done-h');
+  document.getElementById('hb').textContent=d?'周报交了，剩下的都不急':'先把周报交了，今天就轻松了';
+  document.getElementById('hbtn').textContent=d?'撤销':'完成「提交周报」';
+}
+function tt(el){}
+</script>
+</body>
+</html>

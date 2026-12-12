@@ -22,6 +22,15 @@ struct ReceiptBookingAppShortcuts: AppShortcutsProvider {
             shortTitle: "识别图片并记账",
             systemImageName: "photo.badge.checkmark"
         )
+        AppShortcut(
+            intent: CaptureScreenshotIntent(),
+            phrases: [
+                "用 \(.applicationName) 识别图片",
+                "用 \(.applicationName) 捕捉这张图",
+            ],
+            shortTitle: "用 Holo 识别图片",
+            systemImageName: "viewfinder.circle"
+        )
     }
 
     static var shortcutTileColor: ShortcutTileColor {

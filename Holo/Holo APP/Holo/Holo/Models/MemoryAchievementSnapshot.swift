@@ -32,7 +32,8 @@ struct MemoryAchievementSnapshot {
         let windows = Dictionary(habits.map { ($0.id, $0.pauseWindows) }, uniquingKeysWith: { first, _ in first })
         let dayEnds = Dictionary(habits.map { ($0.id, $0.dayEndMinutes) }, uniquingKeysWith: { first, _ in first })
         let data = HabitPresentationProjector.buildData(
-            records: facts, pauseWindowsByHabit: windows, dayEndMinutesByHabit: dayEnds, now: now
+            records: facts, pauseWindowsByHabit: windows, dayEndMinutesByHabit: dayEnds,
+            now: now, calendar: HabitStatsDisplaySettings.storedWeekCalendar()
         )
         let completedToday = Set(data.recordsByHabit.compactMap { id, facts in
             // 与旧仓库今日判定同口径：当天（按该习惯结算时间）最新一条记录的完成态。

@@ -133,7 +133,14 @@ extension View {
     @ViewBuilder
     func holoEdgeSwipeBack(isEnabled: Bool = true, action: @escaping () -> Void) -> some View {
         #if canImport(UIKit)
-        overlay(EdgeSwipeBackRepresentable(onBack: action, isEnabled: isEnabled))
+        // 约束在左缘 20pt 条带内（同 SwipeBackModifier 2026-12-11 iOS 17 根治）：
+        // 避免 iOS 17 的 PlatformViewHost 整屏拦截点击。
+        overlay(alignment: .leading) {
+            if isEnabled {
+                EdgeSwipeBackRepresentable(onBack: action, isEnabled: isEnabled)
+                    .frame(width: 20)
+            }
+        }
         #else
         self
         #endif

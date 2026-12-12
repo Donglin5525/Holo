@@ -21,32 +21,25 @@ struct ReceiptReviewTransferLine: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // 与复核列表行同一套收支胶囊配色（收入绿/支出橙，0.15 底）
-                Text(directionText)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(tint.opacity(0.15)))
-                    .foregroundStyle(tint)
+                ReceiptReviewDirectionTag(text: directionText, isIncome: isIncome)
                 Text(kindText)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(.holoTextPrimary)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.holoToolText)
             }
             if awaitingReceipt {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "clock")
-                        .font(.caption)
+                        .font(.system(size: 12))
                     Text(HoloVisionTransferInfo.awaitingReceiptHint(isIncome: isIncome))
-                        .font(.caption)
+                        .font(.system(size: 12))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(Color.holoToolTextSecondary)
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("receiptReview.transferLine")
     }
-
-    private var tint: Color { isIncome ? .green : .orange }
 
     private var directionText: String {
         if isIncome { return String(localized: "收到") }

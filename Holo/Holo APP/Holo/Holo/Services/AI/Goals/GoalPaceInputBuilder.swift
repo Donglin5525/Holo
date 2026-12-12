@@ -19,8 +19,9 @@ enum GoalPaceInputBuilder {
     static func input(goal: Goal,
                       observation: GoalResultObservation,
                       now: Date = Date(),
-                      finance: FinanceRepository = .shared,
+                      finance: FinanceRepository? = nil,
                       calendar: Calendar = .current) -> GoalPaceInput? {
+        let finance = finance ?? .shared
         guard goal.isQuantitative, goal.goalKindEnum != .maintain, let context = goal.managedObjectContext,
               observation.status == .observed,
               let current = observation.value ?? observation.moneyValue.map({ NSDecimalNumber(decimal: $0).doubleValue }),

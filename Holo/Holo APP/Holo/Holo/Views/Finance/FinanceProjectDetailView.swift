@@ -131,6 +131,12 @@ struct FinanceProjectDetailView: View {
                 .accessibilityIdentifier("projectDetail.menu")
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $editingProject) {
             AddProjectSheet(mode: .edit(project)) { loadData() }
         }
@@ -149,23 +155,81 @@ struct FinanceProjectDetailView: View {
                 loadData()
             }
         }
-        .confirmationDialog(
-            "删除项目「\(project.name)」？",
+        #endif
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
+            title: String(localized: "删除项目「\(project.name)」？"),
+            message: String(localized: "该项目下 \(transactions.count) 笔交易会保留，只是不再算进这个项目；项目本身可随时重新创建。"),
+            confirmTitle: String(localized: "只解除关联并删除项目"),
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }()
         ) {
-            Button("只解除关联并删除项目", role: .destructive) {
-                pendingDeletionID = project.objectID
-                dismiss()
-            }
-            .accessibilityIdentifier("projectDetail.deleteConfirm")
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("该项目下 \(transactions.count) 笔交易会保留，只是不再算进这个项目；项目本身可随时重新创建。")
+            pendingDeletionID = project.objectID
+            dismiss()
         }
         .onDisappear { performPendingDeletion() }
         .onAppear { loadData() }
     }
+
+    #if os(macOS)
+    private enum MacFinanceProjectSheet: Identifiable {
+        case editProject
+        case addTransaction
+        case historyPicker
+        case editTransaction(Transaction)
+
+        var id: String {
+            switch self {
+            case .editProject: return "editProject"
+            case .addTransaction: return "addTransaction"
+            case .historyPicker: return "historyPicker"
+            case .editTransaction(let tx): return "editTx-\(tx.id.uuidString)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacFinanceProjectSheet?> {
+        Binding(
+            get: {
+                if editingProject { return .editProject }
+                if showAddTransaction { return .addTransaction }
+                if showHistoryPicker { return .historyPicker }
+                if let tx = editingTransaction { return .editTransaction(tx) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if editingProject { editingProject = false; return }
+                if showAddTransaction { showAddTransaction = false; return }
+                if showHistoryPicker { showHistoryPicker = false; return }
+                if editingTransaction != nil { editingTransaction = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacFinanceProjectSheet) -> some View {
+        switch sheet {
+        case .editProject:
+            AddProjectSheet(mode: .edit(project)) { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .addTransaction:
+            AddTransactionSheet(editingTransaction: nil, presetFinanceProject: project) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .historyPicker:
+            ProjectHistoryPickerSheet(project: project) { loadData() }
+                .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 480, idealHeight: 560)
+        case .editTransaction(let tx):
+            AddTransactionSheet(editingTransaction: tx) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        }
+    }
+    #endif
 
     /// 页面完全消失后才执行删除（dismiss 动画期间对象必须还活着）
     private func performPendingDeletion() {
@@ -353,7 +417,7 @@ struct FinanceProjectDetailView: View {
                 HStack(spacing: 10) {
                     CategoryIconBadge(
                         iconName: aggregation.category.icon,
-                        color: Color(hex: aggregation.category.color),
+                        color: aggregation.category.swiftUIColor,
                         diameter: 32
                     )
 
@@ -380,7 +444,7 @@ struct FinanceProjectDetailView: View {
                         .frame(minWidth: 34, alignment: .trailing)
                 }
 
-                HoloProgress(value: aggregation.percentage / 100, color: Color(hex: aggregation.category.color), lineWidth: 3)
+                HoloProgress(value: aggregation.percentage / 100, color: aggregation.category.swiftUIColor, lineWidth: 3)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -593,6 +657,8 @@ struct ProjectHistoryPickerSheet: View {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 18))
                     .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary.opacity(0.5))
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(HoloAnimation.quick, value: isSelected)
 
                 TransactionRowView(transaction: tx, showsDate: true) {}
             }

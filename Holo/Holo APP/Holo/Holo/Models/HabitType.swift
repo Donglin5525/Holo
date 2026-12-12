@@ -14,7 +14,7 @@ import SwiftUI
 /// 习惯类型
 /// - checkIn: 打卡型，记录完成/未完成状态
 /// - numeric: 数值型，记录具体数值（如体重、抽烟次数）
-enum HabitType: Int16, CaseIterable, Identifiable {
+nonisolated enum HabitType: Int16, CaseIterable, Identifiable {
     case checkIn = 0   // 打卡型
     case numeric = 1   // 数值型
     
@@ -41,7 +41,7 @@ enum HabitType: Int16, CaseIterable, Identifiable {
 
 /// 习惯频率
 /// 决定目标周期和统计维度
-enum HabitFrequency: String, CaseIterable, Identifiable {
+nonisolated enum HabitFrequency: String, CaseIterable, Identifiable {
     case daily = "daily"     // 每日
     case weekly = "weekly"   // 每周
     case monthly = "monthly" // 每月
@@ -105,7 +105,7 @@ struct HabitStreak: Equatable {
 /// 数值型习惯的聚合方式
 /// - sum: 求和聚合（计数类，如抽烟次数）
 /// - latest: 取最新值（测量类，如体重）
-enum HabitAggregationType: Int16, CaseIterable, Identifiable {
+nonisolated enum HabitAggregationType: Int16, CaseIterable, Identifiable {
     case sum = 0     // 求和（计数类）
     case latest = 1  // 取最新值（测量类）
     
@@ -174,41 +174,31 @@ enum HabitDateRange: String, CaseIterable, Identifiable {
 
 // MARK: - 图标资产识别
 
-/// 实体图标名是否为 Asset Catalog 自绘资产（finance_ / income_ / cat_ / habit_ 前缀）。
+/// 实体图标名是否为 Asset Catalog 自绘资产（finance_ / income_ / cat_ / habit_ / entity_ 前缀）。
 /// 定义在本文件而非 UnifiedIconCatalog：Habit.swift 随本文件一同被 HoloWidgets 扩展编译，
 /// 而统一图标目录只在主 App target；UnifiedIconCatalog.isAssetIcon 转发到这里，保持单一事实源。
 nonisolated enum EntityIconAsset {
     static func isAsset(_ name: String) -> Bool {
-        name.hasPrefix("finance_") || name.hasPrefix("income_") || name.hasPrefix("cat_") || name.hasPrefix("habit_")
+        name.hasPrefix("finance_")
+            || name.hasPrefix("income_")
+            || name.hasPrefix("cat_")
+            || name.hasPrefix("habit_")
+            || name.hasPrefix("entity_")
     }
 }
 
 // MARK: - 预设颜色
 
-/// 习惯预设颜色列表
+/// 习惯预设颜色列表（与全 App 精选 12 色纸本双模调色盘统一）
 struct HabitColorPresets {
-    /// Hex 颜色值列表
-    ///
-    /// 2026-10-06 换「暖化 12 色」（温润纸感方案）：每个色预钳到白字对比 ≥3:1 的
-    /// 安全区间，色相顺序对齐图表色板。只影响新建/改选；存量习惯色由
-    /// `Color.holoHabitSurface(_:scheme:)` 在完成态渲染层钳制治理。
-    static let colors: [String] = [
-        "#3B76C9",  // 蓝
-        "#D9662C",  // 橙
-        "#2FA360",  // 绿
-        "#D64545",  // 红
-        "#8063CE",  // 紫
-        "#1F9E9E",  // 青
-        "#C94F86",  // 粉
-        "#A87B0F",  // 金
-        "#5A67C7",  // 靛
-        "#6E8F26",  // 黄绿
-        "#CE4A6B",  // 玫红
-        "#2E8FB8"   // 天蓝
-    ]
-    
-    /// 将 Hex 转换为 Color
+    /// Hex 颜色值列表（2026-12-04 统一到 HoloEntityPalette 12 色纸本双模调色盘；
+    /// 存量用户手选习惯色仍原样保留，不受影响）
+    static var colors: [String] {
+        HoloEntityPalette.presetHexes
+    }
+
+    /// 将 Hex 转换为 Color（命中精选 12 色自动日夜双模，旧自定义色原样保留）
     static func color(from hex: String) -> Color {
-        Color(hex: hex)
+        HoloEntityPalette.color(forHex: hex)
     }
 }

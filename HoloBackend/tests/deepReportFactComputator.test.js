@@ -161,3 +161,16 @@ test("00:00 补记句只统计非固定行，固定行不抬高补记占比", ()
   assert.match(sheet.text, new RegExp(`账单里 ${share}% 的记录时刻是 00:00 整（手动补记的默认时刻）`));
   assert.doesNotMatch(sheet.text, new RegExp(`账单里 ${Math.round((12 / (before + 11)) * 100)}% 的记录时刻是 00:00 整`));
 });
+
+test("退款折回原支出：单笔大额体现「支出/退款/实际支出」，合计按实际支出算", () => {
+  const snap = buildSnapshot();
+  // iOS 已把退款折回原支出：amount=实际支出 700，grossAmount=1000，refunded=300；退款笔本身不上云
+  snap.datasets["finance.transactions"].rows.push({
+    occurredAt: iso(Date.parse("2026-10-15T10:00:00+08:00")), amount: 700, grossAmount: 1000, refunded: 300,
+    type: "expense", category: "数码", text: "耳机A", account: "现金",
+  });
+  const text = computeFactSheet(snap).text;
+  assert.match(text, /支出 1000\.00 元，退款 300\.00 元，实际支出 700\.00 元，分类 数码，备注「耳机A」/);
+  // 本期合计 = 5000+800+750.2+240+1333.25(macbook)+700，被退的 300 不计入
+  assert.match(text, /本期支出合计 8823\.45 元，共 6 笔/);
+});

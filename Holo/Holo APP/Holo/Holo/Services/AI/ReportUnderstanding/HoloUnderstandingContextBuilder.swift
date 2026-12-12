@@ -52,8 +52,11 @@ nonisolated enum HoloUnderstandingContextBuilder {
         question: String = "",
         now: Date = Date()
     ) async -> HoloPersonalSituationBrief {
-        guard HoloAIFeatureFlags.reportUnderstandingAnsweringEnabled,
-              HoloAIFeatureFlags.memorySummaryInjectionEnabled else {
+        let flagsEnabled = await MainActor.run {
+            HoloAIFeatureFlags.reportUnderstandingAnsweringEnabled
+                && HoloAIFeatureFlags.memorySummaryInjectionEnabled
+        }
+        guard flagsEnabled else {
             return .empty
         }
         guard let service = try? await HoloMemoryQueryService.live() else { return .empty }

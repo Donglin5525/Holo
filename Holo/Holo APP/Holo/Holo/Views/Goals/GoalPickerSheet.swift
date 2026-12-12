@@ -19,36 +19,46 @@ struct GoalPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(goals.renderable, id: \.id) { goal in
+                Group {
+                    ForEach(goals.renderable, id: \.id) { goal in
+                        Button {
+                            onSelect(goal)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: HoloSpacing.sm) {
+                                Image(systemName: goal.goalDomain.icon)
+                                    .foregroundColor(.holoPrimary)
+                                    .frame(width: 22)
+                                Text(goal.title)
+                                    .foregroundColor(.holoTextPrimary)
+                                    .lineLimit(1)
+                                Spacer()
+                                if goal.id == currentGoalId {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(.holoPrimary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                    }
+
                     Button {
-                        onSelect(goal)
+                        onSelect(nil)
                         dismiss()
                     } label: {
-                        HStack(spacing: HoloSpacing.sm) {
-                            Image(systemName: goal.goalDomain.icon)
-                                .foregroundColor(.holoPrimary)
-                                .frame(width: 22)
-                            Text(goal.title)
-                                .foregroundColor(.holoTextPrimary)
-                                .lineLimit(1)
-                            Spacer()
-                            if goal.id == currentGoalId {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(.holoPrimary)
-                            }
-                        }
-                        .contentShape(Rectangle())
+                        Label("无归属", systemImage: "square.dashed")
+                            .foregroundColor(.holoTextSecondary)
+                    }
+
+                    if goals.isEmpty {
+                        Text("还没有进行中的目标，可在「个人 → 我的目标」中创建")
+                            .font(.holoCaption)
+                            .foregroundColor(.holoToolTextSecondary)
+                            .padding(.top, 4)
                     }
                 }
-
-                Button {
-                    onSelect(nil)
-                    dismiss()
-                } label: {
-                    Label("无归属", systemImage: "square.dashed")
-                        .foregroundColor(.holoTextSecondary)
-                }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .navigationTitle("选择目标")
@@ -63,6 +73,8 @@ struct GoalPickerSheet: View {
                 }
             }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .onAppear {
             // goals 只在目标列表页加载，从任务/习惯侧进入时需主动刷新
             GoalRepository.shared.loadGoals()

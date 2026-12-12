@@ -15,7 +15,7 @@
 import Foundation
 import CoreData
 
-struct GoalWorkshopCommitReceipt: Equatable {
+nonisolated struct GoalWorkshopCommitReceipt: Equatable {
     let goalID: UUID
     let createdTaskCount: Int
     let createdHabitCount: Int
@@ -103,7 +103,7 @@ final class GoalWorkshopCommitService {
     /// 在给定 context 内构造 Goal/任务/习惯/预算/决策版本/会话回执并只保存一次。
     /// 任何一步失败抛错，context 由调用方 rollback/丢弃。
     /// - Parameter confirmation: 确认页最终状态；nil 时按草案推导（旧手建/旧规划入口）
-    static func performCommit(
+    nonisolated static func performCommit(
         draft: GoalDraft,
         allowAIContext: Bool,
         source: String,
@@ -404,7 +404,7 @@ final class GoalWorkshopCommitService {
 
     // MARK: - 私有
 
-    static func fetchGoalIDBySessionID(_ sessionID: UUID, in context: NSManagedObjectContext) -> UUID? {
+    nonisolated static func fetchGoalIDBySessionID(_ sessionID: UUID, in context: NSManagedObjectContext) -> UUID? {
         let request = NSFetchRequest<Goal>(entityName: "Goal")
         request.predicate = NSPredicate(
             format: "sourceSessionID == %@ AND deletedAt == nil",
@@ -415,21 +415,21 @@ final class GoalWorkshopCommitService {
         return (try? context.fetch(request))?.first?.id
     }
 
-    static func fetchHabit(id: UUID, in context: NSManagedObjectContext) -> Habit? {
+    nonisolated static func fetchHabit(id: UUID, in context: NSManagedObjectContext) -> Habit? {
         let request = NSFetchRequest<Habit>(entityName: "Habit")
         request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil AND isArchived == NO", id as CVarArg)
         request.fetchLimit = 1
         return (try? context.fetch(request))?.first
     }
 
-    static func fetchAccount(id: UUID, in context: NSManagedObjectContext) -> Account? {
+    nonisolated static func fetchAccount(id: UUID, in context: NSManagedObjectContext) -> Account? {
         let request = NSFetchRequest<Account>(entityName: "Account")
         request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", id as CVarArg)
         request.fetchLimit = 1
         return (try? context.fetch(request))?.first
     }
 
-    static func fetchBudget(id: UUID, in context: NSManagedObjectContext) -> Budget? {
+    nonisolated static func fetchBudget(id: UUID, in context: NSManagedObjectContext) -> Budget? {
         let request = NSFetchRequest<Budget>(entityName: "Budget")
         request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", id as CVarArg)
         request.fetchLimit = 1
@@ -437,7 +437,7 @@ final class GoalWorkshopCommitService {
     }
 
     /// 同范围（账户 + 分类）同周期的既有预算（R32 冲突检测）
-    static func fetchBudget(accountID: UUID, categoryID: UUID?, period: String, in context: NSManagedObjectContext) -> Budget? {
+    nonisolated static func fetchBudget(accountID: UUID, categoryID: UUID?, period: String, in context: NSManagedObjectContext) -> Budget? {
         let request = NSFetchRequest<Budget>(entityName: "Budget")
         if let categoryID {
             request.predicate = NSPredicate(format: "accountId == %@ AND period == %@ AND categoryId == %@ AND deletedAt == nil",
@@ -450,7 +450,7 @@ final class GoalWorkshopCommitService {
         return (try? context.fetch(request))?.first
     }
 
-    static func origin(for source: String) -> GoalPlanOrigin {
+    nonisolated static func origin(for source: String) -> GoalPlanOrigin {
         switch source {
         case "goalWorkshop": return .workshop
         case "manual": return .manual
@@ -459,7 +459,7 @@ final class GoalWorkshopCommitService {
     }
 
     /// 生效结果来源 → Goal 当前量化配置（列表/详情旧展示沿用；ledgerScope 从本期开始真实写入）
-    static func applyResultSource(_ source: GoalPlanResultSourceV2, to goal: Goal) {
+    nonisolated static func applyResultSource(_ source: GoalPlanResultSourceV2, to goal: Goal) {
         goal.goalKindEnum = (source.aggregation ?? .sum) == .sum ? .cumulative : .target
         switch source.sourceType {
         case .manual: goal.metricSourceEnum = .manual
@@ -480,7 +480,7 @@ final class GoalWorkshopCommitService {
         goal.baselineDate = source.baselineObservedAt
     }
 
-    static func applySessionReceipt(sessionID: UUID, goalID: UUID, in context: NSManagedObjectContext) {
+    nonisolated static func applySessionReceipt(sessionID: UUID, goalID: UUID, in context: NSManagedObjectContext) {
         let request = NSFetchRequest<GoalWorkshopSessionMO>(entityName: "GoalWorkshopSessionMO")
         request.predicate = NSPredicate(format: "id == %@", sessionID as CVarArg)
         for row in (try? context.fetch(request)) ?? [] {
@@ -491,12 +491,12 @@ final class GoalWorkshopCommitService {
     }
 
     /// 与旧链路一致的宽松日解析（yyyy-MM-dd）；响应侧严格校验已在上游完成
-    static func parseDay(_ text: String?) -> Date? {
+    nonisolated static func parseDay(_ text: String?) -> Date? {
         guard let text, !text.isEmpty else { return nil }
         return GoalWorkshopValidator.strictDayFormatter.date(from: text)
     }
 
-    static func applyQuantitativeFields(from draft: GoalDraft, to goal: Goal, now: Date) {
+    nonisolated static func applyQuantitativeFields(from draft: GoalDraft, to goal: Goal, now: Date) {
         goal.goalKindEnum = draft.goalKind
         guard draft.isQuantitative else { return }
         goal.metricSourceEnum = draft.metricSource
@@ -512,7 +512,7 @@ final class GoalWorkshopCommitService {
 
 #if DEBUG
 /// 失败注入钩子（仅测试使用；生产构建不存在）
-final class GoalWorkshopCommitHooks {
+nonisolated final class GoalWorkshopCommitHooks: @unchecked Sendable {
     static let shared = GoalWorkshopCommitHooks()
     var shouldFailTaskAtIndex: ((Int) -> Bool)?
     var shouldFailHabitAtIndex: ((Int) -> Bool)?

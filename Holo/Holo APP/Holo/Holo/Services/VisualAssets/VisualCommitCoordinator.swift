@@ -120,7 +120,7 @@ final class VisualCommitCoordinator {
                                        assetID: assetID, revisionID: operationID)
 
         case let .updateAsset(operationID, assetID, assignAsset):
-            guard let asset = try repo.findAsset(byID: assetID, in: context) else {
+            guard let asset = repo.findAsset(byID: assetID, in: context) else {
                 throw VisualCommitError.ownerUnavailable
             }
             assignAsset(asset)

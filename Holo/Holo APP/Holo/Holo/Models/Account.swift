@@ -82,14 +82,21 @@ public class Account: NSManagedObject {
         billingDayInt != nil
     }
 
-    /// 账户图标（优先使用自定义图标，空则回退到 AccountType 默认）
+    /// 账户图标（优先使用自定义图标，空或历史默认实心信用卡图标则回退到 AccountType 线性默认）
     var icon: String {
-        customIcon.isEmpty ? accountType.icon : customIcon
+        if customIcon.isEmpty || (accountType == .creditCard && customIcon == "creditcard.fill") {
+            return accountType.icon
+        }
+        return customIcon
     }
 
     /// SwiftUI 颜色（color 为空时回退到 slate 灰蓝；非法 hex 由 Color(hex:) 兜底为红色以暴露问题）
     var swiftUIColor: Color {
-        Color(hex: color.isEmpty ? "#64748B" : color)
+        HoloEntityPalette.resolvedTypedEntityColor(
+            hex: color,
+            defaultHex: accountType.defaultColor,
+            legacyDefaultHex: accountType.legacyDefaultColor
+        )
     }
     
     // MARK: - Methods
@@ -99,7 +106,3 @@ public class Account: NSManagedObject {
         managedObjectContext?.delete(self)
     }
 }
-
-// MARK: - Concurrency
-/// 允许在并发闭包中安全捕获 Account（当前场景下使用）
-extension Account: @unchecked Sendable {}

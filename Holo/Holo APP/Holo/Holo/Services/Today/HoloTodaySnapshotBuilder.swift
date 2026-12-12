@@ -397,13 +397,8 @@ enum HoloTodaySnapshotBuilder {
             matters: matterCandidates,
             plan: planContext
         )
-        var focus: HoloTodayFocus?
-        do {
-            focus = HoloTodayFocusResolver.resolve(input: focusInput)
-            sectionStates[.focus] = .content
-        } catch {
-            sectionStates[.focus] = .failed(lastSuccessfulAt: nil)
-        }
+        let focus = HoloTodayFocusResolver.resolve(input: focusInput)
+        sectionStates[.focus] = .content
 
         // INV-06（全 App 只有一个「当下一步」）：Focus 已占用的任务从 Agenda 移除。
         if case .openTask(let focusTaskID) = focus?.action {
@@ -448,19 +443,41 @@ enum HoloTodaySnapshotBuilder {
         // MARK: 保持状态（习惯 + 健康紧凑）
 
         let habitRepo = HabitRepository.shared
+        if !habitRepo.isReady {
+            habitRepo.setup()
+        }
         let healthRepo = HealthRepository.shared
         let visibleHabitIDs = HabitStatsDisplaySettings.shared.dashboardVisibleHabitIds
         let activeHabits = habitRepo.activeHabits.filter { !$0.isArchived }
         let projection = HabitPresentationProjector.buildData(records: habitRepo.allRecordFacts(),
             pauseWindowsByHabit: habitRepo.pauseWindowsByIds(activeHabits.map(\.id)),
             dayEndMinutesByHabit: Dictionary(activeHabits.map { ($0.id, $0.dayEndMinutes) }, uniquingKeysWith: { first, _ in first }),
-            now: referenceTime)
+            now: referenceTime, calendar: HabitStatsDisplaySettings.shared.weekCalendar)
         var habitRows: [HoloTodayHabitRow] = []
+        var allHabitRows: [HoloTodayHabitRow] = []
         var habitCompleted = 0
         var habitTotal = 0
         for habit in activeHabits {
             let row = HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .active, data: projection)
             let isDone = row.today.isRecorded
+            let unit = habit.unitText.isEmpty ? nil : habit.unitText
+            let isMeasurement = habit.isNumericType && habit.aggregationType == 1
+            if habit.isCheckInType {
+                allHabitRows.append(HoloTodayHabitRow(
+                    id: habit.id, name: habit.name, isDone: isDone,
+                    isNegative: habit.isBadHabit, isMeasurable: false, progressText: nil
+                ))
+            } else if habit.isNumericType {
+                let value = row.today.todayValue
+                allHabitRows.append(HoloTodayHabitRow(
+                    id: habit.id, name: habit.name, isDone: value != nil,
+                    isNegative: habit.isBadHabit, isMeasurable: true,
+                    progressText: value.map { HabitPresentationProjector.formatValue($0) + habit.unitText },
+                    unitText: unit,
+                    todayValue: value,
+                    isMeasurement: isMeasurement
+                ))
+            }
             let displayList = visibleHabitIDs
             if !displayList.isEmpty && habit.isCheckInType && !displayList.contains(habit.id) { continue }
             if habit.isCheckInType {
@@ -481,7 +498,10 @@ enum HoloTodaySnapshotBuilder {
                 habitRows.append(HoloTodayHabitRow(
                     id: habit.id, name: habit.name, isDone: value != nil,
                     isNegative: habit.isBadHabit, isMeasurable: true,
-                    progressText: value.map { HabitPresentationProjector.formatValue($0) + habit.unitText } ?? String(localized: "待记录")
+                    progressText: value.map { HabitPresentationProjector.formatValue($0) + habit.unitText } ?? String(localized: "待记录"),
+                    unitText: unit,
+                    todayValue: value,
+                    isMeasurement: isMeasurement
                 ))
             }
         }
@@ -489,6 +509,7 @@ enum HoloTodaySnapshotBuilder {
             habitCompleted: habitCompleted,
             habitTotal: habitTotal,
             habitRows: habitRows,
+            allHabitRows: allHabitRows,
             // 按晚口径（方案第三步）：与首页/详情同一结束日主睡眠
             sleepHours: healthRepo.lastNightSleep?.mainSession?.asleepHours,
             steps: healthRepo.todaySteps > 0 ? Int(healthRepo.todaySteps) : nil,
@@ -505,14 +526,19 @@ enum HoloTodaySnapshotBuilder {
             let calendar2 = Calendar.current
             let start = calendar2.startOfDay(for: referenceTime)
             let end = calendar2.date(byAdding: .day, value: 1, to: start) ?? start
-            let transactions = try await FinanceRepository.shared.getStatisticsTransactions(from: start, to: end)
-            let spent = transactions
-                .filter { $0.statisticsType == .expense }
-                .reduce(Decimal.zero) { $0 + $1.statisticsAmount }
+            let historyStart = calendar2.date(byAdding: .day, value: -13, to: start) ?? start
+            // 一次取 14 天：今日支出与柱图同源同口径（退款冲减），避免「数字」和「图」对不上
+            let transactions = try await FinanceRepository.shared.getStatisticsTransactions(from: historyStart, to: end)
+            let series = HoloTodaySpendSeries.buckets(
+                entries: transactions.map {
+                    HoloTodaySpendEntry(date: $0.date, amount: $0.statisticsAmount, isExpense: $0.statisticsType == .expense)
+                },
+                endingOn: referenceTime, days: 14, calendar: calendar2)
             overview = HoloTodayOverview(
-                spentToday: spent,
+                spentToday: series.last ?? 0,
                 budgetAtRisk: budgetSummary?.isOverBudget == true,
-                budgetConfigured: budgetSummary != nil
+                budgetConfigured: budgetSummary != nil,
+                recentDailySpend: series
             )
             sectionStates[.overview] = .content
         } catch {

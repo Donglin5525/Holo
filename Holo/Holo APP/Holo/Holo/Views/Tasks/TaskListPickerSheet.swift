@@ -112,6 +112,8 @@ struct TaskListPickerSheet: View {
                     }
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.md)
+                    // 弹层高度随清单数量走，清单多时不卡在半屏挡住底部选项
+                    .holoContentFittedSheet(navigationBar: true)
                 }
             }
             .navigationTitle("选择清单")
@@ -130,7 +132,6 @@ struct TaskListPickerSheet: View {
                 AddListSheet(repository: repository, folder: nil)
             }
         }
-        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 

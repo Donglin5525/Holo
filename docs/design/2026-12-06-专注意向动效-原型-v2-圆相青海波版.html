@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>专注意向 · 动效 v2（古风精绘版）</title>
+<style>
+:root{--page:#EFE8DA;--paper:#F6F0E4;--home:#FBF7EE;--ink:#33302B;--ink2:#8B8378;--hair:rgba(51,48,43,.14);--serif:"Songti SC","STSong",serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--ink);font:14px/1.55 -apple-system,"PingFang SC",sans-serif;padding:26px}
+.wrap{max-width:1100px;margin:0 auto;display:flex;gap:34px;flex-wrap:wrap;align-items:flex-start}
+.left{width:440px}
+h1{font-size:21px}.sub{color:var(--ink2);margin:4px 0 14px;font-size:13px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tabs button,.ctl button{border:1px solid var(--hair);background:#fff;border-radius:99px;padding:5px 13px;cursor:pointer;font-size:12.5px;color:var(--ink)}
+.tabs button.on,.ctl button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.ctl{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:12.5px}
+.box{background:var(--paper);border:1px solid var(--hair);border-radius:16px;padding:14px 16px;margin-bottom:12px;font-size:13px}
+.box h3{font-family:var(--serif);font-size:16px;margin-bottom:4px}
+.box .k{color:var(--ink2)}.box li{margin:3px 0 3px 16px}
+table{border-collapse:collapse;width:100%;font-size:12px;background:#fff;border:1px solid var(--hair);margin-bottom:12px}
+td,th{padding:6px 9px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}th{background:var(--paper)}
+.phone{width:350px;height:690px;border-radius:44px;border:8px solid #1c1c1e;background:var(--home);position:relative;overflow:hidden;box-shadow:0 14px 34px rgba(80,60,30,.2);flex:none}
+.notch{position:absolute;top:9px;left:50%;transform:translateX(-50%);width:96px;height:26px;border-radius:99px;background:#000;z-index:20}
+#cv{position:absolute;inset:0;width:100%;height:100%}
+.hud{position:absolute;left:0;right:0;bottom:0;padding:46px 0 30px;text-align:center;z-index:5;background:linear-gradient(transparent,var(--hudbg,#FBF7EE) 55%)}
+.hud .t{font-family:var(--serif);font-size:54px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.top{position:absolute;top:52px;left:0;right:0;text-align:center;font-size:12px;letter-spacing:2px;z-index:5;opacity:.6}
+.fps{position:absolute;right:12px;top:52px;font-size:10px;opacity:.5;z-index:6}
+.prev{width:334px;height:104px;border-radius:20px;overflow:hidden;position:relative;margin:6px 0 4px;border:1px solid var(--hair)}
+.prev canvas{width:100%;height:100%;display:block}
+.pl{font-size:11.5px;color:var(--ink2);margin-bottom:10px}
+body.solo .left{display:none}body.solo{padding:0;background:#fff}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="left">
+  <h1>专注意向 · 动效 v2（古风精绘）</h1>
+  <div class="sub">按你的反馈重画：线香只留<b>一缕</b>细烟；墨晕改为<b>一笔圆相</b>（毛笔飞白）；潮汐改为<b>青海波</b>。月相、年轮也加了细节。</div>
+
+  <div class="tabs" id="tabs">
+    <button data-v="incense" class="on">线香</button><button data-v="moon">月相</button><button data-v="ink">墨韵</button><button data-v="tide">潮汐</button><button data-v="ring">年轮</button>
+  </div>
+  <div class="ctl">时间：
+    <button data-s="1" class="on">×1</button><button data-s="30">×30</button><button data-s="120">×120</button><button data-s="400">×400</button>
+    <button id="restart">重新开始</button>
+    <label><input type="checkbox" id="rest"> 休息态（墨蓝、放慢）</label>
+  </div>
+
+  <div class="box" id="desc"></div>
+
+  <div class="pl"><b>开始页 / 弹层里的预览</b>（小画面、24 帧；滚出屏幕会自动暂停）</div>
+  <div class="prev"><canvas id="pv" width="668" height="208"></canvas></div>
+  <div class="pl" id="pvfps"></div>
+
+  <table>
+    <tr><th>电量方案</th><th>做法</th></tr>
+    <tr><td>专注中（大画面）</td><td>30 帧（烟、浪、星光都是慢动作，30 帧肉眼无差别）；低电量模式降到 15 帧；「减少动态效果」＝静态。亮屏才跑，锁屏/退后台自动停。</td></tr>
+    <tr><td>开始页 / 弹层预览</td><td>小画面（104pt）、24 帧；页面不可见（切走、被弹层盖住、滚出屏幕）立即暂停；低电量模式或「减少动态效果」直接静态。</td></tr>
+    <tr><td>闲置降频</td><td>预览停留超过 20 秒没有触碰，降到 8 帧并让画面只做最慢的呼吸；一碰就恢复。专注中不降（用户在看）。</td></tr>
+    <tr><td>重画面缓存</td><td>墨韵的飞白笔触只在进度变化时重绘（约每秒一次）并缓存成图，每帧只画笔尖；青海波按行批量成一个路径。</td></tr>
+    <tr><td>发热保护</td><td>系统热状态到「严重」时自动降到 15 帧。</td></tr>
+  </table>
+</div>
+
+<div class="phone" id="phone">
+  <div class="notch"></div>
+  <div class="top">专 注 中</div>
+  <div class="fps" id="fps"></div>
+  <canvas id="cv" width="668" height="1348"></canvas>
+  <div class="hud"><div class="t" id="clock">25:00</div></div>
+</div>
+</div>
+
+<script>
+/* ========== 基础 ========== */
+const D=25,W=334,H=674;
+const cv=document.getElementById('cv'),main=cv.getContext('2d');
+const pvC=document.getElementById('pv'),pvx=pvC.getContext('2d');
+let ctx=main,theme='incense',speed=1,simT=0,last=performance.now(),vt=0,rest=false;
+const Q=new URLSearchParams(location.search);if(Q.get('solo'))document.body.classList.add('solo');
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const sm=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+function rng(seed){let s=(seed>>>0)||1;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+const ACC=()=>rest?'#5B7C99':'#F46D38';
+const ACCrgb=()=>rest?'91,124,153':'244,109,56';
+
+/* 宣纸纹理：一次性预渲染，之后只 blit */
+const paper=document.createElement('canvas');paper.width=W*2;paper.height=H*2;
+(function(){const c=paper.getContext('2d'),r=rng(3);c.scale(2,2);
+  for(let i=0;i<2600;i++){const x=r()*W,y=r()*H,l=3+r()*10,a=r()*6.28;
+    c.strokeStyle=`rgba(120,100,70,${.02+r()*.035})`;c.lineWidth=.5+r()*.5;c.beginPath();c.moveTo(x,y);c.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l);c.stroke()}
+  for(let i=0;i<500;i++){c.fillStyle=`rgba(150,130,95,${.03+r()*.04})`;c.beginPath();c.arc(r()*W,r()*H,.4+r()*1,0,6.28);c.fill()}})();
+function paperBg(){ctx.fillStyle='#FBF7EE';ctx.fillRect(0,0,W,H);ctx.drawImage(paper,0,0,W,H)}
+
+/* ========== 线香：一缕细烟 ========== */
+function incense(t,T,p){
+  paperBg();
+  const cx=W/2,baseY=H*0.80,L=320,tipY=baseY-L*(1-p);
+  // 香插（青瓷小盏 + 香灰）
+  let g=ctx.createLinearGradient(cx-44,0,cx+44,0);g.addColorStop(0,'#CBD3CC');g.addColorStop(.5,'#E8ECE6');g.addColorStop(1,'#B9C3BC');
+  ctx.fillStyle=g;ctx.strokeStyle='rgba(51,60,55,.35)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(cx-44,baseY-2);ctx.quadraticCurveTo(cx-40,baseY+22,cx,baseY+24);ctx.quadraticCurveTo(cx+40,baseY+22,cx+44,baseY-2);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#DAD4C8';ctx.beginPath();ctx.ellipse(cx,baseY-2,44,8,0,0,6.283);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#C9C2B4';ctx.beginPath();ctx.ellipse(cx,baseY-3,36,5,0,0,6.283);ctx.fill();
+  // 香身
+  const sg=ctx.createLinearGradient(cx-2,0,cx+2,0);sg.addColorStop(0,'#6E5238');sg.addColorStop(1,'#9A7650');
+  ctx.strokeStyle=sg;ctx.lineWidth=2.6;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(cx,baseY-3);ctx.lineTo(cx,tipY);ctx.stroke();
+  // 香灰：积长、折断
+  const per=40,ph=(T%per)/per,ashLen=ph*30,bend=Math.sin(ph*3)*2+ph*3.4;
+  ctx.strokeStyle='#B8AFA1';ctx.lineWidth=3.2;ctx.beginPath();ctx.moveTo(cx,tipY);
+  ctx.quadraticCurveTo(cx+bend*.5,tipY-ashLen*.5,cx+bend,tipY-ashLen);ctx.stroke();
+  const since=T%per;
+  if(since<1.5&&T>per){const q=since/1.5;for(let i=0;i<4;i++){ctx.fillStyle=`rgba(150,142,130,${.7*(1-q)})`;ctx.fillRect(cx-5+i*3.5+Math.sin(i*3)*7*q,tipY-30+q*q*100+i*3,2.4,5)}}
+  const ex=cx+bend,ey=tipY-ashLen;
+  // 余烬
+  const fl=.8+.2*Math.sin(t*5.1)*Math.sin(t*1.7+1)+.06*Math.sin(t*13);
+  g=ctx.createRadialGradient(ex,ey,0,ex,ey,18);g.addColorStop(0,`rgba(${ACCrgb()},${.8*fl})`);g.addColorStop(.4,`rgba(${ACCrgb()},${.22*fl})`);g.addColorStop(1,`rgba(${ACCrgb()},0)`);
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(ex,ey,18,0,6.283);ctx.fill();
+  ctx.fillStyle=`rgba(255,214,150,${.95*fl})`;ctx.beginPath();ctx.arc(ex,ey,1.7,0,6.283);ctx.fill();
+  // —— 一缕烟：先笔直细线，到一定高度失稳，摆成 S 形、卷曲，最后散开 ——
+  const calm=rest?1.4:1;      // 休息态更慢更轻
+  function wisp(phase0,widthK,alphaK){
+    const pts=[];
+    for(let s=0;s<=285;s+=3){
+      const lam=sm(55,215,s);
+      const A=1.2+64*Math.pow(lam,1.5);
+      const a1=s*.031-t*1.05/calm+phase0,a2=s*.069-t*1.8/calm+1.3+phase0,a3=s*.14-t*2.6/calm+.4+phase0;
+      const x=ex+A*(.62*Math.sin(a1)+.3*Math.sin(a2)+.2*lam*Math.sin(a3))+lam*lam*32*Math.sin(t*.12+.5)+1.0*Math.sin(s*.05-t*2)*(1-lam);
+      const y=ey-6-s*(1+.1*lam*Math.sin(a2*.7));
+      pts.push([x,y,s])}
+    for(let pass=0;pass<3;pass++){
+      const wk=[6,2.6,1][pass],ak=[.05,.10,.62][pass];
+      for(let i=1;i<pts.length;i++){
+        const s=pts[i][2],a=ak*alphaK*Math.min(1,s/10)*Math.pow(1-sm(100,285,s),1.25);
+        if(a<.004)continue;
+        ctx.strokeStyle=`rgba(78,72,64,${a})`;ctx.lineWidth=(.55+1.1*sm(40,200,s))*wk*widthK;ctx.lineCap='butt';
+        ctx.beginPath();ctx.moveTo(pts[i-1][0],pts[i-1][1]);ctx.lineTo(pts[i][0],pts[i][1]);ctx.stroke()}}
+  }
+  wisp(0,1,1);
+  wisp(.9,.55,.28);   // 极淡的一缕分身，让烟有一点体积感，但仍是「一根」
+}
+
+/* ========== 月相 ========== */
+const stars=(()=>{const r=rng(7),a=[];for(let i=0;i<80;i++)a.push({x:r()*W,y:r()*H*.82,s:.35+r()*1.3,ph:r()*6.28,sp:.5+r()*2,big:r()<.07});return a})();
+function moonPath(cx,cy,r,p){const rx=r*Math.abs(1-2*p),bl=p>=.5;ctx.beginPath();
+  for(let a=-90;a<=90;a+=3){const q=a*Math.PI/180;const x=cx+r*Math.cos(q),y=cy+r*Math.sin(q);a===-90?ctx.moveTo(x,y):ctx.lineTo(x,y)}
+  for(let a=90;a>=-90;a-=3){const q=a*Math.PI/180;const dx=rx*Math.cos(q);ctx.lineTo(cx+(bl?-dx:dx),cy+r*Math.sin(q))}ctx.closePath()}
+function moon(t,T,p){
+  let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#1A1714');g.addColorStop(1,'#2B251F');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  stars.forEach(s=>{const a=.2+.6*(.5+.5*Math.sin(t*s.sp+s.ph));ctx.fillStyle=`rgba(242,232,210,${a})`;ctx.beginPath();ctx.arc(s.x,s.y,s.s,0,6.283);ctx.fill();
+    if(s.big){ctx.strokeStyle=`rgba(242,232,210,${a*.5})`;ctx.lineWidth=.6;ctx.beginPath();ctx.moveTo(s.x-5,s.y);ctx.lineTo(s.x+5,s.y);ctx.moveTo(s.x,s.y-5);ctx.lineTo(s.x,s.y+5);ctx.stroke()}});
+  const cx=W/2,cy=H*.40+Math.sin(t*.45)*2,r=84,pp=clamp(p,0,1),br=.5+.5*Math.sin(t*.7);
+  // 月晕：柔光 + 一圈极淡的光环
+  g=ctx.createRadialGradient(cx,cy,r*.8,cx,cy,r*2.8);g.addColorStop(0,`rgba(242,232,210,${(.05+.17*pp)*(.78+.22*br)})`);g.addColorStop(1,'rgba(242,232,210,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,r*2.8,0,6.283);ctx.fill();
+  ctx.strokeStyle=`rgba(242,232,210,${.025+.03*pp})`;ctx.lineWidth=6;ctx.beginPath();ctx.arc(cx,cy,r*1.75,0,6.283);ctx.stroke();
+  // 暗面（地球光，带一点蓝）
+  g=ctx.createRadialGradient(cx-10,cy-10,4,cx,cy,r);g.addColorStop(0,'#3A342C');g.addColorStop(1,'#2A2823');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,r,0,6.283);ctx.fill();
+  // 亮面：渐变 + 月海 + 环形山
+  ctx.save();moonPath(cx,cy,r,pp);ctx.clip();
+  g=ctx.createRadialGradient(cx+10,cy-8,6,cx,cy,r);g.addColorStop(0,'#F6EEDA');g.addColorStop(.75,'#EADFC6');g.addColorStop(1,'#CFC3A8');
+  ctx.fillStyle=g;ctx.fillRect(cx-r,cy-r,2*r,2*r);
+  [[-24,-16,24,.17],[16,-30,18,.15],[26,8,22,.14],[-8,26,20,.13],[-34,20,12,.12]].forEach(([dx,dy,rr,a])=>{
+    const m=ctx.createRadialGradient(cx+dx,cy+dy,0,cx+dx,cy+dy,rr);m.addColorStop(0,`rgba(110,96,74,${a})`);m.addColorStop(1,'rgba(110,96,74,0)');ctx.fillStyle=m;ctx.beginPath();ctx.arc(cx+dx,cy+dy,rr,0,6.283);ctx.fill()});
+  [[-30,-40,5],[34,-12,4],[10,34,6],[-18,2,3.5],[40,26,3]].forEach(([dx,dy,rr])=>{ctx.strokeStyle='rgba(120,104,80,.22)';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(cx+dx,cy+dy,rr,0,6.283);ctx.stroke();
+    ctx.fillStyle='rgba(255,250,235,.18)';ctx.beginPath();ctx.arc(cx+dx-rr*.25,cy+dy-rr*.25,rr*.6,0,6.283);ctx.fill()});
+  ctx.restore();
+  // 云：由多团柔雾叠成，缓缓飘过
+  function cloud(off,sp,y,sc,a){const x0=((t*sp+off)%(W+420))-210;
+    ctx.save();ctx.translate(x0,y);ctx.scale(1,.5);
+    [[-70,10,44],[-34,-18,56],[8,6,62],[48,-14,52],[88,12,40]].forEach(([dx,dy,rr])=>{
+      const c=ctx.createRadialGradient(dx*sc,dy*sc,0,dx*sc,dy*sc,rr*sc);c.addColorStop(0,`rgba(74,66,56,${a})`);c.addColorStop(1,'rgba(74,66,56,0)');
+      ctx.fillStyle=c;ctx.beginPath();ctx.arc(dx*sc,dy*sc,rr*sc,0,6.283);ctx.fill()});
+    ctx.restore()}
+  cloud(0,6,cy-6,1,.24);cloud(210,9,cy+44,1.15,.18);
+  const cyc=Math.floor(t/45),lt=t%45;
+  if(lt<1.1){const r2=rng(cyc*53+9),sx=40+r2()*W*.5,sy=40+r2()*120,q=lt/1.1;
+    const gg=ctx.createLinearGradient(sx+q*150-50,sy+q*70-23,sx+q*150,sy+q*70);gg.addColorStop(0,'rgba(242,232,210,0)');gg.addColorStop(1,`rgba(242,232,210,${.9*(1-q)})`);
+    ctx.strokeStyle=gg;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(sx+q*150-50,sy+q*70-23);ctx.lineTo(sx+q*150,sy+q*70);ctx.stroke()}
+}
+
+/* ========== 墨韵：一笔圆相（毛笔飞白） ========== */
+const ens={cv:document.createElement('canvas'),key:-1};ens.cv.width=W*2;ens.cv.height=H*2;
+const EC={x:W/2,y:H*.42,R:104};
+function ensoGeom(p){const a0=-2.0,sweep=(.06+.90*p)*2*Math.PI;return{a0,sweep}}
+function hash(n){const s=Math.sin(n*127.1)*43758.5453;return s-Math.floor(s)}
+function vnoise(x){const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return hash(i)*(1-u)+hash(i+1)*u}
+function ensoStroke(p){
+  const key=Math.round(p*1500);if(key===ens.key)return;ens.key=key;
+  const c=ens.cv.getContext('2d');c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,W,H);
+  const {a0,sweep}=ensoGeom(p),N=48,steps=Math.ceil(sweep/(2*Math.PI)*260);
+  const wmax=15;
+  for(let j=0;j<N;j++){
+    const u=j/(N-1)*2-1;   // -1..1 横跨笔宽
+    let run=[];
+    const flush=(al)=>{if(run.length>1){c.strokeStyle=`rgba(32,29,26,${al})`;c.lineWidth=.9+hash(j*7.3)*.9;c.lineCap='round';c.beginPath();run.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.stroke()}run=[]};
+    for(let i=0;i<=steps;i++){
+      const f=i/steps,a=a0+f*sweep;
+      const press=1-.62*Math.pow(f,1.25);          // 起笔重，行笔渐轻
+      const w=wmax*(.28+.72*press)*(1+.08*Math.sin(f*17));
+      const wob=1.6*Math.sin(a*2+.6)+1.0*Math.sin(a*5+1.9);
+      const rr=EC.R+wob+u*w/2;
+      // 飞白：干度随行笔、随离笔心的距离增加
+      const dry=.16+.62*Math.pow(f,1.4)+.26*Math.abs(u)*Math.abs(u)+.08*Math.sin(f*40);
+      const n=vnoise(f*(38+j*1.7)+j*9.1);
+      const vis=n>dry*.78;
+      const x=EC.x+rr*Math.cos(a),y=EC.y+rr*Math.sin(a);
+      if(vis)run.push([x,y]);else flush(.78-.35*f);
+    }
+    flush(.78-.35);
+  }
+  // 起笔处的积墨
+  const s0=a0;
+  // 飞溅的墨点
+  const r=rng(21);for(let i=0;i<9;i++){const a=a0+(r()-.2)*.9,d=EC.R+16+r()*38;c.fillStyle=`rgba(28,25,22,${.25+r()*.3})`;c.beginPath();c.arc(EC.x+d*Math.cos(a),EC.y+d*Math.sin(a),.6+r()*1.7,0,6.283);c.fill()}
+}
+function ink(t,T,p){
+  paperBg();
+  // 圆相内侧一层淡墨晕（水墨的「气」）
+  let g=ctx.createRadialGradient(EC.x,EC.y,10,EC.x,EC.y,EC.R+30);g.addColorStop(0,'rgba(60,56,50,0)');g.addColorStop(.75,'rgba(60,56,50,.022)');g.addColorStop(1,'rgba(60,56,50,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(EC.x,EC.y,EC.R+30,0,6.283);ctx.fill();
+  ensoStroke(p);
+  ctx.save();ctx.translate(EC.x,EC.y);const br=1+.003*Math.sin(t*.7);ctx.scale(br,br);ctx.translate(-EC.x,-EC.y);
+  ctx.drawImage(ens.cv,0,0,W,H);ctx.restore();
+  // 笔尖：湿墨 + 洇开（每 6 秒洇一圈，像笔停在纸上）
+  const {a0,sweep}=ensoGeom(p),a=a0+sweep,tx=EC.x+EC.R*Math.cos(a),ty=EC.y+EC.R*Math.sin(a);
+  const per=6,lt=T%per;
+  g=ctx.createRadialGradient(tx,ty,0,tx,ty,20);g.addColorStop(0,'rgba(32,29,26,.16)');g.addColorStop(1,'rgba(32,29,26,0)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(tx,ty,14+5*Math.sin(t*.9),0,6.283);ctx.fill();
+  ctx.fillStyle='rgba(24,22,20,.9)';ctx.beginPath();ctx.ellipse(tx,ty,3.2,2.4,a+1.57,0,6.283);ctx.fill();
+  if(lt<3){const q=lt/3;ctx.strokeStyle=`rgba(32,29,26,${.22*(1-q)})`;ctx.lineWidth=1;ctx.beginPath();ctx.arc(tx,ty,4+q*20,0,6.283);ctx.stroke()}
+  // 朱砂小印（留在圆相缺口处）
+  const sa=a0-.14,sx=EC.x+(EC.R+2)*Math.cos(sa)-5,sy=EC.y+(EC.R+2)*Math.sin(sa)-6;
+  if(p>.02){ctx.fillStyle=ACC();ctx.fillRect(sx,sy,10,12);ctx.strokeStyle='rgba(251,247,238,.8)';ctx.lineWidth=.8;ctx.strokeRect(sx+1.6,sy+1.6,6.8,8.8);ctx.beginPath();ctx.moveTo(sx+3.5,sy+6);ctx.lineTo(sx+6.5,sy+6);ctx.stroke()}
+}
+
+/* ========== 潮汐：青海波 ========== */
+function tide(t,T,p){
+  paperBg();
+  const R=26,dy=R*.5,y0=H*.80-p*H*.60;
+  // 远山（淡墨两层，被水位逐渐淹没）
+  function hill(base,amp,seed,a){ctx.beginPath();ctx.moveTo(0,H*.62);for(let x=0;x<=W;x+=6){const y=base-amp*(.55*Math.sin(x*.012+seed)+.3*Math.sin(x*.031+seed*2)+.15*Math.sin(x*.07+seed*3));ctx.lineTo(x,y)}ctx.lineTo(W,H*.7);ctx.lineTo(0,H*.7);ctx.closePath();
+    const g=ctx.createLinearGradient(0,base-amp,0,base+20);g.addColorStop(0,`rgba(64,72,80,${a})`);g.addColorStop(1,'rgba(64,72,80,0)');ctx.fillStyle=g;ctx.fill()}
+  hill(H*.50,46,1.2,.20);hill(H*.55,34,4.1,.30);
+  // 云纹（几笔细线，缓缓平移）
+  for(let i=0;i<3;i++){const x=((t*(3+i)+i*130)%(W+160))-80,y=H*(.16+.07*i);ctx.strokeStyle='rgba(90,100,108,.22)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.bezierCurveTo(x+14,y-8,x+30,y+6,x+44,y-3);ctx.bezierCurveTo(x+54,y-9,x+66,y-1,x+76,y-5);ctx.stroke()}
+  // 朱砂红日
+  const sx=W*.68,sy=H*.16;ctx.fillStyle=ACC();ctx.beginPath();ctx.arc(sx,sy,16,0,6.283);ctx.fill();
+  ctx.strokeStyle=`rgba(${ACCrgb()},.25)`;ctx.lineWidth=1;ctx.beginPath();ctx.arc(sx,sy,24+1.5*Math.sin(t*.8),0,6.283);ctx.stroke();
+  // 水面薄雾
+  const mg=ctx.createLinearGradient(0,y0-70,0,y0+6);mg.addColorStop(0,'rgba(251,247,238,0)');mg.addColorStop(1,'rgba(251,247,238,.85)');ctx.fillStyle=mg;ctx.fillRect(0,y0-70,W,76);
+  // 青海波：逐行自上而下叠压；每枚鳞片随波相位轻轻起伏、呼吸
+  const rows=Math.ceil((H-y0)/dy)+2;
+  for(let r=0;r<rows;r++){
+    const y=y0+r*dy,tt=Math.min(1,r/34),
+      cr=Math.round(232-tt*70),cg=Math.round(238-tt*52),cb=Math.round(238-tt*44);
+    for(let c=-1;c<=W/(2*R)+1;c++){
+      const x=c*2*R+(r%2?R:0),by=1.7*Math.sin(t*.9+c*.55+r*.42),k=1+.025*Math.sin(t*1.1+c*.7-r*.33);
+      const yy=y+by,rr=R*k;
+      ctx.fillStyle=`rgb(${cr},${cg},${cb})`;ctx.strokeStyle=`rgba(40,62,76,${.50-.1*tt})`;ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(x,yy,rr,Math.PI,0);ctx.lineTo(x+rr,yy+R);ctx.lineTo(x-rr,yy+R);ctx.closePath();ctx.fill();
+      ctx.beginPath();ctx.arc(x,yy,rr,Math.PI,0);ctx.stroke();
+      ctx.strokeStyle=`rgba(40,62,76,${.34-.08*tt})`;ctx.lineWidth=.8;
+      ctx.beginPath();ctx.arc(x,yy,rr*.74,Math.PI,0);ctx.stroke();
+      ctx.beginPath();ctx.arc(x,yy,rr*.48,Math.PI,0);ctx.stroke();
+      ctx.beginPath();ctx.arc(x,yy,rr*.22,Math.PI,0);ctx.stroke();
+      // 波光流过
+      const li=.5+.5*Math.sin(t*1.0+c*.6-r*.25);if(li>.8){ctx.fillStyle=`rgba(255,255,255,${(li-.8)*.5})`;ctx.beginPath();ctx.arc(x,yy,rr*.72,Math.PI,0);ctx.fill()}
+    }
+  }
+}
+
+/* ========== 年轮 ========== */
+function wobRing(cx,cy,R,seed,amp,t){const n=110,r=rng(seed*31+5),p1=r()*6,p2=r()*6,p3=r()*6,pts=[];
+  for(let i=0;i<=n;i++){const a=i/n*6.283-1.5708,w=amp*(Math.sin(a*3+p1)*.5+Math.sin(a*5+p2)*.3+Math.sin(a*9+p3)*.2);pts.push([cx+(R+w)*Math.cos(a),cy+(R+w)*Math.sin(a)])}return pts}
+function ring(t,T,p){
+  paperBg();
+  const cx=W/2,cy=H*.42,Rmax=128,em=T/60,n=Math.floor(em),frac=em-n;
+  const cur=Math.min(n+1,D)/D*Rmax;
+  // 终点轮廓（虚线），告诉用户最后会长到多大
+  ctx.setLineDash([2,5]);ctx.strokeStyle='rgba(51,48,43,.22)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,Rmax+4,0,6.283);ctx.stroke();ctx.setLineDash([]);
+  ctx.save();const bs=1+.004*Math.sin(t*.8);ctx.translate(cx,cy);ctx.scale(bs,bs);ctx.translate(-cx,-cy);
+  // 木质底色：中心浅、外缘深
+  let g=ctx.createRadialGradient(cx,cy,2,cx,cy,Math.max(cur,10));g.addColorStop(0,'#F3E6CB');g.addColorStop(1,'#E2CCA2');
+  ctx.fillStyle=g;ctx.beginPath();const bp=wobRing(cx,cy,cur,n,1.6+cur*.012,t);bp.forEach((q,j)=>j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.closePath();ctx.fill();
+  // 裂纹（三条，随尺寸向内生长）
+  [[.6,.25],[2.7,.2],[4.4,.18]].forEach(([a,l])=>{ctx.strokeStyle='rgba(90,64,38,.38)';ctx.lineWidth=.9;ctx.beginPath();ctx.moveTo(cx+cur*Math.cos(a),cy+cur*Math.sin(a));
+    ctx.lineTo(cx+cur*(1-l*1.2)*Math.cos(a+.05),cy+cur*(1-l*1.2)*Math.sin(a+.05));ctx.stroke()});
+  // 年轮线：早材（宽、淡）+ 晚材（细、深），每分钟一圈
+  for(let i=0;i<Math.min(n,D);i++){
+    const R=(i+1)/D*Rmax,pts=wobRing(cx,cy,R,i,1.6+R*.012,t),fade=clamp((em-(i+1))*3,0,1);
+    ctx.strokeStyle=`rgba(112,80,46,${(.2+.28*(i%3===0))*fade})`;ctx.lineWidth=i%5===4?1.8:1.1;
+    ctx.beginPath();pts.forEach((q,j)=>j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke()}
+  // 髓心
+  ctx.fillStyle='rgba(90,64,38,.75)';ctx.beginPath();ctx.arc(cx,cy,2.6,0,6.283);ctx.fill();
+  // 当前一圈：秒针
+  if(n<D){const R=(n+1)/D*Rmax,pts=wobRing(cx,cy,R,n,1.6+R*.012,t),cut=Math.floor(frac*pts.length);
+    ctx.strokeStyle=ACC();ctx.lineWidth=2.4;ctx.lineCap='round';ctx.beginPath();pts.slice(0,Math.max(cut,1)+1).forEach((q,j)=>j?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke();
+    const h=pts[Math.min(cut,pts.length-1)];g=ctx.createRadialGradient(h[0],h[1],0,h[0],h[1],16);g.addColorStop(0,`rgba(${ACCrgb()},.55)`);g.addColorStop(1,`rgba(${ACCrgb()},0)`);
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(h[0],h[1],16,0,6.283);ctx.fill();ctx.fillStyle=ACC();ctx.beginPath();ctx.arc(h[0],h[1],3.4,0,6.283);ctx.fill()}
+  ctx.restore();
+}
+
+const DRAW={incense,moon,ink,tide,ring};
+const FOCUS={incense:p=>[W/2,H*.80-320*(1-p)-80,.5],moon:()=>[W/2,H*.40,.56],ink:()=>[W/2,H*.42,.46],tide:p=>[W/2,H*.80-p*H*.60+30,.6],ring:()=>[W/2,H*.42,.44]};
+const DESC={
+incense:'<h3>线香 · 一缕烟</h3><span class="k"><li>只有一根细烟：从余烬升起时笔直如线，到一定高度失稳，摆成 S 形、卷曲，最后散在空气里。旁边极淡的一缕分身只为添一点体积感。</li><li>香身真的在变短，香灰每 40 秒折断一次，余烬一明一暗。</li></span>',
+moon:'<h3>月相 · 夜空</h3><span class="k"><li>月面加了月海与环形山，月晕外有一圈极淡的光环；云由多团柔雾叠成。</li><li>星会眨眼，亮星带十字光芒，偶尔一颗流星。月影一分钟比一分钟亮。</li></span>',
+ink:'<h3>墨韵 · 一笔圆相</h3><span class="k"><li>像禅画的圆相：一笔毛笔画圆，起笔重、行笔渐轻，笔画里是<b>飞白</b>（干笔扫出的丝丝留白）。</li><li><b>圆画完＝专注完成。</b>这一笔 25 分钟里慢慢走完，笔尖是一点湿墨，每 6 秒洇开一圈。圆缺口处留一枚朱砂小印。</li></span>',
+tide:'<h3>潮汐 · 青海波</h3><span class="k"><li>用传统青海波纹样做水：一层层鱼鳞似的同心弧，随波相位起伏，波光从上面流过。</li><li>远山淡墨、云纹几笔、红日一轮；水位一点点升高，慢慢淹过远山，满了就是完成。</li></span>',
+ring:'<h3>年轮 · 一分钟一圈</h3><span class="k"><li>木质底色、早晚材的深浅、三道裂纹；虚线圈是最终大小。</li><li>25 分钟长 25 圈；朱砂小点沿圆周 60 秒绕一周，是一根秒针。</li></span>'};
+function setTheme(k){theme=k;ens.key=-1;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===k));
+  document.getElementById('desc').innerHTML=DESC[k];
+  const dark=k==='moon';document.getElementById('phone').style.background=dark?'#26211C':'#FBF7EE';
+  document.querySelector('.hud').style.color=dark?'#F2E8D2':'var(--ink)';document.querySelector('.hud').style.setProperty('--hudbg',dark?'#2B251F':'#FBF7EE');document.querySelector('.top').style.color=dark?'#F2E8D2':'var(--ink)'}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>setTheme(b.dataset.v));
+document.querySelectorAll('.ctl button[data-s]').forEach(b=>b.onclick=()=>{speed=+b.dataset.s;document.querySelectorAll('.ctl button[data-s]').forEach(x=>x.classList.toggle('on',x===b))});
+document.getElementById('restart').onclick=()=>{simT=0};
+document.getElementById('rest').onchange=e=>rest=e.target.checked;
+
+/* ========== 渲染 ========== */
+function renderMain(t,T){ctx=main;main.setTransform(2,0,0,2,0,0);DRAW[theme](t,T,clamp(T/(D*60),0,1));
+  const rem=Math.max(0,D*60-T);document.getElementById('clock').textContent=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(Math.floor(rem%60)).padStart(2,'0')}
+function renderPreview(t){ctx=pvx;const p=.35,[fx,fy,sc]=FOCUS[theme](p);pvx.setTransform(2,0,0,2,0,0);pvx.save();
+  pvx.beginPath();pvx.rect(0,0,334,104);pvx.clip();pvx.fillStyle=theme==='moon'?'#26211C':'#FBF7EE';pvx.fillRect(0,0,334,104);pvx.translate(167,52);pvx.scale(sc,sc);pvx.translate(-fx,-fy);ctx.save();
+  // 预览沿用同一套绘制，只是缩小；占位底色先铺满
+  DRAW[theme](t,p*D*60,p);ctx.restore();pvx.restore();ctx=main}
+
+if(Q.get('still')){theme=Q.get('theme')||'incense';rest=Q.get('rest')==='1';setTheme(theme);renderMain(+Q.get('t')||10,+Q.get('T')||300);renderPreview(+Q.get('t')||10);}
+else{
+  let frames=0,fpsT=performance.now(),acc=0,pAcc=0,pFrames=0,pVisible=true,pPrevT=performance.now();
+  new IntersectionObserver(e=>pVisible=e[0].isIntersecting).observe(pvC);
+  setTheme('incense');
+  (function loop(now){
+    const dt=Math.min(.1,(now-last)/1000);last=now;simT=Math.min(D*60,simT+dt*speed);vt+=dt*(rest?.55:1);
+    acc+=dt;if(acc>=1/30-.002){acc=0;renderMain(vt,simT);frames++}          // 专注中：30 帧
+    pAcc+=dt;if(pVisible&&pAcc>=1/24-.002){pAcc=0;renderPreview(vt);pFrames++}   // 预览：24 帧，不可见则不画
+    if(now-fpsT>1000){document.getElementById('fps').textContent=frames+' fps';document.getElementById('pvfps').textContent='预览实测 '+pFrames+' fps'+(pVisible?'':'（已暂停）');frames=0;pFrames=0;fpsT=now}
+    requestAnimationFrame(loop)})(performance.now());
+}
+</script>
+</body>
+</html>

@@ -33,8 +33,8 @@ final class HoloMatterActivationCoordinator {
     private let repository: HoloMatterRepository
     private let logger = Logger(subsystem: "com.holo.app", category: "MatterActivation")
 
-    init(repository: HoloMatterRepository = .shared) {
-        self.repository = repository
+    init(repository: HoloMatterRepository? = nil) {
+        self.repository = repository ?? .shared
     }
 
     // MARK: - 预检

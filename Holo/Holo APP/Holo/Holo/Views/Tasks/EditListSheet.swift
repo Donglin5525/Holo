@@ -14,7 +14,7 @@ struct EditListSheet: View {
     let folders: [TodoFolder]
     @Environment(\.dismiss) var dismiss
     @State private var name: String = ""
-    @State private var color: String = "#007AFF"
+    @State private var color: String = HoloEntityPalette.inkBlue.lightHex
     @State private var selectedFolderId: UUID? = nil
     @State private var isEphemeral: Bool = false
     @State private var showDismissAlert: Bool = false
@@ -22,17 +22,8 @@ struct EditListSheet: View {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "EditListSheet")
 
-    // 预设颜色
-    private let colors = [
-        "#007AFF",  // 蓝色
-        "#34C759",  // 绿色
-        "#FF9500",  // 橙色
-        "#FF3B30",  // 红色
-        "#AF52DE",  // 紫色
-        "#FF2D55",  // 粉色
-        "#5856D6",  // 靛蓝
-        "#00C7BE"   // 青色
-    ]
+    // 预设颜色（全 App 统一精选 12 色纸本双模调色盘）
+    private let colors = HoloEntityPalette.presetHexes
 
     var body: some View {
         NavigationStack {
@@ -103,21 +94,8 @@ struct EditListSheet: View {
                             .font(.holoLabel)
                             .foregroundColor(.holoTextSecondary)
 
-                        HStack(spacing: 8) {
-                            ForEach(colors, id: \.self) { c in
-                                Button {
-                                    color = c
-                                } label: {
-                                    Circle()
-                                        .fill(Color(hex: c))
-                                        .frame(width: 32, height: 32)
-                                        .overlay(
-                                            Circle()
-                                                .stroke(Color.white, lineWidth: color == c ? 3 : 0)
-                                        )
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
+                        HoloColorPaletteGrid(selectedHex: color, dotSize: 34) { hex in
+                            color = hex
                         }
                     }
 
@@ -177,14 +155,7 @@ struct EditListSheet: View {
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") {
-                        if name != list.name
-                            || color != (list.color ?? "#007AFF")
-                            || selectedFolderId != list.folder?.id
-                            || isEphemeral != list.isEphemeral {
-                            showDismissAlert = true
-                        } else {
-                            dismiss()
-                        }
+                        requestDismiss()
                     }
                     .foregroundColor(.holoTextSecondary)
                 }
@@ -205,16 +176,37 @@ struct EditListSheet: View {
             selectedFolderId = list.folder?.id
             isEphemeral = list.isEphemeral
         }
-        .presentationDetents([.height(470)])
+        // 含裸 Spacer 撑满型布局且五段表单略超 470pt，补全屏档避免归档入口被切掉
+        .presentationDetents([.height(470), .large])
         .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
-        .alert("归档清单", isPresented: $showArchiveConfirm) {
-            Button("取消", role: .cancel) { }
-            Button("归档") { archiveCurrentList() }
-        } message: {
-            Text("清单会从各入口收起，可在「归档管理」随时恢复；清单里未完成的任务仍会保留在任务列表中。")
+        .holoBottomConfirm(
+            isPresented: $showArchiveConfirm,
+            title: String(localized: "归档清单"),
+            message: String(localized: "清单会从各入口收起，可在「归档管理」随时恢复；清单里未完成的任务仍会保留在任务列表中。"),
+            confirmTitle: String(localized: "归档"),
+            confirmRole: .normal
+        ) {
+            archiveCurrentList()
+        }
+    }
+
+    private var hasUnsavedChanges: Bool {
+        name != list.name
+            || color != (list.color ?? "#007AFF")
+            || selectedFolderId != list.folder?.id
+            || isEphemeral != list.isEphemeral
+    }
+
+    private func requestDismiss() {
+        if hasUnsavedChanges {
+            showDismissAlert = true
+        } else {
+            dismiss()
         }
     }
 

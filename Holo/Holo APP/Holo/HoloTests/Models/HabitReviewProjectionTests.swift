@@ -16,6 +16,7 @@ final class HabitReviewProjectionTests: XCTestCase {
     private var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        c.firstWeekday = Weekday.monday.rawValue
         return c
     }
 
@@ -91,6 +92,32 @@ final class HabitReviewProjectionTests: XCTestCase {
         XCTAssertTrue(day(2026, 10, 1, hour: 0) >= interval.start && day(2026, 10, 1, hour: 0) < interval.end)
         XCTAssertTrue(day(2026, 10, 3, hour: 23) >= interval.start && day(2026, 10, 3, hour: 23) < interval.end)
         XCTAssertFalse(day(2026, 10, 4, hour: 0) >= interval.start && day(2026, 10, 4, hour: 0) < interval.end)
+    }
+
+    func test_自定义结束在月底_日历停在最后有资格显示的月份() {
+        let id = UUID()
+        let end = day(2026, 9, 30, hour: 0)
+        let snapshot = HabitReviewProjector.rangeSnapshot(
+            info: info(id), range: .custom(start: end, end: end),
+            data: buildData([fact(id, end), fact(id, oct)]))
+
+        XCTAssertEqual(snapshot.interval.end, oct)
+        XCTAssertEqual(snapshot.lastDisplayDay(calendar: calendar), end)
+        XCTAssertEqual(snapshot.recordedDays, [end])
+    }
+
+    func test_结算前查看仅今天_空范围日历仍停在所选日期() {
+        let id = UUID()
+        let midnight = day(2026, 10, 1, hour: 0)
+        let data = HabitPresentationProjector.buildData(
+            records: [], pauseWindowsByHabit: [:], dayEndMinutesByHabit: [id: 240],
+            now: day(2026, 10, 1, hour: 2), calendar: calendar)
+        let snapshot = HabitReviewProjector.rangeSnapshot(
+            info: info(id), range: .custom(start: midnight, end: midnight), data: data)
+
+        XCTAssertEqual(snapshot.interval.start, snapshot.interval.end)
+        XCTAssertEqual(snapshot.lastDisplayDay(calendar: calendar), midnight)
+        XCTAssertFalse(snapshot.containsDay(midnight, calendar: calendar))
     }
 
     // MARK: - 日历显示月派生（2026-10-09 真机实锤：切「上月」后日历仍画本月）
@@ -374,6 +401,24 @@ final class HabitReviewProjectionTests: XCTestCase {
         XCTAssertEqual(trend?.bars[0].days, 7)   // 完整周 7 天全在范围内（9/25–10/7 跨月自定义）
         XCTAssertEqual(trend?.bars[0].recordedDays, 2)
         XCTAssertEqual(trend?.bars[0].fraction ?? -1, 2.0 / 7.0, accuracy: 0.001)
+    }
+
+    func test_周日起算_周日记录进入新周且未完成周不显示() throws {
+        let id = UUID()
+        var sundayCalendar = calendar
+        sundayCalendar.firstWeekday = Weekday.sunday.rawValue
+        let data = HabitPresentationProjector.buildData(
+            records: [fact(id, day(2026, 10, 3)), fact(id, day(2026, 10, 4))],
+            pauseWindowsByHabit: [:], now: now, calendar: sundayCalendar)
+        let snapshot = HabitReviewProjector.rangeSnapshot(
+            info: info(id), range: .custom(start: day(2026, 9, 26), end: day(2026, 10, 7)), data: data)
+        let trend = try XCTUnwrap(HabitReviewProjector.checkInTrend(snapshot: snapshot, data: data))
+        let bar = try XCTUnwrap(trend.bars.first)
+        XCTAssertEqual(trend.bars.count, 1)
+        XCTAssertEqual(bar.start, day(2026, 9, 27, hour: 0))
+        XCTAssertEqual(bar.end, day(2026, 10, 4, hour: 0))
+        XCTAssertEqual(bar.recordedDays, 1)
+        XCTAssertEqual(bar.days, 7)
     }
 
     func test_周走势_创建前与暂停日不计入分母() {

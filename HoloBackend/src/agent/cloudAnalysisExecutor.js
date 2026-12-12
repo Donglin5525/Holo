@@ -14,6 +14,7 @@ import { injectServerPrompt, injectPromptTypeMessages } from "../prompts/serverP
 import { getPrompt } from "../prompts/promptRegistry.js";
 import { generateDeepReport, DeepReportError } from "./deepReport/engine.js";
 import { insightMaxTokensFor } from "../config.js";
+import { checkInsightOutput } from "./insightOutputValidator.js";
 import { backgroundSubject } from "../usage/backgroundCostGuard.js";
 import { validateAgentLoopContent } from "../agentResponseValidator.js";
 import { createCloudAnalysisQueryEngine, buildCloudToolCatalog, datasetCoveredFromMs, windowGapMaterial } from "./cloudAnalysisQueryEngine.js";
@@ -28,6 +29,8 @@ import {
 
 const MAX_LLM_ROUNDS = 12;
 const MAX_PROVIDER_RETRIES = 3;
+// period_replay 输出校验：首次 + 重试 1 次（成本上限 2×，且只发生在无效输出时）
+const REPLAY_OUTPUT_MAX_ATTEMPTS = 2;
 
 /** 与查询引擎同构的 sanitize（metricKey/rows 证据 ID 的规范段）。 */
 function sanitizeToken(value) {
@@ -61,9 +64,55 @@ function windowCoverageShortfalls(snapshot, answerTask) {
   return out;
 }
 
-function windowCoverageNotice(shortfalls, range) {
+/** 从 ISO8601 字符串解析时区偏移（分钟），如 "+08:00" → 480，"-05:00" → -300，"Z" → 0；解析失败返回 null。 */
+export function parseIsoTimezoneOffsetMinutes(isoText) {
+  if (typeof isoText !== "string") return null;
+  const trimmed = isoText.trim();
+  if (!trimmed) return null;
+  if (trimmed.endsWith("Z") || trimmed.endsWith("z")) return 0;
+  const match = trimmed.match(/([+-])(\d{2}):?(\d{2})$/);
+  if (!match) return null;
+  const sign = match[1] === "-" ? -1 : 1;
+  const hours = Number(match[2]);
+  const minutes = Number(match[3]);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  return sign * (hours * 60 + minutes);
+}
+
+/** 从快照样本（coveredFrom / rows[].occurredAt / generatedAt）提取用户本地时区偏移，避免 UTC 日期错位 1 天。 */
+export function extractSnapshotTimezoneOffsetMinutes(snapshot) {
+  const datasets = snapshot?.datasets;
+  if (datasets && typeof datasets === "object") {
+    for (const dataset of Object.values(datasets)) {
+      const fromCovered = parseIsoTimezoneOffsetMinutes(dataset?.coveredFrom);
+      if (fromCovered != null && fromCovered !== 0) return fromCovered;
+      if (Array.isArray(dataset?.rows)) {
+        for (const row of dataset.rows.slice(0, 3)) {
+          const fromRow = parseIsoTimezoneOffsetMinutes(row?.occurredAt);
+          if (fromRow != null && fromRow !== 0) return fromRow;
+        }
+      }
+    }
+  }
+  const fromGenerated = parseIsoTimezoneOffsetMinutes(snapshot?.generatedAt);
+  return fromGenerated ?? 0;
+}
+
+/** 按指定时区偏移（分钟）将毫秒时间戳格式化为 YYYY-MM-DD。 */
+export function formatLocalDay(ms, offsetMinutes = 0) {
+  const shifted = new Date(ms + offsetMinutes * 60_000);
+  return shifted.toISOString().slice(0, 10);
+}
+
+/** 按指定时区偏移（分钟）将毫秒时间戳格式化为 YYYY-MM-DD HH:MM。 */
+export function formatLocalDateTime(ms, offsetMinutes = 0) {
+  const shifted = new Date(ms + offsetMinutes * 60_000);
+  return shifted.toISOString().slice(0, 16).replace("T", " ");
+}
+
+function windowCoverageNotice(shortfalls, range, offsetMinutes = 0) {
   if (shortfalls.length === 0 || !range) return "";
-  const fmtDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const fmtDay = (ms) => formatLocalDay(ms, offsetMinutes);
   const list = shortfalls
     .map((s) => `${s.dataset}（自 ${fmtDay(s.coveredFromMs)} 起，缺口约 ${s.shortfallDays} 天）`)
     .join("、");
@@ -73,6 +122,7 @@ function windowCoverageNotice(shortfalls, range) {
 function snapshotCoverage(snapshot, answerTask = null) {
   const datasets = snapshot?.datasets;
   if (!datasets || typeof datasets !== "object") return null;
+  const offsetMinutes = extractSnapshotTimezoneOffsetMinutes(snapshot);
   const shortfalls = windowCoverageShortfalls(snapshot, answerTask);
   const shortfallByDataset = new Map(shortfalls.map((s) => [s.dataset, s]));
   const coverage = {};
@@ -85,9 +135,9 @@ function snapshotCoverage(snapshot, answerTask = null) {
       providedRows: provided,
       truncated: provided < total,
       coveredFrom: typeof dataset?.coveredFrom === "string" ? dataset.coveredFrom : null,
-      // 口径缺口（2026-11-09 通用化）：问句窗口起点 vs 数据实际覆盖起点
+      // 口径缺口（2026-11-09 通用化）：问句窗口起点 vs 数据实际覆盖起点（按快照本地时区格式化）
       questionStart: answerTask?.primaryTimeRange
-        ? new Date(answerTask.primaryTimeRange.startMs).toISOString().slice(0, 10)
+        ? formatLocalDay(answerTask.primaryTimeRange.startMs, offsetMinutes)
         : null,
       windowShortfallDays: shortfall ? shortfall.shortfallDays : null,
     };
@@ -137,8 +187,8 @@ function normalizeAnswerTask(snapshot, fallbackQuestion) {
  * 由代码声明，模型不得改写。旧客户端无 answerTask 时退化为最小任务（仅问题+
  * 快照截止），行为与旧版一致。taskType（deep_analysis 等）由代码声明，
  * 供 v23 契约的「深度分析展开豁免」做确定性识别，不靠模型从问句猜。 */
-function buildFrozenTaskBlock(task, availableSources, taskType) {
-  const fmt = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+function buildFrozenTaskBlock(task, availableSources, taskType, offsetMinutes = 0) {
+  const fmt = (ms) => formatLocalDateTime(ms, offsetMinutes);
   const lines = [
     "【本轮冻结任务（系统生成，范围不得改写）】",
     `用户问题（原话）：${task.userQuestion}`,
@@ -613,6 +663,7 @@ export function createCloudAnalysisExecutor({
   // writer/checker 两条路由由 app.js 注入，缺省时该分支直接失败（不静默降级旧引擎）
   deepReportRoutes = null,
   profileBriefMaxBytes = 12 * 1024,
+  defaultQuotaMode = "legacy",
   log = (...args) => console.log("[cloud-analysis]", ...args),
 } = {}) {
   const engine = createCloudAnalysisQueryEngine();
@@ -835,7 +886,16 @@ export function createCloudAnalysisExecutor({
    * - 额度消耗 memoryInsight 池：预订-提交，失败自动释放
    * - 结果只轻校验（非空文本），MemoryInsight 完整 schema 校验以 iOS 解析器为真相源
    */
-  async function runPeriodReplay(taskId, task) {
+  /** 额度释放不得影响任务终态落库：释放失败只记日志，绝不向上抛（否则 fail() 被跳过，任务卡在 running） */
+  function releaseQuota(reservation) {
+    try {
+      quotaLedger.release(reservation);
+    } catch (releaseError) {
+      log(`额度释放失败（已忽略，任务照常落终态）: ${releaseError?.message ?? releaseError}`);
+    }
+  }
+
+  async function runPeriodReplay(taskId, task, quotaMode = defaultQuotaMode) {
     const contextJSON = typeof task.snapshot === "string" ? task.snapshot.trim() : "";
     if (!contextJSON) {
       taskStore.fail({ id: taskId, reason: "回放素材缺失或为空" });
@@ -853,6 +913,7 @@ export function createCloudAnalysisExecutor({
         tier: entitlement.tier,
         quotaType: "memoryInsight",
         actionId: `cloud-period-replay-${taskId}`,
+        mode: quotaMode,
       });
       if (!attempt.allowed) {
         taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "洞察额度已用完" });
@@ -864,7 +925,7 @@ export function createCloudAnalysisExecutor({
     try {
       // 取消检查点：取消即整行删除（cancel 是 DELETE），行已不存在就不再调用模型
       if (!taskStore.get(taskId)) {
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`回放任务已取消（行已删除），停止执行 taskId=${taskId}`);
         return "cancelled";
       }
@@ -892,18 +953,33 @@ export function createCloudAnalysisExecutor({
         ...replayRoute,
         maxTokens: insightMaxTokensFor(periodType, replayRoute.maxTokens),
       };
-      const response = await callProvider(
-        [
-          { role: "system", content: replayMessages.main },
-          ...(replayMessages.profile ? [{ role: "system", content: replayMessages.profile }] : []),
-          { role: "user", content: contextJSON },
-        ],
-        replayCallRoute,
-        { taskId, deviceId: task.device_id, purpose: "cloud_period_replay", round: 1 },
-      );
-      const content = response?.choices?.[0]?.message?.content ?? "";
-      if (!content.trim()) {
-        throw new Error("回放生成为空输出");
+      const replayRequestMessages = [
+        { role: "system", content: replayMessages.main },
+        ...(replayMessages.profile ? [{ role: "system", content: replayMessages.profile }] : []),
+        { role: "user", content: contextJSON },
+      ];
+      // 完成前先校验输出可用（2026-12-04 洞察可信度方案 M1）：不合格重试 1 次，
+      // 仍不合格则抛错 → 走下方 catch 释放额度并标 failed，用户不被扣、也不会拿到坏结果。
+      let content = "";
+      let verdict = { ok: false, reason: "empty" };
+      for (let attempt = 1; attempt <= REPLAY_OUTPUT_MAX_ATTEMPTS; attempt += 1) {
+        const response = await callProvider(
+          replayRequestMessages,
+          replayCallRoute,
+          { taskId, deviceId: task.device_id, purpose: "cloud_period_replay", round: attempt },
+        );
+        content = response?.choices?.[0]?.message?.content ?? "";
+        verdict = checkInsightOutput(content);
+        if (verdict.ok) break;
+        log(`回放输出不可用 taskId=${taskId} attempt=${attempt} reason=${verdict.reason}`);
+        if (!taskStore.get(taskId)) {
+          // 重试前再看一眼取消检查点：行已删除就不再付第二次模型费用
+          if (reservation) releaseQuota(reservation);
+          return "cancelled";
+        }
+      }
+      if (!verdict.ok) {
+        throw new Error(verdict.reason === "empty" ? "回放生成为空输出" : "回放输出格式不合规，已自动重试仍失败");
       }
       const result = {
         kind: "period_replay",
@@ -914,7 +990,7 @@ export function createCloudAnalysisExecutor({
       const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
       if (!completed) {
         // 行已在执行中被取消/删除：结果无处落地，不提交额度、不发推送
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`回放任务已取消（落库未生效）taskId=${taskId}`);
         return "cancelled";
       }
@@ -923,7 +999,7 @@ export function createCloudAnalysisExecutor({
       log(`回放任务完成 taskId=${taskId} chars=${content.length}`);
       return "completed";
     } catch (error) {
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       const reason = `云端回放生成失败：${error?.message ?? error}`;
       try {
         taskStore.fail({ id: taskId, reason });
@@ -943,7 +1019,7 @@ export function createCloudAnalysisExecutor({
    * - 额度消耗 chat 池（与同步路径同一池）：预订-提交，失败自动释放
    * - 阶段推进写 stage 列（cloudPlanning→draftReady/failed），revision 服务端单调
    */
-  async function runContextPlan(taskId, task) {
+  async function runContextPlan(taskId, task, quotaMode = defaultQuotaMode) {
     // 快照列是 JSON 对象（上传路由强制），prompt 在 .prompt 字段；
     // profileBrief（个人档案通道）与 prompt 平级上行
     let prompt = "";
@@ -980,6 +1056,7 @@ export function createCloudAnalysisExecutor({
         tier: entitlement.tier,
         quotaType: "chat",
         actionId: `cloud-context-plan-${taskId}`,
+        mode: quotaMode,
       });
       if (!attempt.allowed) {
         taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "AI 额度已用完" });
@@ -992,7 +1069,7 @@ export function createCloudAnalysisExecutor({
     try {
       // 取消检查点：取消即整行删除，行已不存在就不再调用模型
       if (!taskStore.get(taskId)) {
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`规划任务已取消（行已删除），停止执行 taskId=${taskId}`);
         return "cancelled";
       }
@@ -1022,7 +1099,7 @@ export function createCloudAnalysisExecutor({
       const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
       if (!completed) {
         // 行已在执行中被取消/删除：结果无处落地，不提交额度、不发推送
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`规划任务已取消（落库未生效）taskId=${taskId}`);
         return "cancelled";
       }
@@ -1032,7 +1109,7 @@ export function createCloudAnalysisExecutor({
       log(`规划任务完成 taskId=${taskId} chars=${content.length}`);
       return "completed";
     } catch (error) {
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       const reason = `云端规划生成失败：${error?.message ?? error}`;
       try {
         taskStore.fail({ id: taskId, reason });
@@ -1134,7 +1211,7 @@ export function createCloudAnalysisExecutor({
    * 返回最终状态；所有异常落 fail() 不上抛（fire-and-forget 调用安全）。
    */
   /** 深度报告引擎任务（task_type=deep_report）：额度/终态/推送与旧路径同壳 */
-  async function runDeepReport(taskId, task, snapshot) {
+  async function runDeepReport(taskId, task, snapshot, quotaMode = defaultQuotaMode) {
     let reservation = null;
     try {
       const writerRoute = deepReportRoutes?.writer;
@@ -1161,6 +1238,7 @@ export function createCloudAnalysisExecutor({
           tier: entitlement.tier,
           quotaType: "deepAnalysis",
           actionId: `cloud-deep-report-${taskId}`,
+          mode: quotaMode,
         });
         if (!attempt.allowed) {
           taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "今日深度分析额度已用完" });
@@ -1246,7 +1324,7 @@ export function createCloudAnalysisExecutor({
       if (deepReportGoalScope) result.goalScope = deepReportGoalScope;
       const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
       if (!completed) {
-        if (reservation) quotaLedger.release(reservation);
+        if (reservation) releaseQuota(reservation);
         log(`任务完成落库未生效（已被取消或删除）taskId=${taskId}`);
         return "cancelled";
       }
@@ -1255,7 +1333,7 @@ export function createCloudAnalysisExecutor({
       log(`任务完成(深度报告) taskId=${taskId} claims=${result.claims.length} 核对: 数字不符=${stats.flaggedNumbers} 语义点名=${stats.semanticProblems} 复核=${stats.secondCheckProblems} 删句=${stats.deleted.length}`);
       return "completed";
     } catch (error) {
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       const reason = error instanceof DeepReportError
         ? "报告生成失败，请换个问法或稍后重试"
         : `云端执行失败：${error?.message ?? error}`;
@@ -1269,7 +1347,7 @@ export function createCloudAnalysisExecutor({
     }
   }
 
-  async function run(taskId) {
+  async function run(taskId, { quotaMode = defaultQuotaMode } = {}) {
     let reservation = null;
     try {
       const task = taskStore.getDecrypted(taskId, ["question", "snapshot"]);
@@ -1284,13 +1362,13 @@ export function createCloudAnalysisExecutor({
       // 不走 Agent 循环）；replay_digest = 回放摘要归纳（同单轮范式）；
       // 其余 = 深度分析多轮循环。
       if (task.task_type === "period_replay") {
-        return await runPeriodReplay(taskId, task);
+        return await runPeriodReplay(taskId, task, quotaMode);
       }
       if (task.task_type === "replay_digest") {
         return await runReplayDigest(taskId, task);
       }
       if (task.task_type === "context_plan") {
-        return await runContextPlan(taskId, task);
+        return await runContextPlan(taskId, task, quotaMode);
       }
       let snapshot;
       try {
@@ -1306,7 +1384,7 @@ export function createCloudAnalysisExecutor({
       // 深度报告 C 方案：事实清单 + 自由写作 + 双道核对（设计 2026-11-07）。
       // 与旧路径共享任务外壳（额度/推送/完成即焚），报告生成逻辑在 deepReport/engine.js
       if (task.task_type === "deep_report") {
-        return await runDeepReport(taskId, task, snapshot);
+        return await runDeepReport(taskId, task, snapshot, quotaMode);
       }
       // 目标闭环（§6.4）：goalScope 防御性二次校验（app.js 上传时已拒绝非法值）；
       // 非法即降级为普通深度分析并留痕，不中断任务
@@ -1330,6 +1408,7 @@ export function createCloudAnalysisExecutor({
           tier: entitlement.tier,
           quotaType: "deepAnalysis",
           actionId: `cloud-deep-analysis-${taskId}`,
+          mode: quotaMode,
         });
         if (!attempt.allowed) {
           taskStore.fail({ id: taskId, reason: attempt.userMessage ?? "今日深度分析额度已用完" });
@@ -1398,15 +1477,16 @@ export function createCloudAnalysisExecutor({
         ? `\n<parent_report_context>\n${snapshot.parentReportBrief}\n</parent_report_context>\n`
         : "";
       // 口径对账开局通知：问句窗口超出数据实际覆盖时，冻结窗之后紧跟事实说明
+      const snapshotTzOffset = extractSnapshotTimezoneOffsetMinutes(snapshot);
       const coverageShortfalls = windowCoverageShortfalls(snapshot, answerTask);
-      const coverageNoticeBlock = windowCoverageNotice(coverageShortfalls, answerTask?.primaryTimeRange);
+      const coverageNoticeBlock = windowCoverageNotice(coverageShortfalls, answerTask?.primaryTimeRange, snapshotTzOffset);
       messages.push({
         role: "system",
         content: [
           agentMessages.main,
           // 个人档案通道：紧跟主 system（任务指令），先于工具目录与冻结任务块
           agentMessages.profile,
-          `${buildCloudToolCatalog(snapshot)}${financeLedgerBlock}${checkupBlock}${parentReportBlock}\n\n${buildFrozenTaskBlock(answerTask, datasetNames, task.task_type)}${coverageNoticeBlock}${goalBlock ? `\n\n${goalBlock}` : ""}`,
+          `${buildCloudToolCatalog(snapshot)}${financeLedgerBlock}${checkupBlock}${parentReportBlock}\n\n${buildFrozenTaskBlock(answerTask, datasetNames, task.task_type, snapshotTzOffset)}${coverageNoticeBlock}${goalBlock ? `\n\n${goalBlock}` : ""}`,
         ].filter(Boolean).join("\n\n"),
       });
       messages.push({ role: "user", content: task.question });
@@ -1489,7 +1569,7 @@ export function createCloudAnalysisExecutor({
         // 取消检查点：取消即整行删除（cancel 是 DELETE），每轮调用模型前查一次，
         // 防止取消后继续白烧剩余轮次（此前最多 12 轮 × 每轮 3 次重试照跑不误）。
         if (!taskStore.get(taskId)) {
-          if (reservation) quotaLedger.release(reservation);
+          if (reservation) releaseQuota(reservation);
           log(`任务已取消（行已删除），停止执行 taskId=${taskId} round=${round}`);
           return "cancelled";
         }
@@ -1520,7 +1600,7 @@ export function createCloudAnalysisExecutor({
         try {
           output = JSON.parse(validation.content);
         } catch {
-          if (reservation) quotaLedger.release(reservation);
+          if (reservation) releaseQuota(reservation);
           taskStore.fail({ id: taskId, reason: "模型输出解析失败" });
           return "failed";
         }
@@ -1575,7 +1655,7 @@ export function createCloudAnalysisExecutor({
             continue;
           }
           if (verified.emptyClaims) {
-            if (reservation) quotaLedger.release(reservation);
+            if (reservation) releaseQuota(reservation);
             taskStore.fail({ id: taskId, reason: "模型未能产出可核验的结论（无 claim），请换个问法或稍后重试" });
             return "failed";
           }
@@ -1621,7 +1701,7 @@ export function createCloudAnalysisExecutor({
           const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
           if (!completed) {
             // 行已在执行中被取消/删除：结果无处落地，不提交额度、不发推送
-            if (reservation) quotaLedger.release(reservation);
+            if (reservation) releaseQuota(reservation);
             log(`任务完成落库未生效（已被取消或删除）taskId=${taskId}`);
             return "cancelled";
           }
@@ -1652,11 +1732,11 @@ export function createCloudAnalysisExecutor({
           });
         }
       }
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       taskStore.fail({ id: taskId, reason: `超过最大轮次（${maxRounds}）未能形成最终结论` });
       return "failed";
     } catch (error) {
-      if (reservation) quotaLedger.release(reservation);
+      if (reservation) releaseQuota(reservation);
       const reason = error?.message ?? String(error);
       try {
         taskStore.fail({ id: taskId, reason: `云端执行失败：${reason}` });

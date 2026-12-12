@@ -67,17 +67,13 @@ struct HoloMemoryRecordDetailView: View {
         .sheet(item: $selectedEvidence) { evidence in
             evidencePreviewSheet(evidence)
         }
-        .confirmationDialog(
-            "不再使用这条记忆？",
+        .holoBottomConfirm(
             isPresented: $showForgetConfirmation,
-            titleVisibility: .visible
+            title: String(localized: "不再使用这条记忆？"),
+            message: String(localized: "只会删除当前这条记忆。如果之后出现新的证据，Holo 仍可能重新形成相似记忆。你原本的记录不会被删除。"),
+            confirmTitle: String(localized: "不再使用")
         ) {
-            Button("不再使用", role: .destructive) {
-                Task { await apply(.noLongerUse) }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("只会删除当前这条记忆。如果之后出现新的证据，Holo 仍可能重新形成相似记忆。你原本的记录不会被删除。")
+            Task { await apply(.noLongerUse) }
         }
     }
 
@@ -247,6 +243,8 @@ struct HoloMemoryRecordDetailView: View {
                 }
                 .padding(HoloSpacing.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // 弹层高度跟出处原文长短走，避免长段原文在半屏档被截断
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground.ignoresSafeArea())
             .navigationTitle("记忆出处")
@@ -263,7 +261,6 @@ struct HoloMemoryRecordDetailView: View {
                 liveEvidenceText = await HoloMemoryEvidenceSourceLookup.liveText(for: evidence)
             }
         }
-        .presentationDetents([.medium, .large])
     }
 
     /// 存量证据未保存摘要时按 sourceID 回查原文；查不到（已删除/不存在）才落占位文案。

@@ -3,7 +3,8 @@
 //  Holo
 //
 //  四象限矩阵（2026-11-05 原型 1:1 → 真机二轮拍板重构）：
-//  2×2 四格铺满内容区、格内独立滚动；格头彩底 + 26pt 加号在格内新建。
+//  2×2 四格铺满内容区、格内独立滚动；2026-11-30 换皮为「十字发丝线」：
+//  格无卡无色块，顶部 2pt 象限色细条 + 小标题，灰色细线加号在格内新建（行为不变）。
 //  待确认入口在左上筛选行（badge 计数，整行点击拉出左侧浮岛侧栏）；
 //  侧栏顶部收编范围筛选，其下为待确认列表（毛玻璃、全屏遮罩）。
 //  拖拽走系统 onDrag/dropDestination：格内行可拖换格；落在侧栏=移回待确认；
@@ -256,16 +257,47 @@ struct TaskQuadrantBoardView: View {
     // MARK: - 2×2 格局
 
     private var grid: some View {
-        VStack(spacing: TaskQuadrantMetrics.cellGap) {
+        VStack(spacing: 6) {
+            axisLabels
+            cells
+        }
+        .padding(.horizontal, TaskQuadrantMetrics.pageInset)
+        .padding(.top, 8)
+        .padding(.bottom, 14)
+    }
+
+    /// 两条细轴标注（纯装饰，不参与命中）
+    private var axisLabels: some View {
+        HStack {
+            Text("↑ 重要")
+            Spacer(minLength: 8)
+            Text("紧急 →")
+        }
+        .font(.system(size: 11))
+        .tracking(1)
+        .foregroundColor(.holoToolTextSecondary)
+        .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityHidden(true)
+    }
+
+    /// 2×2 四格：格间缝隙宽度不变（矩形命中依赖 cellGap），缝中画十字发丝线
+    private var cells: some View {
+        // 主线程治理（2026-12-06）：分组排序与计数每次 body 只算一遍，四格共用；
+        // 原先每格各调一次 groupedMembers（整套分组+排序），一次重算等于做四遍
+        let grouped = Dictionary(model.groupedMembers.map { ($0.quadrant, $0.members) }, uniquingKeysWith: { first, _ in first })
+        let counts = model.quadrantCounts
+        return VStack(spacing: TaskQuadrantMetrics.cellGap) {
             HStack(spacing: TaskQuadrantMetrics.cellGap) {
-                quadrantCell(.doFirst)
-                quadrantCell(.scheduleTime)
+                quadrantCell(.doFirst, members: grouped[.doFirst] ?? [], count: counts[.doFirst] ?? 0)
+                quadrantCell(.scheduleTime, members: grouped[.scheduleTime] ?? [], count: counts[.scheduleTime] ?? 0)
             }
             HStack(spacing: TaskQuadrantMetrics.cellGap) {
-                quadrantCell(.batchHandle)
-                quadrantCell(.reviewLater)
+                quadrantCell(.batchHandle, members: grouped[.batchHandle] ?? [], count: counts[.batchHandle] ?? 0)
+                quadrantCell(.reviewLater, members: grouped[.reviewLater] ?? [], count: counts[.reviewLater] ?? 0)
             }
         }
+        .overlay { crossHairlines }
         .background(
             // 内区 frame（不含页边距）：遮罩路由按矩形命中行列（缝隙/边距 → 取消）
             GeometryReader { geo in
@@ -278,45 +310,62 @@ struct TaskQuadrantBoardView: View {
                     }
             }
         )
-        .padding(.horizontal, TaskQuadrantMetrics.pageInset)
-        .padding(.top, 8)
-        .padding(.bottom, 14)
     }
 
-    private func quadrantCell(_ quadrant: TaskQuadrant) -> some View {
-        let members = model.groupedMembers.first { $0.quadrant == quadrant }?.members ?? []
+    /// 十字发丝线（居中落在格缝中线）
+    private var crossHairlines: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color.holoToolBorder)
+                .frame(width: 0.5)
+                .frame(maxHeight: .infinity)
+            Rectangle()
+                .fill(Color.holoToolBorder)
+                .frame(height: 0.5)
+                .frame(maxWidth: .infinity)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func quadrantCell(_ quadrant: TaskQuadrant, members: [TaskRecordSnapshot], count: Int) -> some View {
         let isTarget = dragContext.hoverTarget == quadrant
         return VStack(spacing: 0) {
-            TaskQuadrantCellHeader(quadrant: quadrant, count: model.quadrantCounts[quadrant] ?? 0) {
+            TaskQuadrantCellHeader(quadrant: quadrant, count: count) {
                 onCreateInQuadrant(quadrant)
             }
             if members.isEmpty {
                 Text(quadrant.emptyPrompt)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(quadrant.tintColor.opacity(0.45))
+                    .font(.system(size: 13))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(members) { member in
                             cellRow(member)
+                            HoloHairlineDivider()
                         }
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.top, 4)
+                    .padding(.horizontal, 4)
                     .padding(.bottom, 8)
                 }
                 .scrollIndicators(.hidden)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(isTarget ? quadrant.backgroundColor : Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: TaskQuadrantMetrics.cellRadius, style: .continuous))
-        .overlay(
-            // 拖拽目标格：2pt 象限深色描边（原型 inset 2pt 高亮）
-            RoundedRectangle(cornerRadius: TaskQuadrantMetrics.cellRadius, style: .continuous)
-                .strokeBorder(isTarget ? quadrant.tintColor : Color.clear, lineWidth: 2)
-        )
+        // 十字发丝线皮肤：格子无卡无圆角，底色同页面纸色（不透明，保证空白处也能接收 drop）；
+        // 拖拽目标格叠象限色 8% 底
+        .background(Color.holoToolBackground)
+        .overlay {
+            Rectangle()
+                .fill(isTarget ? quadrant.tintColor.opacity(0.08) : Color.clear)
+                .allowsHitTesting(false)
+        }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .contain)   // 容器标识（UI 测试定位格），子元素保持可访问
         .accessibilityIdentifier("quadrant.cell.\(quadrant.dragIdentifier)")
         // 落格接收（矩形命中）：dropDestination 只接收本格矩形内的 drop，
@@ -351,8 +400,7 @@ struct TaskQuadrantBoardView: View {
             onOpenDetail: { onOpenDetail(member.id) },
             onDragStarted: { dragContext.beginDrag() }
         )
-        .padding(.horizontal, 6)
-        .padding(.vertical, 8)
+        .padding(.vertical, 7)
     }
 
     // MARK: - 动作
@@ -427,7 +475,14 @@ struct TaskQuadrantSidebarOverlay: View {
     let onClose: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        #if os(macOS)
+        let sidebarAlignment: Alignment = .topTrailing
+        let sidebarEdge: Edge = .trailing
+        #else
+        let sidebarAlignment: Alignment = .topLeading
+        let sidebarEdge: Edge = .leading
+        #endif
+        return ZStack(alignment: sidebarAlignment) {
             if showsSidebar {
                 // 全屏遮罩（rgba(22,20,15,.25)）。四验拍板：回归模态语义——
                 // 触摸拦截（点外层任务不进详情）、点蒙版即退出；
@@ -456,7 +511,7 @@ struct TaskQuadrantSidebarOverlay: View {
                     onOpenDetail: onOpenDetail,
                     onClose: onClose
                 )
-                .transition(.move(edge: .leading).combined(with: .opacity))
+                .transition(.move(edge: sidebarEdge).combined(with: .opacity))
             }
 
             dropCapsule
@@ -479,6 +534,10 @@ struct TaskQuadrantSidebarOverlay: View {
                     now: model.now,
                     calendar: model.calendar
                 )
+                #if os(macOS)
+                // Mac 桌面交互：从右侧待确认栏拖入四象限落格后自动收起侧栏
+                onClose()
+                #endif
             }
         )
     }
@@ -695,7 +754,7 @@ private struct TaskQuadrantSidebarPanel: View {
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 10.5, weight: .semibold))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundColor(TaskQuadrantPalette.inkTertiary)
             .padding(.horizontal, 14)
             .padding(.top, 10)
@@ -789,15 +848,22 @@ enum TaskQuadrantMetrics {
     /// 侧栏全宽 / 拖拽中收窄宽度
     static let sidebarWidth: CGFloat = 200
     static let sidebarCollapsedWidth: CGFloat = 64
-    /// 侧栏形状：左缘贴边直角、右侧圆角 20
+    /// 侧栏形状：iOS/iPadOS 左缘贴边；macOS 右缘贴边直角、左侧圆角 20
     static var sidebarShape: UnevenRoundedRectangle {
+        #if os(macOS)
+        UnevenRoundedRectangle(
+            cornerRadii: RectangleCornerRadii(topLeading: 20, bottomLeading: 20),
+            style: .continuous
+        )
+        #else
         UnevenRoundedRectangle(
             cornerRadii: RectangleCornerRadii(bottomTrailing: 20, topTrailing: 20),
             style: .continuous
         )
+        #endif
     }
     /// 侧栏开关节奏
-    static let sidebarAnimation = Animation.spring(response: 0.32, dampingFraction: 0.9)
+    static let sidebarAnimation = HoloAnimation.smooth
 }
 
 // MARK: - 竖排文字（收窄竖条「待确认」；CJK 逐字竖排，拉丁回退旋转）
@@ -823,7 +889,7 @@ private struct TaskQuadrantVerticalText: View {
     }
 }
 
-// MARK: - 格头（彩底 + 名称/计数/副题 + 26pt 加号）
+// MARK: - 格头（十字发丝线皮肤：顶部 2pt 象限色细条 + 小标题/计数/副题 + 灰色细线加号）
 
 private struct TaskQuadrantCellHeader: View {
     let quadrant: TaskQuadrant
@@ -831,40 +897,49 @@ private struct TaskQuadrantCellHeader: View {
     let onAdd: () -> Void
 
     var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(quadrant.displayTitle)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(quadrant.tintColor)
-                        .lineLimit(1)
-                    if count > 0 {
-                        Text(verbatim: "\(count)")
-                            .font(.system(size: 13, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundColor(quadrant.tintColor.opacity(0.72))
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(quadrant.tintColor)
+                .frame(height: 2)
+                .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(quadrant.displayTitle)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(quadrant.tintColor)
+                        if count > 0 {
+                            Text(verbatim: "\(count)")
+                                .font(.system(size: 13))
+                                .monospacedDigit()
+                                .foregroundColor(.holoToolTextSecondary)
+                        }
                     }
-                }
-                Text(quadrant.subtitleText)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(quadrant.tintColor.opacity(0.85))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    Text(quadrant.subtitleText)
+                        .font(.system(size: 11))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.top, 7)
+                Spacer(minLength: 0)
+                Button(action: onAdd) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .light))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                        .padding(.top, 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "在\(quadrant.displayTitle)中新增任务"))
             }
-            Spacer(minLength: 8)
-            Button(action: onAdd) {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundColor(quadrant.tintColor)
-                    .frame(width: 26, height: 26)
-                    .background(Circle().fill(quadrant.tintColor.opacity(0.12)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(String(localized: "在\(quadrant.displayTitle)中新增任务"))
+            .padding(.leading, 4)
+            .padding(.bottom, 2)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 11)
-        .background(quadrant.backgroundColor)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 
@@ -894,10 +969,10 @@ private struct TaskQuadrantTaskRow: View {
                 : String(localized: "完成\(member.title)"))
 
             Button(action: onOpenDetail) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(member.title)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(TaskQuadrantPalette.ink)
+                        .font(.system(size: 14))
+                        .foregroundColor(.holoToolText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if let dueText {
@@ -923,32 +998,28 @@ private struct TaskQuadrantTaskRow: View {
         }
     }
 
-    /// 20pt 勾选圈：常态 1.5pt 描边，逾期染红 45%（格内与侧栏同一取色源）；
-    /// 完成态叠对勾
+    /// 勾选圈（十字发丝线皮肤）：16pt 墨色 1.2pt 细线圈居中于 20pt 热区；完成态叠对勾
     private var ring: some View {
         ZStack {
             Circle()
-                .strokeBorder(TaskQuadrantPalette.ringStroke(isOverdue: isOverdue), lineWidth: 1.5)
+                .strokeBorder(Color.holoToolText.opacity(0.85), lineWidth: 1.2)
+                .frame(width: 16, height: 16)
             if isDone {
                 Image(systemName: "checkmark")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(TaskQuadrantPalette.ink)
+                    .foregroundColor(.holoToolText)
             }
         }
     }
 
-    /// meta 行：日历图标 + 11pt tabular；逾期整行染 #C03A28、600
+    /// meta 行：11pt tabular 纯文字；逾期用印泥红
     private func metaLine(_ text: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "calendar")
-                .font(.system(size: 10))
-            Text(text)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .font(.system(size: 11, weight: isOverdue ? .semibold : .regular))
-        .foregroundColor(isOverdue ? TaskQuadrantPalette.late : TaskQuadrantPalette.meta)
-        .monospacedDigit()
+        Text(text)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .font(.system(size: 11))
+            .foregroundColor(isOverdue ? Color.holoError : Color.holoToolTextSecondary)
+            .monospacedDigit()
     }
 
     private var voiceOverLabel: String {
@@ -1034,6 +1105,8 @@ struct TaskQuadrantRulesSheet: View {
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.vertical, HoloSpacing.md)
                 .padding(.bottom, HoloSpacing.xl)
+                // 四象限列表与规则说明总高超半屏，弹层高度直接贴合内容
+                .holoContentFittedSheet(navigationBar: true)
             }
             .navigationTitle(String(localized: "象限规则"))
             #if canImport(UIKit)
@@ -1044,7 +1117,8 @@ struct TaskQuadrantRulesSheet: View {
                     Button(String(localized: "完成")) { dismiss() }
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
-        .presentationDetents([.medium, .large])
+        .holoSheetShell()
     }
 }

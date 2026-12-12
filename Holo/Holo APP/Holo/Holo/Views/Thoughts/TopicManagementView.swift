@@ -18,6 +18,7 @@ struct TopicManagementView: View {
     @State private var addPresented = false
     @State private var renameTarget: Topic?
     @State private var deleteTarget: Topic?
+    @State private var showDeleteConfirm = false
     @State private var mergeSource: Topic?
     @State private var mergePresented = false
     @State private var notice: String?
@@ -56,6 +57,7 @@ struct TopicManagementView: View {
             } footer: {
                 Text("智能整理开启时，Holo 会核对笔记与这些主题的关系。自动整理开关、处理进度和补跑统一在想法设置中。")
             }
+            .listRowBackground(Color.holoToolSurface)
 
             if let notice {
                 Section {
@@ -63,6 +65,7 @@ struct TopicManagementView: View {
                         .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoTextSecondary)
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
         }
         .navigationTitle("主题管理")
@@ -117,20 +120,29 @@ struct TopicManagementView: View {
         } message: {
             Text("主题名称会更新，笔记中的手动标签保留。")
         }
-        .alert("删除主题", isPresented: Binding(
-            get: { deleteTarget != nil },
-            set: { if !$0 { deleteTarget = nil } }
-        )) {
-            Button("取消", role: .cancel) { deleteTarget = nil }
-            Button("删除", role: .destructive) { deleteTopic() }
-        } message: {
-            Text("该主题下的想法会回到未归类，手动标签不会被删除。")
-        }
-        .confirmationDialog("合并到哪个主题？", isPresented: $mergePresented, titleVisibility: .visible) {
-            ForEach(topics.renderable.filter { $0.id != mergeSource?.id }, id: \.id) { target in
-                Button(target.title) { mergeTopic(into: target) }
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirm,
+            title: String(localized: "删除主题"),
+            message: String(localized: "该主题下的想法会回到未归类，手动标签不会被删除。"),
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet,
+            onCancel: { deleteTarget = nil }
+        ) {
+            if let topic = deleteTarget {
+                deleteTopic(topic)
             }
-            Button("取消", role: .cancel) { mergeSource = nil }
+        }
+        .holoBottomActionSheet(
+            isPresented: $mergePresented,
+            title: String(localized: "合并到哪个主题？")
+        ) {
+            var list = topics.renderable
+                .filter { $0.id != mergeSource?.id }
+                .map { target in
+                    HoloBottomAction(target.title) { mergeTopic(into: target) }
+                }
+            list.append(HoloBottomAction(String(localized: "取消"), role: .cancel) { mergeSource = nil })
+            return list
         }
     }
 
@@ -174,6 +186,7 @@ struct TopicManagementView: View {
             }
             Button(role: .destructive) {
                 deleteTarget = topic
+                showDeleteConfirm = true
             } label: {
                 Label("删除", systemImage: "trash")
             }
@@ -227,8 +240,7 @@ struct TopicManagementView: View {
         }
     }
 
-    private func deleteTopic() {
-        guard let topic = deleteTarget else { return }
+    private func deleteTopic(_ topic: Topic) {
         deleteTarget = nil
         do {
             try ConvergenceRejectionRepository().reject(topicTitle: topic.title, sourceTerms: [])

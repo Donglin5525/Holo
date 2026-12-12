@@ -92,7 +92,7 @@ extension CoreDataHoloMemoryRepository {
 
     /// 幂等：同 semanticRevisionID 已存在时不重复插入（返回 false 表示已存在）。
     /// 同步出现相同逻辑 ID 的重复行在读取侧归并；写入侧按「先到先得」。
-    static func upsertKnowledgeRevision(
+    nonisolated static func upsertKnowledgeRevision(
         _ revision: HoloKnowledgeRevision,
         in context: NSManagedObjectContext
     ) throws -> Bool {
@@ -118,7 +118,7 @@ extension CoreDataHoloMemoryRepository {
     }
 
     /// 幂等：同 operationID 已存在 = 重试成功（返回 false）。
-    static func upsertKnowledgeOperation(
+    nonisolated static func upsertKnowledgeOperation(
         _ operation: HoloKnowledgeOperation,
         in context: NSManagedObjectContext
     ) throws -> Bool {
@@ -531,7 +531,7 @@ extension HoloKnowledgeResolver {
     ///    不得清除 deleted/excluded/permissionRevoked——较晚写入的旧快照没有核验过
     ///    「用户此刻没有删除」，晚到不等于读取了较新来源（09-R11）。
     /// 4. 综合：ref 级与命题级取最严重：deleted > excluded > permissionRevoked > unknown > revised。
-    static func persistedSourceStatus(
+    nonisolated static func persistedSourceStatus(
         operations: [HoloKnowledgeOperation]
     ) -> HoloKnowledgeSourceStatus {
         var refLatest: [String: (issuedAt: Date, status: String)] = [:]

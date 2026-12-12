@@ -249,9 +249,14 @@ struct MemoryAlmanacCard: View {
            let day = almanac.months.flatMap(\.days).first(where: { Calendar.current.isDate($0.date, inSameDayAs: date) }) {
             return String(localized: "\(Self.monthDayWeekday(date)) · \(day.count) 件事")
         }
-        return expandedMonth == nil
-            ? String(localized: "点开某个月，查看每一天")
-            : String(localized: "按住滑动，查看某一天")
+        if expandedMonth == nil {
+            return String(localized: "点开某个月，查看每一天")
+        }
+        #if os(macOS)
+        return String(localized: "移动鼠标或点击，查看某一天")
+        #else
+        return String(localized: "按住滑动，查看某一天")
+        #endif
     }
 
     // MARK: - 日期格式（DateFormatter + zh_CN，遵守编码约定）

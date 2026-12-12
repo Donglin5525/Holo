@@ -63,10 +63,21 @@ struct DailyKanbanView: View {
     @State private var editingHabit: Habit? = nil
     @State private var inputValue: String = ""
     @State private var habitSource: HabitSourceRoute?
+    @State private var showHabitsCover = false
     @State private var habitOperationError: String?
     @State private var showGoalCreate = false
     @State private var goalPlanningTitle: String?
     @State private var showReliefSheet = false
+    @State private var numericEditingRow: HoloTodayHabitRow? = nil
+    private enum PendingCaptureNavigation {
+        case chat(String)
+        case chatImage(Data, String)
+        case voice
+    }
+
+    @State private var showCaptureSheet = false
+    @State private var captureReceipt: String? = nil
+    @State private var pendingCaptureNavigation: PendingCaptureNavigation? = nil
     @FocusState private var isInputFocused: Bool
 
     /// 键盘高度：数值输入弹窗是手写 overlay（非系统 sheet），系统键盘避让管不到，
@@ -95,40 +106,114 @@ struct DailyKanbanView: View {
 
     private var newTodayBody: some View {
         NavigationStack(path: $dispatcher.path) {
-            ZStack {
+            ZStack(alignment: .bottom) {
                 Color.holoToolBackground.ignoresSafeArea()
 
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 20) {
-                        headerView
-                        if showWeeklyBrief {
-                            KanbanWeeklyBriefCard()
+                VStack(spacing: 0) {
+                    if useNewToday {
+                        // macOS：「今天」是侧边栏一级页面，没有「返回」；标题在窗口标题栏，
+                        // 日期在侧边栏品牌区，页内不再占一行
+                        #if !os(macOS)
+                        HStack(alignment: .center, spacing: 8) {
+                            Button { dismiss() } label: {
+                                Image(systemName: "chevron.left")
+                                    .holoIconSize(.md, weight: .semibold)
+                                    .foregroundStyle(Color.holoToolText)
+                                    .frame(width: 36, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("返回")
+
+                            Text("今天")
+                                .font(.holoEditorialSerifFixed(size: 24, bold: true))
+                                .foregroundStyle(Color.holoToolText)
+
+                            Spacer()
+
+                            Text(todayString)
+                                .font(.system(size: 13))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.holoToolTextSecondary)
                         }
-                        if isExpandedWidth {
-                            todaySectionsWide
-                        } else {
-                            todaySections
-                        }
-                        Spacer().frame(height: 60)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 4)
+                        .padding(.bottom, 4)
+                        .background(Color.holoToolBackground)
+                        #endif
                     }
-                    .padding(.horizontal, isExpandedWidth ? 32 : GoalJourneyStyle.pageInset)
-                    .padding(.top, 8)
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 20) {
+                            if !useNewToday { headerView }
+                            if showWeeklyBrief {
+                                KanbanWeeklyBriefCard()
+                            }
+                            if isExpandedWidth {
+                                todaySectionsWide
+                            } else {
+                                todaySections
+                            }
+                            #if os(macOS)
+                            Spacer().frame(height: 36)
+                            #else
+                            Spacer().frame(height: 88)
+                            #endif
+                        }
+                        .padding(.horizontal, isExpandedWidth ? 32 : 18)
+                        .padding(.top, 6)
+                        .holoContentColumn(maxWidth: 1120, paintsBackground: false)
+                    }
+                    .sheet(item: $numericEditingRow) { row in
+                        TodayNumericInputSheet(row: row) { value in
+                            saveNumericHabit(row.id, value: value)
+                        }
+                        .holoSheetWidth(.form)
+                    }
+                }
+
+                // 底部渐隐遮罩 + 撤回/回执轻提示 + 悬浮快记圆钮（macOS 走顶部工具栏，不放悬浮丸子）
+                bottomFloatingOverlay
+            }
+            #if os(macOS)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showCaptureSheet = true
+                    } label: {
+                        Label("记一句 / 问 Holo", systemImage: "square.and.pencil")
+                    }
+                    .help("快速记录或向 Holo 提问")
                 }
             }
+            #endif
+            #if canImport(UIKit)
+            .toolbar(.hidden, for: .navigationBar)
+            #endif
             .navigationDestination(for: HoloTodayRoute.self) { route in
                 // 目的地直挂栈内容（不经 .background 隐藏挂载）；真正的闪退根因是
                 // MatterDetailView 自带内嵌 NavigationStack（栈中栈，iOS 26 卡死转场 +
                 // 连续压栈触发 comparisonTypeMismatch 断言崩溃），已在 MatterDetailView 侧根治。
                 routeDestination(route)
             }
+            #if os(macOS)
+            .alert("没有保存成功", isPresented: Binding(get: { habitOperationError != nil }, set: { if !$0 { habitOperationError = nil } })) {
+                Button("知道了", role: .cancel) {}
+            } message: { Text(habitOperationError ?? "") }
+            .sheet(item: macUnifiedSheetBinding, onDismiss: handleMacUnifiedSheetDismiss) { sheet in
+                macUnifiedSheetContent(sheet)
+                    .buttonStyle(.plain)
+            }
+            #else
             .sheet(item: $dispatcher.scheduleDetailItem) { item in
                 ScheduleDetailSheet(item: item)
+                    .holoSheetWidth(.form)
             }
             .sheet(item: $dispatcher.taskDetailSelection, onDismiss: refreshToday) { taskID in
                 // TaskDetailView 全 App 统一弹窗呈现（TasksView/KanbanTaskSection 同款）；
                 // 不传 onBack，内部 dismiss 即关闭，sheet(item:) 自动置空 selection
                 if let task = TodoRepository.shared.findTask(by: taskID) {
                     TaskDetailView(task: task, repository: TodoRepository.shared)
+                        .holoSheetWidth(.wide)
                 }
             }
             .alert("没有保存成功", isPresented: Binding(get: { habitOperationError != nil }, set: { if !$0 { habitOperationError = nil } })) {
@@ -136,14 +221,41 @@ struct DailyKanbanView: View {
             } message: { Text(habitOperationError ?? "") }
             .sheet(item: $habitSource) { route in
                 HabitSourceDetailView(route: route)
+                    .holoSheetWidth(.form)
             }
             .sheet(isPresented: $showReliefSheet) {
                 TodayReliefSheet()
+                    .holoSheetWidth(.form)
             }
+            .sheet(isPresented: $showCaptureSheet, onDismiss: handlePendingCaptureNavigation) {
+                TodayQuickCaptureSheet(
+                    onSendToHolo: { text in
+                        pendingCaptureNavigation = .chat(text)
+                    },
+                    onSendImageToHolo: { data, caption in
+                        pendingCaptureNavigation = .chatImage(data, caption)
+                    },
+                    onSaveLocally: { text in
+                        todayViewModel?.submitQuickCapture(text)
+                    },
+                    onVoice: {
+                        pendingCaptureNavigation = .voice
+                    },
+                    onReceipt: { message in
+                        showCaptureReceipt(message)
+                    }
+                )
+            }
+            .fullScreenCover(isPresented: $showHabitsCover, onDismiss: refreshToday) {
+                HabitModuleContainer()
+                    .preferredColorScheme(DarkModeManager.shared.colorScheme)
+            }
+            #endif
         }
         .swipeBackToDismiss { dismiss() }
         .task {
             await todayViewModel?.loadIfNeeded()
+            await todayViewModel?.loadDailyBriefIfNeeded()
             goalRepo.loadGoals()
         }
         .onChange(of: dispatcher.path) { _, newValue in
@@ -151,21 +263,277 @@ struct DailyKanbanView: View {
         }
     }
 
-    /// iPad 同样保持先目标、后少量安排，不把模块摘要并排堆满。
-    private var todaySectionsWide: some View { todaySections }
+    #if os(macOS)
+    private enum MacDailyKanbanSheet: Identifiable {
+        case scheduleDetail(ScheduleItem)
+        case taskDetail(UUID)
+        case habitSource(HabitSourceRoute)
+        case relief
+        case capture
+        case habitsCover
+
+        var id: String {
+            switch self {
+            case .scheduleDetail(let item): return "schedule-\(item.id)"
+            case .taskDetail(let id): return "task-\(id.uuidString)"
+            case .habitSource(let route): return "habitSource-\(route.id)"
+            case .relief: return "relief"
+            case .capture: return "capture"
+            case .habitsCover: return "habitsCover"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacDailyKanbanSheet?> {
+        Binding(
+            get: {
+                if let item = dispatcher.scheduleDetailItem { return .scheduleDetail(item) }
+                if let taskID = dispatcher.taskDetailSelection { return .taskDetail(taskID) }
+                if let route = habitSource { return .habitSource(route) }
+                if showReliefSheet { return .relief }
+                if showCaptureSheet { return .capture }
+                if showHabitsCover { return .habitsCover }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if dispatcher.scheduleDetailItem != nil { dispatcher.scheduleDetailItem = nil; return }
+                if dispatcher.taskDetailSelection != nil { dispatcher.taskDetailSelection = nil; return }
+                if habitSource != nil { habitSource = nil; return }
+                if showReliefSheet { showReliefSheet = false; return }
+                if showCaptureSheet { showCaptureSheet = false; return }
+                if showHabitsCover { showHabitsCover = false; return }
+            }
+        )
+    }
+
+    private func handleMacUnifiedSheetDismiss() {
+        handlePendingCaptureNavigation()
+        refreshToday()
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacDailyKanbanSheet) -> some View {
+        switch sheet {
+        case .scheduleDetail(let item):
+            ScheduleDetailSheet(item: item)
+                .holoMacSheetContainer()
+        case .taskDetail(let taskID):
+            if let task = TodoRepository.shared.findTask(by: taskID) {
+                TaskDetailView(task: task, repository: TodoRepository.shared)
+                    .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
+            }
+        case .habitSource(let route):
+            HabitSourceDetailView(route: route)
+                .holoMacSheetContainer()
+        case .relief:
+            TodayReliefSheet()
+                .holoMacSheetContainer()
+        case .capture:
+            TodayQuickCaptureSheet(
+                onSendToHolo: { text in pendingCaptureNavigation = .chat(text) },
+                onSendImageToHolo: { data, caption in pendingCaptureNavigation = .chatImage(data, caption) },
+                onSaveLocally: { text in todayViewModel?.submitQuickCapture(text) },
+                onVoice: { pendingCaptureNavigation = .voice },
+                onReceipt: { message in showCaptureReceipt(message) }
+            )
+            .frame(minWidth: 460, minHeight: 280)
+        case .habitsCover:
+            HabitModuleContainer()
+                .preferredColorScheme(DarkModeManager.shared.colorScheme)
+                .holoMacSheetContainer(minWidth: 720, idealWidth: 820, minHeight: 560, idealHeight: 660)
+        }
+    }
+    #endif
+
+    private var bottomFloatingOverlay: some View {
+        ZStack(alignment: .bottomTrailing) {
+            #if !os(macOS)
+            LinearGradient(
+                colors: [
+                    Color.holoToolBackground.opacity(0),
+                    Color.holoToolBackground.opacity(0.92),
+                    Color.holoToolBackground
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 76)
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
+            #endif
+
+            VStack(alignment: .trailing, spacing: 8) {
+                if let pending = completionCoordinator.pending, pending.source == .todayAgenda {
+                    HStack {
+                        Text("已完成 · \(pendingTaskTitle(pending.taskID))")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.holoToolText)
+                            .lineLimit(1)
+                        Spacer()
+                        Button("撤回") {
+                            completionCoordinator.undo(in: todoRepo)
+                        }
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.holoToolAction)
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.holoToolSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.holoToolBorder, lineWidth: 1)
+                    }
+                    .padding(.horizontal, 18)
+                    .transition(.opacity)
+                } else if let captureReceipt {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .holoIconSize(.xs, weight: .medium)
+                            .foregroundStyle(Color.holoSuccessText)
+                        Text(captureReceipt)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Color.holoSuccessText)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Color.holoSuccessLight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 18)
+                    .transition(.opacity)
+                }
+
+                #if !os(macOS)
+                TodayFloatingCaptureButton {
+                    showCaptureSheet = true
+                }
+                .padding(.trailing, 18)
+                .padding(.bottom, 10)
+                #else
+                if (completionCoordinator.pending?.source == .todayAgenda) || captureReceipt != nil {
+                    Spacer().frame(height: 10)
+                }
+                #endif
+            }
+        }
+        .animation(HoloAnimation.quick, value: completionCoordinator.pending?.id)
+        .animation(HoloAnimation.quick, value: captureReceipt)
+    }
+
+    private func pendingTaskTitle(_ taskID: UUID) -> String {
+        TodoRepository.shared.findTask(by: taskID)?.title ?? "任务"
+    }
+
+    private func handlePendingCaptureNavigation() {
+        guard let target = pendingCaptureNavigation else { return }
+        pendingCaptureNavigation = nil
+        dismiss()
+        switch target {
+        case .chat(let text):
+            DeepLinkState.shared.openChatAndAutoSend(text)
+        case .chatImage(let data, let caption):
+            DeepLinkState.shared.openChatWithImage(data, caption: caption)
+        case .voice:
+            DeepLinkState.shared.navigate(to: .ai(voiceInput: true))
+        }
+    }
+
+    private func showCaptureReceipt(_ message: String) {
+        captureReceipt = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if captureReceipt == message { captureReceipt = nil }
+        }
+    }
+
+    private struct TodayResolvedAgenda {
+        let liveFacts: HoloTodayBriefFactBook
+        let briefItems: [HoloTodayBriefActionItem]
+        let schedules: [HoloTodayAgendaItem]
+        let backlogTasks: [HoloTodayAgendaItem]
+        var isEmptyAbove: Bool { schedules.isEmpty && briefItems.isEmpty && backlogTasks.isEmpty }
+    }
+
+    private func resolveAgenda(snapshot: HoloTodaySnapshot) -> TodayResolvedAgenda {
+        var liveFacts = HoloTodayBriefFactBook(todaySnapshot: snapshot)
+        if let pendingTaskID = completionCoordinator.pending?.taskID {
+            liveFacts.tasks.removeValue(forKey: pendingTaskID.uuidString.lowercased())
+        }
+        let briefItems = todayViewModel?.dailyBrief?.payload.items ?? []
+        let shownTaskIDs = Set(briefItems.compactMap { $0.taskID?.lowercased() })
+        let allAgenda = HoloTodayReadOnlyProjection.agenda(snapshot)
+        let schedules = allAgenda.filter {
+            $0.kind == .scheduleOngoing || $0.kind == .scheduleUpcoming
+        }
+        let backlogTasks = allAgenda.filter { item in
+            if item.kind == .scheduleOngoing || item.kind == .scheduleUpcoming { return false }
+            if case .openTask(let id) = item.action {
+                return !shownTaskIDs.contains(id.uuidString.lowercased())
+            }
+            return true
+        }
+        return TodayResolvedAgenda(
+            liveFacts: liveFacts,
+            briefItems: briefItems,
+            schedules: schedules,
+            backlogTasks: backlogTasks
+        )
+    }
+
+    /// 桌面宽窗：真实左右双栏（左主列：今日判断 + 今日推进；右辅列：日常打卡 + 钱与目标脉搏）；
+    /// iPadOS 维持单列节奏。
+    @ViewBuilder
+    private var todaySectionsWide: some View {
+        #if os(macOS)
+        Group {
+            if let width = kanbanWindowWidth, width >= 880, case .ready(let snapshot) = todayViewModel?.state {
+                let agenda = resolveAgenda(snapshot: snapshot)
+                HStack(alignment: .top, spacing: 28) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        judgmentSection(liveFacts: agenda.liveFacts)
+                        doSection(snapshot: snapshot, agenda: agenda)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                    VStack(alignment: .leading, spacing: 20) {
+                        habitMatrixSection(snapshot: snapshot, isWide: false)
+                        pulseCardsSection(snapshot, isEmptyAbove: agenda.isEmptyAbove)
+                    }
+                    .frame(width: min(max(width * 0.36, 300), 400), alignment: .topLeading)
+                }
+                .transition(.opacity)
+                if let error = dispatcher.localErrorMessage {
+                    Text(error).goalJourneyText(.supporting).foregroundStyle(Color.holoToolError)
+                }
+            } else {
+                todaySections
+            }
+        }
+        .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: isTodaySnapshotReady)
+        #else
+        todaySections
+        #endif
+    }
 
     private var isTodaySnapshotReady: Bool {
         if case .ready = todayViewModel?.state { return true }
         return false
     }
 
-    /// 今天只汇总事实并定位原模块，不承接记录、打卡或任务完成。
+    /// 新版「今天」三阶梯编排页：衬线导语 → 纯白行动主舞台 → 降噪日常与脉搏双卡。
     @ViewBuilder
     private var todaySections: some View {
         Group {
             if case .ready(let snapshot) = todayViewModel?.state {
-                TodayReadOnlySection(snapshot: snapshot, onItem: { dispatcher.perform($0.action) }, onRefresh: refreshToday)
-                    .transition(.opacity)
+                let agenda = resolveAgenda(snapshot: snapshot)
+                VStack(alignment: .leading, spacing: 20) {
+                    judgmentSection(liveFacts: agenda.liveFacts)
+                    doSection(snapshot: snapshot, agenda: agenda)
+                    habitMatrixSection(snapshot: snapshot, isWide: isExpandedWidth)
+                    pulseCardsSection(snapshot, isEmptyAbove: agenda.isEmptyAbove)
+                }
+                .transition(.opacity)
                 if let error = dispatcher.localErrorMessage {
                     Text(error).goalJourneyText(.supporting).foregroundStyle(Color.holoToolError)
                 }
@@ -176,6 +544,154 @@ struct DailyKanbanView: View {
             }
         }
         .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: isTodaySnapshotReady)
+    }
+
+    private func judgmentSection(liveFacts: HoloTodayBriefFactBook) -> some View {
+        TodayJudgmentSection(
+            brief: todayViewModel?.dailyBrief,
+            isLoading: todayViewModel?.isLoadingBrief ?? false,
+            liveFacts: liveFacts,
+            onReplan: { note in
+                Task {
+                    await todayViewModel?.loadDailyBriefIfNeeded(force: true, userNote: note)
+                }
+            },
+            onClaimFeedback: { claim, reason in
+                todayViewModel?.applyClaimFeedback(claim, reason: reason)
+                    ?? HoloTodayClaimFeedbackOutcome(message: "", reviewTarget: nil)
+            },
+            onReview: { ref in
+                switch ref {
+                case .habit:
+                    #if os(macOS)
+                    DeepLinkState.shared.navigate(to: .habits)
+                    #else
+                    showHabitsCover = true
+                    #endif
+                case .task: DeepLinkState.shared.navigate(to: .tasks)
+                case .event: break
+                }
+            }
+        )
+    }
+
+    private func doSection(snapshot: HoloTodaySnapshot, agenda: TodayResolvedAgenda) -> some View {
+        TodayDoSection(
+            items: agenda.briefItems,
+            snapshot: snapshot,
+            habitRowsByID: habitRowsLookup(from: snapshot.routine.allHabitRows),
+            liveFacts: agenda.liveFacts,
+            schedules: agenda.schedules,
+            backlogTasks: agenda.backlogTasks,
+            onToggleHabit: { toggleHabitFromBrief($0) },
+            onCompleteTask: { requestTaskCompletion($0) },
+            onOpenTask: { dispatcher.perform(.openTask($0)) },
+            onOpenMatter: { dispatcher.perform($0) },
+            onOpenSchedule: { dispatcher.perform($0) },
+            onOpenAllTasks: { DeepLinkState.shared.navigate(to: .tasks) },
+            onSkipToday: { todayViewModel?.skipBriefItemToday($0) },
+            onNotApplicable: { todayViewModel?.markBriefItemNotApplicable($0) }
+        )
+    }
+
+    private func habitMatrixSection(snapshot: HoloTodaySnapshot, isWide: Bool) -> some View {
+        TodayHabitMatrixSection(
+            routine: snapshot.routine,
+            isWide: isWide,
+            onToggleCheckIn: { row in toggleCheckInHabit(row) },
+            onSelectNumeric: { row in numericEditingRow = row },
+            onOpenHabits: {
+                #if os(macOS)
+                DeepLinkState.shared.navigate(to: .habits)
+                #else
+                showHabitsCover = true
+                #endif
+            }
+        )
+    }
+
+    private func habitRowsLookup(from rows: [HoloTodayHabitRow]) -> [String: HoloTodayHabitRow] {
+        var lookup: [String: HoloTodayHabitRow] = [:]
+        for row in rows {
+            lookup[row.id.uuidString.lowercased()] = row
+        }
+        return lookup
+    }
+
+    /// 脉搏双卡（钱 + 目标）：两者都有则并排，缺其一则单张全宽，皆无则克制留白。
+    @ViewBuilder
+    private func pulseCardsSection(_ snapshot: HoloTodaySnapshot, isEmptyAbove: Bool) -> some View {
+        let hasMoney = TodayMoneySection.hasDisplayableData(overview: snapshot.overview)
+        let hasActiveGoal = goalRepo.goals.contains {
+            !$0.isDeleted && $0.deletedAt == nil && $0.goalStatus == .active
+        }
+
+        if hasMoney && hasActiveGoal {
+            HStack(alignment: .top, spacing: 10) {
+                TodayMoneySection(overview: snapshot.overview, onOpenFinance: openFinanceModule)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                TodayGoalFocusSection()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else if hasMoney {
+            TodayMoneySection(overview: snapshot.overview, onOpenFinance: openFinanceModule)
+        } else if hasActiveGoal {
+            TodayGoalFocusSection()
+        } else if isEmptyAbove && snapshot.routine.allHabitRows.isEmpty {
+            Text("今天安排得很轻，没有需要紧盯的长期目标。")
+                .font(.holoEditorialSerifFixed(size: 15))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .padding(.top, 4)
+        }
+    }
+
+    private func openFinanceModule() {
+        if let onOpenFinance {
+            dismiss()
+            onOpenFinance()
+        } else {
+            DeepLinkState.shared.navigate(to: .finance)
+        }
+    }
+
+    private func toggleHabitFromBrief(_ row: HoloTodayHabitRow) {
+        if row.isMeasurable {
+            numericEditingRow = row
+        } else {
+            toggleCheckInHabit(row)
+        }
+    }
+
+    private func toggleCheckInHabit(_ row: HoloTodayHabitRow) {
+        guard habitRepo.findHabit(by: row.id) != nil else { return }
+        Task {
+            let result = await HabitActionCoordinator.shared.perform(.toggleCheckIn, habitId: row.id)
+            switch result {
+            case .confirmed, .unchanged:
+                HapticManager.light()
+                await todayViewModel?.refreshNow()
+            case .failed(let message):
+                habitOperationError = message
+            default:
+                habitOperationError = "当前无法打卡，请打开习惯核对状态后重试"
+            }
+        }
+    }
+
+    private func saveNumericHabit(_ habitID: UUID, value: Double) {
+        guard let habit = habitRepo.findHabit(by: habitID) else { return }
+        do {
+            let firstOfToday = habitRepo.getTodayValue(for: habit) == nil
+            _ = try habitRepo.addNumericRecord(for: habit, value: value)
+            if firstOfToday && !habit.isBadHabit {
+                HoloMotionFeedbackCenter.shared.completedHabit(habit.id)
+            }
+            HapticManager.light()
+            Task { await todayViewModel?.refreshNow() }
+        } catch {
+            habitOperationError = error.localizedDescription
+        }
     }
 
     private func refreshToday() {
@@ -268,6 +784,10 @@ struct DailyKanbanView: View {
     /// 完成任务（真实回执 + 3 秒撤回，统一走完成协调层；落库延迟到 confirm）。
     private func completeTask(_ item: HoloTodayAgendaItem) {
         guard case .openTask(let taskID) = item.action else { return }
+        requestTaskCompletion(taskID)
+    }
+
+    private func requestTaskCompletion(_ taskID: UUID) {
         completionCoordinator.requestCompletion(taskID: taskID, source: .todayAgenda, in: todoRepo)
         HapticManager.light()
     }

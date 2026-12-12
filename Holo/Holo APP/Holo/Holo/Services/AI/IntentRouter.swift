@@ -82,6 +82,7 @@ final class IntentRouter {
         let habitCheckIn: HabitCheckInReceipt?
         let savedQuantity: AIQuantityInput.SavedValue?
         let pendingQuantity: QuantityTarget?
+        let taskQueryPayloadJSON: String?
 
         init(
             text: String,
@@ -96,7 +97,8 @@ final class IntentRouter {
             status: AIExecutionStatus = .success,
             habitCheckIn: HabitCheckInReceipt? = nil,
             savedQuantity: AIQuantityInput.SavedValue? = nil,
-            pendingQuantity: QuantityTarget? = nil
+            pendingQuantity: QuantityTarget? = nil,
+            taskQueryPayloadJSON: String? = nil
         ) {
             self.text = text
             self.transactionId = transactionId
@@ -111,6 +113,7 @@ final class IntentRouter {
             self.habitCheckIn = habitCheckIn
             self.savedQuantity = savedQuantity
             self.pendingQuantity = pendingQuantity
+            self.taskQueryPayloadJSON = taskQueryPayloadJSON
         }
     }
 
@@ -190,7 +193,7 @@ final class IntentRouter {
         case .updateAnniversary:
             return try await handleUpdateAnniversary(result, originalInput: originalInput)
         case .queryTasks:
-            return try handleQueryTasks(result)
+            return try handleQueryTasks(result, originalInput: originalInput)
         case .queryHabits:
             return try handleQueryHabits(result)
         case .contextualPlanning:
@@ -1246,7 +1249,8 @@ final class IntentRouter {
 
     /// 严格目标匹配（log_metric_value 专用）：goalId 精确 / targetHint 模糊，
     /// 不做「唯一活跃目标」兜底——用户没指名目标时优先按习惯名匹配
-    private func matchGoalStrict(from data: [String: String]?, repo: GoalRepository = .shared) -> GoalMatchResult {
+    private func matchGoalStrict(from data: [String: String]?, repo: GoalRepository? = nil) -> GoalMatchResult {
+        let repo = repo ?? .shared
         let activeGoals = repo.activeGoals()
 
         if let idStr = data?["goalId"], let uuid = UUID(uuidString: idStr),
@@ -1669,22 +1673,69 @@ final class IntentRouter {
 
     // MARK: - Query Tasks
 
-    private func handleQueryTasks(_ result: ParsedResult) throws -> RouteResult {
+    private func handleQueryTasks(_ result: ParsedResult, originalInput: String? = nil) throws -> RouteResult {
         let todoRepo = TodoRepository.shared
-        let tasks = todoRepo.activeTasks.filter { !$0.completed && !$0.deletedFlag }
+        let now = Date()
+        let calendar = Calendar.current
 
-        if tasks.isEmpty {
-            return RouteResult(text: "目前没有待办任务")
+        let filter = TaskQueryEngine.parseFilter(
+            extractedData: result.extractedData,
+            originalInput: originalInput
+        )
+
+        let sourceTasks: [TaskQuerySourceTask] = todoRepo.activeTasks
+            .filter { !$0.deletedFlag }
+            .map { task in
+                let reminderSummary = task.remindersArray.first?.displayTitle
+                return TaskQuerySourceTask(
+                    id: task.id,
+                    title: task.title,
+                    desc: task.desc,
+                    dueDate: task.dueDate,
+                    isAllDay: task.isAllDay,
+                    completed: task.completed,
+                    completedAt: task.completedAt,
+                    isHighPriority: task.taskPriority == .high || task.importance == .p1,
+                    reminderSummary: reminderSummary,
+                    listName: task.list?.name
+                )
+            }
+
+        var sourceHabits: [TaskQuerySourceHabit] = []
+        if filter.includeHabits {
+            let todayStart = calendar.startOfDay(for: now)
+            sourceHabits = HabitRepository.shared.activeHabits
+                .filter { !$0.isArchived }
+                .map { habit in
+                    let doneToday = habit.recordsArray.contains { record in
+                        calendar.isDate(record.date, inSameDayAs: todayStart) && record.isCompleted
+                    }
+                    let streak = HabitRepository.shared.calculateStreakInfo(for: habit).value
+                    return TaskQuerySourceHabit(
+                        id: habit.id,
+                        name: habit.name,
+                        isCompletedToday: doneToday,
+                        streakDays: streak
+                    )
+                }
         }
 
-        let lines = tasks.prefix(10).map { task in
-            let priority = task.taskPriority.displayTitle
-            let due = task.dueDate.map { "（截止：\(formatDate($0))）" } ?? ""
-            return "- \(task.title) [\(priority)]\(due)"
-        }
+        let payload = TaskQueryEngine.buildPayload(
+            filter: filter,
+            tasks: sourceTasks,
+            habits: sourceHabits,
+            now: now,
+            calendar: calendar
+        )
 
-        let extra = tasks.count > 10 ? "\n...还有 \(tasks.count - 10) 个任务" : ""
-        return RouteResult(text: "当前待办任务：\n" + lines.joined(separator: "\n") + extra)
+        let fallbackText = payload.leadCaption.isEmpty
+            ? (payload.emptyTitle ?? String(localized: "目前没有符合条件的待办任务"))
+            : payload.leadCaption
+
+        return RouteResult(
+            text: fallbackText,
+            taskQueryPayloadJSON: payload.toJSONString()
+        )
     }
 
     // MARK: - Query Habits
@@ -2061,7 +2112,7 @@ nonisolated enum TaskPendingDefaults {
             // 在这里解析并冻结顺延值——否则路由/卡片各自从原话兜底解析出过期时刻且冻结不住
             if data["dueDate"] == nil && data["reminderDate"] == nil && data["reminderDates"] == nil,
                NLDateParser.containsTimeComponent(originalInput),
-               let parsed = NLDateParser.parse(originalInput) {
+               let parsed = NLDateParser.parse(originalInput, referenceDate: now) {
                 data["dueDate"] = DateFormatter.holoUserDueDateTime.string(from: max(parsed, floor))
             }
             return AIParseItem(
@@ -2248,19 +2299,19 @@ nonisolated enum TaskPendingDefaults {
     }
 }
 
-extension DateFormatter {
+nonisolated extension DateFormatter {
     /// 用户覆盖截止时间的固定格式（en_US_POSIX 保证不随设备区域变）
-    static let holoUserDueDateTime: DateFormatter = {
+    static var holoUserDueDateTime: DateFormatter {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd HH:mm"
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
-    }()
+    }
 
-    static let holoUserDueDateDay: DateFormatter = {
+    static var holoUserDueDateDay: DateFormatter {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
-    }()
+    }
 }

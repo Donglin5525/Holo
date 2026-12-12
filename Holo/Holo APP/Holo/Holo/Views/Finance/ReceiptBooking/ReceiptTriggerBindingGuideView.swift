@@ -63,18 +63,19 @@ struct ReceiptTriggerBindingGuideView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("绑定一键触发")
                 .font(.system(size: 23, weight: .bold))
-            Text("三步搞定：建指令 → 绑按钮 → 按一下记账。")
+            Text("三步搞定：建指令 → 绑按钮 → 按一下捕捉。")
                 .font(.system(size: 13))
                 .foregroundStyle(Color.holoTextSecondary)
         }
         .padding(.top, 6)
     }
 
-    // MARK: - 第一步 · 建指令
+    // MARK: - 第一步 · 建指令（含步骤连线图）
 
     private var buildCard: some View {
         guideCard {
             cardTitle(number: "1", title: "建好快捷指令", trailing: skipBadge)
+            shortcutFlowDiagram
             stepRow(1) {
                 Text("打开「快捷指令」App，右上角 ")
                     + Text("＋").bold()
@@ -89,15 +90,80 @@ struct ReceiptTriggerBindingGuideView: View {
             }
             stepRow(3) {
                 Text("再搜「")
-                    + Text("识别图片并记账").bold()
+                    + Text("用 Holo 识别图片").bold()
                     + Text("」加入，图片会自动接上。")
             }
             stepRow(4) {
                 Text("改个好认的名字，如「")
-                    + Text("记一笔").bold()
+                    + Text("记一下").bold()
                     + Text("」→ 完成。")
             }
         }
+    }
+
+    /// 步骤连线示意图（无阴影，纯线框+底色分层，符合审美闸门）
+    private var shortcutFlowDiagram: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Text("步骤 1 · 系统")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                Text("截屏")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                Spacer()
+                Text("拍小票换「拍照」")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.holoToolSurface))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Color.holoToolBorder, lineWidth: 0.75))
+
+            Text("↓ 截屏自动传入下一步（无需手选）")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(Color.holoPrimaryDark)
+                .padding(.vertical, 2)
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text("步骤 2 · Holo")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolText)
+                    Text("用 Holo 识别图片")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(Color.holoPrimaryDark)
+                    Text("截屏")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.holoPrimaryDark)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.holoPrimary.opacity(0.12)))
+                    Spacer()
+                }
+                HStack(spacing: 6) {
+                    flowParamChip("范围：自动判断")
+                    flowParamChip("方式：安全时自动处理")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.holoToolSurface))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Color.holoPrimary, lineWidth: 1))
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.holoToolInset))
+        .padding(.bottom, 8)
+    }
+
+    private func flowParamChip(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(Color.holoToolText)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.holoToolInset))
     }
 
     private var skipBadge: some View {
@@ -127,7 +193,7 @@ struct ReceiptTriggerBindingGuideView: View {
     private func deviceTabButton(_ tab: DeviceTab, icon: String?, title: String) -> some View {
         let selected = deviceTab == tab
         return Button {
-            withAnimation(.easeInOut(duration: 0.15)) { deviceTab = tab }
+            withAnimation(HoloAnimation.quick) { deviceTab = tab }
         } label: {
             HStack(spacing: 6) {
                 if let icon {
@@ -171,7 +237,9 @@ struct ReceiptTriggerBindingGuideView: View {
                 stepRow(3) {
                     Text("回桌面")
                         + Text("长按操作按钮").bold()
-                        + Text("，跑起来即成功。")
+                        + Text("；首次弹窗请点「")
+                        + Text("始终允许").bold()
+                        + Text("」，以后即可后台无感运行。")
                 }
                 hintRow {
                     Text("原功能（如手电筒）会被替换；iOS 26 可配多个功能：")
@@ -204,7 +272,7 @@ struct ReceiptTriggerBindingGuideView: View {
     private func assistTabButton(_ tab: AssistTab, icon: String, title: String) -> some View {
         let selected = assistTab == tab
         return Button {
-            withAnimation(.easeInOut(duration: 0.15)) { assistTab = tab }
+            withAnimation(HoloAnimation.quick) { assistTab = tab }
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: icon)
@@ -242,7 +310,9 @@ struct ReceiptTriggerBindingGuideView: View {
             stepRow(3) {
                 Text("食指在背面上半部")
                     + Text("敲两下").bold()
-                    + Text("测试。")
+                    + Text("；首次弹窗请点「")
+                    + Text("始终允许").bold()
+                    + Text("」即可。")
             }
             hintRow {
                 Text("要「敲」不要摸；厚壳会减弱感应；平放桌面不触发。")
@@ -266,7 +336,9 @@ struct ReceiptTriggerBindingGuideView: View {
             }
             stepRow(3) {
                 Text("单点悬浮球").bold()
-                    + Text("测试。")
+                    + Text("测试；首次弹窗请点「")
+                    + Text("始终允许").bold()
+                    + Text("」即可。")
             }
             hintRow {
                 Text("悬浮球常驻屏幕；把「闲置时不透明度」调低可变淡，不碍眼。")
@@ -274,44 +346,94 @@ struct ReceiptTriggerBindingGuideView: View {
         }
     }
 
-    // MARK: - 第三步 · 日常这样用
+    // MARK: - 第三步 · 日常这样用（四格场景图解）
 
     private var usageCard: some View {
         guideCard {
-            cardTitle(number: "3", title: "日常这样用")
-            usageRow(icon: "barcode.viewfinder") {
-                Text("网购 / 扫码支付：").bold()
-                    + Text("停在成功页按一下，自动截屏入账。")
-            }
-            usageDivider
-            usageRow(icon: "camera") {
-                Text("纸质小票：").bold()
-                    + Text("触发后拍一张就行。")
-            }
-            usageDivider
-            usageRow(icon: "checkmark.circle.fill") {
-                Text("拿不准的进「待复核」").bold()
-                    + Text("；记错 10 分钟内可撤销。")
+            cardTitle(number: "3", title: "日常这样用（四类场景图解）")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                usageSceneCard(
+                    miniHeader: "支付成功",
+                    tag: "账单",
+                    tagColor: .holoToolAction,
+                    miniPreview: "¥38.00",
+                    title: "付款页 / 纸质小票",
+                    detail: "停在成功页按一下，可靠单笔直接记入账本。"
+                )
+                usageSceneCard(
+                    miniHeader: "群聊 / 通知",
+                    tag: "待办",
+                    tagColor: .holoToolInfo,
+                    miniPreview: "周五前提交复盘…",
+                    title: "聊天安排 / 取件码",
+                    detail: "直接落入 任务 → 收件箱 并拆子任务，自动附原图。"
+                )
+                usageSceneCard(
+                    miniHeader: "书摘 / 攻略",
+                    tag: "想法",
+                    tagColor: .holoToolAI,
+                    miniPreview: "“克制不是减少…”",
+                    title: "文章金句 / 探店图",
+                    detail: "不打断阅读，后台静默存想法并自动整理。"
+                )
+                usageSceneCard(
+                    miniHeader: "G123 车票",
+                    tag: "双落",
+                    tagColor: .holoToolSuccess,
+                    miniPreview: "12-05 · ¥553.00",
+                    title: "车票 / 演出订单",
+                    detail: "进统一复核卡，一次确认同时记账 + 建日程。"
+                )
             }
         }
     }
 
-    private var usageDivider: some View {
-        Divider()
-    }
+    private func usageSceneCard(
+        miniHeader: String,
+        tag: String,
+        tagColor: Color,
+        miniPreview: String,
+        title: String,
+        detail: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(miniHeader)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer(minLength: 2)
+                    Text(tag)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(tagColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(tagColor.opacity(0.14)))
+                }
+                Text(miniPreview)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolText)
+                    .lineLimit(1)
+            }
+            .padding(7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.holoToolSurface))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.holoToolBorder, lineWidth: 0.5))
 
-    private func usageRow(icon: String, @ViewBuilder text: () -> Text) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Color.holoPrimary)
-                .frame(width: 20)
-                .padding(.top, 2)
-            text()
-                .font(.system(size: 13))
-                .lineSpacing(3)
+            Text(title)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Color.holoToolText)
+            Text(detail)
+                .font(.system(size: 11))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 7)
+        .padding(9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.holoToolInset))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color.holoToolBorder, lineWidth: 0.5))
     }
 
     // MARK: - FAQ
@@ -335,7 +457,7 @@ struct ReceiptTriggerBindingGuideView: View {
         let item = Self.faqItems[index]
         return VStack(spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
+                withAnimation(HoloAnimation.standard) {
                     expandedFAQ = expanded ? nil : index
                 }
             } label: {
@@ -368,12 +490,11 @@ struct ReceiptTriggerBindingGuideView: View {
     }
 
     private static let faqItems: [(question: String, answer: String)] = [
-        ("按了没反应？", "确认勾选的是这条指令；背面要「敲」不是摸；快捷指令 App 底部可看运行记录。"),
-        ("提示「请先打开 Holo 完成设置」？", "Holo → 财务 → 设置 → 图片自动记账，开启「AI 图片识别」。"),
-        ("提示「今天的识别次数用完了」？", "次日自动恢复；图还在相册里，明天再触发一次。"),
-        ("运行了但没入账？", "去「图片自动记账」页看「最近结果」和「待复核」。"),
-        ("结果通知收不到？", "设置页打开「完成后通知我」，再到系统设置允许 Holo 通知。"),
-        ("不想绑按钮？", "对 Siri 说「用 Holo 记账」选图识别；或把指令「添加到主屏幕」。"),
+        ("判错类型或记错了怎么办？", "外部长按系统通知即可直接点「改存为待办/想法」或「撤回」；10 分钟内也能回「截图捕捉」配置中心的最近结果里一键撤回。"),
+        ("按了没反应？", "确认系统设置里勾选的是你新建的那条指令；背面要「敲」不是摸；首次弹窗请点「始终允许」；快捷指令 App 底部可看运行记录。"),
+        ("以前配的「识别图片并记账」还能用吗？", "完全保留兼容。只想专门记账，老指令一动不动；想同时记账、待办和想法，把第 2 步换成「用 Holo 识别图片」即可。"),
+        ("结果通知收不到？", "在「截图捕捉」打开「完成后通知我」，并允许系统通知。即使关闭通知，回到 Holo 顶部也有悬浮条播报结果。"),
+        ("不想绑侧边按钮或敲背面？", "可以把快捷指令「添加到主屏幕」当成桌面按钮；也可以对 Siri 说「用 Holo 识别图片」。"),
     ]
 
     // MARK: - 示意图（CSS 原型 1:1）

@@ -30,6 +30,7 @@ struct TaskPriorityLever: View {
 
     @State private var dragIndex: Int? = nil
     @State private var isDragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var effectiveIndex: Int? { isDragging ? dragIndex : selectedIndex }
     private var isSpecial: Bool { selectedIndex == nil }
@@ -44,7 +45,7 @@ struct TaskPriorityLever: View {
             labels
         }
         .opacity(isSpecial && dimsWhenNil ? 0.5 : 1)
-        .animation(.easeInOut(duration: 0.2), value: isSpecial)
+        .animation(HoloAnimation.quick, value: isSpecial)
     }
 
     private var header: some View {
@@ -111,7 +112,7 @@ struct TaskPriorityLever: View {
                                 .foregroundColor(.holoPrimary)
                         )
                         .position(x: width * Self.detents[ghost], y: geo.size.height / 2)
-                        .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6)))
                 }
                 // 实心滑块：拖动中微放大（捏住的实感），松手弹回
                 if let index = effectiveIndex {
@@ -133,9 +134,10 @@ struct TaskPriorityLever: View {
                         .position(x: width * Self.detents[index], y: geo.size.height / 2)
                 }
             }
-            .animation(.spring(response: 0.3, dampingFraction: 0.55), value: effectiveIndex)
-            .animation(.spring(response: 0.25, dampingFraction: 0.45), value: isDragging)
-            .animation(.easeInOut(duration: 0.2), value: isSpecial)
+            // 卡位跳档＝胶囊滑块落位（snappy 轻回弹）；捏住放大＝按压（quick）；减少动态效果直接切档
+            .animation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion), value: effectiveIndex)
+            .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: isDragging)
+            .animation(HoloAnimation.quick, value: isSpecial)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -185,14 +187,14 @@ struct TaskPriorityLever: View {
                         .font(.system(size: 11.5, weight: effectiveIndex == index ? .bold : .regular))
                         .foregroundColor(effectiveIndex == index ? .holoPrimary : .holoTextSecondary)
                         .frame(maxWidth: .infinity)
-                        .scaleEffect(effectiveIndex == index ? 1.06 : 1.0)
+                        .scaleEffect(effectiveIndex == index && !reduceMotion ? 1.06 : 1.0)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(effectiveIndex == index ? [.isSelected] : [])
             }
         }
-        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: effectiveIndex)
+        .animation(HoloAnimation.quick, value: effectiveIndex)
     }
 }
 
@@ -301,11 +303,12 @@ struct TaskClassificationLeverEditor: View {
                     Text("\(score)")
                         .font(.system(size: 21, weight: .bold, design: .rounded))
                         .foregroundColor(.holoPrimary)
+                        .contentTransition(.numericText(value: Double(score)))
                     Text("/9")
                         .font(.holoTinyLabel)
                         .foregroundColor(.holoTextPlaceholder)
                 }
-                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: score)
+                .animation(HoloAnimation.quick, value: score)
             } else {
                 Text(String(localized: "紧急分 — · 先判断重要性"))
                     .font(.holoTinyLabel)
@@ -337,6 +340,6 @@ struct TaskClassificationLeverEditor: View {
             RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
                 .fill(previewQuadrant.backgroundColor)
         )
-        .animation(.easeInOut(duration: 0.25), value: previewQuadrant)
+        .animation(HoloAnimation.standard, value: previewQuadrant)
     }
 }

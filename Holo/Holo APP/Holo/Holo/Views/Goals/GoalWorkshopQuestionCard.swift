@@ -71,7 +71,10 @@ struct GoalWorkshopQuestionCard: View {
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("说说你的情况…", text: $draft, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: HoloRadius.sm))
+                        .overlay(RoundedRectangle(cornerRadius: HoloRadius.sm).stroke(Color.holoToolBorder, lineWidth: 0.5))
                         .lineLimit(1...4)
                         .focused($focused)
                         .onSubmit(submit)

@@ -14,7 +14,7 @@ import CommonCrypto
 
 // MARK: - 负载主体
 
-struct VisualPlacementPayload: Equatable {
+nonisolated struct VisualPlacementPayload: Equatable {
     static let currentSchemaVersion = 1
 
     var schemaVersion: Int
@@ -258,7 +258,7 @@ extension VisualPlacementCoding {
 
 // MARK: - 素材类型（VisualAsset.kind 的值域）
 
-enum VisualAssetKind: String, Equatable {
+nonisolated enum VisualAssetKind: String, Equatable {
     case sticker
     case photo
     /// 未知 kind 只读占位（02 §4.2）

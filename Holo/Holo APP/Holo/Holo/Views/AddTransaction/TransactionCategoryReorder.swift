@@ -40,7 +40,7 @@ enum CategoryGridReorderFeel {
     static let liftShadowOpacity: Double = 0.25
     static let liftShadowRadius: CGFloat = 10
     /// 松手落座弹性
-    static let settleSpring: Animation = .spring(response: 0.4, dampingFraction: 0.6)
+    static let settleSpring: Animation = HoloAnimation.snappy
     /// 长按激活/结束后格点击的防误触锁定窗口（秒；习惯模块真机坑）
     static let interactionLockWindow: TimeInterval = 0.2
     /// 会话陈旧窗口（秒）：超过即视为手势回调已丢失，点击时刻自愈清场
@@ -384,7 +384,7 @@ struct ReorderableCategoryCell: View {
                     style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
                 )
                 .background(Circle().fill(iconColor.opacity(0.05)))
-                .frame(width: 48, height: 48)
+                .frame(width: 46, height: 46)
             Text(category.name)
                 .font(.system(size: 11))
                 .foregroundColor(.holoToolTextSecondary.opacity(0.6))
@@ -394,10 +394,17 @@ struct ReorderableCategoryCell: View {
 
     private func content(isDragging: Bool) -> some View {
         VStack(spacing: 6) {
-            CategoryIconBadge(iconName: category.icon, color: iconColor, diameter: 48, isSelected: isSelected)
+            CategoryIconBadge(iconName: category.icon, color: iconColor, diameter: 40)
+                // 选中：墨色双圈（纸色缝 + 墨色环），不再用橙/分类色描边
+                .padding(3)
+                .overlay {
+                    if isSelected {
+                        Circle().stroke(Color.holoToolText, lineWidth: 1.5)
+                    }
+                }
             Text(category.name)
-                .font(.system(size: 11))
-                .foregroundColor(isSelected ? .holoTextPrimary : .holoTextSecondary)
+                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
                 .lineLimit(1)
         }
         .onGeometryChange(for: CGFloat.self) { proxy in

@@ -119,6 +119,55 @@ class DeepLinkState: ObservableObject {
 
     // MARK: - Published Properties
 
+    /// 从任务原地语音发起的开放式求助上下文（进入对话页自动承接，聊完可一键写回该任务）
+    @Published var pendingTaskConsult: TaskConsultContext? = nil
+    /// 从「今天」快记抽屉发起的自动发送文本（进入对话页直接发出，免二次点击）
+    var pendingChatAutoSendText: String? = nil
+    /// 从「今天」快记抽屉发起的直接发图识图请求（进入对话页直接发图）
+    var pendingChatImage: (data: Data, caption: String)? = nil
+
+    func openChatAndAutoSend(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            navigate(to: .chat(prefill: nil))
+            return
+        }
+        pendingChatAutoSendText = trimmed
+        navigate(to: .chat(prefill: trimmed))
+    }
+
+    func openChatWithImage(_ imageData: Data, caption: String = "") {
+        let trimmed = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingChatImage = (imageData, trimmed)
+        navigate(to: .chat(prefill: trimmed.isEmpty ? nil : trimmed))
+    }
+
+    func consumePendingChatAutoSend() -> String? {
+        defer { pendingChatAutoSendText = nil }
+        return pendingChatAutoSendText
+    }
+
+    func consumePendingChatImage() -> (data: Data, caption: String)? {
+        defer { pendingChatImage = nil }
+        return pendingChatImage
+    }
+
+    func openTaskConsult(_ context: TaskConsultContext) {
+        pendingTaskConsult = context
+        var promptParts: [String] = []
+        if let due = context.dueDateText, !due.isEmpty {
+            promptParts.append("关于任务「\(context.taskTitle)」（\(due)）")
+        } else {
+            promptParts.append("关于任务「\(context.taskTitle)」")
+        }
+        if let desc = context.taskDescription?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
+            let shortDesc = String(desc.prefix(80))
+            promptParts.append("备注：\(shortDesc)")
+        }
+        promptParts.append(context.userQuestion)
+        navigate(to: .chat(prefill: promptParts.joined(separator: "，")))
+    }
+
     /// 待跳转的目标
     /// 设置后，HomeView 会自动打开对应模块，模块内部视图会自动弹出详情页
     @Published var pendingTarget: DeepLinkTarget?
@@ -147,20 +196,31 @@ class DeepLinkState: ObservableObject {
             "widget": widgetTarget.analyticsWidget,
             "action": "tap",
         ])
-        // 权益判断用本地快照（冷启动即从磁盘恢复，弱网不误判），不阻塞在网络刷新上——
-        // 否则点小组件拉起 App 后要等最多 30 秒服务端响应才导航；正式权益仍由
-        // 冷启动/回前台的既有刷新通道保持准确。
-        guard HoloEntitlementState.shared.isPlusActive else {
-            // 免费用户点小组件拉起：弹付费墙，购买成功才续跳到目标页。
-            // 直接关闭 = 放弃、回到原界面（2026-11-24 东林拍板「所见即所得」）——旧设计
-            // 关墙也续跳，表现为「一定要先看 Plus 页，关掉才看到要去的页面」。
+        // 锁定态小组件明确直达 Plus 付费墙
+        if widgetTarget == .plusPaywall {
             HoloPlusActionCoordinator.shared.requirePlus(
                 context: .desktopWidget,
-                resume: { self.navigate(to: DeepLinkTarget(widgetTarget)) }
+                resume: {}
             )
             return
         }
-        navigate(to: DeepLinkTarget(widgetTarget))
+        // 权益判断用本地快照（冷启动即从磁盘恢复，弱网不误判），不阻塞在网络刷新上——
+        // 快捷录入类小组件与控制中心按钮（requiresPlus == false）对免费用户直接放行；
+        // 数据与总览类小组件保留 Holo Plus 门禁，购买成功才续跳到目标页。
+        if widgetTarget.requiresPlus, !HoloEntitlementState.shared.isPlusActive {
+            HoloPlusActionCoordinator.shared.requirePlus(
+                context: .desktopWidget,
+                resume: {
+                    if let target = DeepLinkTarget(widgetTarget) {
+                        self.navigate(to: target)
+                    }
+                }
+            )
+            return
+        }
+        if let target = DeepLinkTarget(widgetTarget) {
+            navigate(to: target)
+        }
     }
 
     // MARK: - Initialization
@@ -169,8 +229,10 @@ class DeepLinkState: ObservableObject {
 }
 
 private extension DeepLinkTarget {
-    init(_ widgetTarget: HoloWidgetDeepLink) {
+    init?(_ widgetTarget: HoloWidgetDeepLink) {
         switch widgetTarget {
+        case .plusPaywall:
+            return nil
         case .ai(let voiceInput):
             self = .ai(voiceInput: voiceInput)
         case .addTransaction:

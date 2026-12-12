@@ -215,7 +215,7 @@ struct BillImportSection: View {
     @ViewBuilder
     private func skipStatsSection(_ billInfo: BillScanInfo) -> some View {
         if billInfo.skippedNoFlowCount > 0 || billInfo.skippedStatusCount > 0 {
-            Text("已跳过：不计收支 \(billInfo.skippedNoFlowCount) 条（零钱通/理财等）· 非成功状态 \(billInfo.skippedStatusCount) 条（退款/关闭等）。退款不会自动冲减此前导入的原交易。")
+            Text("已跳过：不计收支 \(billInfo.skippedNoFlowCount) 条（零钱通/理财等）· 非成功状态 \(billInfo.skippedStatusCount) 条（退款/关闭等）。微信「已退款(¥X)」的原消费会照常导入并自动关联退款；支付宝退款行会尽量配对到本账单里的原消费，配不上的才跳过，也不会冲减此前已导入的交易。")
                 .font(.system(size: 12))
                 .foregroundColor(.holoTextSecondary)
         }
@@ -321,6 +321,8 @@ struct BillPrivacyNoticeSheet: View {
             ScrollView {
                 BillPrivacyNoticeContent()
                     .padding(HoloSpacing.lg)
+                    // 弹层高度跟隐私说明正文走，避免窄屏或大字号下在半屏档被裁切
+                    .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle("数据与隐私说明")
@@ -333,7 +335,6 @@ struct BillPrivacyNoticeSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
     }
 }
 

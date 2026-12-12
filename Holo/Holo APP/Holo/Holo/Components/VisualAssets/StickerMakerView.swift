@@ -265,7 +265,7 @@ final class StickerMakerModel: ObservableObject {
     // MARK: - 修边
 
     func applyStroke(_ points: [CGPoint], erase: Bool, brush: CGFloat) {
-        guard var mask = occupancyMask, let working = workingImage else { return }
+        guard let mask = occupancyMask, let working = workingImage else { return }
         strokes.append((points, erase, brush))
         Self.paint(points: points, erase: erase, brush: brush,
                    on: mask, width: working.width, height: working.height)
@@ -386,10 +386,11 @@ final class StickerMakerModel: ObservableObject {
         Task.detached(priority: .userInitiated) { [weak self] in
             let image: CGImage? = Self.composePreview(subject: subject, mask: mask,
                                                       style: style, weight: weight)
+            let owner = self
             await MainActor.run {
-                guard let self, self.previewGeneration == generation else { return }
-                self.renderedPreview = image
-                self.isRenderingPreview = false
+                guard let owner, owner.previewGeneration == generation else { return }
+                owner.renderedPreview = image
+                owner.isRenderingPreview = false
             }
         }
     }
@@ -582,9 +583,15 @@ struct VisualAppearancePickerView: View {
             .alert(String(localized: "无法访问相机"),
                    isPresented: $cameraDenied) {
                 Button(String(localized: "去设置")) {
+                    #if canImport(UIKit)
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         UIApplication.shared.open(url)
                     }
+                    #else
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    #endif
                 }
                 Button(String(localized: "取消"), role: .cancel) {}
             } message: {
@@ -749,8 +756,8 @@ struct VisualAppearancePickerView: View {
                         groups: groups,
                         onAddGroup: { showNewGroupAlert = true }
                     )
-                    .onChange(of: libraryFilter) { _ in refreshLibrary() }
-                    .onChange(of: searchText) { _ in refreshLibrary() }
+                    .onChange(of: libraryFilter) { refreshLibrary() }
+                    .onChange(of: searchText) { refreshLibrary() }
 
                     if model.libraryAssets.isEmpty {
                         Text(pickerEmptyMessage)

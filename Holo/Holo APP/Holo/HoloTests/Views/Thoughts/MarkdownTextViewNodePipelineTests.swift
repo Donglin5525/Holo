@@ -1120,4 +1120,248 @@ final class MarkdownTextViewNodePipelineTests: XCTestCase {
 
         XCTAssertEqual(serialized, [.text(value: "#残缺Token")])
     }
+
+    // MARK: - 经典笔记 Markdown 语法往返与边界防吞
+
+    func testHeadingsRoundTripAndDoNotCollideWithTags() {
+        let markdown = "# 一级标题\n## 二级标题\n### 三级标题\n正文带 #工作/Holo 标签"
+        let attributed = MarkdownTextView.makeAttributedText(
+            from: RichContentSerializer.nodes(fromPlainText: markdown)
+        )
+        let serialized = MarkdownTextView.serializeNodes(from: attributed)
+
+        XCTAssertEqual(attributed.attribute(.holoHeadingLevel, at: 0, effectiveRange: nil) as? Int, 1)
+        XCTAssertEqual(RichContentSerializer.plainText(from: serialized), markdown)
+        XCTAssertNil(TriggerDetector.detect(text: "##" as NSString, cursor: 2))
+        XCTAssertNil(TriggerDetector.detect(text: "###" as NSString, cursor: 3))
+    }
+
+    func testInlineTagParserRejectsURLAnchorsAndCodeHashes() {
+        let doc = MarkdownParser.parse("看下 https://x.com#anchor 和 C#abc 还有 #工作/Holo")
+        guard let paragraph = doc.children.first as? ParagraphNode else {
+            return XCTFail("应解析为段落")
+        }
+        let tags = paragraph.children.compactMap { $0 as? InlineTagNode }.map(\.tagName)
+        XCTAssertEqual(tags, ["工作/Holo"])
+    }
+
+    func testChecklistBlockquoteHorizontalRuleCodeAndInlineSyntaxRoundTrip() {
+        let samples = [
+            "- [ ] 未完成事项\n- [x] 已完成事项",
+            "> 引用内容",
+            "前文\n---\n后文",
+            "包含 ~~删除线~~ 和 `let x = 1` 以及 [官网](https://example.com) 的正文",
+            "```\nlet a = 1\nlet b = 2\n```",
+            "• 一级\n  • 二级\n    • 三级",
+            "1. 第一步\n  1. 子步骤\n2. 第二步"
+        ]
+
+        for markdown in samples {
+            let nodes = RichContentSerializer.nodes(fromPlainText: markdown)
+            let attributed = MarkdownTextView.makeAttributedText(from: nodes)
+            let serialized = MarkdownTextView.serializeNodes(from: attributed)
+            XCTAssertEqual(
+                RichContentSerializer.plainText(from: serialized),
+                markdown,
+                "往返应保持一致: \(markdown)"
+            )
+        }
+    }
+
+    func testParserBoundaryGuardsPreventAccidentalMarkerSwallowing() {
+        let expressions = [
+            "2 * 3 * 4",
+            "前缀 **** 后缀",
+            "**",
+            "~~~~",
+            "foo_bar_baz"
+        ]
+        for expr in expressions {
+            let rendered = MarkdownTextView.makeAttributedText(from: [.text(value: expr)])
+            XCTAssertEqual(rendered.string, expr, "边界表达式不应被吞掉标记: \(expr)")
+            XCTAssertEqual(MarkdownParser.stripFormatting(expr), expr)
+        }
+
+        let boldItalic = MarkdownTextView.makeAttributedText(from: [.text(value: "***粗斜体***")])
+        XCTAssertEqual(boldItalic.string, "粗斜体")
+        XCTAssertEqual(boldItalic.attribute(.holoBold, at: 0, effectiveRange: nil) as? Bool, true)
+        XCTAssertEqual(boldItalic.attribute(.holoItalic, at: 0, effectiveRange: nil) as? Bool, true)
+    }
+
+    func testEditingRulesSpaceAndInlineTriggersAndOrderedRenumbering() {
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "-"),
+            .unorderedList(replaceUTF16Length: 1)
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "+"),
+            .unorderedList(replaceUTF16Length: 1)
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "1."),
+            .orderedList(startNumber: 1, replaceUTF16Length: 2)
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "• [ ]"),
+            .checklist(isChecked: false, indentLevel: 0, replaceUTF16Length: 5)
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "###"),
+            .heading(level: 3, replaceUTF16Length: 3)
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: ">"),
+            .blockquote(replaceUTF16Length: 1)
+        )
+        XCTAssertTrue(MarkdownEditingRules.isHorizontalRuleTrigger(line: "---"))
+
+        XCTAssertEqual(
+            MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "**加粗*", insertedChar: "*"),
+            .bold(replaceUTF16Length: 5, content: "加粗")
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "*斜体", insertedChar: "*"),
+            .italic(replaceUTF16Length: 3, content: "斜体")
+        )
+        XCTAssertNil(MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "2 * 3", insertedChar: "*"))
+        XCTAssertEqual(
+            MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "~~删除~", insertedChar: "~"),
+            .strikethrough(replaceUTF16Length: 5, content: "删除")
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "`code", insertedChar: "`"),
+            .inlineCode(replaceUTF16Length: 5, content: "code")
+        )
+
+        let infos = [
+            MarkdownEditingRules.OrderedListLineInfo(prefixRange: NSRange(location: 0, length: 3), kind: .ordered, indentLevel: 0, currentNumber: 1),
+            MarkdownEditingRules.OrderedListLineInfo(prefixRange: NSRange(location: 6, length: 3), kind: .ordered, indentLevel: 0, currentNumber: 5),
+            MarkdownEditingRules.OrderedListLineInfo(prefixRange: NSRange(location: 12, length: 3), kind: .ordered, indentLevel: 0, currentNumber: 6)
+        ]
+        let edits = MarkdownEditingRules.renumberedOrderedListEdits(lines: infos)
+        XCTAssertEqual(edits.map(\.replacement), ["2. ", "3. "])
+    }
+
+    func testToggleStyleAcrossMixedFormattingRunsPreservesOtherStyles() {
+        var boundText = ""
+        var triggerContext: EditorTriggerContext?
+        var selectedToken: HoloContentNode?
+        let textBinding = Binding(get: { boundText }, set: { boundText = $0 })
+        let coordinator = MarkdownTextView.Coordinator(
+            text: textBinding,
+            triggerContext: Binding(get: { triggerContext }, set: { triggerContext = $0 }),
+            selectedToken: Binding(get: { selectedToken }, set: { selectedToken = $0 })
+        )
+        let textView = UITextView()
+        let mixed = NSMutableAttributedString(
+            attributedString: MarkdownTextView.makeAttributedText(from: "普通{color:#EF4444}**红粗**{/color}尾部")
+        )
+        textView.attributedText = mixed
+        textView.selectedRange = NSRange(location: 0, length: mixed.length)
+        coordinator.perform(action: .toggleUnderline, on: textView, markdown: textBinding)
+
+        let rendered = textView.attributedText!
+        XCTAssertEqual(rendered.attribute(.holoColorHex, at: 2, effectiveRange: nil) as? String, "#EF4444")
+        XCTAssertEqual(rendered.attribute(.holoBold, at: 2, effectiveRange: nil) as? Bool, true)
+        XCTAssertEqual(rendered.attribute(.holoUnderline, at: 2, effectiveRange: nil) as? Bool, true)
+        XCTAssertNil(rendered.attribute(.holoColorHex, at: 0, effectiveRange: nil))
+    }
+
+    func testSmartPasteRulesDetectURLsMarkdownAndLineEndings() {
+        XCTAssertEqual(MarkdownEditingRules.normalizeLineEndings("a\r\nb\rc"), "a\nb\nc")
+
+        XCTAssertEqual(MarkdownEditingRules.detectWebURL(in: "https://apple.com"), "https://apple.com")
+        XCTAssertEqual(
+            MarkdownEditingRules.detectWebURL(in: "  http://localhost:8080/path\n"),
+            "http://localhost:8080/path"
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectWebURL(in: "https://en.wikipedia.org/wiki/Swift_(programming_language)"),
+            "https://en.wikipedia.org/wiki/Swift_%28programming_language%29"
+        )
+        XCTAssertNil(MarkdownEditingRules.detectWebURL(in: "hello world"))
+        XCTAssertNil(MarkdownEditingRules.detectWebURL(in: "ftp://a.com"))
+        XCTAssertNil(MarkdownEditingRules.detectWebURL(in: "https://a.com\nhttps://b.com"))
+        XCTAssertNil(MarkdownEditingRules.detectWebURL(in: "http://invalidhost"))
+
+        XCTAssertTrue(MarkdownEditingRules.canWrapSelectionAsLink(selectedText: "苹果官网"))
+        XCTAssertFalse(MarkdownEditingRules.canWrapSelectionAsLink(selectedText: "  "))
+        XCTAssertFalse(MarkdownEditingRules.canWrapSelectionAsLink(selectedText: "a\nb"))
+        XCTAssertFalse(MarkdownEditingRules.canWrapSelectionAsLink(selectedText: "含[括号]"))
+
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("普通文本\n第二行"), .plainText)
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("2 * 3 * 4"), .plainText)
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("foo_bar_baz"), .plainText)
+
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("含 **加粗** 和 `code`"), .inlineMarkdown)
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("[官网](https://apple.com)"), .inlineMarkdown)
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("记录 #工作/Holo"), .inlineMarkdown)
+
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("# 标题\n- 项目1\n- [ ] 待办"), .blockMarkdown)
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("> 引用"), .blockMarkdown)
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("---"), .blockMarkdown)
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("```\nlet x = 1\n```"), .blockMarkdown)
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("第一行 **加粗**\n第二行"), .blockMarkdown)
+
+        let pastedMarkdown = "# 粘贴标题\n包含 **加粗** 和 [维基](https://en.wikipedia.org/wiki/Swift_%28programming_language%29)\n- [ ] 检查清单\n> 引用一段"
+        let nodes = RichContentSerializer.nodes(fromPlainText: pastedMarkdown)
+        let attributed = MarkdownTextView.makeAttributedText(from: nodes)
+        let roundTripped = MarkdownTextView.serializeNodes(from: attributed)
+        XCTAssertEqual(RichContentSerializer.plainText(from: roundTripped), pastedMarkdown)
+    }
+
+    @MainActor
+    func testToolbarTriggerRollbackOnCursorMoveAndEndEditingPreservesTypedTag() {
+        var boundText = "正文"
+        var triggerContext: EditorTriggerContext?
+        var selectedToken: HoloContentNode?
+        let textBinding = Binding(get: { boundText }, set: { boundText = $0 })
+        let coordinator = MarkdownTextView.Coordinator(
+            text: textBinding,
+            triggerContext: Binding(get: { triggerContext }, set: { triggerContext = $0 }),
+            selectedToken: Binding(get: { selectedToken }, set: { selectedToken = $0 })
+        )
+        let textView = UITextView()
+        textView.attributedText = NSAttributedString(string: "正文", attributes: MarkdownTextView.baseAttributes)
+        textView.selectedRange = NSRange(location: 2, length: 0)
+
+        // 1. 工具栏插入 # 后把光标点回正文前面 → 自动撤回孤立的 "#"
+        coordinator.perform(action: .insertTriggerCharacter("#"), on: textView, markdown: textBinding)
+        XCTAssertEqual(textView.attributedText.string, "正文#")
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        coordinator.textViewDidChangeSelection(textView)
+        XCTAssertEqual(textView.attributedText.string, "正文")
+        XCTAssertEqual(boundText, "正文")
+
+        // 2. 再次插入 # 后直接结束编辑（例如点左上角关闭）→ 自动撤回孤立的 "#"
+        textView.selectedRange = NSRange(location: 2, length: 0)
+        coordinator.perform(action: .insertTriggerCharacter("#"), on: textView, markdown: textBinding)
+        XCTAssertEqual(textView.attributedText.string, "正文#")
+        coordinator.textViewDidEndEditing(textView)
+        XCTAssertEqual(textView.attributedText.string, "正文")
+        XCTAssertEqual(boundText, "正文")
+
+        // 3. 插入 # 后继续键入标签字，再移走光标 → 必须保留 "#灵感"
+        textView.selectedRange = NSRange(location: 2, length: 0)
+        coordinator.perform(action: .insertTriggerCharacter("#"), on: textView, markdown: textBinding)
+        let mutable = NSMutableAttributedString(attributedString: textView.attributedText)
+        mutable.append(NSAttributedString(string: "灵感", attributes: MarkdownTextView.baseAttributes))
+        textView.attributedText = mutable
+        textView.selectedRange = NSRange(location: mutable.length, length: 0)
+        coordinator.textViewDidChange(textView)
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        coordinator.textViewDidChangeSelection(textView)
+        XCTAssertEqual(textView.attributedText.string, "正文#灵感")
+
+        // 4. 英文词尾自动补空格的场景（"hello #"），移走光标同样整体撤回空格与 "#"
+        boundText = "hello"
+        textView.attributedText = NSAttributedString(string: "hello", attributes: MarkdownTextView.baseAttributes)
+        textView.selectedRange = NSRange(location: 5, length: 0)
+        coordinator.perform(action: .insertTriggerCharacter("#"), on: textView, markdown: textBinding)
+        XCTAssertEqual(textView.attributedText.string, "hello #")
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        coordinator.textViewDidChangeSelection(textView)
+        XCTAssertEqual(textView.attributedText.string, "hello")
+        XCTAssertEqual(boundText, "hello")
+    }
 }

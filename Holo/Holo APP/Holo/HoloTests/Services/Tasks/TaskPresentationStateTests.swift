@@ -35,11 +35,13 @@ final class TaskPresentationStateTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        UserDefaults.standard.removeObject(forKey: TaskViewMode.preferenceKey)
         UserDefaults.standard.removeObject(forKey: TaskCalendarMode.preferenceKey)
         UserDefaults.standard.removeObject(forKey: "taskPresentation.v1.calendarShowsCompleted")
     }
 
     override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: TaskViewMode.preferenceKey)
         UserDefaults.standard.removeObject(forKey: TaskCalendarMode.preferenceKey)
         UserDefaults.standard.removeObject(forKey: "taskPresentation.v1.calendarShowsCompleted")
         super.tearDown()
@@ -114,6 +116,17 @@ final class TaskPresentationStateTests: XCTestCase {
         XCTAssertEqual(TaskCalendarMode.loadPreferred(), .month)
         UserDefaults.standard.removeObject(forKey: TaskCalendarMode.preferenceKey)
         XCTAssertEqual(TaskCalendarMode.loadPreferred(), .month) // 首次默认月览
+    }
+
+    func testViewModePreferenceRoundTrip() {
+        let s1 = makeSession(2026, 10, 16)
+        XCTAssertEqual(s1.viewMode, .matrix)
+        s1.viewMode = .list
+        let s2 = makeSession(2026, 10, 16)
+        XCTAssertEqual(s2.viewMode, .list)
+        s2.viewMode = .calendar
+        let s3 = makeSession(2026, 10, 16)
+        XCTAssertEqual(s3.viewMode, .calendar)
     }
 
     func testShowsCompletedDefaultsOff() {

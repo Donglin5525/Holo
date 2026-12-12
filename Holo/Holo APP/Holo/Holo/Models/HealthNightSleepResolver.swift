@@ -22,7 +22,7 @@ import HealthKit
 // MARK: - 输入模型
 
 /// 睡眠记录来源（供用户核对）。name 如 "Watch" / "AutoSleep"。
-struct HealthSleepSource: Hashable, Sendable {
+nonisolated struct HealthSleepSource: Hashable, Sendable {
     let name: String
     let bundleID: String?
     let deviceName: String?
@@ -49,7 +49,7 @@ nonisolated struct HealthNightSample: Sendable, Equatable {
 /// 还原出的一段睡眠（主睡眠/小睡/其他睡眠/睡眠记录共用形状）。
 /// 「入睡 start」与「记录结束 asleepEnd」是可信睡着区间的首尾；
 /// 在床、起床等生活事实由 bedStart / sessionEnd 分开标注。
-struct HealthNightSession: Equatable, Sendable {
+nonisolated struct HealthNightSession: Equatable, Sendable {
     enum Kind: String, Sendable {
         case main        // 主睡眠
         case nap         // 小睡（整段落在白天窗口且短于阈值）
@@ -113,7 +113,7 @@ struct HealthNightSession: Equatable, Sendable {
 }
 
 /// 已证实的分期时长（小时）
-struct HealthNightStageHours: Equatable, Sendable {
+nonisolated struct HealthNightStageHours: Equatable, Sendable {
     var core: Double
     var deep: Double
     var rem: Double

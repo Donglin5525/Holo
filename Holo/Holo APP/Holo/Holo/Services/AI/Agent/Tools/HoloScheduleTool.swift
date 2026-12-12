@@ -12,7 +12,7 @@ import Foundation
 
 // MARK: - Value Types (tool-local)
 
-struct HoloScheduleToolEvent: Codable, Equatable, Sendable {
+nonisolated struct HoloScheduleToolEvent: Codable, Equatable, Sendable {
     var title: String
     var start: Date
     var end: Date

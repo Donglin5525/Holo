@@ -19,9 +19,34 @@ export const REPLAYABLE_COMPLETION_PURPOSES = new Set([
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_MAX_ENTRIES = 500;
 
-export function completionReplayKey({ deviceId, request }) {
+/**
+ * 重放缓存的「账号主体」（2026-12-09 想法语义跨设备复用）。
+ * 同一主体下的设备共享缓存；不同主体永不互相命中（各前缀不会撞串）。
+ * 优先级：apple_sub（同一 Apple ID 的设备互认）→ iCloud 账号哈希（客户端上报）→
+ * 已验证购买（originalTransactionId）→ 设备。
+ * iCloud 哈希来自客户端请求头 X-Holo-Account-Hint，是未经认证的自报值：只用来分桶，
+ * 且命中必须请求内容逐字相同（等于请求者本就持有该内容），伪造它拿不到任何自己没有的数据。
+ * apple_sub 排在购买之前，保证「不同 Apple 账号绝不互相命中」：同一张购买凭证若被不同
+ * Apple 账号的设备兑换，它们各自按自己的 apple_sub 隔离。
+ * entitlement 须是 entitlementResolver.resolve() 的结果（共享会员的设备也带着购买方交易号）。
+ */
+const ACCOUNT_HINT_PATTERN = /^[0-9a-f]{64}$/;
+
+export function replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore = null, accountHint = null }) {
+  const appleSub = appleDeviceLinkStore?.getAppleSub(deviceId);
+  if (appleSub) return `apple:${appleSub}`;
+  if (typeof accountHint === "string" && ACCOUNT_HINT_PATTERN.test(accountHint)) {
+    return `icloud:${accountHint}`;
+  }
+  if (entitlement?.originalTransactionId) {
+    return `purchase:${entitlement.environment ?? ""}:${entitlement.originalTransactionId}`;
+  }
+  return `device:${deviceId}`;
+}
+
+export function completionReplayKey({ deviceId, subject = null, request }) {
   const material = JSON.stringify([
-    deviceId,
+    subject ?? `device:${deviceId}`,
     request.purpose,
     request.model,
     request.temperature ?? null,
@@ -38,8 +63,8 @@ export function createCompletionReplayCache({
   maxEntries = DEFAULT_MAX_ENTRIES,
   now = () => Date.now(),
 } = {}) {
-  const completed = new Map(); // key → { result, expiresAt }；Map 插入序即 LRU 淘汰序
-  const inflight = new Map(); // key → Promise<result>
+  const completed = new Map(); // key → { result, expiresAt, deviceId }；Map 插入序即 LRU 淘汰序
+  const inflight = new Map(); // key → { promise, deviceId }
 
   function readCompleted(key) {
     const entry = completed.get(key);
@@ -48,31 +73,43 @@ export function createCompletionReplayCache({
       completed.delete(key);
       return null;
     }
-    return entry.result;
+    return entry;
   }
 
-  function store(key, result) {
+  function store(key, result, deviceId) {
     completed.delete(key);
-    completed.set(key, { result, expiresAt: now() + ttlMs });
+    completed.set(key, { result, expiresAt: now() + ttlMs, deviceId });
     while (completed.size > maxEntries) {
       completed.delete(completed.keys().next().value);
     }
   }
 
-  /// 返回 { result, source }：source = "upstream" | "cache" | "inflight"。
+  /// 返回 { result, source }：source = "upstream" | "cache" | "inflight" | "cross_device"。
+  /// 调用方传 deviceId 时，命中「另一台设备」算出的结果（缓存或并发合并）记为 "cross_device"；
+  /// 不传则沿用 cache/inflight 两种标签（旧调用口径不变）。
   /// 返回的 result 是深拷贝，调用方可就地修改（输出审核会改写 content）。
-  async function run(key, compute) {
+  async function run(key, compute, { deviceId = null } = {}) {
+    const labelFor = (ownerDeviceId, fallback) =>
+      deviceId && ownerDeviceId && ownerDeviceId !== deviceId ? "cross_device" : fallback;
+
     const cached = readCompleted(key);
-    if (cached) return { result: structuredClone(cached), source: "cache" };
+    if (cached) {
+      return { result: structuredClone(cached.result), source: labelFor(cached.deviceId, "cache") };
+    }
 
     const pending = inflight.get(key);
-    if (pending) return { result: structuredClone(await pending), source: "inflight" };
+    if (pending) {
+      return {
+        result: structuredClone(await pending.promise),
+        source: labelFor(pending.deviceId, "inflight"),
+      };
+    }
 
     const promise = compute();
-    inflight.set(key, promise);
+    inflight.set(key, { promise, deviceId });
     try {
       const result = await promise;
-      store(key, result);
+      store(key, result, deviceId);
       return { result: structuredClone(result), source: "upstream" };
     } finally {
       inflight.delete(key);

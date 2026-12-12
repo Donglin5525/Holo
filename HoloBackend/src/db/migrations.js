@@ -498,6 +498,88 @@ const MIGRATIONS = [
       ALTER TABLE discovery_runs ADD COLUMN failure_retryable INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    // 官网流量统计与下载来源归因（2026-11-30）：web_hits 记官网页面访问/下载按钮点击
+    // （IP+UA，无 cookie），install_attribution 记每台设备首次联网时的来源判定——
+    // 同 IP 在时间窗内点过「下载」即标记 install_source='web'（模糊匹配，见 webAnalytics.js）。
+    id: 27,
+    description: '官网埋点表 web_hits + 设备首次联网归因表 install_attribution',
+    up: `
+      CREATE TABLE IF NOT EXISTS web_hits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL CHECK (kind IN ('view','download')),
+        path TEXT NOT NULL DEFAULT '/',
+        referrer TEXT,
+        ip TEXT NOT NULL DEFAULT '',
+        user_agent TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_web_hits_ip_time ON web_hits (ip, kind, created_at);
+      CREATE INDEX IF NOT EXISTS idx_web_hits_created ON web_hits (created_at);
+      CREATE TABLE IF NOT EXISTS install_attribution (
+        device_id TEXT PRIMARY KEY,
+        ip TEXT NOT NULL DEFAULT '',
+        install_source TEXT NOT NULL DEFAULT 'unknown',
+        matched_hit_id INTEGER,
+        matched_at TEXT,
+        first_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_install_attribution_source
+        ON install_attribution (install_source, first_seen_at);
+    `,
+  },
+  {
+    // 跨端 Apple 账号与设备绑定表（2026-12-06）：同一 Apple ID 下的 iPhone / iPad / Mac 共享 Plus 权益
+    id: 28,
+    description: 'Apple 账号与设备绑定表 apple_device_links（跨端会员互通）',
+    up: `
+      CREATE TABLE IF NOT EXISTS apple_device_links (
+        device_id TEXT PRIMARY KEY,
+        apple_sub TEXT NOT NULL,
+        linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_apple_device_links_sub
+        ON apple_device_links(apple_sub);
+    `,
+  },
+  {
+    id: 29,
+    description: '会员额度账本增加单次动作积分权重列 cost（统一月度积分池）',
+    up: `
+      ALTER TABLE quota_action_ledger ADD COLUMN cost INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
+  {
+    id: 30,
+    description: 'ai_call_logs 增加 replay_source 列（命中重放缓存的来源：cache/inflight/cross_device；想法语义跨设备复用验收用，仅枚举标签不含内容）',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN replay_source TEXT;
+    `,
+  },
+  {
+    id: 31,
+    description: '崩溃与卡顿诊断报告表（2026-12-10 闪退上报）：iOS 经 MetricKit 取得的崩溃/卡顿调用栈原文与摘要，仅技术元数据不含用户内容，180 天滚动保留',
+    up: `
+      CREATE TABLE IF NOT EXISTS crash_reports (
+        id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        app_version TEXT,
+        build_channel TEXT,
+        device_model TEXT,
+        os_version TEXT,
+        summary TEXT,
+        payload TEXT,
+        received_at_ms INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_crash_reports_received
+        ON crash_reports (received_at_ms);
+      CREATE INDEX IF NOT EXISTS idx_crash_reports_device
+        ON crash_reports (device_id, timestamp_ms);
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

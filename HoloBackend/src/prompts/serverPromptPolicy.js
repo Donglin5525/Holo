@@ -57,6 +57,7 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   personal_context_request: "personal_context_request",
   personal_context_planning: "personal_context_planning",
   vision_extraction: "vision_extraction",
+  vision_capture: "vision_capture",
   matter_reconciliation: "matter_reconciliation",
   goal_workshop: "goal_workshop",
   matter_execution_plan: "matter_execution_plan",
@@ -68,6 +69,8 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   discovery_topic_v1: "discovery_topic_v1",
   // v4 洞察化（2026-11-20 方案 02-B2）：走通用 chat 网关（缓冲校验+SSE 心跳，见 app.js）
   discovery_insight_v2: "discovery_insight_v2",
+  // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：共用理解快照→当日建议与温和提醒
+  today_daily_brief: "today_daily_brief",
 });
 
 // 多语言输出指令（一期繁体/二期英文）：客户端随请求传 x-holo-language，
@@ -104,6 +107,8 @@ const LANGUAGE_ALLOWED_PURPOSES = new Set([
   "discovery_topic_v1",
   // v4 洞察（2026-11-20）：headline/insight 用户直接阅读 → 多语言
   "discovery_insight_v2",
+  // 新版「今天」每日编排（2026-12-06）：openingLine/items/avoidNote 用户直接阅读 → 多语言
+  "today_daily_brief",
 ]);
 
 // 个人档案通道（2026-11-01 东林拍板「档案=通用指令而非备注」）：
@@ -127,6 +132,8 @@ const PROFILE_CHANNEL_PURPOSES = new Set([
   "goal_workshop",
   "matter_execution_plan",
   "today_relief_plan",
+  "today_daily_brief",
+  "discovery_insight_v2",
   "discovery_candidate_v1",
   "discovery_verify_v1",
 ]);
@@ -255,9 +262,18 @@ export function promptTypeForPurpose(purpose) {
  * 与评测配置保持一致；purpose 注册表契约（缺配置即 PROMPT_NOT_FOUND）不变。
  */
 export function buildVisionExtractionMessages(userContentParts) {
-  const promptType = PURPOSE_PROMPT_TYPES.vision_extraction;
+  return buildVisionMessagesForPurpose("vision_extraction", userContentParts);
+}
+
+/** 全能截图捕捉（记账+任务+想法）：与 vision_extraction 同口径放用户消息位，不注入 persona preamble。 */
+export function buildVisionCaptureMessages(userContentParts) {
+  return buildVisionMessagesForPurpose("vision_capture", userContentParts);
+}
+
+function buildVisionMessagesForPurpose(purpose, userContentParts) {
+  const promptType = PURPOSE_PROMPT_TYPES[purpose];
   if (!promptType) {
-    throw new GatewayError("PROMPT_NOT_FOUND", "No server prompt is configured for vision_extraction", 503);
+    throw new GatewayError("PROMPT_NOT_FOUND", `No server prompt is configured for ${purpose}`, 503);
   }
   const prompt = getPrompt(promptType);
   if (!prompt?.content) {

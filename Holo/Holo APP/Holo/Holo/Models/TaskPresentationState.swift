@@ -38,9 +38,24 @@ enum TaskViewMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 异常持久值回日历（§3.2）；本版视图选择本就不持久化，防御原始值入口
+    /// 异常持久值回日历（§3.2）；防御原始值入口
     static func safe(_ raw: String?) -> TaskViewMode {
         TaskViewMode(rawValue: raw ?? "") ?? .calendar
+    }
+
+    /// 上次使用的任务视图偏好键（2026-12-03：跨会话记住四象限 / 列表 / 时间轴）
+    static let preferenceKey = "taskPresentation.v2.viewMode"
+
+    static func loadPreferred() -> TaskViewMode {
+        guard let raw = UserDefaults.standard.string(forKey: preferenceKey),
+              let mode = TaskViewMode(rawValue: raw) else {
+            return .matrix
+        }
+        return mode
+    }
+
+    func persist() {
+        UserDefaults.standard.set(rawValue, forKey: Self.preferenceKey)
     }
 }
 
@@ -69,8 +84,10 @@ enum TaskCalendarMode: String {
 @MainActor
 final class TaskPresentationSession: ObservableObject {
 
-    /// 默认四象限（2026-11-05 改版：任务页主面孔是四象限矩阵；日历/列表走右上菜单）
-    @Published var viewMode: TaskViewMode = .matrix
+    /// 记住上次打开的视图（四象限 / 列表 / 时间轴；首次默认四象限）
+    @Published var viewMode: TaskViewMode {
+        didSet { viewMode.persist() }
+    }
     /// 日历选中日（冷启动今天；同次打开保留）
     @Published private(set) var selectedDay: Date
     /// 展示月份锚点（与选中日所在月保持一致）
@@ -97,6 +114,7 @@ final class TaskPresentationSession: ObservableObject {
         self.startOfToday = today
         self.selectedDay = today
         self.displayedMonth = today
+        self.viewMode = TaskViewMode.loadPreferred()
         self.calendarMode = TaskCalendarMode.loadPreferred()
         self.calendarShowsCompleted = UserDefaults.standard.object(forKey: Self.showsCompletedKey) as? Bool ?? false
     }

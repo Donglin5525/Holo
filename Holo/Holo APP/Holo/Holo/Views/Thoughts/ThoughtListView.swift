@@ -125,6 +125,8 @@ struct ThoughtListView: View {
 
     /// 列表刷新节流任务（避免批量整理时通知风暴拖卡主线程）
     @State private var refreshTask: Task<Void, Never>?
+    /// 模块被常驻隐藏期间收到数据变更只标脏，恢复可见时再补刷
+    @State private var needsRefreshWhileHidden = false
     /// 标签 emoji 显示刷新 tick（2026-09-26 emoji 功能）
     @State private var emojiDisplayTick: Int = 0
     /// P0 卡片分级判定：用户认可标签集合（归一化 key），列表层一次查询避免逐卡片 N+1
@@ -346,7 +348,8 @@ struct ThoughtListView: View {
                 currentFilters = filters
                 loadThoughtsWithFilters()
             })
-                .presentationDetents([.medium])
+                // 日期区展开 + 整理状态 + 底部按钮接近半屏高，小屏/大字号下补全屏档
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showBatchOrganizeSheet) {
             batchOrganizeConfirmationSheet
@@ -483,6 +486,12 @@ struct ThoughtListView: View {
             // iCloud 云端数据到达：新设备上后台导入晚于首载，收到广播即刷新列表
             scheduleListRefreshAfterDataChange()
         }
+        .onChange(of: parentMotionSurfaceActive) { _, isActive in
+            if isActive && needsRefreshWhileHidden {
+                needsRefreshWhileHidden = false
+                scheduleListRefreshAfterDataChange()
+            }
+        }
         .onChange(of: drawerSelection) { _, newValue in
             // 外部筛选请求（如编辑器/详情页「查看标签」）只有想法列表能承载；
             // 用户停在知识树时先切回列表，再执行筛选重载。
@@ -511,10 +520,15 @@ struct ThoughtListView: View {
             scheduleSemanticSearch(newValue)
         }
         .onChange(of: thoughts) { _, updatedThoughts in
-            // 宽屏双栏：选中的想法被删除后右栏退回引导位（编辑器内联模式 dismiss() 不生效）
-            guard let selectedThoughtId,
-                  !updatedThoughts.contains(where: { $0.id == selectedThoughtId }) else { return }
-            self.selectedThoughtId = nil
+            if let currentId = selectedThoughtId {
+                // 宽屏双栏：选中的想法被删除后自动回落首条或空位
+                if !updatedThoughts.contains(where: { $0.id == currentId }) {
+                    self.selectedThoughtId = isWideLayout ? updatedThoughts.first?.id : nil
+                }
+            } else if isWideLayout, let firstId = updatedThoughts.first?.id {
+                // 宽屏双栏首次加载：默认自动选中第一条想法展示在右栏，避免大面积空白
+                self.selectedThoughtId = firstId
+            }
         }
     }
 
@@ -540,22 +554,16 @@ struct ThoughtListView: View {
         }
     }
 
-    /// 无选中时的引导位（设计稿②：编辑器常驻，不留白板）
+    /// 无选中时的引导位（纸本稀疏空态：衬线短句 + 下划线引导）
     private var detailPlaceholder: some View {
-        VStack(spacing: HoloSpacing.sm) {
-            Image(systemName: "square.and.pencil")
-                .font(.system(size: 30))
-                .foregroundColor(.holoTextPlaceholder)
-            Text("选一条想法打开")
-                .font(ThoughtLayout.body)
-                .foregroundColor(.holoToolTextSecondary)
-            Text("在左侧轻点卡片，在这里展开编辑")
-                .font(ThoughtLayout.secondary)
-                .foregroundColor(.holoTextPlaceholder)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HoloPaneEmptyState(
+            title: "还没有打开的想法",
+            message: "左侧轻点一张卡片，在这里阅读和编辑。",
+            actionTitle: "写一条想法",
+            actionShortcut: "⌘N",
+            action: { HoloShortcutBus.shared.post(.newItemAtCurrentModule) }
+        )
         .background(Color.holoToolBackground)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: - AI 归纳状态条
@@ -596,7 +604,7 @@ struct ThoughtListView: View {
                         .font(.system(size: 11))
                         .foregroundColor(.holoToolTextSecondary)
 
-                    Text("今日 AI 额度已用尽，剩余条目明天自动续做")
+                    Text("本月 AI 积分已用完，下月 1 日重置后自动续做")
                         .font(ThoughtLayout.secondary)
                         .foregroundColor(.holoToolTextSecondary)
 
@@ -740,6 +748,12 @@ struct ThoughtListView: View {
     /// 节流：批量整理每条完成都发通知，合并 500ms 后统一刷新，避免主线程卡顿；
     /// iCloud 云端数据到达广播也走同一条链路
     private func scheduleListRefreshAfterDataChange() {
+        guard parentMotionSurfaceActive else {
+            needsRefreshWhileHidden = true
+            refreshTask?.cancel()
+            return
+        }
+        needsRefreshWhileHidden = false
         refreshTask?.cancel()
         refreshTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -966,7 +980,7 @@ struct ThoughtListView: View {
             return
         }
         if orgQueue.dailyLimitHit {
-            HoloToastCenter.shared.show(String(localized: "今日 AI 额度已用尽，剩余条目明天自动续做"), type: .info)
+            HoloToastCenter.shared.show(String(localized: "本月 AI 积分已用完，下月 1 日重置后自动续做"), type: .info)
             return
         }
         if unprocessedCount == 0 {
@@ -1025,7 +1039,7 @@ struct ThoughtListView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundColor(.holoPrimary)
                     .font(.system(size: 12))
-                Text("后台串行整理，受每日配额限制，会占用今日 AI 额度（与聊天等共享，可能影响新想法当天的自动整理）；多余条目会在后续打开 App 时自动续做。")
+                Text("后台串行整理，会消耗本月 AI 积分（与对话、识图等共享月度积分池）；积分用完后将在下月 1 日重置并自动续做。")
                     .font(ThoughtLayout.secondary)
                     .foregroundColor(.holoToolTextSecondary)
             }
@@ -1063,62 +1077,48 @@ struct ThoughtListView: View {
             // 返回与其他根模块（财务/习惯/任务/长廊）同位最左；左缘右滑沿用全 App 返回手势。
             // 2026-10-22 挑刺修复：原 spacing:0 三钮零间距拥挤，且侧栏钮与标题重复同一动作——
             // 侧栏入口收敛进标题（图标表意），按钮热区统一 HoloIconButton 44pt。
-            HStack(spacing: HoloSpacing.xs) {
-                HoloIconButton(systemName: "chevron.left",
-                               title: "返回 Holo",
-                               showsSurface: true) {
-                    onBack()
-                }
-
-                Button {
-                    onOpenSidebar()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "sidebar.leading")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.holoToolTextSecondary)
-                        Text(sidebarScopeTitle)
-                            .font(ThoughtLayout.title)
-                            .foregroundColor(.holoToolText)
-                            .lineLimit(1)
+            HoloPageHeader(
+                title: sidebarScopeTitle,
+                style: .large,
+                kicker: HoloPageHeaderKicker.date(Date()),
+                onBack: { onBack() },
+                backAccessibilityLabel: String(localized: "返回 Holo")
+            ) {
+                HStack(spacing: HoloSpacing.xs) {
+                    HoloIconButton(systemName: "sidebar.leading",
+                                   title: "打开导航侧栏",
+                                   showsSurface: true) {
+                        onOpenSidebar()
                     }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "打开导航侧栏，当前范围：\(sidebarScopeTitle)"))
+                    .accessibilityLabel(String(localized: "打开导航侧栏，当前范围：\(sidebarScopeTitle)"))
 
-                Spacer()
-
-                if isWideLayout {
-                    Button {
-                        showAddThought = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text("新建")
-                                .font(ThoughtLayout.secondary.weight(.semibold))
+                    if isWideLayout {
+                        Button {
+                            showAddThought = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("新建")
+                                    .font(ThoughtLayout.secondary.weight(.semibold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .frame(height: 34)
+                            .background(Capsule().fill(Color.holoPrimary))
                         }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .frame(height: 34)
-                        .background(Capsule().fill(Color.holoPrimary))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "新增想法"))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "新增想法"))
-                }
 
-                HoloIconButton(systemName: "gearshape",
-                               title: "想法设置",
-                               showsSurface: true) {
-                    showThoughtSettings = true
+                    HoloIconButton(systemName: "gearshape",
+                                   title: "想法设置",
+                                   showsSurface: true) {
+                        showThoughtSettings = true
+                    }
+                    .accessibilityIdentifier("thoughts.settings.open")
                 }
-                .accessibilityIdentifier("thoughts.settings.open")
             }
-            .padding(.horizontal, ThoughtLayout.pageInset)
-            .padding(.vertical, HoloSpacing.sm)
-            .background(Color.holoToolBackground)
         } else {
             legacyHeaderView
         }

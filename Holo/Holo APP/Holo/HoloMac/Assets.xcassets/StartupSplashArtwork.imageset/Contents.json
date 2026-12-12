@@ -1,0 +1,16 @@
+{
+  "images": [
+    {
+      "filename": "StartupSplashArtwork.png",
+      "idiom": "iphone"
+    },
+    {
+      "filename": "splash-solid-bg.png",
+      "idiom": "ipad"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

@@ -169,7 +169,7 @@ struct HoloWaterfallChart: View {
         .opacity(dimmed ? 0.32 : 1)
         .contentShape(Rectangle())
         .onTapGesture {
-            withAnimation(.easeOut(duration: 0.18)) {
+            withAnimation(HoloAnimation.quick) {
                 selectedID = selectedID == row.item.id ? nil : row.item.id
             }
         }

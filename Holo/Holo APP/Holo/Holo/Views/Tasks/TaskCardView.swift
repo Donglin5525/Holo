@@ -467,6 +467,11 @@ struct TaskCardView: View {
     @ViewBuilder
     private func anniversarySourceBadge(_ anniversaryId: UUID) -> some View {
         if let anniversary = AnniversaryRepository.shared.anniversary(by: anniversaryId) {
+            let anniversaryColor = HoloEntityPalette.resolvedTypedEntityColor(
+                hex: anniversary.color,
+                defaultHex: anniversary.anniversaryType.defaultColor,
+                legacyDefaultHex: anniversary.anniversaryType.legacyDefaultColor
+            )
             HStack(spacing: 3) {
                 Image(systemName: anniversary.icon)
                     .font(.system(size: 10, weight: .medium))
@@ -474,10 +479,10 @@ struct TaskCardView: View {
                     .lineLimit(1)
             }
             .font(.holoTinyLabel)
-            .foregroundColor(Color(hex: anniversary.color))
+            .foregroundColor(anniversaryColor)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Color(hex: anniversary.color).opacity(0.12))
+            .background(anniversaryColor.opacity(0.12))
             .clipShape(Capsule())
             .onTapGestureIf(onNavigateToAnniversary != nil) {
                 HapticManager.selection()

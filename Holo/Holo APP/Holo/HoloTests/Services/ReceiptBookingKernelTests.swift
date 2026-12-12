@@ -10,9 +10,11 @@
 //
 
 import XCTest
+import AppIntents
 import CoreData
 import UserNotifications
 import UIKit
+import UniformTypeIdentifiers
 @testable import Holo
 
 @MainActor
@@ -160,6 +162,15 @@ final class ReceiptBookingKernelTests: XCTestCase {
             .needsReview([.reviewMultipleTransactions, .reviewTransferConfirm]),
             "多笔转账同样带转账确认原因"
         )
+        let mixedStatement = [
+            ReceiptBookingPolicyTransaction(amount: 500, typeIsIncome: true, confidenceAmount: 0.99, confidenceDirection: 0.99, confidencePaymentStatus: 0.99, isTransfer: true),
+            ReceiptBookingPolicyTransaction(amount: Decimal(string: "33.19")!, typeIsIncome: false, confidenceAmount: 0.99, confidenceDirection: 0.99, confidencePaymentStatus: 0.99, isTransfer: false),
+        ]
+        XCTAssertEqual(
+            ReceiptBookingPolicy.evaluate(input: makeInput(imageType: "payment_screenshot", transactions: mixedStatement), mode: .autoWhenSafe),
+            .needsReview([.reviewMultipleTransactions, .reviewTransferConfirm]),
+            "混合账单明细含个人转账笔同样带转账确认原因"
+        )
     }
 
     func testEmptyPersonalTransferRejectsByStatus() {
@@ -198,6 +209,150 @@ final class ReceiptBookingKernelTests: XCTestCase {
     func testBillableWithNoTransactionRejectsAsInvalidImage() {
         let decision = ReceiptBookingPolicy.evaluate(input: makeInput(transactions: []), mode: .autoWhenSafe)
         XCTAssertEqual(decision, .reject(.rejectInvalidImage))
+    }
+
+    // MARK: - 全额退款（契约 v5，2026-12-02 用户实报）
+
+    func testFullyRefundedBillRejectsWithDedicatedReason() {
+        // 消费账单已全额退款：后端清空交易并置 refunded，净支出为 0 不记账
+        let decision = ReceiptBookingPolicy.evaluate(
+            input: makeInput(paymentStatus: "refunded", transactions: []),
+            mode: .autoWhenSafe
+        )
+        XCTAssertEqual(decision, .reject(.rejectFullyRefunded))
+        XCTAssertEqual(
+            ReceiptBookingReason.rejectFullyRefunded.rejectionUserText,
+            String(localized: "这笔订单已全额退款，不用记账。"),
+            "拒识文案必须说清「已全额退款」，不得落成「没认出金额」误导重拍"
+        )
+    }
+
+    func testFullyRefundedRejectTextIsNotSwallowedByOtherEntryPoints() {
+        // 转账「没成」仍走专属码，不被全额退款码抢走
+        let returned = ReceiptBookingPolicy.evaluate(
+            input: makeInput(imageType: "personal_transfer", paymentStatus: "refunded", transactions: []),
+            mode: .autoWhenSafe
+        )
+        XCTAssertEqual(returned, .reject(.rejectTransferNotCompleted))
+        // 待付款/未完成支付仍各自归位
+        XCTAssertEqual(
+            ReceiptBookingPolicy.evaluate(input: makeInput(paymentStatus: "pending", transactions: []), mode: .autoWhenSafe),
+            .reject(.rejectPending)
+        )
+    }
+
+    // MARK: - 确认页名称优先级 + 金额搜索 + 退款反查原消费（2026-12-02 用户实报）
+
+    func testReceiptReviewPreferredNotePrioritizesProductOverCorporateMerchant() {
+        XCTAssertEqual(
+            ReceiptReviewDetailView.preferredNote(
+                itemNote: "高德打车",
+                merchant: "北京易行出行旅游有限公司",
+                transferCounterparty: nil
+            ),
+            "高德打车",
+            "单笔商品名必须优先于顶层商户全称"
+        )
+        XCTAssertEqual(
+            ReceiptReviewDetailView.preferredNote(
+                itemNote: "  ",
+                merchant: "瑞幸咖啡",
+                transferCounterparty: nil
+            ),
+            "瑞幸咖啡",
+            "无单笔商品名时回落整单商户名"
+        )
+        XCTAssertEqual(
+            ReceiptReviewDetailView.preferredNote(
+                itemNote: "十月房租",
+                merchant: "张三",
+                transferCounterparty: "张三"
+            ),
+            "张三",
+            "转账/红包保持对方名优先"
+        )
+    }
+
+    func testSearchTransactionsMatchesAmountExactPrefixAndNumericNote() async throws {
+        let account = try repo.addAccount(name: "测试搜索账户", type: .cash)
+        let hospital = try await repo.addTransaction(
+            amount: Decimal(string: "5000.00")!,
+            type: .expense,
+            category: subCategory,
+            account: account,
+            note: "解放军第九医学中心-消费"
+        )
+        let taxi = try await repo.addTransaction(
+            amount: Decimal(string: "13.75")!,
+            type: .expense,
+            category: subCategory,
+            account: account,
+            note: "高德打车"
+        )
+        let cardNote = try await repo.addTransaction(
+            amount: Decimal(string: "28.00")!,
+            type: .expense,
+            category: subCategory,
+            account: account,
+            note: "工行尾号1060充值"
+        )
+
+        let byExactInt = try await repo.searchTransactions(keyword: "5000")
+        XCTAssertTrue(byExactInt.contains(where: { $0.id == hospital.id }), "搜 5000 必须命中 5000.00")
+        XCTAssertFalse(byExactInt.contains(where: { $0.id == taxi.id }))
+
+        let bySignedCurrency = try await repo.searchTransactions(keyword: "-¥5,000")
+        XCTAssertTrue(bySignedCurrency.contains(where: { $0.id == hospital.id }), "带货币/符号/千分位应正常解析金额")
+
+        let byDecimalPrefix = try await repo.searchTransactions(keyword: "13.7")
+        XCTAssertTrue(byDecimalPrefix.contains(where: { $0.id == taxi.id }), "小数前缀 13.7 必须命中 13.75")
+
+        let byNumericNote = try await repo.searchTransactions(keyword: "1060")
+        XCTAssertTrue(byNumericNote.contains(where: { $0.id == cardNote.id }), "纯数字关键词也必须兼容名称含数字的记录")
+
+        let byName = try await repo.searchTransactions(keyword: "高德")
+        XCTAssertEqual(byName.map(\.id), [taxi.id])
+    }
+
+    func testRefundOriginStateResolvesLinkedDeletedAndNonRefund() async throws {
+        let account = try repo.addAccount(name: "测试退款溯源账户", type: .cash)
+        let origDate = Calendar.current.date(from: DateComponents(year: 2026, month: 8, day: 3))!
+        let original = try await repo.addTransaction(
+            amount: Decimal(string: "5000.00")!,
+            type: .expense,
+            category: subCategory,
+            account: account,
+            date: origDate,
+            note: "解放军第九医学中心-消费"
+        )
+        let refund = try await repo.addTransaction(
+            amount: Decimal(string: "1338.90")!,
+            type: .income,
+            category: subCategory,
+            account: account,
+            date: Date(),
+            note: "解放军第九医学中心-退款"
+        )
+        refund.refundOfTransactionId = original.id
+        try repo.context.save()
+
+        // 普通支出不显示关联原消费
+        XCTAssertNil(FinanceRefundOriginState.resolve(for: original, repository: repo))
+
+        // 关联原消费存活 → 返回完整摘要
+        let linked = FinanceRefundOriginState.resolve(for: refund, repository: repo)
+        guard case .linked(let summary) = linked else {
+            return XCTFail("关联退款应解析出原消费摘要，实际：\(String(describing: linked))")
+        }
+        XCTAssertEqual(summary.transactionID, original.id)
+        XCTAssertEqual(summary.name, "解放军第九医学中心-消费")
+        XCTAssertEqual(summary.amount, Decimal(string: "5000.00"))
+        XCTAssertEqual(summary.date, origDate)
+
+        // 原消费软删 → 返回 .deleted（菜单置灰提示「原消费已删除」，不死链）
+        original.deletedAt = Date()
+        try repo.context.save()
+        XCTAssertEqual(FinanceRefundOriginState.resolve(for: refund, repository: repo), .deleted)
     }
 
     func testLegacyContractAlwaysReviews() {
@@ -954,5 +1109,36 @@ final class ReceiptBookingKernelTests: XCTestCase {
             reason: .failureServer, retryable: true, userMessage: "")))
         XCTAssertFalse(serverFailure.contains("网络不可用"), "服务端故障不得报网络不可用：\(serverFailure)")
         XCTAssertTrue(serverFailure.contains("服务暂时不可用"), "服务端故障必须说明服务暂不可用：\(serverFailure)")
+    }
+
+    // MARK: - 快捷指令未收到有效图片防呆（2026-12-03 线上实锤：综合操作把「获取方向」文本传进来）
+
+    func testIntentFileHoloReadImageDataHandlesMemoryAndFileURL() throws {
+        // 1. 内存型 IntentFile 直接读取原始字节
+        let payload = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02])
+        let memoryFile = IntentFile(data: payload, filename: "receipt.jpg", type: .jpeg)
+        XCTAssertEqual(memoryFile.holoReadImageData(), payload)
+
+        // 2. 文件型 IntentFile 从磁盘路径读取
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("intent-file-test-\(UUID().uuidString).jpg")
+        try payload.write(to: tempURL)
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let diskFile = IntentFile(fileURL: tempURL, filename: "receipt.jpg", type: .jpeg)
+        XCTAssertEqual(diskFile.holoReadImageData(), payload)
+    }
+
+    func testUnreadableImageRejectReasonIsDistinctFromUnrecognizedAmount() {
+        // 快捷指令误传文本（如「面朝上」）→ 本地压图直接返回 nil，不调用后端
+        let textBytes = Data("面朝上".utf8)
+        XCTAssertNil(HoloVisionImagePipeline.compressedJPEG(from: textBytes))
+        XCTAssertNil(HoloVisionImagePipeline.compressedJPEG(from: Data()))
+
+        // 专属拒识码与文案：必须指向检查快捷指令截屏，不得误报「没认出可靠的金额」
+        let text = ReceiptBookingReason.rejectImageUnreadable.rejectionUserText
+        XCTAssertTrue(text.contains("没有收到有效图片"), "应明确告知未收到有效图片：\(text)")
+        XCTAssertTrue(text.contains("快捷指令"), "应引导排查快捷指令连接：\(text)")
+        XCTAssertFalse(text.contains("没认出可靠的金额"), "不得与 AI 拒识金额文案混淆：\(text)")
     }
 }

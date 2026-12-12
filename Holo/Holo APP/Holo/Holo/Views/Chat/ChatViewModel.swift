@@ -301,7 +301,7 @@ final class ChatViewModel: ObservableObject {
         pendingScenarioIntent = scenario
         lastScenarioPrefill = (title: scenario.title, question: scenario.question)
         // 用户点开场景即关注额度余量，顺手刷新一次（面板经 @ObservedObject 实时更新）
-        Task { [weak self] in
+        Task {
             await HoloSubscriptionService.shared.refreshStatus()
         }
     }
@@ -928,9 +928,8 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         await retryConfigurationLoadIfNeeded()
         await ensureChatRepositoryReady()
         guard let chatRepo = chatRepo else { return }
-        guard HoloAIFeatureFlags.aiDataProcessingConsentGranted else {
-            showConsentPrompt = true
-            return
+        if !HoloAIFeatureFlags.aiDataProcessingConsentGranted {
+            guard await HoloAIConsentCoordinator.shared.ensureConsent() else { return }
         }
         let caption = rawCaption.trimmingCharacters(in: .whitespacesAndNewlines)
         errorMessage = nil
@@ -1038,14 +1037,28 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             } catch {
                 guard self.activeStreamingMessageID == aiMessageId else { return }
                 self.logger.error("截图识别失败：\(error.localizedDescription)")
-                let userMessage: String
-                if let visionError = error as? HoloVisionExtractionService.VisionError {
-                    userMessage = visionError.userMessage
+                if let quotaError = error as? HoloQuotaError {
+                    self.errorMessage = quotaError.userMessage
+                    self.chatRepo?.finalizeMessage(
+                        aiMessageId,
+                        finalContent: quotaError.userMessage,
+                        intent: nil,
+                        extractedDataJSON: nil,
+                        parsedBatchJSON: nil,
+                        executionBatchJSON: nil,
+                        messageType: .quotaExhausted
+                    )
+                    Task { await HoloSubscriptionService.shared.refreshStatus() }
                 } else {
-                    userMessage = HoloAIUserErrorMapper.message(for: error)
+                    let userMessage: String
+                    if let visionError = error as? HoloVisionExtractionService.VisionError {
+                        userMessage = visionError.userMessage
+                    } else {
+                        userMessage = HoloAIUserErrorMapper.message(for: error)
+                    }
+                    self.errorMessage = userMessage
+                    self.chatRepo?.finishStreaming(aiMessageId, finalContent: userMessage)
                 }
-                self.errorMessage = userMessage
-                self.chatRepo?.finishStreaming(aiMessageId, finalContent: userMessage)
                 if self.activeStreamingMessageID == aiMessageId {
                     self.concludeStreamingSession(aiMessageId: aiMessageId)
                 }
@@ -1081,9 +1094,8 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
 
-        guard HoloAIFeatureFlags.aiDataProcessingConsentGranted else {
-            showConsentPrompt = true
-            return
+        if !HoloAIFeatureFlags.aiDataProcessingConsentGranted {
+            guard await HoloAIConsentCoordinator.shared.ensureConsent() else { return }
         }
 
         // 发送路由统一决策：显式场景 > 规划续答 > 草案待确认 > 常规意图识别。
@@ -1182,7 +1194,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
         currentTask = Task { [weak self] in
             guard let self = self else { return }
-            var keepsAgentMessageActive = false
+            let keepsAgentMessageActive = false
 
             do {
                 // 仅构建意图识别最小上下文（<10ms），避免全库串行无用功；
@@ -1593,95 +1605,6 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     progressPoller.cancel()
                     self.concludeStreamingSession(aiMessageId: aiMessageId)
                     return
-                    let rendered = await self.analysisService.runAnalysis(
-                        question: isWeeklyPlanning
-                            ? "汇总我最近一周的生活数据快照：任务完成与逾期、习惯打卡、支出结构、睡眠与活动、想法主题；列出其中显著的变化与异常（附数据依据）。不需要深挖单个域，快照汇总即可，供制定本周生活计划使用"
-                            : text,
-                        trigger: isWeeklyPlanning ? .weeklyPlanning : .userQuestion,
-                        sourceMessageID: aiMessageId,
-                        continuation: isWeeklyPlanning ? nil : continuation?.request
-                    )
-                    progressPoller.cancel()
-                    try Task.checkCancellation()
-                    // 额度耗尽走专属卡片（与普通聊天路径一致）：档位限制不是系统错误，
-                    // 渲染 QuotaExhaustedChatCard + "了解 Holo Plus"入口，不写 agentResultJSON。
-                    if case .quotaExhausted(let userMessage)? = rendered.failure {
-                        self.chatRepo?.finalizeMessage(
-                            aiMessageId,
-                            finalContent: userMessage,
-                            intent: processResult.firstIntent?.rawValue,
-                            extractedDataJSON: nil,
-                            parsedBatchJSON: nil,
-                            executionBatchJSON: nil,
-                            analysisContextJSON: nil,
-                            rawLogJSON: nil,
-                            agentResultJSON: nil,
-                            messageType: .quotaExhausted
-                        )
-                    } else if case .continuationUnavailable(let userMessage)? = rendered.failure {
-                        // 父结果不可用时不能降级成普通聊天后声称已经承接；
-                        // 诚实告知用户需要重新分析。
-                        self.chatRepo?.finalizeMessage(
-                            aiMessageId,
-                            finalContent: userMessage,
-                            intent: processResult.firstIntent?.rawValue,
-                            extractedDataJSON: nil,
-                            parsedBatchJSON: nil,
-                            executionBatchJSON: nil,
-                            analysisContextJSON: nil,
-                            rawLogJSON: nil,
-                            agentResultJSON: nil
-                        )
-                    } else if case .executionSuspended = rendered.failure {
-                        // 系统结束的是后台执行租约，不是用户任务本身。保留同一条 Agent 消息和
-                        // 停止入口，等待前台恢复链从 checkpoint 继续；不得额外发普通 chat。
-                        let preserved = await self.analysisService.syncRecoverableChatMessages(repository: self.chatRepo)
-                        // 恢复代次可能已在原请求返回前完成。只有同步后仍是活跃态才继续转圈；
-                        // completed 已回填为卡片时必须立即结束 streaming，避免 UI 假性卡住。
-                        keepsAgentMessageActive = preserved.contains(aiMessageId)
-                    } else if case .analysisFailed = rendered.failure {
-                        // 深度分析失败必须诚实落为可重试的 Agent 卡片。普通 chat 没有同一套
-                        // 数据读取与证据校验能力，拿它兜底会制造“看似回答、实际无依据”的双答案。
-                        let fallbackText = [rendered.title, rendered.summary]
-                            .filter { !$0.isEmpty }
-                            .joined(separator: "\n")
-                        self.chatRepo?.finalizeMessage(
-                            aiMessageId,
-                            finalContent: fallbackText,
-                            intent: processResult.firstIntent?.rawValue,
-                            extractedDataJSON: nil,
-                            parsedBatchJSON: nil,
-                            executionBatchJSON: nil,
-                            analysisContextJSON: nil,
-                            rawLogJSON: nil,
-                            agentResultJSON: Self.encodeAgentResult(rendered)
-                        )
-                    } else if isWeeklyPlanning {
-                        // 周计划：Agent 分析完成 → 生成服务组装结构化计划 → 计划卡消息
-                        await self.finalizeWeeklyPlanning(
-                            aiMessageId: aiMessageId,
-                            rendered: rendered,
-                            intent: processResult.firstIntent?.rawValue,
-                            userContext: userContext
-                        )
-                    } else {
-                        // 不再拍扁成单段文本：结构化存 agentResultJSON，由 AgentDeepAnalysisCard 渲染
-                        // fallback 文本用于历史回看/解码失败时退化展示（标题 + 摘要）
-                        let fallbackText = [rendered.title, rendered.summary]
-                            .filter { !$0.isEmpty }
-                            .joined(separator: "\n")
-                        self.chatRepo?.finalizeMessage(
-                            aiMessageId,
-                            finalContent: fallbackText,
-                            intent: processResult.firstIntent?.rawValue,
-                            extractedDataJSON: nil,
-                            parsedBatchJSON: nil,
-                            executionBatchJSON: nil,
-                            analysisContextJSON: nil,
-                            rawLogJSON: nil,
-                            agentResultJSON: Self.encodeAgentResult(rendered)
-                        )
-                    }
                 } else if processResult.shouldStreamChat {
                     // 发前预检：chat 池余量为 0 时不再发起流式请求（省一次必败的
                     // 网络往返和转圈等待），直接落额度卡片。余量缺失（nil）放行，
@@ -1721,6 +1644,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             consumer: .analysis
                         )
                         let memoryEnvelope = HoloMemoryContextEnvelope.render(memorySummary)
+                        // 诊断日志：只记数量，不记正文（分析路径不注入画像）
+                        Logger(subsystem: "com.holo.app", category: "MemoryInjection")
+                            .info("analysis 记忆注入：记忆条数=\(memorySummary.entries.count, privacy: .public) 已注入=\(!memoryEnvelope.isEmpty, privacy: .public)")
                         let analysisSystemContext = [contextJSON, memoryEnvelope.isEmpty ? nil : memoryEnvelope]
                             .compactMap { $0 }
                             .joined(separator: "\n\n")
@@ -2177,6 +2103,13 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         for id in orphanedIDs {
             chatRepo?.finishStreaming(id, finalContent: String(localized: "已停止生成"), messageType: .userCancelled)
         }
+        var cancelledCloudIDs = Set(orphanedIDs)
+        if let cancelledMessageID {
+            cancelledCloudIDs.insert(cancelledMessageID)
+        }
+        if !cancelledCloudIDs.isEmpty {
+            HoloCloudAnalysisService.shared.cancelActiveTasks(forMessageIDs: cancelledCloudIDs)
+        }
         // 关键修复：Agent 深度分析跑在 Scheduler 独立 Task 上（activeTasks[jobID]），
         // 与 chat 的 currentTask 是不同对象。此前只取消 currentTask 对 Agent 无效，
         // 导致点「停止」后分析继续跑到预算耗尽。这里显式取消 Scheduler 上活跃的用户任务。
@@ -2371,8 +2304,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         var affectedIds: Set<UUID> = []          // 删除态刷新（含软删除）
         var updatedFinanceIds: Set<UUID> = []    // 交易内容刷新（账本页编辑金额/分类/日期）
         var updatedTaskIds: Set<UUID> = []       // 任务内容刷新（任务页改名/改期）
+        var updatedAnniversaryIds: Set<UUID> = [] // 纪念日内容刷新
 
-        // 硬删除：Transaction、TodoTask 永久删除
+        // 硬删除：Transaction、TodoTask、Anniversary 永久删除
         if let deleted = userInfo[NSDeletedObjectsKey] as? Set<NSManagedObject> {
             for object in deleted {
                 if let transaction = object as? Transaction {
@@ -2381,10 +2315,25 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 if let task = object as? TodoTask {
                     affectedIds.insert(task.id)
                 }
+                if let anniversary = object as? Anniversary {
+                    affectedIds.insert(anniversary.id)
+                }
+                if let checkItem = object as? CheckItem, let task = checkItem.task {
+                    updatedTaskIds.insert(task.id)
+                }
             }
         }
 
-        // 更新：TodoTask（含软删除/改名/改期）；Transaction 此前未监听，导致账本页编辑后聊天卡不刷新
+        // 新增子条目：CheckItem 插入时联动所属任务卡片刷新
+        if let inserted = userInfo[NSInsertedObjectsKey] as? Set<NSManagedObject> {
+            for object in inserted {
+                if let checkItem = object as? CheckItem, let task = checkItem.task {
+                    updatedTaskIds.insert(task.id)
+                }
+            }
+        }
+
+        // 更新：TodoTask（含软删除/改名/改期）、Transaction、Anniversary、CheckItem
         if let updated = userInfo[NSUpdatedObjectsKey] as? Set<NSManagedObject> {
             for object in updated {
                 if let task = object as? TodoTask {
@@ -2392,21 +2341,31 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     updatedTaskIds.insert(task.id)
                 }
                 if let transaction = object as? Transaction {
+                    affectedIds.insert(transaction.id)
                     updatedFinanceIds.insert(transaction.id)
+                }
+                if let anniversary = object as? Anniversary {
+                    affectedIds.insert(anniversary.id)
+                    updatedAnniversaryIds.insert(anniversary.id)
+                }
+                if let checkItem = object as? CheckItem, let task = checkItem.task {
+                    updatedTaskIds.insert(task.id)
                 }
             }
         }
 
-        guard !affectedIds.isEmpty || !updatedFinanceIds.isEmpty || !updatedTaskIds.isEmpty else { return }
+        guard !affectedIds.isEmpty || !updatedFinanceIds.isEmpty || !updatedTaskIds.isEmpty || !updatedAnniversaryIds.isEmpty else { return }
 
         // 命中受影响实体的消息：按全量实体 ID 匹配（多卡消息每张卡各一个 ID）
         var affectedMessageIDs: Set<UUID> = []
         var financeRefreshIDs: Set<UUID> = []
         var taskRefreshIDs: Set<UUID> = []
+        var anniversaryRefreshIDs: Set<UUID> = []
         for message in messages {
             let financeIds = message.allLinkedEntityIds(for: .finance)
             let taskIds = message.allLinkedEntityIds(for: .task)
-            if affectedIds.contains(where: { financeIds.contains($0) || taskIds.contains($0) }) {
+            let anniversaryIds = message.allLinkedEntityIds(for: .anniversary)
+            if affectedIds.contains(where: { financeIds.contains($0) || taskIds.contains($0) || anniversaryIds.contains($0) }) {
                 affectedMessageIDs.insert(message.id)
             }
             if !updatedFinanceIds.isDisjoint(with: financeIds) {
@@ -2415,16 +2374,22 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             if !updatedTaskIds.isDisjoint(with: taskIds) {
                 taskRefreshIDs.formUnion(updatedTaskIds.intersection(taskIds))
             }
+            if !updatedAnniversaryIds.isDisjoint(with: anniversaryIds) {
+                anniversaryRefreshIDs.formUnion(updatedAnniversaryIds.intersection(anniversaryIds))
+            }
         }
 
         for messageID in affectedMessageIDs {
-            chatRepo?.refreshDeletionState(for: messageID, affectedCategories: [.finance, .task])
+            chatRepo?.refreshDeletionState(for: messageID, affectedCategories: [.finance, .task, .anniversary])
         }
         for transactionId in financeRefreshIDs {
             chatRepo?.refreshTransactionCard(transactionId: transactionId)
         }
         for taskId in taskRefreshIDs {
             chatRepo?.refreshTaskCard(taskId: taskId)
+        }
+        for anniversaryId in anniversaryRefreshIDs {
+            chatRepo?.refreshAnniversaryCard(anniversaryId: anniversaryId)
         }
     }
 
@@ -3086,7 +3051,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             HoloPlusActionCoordinator.shared.requirePlus(
                 context: .financeInstallment,
                 resume: { [weak self] in
-                    await self?.confirmPendingTransaction(from: message, itemID: itemID)
+                    self?.confirmPendingTransaction(from: message, itemID: itemID)
                 }
             )
             return
@@ -3502,12 +3467,20 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         )
     }
 
+    private static let transactionSyncDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
+
     /// AddTransactionSheet 编辑保存后，将待确认卡片标记为"已确认"（不重复创建交易）
     func dismissPendingCardAfterEdit(
         from message: ChatMessageViewData,
         itemID: String? = nil,
         createdTransaction: Transaction? = nil
     ) {
+        let repo = chatRepo ?? ChatMessageRepository.shared
         guard let batch = latestExecutionBatch(for: message.id) ?? message.executionBatch,
               let pendingIndex = batch.items.firstIndex(where: {
                 Self.isPendingFinanceItem($0) && (itemID == nil || $0.id == itemID)
@@ -3516,26 +3489,50 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         }
 
         let pending = batch.items[pendingIndex]
+        let originalCandidate = pending.renderData?["categoryCandidate"] ?? pending.renderData?["note"]
         var renderData = pending.renderData ?? [:]
         renderData["confirmationStatus"] = "confirmed"
+        var updatedIntent = pending.intent
 
-        // 如果 AddTransactionSheet 创建了交易，补全分类和实体关联信息
+        // 如果 AddTransactionSheet 创建了交易，同步用户在弹层里做的全部修改（金额、名称、分类、收支类型、日期、账户）
         if let tx = createdTransaction, let category = tx.category {
             let names = FinanceRepository.shared.resolveCategoryNames(from: category)
+            renderData["amount"] = tx.amount.stringValue
+            renderData["type"] = tx.type
+            updatedIntent = tx.transactionType == .income ? .recordIncome : .recordExpense
+
+            let dateString = Self.transactionSyncDateFormatter.string(from: tx.date)
+            renderData["date"] = dateString
+            renderData["transactionDate"] = dateString
+
+            let cleanedNote = InstallmentNoteSanitizer.clean(tx.note)
+            if let note = cleanedNote, !note.isEmpty {
+                renderData["note"] = note
+            } else {
+                renderData.removeValue(forKey: "note")
+                renderData.removeValue(forKey: "categoryCandidate")
+            }
+            if let accountName = tx.account?.name, !accountName.isEmpty {
+                renderData["accountName"] = accountName
+            } else {
+                renderData.removeValue(forKey: "accountName")
+            }
+
             renderData["primaryCategory"] = names.primary
             if let sub = names.sub {
                 renderData["subCategory"] = sub
+            } else {
+                renderData.removeValue(forKey: "subCategory")
             }
             renderData["entityType"] = "finance"
             renderData["entityId"] = tx.id.uuidString
             renderData["transactionId"] = tx.id.uuidString
 
-            // 标记为 AI 创建
-            markTransactionAsAICreated(tx.id, candidate: renderData["categoryCandidate"] ?? renderData["note"])
+            // 标记为 AI 创建（分类学习仍使用 AI 最初识别的候选词）
+            markTransactionAsAICreated(tx.id, candidate: originalCandidate)
 
             // 分类学习：将原始候选词映射到用户选择的正确分类
-            let candidate = renderData["categoryCandidate"] ?? renderData["note"]
-            if let candidateText = candidate, !candidateText.trimmingCharacters(in: .whitespaces).isEmpty {
+            if let candidateText = originalCandidate, !candidateText.trimmingCharacters(in: .whitespaces).isEmpty {
                 let txType: TransactionType = tx.transactionType
                 CategoryLearnedMapping.record(
                     candidate: candidateText,
@@ -3563,7 +3560,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         updatedItems[pendingIndex] = AIExecutionItem(
             id: pending.id,
             parseItemId: pending.parseItemId,
-            intent: pending.intent,
+            intent: updatedIntent,
             status: .success,
             summaryText: String(localized: "已确认并记录"),
             renderData: renderData,
@@ -3578,8 +3575,8 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             finalText: Self.confirmedFinalText(from: updatedItems)
         )
 
-        chatRepo?.updateMessage(message.id, content: updatedBatch.finalText)
-        chatRepo?.updateMessageMetadata(
+        repo.updateMessage(message.id, content: updatedBatch.finalText)
+        repo.updateMessageMetadata(
             message.id,
             intent: message.intent,
             extractedDataJSON: Self.encodeExtractedData(message.extractedDataDictionary),
@@ -3630,7 +3627,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     }
 
     private func latestExecutionBatch(for messageId: UUID) -> AIExecutionBatch? {
-        guard let msg = messages.first(where: { $0.id == messageId }) else { return nil }
+        guard let msg = (chatRepo?.messages ?? messages).first(where: { $0.id == messageId }) else { return nil }
         return msg.executionBatch
     }
 
@@ -4403,6 +4400,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
     /// 周期回放交给应用级协调器执行，页面销毁、息屏或冷启动都能从原消息继续。
     func startPeriodReplay(periodType: MemoryInsightPeriodType, start: Date, end: Date) async {
+        if !HoloAIFeatureFlags.aiDataProcessingConsentGranted {
+            guard await HoloAIConsentCoordinator.shared.ensureConsent() else { return }
+        }
         // 云端回放轨道的首次确认（v2：含健康摘要说明）：未同意时本次走本地，下次生效
         if HoloAIFeatureFlags.cloudDeepAnalysisEnabled,
            !HoloCloudAnalysisService.privacyConsented {
@@ -4486,6 +4486,16 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     }
 
     func startGoalPlanning(seedText: String?) {
+        // 进入目标规划即清掉已挂起的分析场景与面板，避免双模式横幅同时抢输入框
+        showAnalysisScenarioPanel = false
+        if pendingScenarioIntent != nil {
+            if let prefill = lastScenarioPrefill, inputText == prefill.question {
+                inputText = ""
+            }
+            pendingScenarioIntent = nil
+            lastScenarioPrefill = nil
+        }
+
         // 目标共创开闸时，旧入口直接指向新流程（同一会话）；关闸走原有链路
         if HoloAIFeatureFlags.goalWorkshopEnabled {
             goalWorkshopLaunch = .new(seedText: seedText)
@@ -4496,24 +4506,18 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             await ensureChatRepositoryReady()
             guard let chatRepo else { return }
 
-            // 额度预检（先验票再进场）：目标规划与日常对话共用 chat 池，
-            // 一次完整流程最多 3 轮追问 + 1 次草案生成。
-            // - 余量连「一问一草案」（2 次）都撑不起 → 落付费墙卡片，不进问答流程；
-            // - 余量跑不满 3 轮 → 按余量压缩追问轮数（宁可少问，不在用户认真作答后中途断）；
-            // - 余量数据缺失（nil）→ 放行默认轮数，由后端拦截 + 额度卡片兜底。
-            var planningMaxTurns = GoalPlanningSession.defaultMaxTurns
-            if let remaining = HoloEntitlementState.shared.quotas["chat"]?.remaining {
-                guard remaining > 1 else {
-                    _ = chatRepo.addMessage(
-                        role: "assistant",
-                        content: HoloQuotaError.goalPlanningExhaustedMessage(
-                            isPlusActive: HoloEntitlementState.shared.isPlusActive
-                        ),
-                        messageType: .quotaExhausted
-                    )
-                    return
-                }
-                planningMaxTurns = max(1, min(GoalPlanningSession.defaultMaxTurns, remaining - 1))
+            // 额度预检（按统一月度 AI 积分池）：余量为 0 时落付费墙卡片，不进问答流程；
+            // 不再按每日次数上限拦截或压缩追问轮数，余量不足由后端拦截 + 额度卡片兜底。
+            let planningMaxTurns = GoalPlanningSession.defaultMaxTurns
+            if HoloEntitlementState.shared.creditQuota.remaining <= 0 {
+                _ = chatRepo.addMessage(
+                    role: "assistant",
+                    content: HoloQuotaError.goalPlanningExhaustedMessage(
+                        isPlusActive: HoloEntitlementState.shared.isPlusActive
+                    ),
+                    messageType: .quotaExhausted
+                )
+                return
             }
 
             let userMessageId: UUID?

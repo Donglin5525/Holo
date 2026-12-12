@@ -62,10 +62,15 @@ struct ReceiptReviewDetailView: View {
             VStack(alignment: .leading, spacing: HoloSpacing.md) {
                 metaLine
                 if let pageReasonText {
-                    Text(pageReasonText)
-                        .font(.caption)
-                        .foregroundStyle(Color.orange)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.holoToolAction)
+                        Text(pageReasonText)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.holoToolText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if itemStates.count == 1 {
                     // 单笔：一张卡全字段一屏（编辑区带「原图角图 + 记这笔」头行）
@@ -84,13 +89,13 @@ struct ReceiptReviewDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
-            .padding(.horizontal, HoloSpacing.lg)
+            .padding(.horizontal, 22)
             .padding(.top, HoloSpacing.sm)
             .padding(.bottom, HoloSpacing.xl)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(
-            Color.holoSecondaryGroupedBackground
+            Color.holoToolBackground
                 .ignoresSafeArea()
         )
         .navigationTitle(itemStates.count > 1 ? Text("确认这几笔账") : Text("确认这笔账"))
@@ -108,17 +113,22 @@ struct ReceiptReviewDetailView: View {
         #endif
         .safeAreaInset(edge: .bottom) {
             actionButtons
-                .padding(.horizontal, HoloSpacing.lg)
+                .padding(.horizontal, 22)
                 .padding(.top, 10)
                 .padding(.bottom, 6)
-                .background(.ultraThinMaterial)
+                .background(
+                    Color.holoToolBackground
+                        .overlay(alignment: .top) { HoloHairlineDivider() }
+                )
         }
-        .confirmationDialog("删除这条待复核记录？", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
-            Button("删除", role: .destructive, action: deleteDraft)
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("草稿和暂存的证据图会被删除，且不会记账。")
-        }
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirmation,
+            title: String(localized: "删除这条待复核记录？"),
+            message: String(localized: "草稿和暂存的证据图会被删除，且不会记账。"),
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet,
+            onConfirm: deleteDraft
+        )
         .sheet(isPresented: $showEvidenceSheet) {
             ReceiptReviewEvidenceSheet(image: evidenceImage)
         }
@@ -140,8 +150,8 @@ struct ReceiptReviewDetailView: View {
     /// 多笔合计 2026-11-11 升级为列表卡头部汇总条，meta 行只留左侧（原型画板②）
     private var metaLine: some View {
         Text("识别于 \(ReceiptRecognizedTimeText.text(for: draft.createdAt))")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.system(size: 12))
+            .foregroundStyle(Color.holoToolTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -155,11 +165,11 @@ struct ReceiptReviewDetailView: View {
         card {
             VStack(spacing: 0) {
                 summaryHeader
-                Divider().overlay(Color.holoDivider)
+                HoloHairlineDivider()
                 ForEach($itemStates) { $state in
                     compactItemRow(for: $state)
                     if state.id != itemStates.last?.id {
-                        Divider().overlay(Color.holoDivider)
+                        HoloHairlineDivider()
                     }
                 }
                 mergeModeRow
@@ -190,12 +200,12 @@ struct ReceiptReviewDetailView: View {
         VStack(spacing: 0) {
             if let mergeGuardHint {
                 Text(mergeGuardHint.text)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, 9)
             }
-            Divider().overlay(Color.holoDivider)
+            HoloHairlineDivider()
             Button {
                 guard mergeGuardHint == nil else { return }
                 withAnimation(HoloAnimation.standard) {
@@ -211,11 +221,12 @@ struct ReceiptReviewDetailView: View {
                 HStack(spacing: 6) {
                     Image(systemName: mergeMode ? "arrow.turn.up.left" : "arrow.triangle.merge")
                         .font(.system(size: 14))
+                        .contentTransition(.symbolEffect(.replace))
                     Text(mergeMode ? "分开记" : "合并记为一笔")
-                        .font(.footnote.weight(.semibold))
+                        .font(.system(size: 14, weight: .medium))
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 38)
+                .frame(height: 44)
                 .foregroundStyle(modeRowTint)
             }
             .buttonStyle(.plain)
@@ -225,7 +236,7 @@ struct ReceiptReviewDetailView: View {
 
     private var modeRowTint: Color {
         if mergeGuardHint != nil { return Color.holoTextPlaceholder }
-        return mergeMode ? Color.holoTextSecondary : Color.holoPrimary
+        return mergeMode ? Color.holoToolTextSecondary : Color.holoToolText
     }
 
     /// 合并入口守卫：勾选笔方向混排/含转账时不可进入合并态（规则在 ReceiptReviewMerge）
@@ -241,28 +252,24 @@ struct ReceiptReviewDetailView: View {
             HStack(spacing: 9) {
                 Image(systemName: "photo")
                     .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.holoToolTextSecondary)
                 Text("查看原图核对")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundColor(.holoTextPrimary)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.holoToolText)
                     .fixedSize()
                 Text("仅在本机暂存，确认或删除后自动清理")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.holoToolTextSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.holoToolTextSecondary)
             }
-            .padding(.horizontal, 13)
-            .frame(height: 36)
+            .frame(height: 44)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.holoCardBackground)
-            )
+            .overlay(alignment: .bottom) { HoloHairlineDivider() }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -278,21 +285,24 @@ struct ReceiptReviewDetailView: View {
                 mergedCountTitle
             } else {
                 Text("\(includedStates.count) 笔待确认")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.holoToolTextSecondary)
             }
             Spacer()
             if showsSummaryTotal {
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text("¥")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.holoEditorialSerif(size: 18, bold: true))
                     Text(summaryTotalText)
-                        .font(.system(size: 24, weight: .heavy, design: .rounded))
+                        .font(.holoEditorialSerif(size: 30, bold: true))
+                        // 勾选/剔除时合计逐位滚到新值，看得出「这一笔加进来/减出去了」
+                        .contentTransition(.numericText())
                 }
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .foregroundStyle(includedStates.isEmpty ? Color.holoTextPlaceholder : Color.holoTextPrimary)
+                .foregroundStyle(includedStates.isEmpty ? Color.holoTextPlaceholder : Color.holoToolText)
+                .animation(HoloAnimation.quick, value: summaryTotalText)
             }
         }
         .padding(.top, 4)
@@ -304,15 +314,15 @@ struct ReceiptReviewDetailView: View {
     private var mergedCountTitle: some View {
         if includedStates.isEmpty {
             Text("先勾选要合并的账")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.holoToolTextSecondary)
         } else {
             Text("\(includedStates.count) 笔 · 合成 ")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.holoToolTextSecondary)
             + Text("1 笔")
-                .font(.footnote.weight(.heavy))
-                .foregroundStyle(Color.holoPrimary)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(Color.holoToolText)
         }
     }
 
@@ -432,7 +442,7 @@ struct ReceiptReviewDetailView: View {
         #if canImport(UIKit)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         #else
-        NSApp.sendAction(#selector(NSResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        NSApp?.keyWindow?.makeFirstResponder(nil)
         #endif
     }
 
@@ -440,8 +450,8 @@ struct ReceiptReviewDetailView: View {
         VStack(spacing: 10) {
             if let commitDisabledHint {
                 Text(commitDisabledHint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
             Button {
@@ -449,21 +459,14 @@ struct ReceiptReviewDetailView: View {
             } label: {
                 HStack(spacing: 8) {
                     if isCommitting {
-                        ProgressView().tint(.white)
+                        ProgressView().tint(Color.holoToolOnAction)
                     }
                     Text(commitButtonTitle)
-                        .font(.holoBody.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(canCommit ? Color.holoPrimary : Color.holoPrimary.opacity(0.4))
-                )
-                .foregroundStyle(Color.white)
             }
+            .buttonStyle(.holoPrimaryFullWidth)
             .disabled(!canCommit || isCommitting)
 
             // 低频操作收一行（2026-10-13 原型画板②：三按钮竖排≈250pt 吃掉小屏首屏）
@@ -472,16 +475,16 @@ struct ReceiptReviewDetailView: View {
                     dismiss()
                 } label: {
                     Text("稍后处理")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.holoToolTextSecondary)
                 }
                 .disabled(isCommitting)
-                Text("·").foregroundStyle(.tertiary)
+                Text("·").foregroundStyle(Color.holoToolTextSecondary)
                 Button {
                     showDeleteConfirmation = true
                 } label: {
                     Text("删除草稿")
-                        .font(.subheadline)
+                        .font(.system(size: 14))
                         .foregroundStyle(Color.holoToolError)
                 }
                 .disabled(isCommitting)
@@ -492,13 +495,9 @@ struct ReceiptReviewDetailView: View {
     }
 
     private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        // 无卡片：内容直落纸底（2026-12-01 与记一笔/账本首页同语言）
         VStack(alignment: .leading, spacing: 0) { content() }
-            .padding(HoloSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(Color.holoCardBackground)
-            )
     }
 
     // MARK: - 派生状态
@@ -604,6 +603,20 @@ struct ReceiptReviewDetailView: View {
         }
     }
 
+    /// 确认页名称预填顺序（2026-12-02 用户实报）：
+    /// 转账/红包用该笔对方名 > 单笔商品名/备注（避免顶层工商公司全称覆盖商品） > 整单商户名。
+    static func preferredNote(itemNote: String?, merchant: String?, transferCounterparty: String?) -> String {
+        if let counterparty = transferCounterparty?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !counterparty.isEmpty {
+            return counterparty
+        }
+        if let note = itemNote?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !note.isEmpty {
+            return note
+        }
+        return merchant?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
     // MARK: - 数据
 
     private func load() {
@@ -627,14 +640,12 @@ struct ReceiptReviewDetailView: View {
                     state.date = parsed
                 }
             }
-            // 名称预填：转账/红包用该笔自己的对方名（一图多笔各笔对方不同），
-            // 其余商户名优先（它就是这笔账在账本里的名字），无商户回退 AI 备注原文
-            let merchant = draft.merchant?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if let counterparty = item.transferCounterparty, !counterparty.isEmpty {
-                state.note = counterparty
-            } else {
-                state.note = merchant.isEmpty ? (item.note ?? "") : merchant
-            }
+            // 名称预填：转账/红包用该笔自己的对方名；其余单笔商品名优先，无则回落整单商户名
+            state.note = Self.preferredNote(
+                itemNote: item.note,
+                merchant: draft.merchant,
+                transferCounterparty: item.transferCounterparty
+            )
             // 账户建议（§25.2）：固定账户仍有效则整单预填；否则按该笔自己的渠道解析；再落默认
             if state.selectedAccountID == nil {
                 var suggested: UUID?
@@ -836,16 +847,22 @@ struct ReceiptReviewDetailView: View {
                 return
             }
 
+            let resultID = UUID()
+            let summary = summaryText(for: committedIDs.count, duplicates: duplicateCount)
             await ReceiptBookingResultStore.shared.append(result: .init(
-                id: UUID(), createdAt: Date(),
+                id: resultID, createdAt: Date(),
                 kind: .booked, reasonCode: nil,
-                summaryText: summaryText(for: committedIDs.count, duplicates: duplicateCount),
+                summaryText: summary,
                 transactionID: committedIDs.first,
                 additionalTransactionIDs: committedIDs.count > 1 ? Array(committedIDs.dropFirst()) : nil,
                 draftID: nil,
                 undoToken: committedIDs.isEmpty ? nil : UUID(),
                 usedDefaultAccount: false, undoneAt: nil
             ))
+            // 前台复核确认由用户当场完成：立即播报并落已播标记，
+            // 避免关掉 App 下次打开时被回前台兜底（ReceiptBookingResultSurfacer）延迟补弹。
+            ReceiptBookingResultSurfacer.acknowledge(resultID: resultID)
+            HoloToastCenter.shared.show(summary, type: .success, duration: 3)
             ReceiptBookingCoordinator.discardDraftFiles(draftID: draft.id)
             onFinished()
             dismiss()
@@ -902,7 +919,6 @@ struct ReceiptReviewDetailView: View {
             )
 
             var committedID: UUID?
-            var duplicateCount = 0
             do {
                 let result = try FinanceTransactionCommandService.shared.commit(
                     draft: draftToCommit, postNotification: false
@@ -915,8 +931,6 @@ struct ReceiptReviewDetailView: View {
                         draftID: draft.id,
                         transactionID: result.transactionID
                     )
-                } else {
-                    duplicateCount = 1
                 }
             } catch {
                 errorMessage = String(localized: "保存失败，请稍后重试。")
@@ -925,18 +939,22 @@ struct ReceiptReviewDetailView: View {
                 return
             }
 
+            let resultID = UUID()
+            let summary = committedID != nil
+                ? String(localized: "复核入账 1 笔 · \(included.count) 笔合并")
+                : summaryText(for: 0, duplicates: 1)
             await ReceiptBookingResultStore.shared.append(result: .init(
-                id: UUID(), createdAt: Date(),
+                id: resultID, createdAt: Date(),
                 kind: .booked, reasonCode: nil,
-                summaryText: committedID != nil
-                    ? String(localized: "复核入账 1 笔 · \(included.count) 笔合并")
-                    : summaryText(for: 0, duplicates: 1),
+                summaryText: summary,
                 transactionID: committedID,
                 additionalTransactionIDs: nil,
                 draftID: nil,
                 undoToken: committedID == nil ? nil : UUID(),
                 usedDefaultAccount: false, undoneAt: nil
             ))
+            ReceiptBookingResultSurfacer.acknowledge(resultID: resultID)
+            HoloToastCenter.shared.show(summary, type: .success, duration: 3)
             ReceiptBookingCoordinator.discardDraftFiles(draftID: draft.id)
             onFinished()
             dismiss()

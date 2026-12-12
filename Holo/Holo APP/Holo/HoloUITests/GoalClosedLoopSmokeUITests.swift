@@ -379,6 +379,11 @@ final class GoalClosedLoopSmokeUITests: XCTestCase {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "只读今天-原生无目标"; shot.lifetime = .keepAlways; add(shot)
         tasks.tap()
         XCTAssertTrue(app.buttons["todoAddFAB"].waitForExistence(timeout: 6), "查看全部任务进入原任务模块")
+        // 抽屉套抽屉整治（2026-11-30）：模块走首页深链整页打开，看板（全屏盖）必须收起——
+        // 不再把整个任务模块当弹窗叠在看板上（否则模块里每个弹窗都变成三层）
+        let headline = app.staticTexts["today-overview-headline"]
+        let kanbanClosed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: headline)
+        XCTAssertEqual(XCTWaiter().wait(for: [kanbanClosed], timeout: 8), .completed, "进入任务模块后看板应收起")
     }
 
     private func launchProgressApp() -> XCUIApplication {

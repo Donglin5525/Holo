@@ -18,35 +18,37 @@ struct AISettingsView: View {
 
     var body: some View {
         Form {
-            // Provider 选择
-            providerSection
+            Group {
+                // Provider 选择
+                providerSection
 
-            // 数据处理授权
-            dataProcessingConsentSection
+                // 数据处理授权
+                dataProcessingConsentSection
 
-            // API Key
-            apiKeySection
+                // API Key
+                apiKeySection
 
-            // 模型配置
-            modelConfigSection
+                // 模型配置
+                modelConfigSection
 
-            // 连接测试
-            testSection
+                // 连接测试
+                testSection
 
-            // Prompt 模板
-            promptSection
+                // Prompt 模板
+                promptSection
 
-            // 学习数据
-            mappingSection
+                // 学习数据
+                mappingSection
 
-            // 危险操作
-            dangerSection
+                // 危险操作
+                dangerSection
 
-            // Agent 调试（整个 AI 设置页仅存在于 Debug 构建）
-            agentDebugSection
+                // Agent 调试（整个 AI 设置页仅存在于 Debug 构建）
+                agentDebugSection
+            }
+            .listRowBackground(Color.holoToolSurface)
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.holoBackground)
+        .holoFormSurface()
         .navigationTitle("AI 设置")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
@@ -311,11 +313,11 @@ struct AISettingsView: View {
                         .frame(width: 28)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("分类学习映射")
+                        Text(String(localized: "AI 分类记忆"))
                             .font(.holoBody)
                             .foregroundColor(.holoTextPrimary)
 
-                        Text("查看和管理 AI 学习的分类映射")
+                        Text(String(localized: "记住你改过的商品与分类对应关系"))
                             .font(.system(size: 12))
                             .foregroundColor(.holoTextSecondary)
                     }

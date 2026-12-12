@@ -20,6 +20,13 @@ private enum SwipeConstants {
 
 private let snapAnimation = HoloAnimation.snappy
 
+/// 左滑自定义单键（标题 + SF Symbol + 动作）
+struct SwipeCustomAction {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+}
+
 // MARK: - SwipeActionView
 
 /// 通用左滑手势组件（露出归档/删除按钮）
@@ -37,6 +44,8 @@ struct SwipeActionView<Content: View>: View {
     let onPostpone: (() -> Void)?
     let onArchive: () -> Void
     let onDelete: () -> Void
+    /// 自定义单键模式（习惯行「专注」）：非 nil 时只显示这一个按钮，归档/删除/延期不出现
+    let customAction: SwipeCustomAction?
 
     @State private var offset: CGFloat = 0
     @State private var showDeleteConfirmation = false
@@ -51,7 +60,8 @@ struct SwipeActionView<Content: View>: View {
 
     /// 按钮数量决定展开宽度：延期(可选) + 归档 + 删除
     private var snapOpenOffset: CGFloat {
-        SwipeConstants.actionWidth * (onPostpone != nil ? 3 : 2)
+        if customAction != nil { return SwipeConstants.actionWidth }
+        return SwipeConstants.actionWidth * (onPostpone != nil ? 3 : 2)
     }
 
     /// 拉出进度（0...1），驱动操作按钮随手指自然浮现而非在 -0.5pt 硬切
@@ -75,6 +85,23 @@ struct SwipeActionView<Content: View>: View {
         self.onPostpone = onPostpone
         self.onArchive = onArchive
         self.onDelete = onDelete
+        self.customAction = nil
+    }
+
+    /// 单键自定义动作（习惯行左滑「专注」）。手势、手势锁、常驻模块摘除逻辑与任务行共用同一套。
+    init(
+        isRevealed: Binding<Bool>,
+        isEnabled: Bool = true,
+        customAction: SwipeCustomAction,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.isRevealed = isRevealed
+        self.isEnabled = isEnabled
+        self.content = content()
+        self.onPostpone = nil
+        self.onArchive = {}
+        self.onDelete = {}
+        self.customAction = customAction
     }
 
     // MARK: - Body
@@ -102,6 +129,10 @@ struct SwipeActionView<Content: View>: View {
                         isEnabled: effectiveSwipeEnabled,
                         snapOffset: snapOpenOffset
                     )
+                    #if canImport(UIKit)
+                    // iOS 17 的 PlatformViewHost 不随子 view hitTest==nil 穿透；UIKit 路径 pan 挂在 window 上，本层仅作 bounds 锚点
+                    .allowsHitTesting(false)
+                    #endif
                 )
         }
         .onChange(of: effectiveSwipeEnabled) { _, enabled in
@@ -126,7 +157,39 @@ struct SwipeActionView<Content: View>: View {
 
     // MARK: - Action Buttons
 
+    @ViewBuilder
     private var actionButtons: some View {
+        if let custom = customAction {
+            customButton(custom)
+        } else {
+            defaultButtons
+        }
+    }
+
+    private func customButton(_ custom: SwipeCustomAction) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                custom.action()
+                close()
+            } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: custom.systemImage)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundColor(Color.holoToolBackground)
+                    Text(custom.title)
+                        .font(.system(size: 10))
+                        .foregroundColor(Color.holoToolBackground)
+                }
+                .frame(width: SwipeConstants.actionWidth)
+                .frame(maxHeight: .infinity)
+                .background(Color.holoToolText)
+            }
+            .accessibilityIdentifier(offset < -0.5 ? "swipe-custom-revealed" : "swipe-custom")
+        }
+        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
+    }
+
+    private var defaultButtons: some View {
         HStack(spacing: 0) {
             if let onPostpone = onPostpone {
                 Button {
@@ -167,11 +230,7 @@ struct SwipeActionView<Content: View>: View {
                 }
                 .frame(width: SwipeConstants.actionWidth)
                 .frame(maxHeight: .infinity)
-                #if canImport(UIKit)
-                .background(Color(.systemGray6))
-                #else
-                .background(Color(nsColor: .controlBackgroundColor))
-                #endif
+                .background(Color.holoToolInset)
             }
             // 露出态标识随视觉露出翻转：闭合态幽灵按钮（opacity 0）在 iOS 26 的
             // XCUITest automation 树里仍存在且 isHittable 不可靠，手势门禁以
@@ -485,6 +544,7 @@ private struct SwipeGestureOverlay: View {
     let isRevealed: Binding<Bool>
     let isEnabled: Bool
     let snapOffset: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Color.clear
@@ -507,7 +567,7 @@ private struct SwipeGestureOverlay: View {
             .onEnded { value in
                 let predicted = value.predictedEndTranslation.width
                 let shouldOpen = predicted < -snapOffset / 2
-                withAnimation(snapAnimation) {
+                withAnimation(HoloAnimation.resolved(snapAnimation, reduceMotion: reduceMotion)) {
                     if shouldOpen != isRevealed.wrappedValue {
                         isRevealed.wrappedValue = shouldOpen
                     }

@@ -71,6 +71,10 @@ struct MacSyncVerifyView: View {
                 }
             }
             .formStyle(.grouped)
+            // 去系统灰底（与 iOS 侧 Form 同一口径，审美守门 R6）
+            .scrollContentBackground(.hidden)
+            .listRowBackground(Color.holoToolBackground)
+            .background(Color.holoToolBackground)
             .navigationTitle("Holo Mac · Phase A 验证")
             .task {
                 // 与 iOS 端 HoloApp 一致：先触发容器懒加载，再等 store 就绪后刷新读取
@@ -168,7 +172,7 @@ private struct RecentThoughtsList: View {
                 if thoughts.isEmpty {
                     Text("暂无想法").foregroundStyle(.secondary)
                 } else {
-                    ForEach(thoughts, id: \.objectID) { thought in
+                    ForEach(thoughts.renderable, id: \.objectID) { thought in
                         LabeledContent(titleText(of: thought)) {
                             Text(thought.createdAt, format: .relative(presentation: .named))
                                 .foregroundStyle(.secondary)

@@ -33,8 +33,41 @@ struct SpendingProjectsView: View {
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+            // macOS：页签名在窗口工具栏的分段控件里；「添加」进窗口工具栏，页内不占标题行
+            #if os(macOS)
+            Color.clear
+                .frame(width: 0, height: 0)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            showAdd = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel(String(localized: "添加固定支出"))
+                        .accessibilityIdentifier("finance.addSpendingProject")
+                    }
+                }
+            #else
+            HoloPageHeader(title: String(localized: "固定支出"), style: .compact, onBack: onBack) {
+                FinanceHeaderAddButton(
+                    accessibilityLabelText: String(localized: "添加固定支出"),
+                    accessibilityId: "finance.addSpendingProject"
+                ) { showAdd = true }
+            }
+            #endif
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
+                    #if os(macOS)
+                    FocusSegmented(
+                        items: Segment.allCases.map { ($0, $0.title) },
+                        selection: $selectedSegment
+                    )
+                    .frame(maxWidth: 260)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, HoloSpacing.md)
+                    #else
                     Picker("固定支出分类", selection: $selectedSegment) {
                         ForEach(Segment.allCases) { seg in
                             Text(seg.title).tag(seg)
@@ -42,6 +75,7 @@ struct SpendingProjectsView: View {
                     }
                     .pickerStyle(.segmented)
                     .padding(.bottom, HoloSpacing.md)
+                    #endif
 
                     if selectedSegment == .recurring {
                         recurringContent
@@ -51,38 +85,26 @@ struct SpendingProjectsView: View {
                 }
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.top, HoloSpacing.sm)
-                // 底部避让：财务底栏实测高 122pt，保证最后一行可完整滚出
+                // 底部避让：财务底栏实测高 122pt，保证最后一行可完整滚出；macOS 无底栏
+                #if os(macOS)
+                .padding(.bottom, 36)
+                #else
                 .padding(.bottom, 120)
+                #endif
+                .holoContentColumn(paintsBackground: false)
+            }
             }
             .background(Color.holoToolBackground)
-            .navigationTitle("固定支出")
             #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.holoToolBackground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             #endif
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                    Button(action: onBack) {
-                        Image(systemName: "chevron.left")
-                            .holoIconSize(.md, weight: .semibold)
-                            .foregroundStyle(Color.holoToolText)
-                    }
-                }
-                ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                    Button { showAdd = true } label: {
-                        Image(systemName: "plus")
-                            .holoIconSize(.md, weight: .medium)
-                            .foregroundStyle(Color.holoToolText)
-                    }
-                }
-            }
             .sheet(isPresented: $showAdd) {
                 AddSpendingProjectSheet(
                     initialMode: selectedSegment == .asset ? .asset : .subscription
                 ) {
                     reloadListOnly()
                 }
+                .holoSheetWidth(.form)
             }
             .task { syncAndReload() }
             .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in reloadListOnly() }
@@ -315,9 +337,11 @@ struct SpendingProjectsView: View {
                         .font(.holoCaption)
                         .foregroundStyle(Color.holoToolTextSecondary)
                     Spacer()
-                    Image(systemName: showPausedList ? "chevron.up" : "chevron.down")
+                    // 箭头随展开转向（同一符号旋转，不做换图闪切）
+                    Image(systemName: "chevron.down")
                         .holoIconSize(.xs)
                         .foregroundStyle(Color.holoToolTextSecondary)
+                        .rotationEffect(.degrees(showPausedList ? 180 : 0))
                 }
                 .padding(.vertical, 14)
                 .contentShape(Rectangle())

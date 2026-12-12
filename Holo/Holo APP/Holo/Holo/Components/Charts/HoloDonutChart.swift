@@ -1,6 +1,10 @@
 import SwiftUI
 import Charts
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct HoloDonutSegment: Identifiable {
     let id: String
@@ -14,22 +18,42 @@ struct HoloDonutChart: View {
     let segments: [HoloDonutSegment]
     let selectedID: String?
     var centerText = ""
+    /// 未选中时圆环中心顶部标题（默认「合计」，财务可传「本期支出」「本期收入」或下钻父分类名）
+    var centerIdleTitle: String = String(localized: "合计")
+    /// 未选中时圆环中心第三行辅助文字（如「共 53 笔」）；nil 不显示
+    var centerSubtitle: String? = nil
+    /// 选中某扇区时圆环中心第三行辅助文字（如「36.1% · 24 笔」）；nil 不显示
+    var focusedSubtitle: ((HoloDonutSegment) -> String)? = nil
+    /// 圆环正中数字走 New York 衬线主角体（对齐 1.2 纸本编辑风）
+    var usesHeroSerifNumber = true
+    /// 所有标签统一放在环外引导线末端，保持 0.68 细环带纯净无字（2026-12-01 方案 A 原型拍板）
+    var outerLabelsOnly = true
+    /// 选中某扇区时其余扇区柔和退淡，突出焦点
+    var dimsUnfocused = true
     var showsList = true
     /// 环外引导线标注（名称/占比示意线）。2026-11-01 东林反馈找回：
     /// 10-17 组件化时旧自绘版「名称在环内 + 引导线 + 占比在环外」被原生 SectorMark 替换后遗失，
     /// 图例又被隐藏，颜色与内容失去对应。引导线与标注由本组件统一承担（图表规范：唯一实现）。
     var showsLeaderLabels = true
     var onSelect: ((String?) -> Void)? = nil
+    @Environment(\.colorScheme) private var colorScheme
     @State private var inspectedID: String?
     private var focused: String? { selectedID ?? inspectedID }
     private var total: Double { segments.reduce(0) { $0 + $1.weight } }
+    private var focusedSegment: HoloDonutSegment? {
+        guard let focused else { return nil }
+        return segments.first { $0.id == focused }
+    }
 
     var body: some View {
+        let dimmedSectorOpacity: Double = colorScheme == .dark ? 0.38 : 0.30
         VStack(spacing: 12) {
             Chart(segments) { segment in
+                let isDimmed = dimsUnfocused && focused != nil && focused != segment.id
                 SectorMark(angle: .value("占比", segment.weight), innerRadius: .ratio(0.68), angularInset: 1.5)
                     .cornerRadius(3)
                     .foregroundStyle(segment.color)
+                    .opacity(isDimmed ? dimmedSectorOpacity : 1)
                     .annotation(position: .overlay) {
                         // 引导线模式下选中态由末端标签高亮表达，小圆点只在无标注时兜底
                         if focused == segment.id && !showsLeaderLabels {
@@ -47,12 +71,29 @@ struct HoloDonutChart: View {
                 plot.padding(.vertical, showsLeaderLabels ? 20 : 0)
             }
             .chartBackground { _ in
-                VStack(spacing: 3) {
-                    Text(segments.first { $0.id == focused }?.name ?? "合计")
-                        .font(.caption).foregroundStyle(Color.holoToolTextSecondary)
-                    Text(segments.first { $0.id == focused }?.valueText ?? centerText)
-                        .font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(Color.holoToolText)
-                }.padding(24).allowsHitTesting(false)
+                VStack(spacing: 2) {
+                    Text(focusedSegment?.name ?? centerIdleTitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                    Text(focusedSegment?.valueText ?? centerText)
+                        .font(usesHeroSerifNumber ? .holoHeroNumber(size: 20) : .title2.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.62)
+                        .contentTransition(.numericText())
+                    if let sub = activeCenterSubtitle {
+                        Text(sub)
+                            .font(.system(size: 10.5))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                }
+                .padding(.horizontal, 26)
+                .allowsHitTesting(false)
             }
             .chartOverlay { proxy in
                 GeometryReader { geometry in
@@ -61,20 +102,26 @@ struct HoloDonutChart: View {
                         ZStack {
                             if showsLeaderLabels {
                                 DonutLeaderLabelCanvas(segments: segments, focused: focused,
+                                                       outerLabelsOnly: outerLabelsOnly,
+                                                       dimsUnfocused: dimsUnfocused,
                                                        plotFrame: frame, canvasSize: geometry.size)
                                     .allowsHitTesting(false)
                                     .accessibilityHidden(true)
                             }
-                            DirectionalChartGestureOverlay(onChanged: { select($0, frame: frame) }, onEnded: { _ in }, onCancelled: {},
-                                                           onTap: { select($0, frame: frame) })
+                            DirectionalChartGestureOverlay(
+                                onChanged: { select($0, frame: frame, allowToggleClear: false) },
+                                onEnded: { _ in },
+                                onCancelled: {},
+                                onTap: { select($0, frame: frame, allowToggleClear: true) }
+                            )
                         }
                     }
                 }
             }
-            .frame(height: 200)
+            .frame(height: 214)
             if showsList {
             ForEach(segments) { segment in
-                Button { apply(segment.id) } label: {
+                Button { apply(segment.id, toggleIfSame: true) } label: {
                     HStack(spacing: 8) {
                         Circle().fill(segment.color).frame(width: 8, height: 8)
                         Text(segment.name).foregroundStyle(Color.holoToolText)
@@ -94,41 +141,71 @@ struct HoloDonutChart: View {
         .onChange(of: selectedID) { _, id in inspectedID = id }
     }
 
+    private var activeCenterSubtitle: String? {
+        if let seg = focusedSegment {
+            return focusedSubtitle?(seg)
+        }
+        return centerSubtitle
+    }
+
     private func percentage(_ segment: HoloDonutSegment) -> String {
         String(format: "%.1f%%", total > 0 ? segment.weight / total * 100 : 0)
     }
 
-    private func select(_ point: CGPoint, frame: CGRect) {
+    private func select(_ point: CGPoint, frame: CGRect, allowToggleClear: Bool) {
         let dx = point.x - frame.midX, dy = point.y - frame.midY
         let radius = min(frame.width, frame.height) / 2
         let distance = hypot(dx, dy)
-        guard distance >= radius * 0.68, distance <= radius, total > 0 else { return }
+        // 点圆环中心空白区域可快速取消选中恢复全览
+        if distance < radius * 0.68 {
+            if allowToggleClear, focused != nil {
+                clearSelection()
+            }
+            return
+        }
+        guard distance <= radius, total > 0 else { return }
         var angle = atan2(dy, dx) + .pi / 2
         if angle < 0 { angle += .pi * 2 }
         let weight = angle / (.pi * 2) * total
         var cumulative = 0.0
         for segment in segments {
             cumulative += segment.weight
-            if weight <= cumulative { apply(segment.id); return }
+            if weight <= cumulative { apply(segment.id, toggleIfSame: allowToggleClear); return }
         }
     }
 
-    private func apply(_ id: String) {
-        guard inspectedID != id else { return }
-        inspectedID = id
+    private func apply(_ id: String, toggleIfSame: Bool) {
+        if focused == id {
+            if toggleIfSame {
+                clearSelection()
+            }
+            return
+        }
+        withAnimation(HoloAnimation.quick) {
+            inspectedID = id
+        }
         onSelect?(id)
+    }
+
+    private func clearSelection() {
+        withAnimation(HoloAnimation.quick) {
+            inspectedID = nil
+        }
+        onSelect?(nil)
     }
 }
 
 // MARK: - 引导线标注层
 
 /// 环形图引导线：扇区外缘 → 折点 → 水平段 → 末端「名称+占比」。
-/// 布线策略沿用 10-17 之前自绘版：跨度足够且名字整个落得进环带的扇区，名称画进环带（末端只标占比）；
-/// 长名（如任务清单名）落不进环带则并入末端文本，末端再放不下按宽截断加省略号；
+/// 默认 `outerLabelsOnly = true`：所有名称与占比统一放环外，保持 0.68 细环带纯净无字、深浅色退淡可读性一致；
+/// 若关闭 `outerLabelsOnly`，则沿用旧自绘版策略将大扇区名称放入环带。
 /// 末端标签按左右分列，列内按锚点 Y 排序防碰撞。
 private struct DonutLeaderLabelCanvas: View {
     let segments: [HoloDonutSegment]
     let focused: String?
+    let outerLabelsOnly: Bool
+    let dimsUnfocused: Bool
     /// 绘图区（含扇形圆）在画布坐标系中的位置
     let plotFrame: CGRect
     let canvasSize: CGSize
@@ -158,7 +235,8 @@ private struct DonutLeaderLabelCanvas: View {
                 let side: Int            // +1 右列 / -1 左列
                 let fraction: Double
                 let nameFitsRing: Bool   // 名字整个落在环带内；长名硬塞会横穿环带，与引导线、行末占比叠成一团
-                var nameInRing: Bool { span >= DonutLeaderLabelCanvas.inRingNameSpan && nameFitsRing && !segment.name.isEmpty }
+                let outerLabelsOnly: Bool
+                var nameInRing: Bool { !outerLabelsOnly && span >= DonutLeaderLabelCanvas.inRingNameSpan && nameFitsRing && !segment.name.isEmpty }
             }
 
             var items: [Item] = []
@@ -167,7 +245,7 @@ private struct DonutLeaderLabelCanvas: View {
                 let span = segment.weight / total * .pi * 2
                 let mid = cumulative + span / 2
                 // 按选中加粗后的宽度测，选中/取消时名字不在环内外之间跳位
-                let nameSize = segment.name.isEmpty ? .zero : context.resolve(
+                let nameSize = (outerLabelsOnly || segment.name.isEmpty) ? .zero : context.resolve(
                     Text(segment.name).font(.system(size: 11, weight: .semibold))
                 ).measure(in: CGSize(width: 400, height: 20))
                 items.append(Item(
@@ -178,20 +256,24 @@ private struct DonutLeaderLabelCanvas: View {
                     side: sin(mid) >= 0 ? 1 : -1,
                     fraction: segment.weight / total,
                     // 0.68 与 SectorMark innerRadius 对应
-                    nameFitsRing: Self.textFitsRing(nameSize, mid: mid, ringMid: ringMid,
-                                                    inner: radius * 0.68, outer: radius)
+                    nameFitsRing: !outerLabelsOnly && Self.textFitsRing(nameSize, mid: mid, ringMid: ringMid,
+                                                    inner: radius * 0.68, outer: radius),
+                    outerLabelsOnly: outerLabelsOnly
                 ))
                 cumulative += span
             }
             guard !items.isEmpty else { return }
 
             let colorScheme = context.environment.colorScheme
+            let dimmedLineOpacity: Double = colorScheme == .dark ? 0.34 : 0.24
+            let dimmedTextOpacity: Double = colorScheme == .dark ? 0.68 : 0.55
 
-            // 1) 环带内名称（大扇区）
+            // 1) 环带内名称（仅 outerLabelsOnly == false 时启用）
             for item in items where item.nameInRing {
                 let point = CGPoint(x: center.x + sin(item.mid) * ringMid, y: center.y - cos(item.mid) * ringMid)
+                let isDimmed = dimsUnfocused && focused != nil && focused != item.segment.id
                 let textColor: Color = Self.readableNameColor(on: item.segment.color, colorScheme: colorScheme)
-                    .opacity(focused == item.segment.id ? 1 : 0.92)
+                    .opacity(isDimmed ? (colorScheme == .dark ? 0.72 : 0.55) : (focused == item.segment.id ? 1 : 0.92))
                 context.draw(
                     Text(item.segment.name)
                         .font(.system(size: 11, weight: focused == item.segment.id ? .semibold : .regular))
@@ -216,17 +298,20 @@ private struct DonutLeaderLabelCanvas: View {
                 for (index, item) in column.enumerated() {
                     let y = ys[index]
                     let isFocused = focused == item.segment.id
-                    let lineColor = Color.holoToolTextSecondary.opacity(isFocused ? 0.9 : 0.45)
+                    let isDimmed = dimsUnfocused && focused != nil && !isFocused
+                    let lineOpacity = isFocused ? 0.9 : (isDimmed ? dimmedLineOpacity : 0.45)
+                    let lineColor = Color.holoToolTextSecondary.opacity(lineOpacity)
 
                     var path = Path()
                     path.move(to: item.anchor)
                     path.addLine(to: CGPoint(x: columnX, y: y))
                     path.addLine(to: CGPoint(x: tailX, y: y))
-                    context.stroke(path, with: .color(lineColor), lineWidth: 1)
+                    context.stroke(path, with: .color(lineColor), lineWidth: isFocused ? 1.2 : 0.9)
 
                     let percent = String(format: "%.1f%%", item.fraction * 100)
                     let weight: Font.Weight = isFocused ? .semibold : .regular
-                    let textColor = isFocused ? Color.holoToolText : Color.holoToolTextSecondary
+                    let textColor = (isFocused ? Color.holoToolText : Color.holoToolTextSecondary)
+                        .opacity(isDimmed ? dimmedTextOpacity : 1)
                     // 小扇区末端「名字(11pt) + 占比(小一号)」；大扇区名字在环内，末端只标占比
                     var text: Text
                     if item.nameInRing {
@@ -308,10 +393,19 @@ private struct DonutLeaderLabelCanvas: View {
 
     /// 扇区名称在彩色底上的可读色：按底色亮度取深/浅
     private static func readableNameColor(on background: Color, colorScheme: ColorScheme) -> Color {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        #if canImport(UIKit)
         let style: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
         let uiColor = UIColor(background).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         uiColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        #elseif canImport(AppKit)
+        let appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+        var resolved = NSColor(background)
+        appearance?.performAsCurrentDrawingAppearance {
+            resolved = NSColor(background).usingColorSpace(.sRGB) ?? NSColor(background)
+        }
+        resolved.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        #endif
         let luminance = 0.299 * red + 0.587 * green + 0.114 * blue
         return luminance > 0.62 ? .black.opacity(0.78) : .white.opacity(0.95)
     }

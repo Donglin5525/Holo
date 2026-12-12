@@ -2,9 +2,10 @@
 //  TimeFilterBlock.swift
 //  Holo
 //
-//  统计分析页顶部内联时间筛选条（2026-09-28 东林定稿）：
-//  点胶囊在本条内联展开，不弹抽屉、不遮挡数据区；点档位立即生效并收起。
-//  「自定义起止日期」是专注操作，收起本条并打开日历弹层。
+//  统计分析页顶部内联时间筛选条（2026-12-01 升级对齐 1.2 无卡纸本语言）：
+//  点顶部日期胶囊在本条内联展开，不弹抽屉、不遮挡数据区；
+//  「周 / 季度 / 月 / 年 / 自定义」统一为同一条五档灰轨白块分段控件，
+//  点预设档位立即生效并收起，点「自定义」收起本条并打开自定义起止日历弹层。
 //
 
 import SwiftUI
@@ -16,103 +17,106 @@ struct TimeFilterBlock: View {
     /// 打开自定义起止日历弹层
     var onCustomTap: () -> Void
 
-    private static let options: [TimeRange] = [.week, .month, .quarter, .year]
+    private static let options: [TimeRange] = [.week, .month, .quarter, .year, .custom]
 
     var body: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            HStack(spacing: HoloSpacing.sm) {
+            // 五档统一灰轨白块分段：与页面内「支出/收入」「饼图/比例条」同款组件语言
+            HStack(spacing: 1) {
                 ForEach(Self.options) { range in
-                    filterChip(range)
+                    rangeSegment(range)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .padding(2.5)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.holoToolInset)
+            )
 
             if state.timeRange == .year && state.yearBasisSwitchAvailable {
                 yearBasisRow
             }
-
-            Button {
-                onSelection()
-                onCustomTap()
-            } label: {
-                HStack {
-                    Text("自定义起止日期")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-                    Spacer()
-                    Image(systemName: "calendar")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.holoTextSecondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
         }
-        .padding(HoloSpacing.md)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.md)
-                .stroke(Color.holoDivider, lineWidth: 1)
-        )
-        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.horizontal, HoloSpacing.page)
         .padding(.top, HoloSpacing.xs)
+        .padding(.bottom, HoloSpacing.sm)
+        .background(Color.holoToolBackground)
+        .overlay(alignment: .bottom) {
+            HoloHairlineDivider()
+        }
     }
 
-    /// 档位 chip：点选即生效（setTimeRange 即时刷新数据）并收起筛选条
-    private func filterChip(_ range: TimeRange) -> some View {
+    /// 档位分段按钮：预设档位点选即生效并收起；「自定义」同样高亮选中态并拉起日历弹层
+    private func rangeSegment(_ range: TimeRange) -> some View {
         let isSelected = state.timeRange == range
         return Button {
             onSelection()
-            state.setTimeRange(range)
+            if range == .custom {
+                onCustomTap()
+            } else {
+                state.setTimeRange(range)
+            }
         } label: {
             Text(range.displayName)
-                .font(.holoCaption)
-                .fontWeight(isSelected ? .semibold : .medium)
-                .foregroundColor(isSelected ? .white : .holoTextSecondary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, minHeight: 30)
                 .background(
-                    Capsule().fill(isSelected ? Color.holoPrimary : Color.holoBackground)
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(isSelected ? Color.holoToolSurface : .clear)
                 )
                 .overlay(
-                    Capsule().stroke(isSelected ? Color.clear : Color.holoDivider, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .strokeBorder(isSelected ? Color.holoToolBorder : .clear, lineWidth: 0.5)
                 )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
     }
 
-    /// 年档口径行（自然年/记账年，仅起始日≠1 时出现）：点选即生效并收起
+    /// 年档口径行（自然年/记账年，仅起始日≠1 时出现）：同款灰轨白块分段
     private var yearBasisRow: some View {
         HStack(spacing: HoloSpacing.sm) {
             Text("年度口径")
-                .font(.system(size: 11))
-                .foregroundColor(.holoTextSecondary)
+                .font(.system(size: 11.5))
+                .foregroundColor(.holoToolTextSecondary)
 
-            ForEach(FinanceYearBasis.allCases) { basis in
-                let isSelected = state.yearBasis == basis
-                Button {
-                    onSelection()
-                    state.setYearBasis(basis)
-                } label: {
-                    Text(basis.displayName)
-                        .font(.system(size: 11))
-                        .fontWeight(isSelected ? .semibold : .medium)
-                        .foregroundColor(isSelected ? .white : .holoTextSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule().fill(isSelected ? Color.holoPrimary : Color.holoBackground)
-                        )
-                        .overlay(
-                            Capsule().stroke(isSelected ? Color.clear : Color.holoDivider, lineWidth: 1)
-                        )
+            Spacer(minLength: HoloSpacing.xs)
+
+            HStack(spacing: 1) {
+                ForEach(FinanceYearBasis.allCases) { basis in
+                    let isSelected = state.yearBasis == basis
+                    Button {
+                        onSelection()
+                        state.setYearBasis(basis)
+                    } label: {
+                        Text(basis.displayName)
+                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 26)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(isSelected ? Color.holoToolSurface : .clear)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(isSelected ? Color.holoToolBorder : .clear, lineWidth: 0.5)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
                 }
-                .buttonStyle(.plain)
             }
-
-            Spacer(minLength: 0)
+            .padding(2)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.holoToolInset)
+            )
         }
     }
 }

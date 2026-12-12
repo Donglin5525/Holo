@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum ThoughtAIClassificationPolicy {
+nonisolated enum ThoughtAIClassificationPolicy {
     static let isEnabledKey = "isThoughtAutoOrganizationEnabled"
 
     /// 自动整理默认值：显式设置永远优先；未设置时——V3 新 UI 生效的构建默认停止

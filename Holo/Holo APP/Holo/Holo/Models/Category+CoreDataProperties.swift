@@ -12,7 +12,7 @@ import CoreData
 extension Category {
     
     /// 创建 fetch request
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<Category> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<Category> {
         return NSFetchRequest<Category>(entityName: "Category")
     }
     
@@ -84,8 +84,8 @@ extension Category {
     /// 常用科目名复用 FinanceSeedVocabulary 词条，其余就地内联）
     /// 按 Figma 设计稿的图标分组排列，每组颜色与设计一致
     static let localizedExpenseHierarchy: [LocalizedCategoryGroupDef] = [
-        // ━━━━━━━━━━ 1. 餐饮（蓝色系 #13A4EC）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.dining, color: "#13A4EC", children: [
+        // ━━━━━━━━━━ 1. 餐饮（赭橙 #D96838 / #F08A5B）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.dining, color: HoloEntityPalette.terracotta.lightHex, children: [
             (term: FinanceSeedVocabulary.breakfast, icon: "finance_breakfast"),
             (term: FinanceSeedVocabulary.lunch, icon: "finance_lunch"),
             (term: FinanceSeedVocabulary.dinner, icon: "finance_dinner"),
@@ -103,8 +103,8 @@ extension Category {
             (term: SeedTerm(hans: "啤酒", hant: "啤酒", english: "Beer"), icon: "finance_beer"),
             (term: SeedTerm(hans: "茶饮", hant: "茶飲", english: "Tea"), icon: "finance_tea"),
         ]),
-        // ━━━━━━━━━━ 2. 交通（绿色系 #10B981）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.transportation, color: "#10B981", children: [
+        // ━━━━━━━━━━ 2. 交通（苔绿 #4A8B62 / #7EC295）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.transportation, color: HoloEntityPalette.moss.lightHex, children: [
             (term: FinanceSeedVocabulary.subway, icon: "finance_subway"),
             (term: FinanceSeedVocabulary.taxi, icon: "finance_taxi"),
             (term: FinanceSeedVocabulary.bus, icon: "finance_bus"),
@@ -124,8 +124,8 @@ extension Category {
             (term: SeedTerm(hans: "电动车", hant: "電動車", english: "E-bike"), icon: "finance_scooter"),
             (term: SeedTerm(hans: "租车", hant: "租車", english: "Car Rental"), icon: "finance_car_rent"),
         ]),
-        // ━━━━━━━━━━ 3. 购物（橙色系 #F97316）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.shopping, color: "#F97316", children: [
+        // ━━━━━━━━━━ 3. 购物（砖粉 #C46E66 / #E39890）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.shopping, color: HoloEntityPalette.brickPink.lightHex, children: [
             (term: FinanceSeedVocabulary.clothing, icon: "finance_clothes"),
             (term: SeedTerm(hans: "数码", hant: "數碼", english: "Electronics"), icon: "finance_digital"),
             (term: FinanceSeedVocabulary.dailyNecessities, icon: "finance_daily"),
@@ -141,8 +141,8 @@ extension Category {
             (term: SeedTerm(hans: "植物花卉", hant: "植物花卉", english: "Plants & Flowers"), icon: "finance_plant"),
             (term: SeedTerm(hans: "买菜", hant: "買菜", english: "Groceries"), icon: "finance_food_buy"),
         ]),
-        // ━━━━━━━━━━ 4. 娱乐（粉色系 #EC4899）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.entertainment, color: "#EC4899", children: [
+        // ━━━━━━━━━━ 4. 娱乐（暗玫 #A5536B / #D6889D）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.entertainment, color: HoloEntityPalette.plumRose.lightHex, children: [
             (term: FinanceSeedVocabulary.movies, icon: "finance_movie"),
             (term: SeedTerm(hans: "游戏", hant: "遊戲", english: "Games"), icon: "finance_game"),
             (term: SeedTerm(hans: "视频", hant: "視頻", english: "Video"), icon: "finance_video"),
@@ -159,8 +159,8 @@ extension Category {
             (term: SeedTerm(hans: "密室/剧本", hant: "密室/劇本", english: "Escape Room"), icon: "finance_escape"),
             (term: SeedTerm(hans: "户外运动", hant: "戶外運動", english: "Outdoor Sports"), icon: "finance_outdoor"),
         ]),
-        // ━━━━━━━━━━ 5. 居住（靛蓝色系 #6366F1）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.housing, color: "#6366F1", children: [
+        // ━━━━━━━━━━ 5. 居住（墨蓝 #40546B / #8FA8C4）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.housing, color: HoloEntityPalette.inkBlue.lightHex, children: [
             (term: SeedTerm(hans: "房租", hant: "房租", english: "Rent"), icon: "finance_rent"),
             (term: SeedTerm(hans: "房贷", hant: "房貸", english: "Mortgage"), icon: "finance_mortgage"),
             (term: SeedTerm(hans: "水费", hant: "水費", english: "Water Bill"), icon: "finance_water"),
@@ -177,8 +177,8 @@ extension Category {
             (term: SeedTerm(hans: "洗衣", hant: "洗衣", english: "Laundry"), icon: "finance_laundry"),
             (term: SeedTerm(hans: "家具租赁", hant: "家具租賃", english: "Furniture Rental"), icon: "finance_furniture_rent"),
         ]),
-        // ━━━━━━━━━━ 6. 医疗（玫红色系 #F43F5E）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.healthcare, color: "#F43F5E", children: [
+        // ━━━━━━━━━━ 6. 医疗（印泥红 #B84A3E / #E57A6E）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.healthcare, color: HoloEntityPalette.vermilion.lightHex, children: [
             (term: SeedTerm(hans: "就医", hant: "就醫", english: "Doctor Visit"), icon: "finance_doctor"),
             (term: SeedTerm(hans: "药品", hant: "藥品", english: "Medicine"), icon: "finance_medicine"),
             (term: SeedTerm(hans: "体检", hant: "體檢", english: "Health Checkup"), icon: "finance_checkup"),
@@ -192,8 +192,8 @@ extension Category {
             (term: SeedTerm(hans: "康复理疗", hant: "康復理療", english: "Physiotherapy"), icon: "finance_fitness_med"),
             (term: SeedTerm(hans: "疫苗", hant: "疫苗", english: "Vaccination"), icon: "finance_vaccine"),
         ]),
-        // ━━━━━━━━━━ 7. 学习（青色系 #06B6D4）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.learning, color: "#06B6D4", children: [
+        // ━━━━━━━━━━ 7. 学习（湖青 #3B7D96 / #79B6CC）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.learning, color: HoloEntityPalette.lake.lightHex, children: [
             (term: SeedTerm(hans: "课程", hant: "課程", english: "Courses"), icon: "finance_course"),
             (term: SeedTerm(hans: "教材", hant: "教材", english: "Textbooks"), icon: "finance_textbook"),
             (term: SeedTerm(hans: "考试", hant: "考試", english: "Exams"), icon: "finance_exam"),
@@ -208,18 +208,18 @@ extension Category {
             (term: SeedTerm(hans: "体育培训", hant: "體育培訓", english: "Sports Training"), icon: "finance_sport_learn"),
             (term: SeedTerm(hans: "证书考证", hant: "證書考證", english: "Certifications"), icon: "finance_certificate"),
         ]),
-        // ━━━━━━━━━━ 8. 人情（琥珀色系 #F59E0B）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.socialGifts, color: "#F59E0B", children: [
+        // ━━━━━━━━━━ 8. 人情（麦金 #C48A28 / #E4BA66）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.socialGifts, color: HoloEntityPalette.wheat.lightHex, children: [
             (term: FinanceSeedVocabulary.cashGifts, icon: "finance_red_env"),
             (term: SeedTerm(hans: "请客", hant: "請客", english: "Treats"), icon: "finance_treat"),
             (term: SeedTerm(hans: "送礼", hant: "送禮", english: "Gift Giving"), icon: "finance_present"),
             (term: SeedTerm(hans: "探望", hant: "探望", english: "Visits"), icon: "finance_visit"),
             (term: SeedTerm(hans: "育儿", hant: "育兒", english: "Childcare"), icon: "finance_child"),
             (term: SeedTerm(hans: "赡养", hant: "贍養", english: "Family Support"), icon: "finance_support"),
-            (term: FinanceSeedVocabulary.other, icon: "ellipsis.circle.fill"),
+            (term: FinanceSeedVocabulary.other, icon: "finance_other_exp"),
         ]),
-        // ━━━━━━━━━━ 9. 其他（灰色系 #64748B）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.other, color: "#64748B", children: [
+        // ━━━━━━━━━━ 9. 其他（暖石 #7A756E / #A8A29A）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.other, color: HoloEntityPalette.warmStone.lightHex, children: [
             (term: FinanceSeedVocabulary.social, icon: "finance_social"),
             (term: FinanceSeedVocabulary.pets, icon: "finance_pet"),
             (term: SeedTerm(hans: "理发", hant: "理髮", english: "Haircut"), icon: "finance_haircut"),
@@ -236,7 +236,7 @@ extension Category {
             (term: SeedTerm(hans: "快递", hant: "快遞", english: "Express Delivery"), icon: "finance_delivery"),
             (term: SeedTerm(hans: "捐赠", hant: "捐贈", english: "Donation"), icon: "finance_donation"),
             (term: SeedTerm(hans: "捐赠", hant: "捐贈", english: "Donation"), icon: "finance_charity"),
-            (term: FinanceSeedVocabulary.other, icon: "questionmark.folder.fill"),
+            (term: FinanceSeedVocabulary.other, icon: "cat_other_exp"),
             (term: FinanceSeedVocabulary.otherExpense, icon: "finance_other_exp"),
             (term: SeedTerm(hans: "快递费", hant: "快遞費", english: "Shipping Fees"), icon: "finance_delivery"),
             (term: SeedTerm(hans: "慈善", hant: "慈善", english: "Charity"), icon: "finance_charity"),
@@ -252,8 +252,8 @@ extension Category {
 
     /// 收入分类体系（词条形态，三语）
     static let localizedIncomeHierarchy: [LocalizedCategoryGroupDef] = [
-        // ━━━━━━━━━━ 1. 投资理财（蓝色系 #3B82F6）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.investmentAndFinance, color: "#3B82F6", children: [
+        // ━━━━━━━━━━ 1. 投资理财（墨蓝 #40546B / #8FA8C4）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.investmentAndFinance, color: HoloEntityPalette.inkBlue.lightHex, children: [
             (term: SeedTerm(hans: "利息", hant: "利息", english: "Interest"), icon: "income_interest"),
             (term: SeedTerm(hans: "股票", hant: "股票", english: "Stocks"), icon: "income_stock"),
             (term: SeedTerm(hans: "基金", hant: "基金", english: "Funds"), icon: "income_fund"),
@@ -265,8 +265,8 @@ extension Category {
             (term: SeedTerm(hans: "数字货币", hant: "數字貨幣", english: "Crypto"), icon: "income_crypto"),
             (term: SeedTerm(hans: "分红", hant: "分紅", english: "Dividends"), icon: "income_dividend"),
         ]),
-        // ━━━━━━━━━━ 2. 工资收入（绿色系 #22C55E）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.salaryIncome, color: "#22C55E", children: [
+        // ━━━━━━━━━━ 2. 工资收入（苔绿 #4A8B62 / #7EC295）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.salaryIncome, color: HoloEntityPalette.moss.lightHex, children: [
             (term: FinanceSeedVocabulary.salary, icon: "income_salary"),
             (term: FinanceSeedVocabulary.bonus, icon: "income_bonus"),
             (term: SeedTerm(hans: "兼职", hant: "兼職", english: "Part-time"), icon: "income_parttime"),
@@ -277,8 +277,8 @@ extension Category {
             (term: SeedTerm(hans: "稿费版税", hant: "稿費版稅", english: "Royalties"), icon: "income_royalty"),
             (term: SeedTerm(hans: "佣金", hant: "佣金", english: "Commission"), icon: "income_commission"),
         ]),
-        // ━━━━━━━━━━ 3. 人情来往（红色系 #EF4444）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.socialIncome, color: "#EF4444", children: [
+        // ━━━━━━━━━━ 3. 人情来往（印泥红 #B84A3E / #E57A6E）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.socialIncome, color: HoloEntityPalette.vermilion.lightHex, children: [
             (term: FinanceSeedVocabulary.redEnvelope, icon: "income_red_packet"),
             (term: SeedTerm(hans: "礼物", hant: "禮物", english: "Gifts"), icon: "income_gift_in"),
             (term: SeedTerm(hans: "中奖", hant: "中獎", english: "Lottery"), icon: "income_lottery"),
@@ -286,8 +286,8 @@ extension Category {
             (term: SeedTerm(hans: "众筹", hant: "眾籌", english: "Crowdfunding"), icon: "income_crowd"),
             (term: SeedTerm(hans: "赞助", hant: "贊助", english: "Sponsorship"), icon: "income_sponsor"),
         ]),
-        // ━━━━━━━━━━ 4. 其他收入（紫色系 #A855F7）━━━━━━━━━━
-        (term: FinanceSeedVocabulary.otherIncome, color: "#A855F7", children: [
+        // ━━━━━━━━━━ 4. 其他收入（青瓷 #3F8884 / #7AC0BB）━━━━━━━━━━
+        (term: FinanceSeedVocabulary.otherIncome, color: HoloEntityPalette.celadon.lightHex, children: [
             (term: SeedTerm(hans: "借入", hant: "借入", english: "Borrowed"), icon: "income_borrow"),
             (term: SeedTerm(hans: "还款收入", hant: "還款收入", english: "Repayment In"), icon: "income_repay_in"),
             (term: SeedTerm(hans: "退货", hant: "退貨", english: "Returns"), icon: "income_return_goods"),
@@ -566,7 +566,7 @@ extension Category {
             (
                 FinanceSeedVocabulary.balanceAdjustment.value(for: .seedLanguage),
                 "arrow.triangle.2.circlepath",
-                "#94A3B8",
+                HoloEntityPalette.warmStone.lightHex,
                 "expense"
             )
         ]
@@ -650,6 +650,7 @@ extension Category {
     private static let iconRefreshMigrationFlag = "hasMigratedRefreshedCategoryIcons_v1"
     private static let financeV3IconMigrationFlag = "hasMigratedFinanceV3CategoryIcons_v1"
     private static let financeV4IconMigrationFlag = "hasMigratedFinanceV4CategoryIcons_v1"
+    private static let financeV5IconMigrationFlag = "hasMigratedFinanceV5CategoryIcons_v1"
 
     /// 财务图标 v3 的默认科目映射；仅作用于系统默认分类，不覆盖用户自定义分类。
     private static let financeV3IconByCategoryName: [String: String] = [
@@ -728,6 +729,9 @@ extension Category {
 
         // v6: 财务图标 v4（一级分类、收入图标和新增科目）全量替换
         migrateFinanceV4CategoryIcons(in: context)
+
+        // v7: 财务图标 v5（收口残余实心默认/兜底系统图标为同源线性资产）
+        migrateFinanceV5CategoryIcons(in: context)
     }
 
     /// 修复无效的 SF Symbol 名称（v1 迁移使用了不存在的图标名）
@@ -908,6 +912,46 @@ extension Category {
             } catch { }
         } else {
             UserDefaults.standard.set(true, forKey: financeV4IconMigrationFlag)
+        }
+    }
+
+    /// v5：将残余默认/系统兜底科目（人情→其他、其他→其他、待分类）的实心 SF Symbol 升级为同源线性资产，不触碰用户自定义图标。
+    private static func migrateFinanceV5CategoryIcons(in context: NSManagedObjectContext) {
+        guard !UserDefaults.standard.bool(forKey: financeV5IconMigrationFlag) else { return }
+
+        let request = Category.fetchRequest()
+        request.includesSubentities = false
+        guard let all = try? context.fetch(request) else { return }
+
+        let legacyFallbackIcons: Set<String> = [
+            "ellipsis.circle.fill",
+            "questionmark.folder.fill",
+            "questionmark.circle.fill",
+        ]
+        var migrated = false
+        for category in all where (category.isDefault || category.isSystem) && legacyFallbackIcons.contains(category.icon) {
+            let parentName = category.parentId.flatMap { parentID in
+                all.first { $0.id == parentID }?.name
+            }
+            let targetIcon: String
+            if let mapped = defaultIconName(name: category.name, type: category.transactionType, parentName: parentName) {
+                targetIcon = mapped
+            } else {
+                targetIcon = category.icon == "ellipsis.circle.fill" ? "finance_other_exp" : "cat_other_exp"
+            }
+            if category.icon != targetIcon {
+                category.icon = targetIcon
+                migrated = true
+            }
+        }
+
+        if migrated {
+            do {
+                try context.save()
+                UserDefaults.standard.set(true, forKey: financeV5IconMigrationFlag)
+            } catch { }
+        } else {
+            UserDefaults.standard.set(true, forKey: financeV5IconMigrationFlag)
         }
     }
 

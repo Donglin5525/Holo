@@ -157,6 +157,39 @@ final class MemoryInsightRepository {
         return insight
     }
 
+    // MARK: - Sweep Abandoned
+
+    /// 生成超时窗口（MemoryInsightService.generationTimeout=70s）+ 缓冲：超过它还停在 generating
+    /// 的记录，其生成任务必然已随进程被挂起/杀掉，不会再有人把它收口。
+    static let abandonedGeneratingThreshold: TimeInterval = 130
+
+    /// 把「僵尸」生成中记录收口为 failed(abandoned)，返回收口条数。
+    /// 生产证据：63 条洞察永远停在 generating（App 被系统挂起时没人收尾）。
+    @discardableResult
+    func sweepAbandonedGenerating(
+        olderThan seconds: TimeInterval = MemoryInsightRepository.abandonedGeneratingThreshold,
+        now: Date = Date()
+    ) -> Int {
+        let request = MemoryInsight.fetchRequest()
+        request.predicate = NSPredicate(
+            format: "status == %@ AND generatedAt < %@",
+            MemoryInsightStatus.generating.rawValue,
+            now.addingTimeInterval(-seconds) as NSDate
+        )
+        guard let abandoned = try? context.fetch(request), !abandoned.isEmpty else { return 0 }
+        for insight in abandoned {
+            insight.markFailed(errorMessage: "上次生成被中断，可以重新生成。", category: "abandoned")
+        }
+        do {
+            try context.save()
+        } catch {
+            Self.logger.error("收口僵尸生成中记录失败：\(error.localizedDescription)")
+            return 0
+        }
+        Self.logger.info("已收口 \(abandoned.count) 条僵尸生成中记录")
+        return abandoned.count
+    }
+
     // MARK: - Save Ready
 
     /// AI 生成成功后更新为 ready 状态

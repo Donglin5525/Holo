@@ -34,25 +34,31 @@ struct ScheduleSettingsSection: View {
                         .fontWeight(.semibold)
                         .foregroundColor(.holoToolText)
 
-                Spacer()
+                    Spacer()
 
-                Toggle("", isOn: Binding(
-                    get: { store.isEnabled },
-                    set: { enabled in
-                        Task {
-                            if enabled {
-                                await store.enable()
-                            } else {
-                                store.disable()
-                            }
-                        }
-                    }
-                ))
-                .toggleStyle(.switch)
-                .tint(.holoPrimary)
-                .labelsHidden()
-                .accessibilityLabel(Text("启用日历"))
+                    calendarEnableToggle
                 }
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: HoloSpacing.md) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("接入系统日历")
+                                .font(.holoBody)
+                                .foregroundColor(.holoToolText)
+                            Text("开启后可在今天页和时间轴查看系统日历日程")
+                                .holoText(.metadata)
+                                .foregroundColor(.holoToolTextSecondary)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        calendarEnableToggle
+                    }
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.vertical, 12)
+                }
+                .background(Color.holoToolSurface)
+                .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
             }
 
             if store.isEnabled {
@@ -85,6 +91,25 @@ struct ScheduleSettingsSection: View {
                 Task { await store.reloadActiveWindow() }
             }
         }
+    }
+
+    private var calendarEnableToggle: some View {
+        Toggle("", isOn: Binding(
+            get: { store.isEnabled },
+            set: { enabled in
+                Task {
+                    if enabled {
+                        await store.enable()
+                    } else {
+                        store.disable()
+                    }
+                }
+            }
+        ))
+        .toggleStyle(.switch)
+        .tint(.holoPrimary)
+        .labelsHidden()
+        .accessibilityLabel(Text("启用日历"))
     }
 
     private var taskSyncRow: some View {

@@ -41,6 +41,7 @@ struct HabitSingleReviewView: View {
     @State private var rangeSheetShown = false
     @State private var editingRecord: RecordTarget?
     @State private var pendingDeleteRecord: HabitRecord?
+    @State private var showDeleteRecordConfirm = false
     @State private var retroContext: HabitRetroactiveSheetContext?
 
     enum VizMode: Equatable {
@@ -81,8 +82,18 @@ struct HabitSingleReviewView: View {
         .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in
             rebuild()
         }
-        .sheet(item: $sourceRoute) { route in HabitSourceDetailView(route: route) }
-        .sheet(isPresented: $rangeSheetShown) { rangeSheet }
+        .onChange(of: model.weekCalendar.firstWeekday) { _, _ in
+            selectedBar = nil
+            rebuild()
+        }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
+        .sheet(item: $sourceRoute) { route in HabitSourceDetailView(route: route).holoSheetWidth(.form) }
+        .sheet(isPresented: $rangeSheetShown) { rangeSheet.holoSheetWidth(.form) }
         .sheet(item: $editingRecord) { target in
             if let record = findRecord(target.recordId) {
                 let day = record.attributedDay(dayEndMinutes: snapshot?.dayEndMinutes ?? 0)
@@ -95,30 +106,100 @@ struct HabitSingleReviewView: View {
                                                           value: value, note: note),
                                        habitId: habitId)
                 }
+                .holoSheetWidth(.form)
             }
         }
         .sheet(item: $retroContext) { context in
             HabitRetroactiveSheet(context: context)
+                .holoSheetWidth(.form)
         }
-        .confirmationDialog(
-            String(localized: "删除这条记录？"),
-            isPresented: Binding(get: { pendingDeleteRecord != nil },
-                                 set: { if !$0 { pendingDeleteRecord = nil } }),
-            titleVisibility: .visible
+        #endif
+        .holoBottomConfirm(
+            isPresented: $showDeleteRecordConfirm,
+            title: String(localized: "删除这条记录？"),
+            message: String(localized: "只删除\(snapshot?.info.name ?? "")选定的这一条记录"),
+            confirmTitle: String(localized: "删除这条记录"),
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }(),
+            onCancel: { pendingDeleteRecord = nil }
         ) {
-            Button(String(localized: "删除这条记录"), role: .destructive) {
-                if let record = pendingDeleteRecord {
-                    Task {
-                        await model.record(kind: .deleteRecord(recordId: record.id), habitId: habitId)
-                    }
-                }
+            if let record = pendingDeleteRecord {
                 pendingDeleteRecord = nil
+                Task {
+                    await model.record(kind: .deleteRecord(recordId: record.id), habitId: habitId)
+                }
             }
-            Button(String(localized: "取消"), role: .cancel) { pendingDeleteRecord = nil }
-        } message: {
-            Text(String(localized: "只删除\(snapshot?.info.name ?? "")选定的这一条记录"))
         }
     }
+
+    #if os(macOS)
+    private enum MacHabitSingleReviewSheet: Identifiable {
+        case source(HabitSourceRoute)
+        case range
+        case editRecord(RecordTarget)
+        case retro(HabitRetroactiveSheetContext)
+
+        var id: String {
+            switch self {
+            case .source(let r): return "source-\(r.id)"
+            case .range: return "range"
+            case .editRecord(let t): return "edit-\(t.id)"
+            case .retro(let c): return "retro-\(c.id)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacHabitSingleReviewSheet?> {
+        Binding(
+            get: {
+                if let r = sourceRoute { return .source(r) }
+                if rangeSheetShown { return .range }
+                if let t = editingRecord { return .editRecord(t) }
+                if let c = retroContext { return .retro(c) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if sourceRoute != nil { sourceRoute = nil; return }
+                if rangeSheetShown { rangeSheetShown = false; return }
+                if editingRecord != nil { editingRecord = nil; return }
+                if retroContext != nil { retroContext = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacHabitSingleReviewSheet) -> some View {
+        switch sheet {
+        case .source(let route):
+            HabitSourceDetailView(route: route)
+                .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 400, idealHeight: 460)
+        case .range:
+            rangeSheet
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 380, idealHeight: 440)
+        case .editRecord(let target):
+            if let record = findRecord(target.recordId) {
+                let day = record.attributedDay(dayEndMinutes: snapshot?.dayEndMinutes ?? 0)
+                HabitRecordEditSheet(
+                    record: record,
+                    kind: snapshot?.info.kind(on: day) ?? .checkIn,
+                    unit: snapshot?.info.unit
+                ) { value, note in
+                    await model.record(kind: .updateRecord(recordId: target.recordId, value: value, note: note), habitId: habitId)
+                }
+                .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 400, idealHeight: 460)
+            }
+        case .retro(let context):
+            HabitRetroactiveSheet(context: context)
+                .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 420, idealHeight: 500)
+        }
+    }
+    #endif
 
     // MARK: 主内容
 
@@ -156,6 +237,7 @@ struct HabitSingleReviewView: View {
             .padding(.horizontal, HoloSpacing.lg)
             .padding(.top, HoloSpacing.md)
             .padding(.bottom, 40)
+            .holoContentColumn(paintsBackground: false)
         }
     }
 
@@ -213,7 +295,7 @@ struct HabitSingleReviewView: View {
     }
 
     private func iconBox(_ info: HabitReviewHabitInfo) -> some View {
-        let color = Color(hex: info.colorHex)
+        let color = HoloEntityPalette.color(forHex: info.colorHex)
         return SnapshotIconBox(icon: info.icon, isCustomIcon: info.isCustomIcon, color: color)
     }
 
@@ -309,13 +391,18 @@ struct HabitSingleReviewView: View {
                 ? monthOnlyText(monthStart) : monthText(monthStart)
         }
         guard let snapshot else { return "" }
-        let start = HabitReviewProjector.effectiveStart(snapshot, calendar: calendar)
+        let start: Date
+        if case .custom = selectedRange {
+            start = snapshot.interval.start
+        } else {
+            start = HabitReviewProjector.effectiveStart(snapshot, calendar: calendar)
+        }
         // 「最近记录」的区间终点是最后记录日（interval.end 是明天零点的占位，写出来会和横轴对不上）
         let end: Date
         if case .recentRecords = selectedRange, let last = snapshot.dailyValues.last?.date {
             end = last
         } else {
-            end = calendar.date(byAdding: .day, value: -1, to: snapshot.interval.end) ?? snapshot.interval.end
+            end = snapshot.lastDisplayDay(calendar: calendar)
         }
         var text = "\(mdText(start)) – \(mdText(end))"
         if case .recentRecords(let count) = selectedRange {
@@ -572,7 +659,7 @@ struct HabitSingleReviewView: View {
                 .fontWeight(.semibold)
                 .foregroundColor(.holoToolText)
                 .padding(.top, 10)
-            HabitTrendBarChart(trend: trend, color: Color(hex: info.colorHex), unit: info.unit,
+            HabitTrendBarChart(trend: trend, color: HoloEntityPalette.color(forHex: info.colorHex), calendar: model.weekCalendar, unit: info.unit,
                                weeklyTarget: weeklyTarget(info: info)) { bar in
                 selectBar(bar)
             }
@@ -580,13 +667,15 @@ struct HabitSingleReviewView: View {
     }
 
     private func selectBar(_ bar: HabitTrendBar) {
+        guard let snapshot else { return }
         selectedBar = bar
         // 日历联动：周柱看周四所在月、月/日柱看柱首月
         let calendar = Calendar.current
         let anchor = trend?.granularity == .week
             ? (calendar.date(byAdding: .day, value: 3, to: bar.start) ?? bar.start)
             : bar.start
-        let month = calendar.date(from: calendar.dateComponents([.year, .month], from: anchor)) ?? calendarMonth
+        let visibleDay = min(max(anchor, snapshot.interval.start), snapshot.lastDisplayDay(calendar: calendar))
+        let month = calendar.dateInterval(of: .month, for: visibleDay)?.start ?? calendarMonth
         if month != calendarMonth { calendarMonth = month }
     }
 
@@ -644,7 +733,8 @@ struct HabitSingleReviewView: View {
                 month: selectedRange.calendarDisplayMonth(fallback: calendarMonth),
                 snapshot: snapshot,
                 selectedDay: selectedDay,
-                today: model.projectionNow
+                today: model.projectionNow,
+                calendar: model.weekCalendar
             ) { day in
                 selectDay(day)
             }
@@ -655,7 +745,8 @@ struct HabitSingleReviewView: View {
     private func calendarMonthNav(_ snapshot: HabitRangeSnapshot) -> some View {
         let calendar = Calendar.current
         let rangeStartMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: snapshot.interval.start)) ?? calendarMonth
-        let rangeEndMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: snapshot.interval.end.addingTimeInterval(-1))) ?? calendarMonth
+        let rangeEndMonth = calendar.dateInterval(of: .month, for: snapshot.lastDisplayDay(calendar: calendar))?.start
+            ?? calendarMonth
         let canPrev = calendarMonth > rangeStartMonth
         let canNext = calendarMonth < rangeEndMonth
         return HStack {
@@ -692,7 +783,7 @@ struct HabitSingleReviewView: View {
     }
 
     private func calendarLegend(_ info: HabitReviewHabitInfo) -> some View {
-        let color = Color(hex: info.colorHex)
+        let color = HoloEntityPalette.color(forHex: info.colorHex)
         return HStack(spacing: 14) {
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 5, height: 5)
@@ -721,7 +812,7 @@ struct HabitSingleReviewView: View {
     private func numericTrendView(_ snapshot: HabitRangeSnapshot) -> some View {
         if snapshot.info.kind == .count {
             if let trend {
-                HabitTrendBarChart(trend: trend, color: Color(hex: snapshot.info.colorHex),
+                HabitTrendBarChart(trend: trend, color: Color(hex: snapshot.info.colorHex), calendar: model.weekCalendar,
                                    unit: snapshot.info.unit) { bar in
                     selectBar(bar)
                 }
@@ -926,6 +1017,7 @@ struct HabitSingleReviewView: View {
                 }
                 Button(role: .destructive) {
                     pendingDeleteRecord = record
+                    showDeleteRecordConfirm = true
                 } label: {
                     Label(String(localized: "删除记录"), systemImage: "trash")
                 }
@@ -956,8 +1048,25 @@ struct HabitSingleReviewView: View {
         var onPick: (HabitReviewRange) -> Void
         var onDismiss: () -> Void
 
-        @State private var customStart = Date()
-        @State private var customEnd = Date()
+        @State private var customStart: Date
+        @State private var customEnd: Date
+
+        init(currentRange: HabitReviewRange, onPick: @escaping (HabitReviewRange) -> Void,
+             onDismiss: @escaping () -> Void) {
+            self.currentRange = currentRange
+            self.onPick = onPick
+            self.onDismiss = onDismiss
+            if case .custom(let start, let end) = currentRange {
+                _customStart = State(initialValue: start)
+                _customEnd = State(initialValue: end)
+            } else {
+                // 尚未设置自定义日期时，用最近 30 天作为初值。
+                let calendar = Calendar.current
+                let today = calendar.startOfDay(for: Date())
+                _customStart = State(initialValue: calendar.date(byAdding: .day, value: -29, to: today) ?? today)
+                _customEnd = State(initialValue: today)
+            }
+        }
 
         private var today: Date { Calendar.current.startOfDay(for: Date()) }
         private var lastMonth: Date {
@@ -981,10 +1090,10 @@ struct HabitSingleReviewView: View {
                 title: String(localized: "选范围"),
                 onClose: onDismiss,
                 primaryTitle: String(localized: "用这个范围"),
-                primaryAction: customValid
-                    ? { onPick(.custom(start: Calendar.current.startOfDay(for: customStart),
-                                      end: Calendar.current.startOfDay(for: customEnd))) }
-                    : nil,
+                primaryAction: {
+                    onPick(.custom(start: Calendar.current.startOfDay(for: customStart),
+                                   end: Calendar.current.startOfDay(for: customEnd)))
+                },
                 primaryDisabled: !customValid
             ) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -1003,7 +1112,7 @@ struct HabitSingleReviewView: View {
                         datePicker(String(localized: "结束"), selection: $customEnd)
                     }
                     if !customValid {
-                        Text(String(localized: "开始要早于结束，且不能选未来"))
+                        Text(String(localized: "开始日期需要不晚于结束日期"))
                             .holoText(.metadata)
                             .foregroundColor(.holoToolError)
                     }
@@ -1013,13 +1122,6 @@ struct HabitSingleReviewView: View {
                 .padding(.top, HoloSpacing.md)
             }
             .presentationDetents([.height(420)])
-            .onAppear {
-                // 自定义默认值 = 最近 30 天（dateInterval 对「最近记录」返回 distantPast 占位，
-                // 直接取会落到两年前，2026-11-03 判读实锤）
-                let calendar = Calendar.current
-                customEnd = today
-                customStart = calendar.date(byAdding: .day, value: -29, to: today) ?? today
-            }
         }
 
         private func quickOption(_ title: String, for range: HabitReviewRange) -> some View {
@@ -1059,7 +1161,6 @@ struct HabitSingleReviewView: View {
 
     private var rangeSheet: some View {
         RangeSheet(currentRange: selectedRange) { range in
-            rangeSheetShown = false
             applyRange(range)
         } onDismiss: {
             rangeSheetShown = false
@@ -1076,13 +1177,13 @@ struct HabitSingleReviewView: View {
         selectedDay = nil
         selectedBar = nil
         rangeSheetShown = false
-        // 日历默认看范围里最近的月份（.all 的首日是公元 1 年，按首月归位会翻到空白月）
-        let calendar = Calendar.current
-        let rangeEnd = range.dateInterval(now: model.projectionNow, calendar: calendar).end
-        let endMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: rangeEnd))
-            ?? calendarMonth
-        calendarMonth = min(endMonth, currentMonthStart)
         rebuild()
+        // 从实际生效范围取最后一天，避免月末选区显示下一月的空白日历。
+        let calendar = Calendar.current
+        if let snapshot {
+            calendarMonth = calendar.dateInterval(of: .month, for: snapshot.lastDisplayDay(calendar: calendar))?.start
+                ?? calendarMonth
+        }
     }
 
     // MARK: 状态与资格文案
@@ -1119,7 +1220,8 @@ struct HabitSingleReviewView: View {
             records: HabitRepository.shared.allRecordFacts(),
             pauseWindowsByHabit: HabitRepository.shared.pauseWindowsByIds([habitId]),
             dayEndMinutesByHabit: [habitId: habit.dayEndMinutes],
-            now: model.projectionNow
+            now: model.projectionNow,
+            calendar: model.weekCalendar
         )
         return HabitPresentationProjector.retroactiveMode(habit: habit, day: day, data: data)
     }
@@ -1166,7 +1268,8 @@ struct HabitSingleReviewView: View {
             records: HabitRepository.shared.allRecordFacts(),
             pauseWindowsByHabit: HabitRepository.shared.pauseWindowsByIds([habitId]),
             dayEndMinutesByHabit: [habitId: habit.dayEndMinutes],
-            now: model.projectionNow
+            now: model.projectionNow,
+            calendar: model.weekCalendar
         )
         let snap = HabitReviewProjector.rangeSnapshot(info: info, range: selectedRange, data: data)
         snapshot = snap
@@ -1288,6 +1391,7 @@ private struct SnapshotIconBox: View {
 struct HabitTrendBarChart: View {
     let trend: HabitTrend
     let color: Color
+    let calendar: Calendar
     var unit: String = ""
     /// 每周目标天数（打卡型；真源是习惯自己的周期目标，由调用方换算成周口径）
     var weeklyTarget: Double? = nil
@@ -1372,8 +1476,13 @@ struct HabitTrendBarChart: View {
 
     /// 闲置读数行小字（2026-11-15 图表语言统一：不再是空行）：期数 + 均值/合计 + 操作提示
     private var idleSummary: String {
+        #if os(macOS)
+        let actionHint = String(localized: "点击或拖动查看")
+        #else
+        let actionHint = String(localized: "点按或横滑查看")
+        #endif
         let values = trend.bars.compactMap { value(for: $0) }
-        guard !values.isEmpty, !trend.bars.isEmpty else { return String(localized: "点按或横滑查看") }
+        guard !values.isEmpty, !trend.bars.isEmpty else { return actionHint }
         let unitWord: String = {
             switch trend.granularity {
             case .day: return String(localized: "天")
@@ -1384,13 +1493,13 @@ struct HabitTrendBarChart: View {
         let count = trend.bars.count
         let average = values.reduce(0, +) / Double(values.count)
         if isRate {
-            return String(localized: "近 \(count) \(unitWord) · 平均 \(Int(average.rounded()))% · 点按或横滑查看")
+            return String(localized: "近 \(count) \(unitWord) · 平均 \(Int(average.rounded()))% · \(actionHint)")
         }
         if isAmount {
             let total = values.reduce(0, +)
-            return String(localized: "近 \(count) \(unitWord) · 合计 \(HabitPresentationProjector.formatValue(total))\(unit.isEmpty ? "" : " \(unit)") · 点按或横滑查看")
+            return String(localized: "近 \(count) \(unitWord) · 合计 \(HabitPresentationProjector.formatValue(total))\(unit.isEmpty ? "" : " \(unit)") · \(actionHint)")
         }
-        return String(localized: "近 \(count) \(unitWord) · 平均 \(String(format: "%.1f", average)) \(String(localized: "天")) · 点按或横滑查看")
+        return String(localized: "近 \(count) \(unitWord) · 平均 \(String(format: "%.1f", average)) \(String(localized: "天")) · \(actionHint)")
     }
 
     /// 目标参考线（仅打卡天数的周粒度、目标在 0–7 开区间内才画）：线在顶或贴底都没有信息量
@@ -1420,7 +1529,7 @@ struct HabitTrendBarChart: View {
             },
             defaultSelectsLastBucket: true,
             slotTicks: trend.granularity == .day
-                ? mondayTickIndices
+                ? weekStartTickIndices
                 : (trend.granularity == .month ? Array(trend.bars.indices) : nil),
             rules: targetRules,
             onInspect: { bucket in
@@ -1431,13 +1540,12 @@ struct HabitTrendBarChart: View {
         )
     }
 
-    /// 按天粒度的刻度统一放每周一（与回顾日历周一首列同语言）；最后一天若不是周一也补一枚，
+    /// 按天粒度的刻度放在选定的周首；最后一天也补一枚，
     /// 柱子永远对准自己的日期（2026-11-03 判读实锤：等分索引刻度会把「11/2」读成「11/1」）
-    private var mondayTickIndices: [Int] {
-        let calendar = Calendar.current
+    private var weekStartTickIndices: [Int] {
         var result: [Int] = []
         for (index, bar) in trend.bars.enumerated()
-        where calendar.component(.weekday, from: bar.start) == 2 {
+        where calendar.component(.weekday, from: bar.start) == calendar.firstWeekday {
             result.append(index)
         }
         if let last = trend.bars.indices.last, result.last != last {
@@ -1533,9 +1641,8 @@ struct ReviewCalendarGrid: View {
     let snapshot: HabitRangeSnapshot
     let selectedDay: Date?
     let today: Date
+    let calendar: Calendar
     var onSelectDay: (Date) -> Void
-
-    private var calendar: Calendar { .current }
 
     private var monthStart: Date {
         calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month
@@ -1546,15 +1653,13 @@ struct ReviewCalendarGrid: View {
         return range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: monthStart) }
     }
 
-    /// 周一首列的偏移
     private var leadingBlanks: Int {
-        let weekday = calendar.component(.weekday, from: monthStart)
-        return (weekday + 5) % 7
+        HabitStatsDisplaySettings.weekdayColumn(for: monthStart, calendar: calendar)
     }
 
     private var weekdaySymbols: [String] {
         let all = calendar.shortWeekdaySymbols
-        return Array(all[1...]) + [all[0]]
+        return HabitStatsDisplaySettings.orderedWeekdays(in: calendar).map { all[$0.rawValue - 1] }
     }
 
     var body: some View {

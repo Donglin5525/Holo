@@ -26,16 +26,18 @@ test("reserve 返回值可直接回传 commit（执行器契约）", () => {
   const reservation = store.reserve(INPUT);
   assert.equal(reservation.allowed, true);
   assert.equal(reservation.subjectId, INPUT.subjectId);
-  assert.equal(reservation.actionId, INPUT.actionId);
+  assert.equal(reservation.actionId, `${INPUT.quotaType}:${INPUT.actionId}`);
   assert.equal(reservation.quotaType, INPUT.quotaType);
+  assert.equal(reservation.cost, 40);
 
   const after = store.commit(reservation);
-  assert.equal(after.used, 1, "commit 必须让已用计数 +1");
+  assert.equal(after.used, 1, "commit 必须让该动作已用计数 +1");
+  assert.equal(store.peek({ ...INPUT, quotaType: "credits" }).used, 40, "统一积分池应累计 40 分");
 
   // 再 reserve 同一 action 命中幂等行（committed 状态），不重复计数
   const dup = store.reserve(INPUT);
   assert.equal(dup.duplicate, true);
-  assert.equal(dup.used, 1);
+  assert.equal(dup.used, 40);
 });
 
 test("reserve 返回值可直接回传 release（失败路径契约）", () => {
@@ -46,6 +48,7 @@ test("reserve 返回值可直接回传 release（失败路径契约）", () => {
   const peek = store.peek(INPUT);
   assert.equal(peek.used, 0, "release 后不得残留计数");
   assert.equal(peek.available, peek.limit, "release 后可用余量应回满");
+  assert.equal(store.peek({ ...INPUT, quotaType: "credits" }).used, 0);
 });
 
 // 回归锁（2026-10-31 审计 D1）：actionId 由客户端任意指定且不绑定请求内容，
@@ -55,7 +58,6 @@ test("宽限期外的 committed 键重放必须重新计数（防一个键吃掉
   const now = () => new Date(clock.now);
   const database = createDatabase({ dbPath: ":memory:" });
   const store = createQuotaActionLedgerStore(database.db, { now });
-  // 用 chat（免费 15 次/日）：deepAnalysis 只有 2 次，走不到第三次重放
   const REPLAY_INPUT = { ...INPUT, subjectId: "purchase:ledger-replay", quotaType: "chat" };
 
   const first = store.reserve(REPLAY_INPUT);
@@ -66,20 +68,22 @@ test("宽限期外的 committed 键重放必须重新计数（防一个键吃掉
   clock.now += 60_000;
   const quickRetry = store.reserve(REPLAY_INPUT);
   assert.equal(quickRetry.duplicate, true);
-  assert.equal(quickRetry.used, 1);
+  assert.equal(quickRetry.used, 2);
 
   // 宽限期外重放同一键 = 新请求：落 #1 后缀新行并计数
   clock.now += 11 * 60 * 1000;
   const replay = store.reserve(REPLAY_INPUT);
   assert.equal(replay.duplicate, false);
-  assert.equal(replay.actionId, `${REPLAY_INPUT.actionId}#1`, "服务端后缀键必须随返回值带回供 commit/release");
+  assert.equal(replay.actionId, `chat:${REPLAY_INPUT.actionId}#1`, "服务端后缀键必须随返回值带回供 commit/release");
   store.commit(replay);
   assert.equal(store.peek(REPLAY_INPUT).used, 2);
+  assert.equal(store.peek({ ...REPLAY_INPUT, quotaType: "credits" }).used, 4);
 
   // 连续重放：#1 已提交且是服务端铸的键，不得幂等放行——继续 #2 重新计数
   const replay2 = store.reserve(REPLAY_INPUT);
   assert.equal(replay2.duplicate, false);
-  assert.equal(replay2.actionId, `${REPLAY_INPUT.actionId}#2`);
+  assert.equal(replay2.actionId, `chat:${REPLAY_INPUT.actionId}#2`);
   store.commit(replay2);
   assert.equal(store.peek(REPLAY_INPUT).used, 3);
+  assert.equal(store.peek({ ...REPLAY_INPUT, quotaType: "credits" }).used, 6);
 });

@@ -14,6 +14,20 @@
 #                     → 默认无卡用 `HoloCardlessRow` + `HoloHairlineDivider`；仅独立实体用 `.holoSurface(.independent)`
 #   R4 rawShadow    ：Views/ 与 Components/ 禁新增裸 `.shadow(`
 #                     → 默认无阴影；仅真正悬浮容器用 `.holoSurface(.floating)`
+#   R5 rawSystemGray：Views/ 与 Components/ 禁新增裸系统灰/系统背景色（深色模式发灰）
+#                     → 改用 Color.holoToolBackground / holoToolSurface / holoInset
+#   R6 unstyledFormList：Form / List 必须去系统灰底并设 listRowBackground
+#   R7 toggleInkTint：Toggle 自身修饰链禁用会随深浅色翻转的文字/墨色当 tint（2026-12-04 东林实报设立）
+#                     → 系统开关滑块恒为纯白，深色下轨道与滑块撞成一片；暖墨观感用 .toggleStyle(.holoPaper)
+#   R8 floatingConfirmDialog：全仓禁用系统 `.confirmationDialog(`（2026-12-04 东林实报设立，零存量）
+#                     → iOS 26 上系统确认菜单会变成半空浮窗且与输入框失焦竞态；统一改用
+#                       .holoBottomConfirm / .holoBottomActionSheet / .unsavedChangesAlert
+#                     HoloMac/ 豁免：这条治的是 iOS 26 的浮空菜单；macOS 上 .confirmationDialog 是
+#                       系统原生的警示表单，正是桌面端的确认惯例
+#
+# 扫描范围（2026-12-05 起）：Holo/ 与 HoloMac/。此前只扫 Holo/，Mac 专属代码是盲区——东林 12-05
+# 实报 Mac 版「设计不合理、不简洁」，盘点发现 Mac 目录里长满了 iPhone 版早已禁掉的 sparkles 图标、
+# 逐行小圆角按钮、说明书式分区图标。存量冻结进基线，新增即红。
 #
 # 用法：
 #   构建/CI：python3 aesthetic_guard.py
@@ -27,7 +41,7 @@ import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SRCROOT = os.environ.get("SRCROOT") or os.path.dirname(SCRIPT_DIR)
-SCAN_ROOT = os.path.join(SRCROOT, "Holo")
+SCAN_ROOTS = [os.path.join(SRCROOT, "Holo"), os.path.join(SRCROOT, "HoloMac")]
 BASELINE_PATH = os.path.join(SCRIPT_DIR, "aesthetic_guard_baseline.json")
 
 MIN_EXPECTED_FILES = 300
@@ -57,7 +71,109 @@ RULES = {
         "pattern": re.compile(r"\.shadow\s*\("),
         "advice": "默认无阴影；仅真正悬浮容器使用 .holoSurface(.floating)",
     },
+    "rawSystemGray": {
+        "pattern": re.compile(
+            r"Color\s*\(\s*\.(?:(?:secondary|tertiary)?[Ss]ystem(?:Grouped)?Background|systemGray[456])\s*\)"
+        ),
+        "advice": "禁止裸用系统灰/系统背景色（深色模式下会发灰），改用 Color.holoToolBackground / Color.holoToolSurface / Color.holoToolInset",
+    },
+    "unstyledFormList": {
+        "pattern": None,
+        "advice": "Form / List 必须挂 .holoFormSurface()（或 .holoSheetShell()/.scrollContentBackground(.hidden)）并设置 .listRowBackground(Color.holoToolSurface)（或 Color.clear），防止深色模式露出系统灰行",
+    },
+    "toggleInkTint": {
+        "pattern": None,
+        "advice": "Toggle 禁用会随深浅色翻转的文字/墨色当 tint（系统开关滑块恒为纯白，深色下轨道与滑块撞成一片）——暖墨观感用 .toggleStyle(.holoPaper)，彩色开关用 .holoPrimary / Color.holoToolAction",
+    },
+    "floatingConfirmDialog": {
+        "pattern": re.compile(r"\.confirmationDialog\s*\("),
+        "advice": "iOS 26 上系统 .confirmationDialog 会变成半空浮窗且与输入框失焦竞态——二元确认改用 .holoBottomConfirm(...)，多选项操作改用 .holoBottomActionSheet(...)，抽屉未保存退出改用 .unsavedChangesAlert(...)（列表行/卡片内传 presentation: .sheet）",
+    },
 }
+
+FORM_LIST_RE = re.compile(r"^\s*(?:Form|List)\s*(?:\(|\{)")
+TOGGLE_START_RE = re.compile(r"(?<![A-Za-z0-9_.])Toggle\s*\(")
+INK_TINT_RE = re.compile(
+    r"\.tint\s*\([^\n]*\b(?:holoToolText|holoInkDeep|holoAlmanacInk|holoTextPrimary)\b(?!Secondary)"
+    r"|\.tint\s*\(\s*\.primary\s*\)"
+)
+
+
+def bracket_delta(line):
+    """一行里括号/花括号的净增量（忽略字符串字面量内的字符）。"""
+    delta = 0
+    in_str = False
+    escaped = False
+    for ch in line:
+        if escaped:
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif ch == '"':
+            in_str = not in_str
+        elif not in_str:
+            if ch in "({[":
+                delta += 1
+            elif ch in ")}]":
+                delta -= 1
+    return delta
+
+
+def toggle_chain_window(code_lines, idx):
+    """返回 Toggle 自身表达式 + 紧随其后的 . 修饰链的行窗口 [idx, end)。"""
+    n = len(code_lines)
+    depth = 0
+    end = idx
+    while end < min(n, idx + 60):
+        depth += bracket_delta(code_lines[end])
+        end += 1
+        if depth <= 0:
+            break
+    while end < n and code_lines[end].lstrip().startswith("."):
+        modifier_depth = 0
+        while end < n:
+            modifier_depth += bracket_delta(code_lines[end])
+            end += 1
+            if modifier_depth <= 0:
+                break
+    return end
+
+
+def count_ink_tinted_toggles(code_lines):
+    """检查 Toggle 自身修饰链里用会随深浅色翻转的文字/墨色当 tint 的数量。"""
+    cnt = 0
+    for idx, ln in enumerate(code_lines):
+        if TOGGLE_START_RE.search(ln):
+            window = "\n".join(code_lines[idx : toggle_chain_window(code_lines, idx)])
+            if INK_TINT_RE.search(window):
+                cnt += 1
+    return cnt
+
+
+def count_unstyled_form_lists(code_lines):
+    """检查非 #Preview 代码中未去灰的 Form / List 数量。"""
+    cnt = 0
+    in_preview = False
+    n = len(code_lines)
+    for idx, ln in enumerate(code_lines):
+        if ln.lstrip().startswith("#Preview"):
+            in_preview = True
+        if in_preview:
+            continue
+        if FORM_LIST_RE.match(ln):
+            window = "\n".join(code_lines[idx : min(n, idx + 180)])
+            has_scb = (
+                ".scrollContentBackground(.hidden)" in window
+                or ".holoSheetShell()" in window
+                or ".holoFormSurface()" in window
+            )
+            has_lrb = ".listRowBackground(" in window
+            # macOS 原生边栏（.sidebar 样式）自带系统材质与选中高亮，
+            # 不存在「系统灰底」问题，也不需要逐行设底色
+            native_mac_sidebar = ".listStyle(.sidebar)" in window
+            if (not has_scb or not has_lrb) and not native_mac_sidebar:
+                cnt += 1
+    return cnt
 
 
 def strip_line_comment(line):
@@ -82,33 +198,45 @@ def strip_line_comment(line):
 def collect_findings():
     findings = {k: {} for k in RULES}
     total = 0
-    for root, _dirs, files in os.walk(SCAN_ROOT):
-        for fn in sorted(files):
-            if not fn.endswith(".swift"):
+    swift_files = []
+    for scan_root in SCAN_ROOTS:
+        for root, _dirs, files in os.walk(scan_root):
+            for fn in sorted(files):
+                if fn.endswith(".swift"):
+                    swift_files.append(os.path.join(root, fn))
+    for path in swift_files:
+        fn = os.path.basename(path)
+        rel = os.path.relpath(path, SRCROOT)
+        total += 1
+        try:
+            with open(path, encoding="utf-8") as fp:
+                lines = fp.read().split("\n")
+        except OSError:
+            return None
+
+        code_lines = [strip_line_comment(ln) for ln in lines]
+        # HoloMac/ 整个目录都是界面代码：裸阴影 / 裸系统灰 / 未去灰的列表同样在这里冻结
+        in_ui_dir = (rel.startswith("Holo/Views/") or rel.startswith("Holo/Components/")
+                     or rel.startswith("HoloMac/"))
+
+        for rule_name, cfg in RULES.items():
+            if rule_name == "sparklesIcon" and fn in SPARKLES_EXEMPT_FILES:
                 continue
-            path = os.path.join(root, fn)
-            rel = os.path.relpath(path, SRCROOT)
-            total += 1
-            try:
-                with open(path, encoding="utf-8") as fp:
-                    lines = fp.read().split("\n")
-            except OSError:
-                return None
-
-            code_lines = [strip_line_comment(ln) for ln in lines]
-            in_ui_dir = rel.startswith("Holo/Views/") or rel.startswith("Holo/Components/")
-
-            for rule_name, cfg in RULES.items():
-                if rule_name == "sparklesIcon" and fn in SPARKLES_EXEMPT_FILES:
-                    continue
-                if rule_name == "legacyCard" and fn in LEGACY_CARD_EXEMPT_FILES:
-                    continue
-                if rule_name == "rawShadow" and not in_ui_dir:
-                    continue
+            if rule_name == "legacyCard" and fn in LEGACY_CARD_EXEMPT_FILES:
+                continue
+            if rule_name == "floatingConfirmDialog" and rel.startswith("HoloMac/"):
+                continue
+            if rule_name in ("rawShadow", "rawSystemGray", "unstyledFormList") and not in_ui_dir:
+                continue
+            if rule_name == "unstyledFormList":
+                cnt = count_unstyled_form_lists(code_lines)
+            elif rule_name == "toggleInkTint":
+                cnt = count_ink_tinted_toggles(code_lines)
+            else:
                 pat = cfg["pattern"]
                 cnt = sum(len(pat.findall(ln)) for ln in code_lines)
-                if cnt:
-                    findings[rule_name][rel] = cnt
+            if cnt:
+                findings[rule_name][rel] = cnt
 
     if total < MIN_EXPECTED_FILES:
         return None

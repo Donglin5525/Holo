@@ -178,7 +178,7 @@ final class HabitPauseTests: XCTestCase {
 
     func test_周频率_整周暂停_连续周数冻结接续() throws {
         let (repo, ctx) = try makeRepo()
-        let calendar = Calendar.current
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let today = calendar.startOfDay(for: Date())
         let thisWeek = calendar.dateInterval(of: .weekOfYear, for: today)!
 
@@ -393,7 +393,7 @@ final class HabitPauseTests: XCTestCase {
 
     func test_窗口修复_时区破洞冻结周恢复整周冻结() throws {
         let (repo, ctx) = try makeRepo()
-        let calendar = Calendar.current
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let today = calendar.startOfDay(for: Date())
         let thisWeek = calendar.dateInterval(of: .weekOfYear, for: today)!
         let lastWeekStart = calendar.date(byAdding: .weekOfYear, value: -1, to: thisWeek.start)!

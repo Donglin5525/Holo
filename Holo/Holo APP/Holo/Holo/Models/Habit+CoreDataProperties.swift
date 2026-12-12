@@ -13,7 +13,7 @@ extension Habit {
     // MARK: - Fetch Request
     
     /// 创建 fetch request
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<Habit> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<Habit> {
         return NSFetchRequest<Habit>(entityName: "Habit")
     }
     
@@ -55,7 +55,7 @@ extension Habit {
     ///   - reminderTime: 单独提醒时间（solo 模式使用，默认 09:00）
     ///   - dayEndTime: 每日结算时间（默认 0:00 = 自然日；结算前的打卡归前一天）
     /// - Returns: 新建的 Habit 实例
-    static func create(
+    nonisolated static func create(
         in context: NSManagedObjectContext,
         name: String,
         icon: String,

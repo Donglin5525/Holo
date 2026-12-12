@@ -1,6 +1,8 @@
 import SwiftUI
 import Charts
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// 原生样板向界面测试报告实际绘图区；不使用截图或轴带估算定位。
 struct HoloChartPlotFrameKey: PreferenceKey {
@@ -78,7 +80,7 @@ enum HoloChartFormat {
         formatter.setLocalizedDateFormatFromTemplate(template)
         return formatter
     }
-    static func number(_ value: Double) -> String {
+    nonisolated static func number(_ value: Double) -> String {
         value.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "zh_CN")))
     }
 
@@ -179,7 +181,11 @@ struct HoloBarChart: View {
     /// 刻度随系列色；量级接近自动回落共用一轴。仅纵向柱状生效，且必须用于两种不同
     /// 指标（如支出/收入）；同一指标的同期对比（同比）量级悬殊也是真实差距，不许开启。
     var dualValueAxes = false
+    #if os(macOS)
+    var summary: String = "本期合计 · 点击或拖动查看"
+    #else
     var summary: String = "本期合计 · 点按或横滑查看"
+    #endif
     var summaryValues: [Double?]? = nil
     var valueText: (Double) -> String = HoloChartFormat.number
     /// 首次出现即选中最后一根（时间序列：最近一期先说话，避免空读数或无意义的合计）
@@ -226,8 +232,13 @@ private struct HoloHorizontalBarChart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            #if os(macOS)
+            let horizontalSummary = "分类排名 · 点击查看"
+            #else
+            let horizontalSummary = "分类排名 · 点按查看"
+            #endif
             HoloChartReadout(bucket: buckets.first { $0.id == selection }, series: series,
-                             summary: "分类排名 · 点按查看", valueText: valueText,
+                             summary: horizontalSummary, valueText: valueText,
                              idleValues: series.indices.map { index in
                                  let values = buckets.compactMap { $0.values.indices.contains(index) ? $0.values[index] : nil }
                                  return values.isEmpty ? nil : values.reduce(0, +)
@@ -288,7 +299,11 @@ struct HoloLineChart: View {
     var height: CGFloat = 160
     var yDomain: ClosedRange<Double>? = nil
     var baseline: Double? = nil
+    #if os(macOS)
+    var summary: String = "最近记录 · 点击或拖动查看"
+    #else
     var summary: String = "最近记录 · 点按或横滑查看"
+    #endif
     var summaryValues: [Double?]? = nil
     var valueText: (Double) -> String = HoloChartFormat.number
     var defaultSelectsLastBucket = false
@@ -356,7 +371,9 @@ private struct HoloCartesianChart: View {
     @State private var plotWidth: CGFloat = 300
     @ScaledMetric(relativeTo: .caption2) private var axisSize: CGFloat = 11
     @State private var hiddenSeries: Set<Int> = []
+    #if canImport(UIKit)
     @State private var haptic = UISelectionFeedbackGenerator()
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selected: HoloChartBucket? { buckets.first { $0.id == selection } }
@@ -507,12 +524,13 @@ private struct HoloCartesianChart: View {
                         if !buckets[index].isFuture, let value = value(at: index, series: seriesIndex) {
                             let dimmed = selection != nil && buckets[index].id != selection
                             let xShift = (comparison != nil && series.count == 1) ? comparisonBarOffset : barXOffset(series: seriesIndex)
+                            let renderWidth = max(barWidth, 2)
                             BarMark(x: .value("时间", x(index) + xShift),
                                     yStart: .value("底", 0),
                                     yEnd: .value("数值", plotValue(value, series: seriesIndex)),
-                                    width: .fixed(barWidth))
+                                    width: .fixed(renderWidth))
                                 .foregroundStyle(series[seriesIndex].color.opacity(dimmed ? 0.42 : 1))
-                                .cornerRadius(3)
+                                .cornerRadius(renderWidth < 4 ? 1 : 3)
                                 .accessibilityLabel(buckets[index].detail ?? buckets[index].label)
                                 .accessibilityValue("\(series[seriesIndex].title) \(valueText(value))")
                         }
@@ -704,7 +722,9 @@ private struct HoloCartesianChart: View {
     private func select(_ index: Int, userDriven: Bool = false) {
         guard selection != buckets[index].id else { return }
         selection = buckets[index].id
+        #if canImport(UIKit)
         if userDriven { haptic.selectionChanged() }
+        #endif
         onInspect?(buckets[index])
     }
 
@@ -716,7 +736,9 @@ private struct HoloCartesianChart: View {
                 Button {
                     guard !(hidden && visibleSeriesIndices.count <= 1) else { return }
                     if hidden { hiddenSeries.remove(index) } else { hiddenSeries.insert(index) }
+                    #if canImport(UIKit)
                     haptic.selectionChanged()
+                    #endif
                 } label: {
                     HStack(spacing: 5) {
                         Circle().fill(hidden ? Color.holoToolTextSecondary : series[index].color)
@@ -934,7 +956,7 @@ struct HoloChartReadout: View {
                     Text(text(index)).font(series.count == 1 ? .title2.weight(.semibold) : .headline)
                         .foregroundStyle(Color.holoToolText).monospacedDigit()
                         .contentTransition(reduceMotion ? .identity : .numericText())
-                        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: text(index))
+                        .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: text(index))
                     if index == 0, bucket != nil, let comparisonSub {
                         Text(comparisonSub).font(.caption2).foregroundStyle(Color.holoToolTextSecondary)
                     }

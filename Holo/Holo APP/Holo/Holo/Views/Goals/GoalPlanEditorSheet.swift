@@ -195,7 +195,10 @@ struct GoalPlanEditorSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color.holoToolBackground).foregroundStyle(Color.holoToolText).tint(GoalJourneyStyle.action)
-            .navigationTitle("调整本目标约定").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("调整本目标约定")
+            #if canImport(UIKit)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { cancel() }.disabled(saving) }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -213,17 +216,25 @@ struct GoalPlanEditorSheet: View {
                 NavigationStack {
                     List(HabitRepository.shared.activeHabits, id: \.id) { habit in
                         Button(habit.name) { add(id: habit.id, type: .habit, title: habit.name); showHabitPicker = false }
-                    }.navigationTitle("选择已有习惯")
+                            .listRowBackground(Color.holoToolSurface)
+                    }
+                    .holoFormSurface()
+                    .navigationTitle("选择已有习惯")
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { showHabitPicker = false } } }
                 }
+                .presentationBackground(Color.holoToolBackground)
             }
             .sheet(isPresented: $showTaskPicker) {
                 NavigationStack {
                     List(TodoRepository.shared.activeTasks, id: \.id) { task in
                         Button(task.title) { add(id: task.id, type: .task, title: task.title); showTaskPicker = false }
-                    }.navigationTitle("选择已有任务")
+                            .listRowBackground(Color.holoToolSurface)
+                    }
+                    .holoFormSurface()
+                    .navigationTitle("选择已有任务")
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { showTaskPicker = false } } }
                 }
+                .presentationBackground(Color.holoToolBackground)
             }
         }
         .onChange(of: payload) { _, next in changed = initialPayload != nil && next != initialPayload }
@@ -319,7 +330,10 @@ private struct GoalBindingRequirementEditor: View {
                         if binding.entityType == .task { Text("按原任务是否完成判断") }
                         else {
                             GoalJourneyField(title: "本目标要求 · " + GoalPlanEditPresentation.unit(for: binding)) {
-                                TextField("本目标要求", value: rule.target, format: .number).keyboardType(.decimalPad)
+                                TextField("本目标要求", value: rule.target, format: .number)
+                                    #if canImport(UIKit)
+                                    .keyboardType(.decimalPad)
+                                    #endif
                                     .accessibilityIdentifier("goal-plan-binding-target-" + binding.id.uuidString)
                             }
                             GoalJourneyField(title: "怎样判断") {
@@ -386,7 +400,7 @@ enum GoalPlanEditPresentation {
         for binding in new.bindings {
             let previous = old.bindings.first { $0.id == binding.id }
             guard previous != binding else { continue }
-            result.append((binding.displayTitle ?? "来源") + "：" + (previous.map(summary) ?? "未关联") + " → " + summary(binding))
+            result.append((binding.displayTitle ?? "来源") + "：" + (previous.map { summary($0) } ?? "未关联") + " → " + summary(binding))
         }
         for (index, installment) in new.fundSchedule.enumerated() where old.fundSchedule.indices.contains(index) && old.fundSchedule[index] != installment {
             result.append(GoalAnalysisSection.dayText(installment.dueDate) + "计划存入：" + GoalJourneyNarrative.money(old.fundSchedule[index].amount) + " → " + GoalJourneyNarrative.money(installment.amount))

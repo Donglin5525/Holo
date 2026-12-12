@@ -13,6 +13,7 @@ import SwiftUI
 struct PromptEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let promptType: PromptManager.PromptType
 
     @State private var editedContent = ""
@@ -73,7 +74,7 @@ struct PromptEditorView: View {
             if showSavedFeedback {
                 savedFeedbackView
                     .padding(.bottom, HoloSpacing.lg)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .alert("恢复默认", isPresented: $showResetConfirmation) {
@@ -235,13 +236,13 @@ struct PromptEditorView: View {
 
     private func showSaveFeedback(message: String, messageDuration: TimeInterval = 1.5) {
         feedbackMessage = message
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(HoloAnimation.standard) {
             showSavedFeedback = true
         }
 
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(messageDuration * 1_000_000_000))
-            withAnimation(.easeIn(duration: 0.18)) {
+            withAnimation(HoloAnimation.standard) {
                 showSavedFeedback = false
             }
         }

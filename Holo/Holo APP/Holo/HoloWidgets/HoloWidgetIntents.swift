@@ -51,6 +51,33 @@ struct HoloWidgetDataStore {
     }()
 
     var viewContext: NSManagedObjectContext { container.viewContext }
+
+    var isStoreLoaded: Bool {
+        !container.persistentStoreCoordinator.persistentStores.isEmpty
+    }
+
+    /// 跨天保鲜：若磁盘快照为空或属于昨天，直接从共享库重算当日习惯快照，
+    /// 解决「凌晨跨天未打开主 App 时桌面一直停在昨天」的问题。
+    func freshHabitSnapshot(now: Date = Date(), store: HoloWidgetSnapshotStore = HoloWidgetSnapshotStore()) -> HoloWidgetHabitSnapshot {
+        if let cached = store.readHabit(), Calendar.current.isDate(cached.updatedAt, inSameDayAs: now) {
+            return cached
+        }
+        guard isStoreLoaded else { return store.readHabit() ?? .empty(date: now) }
+        let repository = HabitRepository(context: viewContext, observesRemoteChanges: false)
+        repository.setup()
+        HoloWidgetHabitTodoSnapshotWriter.refreshHabitSnapshot(repository: repository, store: store, date: now, reloadTimelines: false)
+        return store.readHabit() ?? .empty(date: now)
+    }
+
+    /// 跨天保鲜：若磁盘快照为空或属于昨天，直接从共享库重算当日待办快照。
+    func freshTodoSnapshot(now: Date = Date(), store: HoloWidgetSnapshotStore = HoloWidgetSnapshotStore()) -> HoloWidgetTodoSnapshot {
+        if let cached = store.readTodo(), Calendar.current.isDate(cached.updatedAt, inSameDayAs: now) {
+            return cached
+        }
+        guard isStoreLoaded else { return store.readTodo() ?? .empty(date: now) }
+        HoloWidgetHabitTodoSnapshotWriter.refreshTodoSnapshot(context: viewContext, store: store, date: now, reloadTimelines: false)
+        return store.readTodo() ?? .empty(date: now)
+    }
 }
 
 // MARK: - 习惯打卡

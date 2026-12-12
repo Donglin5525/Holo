@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import Combine
 
 struct HabitModuleContainer: View {
 
@@ -16,6 +17,7 @@ struct HabitModuleContainer: View {
     @Environment(\.holoDismiss) private var holoDismiss
     @Environment(\.holoContentWidth) private var holoContentWidth
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.holoMotionSurfaceIsActive) private var surfaceActive
     private var isExpandedWidth: Bool {
         HoloAdaptiveLayout.isExpandedWidth(holoContentWidth)
     }
@@ -32,10 +34,15 @@ struct HabitModuleContainer: View {
     @State private var addHabitDraft: HabitPrefillDraft? = nil
     /// 编辑目标（习惯设置）
     @State private var editTarget: Habit? = nil
-    /// 「今天的记录」弹层目标
+    /// 「今天的记录」弹层目标（窄屏用 sheet；宽屏/834pt 竖屏直接驱动右栏常驻 V3 详情）
     @State private var todayRecordTarget: UUID? = nil
+    /// 宽屏双栏右栏当前选中的习惯（默认首项，右栏永不留白）
+    @State private var selectedSplitHabitId: UUID? = nil
     /// 更多选项弹层
     @State private var showOptionsSheet = false
+    /// 开始专注请求（习惯行「◔ 专注」与专注页签共用；流程挂在独立背景节点上）
+    @State private var focusStartRequest: FocusStartRequest? = nil
+    @State private var focusSessionUp = false
     /// 更多弹层打开后直接进入的二级页（今天页「已暂停 N 项」→ 名单）
     @State private var optionsInitialPage: HabitModuleOptionsSheetInitial? = nil
     /// 补签弹层目标
@@ -47,26 +54,80 @@ struct HabitModuleContainer: View {
     @State private var measureSheetTarget: HabitRowSnapshot? = nil
     @State private var pendingMeasureHabitId: UUID? = nil
 
-    var body: some View {
+    /// 页面骨架（拆出来是为了让 body 的修饰符链不超过类型推断上限）
+    private var contentWithChrome: some View {
         VStack(spacing: 0) {
             header
 
             Group {
                 switch model.selectedTab {
                 case .today:
-                    HabitTodayView(
-                        model: model,
-                        onOpenAddHabit: { addHabitDraft = HabitPrefillDraft(folderID: $0) },
-                        onOpenTodayRecords: { todayRecordTarget = $0 },
-                        // 长按菜单「编辑习惯」（§9 同款节拍：菜单收起后再开编辑表单）
-                        onOpenHabitSettings: { openSettingsAfterSheetDismiss($0) },
-                        onOpenLifecycleList: {
-                            optionsInitialPage = .lifecycle
-                            showOptionsSheet = true
-                        },
-                        focusHabitId: focusHabitId,
-                        onFocusConsumed: { focusHabitId = nil }
-                    )
+                    if isExpandedWidth, !model.todayRows.isEmpty {
+                        let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: holoContentWidth ?? 834)
+                        let activeHabitId = selectedSplitHabitId.flatMap { id in
+                            model.todayRows.contains(where: { $0.id == id }) ? id : nil
+                        } ?? model.todayRows.first?.id
+
+                        HStack(spacing: 0) {
+                            HabitTodayView(
+                                model: model,
+                                onOpenAddHabit: { addHabitDraft = HabitPrefillDraft(folderID: $0) },
+                                onStartFocus: { binding, immediately in focusStartRequest = FocusStartRequest(binding: binding, startsImmediately: immediately) },
+                                onOpenTodayRecords: { selectedSplitHabitId = $0 },
+                                onOpenHabitSettings: { openSettingsAfterSheetDismiss($0) },
+                                onOpenLifecycleList: {
+                                    optionsInitialPage = .lifecycle
+                                    showOptionsSheet = true
+                                },
+                                focusHabitId: focusHabitId,
+                                onFocusConsumed: { focusHabitId = nil }
+                            )
+                            .frame(width: masterWidth)
+
+                            Rectangle()
+                                .fill(Color.holoToolBorder)
+                                .frame(width: 0.5)
+                                .ignoresSafeArea()
+
+                            if let activeHabitId {
+                                HabitTodayRecordSheet(
+                                    habitId: activeHabitId,
+                                    model: model,
+                                    onOpenSettings: { id in
+                                        openSettingsAfterSheetDismiss(id)
+                                    },
+                                    onOpenReview: { id in
+                                        model.singleReviewEntryRange = .lastDays(30)
+                                        model.selectedTab = .review
+                                        model.reviewRoute = .single(id)
+                                    },
+                                    onRequestMeasureInput: { id in
+                                        measureSheetTarget = model.todayRows.first { $0.id == id }
+                                    },
+                                    isEmbeddedInSplit: true
+                                )
+                                .id(activeHabitId)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                    } else {
+                        HabitTodayView(
+                            model: model,
+                            onOpenAddHabit: { addHabitDraft = HabitPrefillDraft(folderID: $0) },
+                                onStartFocus: { binding, immediately in focusStartRequest = FocusStartRequest(binding: binding, startsImmediately: immediately) },
+                            onOpenTodayRecords: { todayRecordTarget = $0 },
+                            // 长按菜单「编辑习惯」（§9 同款节拍：菜单收起后再开编辑表单）
+                            onOpenHabitSettings: { openSettingsAfterSheetDismiss($0) },
+                            onOpenLifecycleList: {
+                                optionsInitialPage = .lifecycle
+                                showOptionsSheet = true
+                            },
+                            focusHabitId: focusHabitId,
+                            onFocusConsumed: { focusHabitId = nil }
+                        )
+                    }
+                case .focus:
+                    focusTabContent
                 case .review:
                     reviewStack
                 }
@@ -77,22 +138,77 @@ struct HabitModuleContainer: View {
         // 该页期间整层失效穿透，由单习惯页自己的右滑手势接管「返回回顾整体」——
         // 否则让位判断找不到导航栈恒失效，子页右滑会把整个模块滑出去直达首页
         .swipeBackToDismiss(isEnabled: !isSingleReviewShown, isResidentScreenRoot: true) { close() }
+        .background(Color.clear.focusFlow(request: $focusStartRequest, isSessionPresented: $focusSessionUp))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isExpandedWidth, !isSingleReviewShown {
-                tabBar
+                bottomBarWithFocusStrip
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if isExpandedWidth, !isSingleReviewShown {
+                // macOS：今天 / 回顾的切换放进窗口工具栏的分段控件（见下方 .toolbar），
+                // 不再在内容区顶部占一行
+                #if os(macOS)
+                EmptyView()
+                #else
                 topTabBar
+                #endif
             }
         }
+    }
+
+    var body: some View {
+        contentWithChrome
+        #if os(macOS)
+        .toolbar {
+            if isSingleReviewShown {
+                // 单习惯回顾：返回「回顾整体」
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        model.reviewRoute = .overview
+                    } label: {
+                        Image(systemName: "chevron.left")
+                    }
+                    .accessibilityLabel(String(localized: "返回回顾整体"))
+                }
+            } else {
+                ToolbarItem(placement: .principal) {
+                    Picker(String(localized: "视图"), selection: $model.selectedTab) {
+                        ForEach(HabitModuleViewModel.Tab.allCases, id: \.self) { tab in
+                            Text(tab.displayName).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("habit.viewPicker")
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                macHeaderTrailing
+            }
+        }
+        #endif
         // 每个节点只挂一个 sheet（同一节点双 sheet 会互相吞掉）
+        #if os(macOS)
+        .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
+            guard event?.action == .newItemAtCurrentModule else { return }
+            addHabitDraft = HabitPrefillDraft(folderID: nil)
+        }
+        #endif
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: handleMacUnifiedSheetDismiss) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(item: $addHabitDraft) { draft in
             AddHabitSheet(prefill: draft)
+                .holoSheetWidth(.form)
         }
         .sheet(item: $editTarget) { habit in
             AddHabitSheet(editingHabit: habit)
+                .holoSheetWidth(.form)
         }
         .sheet(item: todayRecordItemBinding, onDismiss: {
             guard let id = pendingMeasureHabitId else { return }
@@ -148,9 +264,15 @@ struct HabitModuleContainer: View {
         .sheet(item: $retroactiveTarget) { context in
             HabitRetroactiveSheet(context: context)
         }
+        #endif
         .onAppear {
             model.warmUp()
             handleDeepLink(deepLinkState.pendingTarget)
+        }
+        // 专注中全屏页盖在习惯模块上时视同隐藏：iCloud 导入触发的习惯刷新不再在专注动画期间抢主线程，
+        // 退出专注页后补刷一次
+        .onChange(of: surfaceActive && !focusSessionUp, initial: true) { _, visible in
+            model.setPresentationVisible(visible)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.refresh() }
@@ -176,6 +298,116 @@ struct HabitModuleContainer: View {
             }
         }
     }
+
+    #if os(macOS)
+    private enum MacHabitModuleSheet: Identifiable {
+        case addHabit(HabitPrefillDraft)
+        case editHabit(Habit)
+        case todayRecord(TodayRecordItem)
+        case measure(HabitRowSnapshot)
+        case options
+        case retroactive(HabitRetroactiveSheetContext)
+
+        var id: String {
+            switch self {
+            case .addHabit(let d): return "add-\(d.id)"
+            case .editHabit(let h): return "edit-\(h.id.uuidString)"
+            case .todayRecord(let item): return "today-\(item.id.uuidString)"
+            case .measure(let snap): return "measure-\(snap.id.uuidString)"
+            case .options: return "options"
+            case .retroactive(let ctx): return "retro-\(ctx.id)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacHabitModuleSheet?> {
+        Binding(
+            get: {
+                if let d = addHabitDraft { return .addHabit(d) }
+                if let h = editTarget { return .editHabit(h) }
+                if let item = todayRecordItemBinding.wrappedValue { return .todayRecord(item) }
+                if let snap = measureSheetTarget { return .measure(snap) }
+                if showOptionsSheet { return .options }
+                if let ctx = retroactiveTarget { return .retroactive(ctx) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if addHabitDraft != nil { addHabitDraft = nil; return }
+                if editTarget != nil { editTarget = nil; return }
+                if todayRecordItemBinding.wrappedValue != nil { todayRecordItemBinding.wrappedValue = nil; return }
+                if measureSheetTarget != nil { measureSheetTarget = nil; return }
+                if showOptionsSheet { showOptionsSheet = false; return }
+                if retroactiveTarget != nil { retroactiveTarget = nil; return }
+            }
+        )
+    }
+
+    private func handleMacUnifiedSheetDismiss() {
+        optionsInitialPage = nil
+        if let id = pendingMeasureHabitId {
+            pendingMeasureHabitId = nil
+            measureSheetTarget = model.todayRows.first { $0.id == id }
+        }
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacHabitModuleSheet) -> some View {
+        switch sheet {
+        case .addHabit(let draft):
+            AddHabitSheet(prefill: draft)
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 500, idealHeight: 600)
+        case .editHabit(let habit):
+            AddHabitSheet(editingHabit: habit)
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 500, idealHeight: 600)
+        case .todayRecord(let item):
+            HabitTodayRecordSheet(
+                habitId: item.id,
+                model: model,
+                onOpenSettings: { id in
+                    todayRecordTarget = nil
+                    openSettingsAfterSheetDismiss(id)
+                },
+                onOpenReview: { id in
+                    todayRecordTarget = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        model.singleReviewEntryRange = .lastDays(30)
+                        model.selectedTab = .review
+                        model.reviewRoute = .single(id)
+                    }
+                },
+                onRequestMeasureInput: { id in
+                    pendingMeasureHabitId = id
+                }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .measure(let snapshot):
+            HabitMeasureInputSheet(snapshot: snapshot) { value, note in
+                await model.record(kind: .addNumeric(value: value), habitId: snapshot.id, note: note)
+            }
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 360, idealHeight: 420)
+        case .options:
+            HabitModuleOptionsSheet(
+                model: model,
+                initialPage: optionsInitialPage,
+                onOpenSingleReview: { id in
+                    showOptionsSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        model.reviewRoute = .single(id)
+                    }
+                },
+                onOpenSettings: { id in
+                    showOptionsSheet = false
+                    openSettingsAfterSheetDismiss(id)
+                }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .retroactive(let context):
+            HabitRetroactiveSheet(context: context)
+                .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 420, idealHeight: 500)
+        }
+    }
+    #endif
 
     // MARK: 回顾栈（整体常驻底层；单习惯覆盖，返回保留月份与滚动位置）
 
@@ -224,198 +456,201 @@ struct HabitModuleContainer: View {
     // MARK: 头部（按当前页面切换标题与动作）
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                if isSingleReviewShown {
-                    Button {
-                        model.reviewRoute = .overview
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.holoToolText)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoloPressStyle())
-                    .holoHover()
-                    .accessibilityIdentifier("habit.single.back")
-                    .accessibilityLabel(Text(String(localized: "返回回顾整体")))
-                } else {
-                    Button {
-                        close()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.holoToolText)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoloPressStyle())
-                    .holoHover()
-                    .accessibilityIdentifier("habit.back")
+        #if os(macOS)
+        // macOS：页签名在窗口工具栏的分段控件里，操作钮也在工具栏（见 body 的 .toolbar），
+        // 页内不再放大标题与日期刊头
+        EmptyView()
+        #else
+        let backAction: (() -> Void)? = (isExpandedWidth && !isSingleReviewShown) ? nil : { headerBackAction() }
+        return HoloPageHeader(
+            title: headerTitle,
+            kicker: isSingleReviewShown ? nil : HoloPageHeaderKicker.date(model.projectionNow),
+            onBack: backAction,
+            backAccessibilityId: isSingleReviewShown ? "habit.single.back" : "habit.back",
+            backAccessibilityLabel: isSingleReviewShown ? String(localized: "返回回顾整体") : String(localized: "返回"),
+            titleAccessibilityId: "habit.title"
+        ) {
+            headerTrailing
+        }
+        .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: headerTitle)
+        #endif
+    }
+
+    #if os(macOS)
+    /// macOS 窗口工具栏右侧的操作：更多选项 / 单习惯回顾页的习惯设置
+    /// （新增习惯走侧边栏底部按钮与 ⌘N，不在工具栏重复）
+    @ViewBuilder
+    private var macHeaderTrailing: some View {
+        if isSingleReviewShown {
+            Button {
+                if case .single(let id) = model.reviewRoute {
+                    openSettingsAfterSheetDismiss(id)
                 }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel(String(localized: "习惯设置"))
+        } else {
+            Button {
+                optionsInitialPage = nil
+                showOptionsSheet = true
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel(String(localized: "更多选项"))
+            .accessibilityIdentifier("habit.more")
+        }
+    }
+    #endif
 
-                Spacer()
+    private func headerBackAction() {
+        if isSingleReviewShown {
+            model.reviewRoute = .overview
+        } else {
+            close()
+        }
+    }
 
-                if isSingleReviewShown {
-                    Button {
-                        if case .single(let id) = model.reviewRoute {
-                            openSettingsAfterSheetDismiss(id)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.holoToolText)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoloPressStyle())
-                    .holoHover()
-                    .accessibilityLabel(Text(String(localized: "习惯设置")))
-                } else if model.selectedTab == .today {
-                    Button {
-                        addHabitDraft = HabitPrefillDraft()
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.holoToolOnAction)
-                            .frame(width: 38, height: 38)
-                            .background(Circle().fill(Color.holoToolAction))
-                    }
-                    .frame(width: 44, height: 44)
-                    .buttonStyle(HoloPressStyle())
-                    .holoHover()
-                    .accessibilityIdentifier("habit.add")
-                    .accessibilityLabel(Text(String(localized: "新增习惯")))
-
-                    moreButton
-                } else {
-                    // 回顾页没有新增/打卡主动作（V2 §4）
-                    moreButton
+    @ViewBuilder
+    private var headerTrailing: some View {
+        if isSingleReviewShown {
+            HoloIconButton(systemName: "ellipsis", title: "习惯设置", showsSurface: true) {
+                if case .single(let id) = model.reviewRoute {
+                    openSettingsAfterSheetDismiss(id)
                 }
             }
+            .holoHover()
+        } else if model.selectedTab == .focus {
+            Button {
+                focusStartRequest = FocusStartRequest(binding: .none)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.holoToolOnAction)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color.holoToolAction))
+            }
+            .frame(width: 44, height: 44)
+            .buttonStyle(HoloPressStyle())
+            .holoHover()
+            .accessibilityIdentifier("habit.focus.start")
+            .accessibilityLabel(Text(String(localized: "开始专注")))
+        } else if model.selectedTab == .today {
+            Button {
+                addHabitDraft = HabitPrefillDraft()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.holoToolOnAction)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color.holoToolAction))
+            }
+            .frame(width: 44, height: 44)
+            .buttonStyle(HoloPressStyle())
+            .holoHover()
+            .accessibilityIdentifier("habit.add")
+            .accessibilityLabel(Text(String(localized: "新增习惯")))
 
-            Text(headerTitle)
-                .font(.system(size: 24, weight: .bold))
-                .foregroundColor(.holoToolText)
-                .contentTransition(.opacity)
-                .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: headerTitle)
-                .accessibilityIdentifier("habit.title")
+            moreButton
+        } else {
+            // 回顾页没有新增/打卡主动作（V2 §4）
+            moreButton
         }
-        .padding(.horizontal, HoloSpacing.md)
-        .padding(.top, -6)
-        .padding(.bottom, HoloSpacing.xs)
-        .background(Color.holoToolBackground)
     }
 
     private var headerTitle: String {
         if isSingleReviewShown { return String(localized: "习惯回顾") }
-        return model.selectedTab == .today ? String(localized: "习惯") : String(localized: "回顾")
+        switch model.selectedTab {
+        case .today: return String(localized: "习惯")
+        case .focus: return String(localized: "专注")
+        case .review: return String(localized: "回顾")
+        }
     }
 
     private var moreButton: some View {
-        Button {
+        HoloIconButton(systemName: "ellipsis", title: "更多选项", showsSurface: true) {
             optionsInitialPage = nil
             showOptionsSheet = true
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.holoToolText)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(HoloPressStyle())
         .holoHover()
         .accessibilityIdentifier("habit.more")
-        .accessibilityLabel(Text(String(localized: "更多选项")))
+    }
+
+    // MARK: 专注页签（拆成独立属性，避免 body 类型推断超时）
+
+    private var focusTabContent: some View {
+        FocusModuleView { binding, immediately in
+            focusStartRequest = FocusStartRequest(binding: binding, startsImmediately: immediately)
+        }
+    }
+
+    /// 专注进行中时，细条叠在底栏上方
+    private var bottomBarWithFocusStrip: some View {
+        VStack(spacing: 0) {
+            FocusActiveStrip()
+            tabBar
+        }
     }
 
     // MARK: 底部导航
 
     private var tabBar: some View {
-        GeometryReader { geo in
-            let bottomInset = max(geo.safeAreaInsets.bottom, 20)
-            HStack(spacing: 0) {
-                ForEach(HabitModuleViewModel.Tab.allCases, id: \.self) { tab in
-                    tabButton(tab)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .padding(.bottom, bottomInset)
-            .background(
-                Color.holoToolSurface
-                    .shadow(color: HoloShadow.card, radius: 10, x: 0, y: -2)
-                    .ignoresSafeArea(edges: .bottom)
-            )
-        }
-        .frame(height: 88)
-        .frame(maxWidth: .infinity)
-        .background(Color.holoToolSurface.ignoresSafeArea(edges: .bottom))
-        .zIndex(40)
+        HoloModuleTabBar(
+            items: HabitModuleViewModel.Tab.allCases.map {
+                HoloModuleTabItem(id: $0, icon: $0.icon, title: $0.displayName,
+                                  accessibilityId: "habit.tab.\($0.rawValue)")
+            },
+            selection: $model.selectedTab,
+            reduceMotion: reduceMotion
+        )
     }
+
+    @Environment(\.holoWindowWidth) private var habitWindowWidth
 
     private var topTabBar: some View {
-        HStack(spacing: 8) {
-            ForEach(HabitModuleViewModel.Tab.allCases, id: \.self) { tab in
-                Button {
-                    withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
-                        model.selectedTab = tab
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 12, weight: .medium))
-                        Text(tab.displayName)
-                            .font(.system(size: 13, weight: model.selectedTab == tab ? .semibold : .regular))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background {
-                        if model.selectedTab == tab {
-                            Capsule().fill(Color.holoPrimary.opacity(0.15))
-                                .matchedGeometryEffect(id: "habitV2TabCapsule", in: tabNamespace)
-                        } else {
-                            Capsule().fill(Color.holoToolSurface)
+        let needsDrawerInset = !HoloLayoutPolicy.prefersPersistentSidebar(windowWidth: habitWindowWidth ?? 1194)
+        return VStack(spacing: 0) {
+            HStack(spacing: 22) {
+                ForEach(HabitModuleViewModel.Tab.allCases, id: \.self) { tab in
+                    let isSelected = model.selectedTab == tab
+                    Button {
+                        withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
+                            model.selectedTab = tab
                         }
-                    }
-                    .foregroundColor(model.selectedTab == tab ? .holoPrimary : .holoToolTextSecondary)
-                }
-                .buttonStyle(HoloPressStyle())
-                .holoHover()
-            }
-            Spacer()
-        }
-        .padding(.horizontal, HoloSpacing.lg)
-        .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoToolBackground)
-    }
+                    } label: {
+                        VStack(spacing: 6) {
+                            HStack(spacing: 5) {
+                                Image(systemName: tab.icon)
+                                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                Text(tab.displayName)
+                                    .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
+                            }
+                            .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
 
-    private func tabButton(_ tab: HabitModuleViewModel.Tab) -> some View {
-        let isSelected = model.selectedTab == tab
-        return Button {
-            withAnimation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion)) {
-                model.selectedTab = tab
+                            ZStack {
+                                Color.clear.frame(height: 2)
+                                if isSelected {
+                                    Capsule()
+                                        .fill(Color.holoToolText)
+                                        .frame(height: 2)
+                                        .matchedGeometryEffect(id: "habitV3TabUnderline", in: tabNamespace)
+                                }
+                            }
+                        }
+                        .padding(.top, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(HoloPressStyle())
+                    .holoHover()
+                }
+                Spacer()
             }
-        } label: {
-            VStack(spacing: 4) {
-                Circle()
-                    .fill(Color.holoPrimary)
-                    .frame(width: 4, height: 4)
-                    .scaleEffect(isSelected ? 1 : 0.01)
-                    .opacity(isSelected ? 1 : 0)
-                Image(systemName: tab.icon)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-                Text(tab.displayName)
-                    .font(.holoTinyLabel)
-                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+            .padding(.leading, needsDrawerInset ? 60 : HoloSpacing.lg)
+            .padding(.trailing, HoloSpacing.lg)
+
+            HoloHairlineDivider()
         }
-        .buttonStyle(HoloPressStyle())
-        .accessibilityIdentifier("habit.tab.\(tab.rawValue)")
+        .background(Color.holoToolBackground)
     }
 
     // MARK: 弹层交接

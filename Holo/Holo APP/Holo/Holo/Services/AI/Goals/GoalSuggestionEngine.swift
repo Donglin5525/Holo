@@ -222,8 +222,9 @@ enum GoalSuggestionEngine {
 
     // MARK: - 储蓄（每周回顾）
 
-    static func savingSuggestion(now: Date = Date(), finance: FinanceRepository = .shared,
+    static func savingSuggestion(now: Date = Date(), finance: FinanceRepository? = nil,
                                  calendar: Calendar = .current, defaults: UserDefaults = .standard) -> GoalSavingSuggestion? {
+        let finance = finance ?? .shared
         let key = "saving"
         guard !isDismissed(key, defaults: defaults) else { return nil }
         GoalRepository.shared.loadIfNeeded()

@@ -17,7 +17,6 @@ final class ReleaseGateFiveEntryUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launch()
     }
 
     // MARK: - Helpers
@@ -78,7 +77,37 @@ final class ReleaseGateFiveEntryUITests: XCTestCase {
 
     // MARK: - 五大入口闸门
 
+    func testChatConsentKeepsNavigationAtTop() {
+        app.launchArguments += [
+            "-AppleLanguages", "(zh-Hans)",
+            "-holoHomeTemplateStyle", "moonPhase",
+            "-holo_onboarding_lightweight_v1_completed", "YES",
+            "-holo_ai_dataProcessingConsentGranted", "NO"
+        ]
+        app.launch()
+
+        let chatEntry = app.buttons["与 Holo 对话"].firstMatch
+        XCTAssertTrue(chatEntry.waitForExistence(timeout: 20))
+        chatEntry.tap()
+
+        let settings = app.buttons["chat.nav.aiSettings"]
+        let openConsent = app.buttons["开启授权"]
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(openConsent.waitForExistence(timeout: 10))
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertLessThan(settings.frame.midY - window.minY, window.height * 0.15)
+        XCTAssertGreaterThan(openConsent.frame.minY, settings.frame.maxY)
+
+        openConsent.tap()
+        let decline = app.buttons["aiConsent.decline"]
+        XCTAssertTrue(decline.waitForExistence(timeout: 5))
+        decline.tap()
+        XCTAssertTrue(openConsent.waitForExistence(timeout: 5))
+        XCTAssertLessThan(settings.frame.midY - window.minY, window.height * 0.15)
+    }
+
     func testFiveEntryReleaseGate() throws {
+        app.launch()
         skipOnboardingIfNeeded()
 
         // ===== 入口一：今日/看板（启动默认页）=====

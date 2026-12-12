@@ -633,3 +633,133 @@ final class RefundSemanticsTests: XCTestCase {
         XCTAssertEqual(RefundSemantics.strippingKeywords(from: "优衣库退了"), "优衣库退")
     }
 }
+
+// MARK: - 账户间转账单测（含手续费、统计隔离、编辑与级联软删）
+
+@MainActor
+final class FinanceTransferTests: XCTestCase {
+
+    private var context: NSManagedObjectContext!
+    private var repo: FinanceRepository!
+    private var wechat: Account!
+    private var bankCard: Account!
+    private var creditCard: Account!
+
+    override func setUp() async throws {
+        context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, ["Transaction", "Category", "Account"])
+
+        repo = FinanceRepository(context: context)
+        wechat = try repo.addAccount(name: "微信零钱", type: .digital, initialBalance: 3000)
+        bankCard = try repo.addAccount(name: "招行储蓄卡", type: .bank, initialBalance: 10000)
+        creditCard = try repo.addAccount(name: "招行信用卡", type: .creditCard, initialBalance: -4600)
+
+        _ = Holo.Category.create(
+            in: context, name: "其他", icon: "circle", color: "#8E8E93",
+            type: TransactionType.expense.rawValue
+        )
+        try? context.save()
+    }
+
+    func test_transferWithoutFee_updatesBalancesWithoutPollutingMonthlyStats() throws {
+        let now = Date(timeIntervalSinceNow: -60)
+        let record = try repo.createTransfer(
+            from: bankCard,
+            to: creditCard,
+            amount: 4600,
+            fee: 0,
+            date: now,
+            note: "还招行信用卡"
+        )
+
+        XCTAssertEqual(repo.getAccountBalance(bankCard), 5400, "转出卡余额应精确减少 4600")
+        XCTAssertEqual(repo.getAccountBalance(creditCard), 0, "信用卡待还应清零")
+        XCTAssertNil(record.feeTransaction)
+        XCTAssertTrue(record.outTransaction.isTransferOut)
+        XCTAssertTrue(record.inTransaction.isTransferIn)
+
+        // 月度收支统计应为 0（转账本体绝不污染收支）
+        let bankMonthly = repo.getAccountMonthlySummary(accountId: bankCard.id, month: now)
+        let ccMonthly = repo.getAccountMonthlySummary(accountId: creditCard.id, month: now)
+        XCTAssertEqual(bankMonthly.expense, 0)
+        XCTAssertEqual(bankMonthly.income, 0)
+        XCTAssertEqual(ccMonthly.expense, 0)
+        XCTAssertEqual(ccMonthly.income, 0)
+    }
+
+    func test_transferWithFee_recordsOnlyFeeAsExpense() throws {
+        let now = Date(timeIntervalSinceNow: -60)
+        let record = try repo.createTransfer(
+            from: wechat,
+            to: bankCard,
+            amount: 1000,
+            fee: 1,
+            date: now,
+            note: "微信零钱提现"
+        )
+
+        // 转出卡扣除 本金 + 手续费 = 1001；转入卡增加 本金 = 1000
+        XCTAssertEqual(repo.getAccountBalance(wechat), 1999)
+        XCTAssertEqual(repo.getAccountBalance(bankCard), 11000)
+        XCTAssertEqual(record.fee, 1)
+        XCTAssertEqual(record.feeTransaction?.transferFeeOfGroupId, record.groupId)
+
+        // 仅手续费 1 元计入月度支出
+        let wechatMonthly = repo.getAccountMonthlySummary(accountId: wechat.id, month: now)
+        XCTAssertEqual(wechatMonthly.expense, 1)
+        XCTAssertEqual(wechatMonthly.income, 0)
+    }
+
+    func test_updateAndDeleteTransfer_cascadesCleanly() async throws {
+        let now = Date(timeIntervalSinceNow: -60)
+        let created = try repo.createTransfer(
+            from: wechat,
+            to: bankCard,
+            amount: 500,
+            fee: 0.5,
+            date: now,
+            note: "初次提现"
+        )
+
+        // 编辑：改为 1000 元、移除手续费
+        let updated = try repo.updateTransfer(
+            groupId: created.groupId,
+            from: wechat,
+            to: bankCard,
+            amount: 1000,
+            fee: 0,
+            date: now,
+            note: "更新后"
+        )
+        XCTAssertNil(updated.feeTransaction)
+        XCTAssertEqual(repo.getAccountBalance(wechat), 2000)
+        XCTAssertEqual(repo.getAccountBalance(bankCard), 11000)
+        XCTAssertEqual(repo.getAccountMonthlySummary(accountId: wechat.id, month: now).expense, 0)
+
+        // 编辑：重新加上 2 元手续费，再通过 deleteTransaction(单腿) 验证级联删除
+        let withFeeAgain = try repo.updateTransfer(
+            groupId: created.groupId,
+            from: wechat,
+            to: bankCard,
+            amount: 1000,
+            fee: 2,
+            date: now,
+            note: "加手续费"
+        )
+        XCTAssertEqual(repo.getAccountBalance(wechat), 1998)
+
+        try await repo.deleteTransaction(withFeeAgain.outTransaction)
+
+        // 双方余额与月度支出应完全恢复原状
+        XCTAssertNil(repo.fetchTransferRecord(groupId: created.groupId))
+        XCTAssertEqual(repo.getAccountBalance(wechat), 3000)
+        XCTAssertEqual(repo.getAccountBalance(bankCard), 10000)
+        XCTAssertEqual(repo.getAccountMonthlySummary(accountId: wechat.id, month: now).expense, 0)
+    }
+
+    func test_transferSameAccount_throws() {
+        XCTAssertThrowsError(
+            try repo.createTransfer(from: wechat, to: wechat, amount: 100)
+        )
+    }
+}

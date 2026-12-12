@@ -17,6 +17,18 @@ struct AddFolderSheet: View {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "AddFolderSheet")
 
+    private var hasUnsavedChanges: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func requestDismiss() {
+        if hasUnsavedChanges {
+            showDismissAlert = true
+        } else {
+            dismiss()
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -50,11 +62,7 @@ struct AddFolderSheet: View {
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") {
-                        if !name.trimmingCharacters(in: .whitespaces).isEmpty {
-                            showDismissAlert = true
-                        } else {
-                            dismiss()
-                        }
+                        requestDismiss()
                     }
                     .foregroundColor(.holoTextSecondary)
                 }
@@ -71,6 +79,8 @@ struct AddFolderSheet: View {
         }
         .presentationDetents([.height(200)])
         .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }

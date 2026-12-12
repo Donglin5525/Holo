@@ -104,7 +104,7 @@ final class BillDueReminderScheduler {
         ])
 
         NotificationCenter.default.publisher(for: .financeDataDidChange)
-            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .debounce(for: .milliseconds(2500), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.refresh()
             }
@@ -127,7 +127,7 @@ final class BillDueReminderScheduler {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             switch settings.authorizationStatus {
             case .notDetermined:
-                _ = try? await TodoNotificationService.shared.requestAuthorization()
+                await TodoNotificationService.shared.requestAuthorization(source: .billDue)
             case .denied:
                 HoloToastCenter.shared.show(
                     String(localized: "通知权限已关闭，请在系统设置中开启后才能收到到期提醒"),

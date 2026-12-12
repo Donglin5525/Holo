@@ -24,54 +24,65 @@ struct HabitFolderManagementPage: View {
     @State private var selectedFolder: HabitFolderSummary?
     @State private var showCreate = false
     @State private var pendingDelete: HabitFolderSummary?
+    @State private var showDeleteConfirm = false
     @State private var errorMessage: String?
 
     var body: some View {
         List {
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(Color.holoToolError)
-            }
-            if model.folders.isEmpty {
-                Text("你可以把同一主题的习惯放在一起。")
-                    .foregroundStyle(Color.holoToolTextSecondary)
-            }
-            ForEach(model.folders) { folder in
-                Button {
-                    selectedFolder = folder
-                } label: {
-                    HStack(spacing: HoloSpacing.sm) {
-                        HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
-                        Text(folder.name)
+            Group {
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Color.holoToolError)
+                }
+                if model.folders.isEmpty {
+                    Text("你可以把同一主题的习惯放在一起。")
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+                ForEach(model.folders) { folder in
+                    Button {
+                        selectedFolder = folder
+                    } label: {
+                        HStack(spacing: HoloSpacing.sm) {
+                            HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
+                            Text(folder.name)
+                        }
+                        .foregroundStyle(Color.holoToolText)
+                        .frame(minHeight: 44)
                     }
-                    .foregroundStyle(Color.holoToolText)
-                    .frame(minHeight: 44)
-                }
-                .swipeActions(allowsFullSwipe: false) {
-                    Button(role: .destructive) { pendingDelete = folder } label: {
-                        Label("删除", systemImage: "trash")
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            pendingDelete = folder
+                            showDeleteConfirm = true
+                        } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                    }
+                    .contextMenu {
+                        Button("删除文件夹", role: .destructive) {
+                            pendingDelete = folder
+                            showDeleteConfirm = true
+                        }
                     }
                 }
-                .contextMenu {
-                    Button("删除文件夹", role: .destructive) { pendingDelete = folder }
-                }
-            }
-            .onMove(perform: moveFolders)
+                .onMove(perform: moveFolders)
 
-            Button {
-                showCreate = true
-            } label: {
-                Label("新建文件夹", systemImage: "plus")
-                    .frame(minHeight: 44)
+                Button {
+                    showCreate = true
+                } label: {
+                    Label("新建文件夹", systemImage: "plus")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("habit.folders.create")
             }
-            .accessibilityIdentifier("habit.folders.create")
+            .listRowBackground(Color.holoToolSurface)
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.holoToolBackground)
+        .holoFormSurface()
         .navigationTitle("管理文件夹")
         .toolbar {
+            #if os(iOS)
             if model.folders.count > 1 {
                 ToolbarItem(placement: .primaryAction) { EditButton() }
             }
+            #endif
         }
         .sheet(item: $selectedFolder) { folder in
             HabitFolderEditSheet(model: model, folder: folder)
@@ -79,19 +90,19 @@ struct HabitFolderManagementPage: View {
         .sheet(isPresented: $showCreate) {
             HabitFolderEditSheet(model: model, folder: nil)
         }
-        .alert("删除这个文件夹？", isPresented: deleteConfirmation, presenting: pendingDelete) { folder in
-            Button("取消", role: .cancel) { pendingDelete = nil }
-            Button("删除文件夹", role: .destructive) {
-                perform { try HabitRepository.shared.deleteFolder(id: folder.id) }
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirm,
+            title: String(localized: "删除这个文件夹？"),
+            message: String(localized: "其中的习惯将移到未分组。"),
+            confirmTitle: String(localized: "删除文件夹"),
+            presentation: .sheet,
+            onCancel: { pendingDelete = nil }
+        ) {
+            if let folder = pendingDelete {
                 pendingDelete = nil
+                perform { try HabitRepository.shared.deleteFolder(id: folder.id) }
             }
-        } message: { _ in
-            Text("其中的习惯将移到未分组。")
         }
-    }
-
-    private var deleteConfirmation: Binding<Bool> {
-        Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
     }
 
     private func moveFolders(from source: IndexSet, to destination: Int) {
@@ -157,23 +168,25 @@ private struct HabitFolderEditor: View {
 
     var body: some View {
         List {
-            TextField("文件夹名称", text: $name)
-                .accessibilityIdentifier("habit.folders.name")
-            appearanceMenu
+            Group {
+                TextField("文件夹名称", text: $name)
+                    .accessibilityIdentifier("habit.folders.name")
+                appearanceMenu
 
-            if !candidates.isEmpty {
-                Section("移入已有习惯") {
-                    ForEach(candidates) { row in
-                        candidateRow(row)
+                if !candidates.isEmpty {
+                    Section("移入已有习惯") {
+                        ForEach(candidates) { row in
+                            candidateRow(row)
+                        }
                     }
                 }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(Color.holoToolError)
+                }
             }
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(Color.holoToolError)
-            }
+            .listRowBackground(Color.holoToolSurface)
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.holoToolBackground)
+        .holoFormSurface()
         .navigationTitle(folder == nil ? "新建文件夹" : "编辑文件夹")
         .sheet(isPresented: $showEmojiPicker) {
             EmojiIconPickerSheet(currentIcon: previewEmoji) { decoration = .emoji($0) }
@@ -261,6 +274,8 @@ private struct HabitFolderEditor: View {
             HStack(spacing: HoloSpacing.sm) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selected ? Color.holoToolAction : Color.holoToolTextSecondary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(HoloAnimation.quick, value: selected)
                     .accessibilityHidden(true)
                 Text(row.name).foregroundStyle(Color.holoToolText)
             }
@@ -293,35 +308,38 @@ struct HabitFolderMoveSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(model.folders) { folder in
-                    Button {
-                        move(to: folder.id)
-                    } label: {
-                        HStack(spacing: HoloSpacing.sm) {
-                            HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
-                            Text(folder.name)
-                            Spacer()
-                            if row.folderID == folder.id {
-                                Image(systemName: "checkmark")
+                Group {
+                    ForEach(model.folders) { folder in
+                        Button {
+                            move(to: folder.id)
+                        } label: {
+                            HStack(spacing: HoloSpacing.sm) {
+                                HabitFolderBadge(emoji: folder.emoji, sticker: folder.sticker)
+                                Text(folder.name)
+                                Spacer()
+                                if row.folderID == folder.id {
+                                    Image(systemName: "checkmark")
+                                }
                             }
                         }
+                        .disabled(row.folderID == folder.id)
                     }
-                    .disabled(row.folderID == folder.id)
+                    if row.folderID != nil {
+                        Button("移出文件夹") { move(to: nil) }
+                    }
+                    NavigationLink {
+                        HabitFolderEditor(model: model, folder: nil, selectedHabitIDs: [row.id]) { dismiss() }
+                    } label: {
+                        Label("新建文件夹", systemImage: "plus")
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(Color.holoToolError)
+                    }
                 }
-                if row.folderID != nil {
-                    Button("移出文件夹") { move(to: nil) }
-                }
-                NavigationLink {
-                    HabitFolderEditor(model: model, folder: nil, selectedHabitIDs: [row.id]) { dismiss() }
-                } label: {
-                    Label("新建文件夹", systemImage: "plus")
-                }
-                if let errorMessage {
-                    Text(errorMessage).foregroundStyle(Color.holoToolError)
-                }
+                .listRowBackground(Color.holoToolSurface)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoToolBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle("移到文件夹")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

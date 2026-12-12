@@ -180,16 +180,17 @@ nonisolated enum TaskAnalyticsAggregator {
         // ---- 完成节奏热力网格（P2：固定近 12 个自然周，不随档位，从全体存活任务取数）----
         // （局部常量 bounds 与解析器方法同名，这里显式走 TaskAnalyticsPeriodResolver）
         let currentWeekStart = TaskAnalyticsPeriodResolver.bounds(of: .week(anchorDay: asOf), asOf: asOf, calendar: calendar).start
-        let heatStart = calendar.date(byAdding: .weekOfYear, value: -11, to: currentWeekStart)!
+        let heatStart = calendar.startOfDay(for: calendar.date(byAdding: .weekOfYear, value: -11, to: currentWeekStart)!)
         var heatDays: [TaskDailyCompletionCount] = []
+        var dayStart = heatStart
         while heatDays.count < 84 {
-            let dayStart = calendar.date(byAdding: .day, value: heatDays.count, to: heatStart)!
-            let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart)!
+            let dayEnd = calendar.dateInterval(of: .day, for: dayStart)!.end
             let dayCount = alive.filter { snapshot in
                 guard let at = snapshot.completedAt else { return false }
                 return at >= dayStart && at < dayEnd && at <= asOf
             }.count
             heatDays.append(TaskDailyCompletionCount(start: dayStart, completedCount: dayCount))
+            dayStart = dayEnd
         }
 
         // ---- 完成时刻分布（P2：本期完成集合按 0–23 时落桶）----

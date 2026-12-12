@@ -57,6 +57,8 @@ struct MemoryRandomWalkView: View {
                 if showsActionsSlot {
                     actions
                         .opacity(session.phase == .arrived ? 1 : 0)
+                        // 抵达后动作区淡入，不在暖光收尾时突然出现
+                        .animation(HoloAnimation.quick, value: session.phase == .arrived)
                         .allowsHitTesting(session.phase == .arrived)
                         .accessibilityHidden(session.phase != .arrived)
                 }
@@ -83,8 +85,10 @@ struct MemoryRandomWalkView: View {
             rwViewLogger.notice("[RW] View.onChange phase=\(String(describing: phase), privacy: .public) hasElapsed=\(session.elapsedProvider != nil, privacy: .public) hasArrival=\(session.arrival != nil, privacy: .public)")
             if phase == .landing {
                 // 原型 1450ms 交接起点：暖光淡出与记录上浮淡入（walk-reveal）同步触发。
-                withAnimation(.easeOut(duration: 0.25)) { revealRecords = true }
-                withAnimation(.easeOut(duration: 0.28).delay(0.045)) { revealEcho = true }
+                // 减少动态效果：不上浮，只做统一的短淡入
+                let reveal = session.reduceMotion ? HoloAnimation.reducedFade : HoloAnimation.enter
+                withAnimation(reveal) { revealRecords = true }
+                withAnimation(reveal.delay(0.045)) { revealEcho = true }
             } else if phase == .arrived {
                 axFocus = .arrivalDate
                 if !revealRecords { revealRecords = true }
@@ -188,6 +192,8 @@ struct MemoryRandomWalkView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // 等待超过 200ms 才出现的加载提示：淡入，不突兀弹出
+        .animation(HoloAnimation.standard, value: loadingShown)
     }
 
     /// 原型 walk-empty：左对齐衬线标题 700/24pt + 15pt 说明（padding 32/0/17）。
@@ -239,12 +245,12 @@ struct MemoryRandomWalkView: View {
                 dateZone(arrival)
                 recordZone(arrival)
                     .opacity(revealRecords ? 1 : 0)
-                    .offset(y: revealRecords ? 0 : 8)
+                    .offset(y: revealRecords || session.reduceMotion ? 0 : 8)
                 if let echo = arrival.echo {
                     echoCard(echo, arrival: arrival)
                         .padding(.top, 13)
                         .opacity(revealEcho ? 1 : 0)
-                        .offset(y: revealEcho ? 0 : 8)
+                        .offset(y: revealEcho || session.reduceMotion ? 0 : 8)
                 }
             }
             .padding(.horizontal, 20)

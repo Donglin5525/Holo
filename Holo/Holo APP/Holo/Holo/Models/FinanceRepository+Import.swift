@@ -93,7 +93,7 @@ extension FinanceRepository {
                         parentCategory = Category.create(
                             in: context,
                             name: item.primaryCategory,
-                            icon: "questionmark.folder.fill",
+                            icon: "cat_other_exp",
                             color: "#64748B",
                             type: typeStr,
                             isDefault: false,
@@ -107,7 +107,7 @@ extension FinanceRepository {
                     let childCategory = Category.create(
                         in: context,
                         name: item.subCategory,
-                        icon: "questionmark.circle.fill",
+                        icon: "cat_other_exp",
                         color: parentCategory.color,
                         type: typeStr,
                         isDefault: false,
@@ -278,7 +278,7 @@ extension FinanceRepository {
                             parentCategory = Category.create(
                                 in: context,
                                 name: item.primaryCategory,
-                                icon: "questionmark.folder.fill",
+                                icon: "cat_other_exp",
                                 color: "#64748B",
                                 type: typeStr,
                                 isDefault: false,
@@ -292,7 +292,7 @@ extension FinanceRepository {
                         let childCategory = Category.create(
                             in: context,
                             name: item.subCategory,
-                            icon: "questionmark.circle.fill",
+                            icon: "cat_other_exp",
                             color: parentCategory.color,
                             type: typeStr,
                             isDefault: false,
@@ -463,6 +463,12 @@ extension FinanceRepository {
             var dataRowIndex = 0  // 数据行索引（0-based，不含表头）
             var processedCount = 0
 
+            // 退款关联（2026-12-02）：支付宝退款是独立行，先留底，导入末尾与同批原消费按「对方+商品」配对
+            struct ImportedExpenseRef { let id: UUID; let amount: Decimal; let date: Date; var refunded: Decimal }
+            var alipayOriginals: [String: [ImportedExpenseRef]] = [:]
+            var alipayRefundRows: [BillRefundCandidate] = []
+            var refundLinkedCount = 0
+
             // 解析并写入单条记录的闭包
             func processAndWrite(row: [String]) {
                 dataRowIndex += 1
@@ -579,7 +585,7 @@ extension FinanceRepository {
                         parentCategory = Category.create(
                             in: bgContext,
                             name: item.primaryCategory,
-                            icon: "questionmark.folder.fill",
+                            icon: "cat_other_exp",
                             color: "#64748B",
                             type: typeStr,
                             isDefault: false,
@@ -594,7 +600,7 @@ extension FinanceRepository {
                     let childCategory = Category.create(
                         in: bgContext,
                         name: item.subCategory,
-                        icon: "questionmark.circle.fill",
+                        icon: "cat_other_exp",
                         color: parentCategory.color,
                         type: typeStr,
                         isDefault: false,
@@ -667,6 +673,21 @@ extension FinanceRepository {
                 // 账单原始余额列（导入后余额核对与连续性校验用）
                 transaction.importBalance = item.importBalance.map { NSDecimalNumber(decimal: $0) }
 
+                // 微信部分退款：账单状态已写明退了多少，直接补一笔关联退款（折回原消费日期）
+                if let refunded = item.refundedAmount, item.type == .expense, installment == nil {
+                    Self.makeImportedRefund(original: transaction, amount: refunded, date: item.date, batchId: batchId, in: bgContext)
+                    refundLinkedCount += 1
+                }
+                // 支付宝：登记原消费，供末尾与独立退款行配对
+                if billInfo?.source == .alipay, item.type == .expense, installment == nil {
+                    let counterparty = fieldMapping.counterpartyIndex.flatMap { row[safe: $0] } ?? ""
+                    let product = fieldMapping.merchantIndex.flatMap { row[safe: $0] } ?? ""
+                    let key = BillRefundParser.pairingKey(counterparty: counterparty, product: product)
+                    alipayOriginals[key, default: []].append(
+                        ImportedExpenseRef(id: transaction.id, amount: item.amount, date: item.date, refunded: 0)
+                    )
+                }
+
                 successCount += 1
                 batchCount += 1
 
@@ -724,7 +745,16 @@ extension FinanceRepository {
                     var aligned = fields
                     while aligned.count < headers.count { aligned.append("") }
                     if aligned.count > headers.count { aligned = Array(aligned.prefix(headers.count)) }
-                    if billInfo != nil, BillTemplateDetector.skipReason(forRow: aligned, mapping: fieldMapping) != nil {
+                    if billInfo != nil, let reason = BillTemplateDetector.skipReason(forRow: aligned, mapping: fieldMapping) {
+                        // 支付宝「退款成功」行：行数口径不变（照旧跳过），但留底待配对原消费
+                        if billInfo?.source == .alipay, reason.contains("退款成功") {
+                            let date = (try? DataImportService.shared.parseRowForStream(
+                                aligned, mapping: fieldMapping, template: detectedTemplate, billSource: billInfo?.source
+                            ))?.date
+                            if let candidate = BillRefundParser.candidate(row: aligned, mapping: fieldMapping, date: date) {
+                                alipayRefundRows.append(candidate)
+                            }
+                        }
                         return
                     }
                     filteredLineIndex += 1
@@ -748,12 +778,45 @@ extension FinanceRepository {
                 saveSucceeded = false
             }
 
+            // 支付宝退款行配对：原消费已落库，按 id 取回后补关联退款；配不上的如实计数
+            var refundUnmatchedCount = 0
+            if saveSucceeded, !alipayRefundRows.isEmpty {
+                for refund in alipayRefundRows {
+                    let key = BillRefundParser.pairingKey(counterparty: refund.counterparty, product: refund.product)
+                    let candidates = (alipayOriginals[key] ?? []).enumerated().filter { _, original in
+                        original.amount - original.refunded >= refund.amount
+                            && (refund.date.map { original.date <= $0 } ?? true)
+                    }
+                    guard let pick = candidates.max(by: { $0.element.date < $1.element.date }) else {
+                        refundUnmatchedCount += 1
+                        continue
+                    }
+                    let request = Transaction.fetchRequest()
+                    request.predicate = NSPredicate(format: "id == %@", pick.element.id as CVarArg)
+                    request.fetchLimit = 1
+                    guard let original = (try? bgContext.fetch(request))?.first else {
+                        refundUnmatchedCount += 1
+                        continue
+                    }
+                    Self.makeImportedRefund(
+                        original: original, amount: refund.amount,
+                        date: refund.date ?? original.date, batchId: batchId, in: bgContext
+                    )
+                    alipayOriginals[key]?[pick.offset].refunded += refund.amount
+                    refundLinkedCount += 1
+                }
+                do { try bgContext.save() } catch {
+                    financeImportLogger.error("退款关联保存失败: \(error.localizedDescription)")
+                    saveSucceeded = false
+                }
+            }
+
             // 最终进度更新
             DispatchQueue.main.async {
                 onProgress(processedCount, totalRows)
             }
 
-            return BatchImportResult(
+            var result = BatchImportResult(
                 successCount: successCount,
                 failedItems: failedItems,
                 newCategoriesCount: newCategoriesCount,
@@ -762,7 +825,33 @@ extension FinanceRepository {
                 batchId: batchId,
                 saveSucceeded: saveSucceeded
             )
+            result.refundLinkedCount = refundLinkedCount
+            result.refundUnmatchedCount = refundUnmatchedCount
+            return result
         }
+    }
+
+    /// 账单导入补一笔关联退款（与 addRefundTransaction 同形：income、沿用原分类/账户、refundOfTransactionId 指回原交易）。
+    /// 带 importBatchId 且 importOriginalUpdatedAt == updatedAt，整批撤回时一起清掉。
+    nonisolated private static func makeImportedRefund(
+        original: Transaction, amount: Decimal, date: Date, batchId: UUID, in context: NSManagedObjectContext
+    ) {
+        let now = Date()
+        let refund = Transaction(context: context)
+        refund.id = UUID()
+        refund.amount = NSDecimalNumber(decimal: amount)
+        refund.type = TransactionType.income.rawValue
+        refund.category = original.category
+        refund.account = original.account
+        refund.date = date
+        refund.note = original.note
+        refund.remark = "账单导入：退款"
+        refund.refundOfTransactionId = original.id
+        refund.financeProjectId = original.financeProjectId
+        refund.createdAt = now
+        refund.updatedAt = now
+        refund.importBatchId = batchId
+        refund.importOriginalUpdatedAt = now
     }
 
     // MARK: - 撤回导入
@@ -909,7 +998,7 @@ extension FinanceRepository {
             (["居住", "房租", "水费", "电费", "燃气", "物业", "网费"], "house.fill", "#6366F1"),
             (["医疗", "药", "看病", "体检", "健康"], "stethoscope", "#F43F5E"),
             (["学习", "课程", "教材", "考试", "培训", "教育"], "book.closed.fill", "#06B6D4"),
-            (["社交", "宠物", "理发", "洗衣", "维修", "保险"], "questionmark.folder.fill", "#64748B"),
+            (["社交", "宠物", "理发", "洗衣", "维修", "保险"], "cat_other_exp", "#64748B"),
         ]
 
         // 收入分类颜色映射
@@ -931,7 +1020,7 @@ extension FinanceRepository {
         }
 
         // 默认值
-        return (type == .expense ? "questionmark.folder.fill" : "plus.circle.fill", "#64748B")
+        return (type == .expense ? "cat_other_exp" : "income_other", "#64748B")
     }
 
     // MARK: - 导入辅助方法

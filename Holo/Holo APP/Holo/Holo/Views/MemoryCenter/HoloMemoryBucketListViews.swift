@@ -86,24 +86,7 @@ struct HoloMemoryBucketListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: HoloSpacing.sm) {
-                Button(action: { dismiss() }) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.holoToolText)
-                        .frame(width: 34, height: 34)
-                        .background(Color.holoToolSurface, in: Circle())
-                        .overlay(Circle().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
-                }
-                .accessibilityLabel("返回")
-                Text(isStopped ? "已停用" : "过去的记忆")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.holoToolText)
-                    .padding(.leading, 4)
-                Spacer()
-            }
-            .padding(.horizontal, HoloSpacing.md)
-            .frame(height: 50)
+            HoloPageHeader(title: isStopped ? "已停用" : "过去的记忆", style: .compact, onBack: { dismiss() })
 
             content
         }

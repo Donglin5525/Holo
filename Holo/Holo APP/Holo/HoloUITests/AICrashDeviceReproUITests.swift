@@ -23,7 +23,7 @@ final class AICrashDeviceReproUITests: XCTestCase {
         sleep(6)
 
         // 底部导航中央「闪光」= HoloAI 入口
-        let orb = app.buttons["闪光"].firstMatch
+        let orb = app.buttons.matching(NSPredicate(format: "label == '与 Holo 对话' OR label == '闪光'")).firstMatch
         XCTAssertTrue(orb.waitForExistence(timeout: 10), "AI 入口未找到")
 
         orb.tap()
@@ -61,7 +61,7 @@ final class AICrashDeviceReproUITests: XCTestCase {
 
         sleep(6)
 
-        let orb = app.buttons["闪光"].firstMatch
+        let orb = app.buttons.matching(NSPredicate(format: "label == '与 Holo 对话' OR label == '闪光'")).firstMatch
         XCTAssertTrue(orb.waitForExistence(timeout: 10), "AI 入口未找到")
         orb.tap()
 

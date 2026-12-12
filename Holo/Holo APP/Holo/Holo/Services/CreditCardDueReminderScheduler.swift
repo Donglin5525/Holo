@@ -69,7 +69,7 @@ final class CreditCardDueReminderScheduler {
     private init() {
         // 账户自身写入由 Repository 显式 refresh；这里兜回收站恢复等走财务广播的路径
         NotificationCenter.default.publisher(for: .financeDataDidChange)
-            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .debounce(for: .milliseconds(2500), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.refresh()
             }
@@ -94,7 +94,7 @@ final class CreditCardDueReminderScheduler {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             switch settings.authorizationStatus {
             case .notDetermined:
-                _ = try? await TodoNotificationService.shared.requestAuthorization()
+                await TodoNotificationService.shared.requestAuthorization(source: .creditCard)
             case .denied:
                 HoloToastCenter.shared.show(
                     String(localized: "通知权限已关闭，请在系统设置中开启后才能收到还款提醒"),

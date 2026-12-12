@@ -12,7 +12,7 @@ extension TodoTask {
 
     // MARK: - 创建方法
 
-    @nonobjc class func create(
+    @nonobjc nonisolated class func create(
         in context: NSManagedObjectContext,
         title: String,
         desc: String? = nil,
@@ -102,7 +102,7 @@ extension TodoTask {
     }
 
     /// 计划时间段合法性：同一天且开始早于结束（写入点的单点校验依据）
-    static func isValidPlannedRange(_ start: Date, _ end: Date, calendar: Calendar = .current) -> Bool {
+    nonisolated static func isValidPlannedRange(_ start: Date, _ end: Date, calendar: Calendar = .current) -> Bool {
         guard end > start else { return false }
         return calendar.isDate(start, inSameDayAs: end)
     }
@@ -141,7 +141,7 @@ extension TodoTask {
     // MARK: - Reminder Convenience Properties
 
     /// 提醒集合（便捷访问）
-    var remindersSet: Set<TaskReminder> {
+    nonisolated var remindersSet: Set<TaskReminder> {
         get {
             guard let data = reminders else { return [] }
             do {

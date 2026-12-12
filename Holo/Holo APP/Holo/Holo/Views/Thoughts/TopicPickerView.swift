@@ -68,41 +68,47 @@ struct TopicPickerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
-                        ForEach(topics.renderable, id: \.id) { topic in
-                            Button {
-                                assign(to: topic.id)
-                            } label: {
-                                HStack {
-                                    Text(TopicIconProvider.icon(for: topic))
-                                        .font(.system(size: 17))
-                                        .frame(width: 26)
-                                    Text(topic.title)
-                                        .foregroundColor(.holoTextPrimary)
-                                    Spacer()
-                                    if topic.id == currentTopicId {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundColor(.holoPrimary)
+                        Group {
+                            ForEach(topics.renderable, id: \.id) { topic in
+                                Button {
+                                    assign(to: topic.id)
+                                } label: {
+                                    HStack {
+                                        Text(TopicIconProvider.icon(for: topic))
+                                            .font(.system(size: 17))
+                                            .frame(width: 26)
+                                        Text(topic.title)
+                                            .foregroundColor(.holoTextPrimary)
+                                        Spacer()
+                                        if topic.id == currentTopicId {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundColor(.holoPrimary)
+                                        }
+                                        Text("\(topicRepository.thoughtCount(of: topic))")
+                                            .font(ThoughtLayout.metadata)
+                                            .foregroundColor(.holoTextSecondary)
                                     }
-                                    Text("\(topicRepository.thoughtCount(of: topic))")
-                                        .font(ThoughtLayout.metadata)
-                                        .foregroundColor(.holoTextSecondary)
+                                    .contentShape(Rectangle())
                                 }
-                                .contentShape(Rectangle())
                             }
-                        }
 
-                        if allowsRemove, currentTopicId != nil {
-                            Button(role: .destructive) {
-                                removeFromCurrentTopic()
-                            } label: {
-                                Label("移出到未归类", systemImage: "square.dashed")
+                            if allowsRemove, currentTopicId != nil {
+                                Button(role: .destructive) {
+                                    removeFromCurrentTopic()
+                                } label: {
+                                    Label("移出到未归类", systemImage: "square.dashed")
+                                }
                             }
                         }
+                        .listRowBackground(Color.clear)
                     }
                     .listStyle(.plain)
+                    .holoFormSurface()
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle("移入主题")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

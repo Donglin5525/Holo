@@ -10,7 +10,7 @@ import CoreData
 
 @objc(TodoTask)
 class TodoTask: NSManagedObject {
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<TodoTask> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<TodoTask> {
         NSFetchRequest<TodoTask>(entityName: "TodoTask")
     }
 

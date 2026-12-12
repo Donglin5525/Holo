@@ -12,75 +12,88 @@ struct HoloGrowthView: View {
     @StateObject private var almanacStore = MemoryAlmanacStore()
     @State private var almanacSelectedDay: Date?
     @State private var showAlmanacShare = false
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // P6 纸色随时间变化：导航栏底色要与页面同一张纸
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(HoloPaperSettings.daylightKey) private var daylightPaperEnabled = true
+    private let showsBackButton: Bool
     let onOpenModule: @MainActor @Sendable (DeepLinkTarget) -> Void
 
-    init(service: HoloGrowthService? = nil, onOpenModule: @escaping @MainActor @Sendable (DeepLinkTarget) -> Void = { DeepLinkState.shared.navigate(to: $0) }) {
+    init(
+        service: HoloGrowthService? = nil,
+        showsBackButton: Bool = true,
+        onOpenModule: @escaping @MainActor @Sendable (DeepLinkTarget) -> Void = { DeepLinkState.shared.navigate(to: $0) }
+    ) {
         self.service = service ?? .shared
+        self.showsBackButton = showsBackButton
         self.onOpenModule = onOpenModule
     }
 
+    private var activePaperColor: Color {
+        HoloDaylightPaperBackground.currentPaper(
+            isDark: colorScheme == .dark,
+            isEnabled: daylightPaperEnabled
+        )
+    }
+
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 28) {
-                if service.snapshot == nil || service.isDownloading || service.errorMessage != nil {
-                    HoloGrowthStatusView(service: service)
-                }
-                if let snapshot = service.snapshot {
-                    HoloGrowthHero(days: snapshot.recordedDays, isSyncing: service.isDownloading)
-                    if snapshot.recordedDays > 0, let almanac = almanacStore.almanac {
-                        almanacCard(almanac)
-                    }
-                    if snapshot.recordedDays > 0 || !service.isDownloading {
-                        metricList(snapshot)
-                        if let next = stableNext(snapshot) {
-                            NavigationLink {
-                                HoloGrowthMetricView(metric: next.metric, service: service, onOpenModule: onOpenModule)
-                            } label: { HoloGrowthNextStop(progress: next) }
-                            .buttonStyle(.plain)
-                        } else if snapshot.recordedDays == 0 {
-                            firstRecord
-                        }
-                        history
-                    }
-                    Button { showRules = true } label: {
-                        Text("根据现有记录统计 · 查看口径")
-                            .holoText(.metadata)
-                            .foregroundStyle(Color.holoToolTextSecondary)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
+        VStack(spacing: 0) {
+            HoloPageHeader(
+                title: String(localized: "我的积累"),
+                style: .compact,
+                onBack: showsBackButton ? { dismiss() } : nil,
+                topInset: 8,
+                backgroundColor: activePaperColor
+            ) {
+                HoloIconButton(systemName: "info.circle", title: "积累统计说明", showsSurface: true) {
+                    showRules = true
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(HoloSpacing.page)
-            .holoContentColumn(paintsBackground: false)
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 28) {
+                    if service.snapshot == nil || service.isDownloading || service.errorMessage != nil {
+                        HoloGrowthStatusView(service: service)
+                    }
+                    if let snapshot = service.snapshot {
+                        HoloGrowthHero(days: snapshot.recordedDays, isSyncing: service.isDownloading)
+                        if snapshot.recordedDays > 0, let almanac = almanacStore.almanac {
+                            almanacCard(almanac)
+                        }
+                        if snapshot.recordedDays > 0 || !service.isDownloading {
+                            metricList(snapshot)
+                            if let next = stableNext(snapshot) {
+                                NavigationLink {
+                                    HoloGrowthMetricView(metric: next.metric, service: service, onOpenModule: onOpenModule)
+                                } label: { HoloGrowthNextStop(progress: next) }
+                                .buttonStyle(.plain)
+                            } else if snapshot.recordedDays == 0 {
+                                firstRecord
+                            }
+                            history
+                        }
+                        Button { showRules = true } label: {
+                            Text("根据现有记录统计 · 查看口径")
+                                .holoText(.metadata)
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(HoloSpacing.page)
+                .holoContentColumn(paintsBackground: false)
+            }
+            .clipped()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // P6：纸色随一天的时间走（仅浅色模式；深色模式与正午仍是 holoToolBackground）
         .holoDaylightPaper()
         #if canImport(UIKit)
-        // 导航栏底色跟页面同一张纸，避免夜里滚动时顶部露出一条色差带
-        .toolbarBackground(
-            HoloDaylightPaperBackground.currentPaper(isDark: colorScheme == .dark,
-                                                     isEnabled: daylightPaperEnabled),
-            for: .navigationBar
-        )
+        .toolbar(.hidden, for: .navigationBar)
         #endif
-        .navigationTitle("我的积累")
-        #if canImport(UIKit)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                Button { showRules = true } label: {
-                    Image(systemName: "info.circle").frame(minWidth: 44, minHeight: 44)
-                }
-                    .accessibilityLabel("积累统计说明")
-            }
-        }
+        .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: true) { dismiss() }
         .sheet(isPresented: $showRules) { HoloGrowthRulesView(service: service) }
         .sheet(item: $selectedEvent) { event in
             NavigationStack { HoloGrowthMilestoneView(event: event, service: service) }
@@ -99,7 +112,7 @@ struct HoloGrowthView: View {
             await service.refresh()
             await almanacStore.load()
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: service.snapshot?.recordedDays)
+        .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: service.snapshot?.recordedDays)
         .accessibilityIdentifier("growth.overview")
     }
 

@@ -48,7 +48,6 @@ struct ReceiptReviewMergedCard: View {
             headRow
             nameField
             remarkBlock
-            Divider().overlay(Color.holoDivider)
             fieldGrid
         }
     }
@@ -60,8 +59,8 @@ struct ReceiptReviewMergedCard: View {
             HStack(spacing: 8) {
                 directionPill
                 Text("这一笔将记为")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.holoToolTextSecondary)
             }
             Spacer(minLength: 12)
             if let evidenceImage {
@@ -71,14 +70,15 @@ struct ReceiptReviewMergedCard: View {
                             .resizable()
                             .scaledToFill()
                             .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
                         // 放大镜角标：样式照 ReceiptReviewItemEditorBlock.headRow（点开弹原图）
+                        // 图标用 holoToolBackground 而非固定白：底色 holoToolText 深色下翻成近白，固定白图标会消失
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.holoToolBackground)
                             .frame(width: 16, height: 16)
-                            .background(Circle().fill(Color.holoPrimary))
-                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                            .background(Circle().fill(Color.holoToolText))
+                            .overlay(Circle().stroke(Color.holoToolBackground, lineWidth: 2))
                             .offset(x: 4, y: 4)
                     }
                     .contentShape(Rectangle())
@@ -90,16 +90,11 @@ struct ReceiptReviewMergedCard: View {
     }
 
     private var directionPill: some View {
-        Text(directionIsIncome ? String(localized: "收") : String(localized: "支"))
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(tint.opacity(0.15)))
-            .foregroundStyle(tint)
-            .fixedSize()
+        ReceiptReviewDirectionTag(
+            text: directionIsIncome ? String(localized: "收") : String(localized: "支"),
+            isIncome: directionIsIncome
+        )
     }
-
-    private var tint: Color { directionIsIncome ? .green : .orange }
 
     // MARK: - 名称（44pt 灰底圆角，同逐笔编辑块名称栏）
 
@@ -108,13 +103,10 @@ struct ReceiptReviewMergedCard: View {
             includedCount == 0 ? String(localized: "先勾选要合并的账") : String(localized: "名称"),
             text: nameBinding
         )
-        .font(.body)
-        .padding(.horizontal, 12)
-        .frame(height: 44)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.holoSystemGray6)
-        )
+        .font(.system(size: 16))
+        .foregroundStyle(Color.holoToolText)
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { HoloHairlineDivider() }
     }
 
     /// 用户敲键才置 dirty；宿主联动写 state 不经此 binding，自动改写不会被误判为手改
@@ -133,19 +125,15 @@ struct ReceiptReviewMergedCard: View {
     private var remarkBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("备注")
-                .font(.caption2)
-                .foregroundColor(.holoTextSecondary)
+                .font(.system(size: 12))
+                .foregroundColor(.holoToolTextSecondary)
             TextField("备注", text: remarkBinding, axis: .vertical)
-                .font(.caption)
-                .foregroundStyle(Color.holoTextPrimary)
+                .font(.system(size: 14))
+                .foregroundStyle(Color.holoToolText)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.holoSystemGray6)
-        )
+        .overlay(alignment: .bottom) { HoloHairlineDivider() }
     }
 
     private var remarkBinding: Binding<String> {
@@ -161,7 +149,7 @@ struct ReceiptReviewMergedCard: View {
     // MARK: - 四字段 2×2 宫格（科目/账户/项目/日期，作用于合并记录整体）
 
     private var fieldGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible(), spacing: 20)], spacing: 0) {
             Menu {
                 let categories = directionIsIncome ? incomeCategories : expenseCategories
                 ForEach(ReceiptReviewItemEditorBlock.topLevelCategories(in: categories), id: \.id) { top in
@@ -178,7 +166,6 @@ struct ReceiptReviewMergedCard: View {
                 }
             } label: {
                 ReceiptReviewChipField(
-                    icon: "tag",
                     label: "科目",
                     value: categoryTitle
                 )
@@ -192,7 +179,6 @@ struct ReceiptReviewMergedCard: View {
                 }
             } label: {
                 ReceiptReviewChipField(
-                    icon: "creditcard",
                     label: "账户",
                     value: accountTitle
                 )
@@ -200,7 +186,6 @@ struct ReceiptReviewMergedCard: View {
             if directionIsIncome {
                 // 收入不挂项目：整格置灰、无箭头、不响应点击（同逐笔编辑块）
                 ReceiptReviewChipField(
-                    icon: "folder",
                     label: "项目",
                     value: String(localized: "收入不挂"),
                     dimmed: true
@@ -213,7 +198,6 @@ struct ReceiptReviewMergedCard: View {
                     }
                 } label: {
                     ReceiptReviewChipField(
-                        icon: "folder",
                         label: "项目",
                         value: projectTitle
                     )
@@ -221,7 +205,6 @@ struct ReceiptReviewMergedCard: View {
             }
             Button(action: onTapDateChip) {
                 ReceiptReviewChipField(
-                    icon: "calendar",
                     label: "日期",
                     value: ReceiptReviewItemEditorBlock.dateChipText(state.date)
                 )

@@ -69,14 +69,14 @@ final class ThoughtOrganizationQueue: ObservableObject {
 
     init(
         service: ThoughtOrganizationService,
-        repository: ThoughtRepository = ThoughtRepository(),
+        repository: ThoughtRepository? = nil,
         retryIntervals: [TimeInterval] = [30],
         maxRetryCount: Int = 1,
         itemInterval: TimeInterval = 4,
         organize: (@MainActor (UUID) async throws -> Void)? = nil
     ) {
         self.service = service
-        self.repository = repository
+        self.repository = repository ?? ThoughtRepository()
         self.retryIntervals = retryIntervals
         self.maxRetryCount = maxRetryCount
         self.itemInterval = itemInterval

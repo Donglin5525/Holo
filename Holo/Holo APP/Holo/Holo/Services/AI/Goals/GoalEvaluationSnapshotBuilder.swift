@@ -593,6 +593,10 @@ struct GoalEvaluationSnapshotBuilder {
                 statuses.append(status)
                 continue
             }
+            // 规则未单独命名时，标题是建计划时抄录的习惯名：习惯改名后用当前真实名称。
+            let currentHabitName = habit.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let liveTitle = rule.displayTitle ?? (currentHabitName.isEmpty ? title : currentHabitName)
+            status.title = liveTitle
             // 阶段规则只解释生效后的记录（§6.2）
             var effectiveWindow = limitWindow
             if let from = binding.effectiveFrom, from > effectiveWindow.start {
@@ -621,10 +625,10 @@ struct GoalEvaluationSnapshotBuilder {
                 status.observedValue = Decimal(total)
                 status.isBreached = total > rule.limitValue ? true : nil
                 status.note = "已记录量；\(confirmed)/\(expected) 天确认，当前周期仍在进行"
-                known.append("「\(title)」已记录 \(total)，\(confirmed) 天明确确认")
+                known.append("「\(liveTitle)」已记录 \(total)，\(confirmed) 天明确确认")
             } else {
                 status.isBreached = nil; status.note = "尚无记录，不能当作真实零"
-                unknown.append("「\(title)」尚无记录")
+                unknown.append("「\(liveTitle)」尚无记录")
             }
             statuses.append(status)
         }
@@ -632,23 +636,25 @@ struct GoalEvaluationSnapshotBuilder {
         if let rule = payload.budgetRule,
            let binding = payload.binding(id: rule.bindingID),
            binding.isEffective(at: window.cutoff) {
-            let title = binding.displayTitle ?? String(localized: "预算")
-            var status = GoalConstraintStatus(id: rule.bindingID, kind: .budget, title: title,
+            let fallbackTitle = binding.displayTitle ?? String(localized: "预算")
+            var status = GoalConstraintStatus(id: rule.bindingID, kind: .budget, title: fallbackTitle,
                                               limitValue: rule.amount, unit: "元",
                                               windowLabel: BudgetPeriod(rawValue: rule.period)?.displayName ?? rule.period,
                                               hasRecords: false, isUnavailable: false)
             if let budget = fetchBudget(rule: rule), let computed = budgetRepository.computeBudgetStatus(budget: budget) {
+                let liveTitle = liveBudgetTitle(for: budget, fallback: fallbackTitle)
+                status.title = liveTitle
                 status.limitValue = computed.effectiveAmount
                 status.observedValue = computed.spentAmount
                 status.windowStart = computed.periodStartDate
                 status.windowEndExclusive = computed.periodEndDate
                 status.hasRecords = true
                 status.isBreached = computed.isOverBudget
-                known.append(String(localized: "预算「\(title)」本期已花 \(Self.moneyText(computed.spentAmount))"))
+                known.append(String(localized: "预算「\(liveTitle)」本期已花 \(Self.moneyText(computed.spentAmount))"))
             } else {
                 status.isUnavailable = true
                 status.note = String(localized: "预算不存在或已删除")
-                unknown.append(String(localized: "预算「\(title)」不可用"))
+                unknown.append(String(localized: "预算「\(fallbackTitle)」不可用"))
             }
             statuses.append(status)
         }
@@ -773,6 +779,18 @@ struct GoalEvaluationSnapshotBuilder {
         }
         request.fetchLimit = 1
         return (try? context.fetch(request))?.first
+    }
+
+    /// 分类预算优先取当前真实分类名，避免分类改名后目标复盘继续称呼旧分类名。
+    private func liveBudgetTitle(for budget: Budget, fallback: String) -> String {
+        guard let categoryID = budget.categoryId else { return fallback }
+        let request = Category.fetchRequest()
+        request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", categoryID as CVarArg)
+        request.fetchLimit = 1
+        guard let category = (try? context.fetch(request))?.first else { return fallback }
+        let name = category.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return fallback }
+        return "\(name)预算"
     }
 
     /// 窗口内归属记录：日归属交给习惯模块（尊重结算时间），再剔除 cutoff 之后的记录

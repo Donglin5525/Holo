@@ -34,6 +34,12 @@ struct MessageBubbleView: View {
     var onOpenMatter: ((UUID) -> Void)? = nil
     /// 方案卡单项「查看」已加入任务（跳任务详情）。
     var onOpenTask: ((UUID) -> Void)? = nil
+    /// 通用任务查询卡：原地语音修改单条（非 nil）或整组调整（nil）
+    var onTaskQueryVoiceEdit: ((UUID?) -> Void)? = nil
+    /// 通用任务查询卡：跳转任务页查看
+    var onOpenTasksTab: (() -> Void)? = nil
+    /// 开放式求助聊完后：把当前回复要点写回锁定任务
+    var onTaskConsultWriteBack: ((ChatMessageViewData) -> Void)? = nil
     var onSavedGoalCardTap: ((UUID) -> Void)? = nil
     var onRetry: (() -> Void)? = nil
     /// 额度耗尽卡片「了解 Holo Plus」点击，由上层导航到会员中心
@@ -544,6 +550,33 @@ struct MessageBubbleView: View {
                 if !message.isStreaming, let memoryCount = message.memoryAttributionCount {
                     MemoryAttributionBadge(count: memoryCount, memoryIDs: message.memoryAttributionIDs)
                 }
+
+                // 开放式求助聊完后：轻轻浮出「将要点写入任务」按钮，零打扰形成闭环
+                if !message.isStreaming,
+                   !message.isError,
+                   !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let onWriteBack = onTaskConsultWriteBack,
+                   let consult = DeepLinkState.shared.pendingTaskConsult {
+                    Button {
+                        HapticManager.selection()
+                        onWriteBack(message)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "square.and.pencil")
+                                .holoIconSize(.xs, weight: .medium)
+                            Text(String(localized: "将要点写入「\(consult.taskTitle)」"))
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Color.holoToolAction)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(Color.holoToolAction.opacity(0.08))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                }
             }
         }
     }
@@ -684,6 +717,27 @@ struct MessageBubbleView: View {
                 },
                 onCancel: {
                     onGoalChoiceCancel?(message, choiceData)
+                }
+            )
+        case .taskQuery(let payload):
+            TaskQueryChatCard(
+                payload: payload,
+                onToggleTask: { taskID in
+                    if let task = TodoRepository.shared.findTask(by: taskID) {
+                        _ = try? TodoRepository.shared.toggleTaskCompletion(task)
+                    }
+                },
+                onOpenTaskDetail: { taskID in
+                    onOpenTask?(taskID)
+                },
+                onVoiceEditTask: { taskID in
+                    onTaskQueryVoiceEdit?(taskID)
+                },
+                onVoiceEditGroup: { _ in
+                    onTaskQueryVoiceEdit?(nil)
+                },
+                onOpenTasksTab: {
+                    onOpenTasksTab?()
                 }
             )
         }

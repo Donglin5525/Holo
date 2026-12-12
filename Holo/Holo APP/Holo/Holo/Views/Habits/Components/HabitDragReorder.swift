@@ -44,7 +44,7 @@ enum HabitReorderFeel {
     /// 换位触觉
     static func swapHaptic() { HapticManager.selection() }
     /// 松手落座弹性
-    static let settleSpring: Animation = .spring(response: 0.4, dampingFraction: 0.6)
+    static let settleSpring: Animation = HoloAnimation.snappy
     /// 长按激活/结束后行内按钮的防误触锁定窗口（秒；HomeView 真机坑：立即解锁会让
     /// 「长按震动后不拖直接抬手」误触发行内按钮）
     static let interactionLockWindow: TimeInterval = 0.2

@@ -365,7 +365,8 @@ class FinanceRepository {
     /// 交易写操作落库后的统一广播（单一水龙头）：预算/账本/看板/统计/今天页等
     /// 视图均监听 `.financeDataDidChange` 重算；入口层不得各自补发——
     /// 任何新入口漏发该通知，用户看到的预算与汇总就停在旧数。
-    private func broadcastFinanceDataDidChange() {
+    /// internal：账户/分类等扩展文件（+Accounts / +Categories）保存后也要广播同一水龙头。
+    func broadcastFinanceDataDidChange() {
         NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
     }
 
@@ -435,6 +436,9 @@ class FinanceRepository {
             }
             transaction.amount = NSDecimalNumber(decimal: amount)
         }
+        if let type = updates.type {
+            transaction.type = type.rawValue
+        }
         if let cat = updates.category {
             try validateTransactionCategory(cat)
             transaction.category = cat
@@ -449,7 +453,15 @@ class FinanceRepository {
         if let acc = updates.account { transaction.account = acc }
         if let date = updates.date { transaction.date = date }
         // note/remark 传空串 = 清空（与纪念日同款约定）；nil 才是「不修改」
-        if let note = updates.note { transaction.note = note.isEmpty ? nil : note }
+        if let note = updates.note {
+            let newNote = note.isEmpty ? nil : note
+            // 备注被改写后，记账时的 AI 候选词已不代表这笔是什么：一并清掉，
+            // 否则搜索旧词仍会命中、分类纠正也会被学到旧候选词上。
+            if newNote?.trimmingCharacters(in: .whitespacesAndNewlines) != transaction.note?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                transaction.aiCandidate = nil
+            }
+            transaction.note = newNote
+        }
         if let remark = updates.remark { transaction.remark = remark.isEmpty ? nil : remark }
         if let tags = updates.tags { transaction.tags = tags }
         // 项目挂靠三态：外层 nil=不修改；内层 nil=解除挂靠；非 nil=改挂该项目。
@@ -472,12 +484,24 @@ class FinanceRepository {
     /// 物理销毁会让持有该对象的在途视图（行退场动画/他屏渲染）读已死对象而闪退，
     /// 此坑已四次复发（最近 2026-11-01 真机 .ips 实锤 TransactionRowView.body），
     /// 结构性结论：交易删除一律软删，全库不再有用户路径的物理删除。
-    func deleteTransaction(_ transaction: Transaction) async throws {
-        let now = Date()
-        let batch = RecycleBinService.makeSingleItemBatch(
+    func makeFinanceRecycleBatch(summary: String, now: Date) -> RecycleBinBatch {
+        RecycleBinService.makeSingleItemBatch(
             module: .finance,
-            summary: FinanceRepository.transactionRecycleSummary(transaction),
+            summary: summary,
             context: context,
+            now: now
+        )
+    }
+
+    func deleteTransaction(_ transaction: Transaction) async throws {
+        // 转账任意一条腿被删时，级联删除整组（转出腿 + 转入腿 + 关联手续费），防止只删一半导致余额失衡
+        if let transferGroupId = transaction.transferGroupId {
+            try deleteTransfer(groupId: transferGroupId)
+            return
+        }
+        let now = Date()
+        let batch = makeFinanceRecycleBatch(
+            summary: FinanceRepository.transactionRecycleSummary(transaction),
             now: now
         )
         transaction.markDeleted(batchId: batch.id, at: now)
@@ -1128,14 +1152,54 @@ class FinanceRepository {
 
     // MARK: - 搜索
 
-    /// 搜索交易记录（按备注和分类名模糊匹配）
+    /// 搜索关键词解析：纯数字（可带 ¥/￥/+/-/逗号/小数）按金额搜，否则仅按名称/分类搜。
+    /// 纯函数，供搜索页提示文案与单测共用。
+    static func parseAmountKeyword(_ keyword: String) -> Decimal? {
+        let cleaned = keyword
+            .replacingOccurrences(of: "¥", with: "")
+            .replacingOccurrences(of: "￥", with: "")
+            .replacingOccurrences(of: ",", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "+-"))
+        guard !cleaned.isEmpty,
+              cleaned.contains(where: { $0.isNumber && $0.isASCII }),
+              cleaned.filter({ $0 == "." }).count <= 1,
+              cleaned.allSatisfy({ ($0.isNumber && $0.isASCII) || $0 == "." }) else { return nil }
+        return Decimal(string: cleaned, locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    /// 金额关键词 → 查询区间 [lower, upper)。
+    /// 搜 5000 要命中 5000.00（少输尾零）→ 按分精确到 [5000.00, 5000.01)；
+    /// 搜 13.7 要命中 13.75（只记得开头）→ 放宽到下一级小数单位 [13.70, 13.80)。
+    /// 不带小数点不做前缀放宽，避免搜「1」把所有 1.xx 全捞出来。
+    static func amountSearchRange(for amount: Decimal, keyword: String) -> (lower: Decimal, upper: Decimal) {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isDecimalPrefix = trimmed.contains(".") && !trimmed.hasSuffix("0") && !trimmed.hasSuffix(".")
+        let places = isDecimalPrefix ? max(1, -amount.exponent) : 2
+        let step = Decimal(sign: .plus, exponent: -places, significand: 1)
+        return (amount, amount + step)
+    }
+
+    /// 搜索交易记录（按名称/分类模糊匹配；关键词是数字时同时匹配金额与名称/分类，兼容备注里带数字）
     func searchTransactions(keyword: String, limit: Int = 50) async throws -> [Transaction] {
         let request = Transaction.fetchRequest()
+        let textPredicate = NSPredicate(
+            format: "note CONTAINS[cd] %@ OR category.name CONTAINS[cd] %@",
+            keyword, keyword
+        )
+        let matchPredicate: NSPredicate
+        if let amount = Self.parseAmountKeyword(keyword) {
+            let range = Self.amountSearchRange(for: amount, keyword: keyword)
+            let amountPredicate = NSPredicate(
+                format: "amount >= %@ AND amount < %@",
+                range.lower as NSDecimalNumber, range.upper as NSDecimalNumber
+            )
+            matchPredicate = NSCompoundPredicate(orPredicateWithSubpredicates: [amountPredicate, textPredicate])
+        } else {
+            matchPredicate = textPredicate
+        }
         request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-            NSPredicate(
-                format: "note CONTAINS[cd] %@ OR category.name CONTAINS[cd] %@",
-                keyword, keyword
-            ),
+            matchPredicate,
             NSPredicate(format: "deletedAt == nil")
         ])
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
@@ -1271,6 +1335,7 @@ class FinanceRepository {
 
 struct TransactionUpdates {
     var amount: Decimal?
+    var type: TransactionType?
     var category: Category?
     var account: Account?
     var date: Date?
@@ -1915,7 +1980,7 @@ final class SpendingProjectBackgroundService {
 
 // MARK: - Notification Name
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 财务数据发生变化时发送此通知，账本列表监听后刷新
     static let financeDataDidChange = Notification.Name("financeDataDidChange")
 }

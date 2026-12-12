@@ -129,6 +129,52 @@ final class FlexibleQueryResultConsistencyTests: XCTestCase {
         XCTAssertEqual(result.plan?.filters.projectNames, ["东京旅行"])
     }
 
+    func testApplyKeywordFilterEnforcesAccountNames() {
+        let cmb = FlexibleTransactionDTO(
+            id: UUID(), amount: 88, type: "expense", date: Date(),
+            note: "咖啡", remark: nil, tags: [], categoryName: "餐饮", parentCategoryName: nil,
+            aiCandidate: nil, accountId: UUID(), accountName: "招商银行信用卡", projectName: nil
+        )
+        let wechat = FlexibleTransactionDTO(
+            id: UUID(), amount: 25, type: "expense", date: Date(),
+            note: "咖啡", remark: nil, tags: [], categoryName: "餐饮", parentCategoryName: nil,
+            aiCandidate: nil, accountId: UUID(), accountName: "微信零钱", projectName: nil
+        )
+        let filters = FinanceQueryFilters(
+            type: .expense,
+            amountGreaterThan: nil, amountGreaterThanOrEqual: nil,
+            amountLessThan: nil, amountLessThanOrEqual: nil, amountEqual: nil,
+            keywords: [], excludedKeywords: [], categoryNames: [],
+            startDate: nil, endDate: nil, accountNames: ["招商银行"],
+            includeNote: true, includeRemark: true, includeTags: true, includeCategory: true
+        )
+        let matched = FlexibleQueryExecutor.applyKeywordFilter(dtos: [cmb, wechat], filters: filters)
+        XCTAssertEqual(matched.map(\.id), [cmb.id])
+    }
+
+    func testCloudAnalysisPrivacyConsentRequiresGlobalAIGrant() {
+        let defaults = UserDefaults.standard
+        let oldVersion = defaults.object(forKey: HoloCloudAnalysisService.consentVersionDefaultsKey)
+        let oldGlobal = HoloAIDataProcessingConsent.shared.isGranted
+        defer {
+            if let oldVersion {
+                defaults.set(oldVersion, forKey: HoloCloudAnalysisService.consentVersionDefaultsKey)
+            } else {
+                defaults.removeObject(forKey: HoloCloudAnalysisService.consentVersionDefaultsKey)
+            }
+            if oldGlobal {
+                HoloAIDataProcessingConsent.shared.grant()
+            } else {
+                HoloAIDataProcessingConsent.shared.revoke()
+            }
+        }
+        defaults.set(2, forKey: HoloCloudAnalysisService.consentVersionDefaultsKey)
+        HoloAIDataProcessingConsent.shared.revoke()
+        XCTAssertFalse(HoloCloudAnalysisService.privacyConsented, "关闭全局 AI 授权后云端分析不得放行")
+        HoloAIDataProcessingConsent.shared.grant()
+        XCTAssertTrue(HoloCloudAnalysisService.privacyConsented, "全局授权与云端 v2 同时同意时放行")
+    }
+
     private static func makePlan() -> FlexibleQueryPlan {
         FlexibleQueryPlan(
             domain: .finance,

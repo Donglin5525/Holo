@@ -89,7 +89,7 @@ enum ReceiptBookingResultSurfacer {
         case .failed:
             let detail: String
             if result.reasonCode == ReceiptBookingReason.failureRateLimited.rawValue {
-                detail = String(localized: "今天的识别次数用完了，明天再试。")
+                detail = String(localized: "本月 AI 积分已用完或请求过于频繁，请稍后再试。")
             } else {
                 detail = String(localized: "截图仍在照片里，可稍后重试。")
             }

@@ -61,13 +61,14 @@ struct DeviceIntelligenceIndexView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { await loadStatus() }
-        .alert("删除设备智能索引？", isPresented: $showDestroyConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                Task { await destroyIndex() }
-            }
-        } message: {
-            Text("本机智能索引、关联关系与自动生成的主题摘要将全部删除且不可恢复；你的想法原文、主题与标签不受影响。")
+        .holoBottomConfirm(
+            isPresented: $showDestroyConfirm,
+            title: String(localized: "删除设备智能索引？"),
+            message: String(localized: "本机智能索引、关联关系与自动生成的主题摘要将全部删除且不可恢复；你的想法原文、主题与标签不受影响。"),
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet
+        ) {
+            Task { await destroyIndex() }
         }
     }
 

@@ -25,6 +25,8 @@ struct HabitTodayRecordSheet: View {
     var onOpenReview: (UUID) -> Void
     /// 计数/测量主输入通道（容器侧挂 HabitMeasureInputSheet）
     var onRequestMeasureInput: ((UUID) -> Void)? = nil
+    /// true = 嵌入 iPad 双栏右侧常驻面板，不显示弹层「关闭」按钮
+    var isEmbeddedInSplit: Bool = false
 
     @Environment(\.dismiss) private var dismiss
 
@@ -108,7 +110,7 @@ struct HabitTodayRecordSheet: View {
                         if !summary.kpis.isEmpty {
                             HabitTodayKPICard(
                                 kpis: summary.kpis,
-                                accent: Color(hex: row.colorHex),
+                                accent: HoloEntityPalette.color(forHex: row.colorHex),
                                 countProgress: summary.countProgress
                             )
                         }
@@ -119,6 +121,7 @@ struct HabitTodayRecordSheet: View {
                             recentNumericSnapshot: recentNumericSnapshot,
                             projectionNow: model.projectionNow,
                             habitToday: habitToday,
+                            calendar: model.weekCalendar,
                             dayNotes: dayNotes,
                             dayTimes: dayTimes,
                             onOpenReview: {
@@ -132,7 +135,7 @@ struct HabitTodayRecordSheet: View {
                         if (allTimeSnapshot?.recordedDayCount ?? 0) > 0 {
                             HabitTodayRhythmStrip(
                                 model: summary.rhythm,
-                                accent: Color(hex: row.colorHex)
+                                accent: HoloEntityPalette.color(forHex: row.colorHex)
                             )
                         }
                         if (allTimeSnapshot?.recordedDayCount ?? 0) > 0 || !dayRecords.isEmpty {
@@ -148,30 +151,63 @@ struct HabitTodayRecordSheet: View {
                 }
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.top, HoloSpacing.xs)
+                #if os(macOS)
+                .padding(.bottom, 76)
+                #else
                 .padding(.bottom, HoloSpacing.lg)
+                #endif
+                .holoContentColumn(paintsBackground: false)
                 .sheet(item: $retroTarget) { context in
                     HabitRetroactiveSheet(context: context)
+                        .holoSheetWidth(.form)
                 }
             }
             .background(Color.holoToolBackground)
             .safeAreaInset(edge: .bottom) {
                 if let row {
                     if isEditingInlineNote {
-                        inlineNoteComposer(accent: Color(hex: row.colorHex))
+                        inlineNoteComposer(accent: HoloEntityPalette.color(forHex: row.colorHex))
                     } else {
                         primaryAction(row)
                     }
                 }
             }
+            // macOS：宽屏下这个面板嵌在右栏里，导航栏内容会全部汇进窗口工具栏——
+            // 空标题会把窗口标题清掉、日期徽章会和页签分段控件挤在一起。
+            // 嵌入态这些都不放（「习惯管理」菜单贴到右栏习惯名行上，见 identityHeader）；
+            // 标题、日期徽章与「习惯管理」菜单只在作为弹窗打开时才进工具栏
+            #if os(macOS)
+            .modifier(ClearsNavigationTitleOnlyAsSheet(isEmbeddedInSplit: isEmbeddedInSplit))
+            #else
             .navigationTitle("")
+            #endif
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbarBackground(Color.holoToolBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
+            #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "关闭")) { dismiss() }
+                #if os(macOS)
+                // 嵌入态：「习惯管理」菜单已贴在右栏习惯名行上（见 identityHeader），工具栏不放
+                if !isEmbeddedInSplit {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "关闭")) { dismiss() }
+                    }
+                    ToolbarItem(placement: .principal) {
+                        Text(navDateBadgeText)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        lifecycleMenu
+                    }
+                }
+                #else
+                if !isEmbeddedInSplit {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "关闭")) { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .principal) {
                     Text(navDateBadgeText)
@@ -182,32 +218,30 @@ struct HabitTodayRecordSheet: View {
                 ToolbarItem(placement: .primaryAction) {
                     lifecycleMenu
                 }
+                #endif
             }
             .sheet(item: $pauseTarget) { habit in
                 HabitPauseSheet(habit: habit, onPaused: { dismiss() })
             }
-            .confirmationDialog(
-                lifecycleConfirmTitle,
+            .holoBottomConfirm(
                 isPresented: Binding(
                     get: { pendingLifecycleAction != nil },
                     set: { if !$0 { pendingLifecycleAction = nil } }
                 ),
-                titleVisibility: .visible
+                title: lifecycleConfirmTitle,
+                message: lifecycleConfirmMessage,
+                confirmTitle: lifecycleConfirmButtonTitle,
+                onCancel: { pendingLifecycleAction = nil }
             ) {
-                Button(lifecycleConfirmButtonTitle, role: .destructive) {
-                    if let action = pendingLifecycleAction {
-                        switch action {
-                        case .archive:
-                            performLifecycle { try HabitRepository.shared.archiveHabitById(habitId) }
-                        case .delete:
-                            performLifecycle { try HabitRepository.shared.deleteHabitById(habitId) }
-                        }
+                if let action = pendingLifecycleAction {
+                    switch action {
+                    case .archive:
+                        performLifecycle { try HabitRepository.shared.archiveHabitById(habitId) }
+                    case .delete:
+                        performLifecycle { try HabitRepository.shared.deleteHabitById(habitId) }
                     }
-                    pendingLifecycleAction = nil
                 }
-                Button(String(localized: "取消"), role: .cancel) { pendingLifecycleAction = nil }
-            } message: {
-                Text(lifecycleConfirmMessage)
+                pendingLifecycleAction = nil
             }
         }
         .holoSheetShell()
@@ -217,6 +251,30 @@ struct HabitTodayRecordSheet: View {
         .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in
             reloadRecords()
         }
+        #if os(macOS)
+        .sheet(item: macOuterSheetBinding) { sheet in
+            Group {
+                switch sheet {
+                case .source(let route):
+                    HabitSourceDetailView(route: route)
+                case .editRecord(let target):
+                    if let record = findRecord(target.recordId) {
+                        HabitRecordEditSheet(
+                            record: record,
+                            kind: row?.kind ?? .checkIn,
+                            unit: row?.unit
+                        ) { value, note in
+                            await model.record(
+                                kind: .updateRecord(recordId: target.recordId, value: value, note: note),
+                                habitId: habitId
+                            )
+                        }
+                    }
+                }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 400, idealHeight: 460)
+        }
+        #else
         .sheet(item: $sourceRoute) { route in HabitSourceDetailView(route: route) }
         .sheet(item: $editingRecord) { target in
             if let record = findRecord(target.recordId) {
@@ -232,24 +290,51 @@ struct HabitTodayRecordSheet: View {
                 }
             }
         }
-        .confirmationDialog(
-            String(localized: "删除这条记录？"),
+        #endif
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
+            title: String(localized: "删除这条记录？"),
+            message: String(localized: "只删除\(row?.name ?? "")选定的这一条记录"),
+            confirmTitle: String(localized: "删除这条记录"),
+            onCancel: { pendingDeleteRecordId = nil }
         ) {
-            Button(String(localized: "删除这条记录"), role: .destructive) {
-                if let recordId = pendingDeleteRecordId {
-                    Task {
-                        await model.record(kind: .deleteRecord(recordId: recordId), habitId: habitId)
-                    }
+            if let recordId = pendingDeleteRecordId {
+                Task {
+                    await model.record(kind: .deleteRecord(recordId: recordId), habitId: habitId)
                 }
-                pendingDeleteRecordId = nil
             }
-            Button(String(localized: "取消"), role: .cancel) { pendingDeleteRecordId = nil }
-        } message: {
-            Text(String(localized: "只删除\(row?.name ?? "")选定的这一条记录"))
+            pendingDeleteRecordId = nil
         }
     }
+
+    #if os(macOS)
+    private enum MacTodayRecordOuterSheet: Identifiable {
+        case source(HabitSourceRoute)
+        case editRecord(EditTarget)
+
+        var id: String {
+            switch self {
+            case .source(let r): return "source-\(r.id)"
+            case .editRecord(let t): return "edit-\(t.id)"
+            }
+        }
+    }
+
+    private var macOuterSheetBinding: Binding<MacTodayRecordOuterSheet?> {
+        Binding(
+            get: {
+                if let r = sourceRoute { return .source(r) }
+                if let t = editingRecord { return .editRecord(t) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if sourceRoute != nil { sourceRoute = nil; return }
+                if editingRecord != nil { editingRecord = nil; return }
+            }
+        )
+    }
+    #endif
 
     // MARK: 导航日期胶囊
 
@@ -273,7 +358,7 @@ struct HabitTodayRecordSheet: View {
     // MARK: 1. 身份头部（图标 + 名称 + 今日状态胶囊 + 规则标签 + 描述）
 
     private func identityHeader(_ row: HabitRowSnapshot, chips: [String]) -> some View {
-        let accent = Color(hex: row.colorHex)
+        let accent = HoloEntityPalette.color(forHex: row.colorHex)
         return HStack(alignment: .top, spacing: 13) {
             row.iconImage(size: 21)
                 .foregroundStyle(accent)
@@ -320,6 +405,14 @@ struct HabitTodayRecordSheet: View {
             }
 
             Spacer(minLength: 0)
+
+            // macOS 嵌在右栏时，「习惯管理」菜单贴着它管的这条习惯（习惯名行的右端），
+            // 不再和模块级的「更多选项」一起挤在窗口工具栏——两个一模一样的「⋯」并排，分不清
+            #if os(macOS)
+            if isEmbeddedInSplit {
+                lifecycleMenu
+            }
+            #endif
         }
         .padding(.top, 2)
     }
@@ -363,7 +456,7 @@ struct HabitTodayRecordSheet: View {
     private func recordsSection(_ row: HabitRowSnapshot) -> some View {
         let showsRecent = dayRecords.isEmpty
         let records = showsRecent ? recentRecords : dayRecords
-        let accent = Color(hex: row.colorHex)
+        let accent = HoloEntityPalette.color(forHex: row.colorHex)
 
         return VStack(alignment: .leading, spacing: HoloSpacing.sm) {
             HStack(alignment: .center) {
@@ -414,7 +507,7 @@ struct HabitTodayRecordSheet: View {
     }
 
     private func recordRow(_ record: HabitRecord, row: HabitRowSnapshot, showsDate: Bool, showDivider: Bool) -> some View {
-        let accent = Color(hex: row.colorHex)
+        let accent = HoloEntityPalette.color(forHex: row.colorHex)
         return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: HoloSpacing.sm) {
                 Button {
@@ -553,7 +646,10 @@ struct HabitTodayRecordSheet: View {
         .padding(.top, HoloSpacing.sm)
         .padding(.bottom, HoloSpacing.sm)
         .padding(.horizontal, HoloSpacing.page)
-        .background(.ultraThinMaterial)
+        .background(Color.holoToolBackground)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+        }
         .onAppear { inlineNoteFocused = true }
     }
 
@@ -597,7 +693,7 @@ struct HabitTodayRecordSheet: View {
     @ViewBuilder
     private func primaryAction(_ row: HabitRowSnapshot) -> some View {
         if row.lifecycle == .active {
-            let accent = Color(hex: row.colorHex)
+            let accent = HoloEntityPalette.color(forHex: row.colorHex)
             let isSaving = model.coordinator.savingHabitIds.contains(habitId)
 
             HStack(spacing: 10) {
@@ -792,7 +888,10 @@ struct HabitTodayRecordSheet: View {
             .padding(.top, HoloSpacing.sm)
             .padding(.bottom, HoloSpacing.sm)
             .padding(.horizontal, HoloSpacing.page)
-            .background(.ultraThinMaterial)
+            .background(Color.holoToolBackground)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+            }
             .disabled(isSaving)
         }
     }
@@ -958,7 +1057,8 @@ struct HabitTodayRecordSheet: View {
             records: HabitRepository.shared.allRecordFacts(),
             pauseWindowsByHabit: HabitRepository.shared.pauseWindowsByIds([habitId]),
             dayEndMinutesByHabit: [habitId: habit.dayEndMinutes],
-            now: model.projectionNow
+            now: model.projectionNow,
+            calendar: model.weekCalendar
         )
 
         let calendar = Calendar.current
@@ -1031,5 +1131,20 @@ struct HabitTodayRecordSheet: View {
 
     private func shortDate(_ date: Date) -> String {
         Self.shortDateFormatter.string(from: date)
+    }
+}
+
+/// macOS 专用：作为弹窗呈现时清空导航标题（面板自己有日期徽章），嵌在右栏时不清——
+/// 否则会把窗口标题（当前模块名）清成空白。写成修饰符是因为 `.navigationTitle("")`
+/// 不能接在 `#if` 后面再挂修饰链。
+private struct ClearsNavigationTitleOnlyAsSheet: ViewModifier {
+    let isEmbeddedInSplit: Bool
+
+    func body(content: Content) -> some View {
+        if isEmbeddedInSplit {
+            content
+        } else {
+            content.navigationTitle("")
+        }
     }
 }

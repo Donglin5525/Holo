@@ -100,38 +100,51 @@ nonisolated final class HoloDeviceSessionManager {
     }
 
     private func ensureSession(deviceId: String) async throws -> String {
-        lock.lock()
-        if let until = cooldownUntil, until > Date() {
-            lock.unlock()
+        enum Preflight {
+            case cooldown
+            case join(Task<(token: String, expiresAt: Date), Error>)
+            case start(Task<(token: String, expiresAt: Date), Error>)
+        }
+        let preflight: Preflight = lock.withLock {
+            if let until = cooldownUntil, until > Date() {
+                return .cooldown
+            }
+            if let inflight {
+                return .join(inflight)
+            }
+            let task = Task { [baseURL, urlSession] in
+                try await Self.fetchSession(baseURL: baseURL, urlSession: urlSession, deviceId: deviceId)
+            }
+            inflight = task
+            return .start(task)
+        }
+        let task: Task<(token: String, expiresAt: Date), Error>
+        switch preflight {
+        case .cooldown:
             throw APIError.networkUnavailable
+        case .join(let existing):
+            return try await existing.value.token
+        case .start(let created):
+            task = created
         }
-        if let inflight {
-            lock.unlock()
-            return try await inflight.value.token
-        }
-        let task = Task { [baseURL, urlSession] in
-            try await Self.fetchSession(baseURL: baseURL, urlSession: urlSession, deviceId: deviceId)
-        }
-        inflight = task
-        lock.unlock()
 
         defer {
-            lock.lock()
-            inflight = nil
-            lock.unlock()
+            lock.withLock {
+                inflight = nil
+            }
         }
 
         do {
             let (token, expiresAt) = try await task.value
-            lock.lock()
-            cachedSession = CachedSession(deviceId: deviceId, token: token, expiresAt: expiresAt)
-            cooldownUntil = nil
-            lock.unlock()
+            lock.withLock {
+                cachedSession = CachedSession(deviceId: deviceId, token: token, expiresAt: expiresAt)
+                cooldownUntil = nil
+            }
             return token
         } catch {
-            lock.lock()
-            cooldownUntil = Date().addingTimeInterval(Self.failureCooldown)
-            lock.unlock()
+            lock.withLock {
+                cooldownUntil = Date().addingTimeInterval(Self.failureCooldown)
+            }
             logger.warning("设备会话获取失败，进入冷却：\(error.localizedDescription)")
             throw error
         }
@@ -195,12 +208,9 @@ nonisolated final class HoloDeviceSessionManager {
     }
 
     private static func loadPrivateKeyFromKeychain() -> Curve25519.Signing.PrivateKey? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        var query = KeychainService.baseQuery(account: keychainAccount)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess, let data = result as? Data,
@@ -209,15 +219,10 @@ nonisolated final class HoloDeviceSessionManager {
     }
 
     private static func savePrivateKeyToKeychain(_ key: Curve25519.Signing.PrivateKey) {
-        SecItemDelete([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-        ] as CFDictionary)
-        SecItemAdd([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainAccount,
-            kSecValueData as String: key.rawRepresentation,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ] as CFDictionary, nil)
+        SecItemDelete(KeychainService.baseQuery(account: keychainAccount) as CFDictionary)
+        var addQuery = KeychainService.baseQuery(account: keychainAccount)
+        addQuery[kSecValueData as String] = key.rawRepresentation
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(addQuery as CFDictionary, nil)
     }
 }

@@ -95,6 +95,7 @@ struct HabitRecordEditSheet: View {
             Spacer(minLength: 0)
         }
         .padding(HoloSpacing.lg)
+        .holoSheetShell()
         .presentationDetents([.height(300)])
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -111,6 +112,10 @@ struct HabitRecordEditSheet: View {
             initialNote = note
         }
         .interactiveDismissDisabled(isSaving || hasUnsavedChanges)
+        .sheetDismissGuard {
+            guard !isSaving else { return }
+            if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
+        }
         .unsavedChangesAlert(isPresented: $showDismissAlert) { dismiss() }
     }
 

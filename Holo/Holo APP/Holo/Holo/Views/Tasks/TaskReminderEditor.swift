@@ -481,6 +481,8 @@ struct TaskReminderPickerSheet: View {
                         .cornerRadius(HoloRadius.md)
                         .padding(.horizontal, HoloSpacing.lg)
                         .padding(.top, HoloSpacing.md)
+                        // 弹层高度随提醒条目与草稿行走，条目多时不卡在半屏
+                        .holoContentFittedSheet(navigationBar: true)
                 }
             }
             .navigationTitle(mode == .relative ? "截止前提醒" : "提醒时刻")
@@ -498,7 +500,6 @@ struct TaskReminderPickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onAppear {
             // 「提醒我…」的全天任务：打开弹层即预填一条任务日 09:00 的建议提醒。

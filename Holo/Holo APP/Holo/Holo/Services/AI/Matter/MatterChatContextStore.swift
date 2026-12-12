@@ -114,8 +114,9 @@ final class MatterChatContextStore: ObservableObject {
     func loadRecoverableIfAny(
         defaults: UserDefaults = .standard,
         now: Date = Date(),
-        repository: HoloMatterRepository = .shared
+        repository: HoloMatterRepository? = nil
     ) {
+        let repository = repository ?? .shared
         guard active == nil, recoverableContext == nil else { return }
         guard let payload = defaults.dictionary(forKey: Self.recentContextKey),
               let idString = payload["matterID"] as? String,

@@ -36,6 +36,7 @@ struct HabitSourceDetailView: View {
     @State private var editor: Editor?
     @State private var error: String?
     @State private var deleteID: UUID?
+    @State private var showDeleteRecordConfirm = false
 
     private struct RecordRow: Identifiable {
         var id: UUID; var day: Date; var moment: Date; var createdAt: Date; var value: Double?; var note: String; var completed: Bool
@@ -72,8 +73,18 @@ struct HabitSourceDetailView: View {
                         }
                         ForEach(rows) { row in
                             sourceRecord(row, habit: habit)
-                                .swipeActions { Button("删除", role: .destructive) { deleteID = row.id } }
-                                .contextMenu { Button("删除这条记录", role: .destructive) { deleteID = row.id } }
+                                .swipeActions {
+                                    Button("删除", role: .destructive) {
+                                        deleteID = row.id
+                                        showDeleteRecordConfirm = true
+                                    }
+                                }
+                                .contextMenu {
+                                    Button("删除这条记录", role: .destructive) {
+                                        deleteID = row.id
+                                        showDeleteRecordConfirm = true
+                                    }
+                                }
                         }
                     }
                     if !habit.isMeasureType {
@@ -123,12 +134,17 @@ struct HabitSourceDetailView: View {
             #endif
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
             .sheet(item: $editor) { target in editorView(target) }
-            .confirmationDialog("删除这条原记录？", isPresented: Binding(get: { deleteID != nil }, set: { if !$0 { deleteID = nil } })) {
-                Button("删除这条记录", role: .destructive) {
-                    guard let id = deleteID else { return }; deleteID = nil
-                    Task { let saved = await model.record(kind: .deleteRecord(recordId: id), habitId: route.habitID); reload(); if !saved { error = "没有删除成功，请重试" } }
-                }
-            } message: { Text("读取这条记录的目标都会重算，历史报告保留当时内容。") }
+            .holoBottomConfirm(
+                isPresented: $showDeleteRecordConfirm,
+                title: String(localized: "删除这条原记录？"),
+                message: String(localized: "读取这条记录的目标都会重算，历史报告保留当时内容。"),
+                confirmTitle: String(localized: "删除这条记录"),
+                presentation: .sheet,
+                onCancel: { deleteID = nil }
+            ) {
+                guard let id = deleteID else { return }; deleteID = nil
+                Task { let saved = await model.record(kind: .deleteRecord(recordId: id), habitId: route.habitID); reload(); if !saved { error = "没有删除成功，请重试" } }
+            }
         }
         .onAppear { goals.loadGoals(); model.refresh(); reload() }
         .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in reload() }

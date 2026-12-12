@@ -38,6 +38,30 @@ enum HoloAdaptiveLayout {
         sizeClass == .regular
     }
 
+    // MARK: - 设备与壳层判定（纸本工作台 v3；纯决策，可单测）
+
+    /// 当前设备是否为 iPad。与 size class 无关：iPad 分屏窄窗的 size class 会落到 compact，设备不变。
+    static var isPadDevice: Bool {
+        #if canImport(UIKit)
+        return UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        return false
+        #endif
+    }
+
+    /// iPad 侧边栏壳层判定（单一事实源，ContentView 与 HomeView 共用同一口径）。
+    /// iPad 设备恒 true——含 Split View 窄窗：size class 落到 compact 时若按宽度判定会误回 iPhone 路径，
+    /// 壳层已是侧边栏而业务侧不认侧边栏目的地，点侧边栏就无反应；其余设备看 regular 宽度。iPhone 恒 false。
+    static func usesSidebarShell(isPad: Bool, isRegularWidth: Bool) -> Bool {
+        isPad || isRegularWidth
+    }
+
+    /// 弹层限宽（`holoSheetWidth`）是否生效：iPad 设备无论 size class 都限宽居中，
+    /// 紧凑分屏下不退成全宽；iPhone / Mac 原生只在 regular 宽度生效。
+    static func constrainsSheetWidth(isPad: Bool, isRegularWidth: Bool) -> Bool {
+        isPad || isRegularWidth
+    }
+
     // MARK: - v2 宽度断点（docs/ipad-adaptation/v2-plan.md 阶段 1；
     // 2026-09-16 可用性改造升级为「内容宽」语义，见 plans/2026-09-16-Holo-iPad-完整可用性改造方案.md）
 
@@ -46,12 +70,12 @@ enum HoloAdaptiveLayout {
     /// ⚠️ 语义变更：2026-09-16 起本函数的输入必须是 `holoContentWidth`（主内容区实得宽，
     /// 已扣除侧边栏），禁止再传全窗口宽度——1024 窗口常驻侧边栏后仅 791.5，不得双栏。
     /// iPhone 路径不注入 contentWidth（nil）→ 恒 false，手机端零变化。
-    /// 实测档位：11 寸横屏 1194 常驻（961.5）双栏；11 寸竖屏 834（601.5）单列；
-    /// 13 寸竖屏 1024 常驻（791.5）单列、用户收起侧边栏（963.5）后双栏。
+    /// 实测档位：11 寸横屏 1194 常驻（969.5）双栏；11 寸竖屏 834 抽屉全宽 → 紧凑双栏；
+    /// 13 寸竖屏 1032 抽屉全宽 → 宽双栏；分屏窄窗 505 单列。
     static let expandedWidthThreshold: CGFloat = HoloLayoutPolicy.splitReadyWidth
 
-    /// 侧边栏宽度（v2 骨架；与 HoloLayoutPolicy 内的镜像常量必须同步修改）
-    static let sidebarWidth: CGFloat = 232
+    /// 侧边栏宽度（纸本工作台 v3；与 HoloLayoutPolicy 内的镜像常量必须同步修改）
+    static let sidebarWidth: CGFloat = 224
 
     /// expanded 判定：主内容实得宽度足以双栏。
     /// 输入 nil（iPhone / 未注入）恒 false。
@@ -201,7 +225,8 @@ extension View {
 
     /// 通宵冲刺 2026-09-08：iPad 弹层宽度政策（v2 计划阶段 3 欠账）。
     /// iPad 上 .sheet 的呈现宽度跟随内容理想宽度，给表单内容套上限即可得到
-    /// 居中的合理宽度弹窗；iPhone（compact）sheet 恒全宽，此修饰器无感。
+    /// 居中的合理宽度弹窗；iPad 紧凑分屏（size class 落到 compact）同样限宽，不退成全宽。
+    /// iPhone（compact）sheet 恒全宽，此修饰器无感。
     /// - form：常规表单（记账/筛选/确认类），560pt
     /// - wide：宽内容（图表/对照/编辑类），720pt
     func holoSheetWidth(_ kind: HoloSheetWidthKind = .form) -> some View {
@@ -247,15 +272,28 @@ struct HoloSheetWidthModifier: ViewModifier {
     let kind: HoloSheetWidthKind
 
     func body(content: Content) -> some View {
-        // iPhone 任意方向恒 compact（sheet 全宽直通）；iPad（regular）限宽居中。
-        // 用 size class 而非窗口宽度门控：iPhone 横屏宽度可达 932pt 也必须零变化。
-        if HoloAdaptiveLayout.isRegularWidth(horizontalSizeClass) {
+        #if os(macOS)
+        content
+            .frame(
+                minWidth: min(kind.maxWidth, 480),
+                idealWidth: kind.maxWidth,
+                maxWidth: kind.maxWidth
+            )
+            .frame(maxWidth: .infinity)
+        #else
+        // 用「设备 + size class」而非窗口宽度门控：iPhone 横屏宽度可达 932pt 也必须零变化。
+        // iPad 在紧凑分屏下 size class 落到 compact，但仍是 iPad——限宽照常生效，不退成全宽。
+        if HoloAdaptiveLayout.constrainsSheetWidth(
+            isPad: HoloAdaptiveLayout.isPadDevice,
+            isRegularWidth: HoloAdaptiveLayout.isRegularWidth(horizontalSizeClass)
+        ) {
             content
                 .frame(maxWidth: kind.maxWidth)
                 .frame(maxWidth: .infinity)
         } else {
             content
         }
+        #endif
     }
 }
 
@@ -345,3 +383,87 @@ extension HoloAdaptiveLayout {
         galleryTypeScale(forWindowWidth: width)
     }
 }
+
+// MARK: - Mac 宽窗口「服帖」布局（2026-12-10）
+
+extension HoloAdaptiveLayout {
+    /// macOS 看板/列表类页面的内容列上限。窗口 1300pt 时两侧各留约 70pt，
+    /// 取代手机阅读栏的 720（那会让两侧各空 300pt，显得「镂空」）。
+    static let macDashboardColumnMaxWidth: CGFloat = 1160
+}
+
+extension View {
+    /// 看板型页面的内容列：macOS 用宽列（服帖），iPad / iPhone 仍用 720 阅读栏，行为不变。
+    func holoDashboardColumn(paintsBackground: Bool = false) -> some View {
+        #if os(macOS)
+        return holoContentColumn(maxWidth: HoloAdaptiveLayout.macDashboardColumnMaxWidth,
+                                 paintsBackground: paintsBackground)
+        #else
+        return holoContentColumn(paintsBackground: paintsBackground)
+        #endif
+    }
+}
+
+#if os(macOS)
+/// 宽窗口双栏、窄窗口回退单栏：窗口内容宽 ≥ 880pt 时左右并排，否则上下堆叠（与改版前一致）。
+struct HoloMacTwoColumn<Left: View, Right: View>: View {
+    /// 并排所需最小宽度；低于它退回单栏
+    static var minimumWidth: CGFloat { 880 }
+
+    private let spacing: CGFloat
+    private let left: Left
+    private let right: Right
+
+    init(spacing: CGFloat = 36,
+         @ViewBuilder left: () -> Left,
+         @ViewBuilder right: () -> Right) {
+        self.spacing = spacing
+        self.left = left()
+        self.right = right()
+    }
+
+    var body: some View {
+        HoloMacTwoColumnLayout(spacing: spacing, minimumWidth: Self.minimumWidth) {
+            left
+            right
+        }
+    }
+}
+
+/// 按「实际给到的宽度」决定并排或堆叠（不看子视图理想宽度——长文案的理想宽度会误判成放不下）。
+private struct HoloMacTwoColumnLayout: Layout {
+    let spacing: CGFloat
+    let minimumWidth: CGFloat
+
+    private func sizes(width: CGFloat, subviews: Subviews) -> (columns: Bool, heights: [CGFloat]) {
+        let columns = width >= minimumWidth && subviews.count == 2
+        let childWidth = columns ? (width - spacing) / 2 : width
+        let heights = subviews.map {
+            $0.sizeThatFits(ProposedViewSize(width: childWidth, height: nil)).height
+        }
+        return (columns, heights)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? minimumWidth
+        let (columns, heights) = sizes(width: width, subviews: subviews)
+        let height = columns
+            ? (heights.max() ?? 0)
+            : heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (columns, heights) = sizes(width: bounds.width, subviews: subviews)
+        let childWidth = columns ? (bounds.width - spacing) / 2 : bounds.width
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            let x = columns ? bounds.minX + CGFloat(index) * (childWidth + spacing) : bounds.minX
+            let originY = columns ? bounds.minY : y
+            subview.place(at: CGPoint(x: x, y: originY), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: childWidth, height: heights[index]))
+            if !columns { y += heights[index] + spacing }
+        }
+    }
+}
+#endif

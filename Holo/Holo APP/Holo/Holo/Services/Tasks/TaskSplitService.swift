@@ -19,7 +19,7 @@ import os.log
 
 // MARK: - 拆解草稿（确认页可编辑态）
 
-struct TaskSplitStepDraft: Identifiable, Equatable {
+nonisolated struct TaskSplitStepDraft: Identifiable, Equatable {
     let id = UUID()
     var title: String
     var isWaiting: Bool

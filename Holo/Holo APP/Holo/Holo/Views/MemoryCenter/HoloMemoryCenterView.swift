@@ -18,6 +18,7 @@ struct HoloMemoryCenterView: View {
 
     /// 自定义返回；缺省用导航栈 dismiss（页面自绘导航栏，隐藏系统返回避免双返回钮）。
     var onBack: (() -> Void)?
+    private let showsBackButton: Bool
     /// 空态「去找 Holo 聊聊」动作：跨模块跳 AI 必须由宿主接线；
     /// 跳转类回调不设默认空值，漏接=编译不过
     let onOpenChat: () -> Void
@@ -37,10 +38,12 @@ struct HoloMemoryCenterView: View {
 
     init(
         onBack: (() -> Void)? = nil,
+        showsBackButton: Bool = true,
         onOpenChat: @escaping () -> Void
     ) {
         _viewModel = StateObject(wrappedValue: HoloMemoryCenterViewModel())
         self.onBack = onBack
+        self.showsBackButton = showsBackButton
         self.onOpenChat = onOpenChat
     }
 
@@ -89,45 +92,19 @@ struct HoloMemoryCenterView: View {
     // MARK: - 导航（返回键最左；搜索收进导航，减法原型 ①）
 
     private var navBar: some View {
-        HStack(spacing: HoloSpacing.sm) {
-            Button(action: {
-                if let onBack {
-                    onBack()
-                } else {
-                    dismiss()
-                }
-            }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.holoToolText)
-                    .frame(width: 34, height: 34)
-                    .background(Color.holoToolSurface, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
-            }
-            .accessibilityLabel("返回")
-
-            Spacer(minLength: 0)
-
-            Text("Holo 记忆")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(Color.holoToolText)
-
-            Spacer(minLength: 0)
-
-            Button {
+        HoloPageHeader(
+            title: "Holo 记忆",
+            kicker: HoloPageHeaderKicker.date(Date()),
+            onBack: showsBackButton ? (onBack ?? { dismiss() }) : nil
+        ) {
+            HoloIconButton(
+                systemName: "magnifyingglass",
+                title: showSearch ? "收起搜索" : "搜索记忆",
+                showsSurface: true
+            ) {
                 withAnimation(HoloAnimation.standard) { showSearch.toggle() }
-            } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.holoToolText)
-                    .frame(width: 34, height: 34)
-                    .background(Color.holoToolSurface, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
             }
-            .accessibilityLabel(showSearch ? "收起搜索" : "搜索记忆")
         }
-        .padding(.horizontal, HoloSpacing.md)
-        .frame(height: 50)
     }
 
     // MARK: - 内容区
@@ -189,9 +166,7 @@ struct HoloMemoryCenterView: View {
                 if viewModel.selectedBucket == .remembered {
                     if !showSearch {
                         HoloPortraitInsightsSection(
-                            mode: .confirmed,
                             store: $portraitStore,
-                            onOpenChat: onOpenChat,
                             onSwitchToWorthConfirming: {
                                 withAnimation(HoloAnimation.quick) {
                                     viewModel.selectedBucket = .worthConfirming
@@ -200,28 +175,34 @@ struct HoloMemoryCenterView: View {
                         )
                     }
 
-                    if viewModel.rememberedCount == 0 && viewModel.observingCount == 0 && viewModel.worthConfirming.isEmpty && portraitStore.confirmedCount == 0 && portraitStore.pendingReviewCount == 0 {
+                    if viewModel.rememberedCount == 0 && viewModel.observingCount == 0 && pendingTotal == 0 && portraitStore.confirmedCount == 0 {
                         memoryEmptyState
                     } else {
                         rememberedContent
                     }
 
+                    if !showSearch {
+                        HoloMemoryDoNotRemindSection(store: $portraitStore) { _ in
+                            viewModel.actionNotice = String(localized: "已恢复，之后会重新留意这件事。")
+                        }
+                    }
+
                     moreEntry
                 } else {
-                    // 值得确认：新发现的推测态画像与跨模块洞察（准/不准）+ 存量知识待确认
-                    HoloPortraitInsightsSection(
-                        mode: .pendingReview,
-                        store: $portraitStore,
+                    // 值得确认：动态画像推测 + 知识库候选统一合并展示与交互
+                    HoloMemoryWorthConfirmingSection(
+                        viewModel: viewModel,
+                        portraitStore: $portraitStore,
                         onOpenChat: onOpenChat
                     )
-                    if !viewModel.worthConfirming.isEmpty || portraitStore.pendingReviewCount == 0 {
-                        HoloMemoryWorthConfirmingSection(viewModel: viewModel)
-                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, HoloSpacing.page)
             .padding(.bottom, 28)
+            // 操作回执 / 提示条出现、消失：淡入并让下方内容平滑让位，而不是整列跳动
+            .animation(HoloAnimation.standard, value: viewModel.actionNotice)
+            .animation(HoloAnimation.standard, value: viewModel.receipt != nil)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .clipped()
@@ -294,8 +275,14 @@ struct HoloMemoryCenterView: View {
 
     // MARK: - 分段（灰轨道 + 浮起选中块，§8.8 唯一样式；无红色催办）
 
+    private var pendingTotal: Int {
+        HoloMemoryPendingMerger.badgeCount(
+            portraitStore: portraitStore,
+            worthConfirming: viewModel.worthConfirming
+        )
+    }
+
     private var segmentRow: some View {
-        let pendingTotal = portraitStore.pendingReviewCount + viewModel.worthConfirming.count
         let worthConfirmingTitle = pendingTotal > 0 ? "值得确认 (\(pendingTotal))" : "值得确认"
         return HStack(spacing: 0) {
             segmentButton("已记住", selection: .remembered)
@@ -390,9 +377,9 @@ struct HoloMemoryCenterView: View {
         if viewModel.currentRows.isEmpty {
             if viewModel.isFilterActive {
                 filterEmptyState
-            } else if viewModel.worthConfirming.isEmpty && viewModel.confirmedKnowledge.isEmpty {
+            } else if pendingTotal == 0 && viewModel.confirmedKnowledge.isEmpty && portraitStore.confirmedCount == 0 {
                 memoryEmptyState
-            } else if viewModel.confirmedKnowledge.isEmpty {
+            } else if viewModel.confirmedKnowledge.isEmpty && portraitStore.confirmedCount == 0 {
                 // 已记住（记录类）为空、知识层也为空、值得确认有内容：引导切换，不称系统没有任何记忆（§4.5）。
                 // 知识层已有确认条目时上方已显示「你确认的理解」分组，不能再挂「还没有确定下来」空态（11-05 挑刺 P0#2）。
                 VStack(spacing: HoloSpacing.sm) {

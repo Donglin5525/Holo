@@ -38,10 +38,10 @@ final class WeeklyReviewScheduler: RollingNotificationScheduler {
         }
     }
 
-    private init(aggregator: WeeklyReviewAggregator = .shared) {
+    private init(aggregator: WeeklyReviewAggregator? = nil) {
         // 默认开启：一周仅一条、仅对本周有足迹的用户发送，低打扰
         UserDefaults.standard.register(defaults: [Self.enabledKey: true])
-        self.aggregator = aggregator
+        self.aggregator = aggregator ?? .shared
         super.init(
             identifierPrefix: "holo-weekly-review-",
             loggerCategory: "WeeklyReview",

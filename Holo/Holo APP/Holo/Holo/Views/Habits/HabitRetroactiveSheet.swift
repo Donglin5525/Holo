@@ -42,8 +42,12 @@ struct HabitRetroactiveSheet: View {
 
     /// 窗口内可补的日子（升序；仅补签模式使用）
     @State private var eligibleDays: [Date] = []
+    /// 窗口内已补录的日子（升序；仅补签模式使用，点开可撤销）
+    @State private var retroactiveDays: [Date] = []
     /// 当前选中的目标日（nil = 日期选择态）
     @State private var selectedDay: Date?
+    /// 选中日是否为补录来的（true = 确认卡改为撤销卡）
+    @State private var isSelectedDayRetroactive: Bool = false
     /// 打卡型连续天数恢复预览
     @State private var streakPreview: (before: Int, after: Int) = (0, 0)
     /// 测量类补签值
@@ -78,14 +82,16 @@ struct HabitRetroactiveSheet: View {
                 Group {
                     if isPickerMode {
                         pickerContent
+                    } else if isSelectedDayRetroactive, let day = selectedDay {
+                        undoContent(day)
                     } else {
                         confirmContent
                     }
                 }
                 .padding(HoloSpacing.lg)
-                // 半屏底部让位：日期列表与底注在 medium 档能完整滚出
-                .padding(.bottom, HoloSpacing.xl)
                 .frame(maxWidth: .infinity)
+                // 弹层高度跟内容走：漏卡日多时不再卡在半屏、要上拉才看得到最底下的日子
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle(mode == .backfill ? String(localized: "补录记录") : String(localized: "补录打卡"))
@@ -98,7 +104,7 @@ struct HabitRetroactiveSheet: View {
                             .accessibilityLabel(Text("关闭"))
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if !isPickerMode {
+                    if !isPickerMode && !isSelectedDayRetroactive {
                         Button(confirmTitle) { performRetroactive() }
                             .font(.holoBody)
                             .foregroundColor(habit.habitColor)
@@ -107,11 +113,9 @@ struct HabitRetroactiveSheet: View {
                 }
             }
         }
-        // 补记以整月日历为主角，medium 半屏放不下，直接全屏；补签列表短，半屏起步可上拉
-        .presentationDetents(mode == .backfill ? [.large] : [.medium, .large])
         .onAppear {
             if mode == .sign {
-                eligibleDays = HabitRepository.shared.retroactiveEligibleDays(for: habit)
+                reloadSignDays()
                 if let day = context.preselectedDay, eligibleDays.contains(Calendar.current.startOfDay(for: day)) {
                     selectDay(day)
                 }
@@ -119,6 +123,51 @@ struct HabitRetroactiveSheet: View {
                 // 默认落在昨天（不足则钳到范围上/下界）
                 pickedDate = min(max(Date(), range.lowerBound), range.upperBound)
             }
+        }
+    }
+
+    private func reloadSignDays() {
+        eligibleDays = HabitRepository.shared.retroactiveEligibleDays(for: habit)
+        retroactiveDays = HabitRepository.shared.retroactiveDaysInWindow(for: habit)
+    }
+
+    // MARK: - 撤销卡（选中的日子是补录来的）
+
+    private func undoContent(_ day: Date) -> some View {
+        VStack(spacing: HoloSpacing.lg) {
+            habitHeader(subtitle: String(localized: "\(dayDisplayText(day, withYear: true)) · 这一天是补录的"))
+
+            Button {
+                selectedDay = nil
+            } label: {
+                Label("重选日期", systemImage: "calendar")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(habit.habitColor)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Spacer(minLength: 0)
+
+            Text("撤销后这一天回到未记录，补录用掉的次数会退回")
+                .font(.holoTinyLabel)
+                .foregroundColor(.holoTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                performUndo(day)
+            } label: {
+                Text("撤销这次补录")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(
+                        RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
+                            .fill(Color.holoError)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(isSubmitting)
         }
     }
 
@@ -234,7 +283,7 @@ struct HabitRetroactiveSheet: View {
         VStack(spacing: HoloSpacing.lg) {
             habitHeader(subtitle: String(localized: "选择要补录的日期 · 仅最近 \(HabitRetroactivePolicy.lookbackDays) 天内"))
 
-            if eligibleDays.isEmpty {
+            if eligibleDays.isEmpty && retroactiveDays.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "checkmark.seal")
                         .font(.system(size: 30))
@@ -246,8 +295,11 @@ struct HabitRetroactiveSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 10) {
-                    // 倒序展示：离今天越近越靠前
+                    // 倒序展示：离今天越近越靠前；已补录的日子排在漏卡日之后
                     ForEach(Array(eligibleDays.reversed()), id: \.self) { day in
+                        dayRow(day)
+                    }
+                    ForEach(Array(retroactiveDays.reversed()), id: \.self) { day in
                         dayRow(day)
                     }
                 }
@@ -255,7 +307,9 @@ struct HabitRetroactiveSheet: View {
 
             Spacer(minLength: 0)
 
-            Text("今天请直接打卡 · 超过 \(HabitRetroactivePolicy.lookbackDays) 天的日期无法补录")
+            Text(retroactiveDays.isEmpty
+                 ? String(localized: "今天请直接打卡 · 超过 \(HabitRetroactivePolicy.lookbackDays) 天的日期无法补录")
+                 : String(localized: "带「已补」的日子可以点开撤销 · 超过 \(HabitRetroactivePolicy.lookbackDays) 天的日期无法补录"))
                 .font(.holoTinyLabel)
                 .foregroundColor(.holoTextSecondary)
         }
@@ -263,13 +317,16 @@ struct HabitRetroactiveSheet: View {
 
     private func dayRow(_ day: Date) -> some View {
         let isSelected = selectedDay == day
+        let isRetroactive = retroactiveDays.contains(day)
         return Button {
             selectDay(day)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "circle.dashed")
+                Image(systemName: isRetroactive ? "checkmark.circle.fill" : "circle.dashed")
                     .font(.system(size: 15))
-                    .foregroundColor(habit.habitColor)
+                    .foregroundColor(isRetroactive ? .holoSuccess : habit.habitColor)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(HoloAnimation.quick, value: isRetroactive)
 
                 Text(dayDisplayText(day))
                     .font(.holoBody)
@@ -277,12 +334,12 @@ struct HabitRetroactiveSheet: View {
 
                 Spacer()
 
-                Text("漏卡")
+                Text(isRetroactive ? String(localized: "已补") : String(localized: "漏卡"))
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.holoToolError)
+                    .foregroundColor(isRetroactive ? .holoSuccess : .holoToolError)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(Color.holoError.opacity(0.1))
+                    .background((isRetroactive ? Color.holoSuccess : Color.holoError).opacity(0.1))
                     .clipShape(Capsule())
 
                 Image(systemName: "chevron.right")
@@ -505,9 +562,28 @@ struct HabitRetroactiveSheet: View {
     private func selectDay(_ day: Date) {
         let dayStart = Calendar.current.startOfDay(for: day)
         selectedDay = dayStart
-        if habit.isCheckInType {
+        isSelectedDayRetroactive = HabitRepository.shared.retroactiveRecord(for: habit, on: dayStart) != nil
+        if habit.isCheckInType && !isSelectedDayRetroactive {
             streakPreview = HabitRepository.shared.simulateStreakAfterRetroactiveCheckIn(for: habit, on: dayStart)
         }
+    }
+
+    /// 撤销后停在日期选择态：这一天回到漏卡列表，已补列表同步刷新
+    private func performUndo(_ day: Date) {
+        guard !isSubmitting else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
+
+        do {
+            if try HabitRepository.shared.undoRetroactiveCheckIn(for: habit, on: day) {
+                HoloToastCenter.shared.show(String(localized: "已撤销 \(shortDayText(day)) 的补录"), type: .success)
+                if mode == .sign { reloadSignDays() }
+                onFinished?()
+            }
+        } catch {
+            HoloToastCenter.shared.show(String(localized: "撤销失败，请重试"), type: .error)
+        }
+        selectedDay = nil
     }
 
     private func performRetroactive() {

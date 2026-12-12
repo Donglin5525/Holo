@@ -735,6 +735,55 @@ final class GoalEvaluationSnapshotBuilderTests: XCTestCase {
         XCTAssertNil(snapshot.constraints.first?.isBreached, "周期未结束，不提前判定上限条件达成")
     }
 
+    // MARK: - 标题跟随当前名称（习惯/分类改名后复盘不再叫旧名）
+
+    func testConstraintTitleUsesCurrentHabitNameWhenRuleUntitled() throws {
+        let untitledHabit = makeHabit(name: "奶咖", type: .numeric, aggregation: .sum, unit: "杯")
+        let titledHabit = makeHabit(name: "宵夜", type: .numeric, aggregation: .sum, unit: "次")
+        let goal = makeGoal()
+        try context.save()
+        let untitledBinding = UUID(), titledBinding = UUID()
+        let payload = GoalPlanPayloadV2(
+            intent: GoalPlanIntentV2(), resultSource: nil,
+            bindings: [
+                GoalPlanBindingV2(id: untitledBinding, entityType: .habit, entityID: untitledHabit.id, draftRef: nil, role: .constraint,
+                                  effectiveFrom: daysAgo(30), effectiveThrough: nil, displayTitle: nil, isGoalOwned: false),
+                GoalPlanBindingV2(id: titledBinding, entityType: .habit, entityID: titledHabit.id, draftRef: nil, role: .constraint,
+                                  effectiveFrom: daysAgo(30), effectiveThrough: nil, displayTitle: "宵夜上限", isGoalOwned: false),
+            ],
+            constraints: [
+                GoalConstraintRuleV2(bindingID: untitledBinding, habitID: untitledHabit.id, draftRef: nil, limitValue: 2, unit: "杯", windowDays: 7, displayTitle: nil),
+                GoalConstraintRuleV2(bindingID: titledBinding, habitID: titledHabit.id, draftRef: nil, limitValue: 1, unit: "次", windowDays: 7, displayTitle: "宵夜上限"),
+            ],
+            basis: basis()
+        )
+        let snapshot = builder.build(goal: goal, plan: try plan(for: goal, payload: payload), window: window())
+        XCTAssertEqual(try XCTUnwrap(snapshot.constraints.first { $0.id == untitledBinding }).title, "奶咖", "规则无 displayTitle 时用习惯当前名")
+        XCTAssertEqual(try XCTUnwrap(snapshot.constraints.first { $0.id == titledBinding }).title, "宵夜上限", "规则有 displayTitle 时保留规则标题")
+    }
+
+    func testBudgetTitleUsesCurrentCategoryName() throws {
+        let account = makeAccount(name: "日常")
+        let category = Holo.Category.create(in: context, name: "餐饮改", icon: "fork.knife", color: "#FF9500",
+                                            type: TransactionType.expense.rawValue)
+        let budget = Budget.create(in: context, accountId: account.id, amount: NSDecimalNumber(decimal: 500),
+                                   period: .month, startDate: daysAgo(30), categoryId: category.id)
+        let goal = makeGoal()
+        try context.save()
+        let bindingID = UUID()
+        let payload = GoalPlanPayloadV2(
+            intent: GoalPlanIntentV2(), resultSource: nil,
+            bindings: [GoalPlanBindingV2(id: bindingID, entityType: .budget, entityID: budget.id, draftRef: nil, role: .constraint,
+                                         effectiveFrom: daysAgo(30), effectiveThrough: nil, displayTitle: nil, isGoalOwned: false)],
+            budgetRule: GoalBudgetRuleV2(bindingID: bindingID, accountID: account.id, categoryID: category.id,
+                                         amount: 500, period: BudgetPeriod.month.rawValue,
+                                         startDate: daysAgo(30), reuseExistingBudgetID: budget.id),
+            basis: basis()
+        )
+        let snapshot = builder.build(goal: goal, plan: try plan(for: goal, payload: payload), window: window())
+        XCTAssertEqual(try XCTUnwrap(snapshot.constraints.first)?.title, "餐饮改预算", "预算标题用分类当前名，不用建计划时的旧名")
+    }
+
     // MARK: - legacy 基线幂等（§6.1）
 
     func testLegacyBaselineIsCreatedOnceAndMergesOwnedObjects() throws {

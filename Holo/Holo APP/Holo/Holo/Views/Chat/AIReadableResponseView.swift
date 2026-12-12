@@ -41,6 +41,7 @@ struct AIReadableResponseView: View {
     var onRetry: (() -> Void)? = nil
 
     @State private var isShowingDetails = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 解析后的文档结构（异步解析一次，缓存复用，避免每次 body 都全文重算）
     @State private var document: AIReadableResponseDocument?
     /// 每个 block 文本对应的富文本结果缓存（避免每次 body 重复同步解析 Markdown）
@@ -221,7 +222,7 @@ struct AIReadableResponseView: View {
 
             if isShowingDetails {
                 blockList(detailBlocks)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
     }

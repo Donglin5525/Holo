@@ -242,8 +242,12 @@ final class TopicRepository {
         if let existing = try getByTitle(normalizedTitle), existing.id != topic.id {
             throw ThoughtError.tagInUse
         }
+        let titleChanged = topic.title != normalizedTitle
         topic.title = normalizedTitle
         topic.updatedAt = Date()
+        if titleChanged {
+            topic.topicRevision += 1
+        }
         topic.refreshAssociatedTagNamesCache()
         try context.save()
     }

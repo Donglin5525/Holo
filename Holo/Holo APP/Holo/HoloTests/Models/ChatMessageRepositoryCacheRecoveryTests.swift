@@ -194,6 +194,153 @@ final class ChatMessageRepositoryCacheRecoveryTests: XCTestCase {
         XCTAssertEqual(message.metadataState, .loaded)
     }
 
+    func testDismissPendingCardAfterEditSyncsAllEditedTransactionFields() async throws {
+        let financeRepo = FinanceRepository.shared
+        financeRepo.setup()
+        let categories = try await financeRepo.getCategories(by: .expense)
+        let subCategory = try XCTUnwrap(categories.first(where: { $0.isSubCategory }))
+        let defaultAccount = try await financeRepo.getDefaultAccount()
+        let account = try XCTUnwrap(defaultAccount)
+
+        let repo = ChatMessageRepository.shared
+        let messageId = repo.addMessage(role: "assistant", content: "待确认")
+        let pendingBatch = AIExecutionBatch(
+            mode: .singleAction,
+            items: [
+                AIExecutionItem(
+                    id: "item-edit-1",
+                    parseItemId: "parse-edit-1",
+                    intent: .recordExpense,
+                    status: .skipped,
+                    summaryText: "我识别到一笔支出，请确认后记录",
+                    renderData: [
+                        "amount": "10",
+                        "note": "A",
+                        "categoryCandidate": "A",
+                        "primaryCategory": "餐饮",
+                        "subCategory": "午餐",
+                        "transactionDate": "2026-11-28",
+                        "pendingKind": "transaction",
+                        "confirmationStatus": "pending"
+                    ],
+                    linkedEntityType: nil,
+                    linkedEntityId: nil,
+                    errorText: nil
+                )
+            ],
+            finalText: "我识别到一笔支出，请确认后记录"
+        )
+        repo.updateMessageMetadata(
+            messageId,
+            intent: AIIntent.recordExpense.rawValue,
+            extractedDataJSON: nil,
+            executionBatchJSON: encode(pendingBatch)
+        )
+
+        let viewModel = ChatViewModel()
+        await viewModel.setup()
+
+        let createdTx = try await financeRepo.addTransaction(
+            amount: Decimal(25),
+            type: .expense,
+            category: subCategory,
+            account: account,
+            date: Date(timeIntervalSince1970: 1_764_288_000),
+            note: "B"
+        )
+        defer { Task { try? await financeRepo.deleteTransaction(createdTx) } }
+
+        let messageBefore = try XCTUnwrap(repo.messages.first(where: { $0.id == messageId }))
+        viewModel.dismissPendingCardAfterEdit(
+            from: messageBefore,
+            itemID: "item-edit-1",
+            createdTransaction: createdTx
+        )
+
+        let updatedMessage = try XCTUnwrap(repo.messages.first(where: { $0.id == messageId }))
+        guard case .transaction(let card) = updatedMessage.executionCards.first else {
+            return XCTFail("应生成更新后的交易卡片")
+        }
+        XCTAssertEqual(card.note, "B")
+        XCTAssertEqual(card.displayTitle, "B")
+        XCTAssertEqual(card.amount, "25")
+        XCTAssertFalse(card.requiresConfirmation)
+    }
+
+    func testRefreshTransactionCardUpdatesTransactionDateAndClearsCandidateWhenNoteCleared() async throws {
+        let financeRepo = FinanceRepository.shared
+        financeRepo.setup()
+        let expenseCategories = try await financeRepo.getCategories(by: .expense)
+        let subCategory = try XCTUnwrap(expenseCategories.first(where: { $0.isSubCategory }))
+        let defaultAccount = try await financeRepo.getDefaultAccount()
+        let account = try XCTUnwrap(defaultAccount)
+
+        let tx = try await financeRepo.addTransaction(
+            amount: Decimal(10),
+            type: .expense,
+            category: subCategory,
+            account: account,
+            date: Date(),
+            note: "A"
+        )
+        defer { Task { try? await financeRepo.deleteTransaction(tx) } }
+
+        let repo = ChatMessageRepository.shared
+        let messageId = repo.addMessage(role: "assistant", content: "已记录")
+        let confirmedBatch = AIExecutionBatch(
+            mode: .singleAction,
+            items: [
+                AIExecutionItem(
+                    id: "item-refresh-1",
+                    parseItemId: "parse-refresh-1",
+                    intent: .recordExpense,
+                    status: .success,
+                    summaryText: "已记录",
+                    renderData: [
+                        "amount": "10",
+                        "note": "A",
+                        "categoryCandidate": "A",
+                        "primaryCategory": "餐饮",
+                        "subCategory": "午餐",
+                        "transactionDate": "2026-11-28",
+                        "confirmationStatus": "confirmed",
+                        "entityType": "finance",
+                        "entityId": tx.id.uuidString,
+                        "transactionId": tx.id.uuidString
+                    ],
+                    linkedEntityType: "finance",
+                    linkedEntityId: tx.id.uuidString,
+                    errorText: nil
+                )
+            ],
+            finalText: "已记录"
+        )
+        repo.updateMessageMetadata(
+            messageId,
+            intent: AIIntent.recordExpense.rawValue,
+            extractedDataJSON: nil,
+            executionBatchJSON: encode(confirmedBatch)
+        )
+
+        var updates = TransactionUpdates()
+        updates.amount = Decimal(38)
+        updates.note = ""
+        let newDate = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+        updates.date = newDate
+        try await financeRepo.updateTransaction(tx, updates: updates)
+
+        repo.refreshTransactionCard(transactionId: tx.id)
+
+        let updatedMessage = try XCTUnwrap(repo.messages.first(where: { $0.id == messageId }))
+        guard case .transaction(let card) = updatedMessage.executionCards.first else {
+            return XCTFail("应生成交易卡片")
+        }
+        XCTAssertEqual(card.amount, "38")
+        XCTAssertNil(card.note, "清空备注后不应回退到旧 categoryCandidate 'A'")
+        let expectedNames = financeRepo.resolveCategoryNames(from: subCategory)
+        XCTAssertEqual(card.displayTitle, expectedNames.sub ?? expectedNames.primary)
+    }
+
     private func makeBatch(confirmationStatus: String, finalText: String) -> AIExecutionBatch {
         AIExecutionBatch(
             mode: .singleAction,

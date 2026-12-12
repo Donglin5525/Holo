@@ -114,7 +114,6 @@ enum UnderstandingPromotion {
                            evidence: [LifeObservation],
                            now: Date) throws -> HoloMemoryRecord {
         guard !evidence.isEmpty else { throw PromotionError("证据空(0条)") }
-        let domains = Set(evidence.map(\.domain))
         // 主域=证据里占比最大（平票按 rawValue 稳定序）；id/锚/入库域都用它。
         var counts: [ObservationDomain: Int] = [:]
         for obs in evidence { counts[obs.domain, default: 0] += 1 }

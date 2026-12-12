@@ -81,6 +81,14 @@ struct MemoryGalleryView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: {
+            viewModel.abandonPendingCloudGeneration()
+        }) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showGrowth) {
             NavigationStack {
                 HoloGrowthView(onOpenModule: { target in
@@ -95,12 +103,23 @@ struct MemoryGalleryView: View {
                 }
             }
         }
+        // 云端洞察首次启用前的隐私说明（与聊天里深度分析/周期回放同一份）
+        .sheet(isPresented: $viewModel.showCloudPrivacySheet, onDismiss: {
+            viewModel.abandonPendingCloudGeneration()
+        }) {
+            CloudAnalysisPrivacySheet {
+                viewModel.confirmCloudPrivacyAndGenerate()
+            }
+            // 说明条目多且内部为撑满型布局，补全屏档避免半屏读不全
+            .presentationDetents([.medium, .large])
+        }
         #if DEBUG
         .sheet(isPresented: $showAISettings) {
             NavigationStack {
                 AISettingsView()
             }
         }
+        #endif
         #endif
         .task {
             #if DEBUG
@@ -121,6 +140,68 @@ struct MemoryGalleryView: View {
         .onChange(of: dayRequest.pendingDay) { _, _ in consumeDayRequest() }
     }
 
+    #if os(macOS)
+    private enum MacMemoryGallerySheet: String, Identifiable {
+        case growth
+        case cloudPrivacy
+        #if DEBUG
+        case aiSettings
+        #endif
+        var id: String { rawValue }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacMemoryGallerySheet?> {
+        Binding(
+            get: {
+                if showGrowth { return .growth }
+                if viewModel.showCloudPrivacySheet { return .cloudPrivacy }
+                #if DEBUG
+                if showAISettings { return .aiSettings }
+                #endif
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showGrowth { showGrowth = false; return }
+                if viewModel.showCloudPrivacySheet { viewModel.showCloudPrivacySheet = false; return }
+                #if DEBUG
+                if showAISettings { showAISettings = false; return }
+                #endif
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacMemoryGallerySheet) -> some View {
+        switch sheet {
+        case .growth:
+            NavigationStack {
+                HoloGrowthView(onOpenModule: { target in
+                    showGrowth = false
+                    close()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { DeepLinkState.shared.navigate(to: target) }
+                })
+                .toolbar {
+                    ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
+                        Button("关闭") { showGrowth = false }
+                    }
+                }
+            }
+            .holoMacSheetContainer(minWidth: 540, idealWidth: 620, minHeight: 520, idealHeight: 620)
+        case .cloudPrivacy:
+            CloudAnalysisPrivacySheet {
+                viewModel.confirmCloudPrivacyAndGenerate()
+            }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        #if DEBUG
+        case .aiSettings:
+            NavigationStack { AISettingsView() }
+                .holoMacSheetContainer(minWidth: 520, idealWidth: 600, minHeight: 520, idealHeight: 620)
+        #endif
+        }
+    }
+    #endif
+
     /// 消费「在长廊里看这一天」：切回时间线（日历 Tab），交给找日期同一条定位路径
     private func consumeDayRequest() {
         guard let day = dayRequest.consume() else { return }
@@ -139,76 +220,75 @@ struct MemoryGalleryView: View {
     // MARK: - Navigation Bar
 
     private var navigationBar: some View {
-        // 原型 appnav 1:1（2026-11-14 东林拍板）：返回 | 居中衬线标题 | 「📅 找日期」
-        // 文字按钮（accent 橙、13pt、16pt 图标）；底 1px 细线；拨动开关按减法设计撤出。
-        ZStack {
-            HStack(spacing: 0) {
-                Button {
-                    close()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(Color.galleryInk)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "返回"))
-
-                Spacer(minLength: 0)
-
-                if selectedTab == .insight {
-                    // 洞察 Tab 只经旧深链可达（聊天/个人页「查看新记忆」）：落进来后给拨动开关作出口，
-                    // 否则进得去出不来；此态下「找日期」对洞察无意义故不显示（对抗审查必改2）。
-                    MemoryViewToggleSwitch(selectedTab: $selectedTab)
-                } else {
-                    HStack(spacing: 2) {
-                        // 随机漫步直达（11-15 东林实报「藏太深」）：顶栏常驻，面板内入口保留
+        #if os(macOS)
+        // macOS：「记忆长廊」是侧边栏一级页面，没有「返回」；标题在窗口标题栏，
+        // 随机漫步与找日期进窗口工具栏，页内不占一行
+        Color.clear
+            .frame(width: 0, height: 0)
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if selectedTab == .insight {
+                        MemoryViewToggleSwitch(selectedTab: $selectedTab)
+                    } else {
                         Button {
                             findDateModel.openWalkDirectly()
                         } label: {
-                            Image(systemName: "smallcircle.filled.circle")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Color.galleryAccent)
-                                .frame(width: 40, height: 44)
-                                .contentShape(Rectangle())
+                            Label(String(localized: "随机漫步"), systemImage: "smallcircle.filled.circle")
+                                .labelStyle(.titleAndIcon)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("随机漫步")
+                        .help(String(localized: "随机漫步"))
+                        .accessibilityLabel(String(localized: "随机漫步"))
                         .accessibilityIdentifier("memoryGallery.randomWalkEntry")
+                        .padding(.trailing, 12)
+
                         Button {
                             findDateModel.open()
                         } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "calendar")
-                                    .font(.system(size: 16, weight: .medium))
-                                Text("找日期")
-                                    .font(.system(size: 13))
-                            }
-                            .foregroundStyle(Color.galleryAccent)
-                            .padding(.horizontal, 5)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                            Label(String(localized: "找日期"), systemImage: "calendar")
+                                .labelStyle(.titleAndIcon)
                         }
-                        .buttonStyle(.plain)
+                        .help(String(localized: "找日期"))
                         .accessibilityIdentifier("memoryGallery.findDate")
                     }
                 }
             }
-            .padding(.horizontal, 12)
-
-            Text("记忆长廊")
-                .font(.system(size: 18.4, weight: .bold, design: .serif))
-                .foregroundColor(Color.galleryInk)
-                .allowsHitTesting(false)
+        #else
+        // 统一页面头（compact）：返回｜居中「记忆长廊」｜随机漫步 + 找日期；
+        // 洞察 Tab 只经旧深链可达：落进来后给拨动开关作出口，此态下「找日期」对洞察无意义故不显示。
+        HoloPageHeader(
+            title: String(localized: "记忆长廊"),
+            style: .compact,
+            onBack: { close() }
+        ) {
+            if selectedTab == .insight {
+                MemoryViewToggleSwitch(selectedTab: $selectedTab)
+            } else {
+                HStack(spacing: 2) {
+                    // 随机漫步直达（11-15 东林实报「藏太深」）：顶栏常驻，面板内入口保留
+                    HoloIconButton(systemName: "smallcircle.filled.circle", title: "随机漫步", showsSurface: true) {
+                        findDateModel.openWalkDirectly()
+                    }
+                    .accessibilityIdentifier("memoryGallery.randomWalkEntry")
+                    Button {
+                        findDateModel.open()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 16, weight: .medium))
+                            Text("找日期")
+                                .font(.system(size: 13))
+                        }
+                        .foregroundStyle(Color.galleryAccent)
+                        .padding(.horizontal, 5)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("memoryGallery.findDate")
+                }
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 53, maxHeight: 53)
-        .background(Color.galleryPaper)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.galleryRule)
-                .frame(height: 1)
-        }
+        #endif
     }
 
     // MARK: - Tab Content

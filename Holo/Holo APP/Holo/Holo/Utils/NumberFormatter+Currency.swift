@@ -9,7 +9,7 @@ import Foundation
 
 extension NumberFormatter {
     /// 人民币货币格式化器
-    static let currency: NumberFormatter = {
+    nonisolated static let currency: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencyCode = "CNY"
@@ -20,7 +20,7 @@ extension NumberFormatter {
     }()
 
     /// 去尾零货币格式化器（通知文案用）：¥15 / ¥15.5 / ¥1,234.56
-    static let currencyTrimmed: NumberFormatter = {
+    nonisolated static let currencyTrimmed: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencyCode = "CNY"

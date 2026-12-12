@@ -39,6 +39,7 @@ struct VisualAssetLibraryView: View {
     @State private var renameTarget: VisualAsset?
     @State private var renameText = ""
     @State private var deleteTarget: VisualAsset?
+    @State private var showDeleteAssetConfirm = false
     @State private var toast: String?
 
     /// 分组管理弹窗
@@ -47,6 +48,7 @@ struct VisualAssetLibraryView: View {
     @State private var renameGroupTarget: String?
     @State private var renameGroupText = ""
     @State private var deleteGroupTarget: String?
+    @State private var showDeleteGroupConfirm = false
 
     /// 媒体采集：三入口直拉系统选择器（互斥）
     @State private var activeMediaSource: VisualMediaSource?
@@ -74,6 +76,7 @@ struct VisualAssetLibraryView: View {
                     },
                     onDeleteGroup: { group in
                         deleteGroupTarget = group
+                        showDeleteGroupConfirm = true
                     }
                 )
                 .padding(.horizontal, 16)
@@ -164,9 +167,15 @@ struct VisualAssetLibraryView: View {
         }
         .alert(String(localized: "无法访问相机"), isPresented: $cameraDenied) {
             Button(String(localized: "去设置")) {
+                #if canImport(UIKit)
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(url)
                 }
+                #else
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
+                    NSWorkspace.shared.open(url)
+                }
+                #endif
             }
             Button(String(localized: "取消"), role: .cancel) {}
         } message: {
@@ -201,35 +210,9 @@ struct VisualAssetLibraryView: View {
                 reload()
             }
         }
-        .alert(String(localized: "删除分组「\(deleteGroupTarget ?? "")」？"), isPresented: Binding(
-            get: { deleteGroupTarget != nil },
-            set: { if !$0 { deleteGroupTarget = nil } }
-        )) {
-            Button(String(localized: "取消"), role: .cancel) { deleteGroupTarget = nil }
-            Button(String(localized: "删除分组"), role: .destructive) {
-                if let target = deleteGroupTarget {
-                    VisualAssetGroupStore.deleteGroup(target, in: context)
-                    if case .group(let current) = filter, current == target {
-                        filter = .all
-                    }
-                }
-                deleteGroupTarget = nil
-                reload()
-            }
-        } message: {
-            Text(String(localized: "不会删除贴纸本身，组内贴纸会保留在「全部」中。"))
-        }
-        .alert(String(localized: "彻底删除这 \(selectedIDs.count) 张贴纸？"), isPresented: $showBatchDeleteConfirm) {
-            Button(String(localized: "取消"), role: .cancel) {}
-            Button(String(localized: "彻底删除"), role: .destructive) {
-                performBatchDelete()
-            }
-        } message: {
-            Text(String(localized: "所有使用位置都会失去这些贴纸并回退到默认图标，此操作不可撤销。"))
-        }
         .task { reload() }
-        .onChange(of: filter) { _ in reload() }
-        .onChange(of: searchText) { _ in reload() }
+        .onChange(of: filter) { reload() }
+        .onChange(of: searchText) { reload() }
         .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in
             reload()
         }
@@ -277,6 +260,7 @@ struct VisualAssetLibraryView: View {
                     detailTarget = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         deleteTarget = asset
+                        showDeleteAssetConfirm = true
                     }
                 }
             )
@@ -287,14 +271,44 @@ struct VisualAssetLibraryView: View {
         .sheet(item: $exportShareItem) { item in
             ShareSheet(items: [item.url])
         }
-        .alert("彻底删除这张贴纸？", isPresented: Binding(
-            get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })) {
-            Button("取消", role: .cancel) {}
-            Button("彻底删除", role: .destructive) {
-                if let target = deleteTarget { hardDelete(target) }
+        .holoBottomConfirm(
+            isPresented: $showDeleteGroupConfirm,
+            title: String(localized: "删除分组「\(deleteGroupTarget ?? "")」？"),
+            message: String(localized: "不会删除贴纸本身，组内贴纸会保留在「全部」中。"),
+            confirmTitle: String(localized: "删除分组"),
+            presentation: .sheet,
+            onCancel: { deleteGroupTarget = nil }
+        ) {
+            if let target = deleteGroupTarget {
+                deleteGroupTarget = nil
+                VisualAssetGroupStore.deleteGroup(target, in: context)
+                if case .group(let current) = filter, current == target {
+                    filter = .all
+                }
             }
-        } message: {
-            Text("所有使用位置（包括其他设备尚未同步到的）都会失去这张素材。已显示的记录会回退，此操作不可撤销。")
+            reload()
+        }
+        .holoBottomConfirm(
+            isPresented: $showBatchDeleteConfirm,
+            title: String(localized: "彻底删除这 \(selectedIDs.count) 张贴纸？"),
+            message: String(localized: "所有使用位置都会失去这些贴纸并回退到默认图标，此操作不可撤销。"),
+            confirmTitle: String(localized: "彻底删除"),
+            presentation: .sheet
+        ) {
+            performBatchDelete()
+        }
+        .holoBottomConfirm(
+            isPresented: $showDeleteAssetConfirm,
+            title: String(localized: "彻底删除这张贴纸？"),
+            message: String(localized: "所有使用位置（包括其他设备尚未同步到的）都会失去这张素材。已显示的记录会回退，此操作不可撤销。"),
+            confirmTitle: String(localized: "彻底删除"),
+            presentation: .sheet,
+            onCancel: { deleteTarget = nil }
+        ) {
+            if let target = deleteTarget {
+                deleteTarget = nil
+                hardDelete(target)
+            }
         }
         .overlay(alignment: .top) {
             if let toast {
@@ -429,10 +443,10 @@ struct VisualAssetLibraryView: View {
     }
 
     private func showToast(_ message: String) {
-        withAnimation { toast = message }
+        withAnimation(HoloAnimation.standard) { toast = message }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
             if toast == message {
-                withAnimation { toast = nil }
+                withAnimation(HoloAnimation.standard) { toast = nil }
             }
         }
     }
@@ -586,7 +600,10 @@ struct VisualAssetLibraryView: View {
                     Label("重新制作一份", systemImage: "arrow.triangle.2.circlepath")
                 }
                 Divider()
-                Button(role: .destructive) { deleteTarget = asset } label: {
+                Button(role: .destructive) {
+                    deleteTarget = asset
+                    showDeleteAssetConfirm = true
+                } label: {
                     Label("彻底删除…", systemImage: "trash")
                 }
             }
@@ -662,8 +679,13 @@ struct VisualAssetLibraryView: View {
     private func exportPNG(_ asset: VisualAsset) {
         let style = asset.visualMetadata.resolvedBorderStyle ?? .adaptivePaper
         let weight = asset.visualMetadata.resolvedBorderWeight
+        #if canImport(UIKit)
+        let exportScale = UIScreen.main.scale
+        #else
+        let exportScale = NSScreen.main?.backingScaleFactor ?? 2.0
+        #endif
         guard let image = StickerRenderer.renderExportImage(
-            asset: asset, borderStyle: style, borderWeight: weight, displayScale: UIScreen.main.scale),
+            asset: asset, borderStyle: style, borderWeight: weight, displayScale: exportScale),
               let png = VisualAssetImageProcessor.encodePNG(image) else {
             showToast("这张素材暂时无法导出")
             return
@@ -704,7 +726,10 @@ struct VisualAssetLibraryView: View {
         VStack(spacing: 12) {
             Text("重命名").font(.system(size: 16, weight: .semibold))
             TextField("贴纸名称", text: $renameText)
-                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: HoloRadius.md))
+                .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).stroke(Color.holoToolBorder, lineWidth: 0.5))
             HStack {
                 Button("取消") { renameTarget = nil }
                 Spacer()
@@ -1072,7 +1097,9 @@ private struct StickerAssetDetailSheet: View {
                 isFavorite = (asset.value(forKey: "isFavorite") as? Bool) == true
                 currentGroup = asset.groupName
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
+        .holoSheetShell()
         .presentationDetents([.large])
     }
 

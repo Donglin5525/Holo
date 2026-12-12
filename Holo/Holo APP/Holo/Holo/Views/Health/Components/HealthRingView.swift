@@ -65,6 +65,7 @@ struct TripleHealthRingView: View {
                     .font(.holoTinyLabel)
                     .foregroundColor(.holoToolTextSecondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
             .frame(width: 48)
         }

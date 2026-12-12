@@ -19,6 +19,11 @@ struct UserProfileEditorView: View {
     @AppStorage(UserDisplayNameSettings.displayNameKey)
     private var displayName = UserDisplayNameSettings.fallbackDisplayName
 
+    /// true = 在外层导航栈内被推入（弹层里「进入页面」，不再叠第二个抽屉）；
+    /// false = 自带 NavigationStack 的弹层
+    var isPushed = false
+    var showsBackButton = true
+
     @State private var nicknameDraft = ""
     @State private var didInitializeNickname = false
     @State private var selectedPhotoItem: PhotosPickerItem?
@@ -61,26 +66,12 @@ struct UserProfileEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: HoloSpacing.xl) {
-                    avatarEditor
-                    nicknameEditor
-                    privacyNote
-                }
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.vertical, HoloSpacing.xl)
-                .holoContentColumn(paintsBackground: false)
-            }
-            .background(Color.holoBackground)
-            .navigationTitle("个人资料")
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { requestClose() }
-                }
+        // 推入模式复用外层导航栈；弹层模式自带 NavigationStack
+        Group {
+            if isPushed {
+                editorContent
+            } else {
+                NavigationStack { editorContent }
             }
         }
         .onAppear {
@@ -88,15 +79,25 @@ struct UserProfileEditorView: View {
             nicknameDraft = UserDisplayNameSettings.isDisplayNameSet(displayName) ? displayName : ""
             didInitializeNickname = true
         }
-        .confirmationDialog("更换头像", isPresented: $showImageSourceMenu, titleVisibility: .visible) {
-            Button("从相册选择") { showPhotoPicker = true }
-            Button("拍照") { requestCamera() }
-            if avatarRepository.hasCustomAvatar {
-                Button("移除当前头像", role: .destructive) { showRemoveConfirmation = true }
+        .holoBottomActionSheet(
+            isPresented: $showImageSourceMenu,
+            title: String(localized: "更换头像"),
+            message: avatarSheetMessage
+        ) {
+            var list: [HoloBottomAction] = [
+                HoloBottomAction(String(localized: "从相册选择")) { showPhotoPicker = true }
+            ]
+            #if canImport(UIKit)
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                list.append(HoloBottomAction(String(localized: "拍照")) { requestCamera() })
             }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("照片会先让你调整圆形裁剪范围，再保存到 Holo。")
+            #endif
+            if avatarRepository.hasCustomAvatar {
+                list.append(HoloBottomAction(String(localized: "移除当前头像"), role: .destructive) {
+                    showRemoveConfirmation = true
+                })
+            }
+            return list
         }
         .photosPicker(
             isPresented: $showPhotoPicker,
@@ -134,23 +135,16 @@ struct UserProfileEditorView: View {
             }
         }
         #else
-        .sheet(isPresented: $showCropEditor) {
-            // macOS：UIImage 裁剪器为 iOS 专属，头像裁剪走后续阶段；直接收起并清理
-            Text("Mac 版暂不支持头像裁剪")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .padding()
-                .onAppear {
-                    showCropEditor = false
-                    preparedCropData = nil
-                }
-        }
+        // macOS 直接按居中方形头像保存，不弹出不可用的裁剪提示页
         #endif
-        .alert("移除头像？", isPresented: $showRemoveConfirmation) {
-            Button("取消", role: .cancel) {}
-            Button("移除", role: .destructive) { removeAvatar() }
-        } message: {
-            Text("移除会同步到你的其他设备，之后仍可重新上传。")
+        .holoBottomConfirm(
+            isPresented: $showRemoveConfirmation,
+            title: String(localized: "移除头像？"),
+            message: String(localized: "移除会同步到你的其他设备，之后仍可重新上传。"),
+            confirmTitle: String(localized: "移除"),
+            presentation: .sheet
+        ) {
+            removeAvatar()
         }
         .alert("无法完成", isPresented: Binding(
             get: { errorMessage != nil },
@@ -167,13 +161,59 @@ struct UserProfileEditorView: View {
                     ProgressView("正在处理头像…")
                         .padding(.horizontal, HoloSpacing.xl)
                         .padding(.vertical, HoloSpacing.lg)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: HoloRadius.lg))
+                        .background(Color.holoToolSurface, in: RoundedRectangle(cornerRadius: HoloRadius.lg))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: HoloRadius.lg)
+                                .stroke(Color.holoToolBorder, lineWidth: 0.5)
+                        )
                 }
             }
         }
         .interactiveDismissDisabled(isProcessing || hasUnsavedNickname)
-        .sheetDismissGuard { requestClose() }
+        .modifier(ConditionalSheetDismissGuard(enabled: !isPushed, onAttempt: requestClose))
         .unsavedChangesAlert(isPresented: $showDiscardNicknameAlert, onConfirmDismiss: { dismiss() })
+    }
+
+    private var editorContent: some View {
+        VStack(spacing: 0) {
+            if isPushed {
+                HoloPageHeader(
+                    title: String(localized: "个人资料"),
+                    style: .compact,
+                    onBack: showsBackButton ? { requestClose() } : nil,
+                    topInset: 8
+                )
+            }
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: HoloSpacing.xl) {
+                    avatarEditor
+                    nicknameEditor
+                    privacyNote
+                }
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.vertical, HoloSpacing.xl)
+                .holoContentColumn(paintsBackground: false)
+            }
+            .clipped()
+        }
+        .background(Color.holoToolBackground.ignoresSafeArea())
+        .navigationTitle("个人资料")
+        #if canImport(UIKit)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(isPushed ? .hidden : .visible, for: .navigationBar)
+        #endif
+        .toolbar { editorToolbar }
+        .swipeBackToDismiss(isEnabled: isPushed && showsBackButton, ignoreNavigationStack: true) { requestClose() }
+    }
+
+    @ToolbarContentBuilder
+    private var editorToolbar: some ToolbarContent {
+        if !isPushed {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("关闭") { requestClose() }
+            }
+        }
     }
 
     private var avatarEditor: some View {
@@ -186,31 +226,36 @@ struct UserProfileEditorView: View {
 
                     Image(systemName: "camera.fill")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundStyle(Color.holoToolBackground)
                         .frame(width: 34, height: 34)
-                        .background(Color.holoPrimary, in: Circle())
-                        .overlay(Circle().stroke(Color.holoBackground, lineWidth: 3))
+                        .background(Color.holoInkDeep, in: Circle())
+                        .overlay(Circle().stroke(Color.holoToolBackground, lineWidth: 3))
                 }
             }
             .buttonStyle(.plain)
             .disabled(isProcessing)
             .accessibilityLabel(avatarRepository.hasCustomAvatar ? "更换头像" : "上传头像")
 
+            #if os(macOS)
+            Text(avatarRepository.hasCustomAvatar ? "点击更换头像" : "添加一张头像")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.holoInkSoft)
+            #else
             Text(avatarRepository.hasCustomAvatar ? "轻点更换头像" : "添加一张头像")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.holoInkSoft)
+            #endif
         }
     }
 
     private var nicknameEditor: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            Text("昵称")
-                .font(.holoBody)
-                .fontWeight(.semibold)
-                .foregroundColor(.holoTextPrimary)
+        VStack(alignment: .leading, spacing: 0) {
+            HoloSectionLabel(text: "昵称")
 
             HStack(spacing: HoloSpacing.sm) {
                 TextField("怎么称呼你", text: $nicknameDraft)
+                    .font(.system(size: 16.5, weight: .medium))
+                    .foregroundStyle(Color.holoInkDeep)
                     .focused($isNicknameFocused)
                     #if canImport(UIKit)
                     .textInputAutocapitalization(.words)
@@ -219,34 +264,25 @@ struct UserProfileEditorView: View {
                     .onSubmit(saveNickname)
 
                 Button("保存", action: saveNickname)
-                    .font(.holoBody)
-                    .fontWeight(.semibold)
+                    .buttonStyle(.holoTextLink)
                     .disabled(!canSaveNickname)
             }
-            .padding(.horizontal, HoloSpacing.md)
-            .frame(minHeight: 50)
-            .background(Color.holoCardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg, style: .continuous))
+            .frame(minHeight: HoloPaperMetrics.propertyRowHeight)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.holoRule).frame(height: HoloPaperMetrics.hairline)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.holoRule).frame(height: HoloPaperMetrics.hairline)
+            }
 
-            Text("昵称和头像会随你的私人 iCloud 同步。")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary)
+            HoloFootnote(text: "昵称和头像会随你的私人 iCloud 同步。")
+                .padding(.top, 10)
         }
     }
 
     private var privacyNote: some View {
-        Label {
-            Text("Holo 只保存裁剪后的头像，不保存原图，也不会把头像发送给 AI 或 Holo 后端。")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary)
-        } icon: {
-            Image(systemName: "lock.shield.fill")
-                .foregroundColor(.holoPrimary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(HoloSpacing.md)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg, style: .continuous))
+        HoloFootnote(text: "Holo 只保存裁剪后的头像，不保存原图，也不会把头像发送给 AI 或 Holo 后端。")
+            .padding(.top, 4)
     }
 
     private func saveNickname() {
@@ -277,12 +313,37 @@ struct UserProfileEditorView: View {
         isProcessing = false
     }
 
+    private var avatarSheetMessage: String {
+        #if canImport(UIKit)
+        String(localized: "照片会先让你调整圆形裁剪范围，再保存到 Holo。")
+        #else
+        String(localized: "选择一张图片后，会自动居中裁切为圆形头像。")
+        #endif
+    }
+
     private func prepareImage(_ data: Data, managesLoadingState: Bool = true) async {
         if managesLoadingState { isProcessing = true }
         defer { if managesLoadingState { isProcessing = false } }
         do {
-            preparedCropData = try await UserAvatarImageProcessor.prepareForCropping(data)
+            let prepared = try await UserAvatarImageProcessor.prepareForCropping(data)
+            #if canImport(UIKit)
+            preparedCropData = prepared
             showCropEditor = true
+            #else
+            let imageSize = UIImage(data: prepared)?.size ?? CGSize(width: 1, height: 1)
+            let selection = UserAvatarCropGeometry.selection(
+                imageSize: imageSize,
+                viewportSide: 320,
+                zoom: 1,
+                offset: .zero
+            )
+            let rendered = try await UserAvatarImageProcessor.renderAvatar(
+                preparedData: prepared,
+                selection: selection
+            )
+            try avatarRepository.saveAvatarData(rendered)
+            HoloToastCenter.shared.show(String(localized: "头像已更新"), type: .success)
+            #endif
         } catch {
             errorMessage = error.localizedDescription
         }

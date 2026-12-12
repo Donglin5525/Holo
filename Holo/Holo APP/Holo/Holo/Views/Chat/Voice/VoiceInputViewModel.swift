@@ -123,6 +123,12 @@ final class VoiceInputViewModel: ObservableObject {
 
     let recordingService: VoiceRecordingServiceProviding
 
+    /// 录音前是否必须先拿到 AI 数据处理授权（纯云端 ASR 或带 AI 摘要后处理时为 true；
+    /// 混合模式优先端侧识别，只在回退云端失败时按需弹授权）。
+    var requiresConsentBeforeRecording: Bool {
+        speechProvider is HoloBackendSpeechRecognitionProvider || postProcessor != nil
+    }
+
     private let speechProvider: SpeechRecognitionProvider
     private let transcriptFormatter: (String) -> String
     private var transcriptionTask: Task<Void, Never>?

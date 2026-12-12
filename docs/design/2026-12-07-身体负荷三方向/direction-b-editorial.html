@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方向 B 晨间查房笺（四档游标与生活线索）— Holo 身体负荷原型</title>
+<style>
+:root {
+  --board-bg: #DCE4EC;
+  --board-surface: #EEF3F7;
+  --board-ink: #1B2733;
+  --board-sub: #425263;
+  --board-line: rgba(27,39,51,0.16);
+
+  --app-bg: #FDFCF8;
+  --app-surface: #FFFFFF;
+  --app-inset: #F7F1EA;
+  --app-text: #2C2925;
+  --app-text2: #5C5750;
+  --app-border: #E5DFD3;
+  --app-action: #C2410C;
+  --app-action-text: #B23806;
+  --app-relax: #2F6642;
+  --app-steady: #36495E;
+  --app-tense: #8A3F08;
+  --app-high: #A8382B;
+  --app-sleep: #4980AC;
+  --serif: "Songti SC", "STSong", "New York", Georgia, serif;
+  --sans: -apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+
+body.dark-theme {
+  --board-bg: #151412;
+  --board-surface: #1E1C1A;
+  --board-ink: #F2ECE3;
+  --board-sub: #B0A99F;
+  --board-line: rgba(242,236,227,0.16);
+
+  --app-bg: #0E0E10;
+  --app-surface: #18181B;
+  --app-inset: #222226;
+  --app-text: #F5F5F5;
+  --app-text2: #B3B3B8;
+  --app-border: #2C2C30;
+  --app-action: #FF8A5C;
+  --app-action-text: #FF986E;
+  --app-relax: #86C399;
+  --app-steady: #A5B9CF;
+  --app-tense: #FFBE6A;
+  --app-high: #EDA49B;
+  --app-sleep: #73ABDA;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  background: var(--board-bg);
+  color: var(--board-ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 28px 24px 48px;
+  -webkit-font-smoothing: antialiased;
+}
+.container { max-width: 1420px; margin: 0 auto; }
+
+.board-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 20px;
+  border-bottom: 1.5px solid var(--board-ink);
+}
+.dir-pill {
+  display: inline-block;
+  background: var(--board-ink);
+  color: var(--board-bg);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+.board-title {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Heiti SC", sans-serif;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  line-height: 1.22;
+}
+.board-desc {
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--board-sub);
+  max-width: 780px;
+}
+.nav-switch { display: inline-flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.nav-link {
+  text-decoration: none;
+  font-size: 13.5px;
+  color: var(--board-ink);
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--board-line);
+  background: var(--board-surface);
+}
+.nav-link.current {
+  border-color: var(--app-action-text);
+  color: var(--app-action-text);
+  font-weight: 600;
+}
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.seg-box {
+  display: inline-flex;
+  background: rgba(37,33,28,0.08);
+  padding: 3px;
+  border-radius: 10px;
+  gap: 2px;
+}
+body.dark-theme .seg-box { background: rgba(255,255,255,0.09); }
+.seg-btn {
+  border: none; background: transparent; color: var(--board-sub);
+  font-size: 13.5px; font-weight: 500; padding: 6px 12px; border-radius: 7px; cursor: pointer;
+}
+.seg-btn.active { background: var(--app-surface); color: var(--board-ink); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+
+/* 展示板构图 B：顶部横向阅读动线长轴 SVG + 下方原生尺寸 2×2 双排画廊 */
+.journey-banner {
+  margin-top: 22px;
+  padding: 16px 20px;
+  background: var(--board-surface);
+  border: 1px solid var(--board-line);
+  border-radius: 18px;
+}
+.journey-svg { width: 100%; height: 42px; display: block; margin-bottom: 8px; }
+.journey-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+@media (max-width: 1180px) { .journey-grid { grid-template-columns: repeat(2, 1fr); } }
+.j-step b { font-family: var(--serif); font-size: 15px; display: block; color: var(--board-ink); }
+.j-step span { font-size: 14px; color: var(--board-sub); }
+
+.flow-stage {
+  margin-top: 26px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(390px, 430px));
+  gap: 32px 44px;
+  justify-content: center;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .flow-stage { grid-template-columns: 1fr; justify-items: center; }
+}
+.flow-item { display: flex; flex-direction: column; gap: 10px; }
+.flow-item:nth-child(2) { margin-top: 28px; }
+.flow-label { font-family: var(--serif); font-size: 17px; color: var(--board-ink); font-weight: 700; padding-left: 4px; }
+.flow-sub { font-size: 14px; color: var(--board-sub); padding-left: 4px; margin-top: -6px; }
+
+/* 原生 1:1 手机壳（无 zoom 缩放） */
+.ios-wrapper {
+  display: inline-block; padding: 12px; background: #000; border-radius: 60px;
+  box-shadow: 0 0 0 2px #27272a, 0 20px 48px rgba(0,0,0,0.20); position: relative;
+}
+.ios-screen {
+  position: relative; width: 390px; height: 780px; border-radius: 48px;
+  overflow: hidden; background: var(--app-bg); color: var(--app-text);
+}
+.ios-statusbar {
+  position: absolute; top: 0; left: 0; right: 0; height: 54px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 32px; font-size: 15px; font-weight: 600; z-index: 20; pointer-events: none;
+}
+.ios-island {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  width: 124px; height: 35px; background: #000; border-radius: 999px; z-index: 30;
+}
+.ios-icons { display: flex; align-items: center; gap: 6px; }
+.sig-bars { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+.sig-bar { width: 3px; background: currentColor; border-radius: 1px; }
+.bat-box { width: 25px; height: 12px; border: 1.5px solid currentColor; border-radius: 3px; padding: 1.5px; }
+.bat-fill { width: 86%; height: 100%; background: currentColor; border-radius: 1px; }
+.ios-content {
+  position: absolute; top: 54px; left: 0; right: 0; bottom: 28px;
+  overflow-y: auto; padding: 0 20px 24px; scrollbar-width: none;
+}
+.ios-content::-webkit-scrollbar { display: none; }
+.ios-home-ind {
+  position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%);
+  width: 138px; height: 5px; background: rgba(128,128,128,0.42); border-radius: 999px;
+}
+
+.app-topbar { display: flex; align-items: center; height: 48px; margin-top: 4px; }
+.circle-btn {
+  width: 40px; height: 40px; border-radius: 50%; background: var(--app-surface);
+  border: 1px solid var(--app-border); display: flex; align-items: center; justify-content: center;
+  color: var(--app-text); font-size: 16px; cursor: pointer;
+}
+.page-h1 { font-size: 26px; font-weight: 700; margin-left: 10px; }
+.date-nav { display: flex; align-items: center; height: 38px; margin: 4px 0 10px; }
+.date-text { font-size: 15px; font-weight: 600; }
+.today-chip {
+  margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--app-action-text);
+  background: var(--app-inset); padding: 4px 11px; border-radius: 999px;
+}
+
+.holo-surface {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.editorial-card {
+  padding: 18px 17px;
+  cursor: pointer;
+}
+.ed-top { display: flex; justify-content: space-between; align-items: baseline; }
+.ed-label { font-size: 15px; font-weight: 600; }
+.ed-meta { font-size: 12.5px; color: var(--app-text2); }
+
+.ed-verdict-word {
+  font-family: var(--serif);
+  font-size: 32px;
+  font-weight: 700;
+  margin-top: 8px;
+  line-height: 1.15;
+}
+.ed-sentence {
+  font-family: var(--serif);
+  font-size: 15px;
+  color: var(--app-text);
+  margin-top: 8px;
+  line-height: 1.6;
+}
+
+.tier-track {
+  margin-top: 15px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.tier-seg {
+  padding-top: 7px;
+  border-top: 3px solid var(--app-border);
+  font-size: 12.5px;
+  color: var(--app-text2);
+  text-align: center;
+}
+.tier-seg.on-relax { border-top-color: var(--app-relax); color: var(--app-relax); font-weight: 700; }
+.tier-seg.on-steady { border-top-color: var(--app-steady); color: var(--app-steady); font-weight: 700; }
+.tier-seg.on-tense { border-top-color: var(--app-tense); color: var(--app-tense); font-weight: 700; }
+.tier-seg.on-high { border-top-color: var(--app-high); color: var(--app-high); font-weight: 700; }
+
+.ed-clue-strip {
+  margin-top: 14px;
+  padding-top: 11px;
+  border-top: 1px solid var(--app-border);
+  font-size: 14px;
+  color: var(--app-text2);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ed-clue-strip b { color: var(--app-text); font-weight: 600; }
+
+.note-section {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--app-border);
+}
+.note-h {
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.moment-item {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 14px;
+}
+.moment-time {
+  width: 50px;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text2);
+  flex: none;
+}
+.cal-pill {
+  border: 1px solid var(--app-border);
+  background: var(--app-surface);
+  color: var(--app-text);
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  margin: 0 6px 6px 0;
+}
+.cal-pill.active {
+  background: var(--app-action);
+  border-color: var(--app-action);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+body.dark-theme .cal-pill.active { color: #161618; }
+
+.thought-paper {
+  background: var(--app-inset);
+  border: 1px solid var(--app-border);
+  border-radius: 14px;
+  padding: 16px;
+  margin-top: 10px;
+}
+.thought-paper p {
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.68;
+}
+.thought-foot {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--app-text2);
+  display: flex;
+  justify-content: space-between;
+}
+.primary-full-btn {
+  margin-top: 12px;
+  width: 100%;
+  height: 44px;
+  border-radius: 12px;
+  border: none;
+  background: var(--app-action);
+  color: #FFFFFF;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+body.dark-theme .primary-full-btn { color: #161618; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="board-header">
+    <div>
+      <div class="dir-pill">方向 B 人文手记派</div>
+      <h1 class="board-title">晨间查房笺（四档游标与生活线索）</h1>
+      <p class="board-desc">
+        主卡片彻底去图表化：不让普通用户读折线与刻度，直接用大号衬线状态词、四档水平游标与一句同日生活线索回答「现在身体怎样、跟今天哪件小事有关」。四屏串联完整闭环，每台均可独立点击交互。
+      </p>
+      <nav class="nav-switch">
+        <a class="nav-link" href="index.html">返回三方向总览</a>
+        <a class="nav-link" href="direction-a-scale.html">方向 A 刻度留痕</a>
+        <a class="nav-link current" href="direction-b-editorial.html">方向 B 晨间查房笺</a>
+        <a class="nav-link" href="direction-c-ledger.html">方向 C 恢复与消耗双栏</a>
+      </nav>
+    </div>
+    <div class="toolbar">
+      <div class="seg-box" id="bSceneSwitch">
+        <button class="seg-btn active" data-mode="tense">紧绷待校准态</button>
+        <button class="seg-btn" data-mode="relax">恢复充沛态</button>
+      </div>
+      <div class="seg-box">
+        <button class="seg-btn active" id="bLight">浅色书页</button>
+        <button class="seg-btn" id="bDark">深色书页</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="journey-banner">
+    <svg class="journey-svg" viewBox="0 0 1200 42" aria-label="四步体验路径图">
+      <line x1="60" y1="21" x2="1140" y2="21" stroke="var(--app-border)" stroke-width="2"/>
+      <circle cx="90" cy="21" r="8" fill="var(--app-action)"/>
+      <circle cx="410" cy="21" r="7" fill="var(--app-tense)"/>
+      <circle cx="730" cy="21" r="7" fill="var(--app-steady)"/>
+      <circle cx="1050" cy="21" r="7" fill="var(--app-relax)"/>
+    </svg>
+    <div class="journey-grid">
+      <div class="j-step">
+        <b>第一步：扫一眼健康页</b>
+        <span>四档游标定位「偏紧绷」，卡片底行直接浮出今日咖啡与待办线索</span>
+      </div>
+      <div class="j-step">
+        <b>第二步：翻阅手记式详情</b>
+        <span>按时间顺序读手表实测节点，点击胶囊校准真实体感</span>
+      </div>
+      <div class="j-step">
+        <b>第三步：顺手转存一条想法</b>
+        <span>点「事多心累」生成观察便笺，存入 Holo 想法模块留档</span>
+      </div>
+      <div class="j-step">
+        <b>第四步：冷启动与采样说明</b>
+        <span>前 7 天如实告知积累进度，可选查看 Apple Watch 加密监测方法</span>
+      </div>
+    </div>
+  </section>
+
+  <main class="flow-stage">
+    <div class="flow-item">
+      <div class="flow-label">健康首页（纯排印平行主卡片）</div>
+      <div class="flow-sub">点击「身体负荷」卡片可现场切换紧绷与放松状态</div>
+      <div id="bPhone1"></div>
+    </div>
+    <div class="flow-item">
+      <div class="flow-label">身体负荷详情（手记式时段叙事）</div>
+      <div class="flow-sub">点击下方四个体感胶囊，联动更新第三台的想法草稿</div>
+      <div id="bPhone2"></div>
+    </div>
+    <div class="flow-item">
+      <div class="flow-label">与想法模块打通（观察便笺留档）</div>
+      <div class="flow-sub">生理紧绷与生活记录合一，可点击按钮存入想法模块</div>
+      <div id="bPhone3"></div>
+    </div>
+    <div class="flow-item">
+      <div class="flow-label">前 7 天基线期与采样间隔说明</div>
+      <div class="flow-sub">包含 30 天三项体征基线可视化与高频监测指引</div>
+      <div id="bPhone4"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+function iosShell(content) {
+  return `
+    <div class="ios-wrapper">
+      <div class="ios-screen">
+        <div class="ios-statusbar">
+          <span>9:41</span>
+          <div class="ios-icons">
+            <div class="sig-bars">
+              <div class="sig-bar" style="height:4px"></div>
+              <div class="sig-bar" style="height:6px"></div>
+              <div class="sig-bar" style="height:9px"></div>
+              <div class="sig-bar" style="height:11px"></div>
+            </div>
+            <div class="bat-box"><div class="bat-fill"></div></div>
+          </div>
+        </div>
+        <div class="ios-island"></div>
+        <div class="ios-content">${content}</div>
+        <div class="ios-home-ind"></div>
+      </div>
+    </div>
+  `;
+}
+
+let currentMode = "tense";
+let chosenReason = "事多心累";
+let noteSaved = false;
+
+function renderB1() {
+  const isTense = currentMode === "tense";
+  const word = isTense ? "偏紧绷" : "放松";
+  const wordColor = isTense ? "var(--app-tense)" : "var(--app-relax)";
+  const sentence = isTense
+    ? "晨起睡眠恢复平稳；下午两次安静采样高于你近 30 天的日常水平。"
+    : "昨晚睡足 7 小时 46 分，今天五次安静采样均保持舒缓。";
+  const clue = isTense
+    ? "<b>同日线索：</b>14:15 冰美式，待办余 5 项"
+    : "<b>同日线索：</b>23:25 准时入睡，慢跑已排除";
+
+  const html = `
+    <div class="app-topbar">
+      <button class="circle-btn">‹</button>
+      <div class="page-h1">健康</div>
+      <button class="circle-btn" style="margin-left:auto">↻</button>
+    </div>
+    <div class="date-nav">
+      <span class="date-text">${isTense ? "12月7日 周一" : "12月6日 周日"}</span>
+      <span class="today-chip">今天</span>
+    </div>
+
+    <div class="holo-surface" style="padding:14px 16px">
+      <div style="display:flex;align-items:center;gap:14px">
+        <svg width="64" height="64" viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r="26" fill="none" stroke="var(--app-border)" stroke-width="5"/>
+          <circle cx="32" cy="32" r="26" fill="none" stroke="#EA580C" stroke-width="5" stroke-dasharray="122 164" stroke-linecap="round" transform="rotate(-90 32 32)"/>
+          <circle cx="32" cy="32" r="18" fill="none" stroke="var(--app-border)" stroke-width="5"/>
+          <circle cx="32" cy="32" r="18" fill="none" stroke="var(--app-sleep)" stroke-width="5" stroke-dasharray="96 114" stroke-linecap="round" transform="rotate(-90 32 32)"/>
+        </svg>
+        <div>
+          <b style="font-size:15px">两项已达标</b>
+          <p style="font-size:14px;color:var(--app-text2);margin-top:3px">睡眠 7.2 小时，运动 32 分钟</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="holo-surface editorial-card" id="b1Card">
+      <div class="ed-top">
+        <span class="ed-label">身体负荷</span>
+        <span class="ed-meta">晨起平稳 / 5 次采样 ›</span>
+      </div>
+      <div class="ed-verdict-word" style="color:${wordColor}">${word}</div>
+      <p class="ed-sentence">${sentence}</p>
+
+      <div class="tier-track">
+        <div class="tier-seg ${!isTense ? "on-relax" : ""}">放松</div>
+        <div class="tier-seg">平稳</div>
+        <div class="tier-seg ${isTense ? "on-tense" : ""}">偏紧绷</div>
+        <div class="tier-seg">高负荷</div>
+      </div>
+
+      <div class="ed-clue-strip">
+        <span>${clue}</span>
+        <span>核对 ›</span>
+      </div>
+    </div>
+
+    <div class="holo-surface" style="padding:14px 16px">
+      <b style="font-size:15px">近 14 天作息回顾</b>
+      <p style="font-size:14px;color:var(--app-text2);margin-top:5px">近 14 天有 12 晚记录，入睡中位数 23:45。</p>
+    </div>
+  `;
+  const el = document.getElementById("bPhone1");
+  el.innerHTML = iosShell(html);
+  el.querySelector("#b1Card").addEventListener("click", () => {
+    currentMode = currentMode === "tense" ? "relax" : "tense";
+    renderAll();
+  });
+}
+
+function renderB2() {
+  const reasons = ["事多心累", "专注亢奋", "刚喝咖啡/动完", "身体不适"];
+  const html = `
+    <div class="app-topbar">
+      <button class="circle-btn">‹</button>
+      <div class="page-h1" style="font-size:20px">身体负荷手记</div>
+      <span style="margin-left:auto;font-size:13.5px;color:var(--app-text2)">12月7日</span>
+    </div>
+
+    <div class="note-section">
+      <div style="font-size:14px;color:var(--app-text2)">较个人近 30 天常态</div>
+      <div class="ed-verdict-word" style="color:var(--app-tense);margin-top:4px">下午偏紧绷</div>
+      <div class="tier-track" style="margin-top:12px">
+        <div class="tier-seg">放松</div>
+        <div class="tier-seg">平稳</div>
+        <div class="tier-seg on-tense">偏紧绷</div>
+        <div class="tier-seg">高负荷</div>
+      </div>
+    </div>
+
+    <div class="note-section">
+      <div class="note-h">今日手表实测记录</div>
+      <div class="moment-item">
+        <span class="moment-time">07:16</span>
+        <span>整晚睡眠 7 小时 12 分结束，夜间心率波动平稳，身体底子正常。</span>
+      </div>
+      <div class="moment-item">
+        <span class="moment-time">12:30</span>
+        <span style="color:var(--app-text2)">午间步行 28 分钟（运动心率已自动排除，不计入负荷）。</span>
+      </div>
+      <div class="moment-item">
+        <span class="moment-time" style="color:var(--app-tense);font-weight:700">15:20</span>
+        <span>安静状态下心率变异性降至 34 ms，连续两次高于日常紧绷线。</span>
+      </div>
+      <div class="moment-item">
+        <span class="moment-time">19:24</span>
+        <span>晚间回落至个人常态区间（48 ms）。</span>
+      </div>
+    </div>
+
+    <div class="note-section" style="border-bottom:none">
+      <div class="note-h">校准下午的真实体感</div>
+      <p style="font-size:14px;color:var(--app-text2);margin-bottom:10px">手表只认识神经紧绷，点选真实原因可帮日后回顾更准：</p>
+      <div>
+        ${reasons.map(r => `<button class="cal-pill ${chosenReason === r ? "active" : ""}" data-r="${r}">${r}</button>`).join("")}
+      </div>
+    </div>
+  `;
+  const el = document.getElementById("bPhone2");
+  el.innerHTML = iosShell(html);
+  el.querySelectorAll("[data-r]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      chosenReason = btn.getAttribute("data-r");
+      noteSaved = false;
+      renderAll();
+    });
+  });
+}
+
+function renderB3() {
+  const html = `
+    <div class="app-topbar">
+      <button class="circle-btn">‹</button>
+      <div class="page-h1" style="font-size:20px">校准与想法留档</div>
+    </div>
+
+    <div class="note-section">
+      <div class="note-h">同日全生活对账单</div>
+      <div class="moment-item">
+        <span class="moment-time">睡眠</span>
+        <span>昨晚 01:18 入睡，比近两周常态晚 45 分钟</span>
+      </div>
+      <div class="moment-item">
+        <span class="moment-time">账本</span>
+        <span>14:15 记入「Manner 冰美式 ¥20」</span>
+      </div>
+      <div class="moment-item">
+        <span class="moment-time">待办</span>
+        <span>今日排期 8 项任务，下午仍有 5 项待收尾</span>
+      </div>
+    </div>
+
+    <div class="note-section" style="border-bottom:none">
+      <div class="note-h">生成一条观察想法</div>
+      <p style="font-size:14px;color:var(--app-text2)">你选择了「${chosenReason}」，可一键存为想法模块的观察页纸张：</p>
+      <div class="thought-paper">
+        <p>下午三点半手腕记录到身体持续偏紧绷（${chosenReason}）。昨晚过一点才睡，午后喝了冰美式又连着赶 5 项待办，身体比脑子先发出疲劳信号。</p>
+        <div class="thought-foot">
+          <span>来自健康模块（身体负荷）</span>
+          <span>12月7日 17:05</span>
+        </div>
+      </div>
+      <button class="primary-full-btn" id="saveNoteBtn">
+        ${noteSaved ? "已存入「想法」模块" : "存入「想法」模块"}
+      </button>
+    </div>
+  `;
+  const el = document.getElementById("bPhone3");
+  el.innerHTML = iosShell(html);
+  el.querySelector("#saveNoteBtn").addEventListener("click", () => {
+    noteSaved = !noteSaved;
+    renderB3();
+  });
+}
+
+function renderB4() {
+  const html = `
+    <div class="app-topbar">
+      <button class="circle-btn">‹</button>
+      <div class="page-h1" style="font-size:20px">基线与采样说明</div>
+    </div>
+
+    <div class="holo-surface editorial-card" style="margin-top:8px">
+      <div class="ed-top">
+        <span class="ed-label">刚接入冷启动状态</span>
+        <span class="ed-meta">已积累 4 / 7 天</span>
+      </div>
+      <div class="ed-verdict-word" style="color:var(--app-steady);font-size:27px">正在熟悉你的节律</div>
+      <p class="ed-sentence" style="font-size:14px">
+        每个人的心率波动天生不同。前 7 天只如实记录手表读数（今日已采样 3 次），满 7 天后再开启个人四档比较。
+      </p>
+    </div>
+
+    <div class="note-section">
+      <div class="note-h">近 30 天 HRV 基线走廊（合并原体征页）</div>
+      <svg viewBox="0 0 320 68" style="width:100%;height:68px;margin-top:4px">
+        <rect x="0" y="18" width="320" height="28" rx="4" fill="var(--app-inset)"/>
+        <polyline fill="none" stroke="var(--app-steady)" stroke-width="2.2" points="10,36 55,28 100,32 145,25 190,30 235,26 280,52 310,48"/>
+        <circle cx="280" cy="52" r="4" fill="var(--app-tense)"/>
+        <circle cx="310" cy="48" r="4" fill="var(--app-steady)"/>
+      </svg>
+      <p style="font-size:14px;color:var(--app-text2);margin-top:4px">浅底带为你近 30 天常态区间（46–58 ms），无需与大众均值对比。</p>
+    </div>
+
+    <div class="note-section" style="border-bottom:none">
+      <div class="note-h">进阶可选：让手表白天测得更密</div>
+      <p style="font-size:14px;color:var(--app-text2);line-height:1.62">
+        白天默认每隔 2～4 小时安静采样一次；若希望加密至每 15～30 分钟一次，可在苹果「健康 → 心脏 → 房颤历史记录」中开启（每日手表电量约多耗 5%～8%，完全自选）。
+      </p>
+    </div>
+  `;
+  document.getElementById("bPhone4").innerHTML = iosShell(html);
+}
+
+function renderAll() {
+  renderB1();
+  renderB2();
+  renderB3();
+  renderB4();
+}
+renderAll();
+
+document.querySelectorAll("#bSceneSwitch .seg-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#bSceneSwitch .seg-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentMode = btn.getAttribute("data-mode");
+    renderAll();
+  });
+});
+
+document.getElementById("bLight").addEventListener("click", () => {
+  document.body.classList.remove("dark-theme");
+  document.getElementById("bLight").classList.add("active");
+  document.getElementById("bDark").classList.remove("active");
+});
+document.getElementById("bDark").addEventListener("click", () => {
+  document.body.classList.add("dark-theme");
+  document.getElementById("bDark").classList.add("active");
+  document.getElementById("bLight").classList.remove("active");
+});
+</script>
+</body>
+</html>

@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum TodoTaskDatePolicy {
+nonisolated enum TodoTaskDatePolicy {
 
     /// 计算任务真正的截止时刻。
     /// 全天任务存储的是日期，展示和过期判断统一按当天 23:59:59 处理。

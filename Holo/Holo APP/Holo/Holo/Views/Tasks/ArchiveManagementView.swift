@@ -132,15 +132,17 @@ struct ArchiveManagementView: View {
         .onAppear {
             loadArchivedData()
         }
-        .alert("确认删除", isPresented: $showDeleteConfirmation) {
-            Button("取消", role: .cancel) {
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirmation,
+            title: String(localized: "确认删除"),
+            message: String(localized: "此操作不可撤销，确定要永久删除吗？"),
+            confirmTitle: String(localized: "删除"),
+            presentation: .sheet,
+            onCancel: {
                 itemToDelete = nil
             }
-            Button("删除", role: .destructive) {
-                performDelete()
-            }
-        } message: {
-            Text("此操作不可撤销，确定要永久删除吗？")
+        ) {
+            performDelete()
         }
     }
 
@@ -154,31 +156,7 @@ struct ArchiveManagementView: View {
     // MARK: - 顶部导航栏
 
     private var headerView: some View {
-        HStack {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.holoTextPrimary)
-                    .frame(width: 44, height: 44)
-            }
-
-            Spacer()
-
-            Text("归档管理")
-                .font(.holoHeading)
-                .foregroundColor(.holoTextPrimary)
-
-            Spacer()
-
-            // 占位，保持标题居中
-            Color.clear
-                .frame(width: 44, height: 44)
-        }
-        .padding(.horizontal, HoloSpacing.md)
-        .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoBackground)
+        HoloPageHeader(title: String(localized: "归档管理"), style: .compact, onBack: { dismiss() })
     }
 
     // MARK: - 标签页选择器

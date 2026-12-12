@@ -29,6 +29,7 @@ struct HoloEpisodicMemoryDetailView: View {
                 } header: {
                     Text("基本信息")
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 // 证据列表
                 if !memory.evidence.isEmpty {
@@ -51,6 +52,7 @@ struct HoloEpisodicMemoryDetailView: View {
                     } header: {
                         Text("证据（\(memory.evidence.count) 条）")
                     }
+                    .listRowBackground(Color.holoToolSurface)
                 }
 
                 // 命中历史
@@ -68,6 +70,7 @@ struct HoloEpisodicMemoryDetailView: View {
                 } header: {
                     Text("命中历史")
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 // 过期时间
                 Section {
@@ -77,6 +80,7 @@ struct HoloEpisodicMemoryDetailView: View {
                 } header: {
                     Text("时间")
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 // 操作
                 Section {
@@ -100,9 +104,10 @@ struct HoloEpisodicMemoryDetailView: View {
                     }
                     .tint(.red)
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoToolBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(memory.title)
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

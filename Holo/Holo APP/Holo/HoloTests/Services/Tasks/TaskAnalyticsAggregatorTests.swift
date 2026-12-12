@@ -430,6 +430,31 @@ final class TaskAnalyticsAggregatorTests: XCTestCase {
         XCTAssertEqual(snapshot.heatDays.reduce(0) { $0 + $1.completedCount }, 5)
     }
 
+    func test_周日起始_周日完成计入本周且趋势与环比同口径() {
+        let sunday = makeDate(2026, 10, 4)
+        let previousSunday = makeDate(2026, 9, 27)
+        let currentTask = snap(id: "00000000-0000-0000-0000-000000000031",
+                               created: sunday, completedAt: sunday)
+        let previousTask = snap(id: "00000000-0000-0000-0000-000000000032",
+                                created: previousSunday, completedAt: previousSunday)
+        let calendar = TaskAnalyticsPeriod.makeCalendar(timeZone: self.calendar.timeZone, firstWeekday: 1)
+        let snapshot = TaskAnalyticsAggregator.aggregate(
+            snapshots: [currentTask, previousTask],
+            period: .week(anchorDay: asOf),
+            asOf: asOf,
+            calendar: calendar
+        )
+
+        XCTAssertEqual(snapshot.start, sunday)
+        XCTAssertEqual(snapshot.endExclusive, makeDate(2026, 10, 11))
+        XCTAssertEqual(snapshot.completedIDs, [currentTask.id])
+        XCTAssertEqual(snapshot.comparison.completedDelta, 0)
+        XCTAssertEqual(snapshot.buckets.first?.start, sunday)
+        XCTAssertEqual(snapshot.buckets.first?.completedIDs, [currentTask.id])
+        XCTAssertEqual(snapshot.heatDays.first?.start, makeDate(2026, 7, 19))
+        XCTAssertEqual(snapshot.heatDays.last?.start, makeDate(2026, 10, 10))
+    }
+
     func test_小时分布_按完成时刻落24桶() {
         let snapshot = aggregate()
         XCTAssertEqual(snapshot.hourlyCompletedCounts.count, 24)

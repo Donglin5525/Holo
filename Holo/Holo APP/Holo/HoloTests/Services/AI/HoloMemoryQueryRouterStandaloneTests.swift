@@ -223,6 +223,52 @@ struct HoloMemoryQueryRouterStandaloneTests {
             "低新鲜度记忆应异步安排刷新"
         )
 
+        actor RefreshTargetsRecorder {
+            private var captured: [HoloMemoryRefreshTarget]?
+            func record(_ targets: [HoloMemoryRefreshTarget]) {
+                captured = targets
+            }
+            func latest() -> [HoloMemoryRefreshTarget]? {
+                captured
+            }
+        }
+        let recorder = RefreshTargetsRecorder()
+        let callbackRefresh = HoloMemoryRefreshCoordinator(handler: { targets in
+            await recorder.record(targets)
+        })
+        let callbackService = HoloMemoryQueryService(
+            store: QueryStoreSpy(records: [health]),
+            answeringAllowed: { _ in true },
+            refreshCoordinator: callbackRefresh
+        )
+        let callbackContext = try await callbackService.query(
+            question: "最近睡眠状态如何",
+            semanticContext: .init(
+                operation: .summary,
+                domains: [.health],
+                claimKinds: [.phaseShift],
+                anchors: [],
+                timeRange: nil
+            ),
+            now: now
+        )
+        expect(
+            callbackContext.refreshDecision == .scheduled([.domain(.health)]),
+            "验证刷新回调前应先调度 health 领域刷新"
+        )
+        var capturedTargets: [HoloMemoryRefreshTarget]?
+        for _ in 0..<40 {
+            if let latest = await recorder.latest() {
+                capturedTargets = latest
+                break
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        expect(
+            capturedTargets == [.domain(.health)],
+            "刷新回调 handler 应真实收到 targets == [.domain(.health)]"
+        )
+
         let newer = try makeRecord(
             domains: [.finance],
             primaryDomain: .finance,

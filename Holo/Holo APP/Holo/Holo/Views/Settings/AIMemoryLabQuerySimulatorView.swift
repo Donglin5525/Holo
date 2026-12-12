@@ -17,8 +17,9 @@ struct AIMemoryLabQuerySimulatorView: View {
 
     var body: some View {
         List {
-            Section {
-                TextField("输入要模拟的问题", text: $question, axis: .vertical)
+            Group {
+                Section {
+                    TextField("输入要模拟的问题", text: $question, axis: .vertical)
                     .lineLimit(2...5)
 
                 Button {
@@ -85,7 +86,10 @@ struct AIMemoryLabQuerySimulatorView: View {
                         .foregroundColor(.orange)
                 }
             }
+            }
+            .listRowBackground(Color.holoToolSurface)
         }
+        .holoFormSurface()
         .navigationTitle("查询模拟器")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)

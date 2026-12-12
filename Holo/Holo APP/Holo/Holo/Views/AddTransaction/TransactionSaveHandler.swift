@@ -20,7 +20,14 @@ extension AddTransactionSheet {
     func signalSaveBlocked(reason: String) {
         guard !isSaving else { return }
         HoloToastCenter.shared.show(reason, type: .warning)
-        withAnimation(.easeInOut(duration: 0.45)) {
+        // 减少动态效果：不抖动，仅靠上面的 Toast 说明原因
+        #if canImport(UIKit)
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        #else
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #endif
+        let shake: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.45)
+        withAnimation(shake) {
             saveBlockShake += 1
         }
     }
@@ -160,6 +167,7 @@ extension AddTransactionSheet {
                         let oldCategory = transaction.category
                         var updates = TransactionUpdates()
                         updates.amount = amount
+                        updates.type = transactionType
                         updates.category = category
                         updates.account = account
                         // 空串原样传给数据层按约定清空；这里转 nil 会变成「不修改」，备注就删不掉了
@@ -213,6 +221,10 @@ extension AddTransactionSheet {
                 HapticManager.success()
                 onSave(savedTransaction)
                 dismiss()
+                // 首次新建记账成功后补一次通知说明页（只出现一次；编辑已有交易不触发）
+                if editingTransaction == nil, savedTransaction != nil {
+                    NotificationPermissionCoordinator.shared.presentPrimerAfterFirstBooking()
+                }
 
             } catch {
                 logger.error("保存失败：\(error.localizedDescription)")
@@ -347,6 +359,7 @@ extension AddTransactionSheet {
                     let oldCategory = transaction.category
                     var updates = TransactionUpdates()
                     updates.amount = amount
+                    updates.type = transactionType
                     updates.category = category
                     updates.account = account
                     // 空串原样传给数据层按约定清空；这里转 nil 会变成「不修改」，备注就删不掉了
@@ -401,6 +414,10 @@ extension AddTransactionSheet {
                 HapticManager.success()
                 onSave(savedTransaction)
                 dismiss()
+                // 首次新建记账成功后补一次通知说明页（只出现一次；编辑已有交易不触发）
+                if editingTransaction == nil, savedTransaction != nil {
+                    NotificationPermissionCoordinator.shared.presentPrimerAfterFirstBooking()
+                }
             }
 
         } catch {

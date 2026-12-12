@@ -36,12 +36,17 @@ struct ThoughtEditorView: View {
     // MARK: - Properties
 
     @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let thoughtRepository = ThoughtRepository()
     /// 所属主题的查询与修改（「移入主题」就近使用，与主仓储同上下文）
     private let topicRepository = TopicRepository()
 
     /// 保存完成回调
     var onSave: (() -> Void)?
+    /// 仅「本次新建且最终留有内容并退出保存」时回调（供引导 V6「一句话」门判定，空关/删空/删除不触发）
+    var onThoughtCreated: (() -> Void)? = nil
+    /// 引导期间抑制「已记录」Toast，避免与记好页重复
+    var suppressCreatedToast: Bool = false
     /// 编辑模式（传入已有想法 ID）
     var editingThoughtId: UUID? = nil
     /// 由列表双击直达编辑时自动聚焦正文；点卡片进入编辑器仍保持阅读优先。
@@ -271,7 +276,18 @@ struct ThoughtEditorView: View {
                     .padding(.horizontal, ThoughtLayout.pageInset)
                     .padding(.bottom, HoloSpacing.xl)  // 底部留白（工具栏已沉入编辑器卡片底部）
                 }
-                .background(Color.holoToolBackground)
+                .background {
+                    Color.holoToolBackground
+                        .overlay {
+                            if triggerContext != nil {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        pendingEditorAction = .dismissTrigger(rollbackIfEmpty: true)
+                                    }
+                            }
+                        }
+                }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editorViewport = $0 }
                 // 长文编辑时允许用户下滑交互式收起键盘，避免只能点「完成」或额外点击空白处。
                 .scrollDismissesKeyboard(.interactively)
@@ -363,18 +379,13 @@ struct ThoughtEditorView: View {
                 )
             }
         }
-        .confirmationDialog(
-            "删除这条想法？",
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
+            title: String(localized: "删除这条想法？"),
+            message: String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"),
+            confirmTitle: String(localized: "删除")
         ) {
-            Button("删除", role: .destructive) {
-                deleteCurrentThought()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            // 单条删除已建批次进回收站（2026-09-06 拍板），30 天内可在最近删除自助恢复
-            Text(String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"))
+            deleteCurrentThought()
         }
         // @ 引用「查看记录」：sheet 打开对方想法的编辑器（阅读优先，不抢键盘）
         .sheet(item: $viewReferenceThoughtId) { refId in
@@ -527,7 +538,8 @@ struct ThoughtEditorView: View {
         // sheet 是 modal presentation，压在键盘之上，不受失焦竞态影响。
         .sheet(item: $selectedToken) { token in
             tokenActionSheet(token)
-                .presentationDetents([.height(220)])
+                // 标题可两行 + 副标题可两行 + 最多 3 个按钮，超出 220pt 时按内容贴合
+                .holoContentFittedSheet(navigationBar: false)
                 .presentationDragIndicator(.visible)
         }
         // MARK: - Attachment Modifiers
@@ -790,14 +802,16 @@ struct ThoughtEditorView: View {
             NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
             onSave?()
 
-            if ThoughtSemanticFeatureFlags.uiEnabled {
-                // V3 §4.2：保存完成即「已记录」，保存永不等待 AI。
-                // 只在新建退出时给一次；AI 相关的短想法提示不进新 UI。
-                if didCreateThoughtInSession {
-                    didCreateThoughtInSession = false
+            if didCreateThoughtInSession {
+                didCreateThoughtInSession = false
+                onThoughtCreated?()
+                if ThoughtSemanticFeatureFlags.uiEnabled && !suppressCreatedToast {
+                    // V3 §4.2：保存完成即「已记录」，保存永不等待 AI。
+                    // 只在新建退出时给一次；AI 相关的短想法提示不进新 UI。
                     HoloToastCenter.shared.show(String(localized: "已记录"), type: .success)
                 }
-            } else if !didAnnounceShortSkip,
+            }
+            if !ThoughtSemanticFeatureFlags.uiEnabled && !didAnnounceShortSkip,
                ThoughtAIClassificationPolicy.isEnabled(),
                !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                content.count < 10 {
@@ -823,6 +837,9 @@ struct ThoughtEditorView: View {
     /// 「完成」主动作（G1 §3.3）：先落库并核对附件，成功才关闭；失败留在页面。
     /// 不再把关闭交给 onDisappear 兜底保存。
     private func finishEditing() {
+        #if canImport(UIKit)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
         autoSaveTask?.cancel()
         autoSaveTask = nil
         if didDeleteCurrentThought {
@@ -1344,8 +1361,9 @@ struct ThoughtEditorView: View {
             .offset(x: offsetX, y: offsetY)
             .transition(
                 .asymmetric(
-                    insertion: .opacity.combined(with: .scale(scale: 0.96)).animation(.easeOut(duration: 0.14)),
-                    removal: .opacity.animation(.easeOut(duration: 0.1))
+                    insertion: (reduceMotion ? AnyTransition.opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                        .animation(HoloAnimation.quick),
+                    removal: .opacity.animation(HoloAnimation.quick)
                 )
             )
         }
@@ -2395,17 +2413,23 @@ import Foundation
 /// macOS（Phase A 骨架）：UIKit 编辑器不可用，编辑入口给占位说明；后续阶段做 NSTextView 版编辑器
 struct ThoughtEditorView: View {
     var onSave: (() -> Void)?
+    var onThoughtCreated: (() -> Void)? = nil
+    var suppressCreatedToast: Bool = false
     var editingThoughtId: UUID?
     var focusAIConfirmation: Bool = false
     var onRequestClose: (() -> Void)? = nil
 
     init(
         onSave: (() -> Void)? = nil,
+        onThoughtCreated: (() -> Void)? = nil,
+        suppressCreatedToast: Bool = false,
         editingThoughtId: UUID? = nil,
         focusAIConfirmation: Bool = false,
         onRequestClose: (() -> Void)? = nil
     ) {
         self.onSave = onSave
+        self.onThoughtCreated = onThoughtCreated
+        self.suppressCreatedToast = suppressCreatedToast
         self.editingThoughtId = editingThoughtId
         self.focusAIConfirmation = focusAIConfirmation
         self.onRequestClose = onRequestClose

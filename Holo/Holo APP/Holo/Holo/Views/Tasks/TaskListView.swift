@@ -101,6 +101,7 @@ struct TaskListView: View {
 
     /// 宽屏双栏门控（D2）：expanded 档列表+详情同屏
     @Environment(\.holoContentWidth) private var taskWindowWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var isWideLayout: Bool {
         HoloAdaptiveLayout.isExpandedWidth(taskWindowWidth)
     }
@@ -252,22 +253,16 @@ struct TaskListView: View {
         }
     }
 
-    /// 无选中时的引导位（对齐想法右栏范式的文案风格）
+    /// 无选中时的引导位（纸本稀疏空态：衬线短句 + 下划线引导，不留大图标）
     private var taskDetailPlaceholder: some View {
-        VStack(spacing: HoloSpacing.sm) {
-            Image(systemName: "checklist")
-                .font(.system(size: 30))
-                .foregroundColor(.holoTextPlaceholder)
-            Text("选一条任务查看")
-                .font(.holoBody)
-                .foregroundColor(.holoTextSecondary)
-            Text("在左侧轻点任务，详情和编辑会在这里展开")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextPlaceholder)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HoloPaneEmptyState(
+            title: "还没有打开的任务",
+            message: "左侧轻点一条，详情和编辑在这里展开。",
+            actionTitle: "新建任务",
+            actionShortcut: "⌘N",
+            action: { HoloShortcutBus.shared.post(.newItemAtCurrentModule) }
+        )
         .background(Color.holoBackground)
-        .accessibilityElement(children: .combine)
     }
 
     var body: some View {
@@ -295,7 +290,7 @@ struct TaskListView: View {
             if collapsedGroups.isEmpty {
                 collapsedGroups = Set(TaskTimeGroup.allCases.filter(\.foldsByDefault).map(\.rawValue))
             }
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.8).delay(0.1)) {
+            withAnimation(HoloAnimation.enter.delay(0.1)) {
                 heroAppeared = true
             }
             // Core Data 未就绪时 fetch 静默返回空，首次加载交给 .task 等就绪后执行
@@ -339,6 +334,14 @@ struct TaskListView: View {
             // 撤回/确认完成时同步 Hero 数字
             loadTodayProgress()
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding, onDismiss: {
+            selectedTask = nil
+        }) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(item: detailSheetBinding, onDismiss: {
             // 复位选中状态，确保下次 DeepLink 命中相同 taskId 时能重新触发 sheet
             selectedTask = nil
@@ -360,7 +363,8 @@ struct TaskListView: View {
                     applySort(option, ascending: ascending)
                 }
             )
-            .presentationDetents([.medium])
+            // 排序面板为固定顶栏 + ScrollView 撑满型布局，补全屏档避免底部重置按钮被截断
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showArchiveManagement) {
             ArchiveManagementView(repository: repository)
@@ -380,7 +384,6 @@ struct TaskListView: View {
         .sheet(isPresented: $showNotificationSettings) {
             NotificationSettingsView()
         }
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $showSearchView) {
             TaskSearchView(repository: repository)
                 .holoContentColumn()
@@ -390,65 +393,114 @@ struct TaskListView: View {
                 // 搜索页=顶部输入框布局，禁用系统避让（KeyboardAvoidanceDisabler 沉淀方案）
                 .disableKeyboardAvoidance()
         }
-        #else
-                .sheet(isPresented: $showSearchView) {
-            TaskSearchView(repository: repository)
-                .holoContentColumn()
-        }
         #endif
         .onChange(of: searchTrigger) { _, _ in
             showSearchView = true
         }
     }
 
+    #if os(macOS)
+    private enum MacTaskListSheet: Identifiable {
+        case detail(TaskSelection)
+        case sort
+        case archiveManagement
+        case postpone(TaskSelection)
+        case notificationSettings
+        case search
+
+        var id: String {
+            switch self {
+            case .detail(let sel): return "detail-\(sel.id.uuidString)"
+            case .sort: return "sort"
+            case .archiveManagement: return "archive"
+            case .postpone(let sel): return "postpone-\(sel.id.uuidString)"
+            case .notificationSettings: return "notifications"
+            case .search: return "search"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacTaskListSheet?> {
+        Binding(
+            get: {
+                if let sel = detailSheetBinding.wrappedValue { return .detail(sel) }
+                if showSortSheet { return .sort }
+                if showArchiveManagement { return .archiveManagement }
+                if let sel = postponeSelection { return .postpone(sel) }
+                if showNotificationSettings { return .notificationSettings }
+                if showSearchView { return .search }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if detailSheetBinding.wrappedValue != nil { detailSheetBinding.wrappedValue = nil; return }
+                if showSortSheet { showSortSheet = false; return }
+                if showArchiveManagement { showArchiveManagement = false; return }
+                if postponeSelection != nil { postponeSelection = nil; return }
+                if showNotificationSettings { showNotificationSettings = false; return }
+                if showSearchView { showSearchView = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacTaskListSheet) -> some View {
+        switch sheet {
+        case .detail(let selection):
+            if let task = tasks.first(where: { $0.id == selection.id }) ?? repository.findTask(by: selection.id) {
+                TaskDetailView(task: task, repository: repository)
+                    .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
+            } else {
+                TaskNotFoundView(onDismiss: { selectedTask = nil })
+                    .holoMacSheetContainer(minWidth: 380, idealWidth: 420, minHeight: 240, idealHeight: 280)
+            }
+        case .sort:
+            TaskSortSheet(
+                availableOptions: availableSortOptions,
+                sortOption: $sortOption,
+                sortAscending: $sortAscending,
+                onPick: { option, ascending in applySort(option, ascending: ascending) }
+            )
+            .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 500)
+        case .archiveManagement:
+            ArchiveManagementView(repository: repository)
+                .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 480, idealHeight: 560)
+        case .postpone(let selection):
+            if let task = tasks.first(where: { $0.id == selection.id }) ?? repository.findTask(by: selection.id) {
+                TaskPostponeSheet(
+                    title: task.title,
+                    dueDate: task.dueDate,
+                    isAllDay: task.isAllDay,
+                    isOverdue: task.isOverdue,
+                    taskId: task.id,
+                    onPostpone: { option in applyPostpone(task, option: option) }
+                )
+                .holoMacSheetContainer(minWidth: 420, idealWidth: 460, minHeight: 400, idealHeight: 460)
+            }
+        case .notificationSettings:
+            NotificationSettingsView()
+                .holoMacSheetContainer(minWidth: 480, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .search:
+            TaskSearchView(repository: repository)
+                .holoContentColumn()
+                .holoMacSheetContainer(minWidth: 560, idealWidth: 640, minHeight: 520, idealHeight: 620)
+        }
+    }
+    #endif
+
     // MARK: - 顶部导航栏
 
     private var headerView: some View {
-        ZStack {
-            // 居中标题
-            Text("任务")
-                .font(.holoHeading)
-                .foregroundColor(.holoTextPrimary)
-
-            HStack {
-                // 返回按钮
-                Button {
-                    onBack()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.holoTextPrimary)
-                        .frame(width: 44, height: 44)
+        HoloPageHeader(title: String(localized: "任务"), style: .compact, onBack: onBack) {
+            HStack(spacing: HoloSpacing.xs) {
+                HoloIconButton(systemName: "magnifyingglass", title: "搜索", showsSurface: true) {
+                    showSearchView = true
                 }
-
-                Spacer()
-
-                // 右侧按钮组（今日进度已升级进 Hero 仪表区）
-                HStack(spacing: 0) {
-                    Button {
-                        showSearchView = true
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.holoTextSecondary)
-                            .frame(width: 32, height: 44)
-                    }
-
-                    Button {
-                        showNotificationSettings = true
-                    } label: {
-                        Image(systemName: "bell")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.holoTextSecondary)
-                            .frame(width: 32, height: 44)
-                    }
+                HoloIconButton(systemName: "bell", title: "通知设置", showsSurface: true) {
+                    showNotificationSettings = true
                 }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, HoloSpacing.md)
-        .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoBackground)
     }
 
     // MARK: - 时间分组任务流（非完成 tab）
@@ -728,7 +780,7 @@ struct TaskListView: View {
                 )
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(undoBannerTransition)
             } else {
                 HStack {
                     HStack(spacing: 6) {
@@ -758,7 +810,7 @@ struct TaskListView: View {
                 .shadow(color: Color.black.opacity(0.1), radius: 8, x: 0, y: 4)
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.bottom, 8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(undoBannerTransition)
             }
         }
     }
@@ -800,7 +852,7 @@ struct TaskListView: View {
     }
 
     private func showPostponeBanner(text: String, snapshots: [TaskPostponeSnapshot]) {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+        withAnimation(HoloAnimation.snappy) {
             postponeSnapshots = snapshots
             postponeBannerText = text
         }
@@ -808,7 +860,7 @@ struct TaskListView: View {
         postponeBannerDismissTask = Task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.25)) {
+            withAnimation(HoloAnimation.snappy) {
                 postponeSnapshots = nil
             }
         }
@@ -825,6 +877,11 @@ struct TaskListView: View {
         HapticManager.light()
     }
 
+    /// 撤回横幅从底部升起；减少动态效果只淡入淡出
+    private var undoBannerTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+    }
+
     /// 延期撤回横幅（与完成撤回横幅同语言：图标 + 文案 + 撤回按钮）
     private var postponeUndoBanner: some View {
         HoloUndoToast(
@@ -833,7 +890,7 @@ struct TaskListView: View {
         )
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.bottom, 8)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(undoBannerTransition)
     }
 
     // MARK: - 数据加载

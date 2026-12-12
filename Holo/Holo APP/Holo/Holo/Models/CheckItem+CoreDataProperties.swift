@@ -14,7 +14,7 @@ extension CheckItem {
 
     // MARK: - 创建方法
 
-    @nonobjc public class func create(
+    @nonobjc nonisolated public class func create(
         in context: NSManagedObjectContext,
         title: String,
         task: TodoTask,
@@ -38,7 +38,7 @@ extension CheckItem {
 
     // MARK: - 等待候选词（JSON 数组字符串的编解码存取）
 
-    var waitHints: [String] {
+    nonisolated var waitHints: [String] {
         get {
             guard let json = waitHintsJSON,
                   let data = json.data(using: .utf8),

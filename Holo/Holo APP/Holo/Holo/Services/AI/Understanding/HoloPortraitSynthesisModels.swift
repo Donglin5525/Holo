@@ -330,13 +330,16 @@ nonisolated struct PortraitStore: Codable, Equatable, Sendable {
                     statement: $0.statement
                 )
             }
-        let blocked = rejectedBlacklist.map {
-            PortraitSynthesisRequestPayload.PortraitBlacklistItem(
-                key: $0.key,
-                statement: $0.statement,
-                reason: $0.reason
-            )
-        }
+        let blocked = rejectedBlacklist
+            .sorted { $0.rejectedAt > $1.rejectedAt }
+            .prefix(40)
+            .map {
+                PortraitSynthesisRequestPayload.PortraitBlacklistItem(
+                    key: $0.key,
+                    statement: $0.statement,
+                    reason: $0.reason
+                )
+            }
         return PortraitSynthesisRequestPayload(
             currentPortrait: current,
             featurePacket: packet,
@@ -431,6 +434,17 @@ nonisolated struct PortraitStore: Codable, Equatable, Sendable {
         }
     }
 
+    /// 从「不再提醒」黑名单中恢复某一条，返回被移除的条目（未命中返回 nil）。
+    @discardableResult
+    mutating func restoreRejected(key: String) -> PortraitRejectedItem? {
+        guard let index = rejectedBlacklist.firstIndex(where: {
+            $0.key.lowercased() == key.lowercased()
+        }) else {
+            return nil
+        }
+        return rejectedBlacklist.remove(at: index)
+    }
+
     /// 返回按五维度分组的活跃画像（供 UI 与对话注入消费）。
     func entries(in dimension: PortraitDimension, confidenceFilter: PortraitConfidence? = nil) -> [PortraitEntry] {
         entries.values
@@ -455,26 +469,51 @@ nonisolated struct PortraitStore: Codable, Equatable, Sendable {
 // MARK: - 用户可见文案兜底清洗（严禁英文词典词透出给普通用户）
 
 nonisolated enum PortraitTextSanitizer {
-    /// 使用 ASCII 字母边界 (?<![A-Za-z])...(?![A-Za-z])，解决 ICU 中 \b 在中文紧邻英文
-    /// （如「集中在night/evening时段」）时不触发边界匹配的根因。
-    private static let replacements: [(pattern: String, zh: String)] = [
+    /// 仅在包含中文字符（\p{Han}）的文本中清洗夹杂的英文内部字段/时段词；
+    /// - 纯英文输出（如 English 本地化环境）原样返回；
+    /// - 中文里的英文标题（`「Morning Stretch」`、大写 `Morning Stretch`）原样保留。
+    private static let compoundReplacements: [(pattern: String, zh: String)] = [
         ("(?i)(?<![A-Za-z])night\\s*/\\s*evening(?![A-Za-z])", "晚间和深夜"),
         ("(?i)(?<![A-Za-z])evening\\s*/\\s*night(?![A-Za-z])", "晚间和深夜"),
-        ("(?i)(?<![A-Za-z])morning(?![A-Za-z])", "上午"),
-        ("(?i)(?<![A-Za-z])afternoon(?![A-Za-z])", "下午"),
-        ("(?i)(?<![A-Za-z])evening(?![A-Za-z])", "晚间"),
-        ("(?i)(?<![A-Za-z])night(?![A-Za-z])", "深夜"),
         ("(?i)(?<![A-Za-z])coverage(?![A-Za-z])", "数据覆盖度"),
+        ("(?i)(?<![A-Za-z])overdue(?![A-Za-z])", "逾期"),
+    ]
+
+    private static let contextualBandReplacements: [(pattern: String, zh: String)] = [
+        ("(?:(?i)(?:(?<=\\p{Han})morning(?![A-Za-z])|(?<![A-Za-z])morning(?=\\p{Han}))|(?<![A-Za-z])morning(?![A-Za-z\\s]+[A-Za-z])(?![A-Za-z]))", "上午"),
+        ("(?:(?i)(?:(?<=\\p{Han})afternoon(?![A-Za-z])|(?<![A-Za-z])afternoon(?=\\p{Han}))|(?<![A-Za-z])afternoon(?![A-Za-z\\s]+[A-Za-z])(?![A-Za-z]))", "下午"),
+        ("(?:(?i)(?:(?<=\\p{Han})evening(?![A-Za-z])|(?<![A-Za-z])evening(?=\\p{Han}))|(?<![A-Za-z])evening(?![A-Za-z\\s]+[A-Za-z])(?![A-Za-z]))", "晚间"),
+        ("(?:(?i)(?:(?<=\\p{Han})night(?![A-Za-z])|(?<![A-Za-z])night(?=\\p{Han}))|(?<![A-Za-z])night(?![A-Za-z\\s]+[A-Za-z])(?![A-Za-z]))", "深夜"),
     ]
 
     static func sanitize(_ text: String) -> String {
-        var result = text
-        for rule in replacements {
-            if let regex = try? NSRegularExpression(pattern: rule.pattern) {
-                let range = NSRange(result.startIndex..., in: result)
-                result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: rule.zh)
+        guard text.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) else {
+            return text
+        }
+        // 保护 `「...」` 书名号内的用户原始习惯名/项目名（例如 `「Morning Stretch」`）
+        var preserved: [String] = []
+        var working = text
+        if let quoteRegex = try? NSRegularExpression(pattern: "「[^」]*」") {
+            let matches = quoteRegex.matches(in: working, range: NSRange(working.startIndex..., in: working))
+            for match in matches.reversed() {
+                if let range = Range(match.range, in: working) {
+                    let placeholder = "§HOLOQ\(preserved.count)§"
+                    preserved.append(String(working[range]))
+                    working.replaceSubrange(range, with: placeholder)
+                }
             }
         }
-        return result
+
+        for rule in compoundReplacements + contextualBandReplacements {
+            if let regex = try? NSRegularExpression(pattern: rule.pattern) {
+                let range = NSRange(working.startIndex..., in: working)
+                working = regex.stringByReplacingMatches(in: working, range: range, withTemplate: rule.zh)
+            }
+        }
+
+        for (index, original) in preserved.enumerated() {
+            working = working.replacingOccurrences(of: "§HOLOQ\(index)§", with: original)
+        }
+        return working
     }
 }

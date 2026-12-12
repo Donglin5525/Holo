@@ -59,36 +59,38 @@ struct HoloAccountChoiceQuery: EntityStringQuery {
         guard !candidates.isEmpty else { return result }
 
         // 全量对象（含归档，不含已删除）：归档 → 不可用快照；删除 → 不返回（参数失效，需重选）
-        let accounts = await MainActor.run {
-            FinanceRepository.shared.getAccounts(includeArchived: true)
-        }
-        for candidate in candidates {
-            guard let account = accounts.first(where: { $0.id == candidate.uuid && $0.deletedAt == nil }) else {
-                continue
+        let requestedCandidates = candidates
+        let matched = await MainActor.run {
+            let accounts = FinanceRepository.shared.getAccounts(includeArchived: true)
+            return requestedCandidates.compactMap { candidate -> HoloAccountChoiceEntity? in
+                guard let account = accounts.first(where: { $0.id == candidate.uuid && $0.deletedAt == nil }) else {
+                    return nil
+                }
+                return HoloAccountChoiceEntity(
+                    id: candidate.id,
+                    name: account.name,
+                    subtitle: account.isArchived ? String(localized: "已归档") : nil,
+                    isAvailable: !account.isArchived
+                )
             }
-            result.append(HoloAccountChoiceEntity(
-                id: candidate.id,
-                name: account.name,
-                subtitle: account.isArchived ? String(localized: "已归档") : nil,
-                isAvailable: !account.isArchived
-            ))
         }
+        result.append(contentsOf: matched)
         return result
     }
 
     func suggestedEntities() async throws -> [HoloAccountChoiceEntity] {
         var suggestions: [HoloAccountChoiceEntity] = [.automatic]
-        let accounts = await MainActor.run {
-            FinanceRepository.shared.getAccounts(includeArchived: false)
+        let accountEntities = await MainActor.run {
+            FinanceRepository.shared.getAccounts(includeArchived: false).map { account in
+                HoloAccountChoiceEntity(
+                    id: "account:\(account.id.uuidString)",
+                    name: account.name,
+                    subtitle: nil,
+                    isAvailable: true
+                )
+            }
         }
-        for account in accounts {
-            suggestions.append(HoloAccountChoiceEntity(
-                id: "account:\(account.id.uuidString)",
-                name: account.name,
-                subtitle: nil,
-                isAvailable: true
-            ))
-        }
+        suggestions.append(contentsOf: accountEntities)
         return suggestions
     }
 

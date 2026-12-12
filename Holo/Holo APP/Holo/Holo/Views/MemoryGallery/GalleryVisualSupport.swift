@@ -83,7 +83,11 @@ struct MemoryGalleryHeroBanner: View {
     }
 }
 
-/// 找日期面板的图片模式格子（04 §3.2：日期/今天/选中在图外，数量「N 条」）
+/// 找日期面板的日格（2026-11-30 空态整治：热度色块）
+/// - 有代表图：缩略图铺满格子，日期叠在图上（底部渐暗保证可读）
+/// - 有记录无图：按条数 3 档深浅的橙色块，日期在块内，条数 10pt 紧随其下
+/// - 无记录：只留一个淡色数字，不画方块（避免 30 个空方块糊成一片）
+/// - 今天：日期加橙色胶囊；选中：墨色 1.5pt 描边
 struct FindDateImageCell: View {
     let day: Int
     let isToday: Bool
@@ -91,53 +95,91 @@ struct FindDateImageCell: View {
     let thumb: CGImage?
     let count: Int?
 
-    var body: some View {
-        VStack(spacing: 3) {
-            Text("\(day)")
-                .font(.system(size: 11.5, weight: isSelected ? .bold : .regular).monospacedDigit())
-                .foregroundStyle(dayText)
-                .padding(.horizontal, isToday ? 5 : 0)
-                .background {
-                    if isToday {
-                        Capsule().fill(Color.galleryOrange)
-                    }
-                }
-            Group {
-                if let thumb {
-                    Image(uiImage: UIImage(cgImage: thumb))
-                        .resizable()
-                        .interpolation(.medium)
-                        .aspectRatio(contentMode: .fill)
-                } else {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 7)
-                            .fill(Color.galleryInset)
-                        if let count, count > 0 {
-                            Circle().fill(Color.galleryOrange)
-                                .frame(width: 4.5, height: 4.5)
-                        }
-                    }
-                }
+    static let cellHeight: CGFloat = 44
+
+    /// 热度档：1–2 条 / 3–5 条 / 6 条以上
+    enum HeatTier: Int {
+        case none = 0, low, mid, high
+
+        init(count: Int?) {
+            switch count ?? 0 {
+            case ..<1: self = .none
+            case 1...2: self = .low
+            case 3...5: self = .mid
+            default: self = .high
             }
-            .frame(width: 30, height: 30)
-            .clipShape(RoundedRectangle(cornerRadius: 7))
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 7)
-                        .stroke(Color.galleryInk, lineWidth: 1.5)
-                }
-            }
-            Text(count.map { "\($0) 条" } ?? "")
-                .font(.system(size: 8.5))
-                .foregroundStyle(Color.galleryQuiet)
-                .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, minHeight: 62)
+
+        var fillOpacity: Double {
+            switch self {
+            case .none: return 0
+            case .low: return 0.13
+            case .mid: return 0.30
+            case .high: return 0.52
+            }
+        }
+    }
+
+    private var tier: HeatTier { HeatTier(count: count) }
+
+    var body: some View {
+        ZStack {
+            background
+            content
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.cellHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.galleryInk, lineWidth: 1.5)
+            }
+        }
         .contentShape(Rectangle())
     }
 
-    private var dayText: Color {
-        isToday ? .white : Color.galleryInk
+    @ViewBuilder
+    private var background: some View {
+        if let thumb {
+            Image(decorative: thumb, scale: 1.0)
+                .resizable()
+                .interpolation(.medium)
+                .aspectRatio(contentMode: .fill)
+                .overlay(
+                    LinearGradient(colors: [.clear, .black.opacity(0.35)],
+                                   startPoint: .center, endPoint: .bottom)
+                )
+        } else if tier != .none {
+            Color.galleryOrange.opacity(tier.fillOpacity)
+        }
+    }
+
+    private var content: some View {
+        VStack(spacing: 2) {
+            Text("\(day)")
+                .font(.system(size: 13.5, weight: dayWeight).monospacedDigit())
+                .foregroundStyle(dayColor)
+                .padding(.horizontal, isToday ? 6 : 0)
+                .background {
+                    if isToday { Capsule().fill(Color.galleryOrange) }
+                }
+            if thumb == nil, let count, count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Color.galleryInk.opacity(0.6))
+            }
+        }
+    }
+
+    private var dayWeight: Font.Weight {
+        (isSelected || isToday || tier == .high || thumb != nil) ? .semibold : .regular
+    }
+
+    private var dayColor: Color {
+        if isToday { return .white }
+        if thumb != nil { return .white }
+        return tier == .none ? Color.galleryInk.opacity(0.38) : Color.galleryInk
     }
 }
 

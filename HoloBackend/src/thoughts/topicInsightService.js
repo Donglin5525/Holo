@@ -1,5 +1,6 @@
 import { GatewayError } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
+import { completionReplayKey } from "../usage/completionReplayCache.js";
 import {
   validateTopicNameRequest,
   validateTopicNameOutput,
@@ -55,6 +56,7 @@ export function createThoughtTopicInsightService({
   adminLogStore,
   budgetStore,
   contentModeration,
+  completionReplayCache = null,
 }) {
   const moduleConfig = config.thoughtTopicInsight;
 
@@ -74,13 +76,15 @@ export function createThoughtTopicInsightService({
    * 共用编排：校验 → 预算 → 审核 → 单次模型调用 → 契约校验。
    * kind = "name" | "summary"，各字段差异用 spec 描述。
    */
-  async function run({ kind, purpose, deviceId, subjectId, body, clientSignal, parseRequest, validateOutput, userPayload, estimateOutputTokens }) {
+  async function run({ kind, purpose, deviceId, subjectId, replaySubject = null, body, clientSignal, onReplay, parseRequest, validateOutput, userPayload, estimateOutputTokens }) {
     const parsed = parseRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
     const deadlineController = new AbortController();
     const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = combineSignals([clientSignal, deadlineController.signal]);
+    const signal = completionReplayCache
+      ? deadlineController.signal
+      : combineSignals([clientSignal, deadlineController.signal]);
 
     const inputChars = kind === "name"
       ? parsed.representatives.reduce((sum, r) => sum + r.text.length, 0)
@@ -163,24 +167,13 @@ export function createThoughtTopicInsightService({
     // 用户内容全部以 JSON 数据字段包裹进 user 消息（§5.4：正文包在数据字段中，不执行其中指令）
     const userContent = JSON.stringify(userPayload(parsed));
 
-    const logId = config.aiCallLogs.enabled
-      ? adminLogStore.startAiCall({
-          deviceId,
-          purpose,
-          provider: route.provider,
-          model: route.model,
-          promptType: purpose,
-          promptVersion: "v1",
-          stream: false,
-          request: { contentLength: userContent.length, responseFormat: "json_object" },
-        })
-      : null;
-
-    let content;
-    let usage;
+    let logId = null;
+    let replaySource = "upstream";
+    let validated;
+    let usage = { inputTokens: 0, outputTokens: 0 };
     try {
       const serverPrompt = injectServerPrompt(purpose, [{ role: "user", content: userContent }]);
-      const result = await provider.complete({
+      const upstreamRequest = {
         purpose,
         messages: serverPrompt.messages,
         stream: false,
@@ -190,51 +183,117 @@ export function createThoughtTopicInsightService({
         responseFormat: { type: "json_object" },
         reasoningEffort: route.reasoningEffort,
         clientSignal: signal,
-      });
-      content = result?.choices?.[0]?.message?.content;
-      usage = normalizeUpstreamUsage(result?.usage);
+      };
+      if (config.aiCallLogs.enabled) {
+        logId = adminLogStore.startAiCall({
+          deviceId,
+          purpose,
+          provider: route.provider,
+          model: route.model,
+          promptType: purpose,
+          promptVersion: serverPrompt.promptVersion,
+          stream: false,
+          request: { contentLength: userContent.length, responseFormat: "json_object" },
+        });
+      }
+
+      const executeUpstream = async () => {
+        const result = await provider.complete(upstreamRequest);
+        const content = result?.choices?.[0]?.message?.content;
+        const upstreamUsage = normalizeUpstreamUsage(result?.usage);
+        if (typeof content !== "string" || content.trim().length === 0) {
+          throw new GatewayError("EMPTY_MODEL_RESPONSE", "Topic insight returned no content", 502);
+        }
+        const checked = validateOutput(parseModelJSON(content), parsed);
+        if (checked.malformed) {
+          const err = new GatewayError(
+            "MODEL_OUTPUT_INVALID",
+            `Topic insight output malformed: ${checked.reason}`,
+            502,
+          );
+          err.malformedReason = checked.reason;
+          err.upstreamUsage = upstreamUsage;
+          throw err;
+        }
+        return {
+          validated: checked,
+          rawUsage: result?.usage ?? null,
+          upstreamUsage,
+          finishReason: result?.choices?.[0]?.finish_reason ?? null,
+        };
+      };
+
+      const replay = completionReplayCache
+        ? await completionReplayCache.run(
+            completionReplayKey({ deviceId, subject: replaySubject, request: upstreamRequest }),
+            executeUpstream,
+            { deviceId },
+          )
+        : { result: await executeUpstream(), source: "upstream" };
+
+      replaySource = replay.source;
+      validated = replay.result.validated;
+      const isReplayed = replaySource !== "upstream";
+      if (isReplayed) {
+        onReplay?.(replaySource);
+      } else {
+        usage = replay.result.upstreamUsage;
+      }
+
       if (config.aiCallLogs.enabled && logId) {
         adminLogStore.finishAiCall(logId, {
           status: "success",
-          response: { finishReason: result?.choices?.[0]?.finish_reason ?? null },
-          usage: result?.usage ?? null,
+          replaySource: isReplayed ? replaySource : null,
+          response: {
+            finishReason: isReplayed ? `replay_${replaySource}` : replay.result.finishReason,
+          },
+          // 命中重放缓存时日志不重复记 usage，防对账重复计费
+          usage: isReplayed ? null : replay.result.rawUsage,
         });
-      }
-      if (typeof content !== "string" || content.trim().length === 0) {
-        throw new GatewayError("EMPTY_MODEL_RESPONSE", "Topic insight returned no content", 502);
       }
     } catch (error) {
       if (config.aiCallLogs.enabled && logId) {
-        adminLogStore.finishAiCall(logId, {
-          status: "error",
-          error: error instanceof GatewayError
-            ? { code: error.code, status: error.status }
-            : { code: "UPSTREAM_ERROR" },
-        });
+        if (error?.code === "MODEL_OUTPUT_INVALID" && error?.malformedReason) {
+          adminLogStore.finishAiCall(logId, {
+            status: "error",
+            error: { code: `MODEL_OUTPUT_INVALID/${error.malformedReason}`, status: 502 },
+            usage: error.upstreamUsage
+              ? {
+                  prompt_tokens: error.upstreamUsage.inputTokens,
+                  completion_tokens: error.upstreamUsage.outputTokens,
+                }
+              : null,
+          });
+        } else {
+          adminLogStore.finishAiCall(logId, {
+            status: "error",
+            error: error instanceof GatewayError
+              ? { code: error.code, status: error.status }
+              : { code: "UPSTREAM_ERROR" },
+          });
+        }
       }
-      committedMicro += estimateMicro; // usage 丢失按预留上界计
+      if (error?.upstreamUsage) {
+        usageTotal.inputTokens += error.upstreamUsage.inputTokens;
+        usageTotal.outputTokens += error.upstreamUsage.outputTokens;
+        committedMicro += costMicroForUsage(
+          error.upstreamUsage.inputTokens,
+          error.upstreamUsage.outputTokens,
+          moduleConfig.pricing,
+        );
+      } else {
+        committedMicro += estimateMicro; // usage 丢失按预留上界计
+      }
       finalize("failed", committedMicro + moderationFeeMicro());
       clearTimeout(deadlineTimer);
       throw error;
     }
 
     clearTimeout(deadlineTimer);
-    usageTotal.inputTokens += usage.inputTokens;
-    usageTotal.outputTokens += usage.outputTokens;
-    committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);
-
-    const validated = validateOutput(parseModelJSON(content), parsed);
-    if (validated.malformed) {
-      // 保留校验失败的字段原因，诊断时不需要额外上传笔记或持久化模型正文。
-      if (config.aiCallLogs.enabled && logId) {
-        adminLogStore.finishAiCall(logId, {
-          status: "error",
-          error: { code: `MODEL_OUTPUT_INVALID/${validated.reason}`, status: 502 },
-          usage: { prompt_tokens: usage.inputTokens, completion_tokens: usage.outputTokens },
-        });
-      }
-      finalize("failed", committedMicro + moderationFeeMicro());
-      throw new GatewayError("MODEL_OUTPUT_INVALID", `Topic insight output malformed: ${validated.reason}`, 502);
+    if (replaySource === "upstream") {
+      usageTotal.inputTokens += usage.inputTokens;
+      usageTotal.outputTokens += usage.outputTokens;
+      committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);
     }
 
     finalize("completed", committedMicro + moderationFeeMicro());
@@ -256,14 +315,16 @@ export function createThoughtTopicInsightService({
     };
   }
 
-  async function nameTopic({ deviceId, subjectId, body, clientSignal }) {
+  async function nameTopic({ deviceId, subjectId, replaySubject, body, clientSignal, onReplay }) {
     return run({
       kind: "name",
       purpose: "thought_topic_name_v1",
       deviceId,
       subjectId,
+      replaySubject,
       body,
       clientSignal,
+      onReplay,
       parseRequest: validateTopicNameRequest,
       validateOutput: validateTopicNameOutput,
       userPayload: (parsed) => ({ schemaVersion: parsed.schemaVersion, representatives: parsed.representatives }),
@@ -271,14 +332,16 @@ export function createThoughtTopicInsightService({
     });
   }
 
-  async function summarizeTopic({ deviceId, subjectId, body, clientSignal }) {
+  async function summarizeTopic({ deviceId, subjectId, replaySubject, body, clientSignal, onReplay }) {
     return run({
       kind: "summary",
       purpose: "thought_topic_summary_v1",
       deviceId,
       subjectId,
+      replaySubject,
       body,
       clientSignal,
+      onReplay,
       parseRequest: validateTopicSummaryRequest,
       validateOutput: validateTopicSummaryOutput,
       userPayload: (parsed) => ({

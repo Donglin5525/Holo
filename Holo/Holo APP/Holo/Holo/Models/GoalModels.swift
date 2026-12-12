@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum GoalStatus: String, Codable, CaseIterable, Identifiable {
+nonisolated enum GoalStatus: String, Codable, CaseIterable, Identifiable {
     case active
     case paused
     case completed
@@ -23,7 +23,7 @@ enum GoalStatus: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum GoalDomain: String, Codable, CaseIterable, Identifiable {
+nonisolated enum GoalDomain: String, Codable, CaseIterable, Identifiable {
     case learning
     case health
     case career
@@ -100,7 +100,7 @@ enum GoalDomain: String, Codable, CaseIterable, Identifiable {
 }
 
 /// 量化目标类型：进度怎么算
-enum GoalKind: String, Codable, CaseIterable, Identifiable {
+nonisolated enum GoalKind: String, Codable, CaseIterable, Identifiable {
     /// 过程型（默认）：拆成任务和习惯，靠行动推进
     case process
     /// 累积型：从 0 往目标攒，如跑 300km、存 5 万
@@ -133,7 +133,7 @@ enum GoalKind: String, Codable, CaseIterable, Identifiable {
 }
 
 /// 量化目标数据来源：数字从哪来
-enum GoalMetricSource: String, Codable, CaseIterable, Identifiable {
+nonisolated enum GoalMetricSource: String, Codable, CaseIterable, Identifiable {
     /// 手动记录：目标页记一笔，通用兜底
     case manual
     /// 数值习惯：挂一个数值型习惯当数据源，自动读（3b 接入）
@@ -167,7 +167,7 @@ enum GoalMetricSource: String, Codable, CaseIterable, Identifiable {
 }
 
 /// 苹果健康量化指标类型（GoalMetricSource.healthKit 使用）
-enum GoalHealthMetricKind: String, Codable, CaseIterable, Identifiable, Sendable {
+nonisolated enum GoalHealthMetricKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case bodyMass
     case bodyFatPercentage
     case stepCount
@@ -231,7 +231,7 @@ enum GoalPlanningStatus: String, Codable, Equatable {
     case cancelled
 }
 
-struct GoalTaskDraft: Codable, Equatable, Identifiable {
+nonisolated struct GoalTaskDraft: Codable, Equatable, Identifiable {
     let id: String
     var isSelected: Bool
     var title: String
@@ -240,7 +240,7 @@ struct GoalTaskDraft: Codable, Equatable, Identifiable {
     var note: String?
 }
 
-struct GoalHabitDraft: Codable, Equatable, Identifiable {
+nonisolated struct GoalHabitDraft: Codable, Equatable, Identifiable {
     let id: String
     var isSelected: Bool
     var name: String
@@ -271,7 +271,7 @@ struct GoalHabitDraft: Codable, Equatable, Identifiable {
     }
 }
 
-struct GoalDraft: Codable, Equatable, Identifiable {
+nonisolated struct GoalDraft: Codable, Equatable, Identifiable {
     let id: String
     var title: String
     var summary: String?
@@ -336,7 +336,7 @@ struct GoalDraft: Codable, Equatable, Identifiable {
 
 // MARK: - AI 草案解码兼容（外部输入边界）
 
-extension GoalDraft {
+nonisolated extension GoalDraft {
     /// AI 产出的草案 JSON 可能缺少量化字段，或将数字编码为字符串；
     /// 解码时做容错与默认值回退，不阻断规划链路
     init(from decoder: Decoder) throws {

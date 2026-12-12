@@ -136,7 +136,7 @@ nonisolated enum ThoughtTopicSummaryClient {
     }
 }
 
-extension String {
+nonisolated extension String {
     /// UTF-16 单位下的逐字子串查找（JS indexOf 语义，与后端 rangeUTF16 对齐）。
     func indexOfUTF16(_ needle: String) -> Int? {
         guard let range = range(of: needle),

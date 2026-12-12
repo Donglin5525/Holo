@@ -85,6 +85,12 @@ struct CategoryManagementView: View {
                 }
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showAddCategory) {
             AddCategorySheet(parentId: addCategoryParentId, type: transactionType) {
                 Task { await loadData() }
@@ -127,6 +133,7 @@ struct CategoryManagementView: View {
                 }
             }
         }
+        #endif
         .onChange(of: editingCategory) { _, _ in
             categoryToDelete = nil
             showDeleteConfirmation = false
@@ -142,18 +149,26 @@ struct CategoryManagementView: View {
         } message: {
             Text(errorMessage ?? "")
         }
-        .alert(String(localized: "删除「\(deleteDisplayName)」"), isPresented: $showDeleteConfirmation) {
-            Button("取消", role: .cancel) {
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirmation,
+            title: String(localized: "删除「\(deleteDisplayName)」"),
+            message: deleteConfirmSummary.isEmpty
+                ? String(localized: "删除后 30 天内可在最近删除中恢复。")
+                : deleteConfirmSummary,
+            confirmTitle: String(localized: "删除"),
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }(),
+            onCancel: {
                 categoryToDelete = nil
                 deletionSnapshot = nil
             }
-            Button("删除", role: .destructive) {
-                confirmSimpleDelete()
-            }
-        } message: {
-            Text(deleteConfirmSummary.isEmpty
-                ? String(localized: "删除后 30 天内可在最近删除中恢复。")
-                : deleteConfirmSummary)
+        ) {
+            confirmSimpleDelete()
         }
         .task {
             await loadData()
@@ -165,6 +180,88 @@ struct CategoryManagementView: View {
             Task { await loadData(showsLoading: false) }
         }
     }
+
+    #if os(macOS)
+    private enum MacCategorySheet: Identifiable {
+        case addCategory
+        case editCategory(Category)
+        case deletionImpact
+
+        var id: String {
+            switch self {
+            case .addCategory: return "addCategory"
+            case .editCategory(let c): return "edit-\(c.id.uuidString)"
+            case .deletionImpact: return "deletionImpact"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacCategorySheet?> {
+        Binding(
+            get: {
+                if showAddCategory { return .addCategory }
+                if let c = editingCategory { return .editCategory(c) }
+                if showDeletionImpact { return .deletionImpact }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showAddCategory { showAddCategory = false; return }
+                if editingCategory != nil { editingCategory = nil; return }
+                if showDeletionImpact { showDeletionImpact = false; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacCategorySheet) -> some View {
+        switch sheet {
+        case .addCategory:
+            AddCategorySheet(parentId: addCategoryParentId, type: transactionType) {
+                Task { await loadData() }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 460, idealHeight: 540)
+        case .editCategory(let category):
+            EditCategorySheet(category: category) {
+                Task { await loadData() }
+            }
+            .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 460, idealHeight: 540)
+        case .deletionImpact:
+            if let snapshot = deletionSnapshot {
+                Group {
+                    if snapshot.isSecondary {
+                        CategoryDeletionImpactView(
+                            snapshot: snapshot,
+                            sourceName: deleteDisplayName,
+                            sourceIcon: deleteDisplayIcon,
+                            sourceColor: deleteDisplayColor,
+                            sourceType: deleteDisplayType
+                        ) {
+                            HoloToastCenter.shared.show(String(localized: "已删除，30 天内可从最近删除恢复"), type: .success)
+                            categoryToDelete = nil
+                            deletionSnapshot = nil
+                            Task { await loadData() }
+                        }
+                    } else {
+                        PrimaryCategoryDispositionView(
+                            snapshot: snapshot,
+                            sourceName: deleteDisplayName,
+                            sourceIcon: deleteDisplayIcon,
+                            sourceColor: deleteDisplayColor,
+                            sourceType: deleteDisplayType
+                        ) {
+                            HoloToastCenter.shared.show(String(localized: "已删除，30 天内可从最近删除恢复"), type: .success)
+                            categoryToDelete = nil
+                            deletionSnapshot = nil
+                            Task { await loadData() }
+                        }
+                    }
+                }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+            }
+        }
+    }
+    #endif
     
     private var typePicker: some View {
         Picker("类型", selection: $transactionType) {
@@ -240,11 +337,26 @@ struct CategoryManagementView: View {
                             }
                         }
                     }
+                    .contextMenu {
+                        if !parent.isSystem {
+                            Button {
+                                editingCategory = parent
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
+                                Task { await prepareDelete(parent) }
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                    }
                 }
                 .onMove(perform: moveTopLevelCategories)
             } header: {
                 sortingHint
             }
+            .listRowBackground(Color.holoToolSurface)
             if !isSorting {
                 Button {
                     openAddTopLevelCategory()
@@ -255,6 +367,7 @@ struct CategoryManagementView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.holoToolSurface)
             }
         }
         .categorySortingMode(isSorting)
@@ -464,6 +577,20 @@ struct CategoryManagementView: View {
                             }
                         }
                     }
+                    .contextMenu {
+                        if !child.isSystem {
+                            Button {
+                                editingCategory = child
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
+                                Task { await prepareDelete(child) }
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                    }
                 }
                 .onMove { source, destination in
                     moveSubCategories(parentID: parent.id, from: source, to: destination)
@@ -471,6 +598,7 @@ struct CategoryManagementView: View {
             } header: {
                 sortingHint
             }
+            .listRowBackground(Color.holoToolSurface)
             if !isSorting {
                 Button {
                     openAddSubCategory(parent)
@@ -481,6 +609,7 @@ struct CategoryManagementView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.holoToolSurface)
             }
         }
         .categorySortingMode(isSorting)
@@ -671,12 +800,12 @@ struct AddCategorySheet: View {
 
     @State private var name = ""
     @State private var iconName = "tag.fill"
-    @State private var selectedColorHex = "#13A4EC"
+    @State private var selectedColorHex = HoloEntityPalette.terracotta.lightHex
     @State private var parentCategory: Category?
     @State private var isSaving = false
     @State private var showDismissAlert: Bool = false
 
-    private let presetColors = ["#13A4EC", "#10B981", "#F97316", "#EC4899", "#6366F1", "#64748B"]
+    private let presetColors = HoloEntityPalette.presetHexes
 
     var body: some View {
         NavigationStack {
@@ -689,34 +818,30 @@ struct AddCategorySheet: View {
                                 .foregroundColor(.holoTextPrimary)
                         }
                     }
+                    .listRowBackground(Color.holoToolSurface)
                 }
 
                 Section("分类名称") {
                     TextField("请输入名称", text: $name)
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 Section("图标") {
                     UnifiedIconGrid(currentIcon: iconName, emojiPaneMaxHeight: 420) { iconName = $0 }
                         .padding(.vertical, 8)
                 }
+                .listRowBackground(Color.holoToolSurface)
 
                 Section("颜色") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
-                        ForEach(presetColors, id: \.self) { hex in
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .frame(width: 36, height: 36)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(selectedColorHex == hex ? Color.primary : .clear, lineWidth: 2)
-                                )
-                                .onTapGesture { selectedColorHex = hex }
-                        }
+                    HoloColorPaletteGrid(selectedHex: selectedColorHex, dotSize: 36) { hex in
+                        selectedColorHex = hex
                     }
+                    .padding(.vertical, 4)
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(parentId != nil ? String(localized: "新增二级分类") : String(localized: "新增一级分类"))
             #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
@@ -724,7 +849,7 @@ struct AddCategorySheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
-                        if !name.trimmingCharacters(in: .whitespaces).isEmpty {
+                        if hasUnsavedChanges {
                             showDismissAlert = true
                         } else {
                             dismiss()
@@ -748,10 +873,19 @@ struct AddCategorySheet: View {
                     }
                 }
             }
-            .unsavedChangesAlert(isPresented: $showDismissAlert) {
-                dismiss()
-            }
         }
+        .interactiveDismissDisabled(hasUnsavedChanges || isSaving)
+        .sheetDismissGuard {
+            guard !isSaving else { return }
+            if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
+        }
+        .unsavedChangesAlert(isPresented: $showDismissAlert) {
+            dismiss()
+        }
+    }
+
+    private var hasUnsavedChanges: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func saveCategory() {
@@ -806,6 +940,7 @@ struct EditCategorySheet: View {
                 Section("分类名称") {
                     TextField("名称", text: $name)
                 }
+                .listRowBackground(Color.holoToolSurface)
                 Section("图标") {
                     HStack(spacing: HoloSpacing.md) {
                         CategoryIconBadge(iconName: iconName, color: category.swiftUIColor, diameter: 44)
@@ -830,9 +965,10 @@ struct EditCategorySheet: View {
                     UnifiedIconGrid(currentIcon: iconName, emojiPaneMaxHeight: 420) { iconName = $0 }
                         .padding(.vertical, 8)
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoBackground)
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle("编辑分类")
             #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
@@ -860,6 +996,15 @@ struct EditCategorySheet: View {
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
                 }
+            }
+        }
+        .interactiveDismissDisabled((name != category.name || iconName != category.icon) || isSaving)
+        .sheetDismissGuard {
+            guard !isSaving else { return }
+            if name != category.name || iconName != category.icon {
+                showDismissAlert = true
+            } else {
+                dismiss()
             }
         }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {

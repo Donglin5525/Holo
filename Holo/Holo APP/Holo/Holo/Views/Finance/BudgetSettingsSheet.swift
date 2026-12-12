@@ -250,14 +250,6 @@ struct BudgetSettingsSheet: View {
             } message: {
                 Text(errorMessage)
             }
-            .alert("确认删除", isPresented: $showDeleteConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("删除", role: .destructive) {
-                    deleteBudget()
-                }
-            } message: {
-                Text("确定要删除该预算吗？删除后预算追踪将停止。")
-            }
             .onAppear {
                 // 加载分类列表（同步 Core Data fetch）
                 let request = Category.fetchRequest()
@@ -286,6 +278,14 @@ struct BudgetSettingsSheet: View {
                     startDate = FinancePeriodSettings.shared.currentCycleStart
                 }
             }
+        }
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirm,
+            title: String(localized: "确认删除"),
+            message: String(localized: "确定要删除该预算吗？删除后预算追踪将停止。"),
+            confirmTitle: String(localized: "删除")
+        ) {
+            deleteBudget()
         }
     }
 

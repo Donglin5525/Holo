@@ -67,6 +67,27 @@ export function createEntitlementStore(db, { now = () => new Date() } = {}) {
       const row = countOtherActive.get(originalTransactionId, deviceId, now().toISOString());
       return Number(row?.count ?? 0);
     },
+
+    /// 查询一组关联设备中最优的有效 Plus 权益（用于同一 Apple ID 跨端共享会员）
+    getBestActiveByDeviceIds(deviceIds) {
+      if (!Array.isArray(deviceIds) || deviceIds.length === 0) return null;
+      let best = null;
+      for (const id of deviceIds) {
+        const candidate = this.get(id);
+        guardPlusCandidate: if (candidate.isPlusActive) {
+          if (!best) {
+            best = { ...candidate, ownerDeviceId: id };
+            break guardPlusCandidate;
+          }
+          const bestExpiry = best.expiresAt ? new Date(best.expiresAt).getTime() : Infinity;
+          const nextExpiry = candidate.expiresAt ? new Date(candidate.expiresAt).getTime() : Infinity;
+          if (nextExpiry > bestExpiry) {
+            best = { ...candidate, ownerDeviceId: id };
+          }
+        }
+      }
+      return best;
+    },
   };
 }
 

@@ -36,13 +36,15 @@ final class ScheduleSyncEngine {
         observers.append(NotificationCenter.default.addObserver(
             forName: .todoDataDidChange, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.scheduleReconcile() }
+            let owner = self
+            Task { @MainActor in owner?.scheduleReconcile() }
         })
         // 系统日历变化（含用户在日历 App 改 Holo 日历事件）→ 对账
         observers.append(NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.scheduleReconcile() }
+            let owner = self
+            Task { @MainActor in owner?.scheduleReconcile() }
         })
     }
 

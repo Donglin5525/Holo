@@ -87,8 +87,13 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
     case rejectWealth = "reject.wealth"
     case rejectPending = "reject.pending"
     case rejectFailedPayment = "reject.failedPayment"
+    /// 消费账单已全额退款（契约 v5，2026-12-02）：净支出为 0 不记账，与「已退回的转账」同口径
+    case rejectFullyRefunded = "reject.fullyRefunded"
     case rejectForeignCurrency = "reject.foreignCurrency"
     case rejectUnrelated = "reject.unrelated"
+    /// 入口未收到有效图片或本地图片解码失败（2026-12-03 线上实锤：快捷指令误把「获取方向」文本传进来时
+    /// 原先复用 rejectInvalidImage 误报成「没认出可靠的金额」，现拆开明确提示检查快捷指令连接）
+    case rejectImageUnreadable = "reject.imageUnreadable"
     case rejectInvalidImage = "reject.invalidImage"
     // ---- 失败类 ----
     case failureNetwork = "failure.network"
@@ -116,10 +121,14 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
             return String(localized: "订单还没支付。支付完成后再试一次。")
         case .rejectFailedPayment:
             return String(localized: "支付没有完成或已取消，不记账。")
+        case .rejectFullyRefunded:
+            return String(localized: "这笔订单已全额退款，不用记账。")
         case .rejectForeignCurrency:
             return String(localized: "这是外币消费，目前只支持人民币记账。")
         case .rejectUnrelated:
             return String(localized: "这张图里没有能记账的内容。")
+        case .rejectImageUnreadable:
+            return String(localized: "没有收到有效图片，未入账。请检查快捷指令是否已添加并连接「截屏」。")
         case .rejectInvalidImage:
             return String(localized: "没认出可靠的金额，没有入账。截图仍在照片里，可以拍清楚些再试。")
         default:
@@ -195,7 +204,7 @@ struct ReceiptBookingReceipt: Sendable {
 
 /// 逐笔复核快照（2026-09-19 一图多笔）：每笔独立幂等键与解析上下文。
 /// 账户/科目/项目最终解析在复核确认时按笔完成。
-struct ReceiptReviewItemSnapshot: Sendable, Equatable {
+nonisolated struct ReceiptReviewItemSnapshot: Sendable, Equatable {
     /// 稳定条目键（transaction:0/1/…），复核确认与自动写共用（§25.2）
     let itemKey: String
     let amountText: String
@@ -221,7 +230,7 @@ struct ReceiptReviewItemSnapshot: Sendable, Equatable {
 
 /// 待复核快照：一张图一个草案，内含全部待确认笔；只存必要纯值字段，
 /// 不存图片与完整 OCR 正文（方案 §25.1）
-struct ReceiptReviewSnapshot: Sendable, Equatable {
+nonisolated struct ReceiptReviewSnapshot: Sendable, Equatable {
     let draftID: UUID
     /// 整单级原因（reviewMultipleTransactions/账户选择失效等）
     let reasons: [ReceiptBookingReason]

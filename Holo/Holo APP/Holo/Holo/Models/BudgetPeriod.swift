@@ -8,7 +8,7 @@
 import Foundation
 
 /// 预算周期类型
-enum BudgetPeriod: String, CaseIterable, Identifiable {
+nonisolated enum BudgetPeriod: String, CaseIterable, Identifiable {
     case week = "week"
     case month = "month"
     case year = "year"

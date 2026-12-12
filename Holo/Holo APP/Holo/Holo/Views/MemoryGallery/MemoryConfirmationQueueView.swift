@@ -15,6 +15,10 @@ struct MemoryConfirmationQueueView: View {
     /// 队列清空时回调。
     var onQueueDrained: (() -> Void)? = nil
 
+    /// true = 在外层导航栈内被推入（弹层里「进入页面」，不再叠第二个抽屉）：
+    /// 不自带 NavigationStack、不显示「返回」文字钮，用系统返回；false = 自带导航栈的弹层。
+    var isPushed = false
+
     @Environment(\.dismiss) private var dismiss
 
     @State private var records: [HoloMemoryRecord] = []
@@ -25,65 +29,76 @@ struct MemoryConfirmationQueueView: View {
     @State private var selectedRecord: HoloMemoryRecord?
 
     var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                    if !hasLoaded {
-                        // 首帧占位，避免空态闪现
-                        Color.clear.frame(height: 200)
-                    } else if loadFailed {
-                        failureCard
-                    } else if records.isEmpty {
-                        drainedCard
-                    } else {
-                        Text("Holo 从你的记录里总结出了下面这些。点「对」或「不对」就好，确认后 Holo 回答会更准。")
-                            .font(.holoCaption)
-                            .foregroundColor(.holoTextSecondary)
-                            .padding(.horizontal, HoloSpacing.xs)
-
-                        ForEach(records) { record in
-                            confirmCard(record)
-                        }
-                    }
-                    Spacer(minLength: HoloSpacing.xxl)
-                }
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.top, HoloSpacing.sm)
+        // 推入模式复用外层导航栈；弹层模式自带 NavigationStack
+        Group {
+            if isPushed {
+                queueContent
+            } else {
+                NavigationStack { queueContent }
             }
-            .background(Color.holoBackground)
-            .navigationTitle(
-                !hasLoaded ? String(localized: "待确认") : records.isEmpty ? String(localized: "都确认完了") : String(localized: "待确认 \(records.count) 条")
-            )
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
+        }
+        .task { await load() }
+    }
+
+    private var queueContent: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: HoloSpacing.md) {
+                if !hasLoaded {
+                    // 首帧占位，避免空态闪现
+                    Color.clear.frame(height: 200)
+                } else if loadFailed {
+                    failureCard
+                } else if records.isEmpty {
+                    drainedCard
+                } else {
+                    Text("Holo 从你的记录里总结出了下面这些。点「对」或「不对」就好，确认后 Holo 回答会更准。")
+                        .font(.holoCaption)
+                        .foregroundColor(.holoTextSecondary)
+                        .padding(.horizontal, HoloSpacing.xs)
+
+                    ForEach(records) { record in
+                        confirmCard(record)
+                    }
+                }
+                Spacer(minLength: HoloSpacing.xxl)
+            }
+            .padding(.horizontal, HoloSpacing.lg)
+            .padding(.top, HoloSpacing.sm)
+        }
+        .background(Color.holoBackground)
+        .navigationTitle(
+            !hasLoaded ? String(localized: "待确认") : records.isEmpty ? String(localized: "都确认完了") : String(localized: "待确认 \(records.count) 条")
+        )
+        #if canImport(UIKit)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            if !isPushed {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("返回") { dismiss() }
                         .foregroundColor(.holoPrimary)
                 }
-                ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                    if !records.isEmpty {
-                        Button("稍后再说") { dismiss() }
-                            .foregroundColor(.holoTextSecondary)
-                    }
-                }
             }
-            .overlay(alignment: .top) {
-                if let notice {
-                    MemoryNoticeToast(text: notice) { self.notice = nil }
-                        .padding(.top, 8)
-                }
-            }
-            .sheet(item: $selectedRecord) { record in
-                NavigationStack {
-                    HoloMemoryRecordDetailView(record: record) { change in
-                        applyDetailChange(change)
-                    }
+            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
+                if !records.isEmpty {
+                    Button("稍后再说") { dismiss() }
+                        .foregroundColor(.holoTextSecondary)
                 }
             }
         }
-        .task { await load() }
+        .overlay(alignment: .top) {
+            if let notice {
+                MemoryNoticeToast(text: notice) { self.notice = nil }
+                    .padding(.top, 8)
+            }
+        }
+        .sheet(item: $selectedRecord) { record in
+            NavigationStack {
+                HoloMemoryRecordDetailView(record: record) { change in
+                    applyDetailChange(change)
+                }
+            }
+        }
     }
 
     // MARK: - 卡片

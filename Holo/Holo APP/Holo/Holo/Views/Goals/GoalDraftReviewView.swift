@@ -113,14 +113,15 @@ struct GoalDraftReviewView: View {
                         .fontWeight(.semibold)
                 }
             }
-            .confirmationDialog("放弃这次目标计划？", isPresented: $showCancelConfirm, titleVisibility: .visible) {
-                Button("放弃", role: .destructive) {
-                    onCancel()
-                    dismiss()
-                }
-                Button("继续编辑", role: .cancel) {}
-            } message: {
-                Text("未保存的目标计划会丢失。")
+            .holoBottomConfirm(
+                isPresented: $showCancelConfirm,
+                title: String(localized: "放弃这次目标计划？"),
+                message: String(localized: "未保存的目标计划会丢失。"),
+                cancelTitle: String(localized: "继续编辑"),
+                confirmTitle: String(localized: "放弃")
+            ) {
+                onCancel()
+                dismiss()
             }
             .safeAreaInset(edge: .bottom) {
                 bottomActions

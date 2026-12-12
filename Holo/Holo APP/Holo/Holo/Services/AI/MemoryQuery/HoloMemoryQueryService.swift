@@ -35,7 +35,7 @@ extension CoreDataHoloMemoryRepository: HoloMemoryQueryStore {
 }
 #endif
 
-struct HoloMemoryQueryContext: Equatable, Sendable {
+nonisolated struct HoloMemoryQueryContext: Equatable, Sendable {
     var route: HoloMemoryQueryRoute
     var answerAuthority: HoloMemoryAnswerAuthority
     var records: [HoloMemoryRecord]
@@ -44,26 +44,38 @@ struct HoloMemoryQueryContext: Equatable, Sendable {
     var refreshDecision: HoloMemoryRefreshDecision
 }
 
-struct HoloMemoryQueryService: Sendable {
+/// 必须保持 nonisolated：工程默认主线程隔离下，主线程隔离的 struct 里存 @Sendable 异步闭包、
+/// 再在自己的方法里调用，Swift 6.2.4 会把调用约定编错位——闭包收到的参数不是业务参数，
+/// 且不崩溃、静默失效（2026-12-02 实锤，见 HoloMemoryConsumerPolicyIntegrationTests 的参数断言）。
+nonisolated struct HoloMemoryQueryService: Sendable {
     typealias AnsweringAllowed = @Sendable (HoloMemoryAnswerConsumer) async -> Bool
+    /// 返回「全部业务来源证据均已失效（已删除/已排除/撤权）」、不应注入 AI 的记忆 ID 集合。
+    /// 纯基础类型签名，确保 HOLO_MEMORY_STANDALONE 独立编译目标零外部依赖。
+    typealias DeadSourceRecordIDsProvider = @Sendable ([HoloMemoryRecord]) async -> Set<String>
 
     private let store: any HoloMemoryQueryStore
     private let answeringAllowed: AnsweringAllowed
     private let refreshCoordinator: HoloMemoryRefreshCoordinator
+    private let deadSourceRecordIDsProvider: DeadSourceRecordIDsProvider?
 
     init(
         store: any HoloMemoryQueryStore,
         answeringAllowed: @escaping AnsweringAllowed,
-        refreshCoordinator: HoloMemoryRefreshCoordinator
+        refreshCoordinator: HoloMemoryRefreshCoordinator,
+        deadSourceRecordIDsProvider: DeadSourceRecordIDsProvider? = nil
     ) {
         self.store = store
         self.answeringAllowed = answeringAllowed
         self.refreshCoordinator = refreshCoordinator
+        self.deadSourceRecordIDsProvider = deadSourceRecordIDsProvider
     }
 
     #if !HOLO_MEMORY_STANDALONE
     static func live() async throws -> HoloMemoryQueryService {
         let repository = try await HoloMemoryRuntime.shared.repository()
+        let verifier = HoloKnowledgeCoreDataSourceVerifier(
+            businessContainer: CoreDataStack.shared.persistentContainer
+        )
         return HoloMemoryQueryService(
             store: repository,
             answeringAllowed: { consumer in
@@ -71,8 +83,35 @@ struct HoloMemoryQueryService: Sendable {
                     HoloMemoryAccessPolicy.current.answeringDecision(for: consumer) == .allowed
                 }
             },
-            refreshCoordinator: .live
+            refreshCoordinator: .live,
+            deadSourceRecordIDsProvider: { records in
+                await Self.findDeadSourceRecordIDs(in: records, verifier: verifier)
+            }
         )
+    }
+
+    private static func findDeadSourceRecordIDs(
+        in records: [HoloMemoryRecord],
+        verifier: HoloKnowledgeCoreDataSourceVerifier
+    ) async -> Set<String> {
+        let recordsWithEvidence = records.filter { !$0.evidenceRefs.isEmpty }
+        guard !recordsWithEvidence.isEmpty else { return [] }
+        let statuses = await verifier.verifyBatch(recordsWithEvidence.flatMap(\.evidenceRefs))
+        var deadIDs = Set<String>()
+        for record in recordsWithEvidence {
+            let allDead = record.evidenceRefs.allSatisfy { ref in
+                switch statuses[ref.id] {
+                case .deleted, .excluded, .permissionRevoked:
+                    return true
+                default:
+                    return false
+                }
+            }
+            if allDead {
+                deadIDs.insert(record.id)
+            }
+        }
+        return deadIDs
     }
     #endif
 
@@ -127,9 +166,21 @@ struct HoloMemoryQueryService: Sendable {
             return $0.1 > $1.1
         }
 
+        // 来源存活核验只查入选候选池（名额的 3 倍），不扩大聊天关键路径上的查库量。
+        let candidatePool = ranked.prefix(maxRecords * 3)
+        let deadRecordIDs: Set<String>
+        if let deadSourceRecordIDsProvider, !candidatePool.isEmpty {
+            deadRecordIDs = await deadSourceRecordIDsProvider(candidatePool.map(\.0))
+        } else {
+            deadRecordIDs = []
+        }
+        let liveRanked = deadRecordIDs.isEmpty
+            ? ranked
+            : ranked.filter { !deadRecordIDs.contains($0.0.id) }
+
         var selected: [HoloMemoryRecord] = []
         var usedTokens = 0
-        for (record, _) in ranked.prefix(max(0, maxRecords)) {
+        for (record, _) in liveRanked.prefix(max(0, maxRecords)) {
             let cost = estimatedTokens(for: record)
             guard usedTokens + cost <= max(0, tokenBudget) else { continue }
             selected.append(record)

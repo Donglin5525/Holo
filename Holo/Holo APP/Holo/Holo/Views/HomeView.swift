@@ -25,10 +25,16 @@ struct HomeView: View {
     /// 当前窗口宽度（v2 断点判断用，旋转自动刷新）
     @Environment(\.holoContentWidth) private var holoContentWidth
     @Environment(\.horizontalSizeClass) private var homeSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// iPad v2 骨架：侧边栏是否在位（regular 宽度，即 iPad 全屏全部形态）
+    /// iPad v2 骨架：侧边栏是否在位。与 ContentView 同一口径（单一事实源 `HoloAdaptiveLayout.usesSidebarShell`）：
+    /// iPad 设备恒 true——分屏窄窗的 size class 落到 compact 时壳层仍是侧边栏，
+    /// 这里若按宽度判定会误回 iPhone 路径，侧边栏目的地就不路由；iPhone 恒 false。
     private var useIPadSidebar: Bool {
-        HoloAdaptiveLayout.isRegularWidth(homeSizeClass)
+        HoloAdaptiveLayout.usesSidebarShell(
+            isPad: HoloAdaptiveLayout.isPadDevice,
+            isRegularWidth: HoloAdaptiveLayout.isRegularWidth(homeSizeClass)
+        )
     }
 
     /// iPad 侧边栏选中的目的地（iPhone 下为常量绑定，不参与任何逻辑）
@@ -38,15 +44,14 @@ struct HomeView: View {
         _sidebarSelection = sidebarSelection
     }
 
-    /// 是否展示轻量新人引导
-    @State private var showOnboarding: Bool = false
+    /// 新手引导 V6「选一扇门」全局协调器（宿主在 ContentView 根层，首页只读显隐以暂停背景动效与触发首启检查）
+    @ObservedObject private var onboardingCoordinator = OnboardingDoorFlowCoordinator.shared
 
-    /// 是否播放首页三步导览（V1 引导结束后自动一次，或设置页「重看新手引导」手动触发）
-    @State private var showHomeCoachTour: Bool = false
+    /// 1.2.2 首页默认切月相聚光灯引导协调器
+    @ObservedObject private var moonPhaseCoach = HomeMoonPhaseCoachCoordinator.shared
+    @State private var pendingSettingsDestination: SettingsView.InitialDestination? = nil
 
-    /// 欢迎笔记推迟的三步导览：完成引导先跳笔记，笔记送达（pending 清除）后
-    /// 回到首页再接导览；未送达（没打开编辑器就退出想法模块）则继续等送达
-    @State private var welcomeNoteDeferredTour: Bool = false
+    /// 是否播放首页三步导览（设置页「重看新手引导」手动触发）
 
     /// 首页推送通道服务
     @ObservedObject private var scheduleService = HomeScheduleService.shared
@@ -213,6 +218,9 @@ struct HomeView: View {
                 .onChange(of: homeMotionIsVisible, initial: true) { _, visible in
                     scheduleService.setPresentationVisible(visible)
                 }
+                .onChange(of: todayViewModelIsVisible, initial: true) { _, visible in
+                    todayViewModel.setPresentationVisible(visible)
+                }
                 .zIndex(0)
 
             // 每个模块首次进入时挂载，之后仅隐藏、不销毁：侧边栏往返切换只翻转
@@ -240,17 +248,33 @@ struct HomeView: View {
                 }
             }
 
-            // iPad v2 骨架：设置 / 个人页面层（侧边栏目的地，与常驻模块同款转场，
-            // 不再走 sheet——窄弹窗形态只保留给 iPhone）。
-            // 表单页内容限宽居中（表单全宽行长过长），两侧透 ZStack 背景色。
+            // iPad 纸本工作台 v3：设置 / 个人页面层（双栏就绪时全宽铺满，窄窗居中限宽）
             if showSettingsPage {
-                SettingsView(onClose: { sidebarSelection = .today })
-                    .holoContentColumn(paintsBackground: false)
-                    .transition(.holoScreenTransition)
-                    .zIndex(200)
+                if HoloLayoutPolicy.isSplitReady(contentWidth: holoContentWidth) {
+                    SettingsView(
+                        onClose: {
+                            pendingSettingsDestination = nil
+                            sidebarSelection = .today
+                        },
+                        initialDestination: pendingSettingsDestination
+                    )
+                        .transition(.holoScreenTransition)
+                        .zIndex(200)
+                } else {
+                    SettingsView(
+                        onClose: {
+                            pendingSettingsDestination = nil
+                            sidebarSelection = .today
+                        },
+                        initialDestination: pendingSettingsDestination
+                    )
+                        .holoContentColumn(paintsBackground: false)
+                        .transition(.holoScreenTransition)
+                        .zIndex(200)
+                }
             }
             if showPersonalPage {
-                PersonalView(
+                let personalLayer = PersonalView(
                     onPlanGoal: {
                         showPersonalPage = false
                         sidebarSelection = .today
@@ -274,9 +298,16 @@ struct HomeView: View {
                     pushWeeklyReviewOpen: $pushWeeklyReviewOpen,
                     onClose: { sidebarSelection = .today }
                 )
-                .holoContentColumn(paintsBackground: false)
-                .transition(.holoScreenTransition)
-                .zIndex(201)
+                if HoloLayoutPolicy.isSplitReady(contentWidth: holoContentWidth) {
+                    personalLayer
+                        .transition(.holoScreenTransition)
+                        .zIndex(201)
+                } else {
+                    personalLayer
+                        .holoContentColumn(paintsBackground: false)
+                        .transition(.holoScreenTransition)
+                        .zIndex(201)
+                }
             }
 
             // 首次记录庆祝浮层：盖在常驻模块（含 AI 对话）之上——第一笔常在对话中产生
@@ -292,12 +323,6 @@ struct HomeView: View {
                 )
                 .zIndex(300)
                 .transition(.opacity)
-            }
-        }
-        // 首页三步聚光灯导览：挂在根 ZStack 上，覆盖首页内容与常驻模块
-        .coachMarkTour(isPresented: showHomeCoachTour, steps: HomeCoachTour.steps) {
-            withAnimation(HoloAnimation.standard) {
-                showHomeCoachTour = false
             }
         }
         // 常驻层所有模块共用同一个 root hosting controller：
@@ -334,13 +359,7 @@ struct HomeView: View {
                    HoloSidebarDestination(rawValue: sidebarSelection.rawValue)?.activeScreen != nil {
                     sidebarSelection = .today
                 }
-                // 欢迎笔记读完回首页：接续被推迟的三步导览。pending 已清 =
-                // 编辑器真正打开过（送达）；没打开就退出想法模块的不播，
-                // 下次启动 onAppear 继续把笔记送达。
-                if welcomeNoteDeferredTour, !WelcomeNoteSeed.isPendingPresentation {
-                    welcomeNoteDeferredTour = false
-                    startHomeCoachTourIfNeeded()
-                }
+                evaluateMoonPhaseCoachIfNeeded()
             }
             // 进入任一模块时复位右滑标记，保证下次退出用默认的下滑转场
             if newValue != nil {
@@ -387,52 +406,12 @@ struct HomeView: View {
             wasEmptyAtLaunch = !NewUserActivationState.hasAnyRecord()
             refreshFirstStepCard()
         }
-        // 轻量新人引导（欢迎笔记优先：完成引导先深链读笔记，读完回首页再接三步导览）
-        #if canImport(UIKit)
-        .fullScreenCover(isPresented: $showOnboarding, onDismiss: {
-            if WelcomeNoteSeed.isPendingPresentation {
-                welcomeNoteDeferredTour = true
-                presentWelcomeNoteIfNeeded()
-            } else {
-                startHomeCoachTourIfNeeded()
-            }
-            // 引导完成（或跳过）后行动卡才具备出现条件
-            refreshFirstStepCard()
-        }) {
-            HoloLightweightOnboardingView { choice in
-                // 整体跳过引导的用户不强制跳欢迎笔记（尊重跳过），笔记仍在想法列表顶部
-                if choice != .skippedOnboarding {
-                    WelcomeNoteSeed.markPendingPresentation()
-                }
-                showOnboarding = false
-            }
-            .holoContentColumn()
-        }
-        #else
-                .sheet(isPresented: $showOnboarding, onDismiss: {
-            if WelcomeNoteSeed.isPendingPresentation {
-                welcomeNoteDeferredTour = true
-                presentWelcomeNoteIfNeeded()
-            } else {
-                startHomeCoachTourIfNeeded()
-            }
-            // 引导完成（或跳过）后行动卡才具备出现条件
-            refreshFirstStepCard()
-        }) {
-            HoloLightweightOnboardingView { choice in
-                // 整体跳过引导的用户不强制跳欢迎笔记（尊重跳过），笔记仍在想法列表顶部
-                if choice != .skippedOnboarding {
-                    WelcomeNoteSeed.markPendingPresentation()
-                }
-                showOnboarding = false
-            }
-            .holoContentColumn()
-        }
-        #endif
         // 设置页面（Sheet 形式）
-        .sheet(isPresented: $showSettingsView) {
+        .sheet(isPresented: $showSettingsView, onDismiss: {
+            pendingSettingsDestination = nil
+        }) {
             LazyView {
-                SettingsView()
+                SettingsView(initialDestination: pendingSettingsDestination)
             }
         }
         // 今日看板（Full Screen Cover：临时展开层，不参与跨模块跳转，保留 cover）
@@ -631,6 +610,8 @@ struct HomeView: View {
         .onAppear {
             let hadPendingDeepLink = deepLinkState.pendingTarget != nil
             handleDeepLink()
+            // 先于新手引导判定锁定资格，确保全新安装用户走完首启引导后不误弹 1.2.2 老用户蒙版
+            moonPhaseCoach.resolveEligibilityAtLaunch()
             guard !hadPendingDeepLink else { return }
             #if DEBUG
             // 模拟器无头走查：启动直达财务模块（-HoloOpenFinance，idb 不可用时的导航通道）
@@ -639,17 +620,18 @@ struct HomeView: View {
                 return
             }
             #endif
-            if LightweightOnboardingSettings.shouldPresent(deepLinkPending: false) {
-                showOnboarding = true
-            } else if WelcomeNoteSeed.isPendingPresentation {
-                // 中断续跳：上次完成引导但欢迎笔记未送达（杀 App/来电中断），必达
-                welcomeNoteDeferredTour = true
-                presentWelcomeNoteIfNeeded()
-            } else {
-                // 中断兜底：三步导览未看过的在回首页时补播（hasSeen 幂等）
-                startHomeCoachTourIfNeeded()
+            onboardingCoordinator.presentInitialIfNeeded(deepLinkPending: false)
+            DispatchQueue.main.async {
+                evaluateMoonPhaseCoachIfNeeded()
             }
         }
+        .onChange(of: onboardingCoordinator.isPresented) { _, presented in
+            if !presented {
+                refreshFirstStepCard()
+                evaluateMoonPhaseCoachIfNeeded()
+            }
+        }
+        .modifier(moonPhaseCoachLifecycleModifier)
         // 监听 Deep Link：热启动/后台时 onChange 检测变化
         .onChange(of: deepLinkState.pendingTarget) { _, _ in
             handleDeepLink()
@@ -663,6 +645,7 @@ struct HomeView: View {
         // 硬件键盘 Cmd 快捷键（iPad 适配 D3）：按当前常驻模块分流响应。
         // 注意：HomeView 只在「今天」主 tab 存活，对话/我的 tab 下这些事件无响应。
         .onReceive(HoloShortcutBus.shared.$lastEvent) { event in
+            guard !onboardingCoordinator.isPresented else { return }
             guard let event else { return }
             handleShortcut(event.action)
         }
@@ -671,16 +654,13 @@ struct HomeView: View {
             guard useIPadSidebar else { return }
             routeSidebarSelection(newDestination)
         }
-        // 设置页「重看新手引导」：先退回首页（导览锚点都在首页上），再播放导览
-        .onReceive(NotificationCenter.default.publisher(for: .replayHomeCoachTour)) { _ in
-            replayHomeCoachTour()
-        }
         // 数据刷新只更新行动卡；庆祝只接收手动保存事件，避免云同步触发。
         .onReceive(
             NotificationCenter.default.publisher(for: .financeDataDidChange)
                 .merge(with: NotificationCenter.default.publisher(for: .todoDataDidChange))
                 .merge(with: NotificationCenter.default.publisher(for: .habitDataDidChange))
                 .merge(with: NotificationCenter.default.publisher(for: .thoughtDataDidChange))
+                .merge(with: NotificationCenter.default.publisher(for: .goalDataDidChange))
         ) { _ in
             if showFirstStepCard {
                 refreshFirstStepCard()
@@ -691,54 +671,12 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - 首页导览触发
+    // MARK: - 新用户激活（第一步行动条 + 首次记录庆祝）
 
-    /// 直达预置欢迎笔记（完成引导/中断续跳）。必达语义：pending 直到编辑器真正
-    /// 打开才清（ThoughtEditorView onAppear ack），中途杀 App 下次启动继续跳。
-    /// 延迟等 onboarding cover 的 dismissal 动画落定——SwiftUI 同窗同时刻只呈现
-    /// 一个 cover，被挡的呈现会静默丢弃（识图复核页同款时序）。
-    private func presentWelcomeNoteIfNeeded() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            guard WelcomeNoteSeed.isPendingPresentation else { return }
-            guard WelcomeNoteSeed.isNoteAlive() else {
-                // 笔记不存在（被删/种子异常）：清标记防残留，导览照常接续
-                WelcomeNoteSeed.acknowledgePresentation()
-                welcomeNoteDeferredTour = false
-                startHomeCoachTourIfNeeded()
-                return
-            }
-            deepLinkState.navigate(to: .thoughtDetail(thoughtId: WelcomeNoteSeed.noteId))
-        }
-    }
-
-    /// V1 引导结束（完成或跳过）后触发一次首页导览。
-    /// 开始即落盘：中途杀 App 也不会下次重放（首启导览体验只来一次）。
-    private func startHomeCoachTourIfNeeded() {
-        guard !OnboardingProgressStore.hasSeen(OnboardingProgressStore.homeCoachTourKey) else { return }
-        OnboardingProgressStore.markSeen(OnboardingProgressStore.homeCoachTourKey)
-        withAnimation(HoloAnimation.smooth) {
-            showHomeCoachTour = true
-        }
-    }
-
-    /// 设置页手动重看：不受「已看过」限制，但需要先回到首页。
-    private func replayHomeCoachTour() {
-        if activeScreen != nil {
-            withAnimation(.holoScreenTransition) {
-                residentNavigation.dismissAll()
-            }
-            selectedTab = .ai
-        }
-        withAnimation(HoloAnimation.smooth) {
-            showHomeCoachTour = true
-        }
-    }
-
-    // MARK: - 新用户激活（第一步行动卡 + 首次记录庆祝）
-
-    /// 行动卡与门：引导已完成 + 未手动关闭 + 全库无记录（交易/任务/想法/习惯任一出现即消失）
+    /// 行动条与门：引导已完成且当前未展示引导 + 未手动关闭 + 全库无记录（交易/任务/想法/习惯任一出现即消失）
     private func refreshFirstStepCard() {
         let shouldShow = LightweightOnboardingSettings.isCompleted
+            && !onboardingCoordinator.isPresented
             && !OnboardingProgressStore.hasSeen(OnboardingProgressStore.firstStepCardDismissedKey)
             && !NewUserActivationState.hasAnyRecord()
         guard showFirstStepCard != shouldShow else { return }
@@ -747,8 +685,13 @@ struct HomeView: View {
         }
     }
 
-    /// 首次记录庆祝：只对「启动时全库为空」的用户在第一笔交易落库时弹一次
+    /// 首次记录庆祝：只对「启动时全库为空」的用户在第一笔交易落库时弹一次；
+    /// 走四扇门「一笔钱」引导时记好页已承担回应，直接标记已看避免重复庆祝。
     private func checkFirstRecordCelebration() {
+        if onboardingCoordinator.isPresented {
+            OnboardingProgressStore.markSeen(OnboardingProgressStore.firstRecordCelebrationShownKey)
+            return
+        }
         guard wasEmptyAtLaunch,
               !OnboardingProgressStore.hasSeen(OnboardingProgressStore.firstRecordCelebrationShownKey),
               NewUserActivationState.isFirstTransactionEver()
@@ -801,8 +744,19 @@ struct HomeView: View {
             // 见 docs/ipad-adaptation/plan.md §6.1
             break
 
-        case .goToSidebar:
-            // 由 ContentView 统一处理（iPad 改侧边栏选中态；iPhone 映射主 tab）
+        case .forceNewTransaction:
+            // ⌘⇧N 强制记一笔（iPad 纸本工作台 v3）：不看当前模块，直接走记一笔入口。
+            // iPhone 没有这条快捷键的消费语义，保持零变化。
+            if useIPadSidebar {
+                showAddTransactionSheet = true
+            }
+
+        case .cycleModuleTab:
+            // ⌘[ / ⌘] 切当前模块子页签：本批只发事件，消费方由后续批次在各模块接
+            break
+
+        case .goToSidebar, .openCommandPalette, .toggleSidebar, .dismissTopLayer:
+            // 由 ContentView 统一处理（iPad 改侧边栏选中态/命令面板/侧栏形态/Esc 逐层关闭；iPhone 映射主 tab）
             break
 
         case .switchToThoughts, .switchToTasks:
@@ -1038,35 +992,42 @@ struct HomeView: View {
                         openRootScreen(.ai)
                     }
                 )
-                // 新用户「第一步行动卡」（拍板方案 C）：气泡 + 虚线光圈指向中央 AI 按钮
-                .overlay {
+                // 新用户「先逛逛」底部轻提示条：独立悬浮在底栏上方，点击打开四扇门首屏
+                .overlay(alignment: .top) {
                     if showFirstStepCard {
-                        FirstStepActionBubble(
-                            onTap: {
-                                // 跳转 AI 落焦输入框，不预填不自动发送——
-                                // 说什么、发不发都由用户决定
-                                chatFocusTrigger += 1
-                                openRootScreen(.ai)
-                            },
-                            onDismiss: {
-                                OnboardingProgressStore.markSeen(OnboardingProgressStore.firstStepCardDismissedKey)
-                                withAnimation(HoloAnimation.standard) {
-                                    showFirstStepCard = false
-                                }
-                            }
-                        )
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        firstStepActionBar
+                            .offset(y: -76)
                     }
                 }
-                .coachMarkTarget(HomeCoachTour.bottomNavID)
             } else {
                 // 侧边栏骨架下保留同等底部留白，主视觉不贴边
                 Spacer().frame(height: HoloSpacing.xl)
             }
         }
+        .overlay(alignment: .bottom) {
+            if useIPadSidebar && showFirstStepCard {
+                firstStepActionBar
+                    .padding(.bottom, HoloSpacing.xl)
+            }
+        }
         .background(
             activeBackgroundDecorations
         )
+    }
+
+    private var firstStepActionBar: some View {
+        FirstStepActionBubble(
+            onTap: {
+                onboardingCoordinator.reopenFromActionCard()
+            },
+            onDismiss: {
+                OnboardingProgressStore.markSeen(OnboardingProgressStore.firstStepCardDismissedKey)
+                withAnimation(HoloAnimation.standard) {
+                    showFirstStepCard = false
+                }
+            }
+        )
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
     }
 
     @ViewBuilder
@@ -1081,12 +1042,13 @@ struct HomeView: View {
         }
     }
 
-    /// 纸本星象环境光：克制的暖纸微光晕 + 大径极细天文轨道
+    /// 纸本星象环境光：克制的暖纸微光晕 + 大径极细天文轨道与缓慢巡游星点
     private var sundialAmbientBackground: some View {
         TimelineView(.animation(minimumInterval: 0.1, paused: !backgroundMotionActive)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let drift = CGFloat(0.5 + 0.5 * sin(2 * .pi * t / 8.0))
-            let slowArc = (t / 120.0).truncatingRemainder(dividingBy: 1.0) * 360.0
+            let slowArc = (t / 90.0).truncatingRemainder(dividingBy: 1.0) * 360.0
+            let twinkle = 0.4 + 0.6 * (0.5 + 0.5 * sin(2 * .pi * t / 5.2))
             ZStack {
                 Color.holoPaper
                     .ignoresSafeArea()
@@ -1119,23 +1081,35 @@ struct HomeView: View {
                     .offset(x: -90, y: 180 - drift * 8)
                     .blur(radius: 65)
 
-                // 大径极细天文弧线
+                // 大径极细天文弧线（对向缓慢巡游）
                 Circle()
                     .trim(from: 0.05, to: 0.34)
                     .stroke(Color.holoAlmanacInk.opacity(0.08), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
                     .frame(width: 390, height: 390)
                     .rotationEffect(.degrees(slowArc))
+
+                Circle()
+                    .trim(from: 0.52, to: 0.76)
+                    .stroke(Color.holoPrimary.opacity(0.09), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
+                    .frame(width: 356, height: 356)
+                    .rotationEffect(.degrees(-slowArc * 0.65))
+
+                // 沿天文轨道缓慢巡游的星象微点
+                decorDot(color: .holoPrimary, size: 3.5, radius: 195, angle: 30 + slowArc * 0.35, opacity: twinkle * 0.85)
+                decorDot(color: .holoAlmanacInk, size: 2.8, radius: 178, angle: 155 - slowArc * 0.4, opacity: twinkle * 0.65)
+                decorDot(color: .holoInfo, size: 3.0, radius: 186, angle: 265 + slowArc * 0.3, opacity: twinkle * 0.7)
             }
             .allowsHitTesting(false)
         }
         .scaleEffect(homeWidthTier == .expanded ? 1.6 : (homeWidthTier == .medium ? 1.25 : 1.0))
     }
 
-    /// 盈亏月相环境光：晨昏雾感渐变 + 缓慢呼吸星尘细点
+    /// 盈亏月相环境光：晨昏雾感渐变 + 缓慢巡游呼吸星尘细点
     private var moonPhaseAmbientBackground: some View {
         TimelineView(.animation(minimumInterval: 0.1, paused: !backgroundMotionActive)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let drift = CGFloat(0.5 + 0.5 * sin(2 * .pi * t / 9.0))
+            let slowOrbit = (t / 90.0).truncatingRemainder(dividingBy: 1.0) * 360.0
             let twinkleA = 0.35 + 0.65 * (0.5 + 0.5 * sin(2 * .pi * t / 4.8))
             let twinkleB = 0.35 + 0.65 * (0.5 + 0.5 * sin(2 * .pi * t / 6.2 + 1.4))
             ZStack {
@@ -1174,11 +1148,11 @@ struct HomeView: View {
                     .offset(x: 110, y: -170 - drift * 8)
                     .blur(radius: 60)
 
-                // 4 颗克制呼吸的细微星点
-                decorDot(color: .holoAlmanacInk, size: 3.0, radius: 182, angle: -24, opacity: twinkleA * 0.7)
-                decorDot(color: .holoPrimary, size: 3.5, radius: 196, angle: 48, opacity: twinkleB * 0.85)
-                decorDot(color: .holoInfo, size: 3.0, radius: 174, angle: 142, opacity: twinkleA * 0.75)
-                decorDot(color: .holoAlmanacInk, size: 2.5, radius: 188, angle: 235, opacity: twinkleB * 0.65)
+                // 4 颗克制呼吸并沿星轨缓慢滚动的细微星点
+                decorDot(color: .holoAlmanacInk, size: 3.0, radius: 182, angle: -24 + slowOrbit * 0.4, opacity: twinkleA * 0.7)
+                decorDot(color: .holoPrimary, size: 3.5, radius: 196, angle: 48 - slowOrbit * 0.3, opacity: twinkleB * 0.85)
+                decorDot(color: .holoInfo, size: 3.0, radius: 174, angle: 142 + slowOrbit * 0.5, opacity: twinkleA * 0.75)
+                decorDot(color: .holoAlmanacInk, size: 2.5, radius: 188, angle: 235 - slowOrbit * 0.35, opacity: twinkleB * 0.65)
             }
             .allowsHitTesting(false)
         }
@@ -1192,7 +1166,13 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var motionScenePhase
 
     private var homeMotionIsVisible: Bool {
-        activeScreen == nil && !showDailyKanban && !showSettingsView && !showPersonalView && !showSettingsPage && !showPersonalPage
+        activeScreen == nil && !showDailyKanban && !showSettingsView && !showPersonalView && !showSettingsPage && !showPersonalPage && !onboardingCoordinator.isPresented
+    }
+
+    /// 今日快照（HoloTodayViewModel）可见门：首页露面或打开今日看板时为 true；
+    /// 进入习惯/任务/财务/想法等常驻模块时置 false，避免在底层偷偷重扫全库抢占前台动画帧。
+    private var todayViewModelIsVisible: Bool {
+        homeMotionIsVisible || showDailyKanban
     }
 
     /// 首页自己是否正露在这层 ZStack 的最上面：没有常驻模块、也没有 iPad 侧栏的设置 / 个人页盖着。
@@ -1362,6 +1342,7 @@ struct HomeView: View {
                     }
                 }
                 .accessibilityLabel(String(localized: "设置"))
+                .moonPhaseCoachTarget(HomeMoonPhaseCoachTargetID.iphoneSettings)
             }
         }
     }
@@ -1382,16 +1363,14 @@ struct HomeView: View {
     /// 弃用旧的整体 scaleEffect 1.25/1.45 硬放大（缩放糊图标、点按热区与视觉脱节）
     private var mainContent: some View {
         ZStack {
-            // 五角形功能入口按钮（支持拖拽排序）；导览第 1 步高亮整块区域
+            // 五角形功能入口按钮（支持拖拽排序）
             featureButtons
-                .coachMarkTarget(HomeCoachTour.featureButtonsID)
 
             // 中央「今天」入口按钮（置于顶层，确保真机触摸事件不被 GeometryReader 拦截）
             DailyKanbanEntryButton(
                 action: { showDailyKanban = true },
                 todayViewModel: todayViewModel
             )
-            .coachMarkTarget(HomeCoachTour.kanbanEntryID)
         }
         .padding(.horizontal, HoloSpacing.lg)
     }
@@ -1436,7 +1415,7 @@ struct HomeView: View {
                         .simultaneousGesture(
                             createDragGesture(for: item, at: index, positions: positions)
                         )
-                        .animation(HoloAnimation.snappy, value: isDragging)
+                        .animation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion), value: isDragging)
                 }
             }
         }
@@ -1525,7 +1504,7 @@ struct HomeView: View {
                 iconRepository.updateOrder(orderedIds)
 
                 // 重置拖拽状态
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
+                withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
                     draggingFromIndex = nil
                     dragOffset = .zero
                     dragAnchorPosition = .zero
@@ -1535,7 +1514,7 @@ struct HomeView: View {
                 // （guard draggingItem == nil）在同一个 runloop 里放行，
                 // 长按震动后不拖动直接抬手就会误开功能页（真机已复现）
                 DispatchQueue.main.async {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
+                    withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
                         draggingItem = nil
                     }
                 }
@@ -1577,8 +1556,11 @@ struct HomeView: View {
                     height: newAnchor.y - oldAnchor.y
                 )
 
-                // 交换数组中的位置
-                featureItems.swapAt(fromIndex, targetIndex)
+                // 交换数组中的位置：被挤开的图标滑向空出的位置（拖拽中的图标由 dragOffset
+                // 同帧抵消锚点变化，合成位置不变，不会被这层动画带偏）
+                withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
+                    featureItems.swapAt(fromIndex, targetIndex)
+                }
                 draggingFromIndex = targetIndex
                 dragAnchorPosition = newAnchor
 
@@ -1710,6 +1692,8 @@ struct HomeView: View {
             // 函数开头已交给置顶弹层并 return，此分支只为 switch 穷尽
             break
         case .addTransaction:
+            showAddTaskSheet = false
+            showThoughtEditor = false
             showAddTransactionSheet = true
             deepLinkState.pendingTarget = nil
         case .tasks:
@@ -1730,9 +1714,13 @@ struct HomeView: View {
             // 同上；详情 ID 的展开暂不直开，先落到纪念日列表
             navigateToScreen(.tasks)
         case .addTask:
+            showAddTransactionSheet = false
+            showThoughtEditor = false
             showAddTaskSheet = true
             deepLinkState.pendingTarget = nil
         case .recordThought:
+            showAddTransactionSheet = false
+            showAddTaskSheet = false
             showThoughtEditor = true
             deepLinkState.pendingTarget = nil
         case .thoughtDetail(let thoughtId):
@@ -1905,4 +1893,66 @@ struct DirectGoalDetailSheet: View {
 
 #Preview {
     HomeView()
+}
+
+private extension HomeView {
+    var isHomeReadyForMoonPhaseCoach: Bool {
+        homePageIsOnTop
+            && !showDailyKanban
+            && !showSettingsView
+            && !showPersonalView
+            && !onboardingCoordinator.isPresented
+            && !showFirstRecordCelebration
+            && !showAddTransactionSheet
+            && !showAddTaskSheet
+            && !showThoughtEditor
+            && !showMatterList
+            && matterDetailTarget == nil
+            && directGoalDetailTarget == nil
+            && deepLinkState.pendingTarget == nil
+    }
+
+    var moonPhaseCoachLifecycleModifier: HomeMoonPhaseCoachLifecycleModifier {
+        HomeMoonPhaseCoachLifecycleModifier(
+            isReady: isHomeReadyForMoonPhaseCoach,
+            openAppearanceTrigger: moonPhaseCoach.openAppearanceTrigger,
+            onReadyChanged: {
+                evaluateMoonPhaseCoachIfNeeded()
+            },
+            onOpenAppearance: {
+                pendingSettingsDestination = .appearance
+                if useIPadSidebar {
+                    sidebarSelection = .settings
+                } else {
+                    showSettingsView = true
+                }
+            }
+        )
+    }
+
+    func evaluateMoonPhaseCoachIfNeeded() {
+        moonPhaseCoach.evaluatePresentationIfNeeded(
+            isHomeVisibleOnTop: isHomeReadyForMoonPhaseCoach,
+            deepLinkPending: deepLinkState.pendingTarget != nil
+        )
+    }
+}
+
+private struct HomeMoonPhaseCoachLifecycleModifier: ViewModifier {
+    let isReady: Bool
+    let openAppearanceTrigger: Int
+    let onReadyChanged: () -> Void
+    let onOpenAppearance: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isReady) { _, ready in
+                if ready {
+                    onReadyChanged()
+                }
+            }
+            .onChange(of: openAppearanceTrigger) { _, _ in
+                onOpenAppearance()
+            }
+    }
 }

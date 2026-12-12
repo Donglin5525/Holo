@@ -196,10 +196,31 @@ final class GoalWorkshopFlowModel: ObservableObject {
         do {
             try await operation()
             return true
+        } catch let apiError as APIError where isConsentRequiredError(apiError) {
+            if await HoloAIConsentCoordinator.shared.ensureConsent() {
+                do {
+                    try await operation()
+                    return true
+                } catch {
+                    present(error)
+                    return false
+                }
+            }
+            errorText = String(localized: "开启 AI 功能后，才能继续一起规划目标。")
+            return false
         } catch {
             present(error)
             return false
         }
+    }
+
+    private func isConsentRequiredError(_ error: Error) -> Bool {
+        if let apiError = error as? APIError,
+           case .serverError(let message) = apiError,
+           message == HoloAIDataProcessingConsent.requiredMessage {
+            return true
+        }
+        return false
     }
 
     private func present(_ error: Error) {
@@ -232,10 +253,8 @@ final class GoalWorkshopFlowModel: ObservableObject {
             }
             return
         }
-        if let apiError = error as? APIError,
-           case .serverError(let message) = apiError,
-           message == HoloAIDataProcessingConsent.requiredMessage {
-            errorText = String(localized: "请先在「设置 → HoloAI 数据授权」开启授权，再回来继续。")
+        if isConsentRequiredError(error) {
+            errorText = String(localized: "开启 AI 功能后，才能继续一起规划目标。")
         } else if error is URLError {
             errorText = String(localized: "暂时无法连接服务，请检查网络后重试。")
         } else {

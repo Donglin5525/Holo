@@ -38,41 +38,20 @@ extension View {
 }
 #endif
 
-// MARK: - 跨平台系统底色
+// MARK: - 跨平台系统底色（统一收口至 Holo 去雾令牌，禁止透出 iOS 深色系统灰）
 
 extension Color {
-    /// iOS systemGroupedBackground 系列的跨平台映射（macOS 用 AppKit 等价底色）
-    static var holoSecondaryGroupedBackground: Color {
-        #if canImport(UIKit)
-        Color(uiColor: .secondarySystemGroupedBackground)
-        #else
-        Color(nsColor: .controlBackgroundColor)
-        #endif
-    }
+    /// 统一映射到 Holo 工具卡片底（浅白 / 深炭 #18181B）
+    static var holoSecondaryGroupedBackground: Color { .holoToolSurface }
 
-    static var holoTertiaryGroupedBackground: Color {
-        #if canImport(UIKit)
-        Color(uiColor: .tertiarySystemGroupedBackground)
-        #else
-        Color(nsColor: .underPageBackgroundColor)
-        #endif
-    }
+    /// 统一映射到 Holo 次级内嵌底（浅暖 / 深炭 #222226）
+    static var holoTertiaryGroupedBackground: Color { .holoToolInset }
 
-    static var holoSystemGray6: Color {
-        #if canImport(UIKit)
-        Color(uiColor: .systemGray6)
-        #else
-        Color(nsColor: .controlBackgroundColor)
-        #endif
-    }
+    /// 统一映射到 Holo 次级内嵌底（浅暖 / 深炭 #222226）
+    static var holoSystemGray6: Color { .holoToolInset }
 
-    static var holoSystemBackground: Color {
-        #if canImport(UIKit)
-        Color(uiColor: .systemBackground)
-        #else
-        Color(nsColor: .windowBackgroundColor)
-        #endif
-    }
+    /// 统一映射到 Holo 工具主底（浅米白 / 深黑 #0E0E10）
+    static var holoSystemBackground: Color { .holoToolBackground }
 }
 
 // MARK: - 跨平台屏幕宽度
@@ -152,7 +131,7 @@ extension Color {
                                                     dark: HoloDynamicColor(red: 0.91, green: 0.72, blue: 0.45, alpha: 1))
 
     /// 双模式色构造：语义色走 Asset Catalog，此工具用于少量品牌衍生色。
-    static func holoDynamic(light: HoloDynamicColor, dark: HoloDynamicColor) -> Color {
+    nonisolated static func holoDynamic(light: HoloDynamicColor, dark: HoloDynamicColor) -> Color {
         #if canImport(UIKit)
         Color(UIColor { trait in
             trait.userInterfaceStyle == .dark ? dark : light
@@ -247,6 +226,41 @@ extension Color {
     // MARK: - 年鉴（2026-11-21 记忆长廊年鉴卡 / 年鉴分享图）
     /// 年鉴墨色：月度条、每日刻度（浅底暖墨 / 深底米白）；轨道与没记用它的低透明度
     static let holoAlmanacInk = v4(0x2F2B26, 0xECE7DD)
+
+    // MARK: - 纸感墨阶与细线（2026-12-02 精简 P0 通用底座；对齐 R5 色板）
+    /// 深墨：页面大数字 / 选中页签 / 开关开启底 / 暖墨按钮底（亮 #1C1916，暗 #F5F1E8）
+    static let holoInkDeep = v4(0x1C1916, 0xF5F1E8)
+    /// 文字级次要墨：元信息、日期、说明、行值（亮 #78726A 对纸底 4.63:1；暗 #8F897E 对暗底 5.55:1）
+    static let holoInkSoft = v4(0x78726A, 0x8F897E)
+    /// 装饰级淡墨：仅用于非文字（占位点、虚线、停用图形）；文字禁用
+    static let holoInkFaint = v4(0x9E978D, 0x7F796F)
+    /// 常规发丝线（暖墨 14% / 暖白 13%）
+    static let holoRule = holoDynamic(
+        light: HoloDynamicColor(red: 47 / 255, green: 43 / 255, blue: 38 / 255, alpha: 0.14),
+        dark: HoloDynamicColor(red: 236 / 255, green: 231 / 255, blue: 221 / 255, alpha: 0.13)
+    )
+    /// 强发丝线（暖墨 36% / 暖白 30%）：账号条上线、整行页签线、分段外框
+    static let holoRuleStrong = holoDynamic(
+        light: HoloDynamicColor(red: 47 / 255, green: 43 / 255, blue: 38 / 255, alpha: 0.36),
+        dark: HoloDynamicColor(red: 236 / 255, green: 231 / 255, blue: 221 / 255, alpha: 0.30)
+    )
+    /// 暖纸色：抽屉、展开区、宽屏设置左栏选中底（亮 #F6F2E9，暗 #1F1D1A）
+    static let holoPaperWarm = v4(0xF6F2E9, 0x1F1D1A)
+    /// 骨架块底色（亮 #F6F2E9，暗 #262420）
+    static let holoSkeletonFill = v4(0xF6F2E9, 0x262420)
+    /// 纸感开关关闭态轨道（暖墨 24% / 暖白 22%）
+    static let holoToggleTrackOff = holoDynamic(
+        light: HoloDynamicColor(red: 47 / 255, green: 43 / 255, blue: 38 / 255, alpha: 0.24),
+        dark: HoloDynamicColor(red: 236 / 255, green: 231 / 255, blue: 221 / 255, alpha: 0.22)
+    )
+    /// 纸感开关关闭态拇指（亮 #FFFFFF，暗 #CFC9BD）
+    static let holoToggleThumbOff = v4(0xFFFFFF, 0xCFC9BD)
+    /// 盈亏月相盘色：无论浅色或深色模式，月球暗面恒为深炭微光、亮面恒为暖银月白（避免深色模式下明暗面反转成黑月）
+    static let holoMoonShadowBase = v4(0x2A2724, 0x201D1A)
+    static let holoMoonShadowEdge = v4(0x3B4654, 0x2C3440)
+    static let holoMoonLitHighlight = v4(0xFFFDF8, 0xFAF5EA)
+    static let holoMoonLitBody = v4(0xF3EAD8, 0xE6DBC6)
+    static let holoMoonLitRim = v4(0xDEC9A6, 0xCBB592)
     /// 分享图纸面：固定浅色，不随深色模式（与想法分享图同规则）
     static let holoAlmanacPaper = v4(0xF4EFE4, 0xF4EFE4)
     /// 分享图纸面上的墨色与次要文字（固定）
@@ -386,27 +400,156 @@ extension Color {
     /// 分隔线颜色
     static let holoDivider = Color("Divider")
     
-    // MARK: - 分类颜色（与前端原型对齐）
-    /// 餐饮 - 橙色
-    static let holoCategoryDining = Color(red: 249/255, green: 115/255, blue: 22/255)  // #F97316
-    /// 交通 - 绿色
-    static let holoCategoryTransport = Color(red: 16/255, green: 185/255, blue: 129/255)  // #10B981
-    /// 购物 - 靛蓝色
-    static let holoCategoryShopping = Color(red: 99/255, green: 102/255, blue: 241/255)  // #6366F1
-    /// 咖啡 - 橙色
-    static let holoCategoryCoffee = Color(red: 251/255, green: 146/255, blue: 60/255)  // #FB923C
-    /// 日用 - 绿色
-    static let holoCategoryGrocery = Color(red: 34/255, green: 197/255, blue: 94/255)  // #22C55E
-    /// 公用事业 - 蓝色
-    static let holoCategoryUtilities = Color(red: 59/255, green: 130/255, blue: 246/255)  // #3B82F6
-    /// 娱乐 - 粉色
-    static let holoCategoryEntertain = Color(red: 236/255, green: 72/255, blue: 153/255)  // #EC4899
-    /// 居住 - 靛蓝色
-    static let holoCategoryHousing = Color(red: 79/255, green: 70/255, blue: 229/255)  // #4F46E5
-    /// 工资 - 绿色
-    static let holoCategorySalary = Color(red: 34/255, green: 197/255, blue: 94/255)  // #22C55E
-    /// 奖金 - 绿色
-    static let holoCategoryBonus = Color(red: 22/255, green: 163/255, blue: 74/255)  // #16A34A
+    // MARK: - 分类颜色（纸本双模，与 HoloEntityPalette 对齐）
+    /// 餐饮 - 赭橙
+    static let holoCategoryDining = HoloEntityPalette.terracotta.color
+    /// 交通 - 苔绿
+    static let holoCategoryTransport = HoloEntityPalette.moss.color
+    /// 购物 - 砖粉
+    static let holoCategoryShopping = HoloEntityPalette.brickPink.color
+    /// 咖啡 - 赭橙
+    static let holoCategoryCoffee = HoloEntityPalette.terracotta.color
+    /// 日用 - 橄榄
+    static let holoCategoryGrocery = HoloEntityPalette.olive.color
+    /// 公用事业 - 湖青
+    static let holoCategoryUtilities = HoloEntityPalette.lake.color
+    /// 娱乐 - 暗玫
+    static let holoCategoryEntertain = HoloEntityPalette.plumRose.color
+    /// 居住 - 墨蓝
+    static let holoCategoryHousing = HoloEntityPalette.inkBlue.color
+    /// 工资 - 苔绿
+    static let holoCategorySalary = HoloEntityPalette.moss.color
+    /// 奖金 - 青瓷
+    static let holoCategoryBonus = HoloEntityPalette.celadon.color
+}
+
+// MARK: - 实体精选双模配色盘（2026-12-04 东林拍板）
+
+/// 全 App 统一的实体（记账分类 / 账户 / 财务项目 / 任务清单 / 纪念日 / 习惯）精选 12 色纸本双模调色盘。
+/// - 数据库仍存储 `lightHex` 字符串（零 Schema 变更、CloudKit 兼容）。
+/// - 渲染层通过 `HoloEntityPalette.color(forHex:)` 解析：命中精选 12 色时自动返回日间/夜间双值动态色；
+///   用户手动选择的其他历史或自定义 hex 原样保留，绝不覆盖。
+/// - 系统默认预置条目（老数据存旧 Tailwind 高饱和色）在 `resolved*Color` 中平滑映射到新双模色，用户手选色不动。
+nonisolated enum HoloEntityPalette {
+
+    struct Swatch: Identifiable, Hashable, Sendable {
+        let id: String
+        let name: String
+        let lightHex: String
+        let darkHex: String
+        let lightRGB: UInt32
+        let darkRGB: UInt32
+
+        var color: Color {
+            func make(_ rgb: UInt32) -> HoloDynamicColor {
+                HoloDynamicColor(
+                    red: CGFloat((rgb >> 16) & 0xFF) / 255,
+                    green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                    blue: CGFloat(rgb & 0xFF) / 255,
+                    alpha: 1
+                )
+            }
+            return Color.holoDynamic(light: make(lightRGB), dark: make(darkRGB))
+        }
+    }
+
+    // 12 个精选纸本双模色（按色环自然过渡，零荧光紫 / 零芭比粉 / 零电光蓝）
+    static let terracotta = Swatch(id: "terracotta", name: String(localized: "赭橙"), lightHex: "#D96838", darkHex: "#F08A5B", lightRGB: 0xD96838, darkRGB: 0xF08A5B)
+    static let wheat      = Swatch(id: "wheat",      name: String(localized: "麦金"), lightHex: "#C48A28", darkHex: "#E4BA66", lightRGB: 0xC48A28, darkRGB: 0xE4BA66)
+    static let moss       = Swatch(id: "moss",       name: String(localized: "苔绿"), lightHex: "#4A8B62", darkHex: "#7EC295", lightRGB: 0x4A8B62, darkRGB: 0x7EC295)
+    static let olive      = Swatch(id: "olive",      name: String(localized: "橄榄"), lightHex: "#6E8744", darkHex: "#A4BF78", lightRGB: 0x6E8744, darkRGB: 0xA4BF78)
+    static let celadon    = Swatch(id: "celadon",    name: String(localized: "青瓷"), lightHex: "#3F8884", darkHex: "#7AC0BB", lightRGB: 0x3F8884, darkRGB: 0x7AC0BB)
+    static let lake       = Swatch(id: "lake",       name: String(localized: "湖青"), lightHex: "#3B7D96", darkHex: "#79B6CC", lightRGB: 0x3B7D96, darkRGB: 0x79B6CC)
+    static let inkBlue    = Swatch(id: "inkBlue",    name: String(localized: "墨蓝"), lightHex: "#40546B", darkHex: "#8FA8C4", lightRGB: 0x40546B, darkRGB: 0x8FA8C4)
+    static let indigoGray = Swatch(id: "indigoGray", name: String(localized: "靛灰"), lightHex: "#5B6488", darkHex: "#9CA4C4", lightRGB: 0x5B6488, darkRGB: 0x9CA4C4)
+    static let vermilion  = Swatch(id: "vermilion",  name: String(localized: "印泥红"), lightHex: "#B84A3E", darkHex: "#E57A6E", lightRGB: 0xB84A3E, darkRGB: 0xE57A6E)
+    static let brickPink  = Swatch(id: "brickPink",  name: String(localized: "砖粉"), lightHex: "#C46E66", darkHex: "#E39890", lightRGB: 0xC46E66, darkRGB: 0xE39890)
+    static let plumRose   = Swatch(id: "plumRose",   name: String(localized: "暗玫"), lightHex: "#A5536B", darkHex: "#D6889D", lightRGB: 0xA5536B, darkRGB: 0xD6889D)
+    static let warmStone  = Swatch(id: "warmStone",  name: String(localized: "暖石"), lightHex: "#7A756E", darkHex: "#A8A29A", lightRGB: 0x7A756E, darkRGB: 0xA8A29A)
+
+    /// 供所有调色盘统一展示的 12 色有序数组
+    static let swatches: [Swatch] = [
+        terracotta, wheat, moss, olive, celadon, lake,
+        inkBlue, indigoGray, vermilion, brickPink, plumRose, warmStone
+    ]
+
+    /// 落库用 hex 列表（日间色值作为持久化标识）
+    static let presetHexes: [String] = swatches.map(\.lightHex)
+
+    /// 按归一化 hex 索引精选色（兼容 lightHex 与 darkHex）
+    private static let swatchByNormalizedHex: [String: Swatch] = {
+        var map: [String: Swatch] = [:]
+        for swatch in swatches {
+            map[swatch.lightHex.uppercased()] = swatch
+            map[swatch.darkHex.uppercased()] = swatch
+        }
+        return map
+    }()
+
+    /// 旧版系统默认记账分类 hex → 新双模纸本色 hex 映射（仅对 isDefault / isSystem 分类生效，绝不碰用户自建分类）
+    private static let legacyDefaultCategoryHexMap: [String: String] = [
+        "#13A4EC": terracotta.lightHex, // 餐饮
+        "#10B981": moss.lightHex,       // 交通
+        "#F97316": brickPink.lightHex,  // 购物
+        "#EC4899": plumRose.lightHex,   // 娱乐
+        "#6366F1": inkBlue.lightHex,    // 居住（去紫）
+        "#F43F5E": vermilion.lightHex,  // 医疗
+        "#06B6D4": lake.lightHex,       // 学习
+        "#F59E0B": wheat.lightHex,      // 人情 / 余额调整
+        "#64748B": warmStone.lightHex,  // 其他支出
+        "#94A3B8": warmStone.lightHex,  // 系统内置分类
+        "#3B82F6": inkBlue.lightHex,    // 投资理财
+        "#22C55E": moss.lightHex,       // 工资收入
+        "#EF4444": vermilion.lightHex,  // 人情来往
+        "#A855F7": celadon.lightHex,    // 其他收入（去紫）
+    ]
+
+    static func normalizedHex(_ hex: String) -> String {
+        let trimmed = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if trimmed.isEmpty { return "" }
+        return trimmed.hasPrefix("#") ? trimmed : "#\(trimmed)"
+    }
+
+    static func swatch(forHex hex: String) -> Swatch? {
+        swatchByNormalizedHex[normalizedHex(hex)]
+    }
+
+    /// 通用解析：命中精选 12 色返回日夜双值动态色；未命中原样保留用户自定义色
+    static func color(forHex hex: String) -> Color {
+        if let swatch = swatch(forHex: hex) {
+            return swatch.color
+        }
+        return Color(hex: hex)
+    }
+
+    /// 解析记账分类持久化 hex：仅当为系统/默认预置分类且仍为旧默认色时升级为新双模色
+    static func resolvedCategoryHex(_ hex: String, isDefaultOrSystem: Bool) -> String {
+        let normalized = normalizedHex(hex)
+        if isDefaultOrSystem, let mapped = legacyDefaultCategoryHexMap[normalized] {
+            return mapped
+        }
+        return hex
+    }
+
+    /// 解析记账分类渲染色
+    static func resolvedCategoryColor(hex: String, isDefaultOrSystem: Bool) -> Color {
+        color(forHex: resolvedCategoryHex(hex, isDefaultOrSystem: isDefaultOrSystem))
+    }
+
+    /// 解析按类型自带默认色的实体（账户 / 纪念日）：仅当色值等于该类型的旧默认色或新默认色时走新双模色，手选色原样不动
+    static func resolvedTypedEntityColor(hex: String, defaultHex: String, legacyDefaultHex: String) -> Color {
+        let normalized = normalizedHex(hex)
+        if normalized.isEmpty || normalized == normalizedHex(defaultHex) || normalized == normalizedHex(legacyDefaultHex) {
+            return color(forHex: defaultHex)
+        }
+        return color(forHex: hex)
+    }
+
+    /// 判断实体当前颜色是否仍为该类型的系统默认色（兼容新旧两代默认色）
+    static func isDefaultColor(_ hex: String, defaultHex: String, legacyDefaultHex: String) -> Bool {
+        let normalized = normalizedHex(hex)
+        return normalized.isEmpty || normalized == normalizedHex(defaultHex) || normalized == normalizedHex(legacyDefaultHex)
+    }
 }
 
 // MARK: - 字体系统
@@ -425,6 +568,12 @@ extension Font {
     static func holoEditorialSerif(size: CGFloat, bold: Bool = false) -> Font {
         let name = bold ? "HoloNoteSerif-Bold" : "HoloNoteSerif-Regular"
         return .custom(name, size: size, relativeTo: size >= 24 ? .title2 : .body)
+    }
+
+    /// 固定字号的刊物衬线体（随包思源宋体）：不随系统动态字体缩放，满足原型 1:1 固定 pt。
+    /// HoloMac 不随包该字体文件，会自动回退系统字体，属预期。
+    static func holoEditorialSerifFixed(size: CGFloat, bold: Bool = false) -> Font {
+        .custom(bold ? "HoloNoteSerif-Bold" : "HoloNoteSerif-Regular", fixedSize: size)
     }
 
     /// 超大标题，用于金额显示；跟随系统动态字体缩放。
@@ -603,7 +752,7 @@ enum HoloAnimation {
     /// 光点从习惯行飞到页头「今日的灯」
     static let lightFlightDuration: TimeInterval = 0.7
     /// 光点在点亮后多久起飞（与灯芯最亮时刻对齐）
-    static let lightFlightDelay: TimeInterval = 0.25
+    nonisolated static let lightFlightDelay: TimeInterval = 0.25
     /// 页头灯落入后的轻跳时长（scale 1 → 1.7 → 1）
     static let lightLandDuration: TimeInterval = 0.7
     /// 页头灯落入后的轻跳
@@ -813,7 +962,8 @@ struct HoloPressStyle: ButtonStyle {
         configuration.label
             .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.5)
             .scaleEffect(configuration.isPressed && enabled && !reduceMotion ? HoloAnimation.pressScale : 1)
-            .animation(enabled && !reduceMotion ? HoloAnimation.quick : nil, value: configuration.isPressed)
+            // 减少动态效果时缩放已固定为 1，这里只剩透明度淡变——不位移，按下/松手不再硬闪
+            .animation(enabled ? HoloAnimation.quick : nil, value: configuration.isPressed)
     }
 }
 
@@ -909,9 +1059,94 @@ extension View {
 /// 否则弹层会露出系统默认白/灰底——品牌色问题曾多次由此复发。
 struct HoloSheetShellModifier: ViewModifier {
     func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .frame(minWidth: 420, idealWidth: 520, minHeight: 360)
+            .background(Color.holoBackground.ignoresSafeArea())
+            .scrollContentBackground(.hidden)
+            .presentationBackground(Color.holoBackground)
+        #else
         content
             .background(Color.holoBackground.ignoresSafeArea())
             .scrollContentBackground(.hidden)
+            .presentationBackground(Color.holoBackground)
+        #endif
+    }
+}
+
+/// 「高度跟内容走」弹层：把弹层开在「刚好装下内容」的那一档（最高到全屏）。
+/// 内容高度两种来法：量内容本身；或 List 这类量不到内容的容器，由调用方算好传进来。
+/// 内容在弹层开着时变高变矮（如选择态 → 确认态），弹层跟着变。
+struct HoloContentFittedSheetModifier: ViewModifier {
+    var topInset: CGFloat = 0
+    /// 调用方直接给出内容高度；给了就不再量内容本身（nil = 还算不出来，先全屏）
+    var providedHeight: CGFloat?
+    /// 是否量内容本身的高度（List 等容器量到的是弹层高度，会自我循环，不能量）
+    var measuresContent = true
+    @State private var selection: PresentationDetent = .large
+    @State private var measuredHeight: CGFloat?
+    @State private var lastAppliedHeight: CGFloat?
+    @State private var isKeyboardVisible = false
+
+    private var height: CGFloat? {
+        let content = measuresContent ? measuredHeight : providedHeight
+        return content.flatMap { $0 > 0 ? $0 + topInset : nil }
+    }
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        if #available(macOS 15.0, *) {
+            content
+                .frame(minWidth: 400, idealWidth: 460)
+                .presentationSizing(.fitted)
+        } else {
+            content
+                .frame(minWidth: 400, idealWidth: 460)
+        }
+        #else
+        content
+            .modifier(HoloContentHeightReader(isEnabled: measuresContent) { measuredHeight = $0 })
+            .onChange(of: height, initial: true) { _, newHeight in
+                // 同一高度不重复下发：用户手动拉到全屏后，不因无关的重绘被拽回贴合档
+                guard let newHeight, newHeight != lastAppliedHeight else { return }
+                lastAppliedHeight = newHeight
+                // 键盘开着时弹层保持全屏，否则贴合内容的小弹层会被键盘整个盖住
+                if !isKeyboardVisible { selection = .height(newHeight) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: HoloKeyboardVisibility.willShow)) { _ in
+                isKeyboardVisible = true
+                selection = .large
+            }
+            .onReceive(NotificationCenter.default.publisher(for: HoloKeyboardVisibility.willHide)) { _ in
+                isKeyboardVisible = false
+                if let lastAppliedHeight { selection = .height(lastAppliedHeight) }
+            }
+            .presentationDetents(height.map { [.height($0), .large] } ?? [.large], selection: $selection)
+        #endif
+    }
+}
+
+/// 键盘弹出/收起通知（macOS 无软键盘，给永不触发的通知名）
+enum HoloKeyboardVisibility {
+    #if canImport(UIKit)
+    static let willShow = UIResponder.keyboardWillShowNotification
+    static let willHide = UIResponder.keyboardWillHideNotification
+    #else
+    static let willShow = Notification.Name("HoloKeyboardWillShowNever")
+    static let willHide = Notification.Name("HoloKeyboardWillHideNever")
+    #endif
+}
+
+private struct HoloContentHeightReader: ViewModifier {
+    let isEnabled: Bool
+    let onChange: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onChange($0) }
+        } else {
+            content
+        }
     }
 }
 
@@ -920,6 +1155,41 @@ extension View {
     func holoSheetShell() -> some View {
         modifier(HoloSheetShellModifier())
     }
+
+    /// 弹层高度跟着内容走：内容少就矮，内容多撑到全屏，仍放不下才在内部滚动。
+    /// 取代写死的 `.medium` / `.height(N)`——内容一旦高于写死高度，底部会被切掉，
+    /// 用户必须手动上拉弹层才点得到。
+    /// - Parameters:
+    ///   - navigationBar: 内容上方有系统导航栏（标题 + 关闭按钮）时传 true，导航栏高度一并算进弹层
+    ///   - contentHeight: 内容高度已知时直接传（套在 List 这类量不到内容的容器上），不传则套在自然高度的内容本身
+    func holoContentFittedSheet(navigationBar: Bool = false, contentHeight: CGFloat? = nil) -> some View {
+        modifier(HoloContentFittedSheetModifier(
+            topInset: navigationBar ? 44 : 0,
+            providedHeight: contentHeight,
+            measuresContent: contentHeight == nil
+        ))
+    }
+
+    /// 表单/分组列表统一底面：隐藏系统灰底 + 铺满品牌深浅背景（搭配 Section/Row 的 `.listRowBackground(Color.holoToolSurface)` 使用，杜绝深色模式系统灰行）
+    func holoFormSurface() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(Color.holoToolBackground.ignoresSafeArea())
+    }
+
+    #if os(macOS)
+    /// macOS 弹窗统一桌面外壳：兜底最小宽高防塌陷 + 统一去默认灰底按钮
+    func holoMacSheetContainer(
+        minWidth: CGFloat = 460,
+        idealWidth: CGFloat = 520,
+        minHeight: CGFloat = 420,
+        idealHeight: CGFloat = 560
+    ) -> some View {
+        self
+            .frame(minWidth: minWidth, idealWidth: idealWidth, minHeight: minHeight, idealHeight: idealHeight)
+            .buttonStyle(.plain)
+    }
+    #endif
 }
 
 // MARK: - 颜色混合
@@ -1125,7 +1395,8 @@ struct HoloActionStyle: ButtonStyle {
             }
             .opacity(isEnabled && configuration.isPressed ? 0.82 : 1)
             .scaleEffect(configuration.isPressed && motionEnabled && !reduceMotion ? HoloAnimation.pressScale : 1)
-            .animation(reduceMotion || !motionEnabled ? nil : HoloAnimation.quick, value: configuration.isPressed)
+            // 同 HoloPressStyle：减少动态效果时只保留透明度淡变
+            .animation(motionEnabled ? HoloAnimation.quick : nil, value: configuration.isPressed)
     }
 
     private var foreground: Color {

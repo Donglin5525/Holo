@@ -473,8 +473,8 @@ class BudgetRepository {
                 warnings.append(CategoryBudgetWarning(
                     categoryId: budget.categoryId,
                     categoryName: category?.name ?? "未知分类",
-                    categoryIcon: category?.icon ?? "questionmark.folder.fill",
-                    categoryColor: category?.color ?? "#64748B",
+                    categoryIcon: category?.icon ?? "cat_other_exp",
+                    categoryColor: category?.resolvedColorHex ?? HoloEntityPalette.warmStone.lightHex,
                     progress: status.progress,
                     isOverBudget: status.isOverBudget
                 ))
@@ -511,8 +511,8 @@ class BudgetRepository {
             let overview = CategoryBudgetOverview(
                 categoryId: categoryId,
                 categoryName: category?.name ?? "未知分类",
-                categoryIcon: category?.icon ?? "questionmark.folder.fill",
-                categoryColor: category?.color ?? "#64748B",
+                categoryIcon: category?.icon ?? "cat_other_exp",
+                categoryColor: category?.resolvedColorHex ?? HoloEntityPalette.warmStone.lightHex,
                 statuses: statuses
             )
             return overview

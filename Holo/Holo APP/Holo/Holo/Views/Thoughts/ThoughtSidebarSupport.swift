@@ -189,6 +189,8 @@ struct SidebarClosePanModifier: ViewModifier {
         #if canImport(UIKit)
         content.overlay {
             SidebarClosePanOverlay(isEnabled: isEnabled, onTranslate: onTranslate, onEnd: onEnd)
+                // 手势挂在 window 上、本视图仅作 bounds 锚点；iOS 17 的 PlatformViewHost 不随子 view hitTest==nil 穿透
+                .allowsHitTesting(false)
         }
         #else
         // macOS：无 window pan 手势体系，侧栏关闭改走遮罩/标题栏按钮，恒等透传
@@ -338,6 +340,8 @@ struct SidebarOpenPanModifier: ViewModifier {
                 edgeExclusionWidth: edgeExclusionWidth,
                 onTranslate: onTranslate,
                 onEnd: onEnd)
+                // 手势挂在 window 上、本视图仅作 bounds 锚点；iOS 17 的 PlatformViewHost 不随子 view hitTest==nil 穿透
+                .allowsHitTesting(false)
         }
         #else
         // macOS：拉出侧栏改走工具栏按钮，恒等透传

@@ -40,19 +40,34 @@ final class PersonalEdgeSwipeUITests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end)
     }
 
-    /// 首页 → 个人页（以「个人档案」区出现为达位判据）
+    /// 首页 → 个人页（以「个人档案」区出现为达位判据）。
+    /// 全新安装首启有两层引导盖住首页入口，且两个跳过钮的无障碍标签不同：
+    /// 全屏引导=「跳过引导」、首页导览=「跳过导览」（写法同 ReleaseGateFiveEntryUITests.skipOnboardingIfNeeded）。
+    /// 达位要断言，不能默默继续。
     private func openPersonalRoot() {
+        let skipOnboarding = app.buttons["跳过引导"].firstMatch
+        if skipOnboarding.waitForExistence(timeout: 4) { skipOnboarding.tap() }
+        let skipTour = app.buttons["跳过导览"].firstMatch
+        if skipTour.waitForExistence(timeout: 4) { skipTour.tap() }
+        let bubble = app.buttons.matching(
+            NSPredicate(format: "identifier == 'firstStepBubble.dismiss' OR label == '关闭新手引导'")
+        ).firstMatch
+        if bubble.exists, bubble.isHittable { bubble.tap() }
         let personal = button(labelContains: ["个人"])
-        _ = personal.waitForExistence(timeout: 12)
+        XCTAssertTrue(personal.waitForExistence(timeout: 12), "首页应有「个人」入口")
         personal.tap()
-        _ = anyElement(labelContains: ["个人档案"]).waitForExistence(timeout: 12)
+        XCTAssertTrue(anyElement(labelContains: ["个人档案"]).waitForExistence(timeout: 12), "应进入个人页")
     }
 
     // MARK: - 用例
 
     func test_personal_memorySettings_edgeSwipeBack_popsToRoot() throws {
+        // 切到长期记忆设置页入口，验证推入纸本版「长期记忆」页后右滑只 pop 回个人页根层、不关整页
+        app.terminate()
+        app.launchArguments = ["-holo_memory_center_disabled_v1", "YES"]
+        app.launch()
         openPersonalRoot()
-        // 入口卡文案是「Holo 记住的你」（「长期记忆」是 section 标题，不在按钮 label 里）
+        // 入口行文案是「Holo 记住的你」（「长期记忆」是子页标题，不在按钮 label 里）
         let entry = button(labelContains: ["Holo 记住的你", "Holo 記住的你"])
         XCTAssertTrue(entry.waitForExistence(timeout: 8), "个人页应有长期记忆入口")
         entry.tap()
@@ -79,5 +94,48 @@ final class PersonalEdgeSwipeUITests: XCTestCase {
             button(labelContains: ["记忆长廊", "記憶長廊"]).waitForExistence(timeout: 8),
             "个人页根层边缘右滑应关闭模块回到首页"
         )
+    }
+
+    // MARK: - 弹层内「进入页面」不叠第二个抽屉（2026-11-30 抽屉套抽屉整治）
+
+    /// 个人页本身是弹层：编辑头像与昵称 / 个人档案 / 设置 这三个页面入口必须推入本页导航栈，
+    /// 不能再弹第二个抽屉。判据 = 推入后不再同时存在「个人」根页入口（底栏/标题）、
+    /// 左上是返回而不是关闭、返回后回到个人页。
+    func test_personal_pageEntries_openAsPushedPages_notStackedSheets() throws {
+        openPersonalRoot()
+
+        // 编辑头像与昵称（统一页头 HoloPageHeader：左上圆底返回钮 page.back + 居中标题「个人资料」）
+        app.buttons["personal.profile"].tap()
+        let editorTitle = app.descendants(matching: .any)["page.title"].firstMatch
+        XCTAssertTrue(editorTitle.waitForExistence(timeout: 8) && editorTitle.label == "个人资料", "应推入「个人资料」页")
+        XCTAssertFalse(app.buttons["personal.settings"].isHittable, "推入后不应还叠着个人页的设置入口（弹窗套弹窗）")
+        let editorBack = app.buttons["page.back"].firstMatch
+        XCTAssertTrue(editorBack.exists, "推入页左上应是统一返回钮")
+        XCTAssertFalse(app.buttons["关闭"].exists, "推入页不应再显示弹层的关闭钮")
+        let shotEditor = XCTAttachment(screenshot: app.screenshot()); shotEditor.name = "个人页-推入个人资料"; shotEditor.lifetime = .keepAlways; add(shotEditor)
+        editorBack.tap()
+        XCTAssertTrue(app.buttons["personal.settings"].waitForExistence(timeout: 8), "返回应回到个人页")
+
+        // 个人档案（统一页头 HoloPageHeader）
+        app.buttons["personal.aiProfile"].tap()
+        let profileTitle = app.descendants(matching: .any)["page.title"].firstMatch
+        XCTAssertTrue(profileTitle.waitForExistence(timeout: 8) && profileTitle.label == "个人档案", "应推入「个人档案」页")
+        let profileBack = app.buttons["page.back"].firstMatch
+        XCTAssertTrue(profileBack.exists, "推入页左上应是统一返回钮")
+        XCTAssertFalse(app.buttons["page.close"].exists, "推入页不应再显示弹层的关闭钮")
+        let shotProfile = XCTAttachment(screenshot: app.screenshot()); shotProfile.name = "个人页-推入个人档案"; shotProfile.lifetime = .keepAlways; add(shotProfile)
+        profileBack.tap()
+        XCTAssertTrue(app.buttons["personal.settings"].waitForExistence(timeout: 8), "返回应回到个人页")
+
+        // 设置（纸本版使用统一页头 HoloPageHeader：左上圆底返回钮 page.back + 大标题「设置」）
+        app.buttons["personal.settings"].tap()
+        let settingsAppearance = app.buttons["settings.appearance"]
+        XCTAssertTrue(settingsAppearance.waitForExistence(timeout: 8), "应推入「设置」页")
+        XCTAssertFalse(app.buttons["personal.settings"].isHittable, "推入后不应还叠着个人页入口（弹窗套弹窗）")
+        let settingsBack = app.buttons["page.back"].firstMatch
+        XCTAssertTrue(settingsBack.waitForExistence(timeout: 5), "推入设置页左上应是统一返回钮")
+        let shotSettings = XCTAttachment(screenshot: app.screenshot()); shotSettings.name = "个人页-推入设置"; shotSettings.lifetime = .keepAlways; add(shotSettings)
+        settingsBack.tap()
+        XCTAssertTrue(app.buttons["personal.settings"].waitForExistence(timeout: 8), "返回应回到个人页")
     }
 }

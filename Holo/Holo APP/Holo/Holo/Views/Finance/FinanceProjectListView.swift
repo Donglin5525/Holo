@@ -206,9 +206,11 @@ struct FinanceProjectListView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.holoToolTextSecondary)
                         Spacer()
-                        Image(systemName: showArchived ? "chevron.down" : "chevron.right")
+                        // 箭头随展开转向（同一符号旋转，读得出「打开」方向，不做换图闪切）
+                        Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(.holoToolTextSecondary)
+                            .rotationEffect(.degrees(showArchived ? 90 : 0))
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)

@@ -203,9 +203,9 @@ struct CategoryComparisonListView: View {
         } label: {
             HStack(spacing: HoloSpacing.sm) {
                 HStack(spacing: HoloSpacing.xs) {
-                    categoryIconGlyph(item.icon, size: 14, color: Color(hex: item.color))
+                    categoryIconGlyph(item.icon, size: 14, color: HoloEntityPalette.color(forHex: item.color))
                         .frame(width: 28, height: 28)
-                        .background(Color(hex: item.color).opacity(0.15))
+                        .background(HoloEntityPalette.color(forHex: item.color).opacity(0.15))
                         .clipShape(Circle())
 
                     Text(item.name)

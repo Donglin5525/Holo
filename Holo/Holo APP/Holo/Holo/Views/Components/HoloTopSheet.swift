@@ -288,7 +288,7 @@ final class HoloTopSheetPresenter<Item: Identifiable & Equatable, SheetContent: 
         }
 
         let host = HoloTopSheetHost(rootView: page)
-        host.view.backgroundColor = .systemBackground
+        host.view.backgroundColor = UIColor(named: "Background") ?? .systemBackground
         host.modalPresentationStyle = style == .sheet ? .pageSheet : .fullScreen
         if style == .sheet,
            (top.view?.window ?? ownedWindow)?.traitCollection.horizontalSizeClass == .regular {

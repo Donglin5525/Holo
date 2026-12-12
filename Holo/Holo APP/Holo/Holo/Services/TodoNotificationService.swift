@@ -86,20 +86,11 @@ class TodoNotificationService: NSObject, ObservableObject {
         }
     }
 
-    /// 请求通知授权
-    func requestAuthorization() async throws -> Bool {
-        do {
-            let granted = try await UNUserNotificationCenter.current().requestAuthorization(
-                options: [.alert, .sound, .badge]
-            )
-            DispatchQueue.main.async {
-                self.isAuthorized = granted
-                self.isDenied = !granted
-            }
-            return granted
-        } catch {
-            throw TodoNotificationError.authorizationFailed(error)
-        }
+    /// 请求通知授权。统一经 NotificationPermissionCoordinator 出口：只在「未询问」时弹系统窗，
+    /// 并按 source 上报询问结果；授权后协调器会立即重排各类本地通知。
+    @discardableResult
+    func requestAuthorization(source: NotificationPromptSource) async -> Bool {
+        await NotificationPermissionCoordinator.shared.requestSystemAuthorization(source: source)
     }
 
     // MARK: - Register Categories
@@ -222,12 +213,15 @@ class TodoNotificationService: NSObject, ObservableObject {
             options: []
         )
 
+        // 全能截图捕捉结果（支持查看 / 改存为待办 / 改存为想法 / 撤回）
+        let screenshotCaptureCategory = ScreenshotCaptureNotificationService.makeNotificationCategory()
+
         UNUserNotificationCenter.current().setNotificationCategories([
             taskCategory, dailyCategory, memoryInsightCategory,
             anniversaryCategory, goalRiskCategory, habitReminderCategory, weeklyBriefCategory,
             weeklyReviewCategory,
-            billDueCategory, budgetOverrunCategory, receiptBookingCategory, budgetCarryoverCategory,
-            ccDueCategory
+            billDueCategory, budgetOverrunCategory, receiptBookingCategory, screenshotCaptureCategory,
+            budgetCarryoverCategory, ccDueCategory
         ])
         Self.logger.info("已注册通知分类")
     }
@@ -559,7 +553,37 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
                 handleSnoozeTask(taskId: taskId)
             }
 
-        case UNNotificationDefaultActionIdentifier:
+        case ScreenshotCaptureNotificationService.actionUndoIdentifier:
+            if let resultIDRaw = userInfo["resultID"] as? String,
+               let resultID = UUID(uuidString: resultIDRaw) {
+                Task { @MainActor in
+                    _ = await ScreenshotCaptureCoordinator.shared.undo(resultID: resultID)
+                    completionHandler()
+                }
+                return
+            }
+
+        case ScreenshotCaptureNotificationService.actionConvertToTaskIdentifier:
+            if let resultIDRaw = userInfo["resultID"] as? String,
+               let resultID = UUID(uuidString: resultIDRaw) {
+                Task { @MainActor in
+                    _ = await ScreenshotCaptureCoordinator.shared.convert(resultID: resultID, to: .task)
+                    completionHandler()
+                }
+                return
+            }
+
+        case ScreenshotCaptureNotificationService.actionConvertToThoughtIdentifier:
+            if let resultIDRaw = userInfo["resultID"] as? String,
+               let resultID = UUID(uuidString: resultIDRaw) {
+                Task { @MainActor in
+                    _ = await ScreenshotCaptureCoordinator.shared.convert(resultID: resultID, to: .thought)
+                    completionHandler()
+                }
+                return
+            }
+
+        case ScreenshotCaptureNotificationService.actionViewIdentifier, UNNotificationDefaultActionIdentifier:
             // 直接点击通知（打开应用）→ 按 category 触发对应的 Deep Link；同时记通知
             // 打开埋点（第二周留存钩子漏斗起点）：source=推送来源标识（payload source
             // 或通知 category，取不到 system），target=深链落地面（无路由 none）
@@ -684,6 +708,28 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
                 return "receiptBookingResult"
             }
             return nil
+        case ScreenshotCaptureNotificationService.categoryIdentifier:
+            Self.logger.info("全能截图捕捉通知 Deep Link")
+            if let draftIDString = userInfo["draftID"] as? String,
+               let draftID = UUID(uuidString: draftIDString) {
+                ScreenshotCaptureForegroundPresenter.present(draftID: draftID)
+                return "screenshotCaptureDraft"
+            } else if let resultIDString = userInfo["resultID"] as? String,
+                      let resultID = UUID(uuidString: resultIDString),
+                      let record = ScreenshotCaptureResultStore.shared.loadResultsSync().first(where: { $0.id == resultID }) {
+                if let taskID = record.taskIDs.first {
+                    DeepLinkState.shared.navigate(to: .taskDetail(taskId: taskID))
+                    return "taskDetail"
+                } else if let thoughtID = record.thoughtID {
+                    DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: thoughtID))
+                    return "thoughtDetail"
+                } else if let txID = record.transactionIDs.first {
+                    DeepLinkState.shared.navigate(to: .transactionDetail(transactionId: txID))
+                    return "transactionDetail"
+                }
+            }
+            ReceiptBookingPagePresenter.shared.present(.bookingSettings(resultID: UUID()))
+            return "screenshotCaptureSettings"
         default:
             return nil
         }
@@ -707,8 +753,10 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
         let reminderEnabled: Bool
         /// 自原始日期至今的总天数（里程碑通知用）
         let totalDaysSinceStart: Int
+        /// 最近一次在年轮里写下的话（当天提醒带上，让通知是「你自己的话」而不是通用提醒）
+        let memoryLine: String?
 
-        init(_ a: Anniversary) {
+        init(_ a: Anniversary, memoryLine: String? = nil) {
             id = a.id
             title = a.title
             date = a.date
@@ -717,6 +765,7 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
             reminderDaysBefore = a.reminderDaysBefore
             reminderEnabled = a.reminderEnabled
             totalDaysSinceStart = a.totalDaysSinceStart
+            self.memoryLine = memoryLine
         }
     }
 
@@ -758,14 +807,19 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
         let triggerOffset = -Int(payload.reminderDaysBefore)
         guard let rawTrigger = calendar.date(from: baseComp),
               let triggerDate = calendar.date(byAdding: .day, value: triggerOffset, to: rawTrigger) else { return }
-        // 若触发日已过，不排（避免立即触发历史通知）
-        guard triggerDate > Date() else { return }
+        // 提醒统一落在触发日 9:00（此前取日期零点，会在凌晨 0 点响）；时刻已过则不排，避免立即触发历史通知
+        var triggerComp = calendar.dateComponents([.year, .month, .day], from: triggerDate)
+        triggerComp.hour = Self.anniversaryReminderHour
+        guard let fireDate = calendar.date(from: triggerComp), fireDate > Date() else { return }
 
-        let triggerComp = calendar.dateComponents([.year, .month, .day, .hour], from: triggerDate)
         let content = UNMutableNotificationContent()
         content.title = payload.title
         if payload.reminderDaysBefore == 0 {
-            content.body = payload.repeatYearly ? String(localized: "今天是\(payload.title)") : String(localized: "\(payload.title) 就是今天")
+            if let line = payload.memoryLine, !line.isEmpty {
+                content.body = String(localized: "今天是\(payload.title)。你上次写下：“\(line)”")
+            } else {
+                content.body = payload.repeatYearly ? String(localized: "今天是\(payload.title)") : String(localized: "\(payload.title) 就是今天")
+            }
         } else {
             content.body = String(localized: "\(payload.title) 还有 \(payload.reminderDaysBefore) 天后")
         }
@@ -773,7 +827,8 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
         content.categoryIdentifier = TodoNotificationCategory.anniversary
         content.userInfo = ["anniversaryId": payload.id.uuidString]
 
-        if payload.repeatYearly && !payload.isLunar {
+        // 带年轮文案的当天提醒必须是一次性（重复通知正文每年相同），由冷启动全量重排续排下一年
+        if payload.repeatYearly && !payload.isLunar && payload.memoryLine == nil {
             // 每年重复（公历）：只取 month/day/hour，repeats=true
             var repeatComp = DateComponents()
             repeatComp.month = triggerComp.month
@@ -846,6 +901,9 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
         comp.year = nowYear + 1
         return calendar.date(from: comp) ?? originalDay
     }
+
+    /// 纪念日提醒的触发时刻（小时）
+    static let anniversaryReminderHour = 9
 
     /// 纪念日通知 ID
     private func anniversaryReminderId(_ id: UUID) -> String {

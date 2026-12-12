@@ -41,7 +41,7 @@ final class BudgetOverrunNotificationService {
         UserDefaults.standard.register(defaults: [Self.enabledKey: true])
 
         NotificationCenter.default.publisher(for: .financeDataDidChange)
-            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .debounce(for: .milliseconds(2500), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.refresh()
             }

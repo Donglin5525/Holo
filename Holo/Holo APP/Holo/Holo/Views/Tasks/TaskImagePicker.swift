@@ -27,18 +27,27 @@ struct TaskImagePicker: View {
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
-            .confirmationDialog("添加附件", isPresented: $showSourceChoice) {
-                Button("拍照") {
-                    requestCameraAccess()
+            .holoBottomActionSheet(
+                isPresented: $showSourceChoice,
+                title: String(localized: "添加附件"),
+                presentation: .sheet
+            ) {
+                var actions: [HoloBottomAction] = []
+                #if canImport(UIKit)
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    actions.append(HoloBottomAction(String(localized: "拍照")) {
+                        requestCameraAccess()
+                    })
                 }
-                Button("从相册选择") {
+                #endif
+                actions.append(HoloBottomAction(String(localized: "从相册选择")) {
                     Task { @MainActor in
                         // 相册读取权限前置申请：iCloud 原图自动下载的前提；被拒不阻断选图
                         await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
                         showPhotoPicker = true
                     }
-                }
-                Button("取消", role: .cancel) {}
+                })
+                return actions
             }
             .photosPicker(
                 isPresented: $showPhotoPicker,
@@ -91,9 +100,20 @@ struct TaskImagePicker: View {
             }
     }
 
-    /// 外部调用，弹出来源选择
+    /// 外部调用，弹出来源选择（无可用相机或 macOS 直接拉起图片选择器）
     func present() {
-        showSourceChoice = true
+        #if canImport(UIKit)
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            showSourceChoice = true
+        } else {
+            Task { @MainActor in
+                await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
+                showPhotoPicker = true
+            }
+        }
+        #else
+        showPhotoPicker = true
+        #endif
     }
 
     // MARK: - 相机权限

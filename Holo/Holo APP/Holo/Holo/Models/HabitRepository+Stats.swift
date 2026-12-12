@@ -306,11 +306,9 @@ extension HabitRepository {
     /// 构建月份格子
     /// 好习惯：hasRecord=有记录（成功），isOverLimit=false
     /// 坏习惯：hasRecord=控制住（成功），isOverLimit=超标（失败）
-    /// 周一为每周第一天，周日为最后一天
+    /// 月历按习惯设置的每周起始日排布。
     func makeMonthCells(for habit: Habit, monthStart: Date, monthEnd: Date) -> [HabitStatsDayCell] {
-        // 强制周一开始：firstWeekday=2（1=周日, 2=周一）
-        var calendar = Calendar.current
-        calendar.firstWeekday = 2
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let today = habit.currentDay(calendar: calendar)
 
         let nextDay = calendar.date(byAdding: .day, value: 1, to: monthEnd)!
@@ -329,8 +327,7 @@ extension HabitRepository {
             recordDates.insert(record.attributedDay(dayEndMinutes: habit.dayEndMinutes, calendar: calendar))
         }
 
-        let firstWeekday = calendar.component(.weekday, from: monthStart)
-        let weekdayOffset = (firstWeekday - calendar.firstWeekday + 7) % 7
+        let weekdayOffset = HabitStatsDisplaySettings.weekdayColumn(for: monthStart, calendar: calendar)
 
         var cells: [HabitStatsDayCell] = []
 
@@ -370,7 +367,6 @@ extension HabitRepository {
     }
 
     /// 坏习惯月份格子构建
-    /// 周一为每周第一天，周日为最后一天
     func makeBadHabitMonthCells(
         habit: Habit, monthStart: Date, monthEnd: Date,
         today: Date, records: [HabitRecord], calendar: Calendar
@@ -397,8 +393,7 @@ extension HabitRepository {
             }
         }
 
-        let firstWeekday = calendar.component(.weekday, from: monthStart)
-        let weekdayOffset = (firstWeekday - calendar.firstWeekday + 7) % 7
+        let weekdayOffset = HabitStatsDisplaySettings.weekdayColumn(for: monthStart, calendar: calendar)
 
         var cells: [HabitStatsDayCell] = []
 

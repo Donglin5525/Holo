@@ -38,6 +38,8 @@ struct BudgetCategoryDetailSheet: View {
                     }
                 }
                 .padding(HoloSpacing.lg)
+                // 弹层高度跟内容走：预算明细多时不再卡在半屏
+                .holoContentFittedSheet(navigationBar: true)
             }
             .background(Color.holoBackground)
             .navigationTitle(overview?.categoryName ?? String(localized: "分类预算"))
@@ -51,7 +53,6 @@ struct BudgetCategoryDetailSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in }
@@ -67,16 +68,13 @@ struct BudgetCategoryDetailSheet: View {
                 }
             }
         }
-        .confirmationDialog(
-            String(localized: "编辑哪个预算？"),
+        .holoBottomActionSheet(
             isPresented: $showEditPicker,
-            titleVisibility: .visible
+            title: String(localized: "编辑哪个预算？")
         ) {
-            if let overview {
-                ForEach(overview.statuses) { status in
-                    Button(editPickerLabel(status)) {
-                        editingStatus = status
-                    }
+            (overview?.statuses ?? []).map { status in
+                HoloBottomAction(editPickerLabel(status)) {
+                    editingStatus = status
                 }
             }
         }
@@ -93,7 +91,7 @@ struct BudgetCategoryDetailSheet: View {
             HStack(spacing: HoloSpacing.md) {
                 CategoryIconBadge(
                     iconName: overview.categoryIcon,
-                    color: Color(hex: overview.categoryColor),
+                    color: HoloEntityPalette.color(forHex: overview.categoryColor),
                     diameter: 40
                 )
                 VStack(alignment: .leading, spacing: 2) {

@@ -4,14 +4,6 @@ import SwiftUI
 struct TodayReadOnlySection: View {
     let snapshot: HoloTodaySnapshot
     let onItem: (HoloTodayAgendaItem) -> Void
-    let onRefresh: () -> Void
-    @State private var destination: Destination?
-    private enum Destination: Identifiable {
-        case tasks, habits, finance, habit(HabitSourceRoute)
-        var id: String {
-            switch self { case .tasks: return "tasks"; case .habits: return "habits"; case .finance: return "finance"; case .habit(let route): return route.id }
-        }
-    }
     private var items: [HoloTodayAgendaItem] { HoloTodayReadOnlyProjection.agenda(snapshot) }
     private var hasFacts: Bool { !snapshot.routine.habitRows.isEmpty || (snapshot.overview.spentToday ?? 0) > 0 }
     var body: some View {
@@ -25,14 +17,12 @@ struct TodayReadOnlySection: View {
                 recentFacts
             }
         }
-        .sheet(item: $destination, onDismiss: onRefresh) { target in
-            switch target {
-            case .tasks: TasksView().environment(\.holoDismiss, { destination = nil })
-            case .habits: HabitModuleContainer().environment(\.holoDismiss, { destination = nil })
-            case .finance: FinanceView().environment(\.holoDismiss, { destination = nil })
-            case .habit(let route): HabitSourceDetailView(route: route)
-            }
-        }
+    }
+
+    /// 定位原模块：走首页的模块深链——首页先收起看板，再把模块当整页打开（与「记账」按钮同一条路）。
+    /// 不在看板上叠一层模块弹窗：那会让模块自己的每个弹窗都变成弹窗套弹窗（2026-11-30）。
+    private func openModule(_ target: DeepLinkTarget) {
+        DeepLinkState.shared.navigate(to: target)
     }
     private var introduction: some View {
         let tasks = items.filter { if case .openTask = $0.action { return true }; return false }.count
@@ -42,8 +32,20 @@ struct TodayReadOnlySection: View {
         let title = failed && items.isEmpty ? "今天的安排暂不可用。" : items.isEmpty ? "今天还没有新的安排。" : [tasks > 0 ? "\(tasks) 件待办" : nil, schedules > 0 ? "\(schedules) 个日程" : nil].compactMap { $0 }.joined(separator: "，") + "。"
         return VStack(alignment: .leading, spacing: 8) {
             Text(title).goalJourneyText(.title).foregroundStyle(Color.holoToolText).accessibilityIdentifier("today-overview-headline")
+            #if os(macOS)
+            // macOS：正常状态下不写「当天安排与原模块保持同步。」这类说明；
+            // 有异常 / 冲突 / 空安排时仍如实说明
+            if let planMessage {
+                Text(planMessage).goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            } else if failed {
+                Text("安排读取失败，可以前往原模块核对。").goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            } else if items.isEmpty {
+                Text("安排和记录更新后，会在这里看到当天概况。").goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            }
+            #else
             Text(planMessage ?? (failed ? "安排读取失败，可以前往原模块核对。" : items.isEmpty ? "安排和记录更新后，会在这里看到当天概况。" : "当天安排与原模块保持同步。"))
                 .goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
+            #endif
         }
     }
     private var arrangements: some View {
@@ -51,7 +53,7 @@ struct TodayReadOnlySection: View {
             HStack {
                 Text("今天的安排").goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary)
                 Spacer()
-                Button("查看全部任务") { destination = .tasks }.goalJourneyText(.metadata)
+                Button("查看全部任务") { openModule(.tasks) }.goalJourneyText(.metadata)
                     .foregroundStyle(GoalJourneyStyle.action).frame(minHeight: 44).accessibilityIdentifier("today-open-tasks")
             }
             if case .failed = snapshot.sectionStates[.agenda] {
@@ -78,13 +80,11 @@ struct TodayReadOnlySection: View {
                 ForEach(snapshot.routine.habitRows.prefix(2)) { row in
                     GoalJourneySourceRow(title: row.name, value: row.isDone ? (row.progressText ?? "已有记录") : "尚未记录",
                         note: "习惯 · 今天的原记录", identifier: "today-habit-" + row.id.uuidString) {
-                        let start = HabitRepository.shared.findHabit(by: row.id)?.currentDay(now: snapshot.referenceTime) ?? snapshot.dayStart
-                        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? snapshot.dayEnd
-                        destination = .habit(HabitSourceRoute(habitID: row.id, start: start, endExclusive: end))
-                    }
+                    openModule(.habitDetail(habitId: row.id))
+                }
                 }
                 if let spent = snapshot.overview.spentToday, spent > 0 {
-                    GoalJourneySourceRow(title: "今日支出", value: GoalJourneyNarrative.money(spent), note: "记账 · 今天的收支", identifier: "today-open-finance") { destination = .finance }
+                    GoalJourneySourceRow(title: "今日支出", value: GoalJourneyNarrative.money(spent), note: "记账 · 今天的收支", identifier: "today-open-finance") { openModule(.finance) }
                 }
             }
         }
@@ -95,9 +95,9 @@ struct TodayReadOnlySection: View {
                 .goalJourneyText(.supporting).foregroundStyle(Color.holoToolTextSecondary).lineSpacing(5)
                 .padding(15).frame(maxWidth: .infinity, alignment: .leading)
                 .background(GoalJourneyStyle.inset, in: RoundedRectangle(cornerRadius: 13)).padding(.bottom, 10)
-            GoalJourneySourceRow(title: "任务", value: "前往", note: "查看与安排任务", identifier: "today-open-tasks") { destination = .tasks }
-            GoalJourneySourceRow(title: "习惯", value: "前往", note: "查看与建立日常习惯", identifier: "today-open-habits") { destination = .habits }
-            GoalJourneySourceRow(title: "记账", value: "前往", note: "管理收支与账户", identifier: "today-open-finance") { destination = .finance }
+            GoalJourneySourceRow(title: "任务", value: "前往", note: "查看与安排任务", identifier: "today-open-tasks") { openModule(.tasks) }
+            GoalJourneySourceRow(title: "习惯", value: "前往", note: "查看与建立日常习惯", identifier: "today-open-habits") { openModule(.habits) }
+            GoalJourneySourceRow(title: "记账", value: "前往", note: "管理收支与账户", identifier: "today-open-finance") { openModule(.finance) }
         }
     }
     private var planMessage: String? {

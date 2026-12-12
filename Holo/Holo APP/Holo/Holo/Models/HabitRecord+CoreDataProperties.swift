@@ -13,7 +13,7 @@ extension HabitRecord {
     // MARK: - Fetch Request
     
     /// 创建 fetch request
-    @nonobjc public class func fetchRequest() -> NSFetchRequest<HabitRecord> {
+    @nonobjc nonisolated public class func fetchRequest() -> NSFetchRequest<HabitRecord> {
         return NSFetchRequest<HabitRecord>(entityName: "HabitRecord")
     }
     

@@ -30,7 +30,7 @@ class RollingNotificationScheduler {
 
         for name in dataChangeNotifications {
             NotificationCenter.default.publisher(for: name)
-                .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+                .debounce(for: .milliseconds(2500), scheduler: DispatchQueue.main)
                 .sink { [weak self] _ in
                     self?.refresh()
                 }
@@ -66,6 +66,9 @@ class RollingNotificationScheduler {
     }
 
     func reschedule() async {
+        // 主线程治理（2026-12-06）：通知重排要读多个模块的数据并逐条登记，真机单次约 100ms，
+        // 不能撞进用户正在滑动/点按的时刻
+        await HoloInteractionGate.shared.waitUntilIdle()
         let center = UNUserNotificationCenter.current()
 
         // 权限未授权或开关关闭：清掉旧排期静默退出

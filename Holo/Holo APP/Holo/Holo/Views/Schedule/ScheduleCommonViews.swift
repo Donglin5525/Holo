@@ -553,8 +553,11 @@ struct ScheduleDetailSheet: View {
             } message: {
                 Text(saveFailureMessage)
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
         }
-        .presentationDetents([.medium])
+        .holoSheetShell()
+        // 含裸 Spacer 撑满型布局且地点/按钮较多，补全屏档避免小屏或长地址被切掉
+        .presentationDetents([.medium, .large])
     }
 
     private var followUpSourceText: String {

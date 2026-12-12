@@ -35,8 +35,9 @@ final class HoloMatterPlanLaunchCoordinator: ObservableObject {
     /// 启动前预检（方案 §3.4）。
     func prepare(
         request: HoloMatterPlanLaunchRequest,
-        repository: HoloMatterRepository = .shared
+        repository: HoloMatterRepository? = nil
     ) -> LaunchPreparation {
+        let repository = repository ?? .shared
         if repository.findMatterActivated(from: request.contextPlanMessageID) != nil {
             return .alreadyLaunched
         }
@@ -53,8 +54,9 @@ final class HoloMatterPlanLaunchCoordinator: ObservableObject {
     /// 各模块观察者自行刷新（Matter 侧由 Repository.changeToken 驱动）。
     func launch(
         request: HoloMatterPlanLaunchRequest,
-        repository: HoloMatterRepository = .shared
+        repository: HoloMatterRepository? = nil
     ) async throws -> HoloMatterPlanLaunchReceipt {
+        let repository = repository ?? .shared
         guard !inFlight else {
             throw HoloMatterPlanLaunchError.launchAlreadyInFlight
         }

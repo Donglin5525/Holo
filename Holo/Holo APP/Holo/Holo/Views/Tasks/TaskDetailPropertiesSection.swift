@@ -11,6 +11,7 @@ import SwiftUI
 struct TaskDetailPropertiesSection: View {
 
     let existingTask: TodoTask?
+    var isCompletionPending: Bool = false
     let selectedListName: String
     @Binding var taskStatus: TaskStatus
     @Binding var showTimeSheet: Bool
@@ -339,14 +340,19 @@ struct TaskDetailPropertiesSection: View {
         guard let task = existingTask else { return false }
         return TaskPostponePolicy.canPostpone(
             dueDate: hasDueDate ? dueDate : nil,
-            completed: task.completed,
+            completed: task.completed || isCompletionPending,
             repeatRuleExists: hasRepeat
         )
     }
 
+    private var isCompletedDisplay: Bool {
+        (existingTask?.completed == true) || isCompletionPending
+    }
+
     private var statusRow: some View {
-        HStack(spacing: HoloSpacing.sm) {
-            rowIcon(taskStatus.iconName)
+        let displayStatus: TaskStatus = isCompletedDisplay ? .completed : taskStatus
+        return HStack(spacing: HoloSpacing.sm) {
+            rowIcon(displayStatus.iconName)
 
             Text("状态")
                 .font(.holoBody)
@@ -354,30 +360,41 @@ struct TaskDetailPropertiesSection: View {
 
             Spacer()
 
-            Menu {
-                ForEach(TaskStatus.allCases, id: \.self) { status in
-                    Button {
-                        taskStatus = status
-                    } label: {
-                        HStack {
-                            Text(status.displayTitle)
-                            if taskStatus == status {
-                                Image(systemName: "checkmark")
+            if isCompletedDisplay {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(TaskStatus.completed.color)
+                        .frame(width: 8, height: 8)
+                    Text(TaskStatus.completed.displayTitle)
+                        .font(.holoBody)
+                        .foregroundColor(.holoTextPrimary)
+                }
+            } else {
+                Menu {
+                    ForEach(TaskStatus.allCases, id: \.self) { status in
+                        Button {
+                            taskStatus = status
+                        } label: {
+                            HStack {
+                                Text(status.displayTitle)
+                                if taskStatus == status {
+                                    Image(systemName: "checkmark")
+                                }
                             }
                         }
                     }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(taskStatus.color)
-                        .frame(width: 8, height: 8)
-                    Text(taskStatus.displayTitle)
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPrimary)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.holoTextSecondary)
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(taskStatus.color)
+                            .frame(width: 8, height: 8)
+                        Text(taskStatus.displayTitle)
+                            .font(.holoBody)
+                            .foregroundColor(.holoTextPrimary)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.holoTextSecondary)
+                    }
                 }
             }
         }

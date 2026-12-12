@@ -25,9 +25,13 @@ import Foundation
 nonisolated enum CloudKitSchemaInitializer {
     /// 本机构建跑成过一次的标记（失败/被杀不写，下次显式请求时重试）。
     /// 每批新增同步实体需上报时递增版本号，否则被旧标记静默拦截
-    /// （v4：1.1.9 习惯三档+主题文件夹——Habit 三字段+新实体 HabitFolder；
+    /// （v5：1.2.1 专注+纪念日年轮——FocusSession/AnniversaryRing 两新实体
+    ///   +TodoTask.timeWindowRaw+SpendingProject 提醒三字段；12-05 实证
+    ///   FocusSession 已由隐式上报进开发库而 AnniversaryRing 缺席，
+    ///   1.2.1 批次未递增版本号即本机制要防的静默拦截场景；
+    /// v4：1.1.9 习惯三档+主题文件夹——Habit 三字段+新实体 HabitFolder；
     /// v3：1.1.4 发现×知识联动两新表 KnowledgeRevision/KnowledgeOperation）。
-    static let doneKey = "holo_cloudkit_schema_initialized_v4"
+    static let doneKey = "holo_cloudkit_schema_initialized_v5"
     private static let queue = DispatchQueue(label: "com.holo.cloudkit.schema-initializer", qos: .utility)
 
     /// store 就绪后仅接收显式开发请求；日常启动不触碰 schema 和网络。

@@ -12,7 +12,7 @@ import Foundation
 import CoreData
 
 /// 决策摘要值类型：确认页最终确认了什么（含用户在确认页的修改）
-struct GoalWorkshopDecisionSummaryV1: Codable, Equatable {
+nonisolated struct GoalWorkshopDecisionSummaryV1: Codable, Equatable, Sendable {
     var schemaVersion: Int = Int(GoalWorkshopSchemaDefaults.payloadSchemaVersion)
     var definition: GoalWorkshopGoalDefinition?
     var selectedRouteTitle: String?

@@ -53,9 +53,9 @@ final class FinanceTransactionCommandService {
     func commit(
         draft: ResolvedTransactionDraft,
         postNotification: Bool = true,
-        repository: FinanceRepository = .shared
+        repository: FinanceRepository? = nil
     ) throws -> CommitResult {
-        let repo = repository
+        let repo = repository ?? .shared
         guard let category = repo.findCategory(by: draft.categoryID) else {
             throw CommitError.categoryMissing(draft.categoryID)
         }

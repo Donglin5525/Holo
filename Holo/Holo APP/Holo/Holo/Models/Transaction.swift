@@ -69,6 +69,10 @@ public class Transaction: NSManagedObject {
     @NSManaged public var isReconciliationAdjustment: Bool
     /// 账单原始余额列（银行流水「交易后余额」），供导入后余额核对与连续性校验
     @NSManaged public var importBalance: NSDecimalNumber?
+    /// 账户间转账分组 ID：转出腿（expense）与转入腿（income）共享同一 UUID。nil = 非转账。
+    @NSManaged public var transferGroupId: UUID?
+    /// 转账手续费归属组 ID：指向所属转账的 transferGroupId。nil = 非转账手续费。
+    @NSManaged public var transferFeeOfGroupId: UUID?
 
     // MARK: - Computed Properties
 
@@ -86,6 +90,18 @@ public class Transaction: NSManagedObject {
 
     /// 是否为退款笔（关联原支出的冲减流水）
     var isRefund: Bool { refundOfTransactionId != nil }
+
+    /// 是否为账户间转账本体（转出腿或转入腿；参与余额计算，不计入收支统计）
+    var isTransfer: Bool { transferGroupId != nil }
+
+    /// 是否为转账转出腿（账本列表合并展示时以此腿代表整笔转账）
+    var isTransferOut: Bool { isTransfer && transactionType == .expense }
+
+    /// 是否为转账转入腿
+    var isTransferIn: Bool { isTransfer && transactionType == .income }
+
+    /// 是否为转账关联手续费支出
+    var isTransferFee: Bool { transferFeeOfGroupId != nil }
 
     /// 统计口径类型（收支统计/分类聚合/预算）：退款笔按支出侧参与（冲减原分类），不算收入。
     /// 余额计算不用这个——退款笔物理上是 income，余额层照常加回。
@@ -165,5 +181,41 @@ enum RefundSemantics {
     static func strippingKeywords(from text: String) -> String {
         keywords.reduce(text) { $0.replacingOccurrences(of: $1, with: "") }
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "了的")))
+    }
+}
+
+/// 深度分析的退款净额口径（2026-12-02）：支出 1000、退款 300 → 实际支出 700。
+/// 退款折回原支出那一天（不随到账月漂移），退款笔本身不再单独出现；
+/// 全额退掉的支出不算一次消费行为。统计页/预算仍按「退款到账当月冲减」的 statisticsAmount 口径，互不影响。
+nonisolated enum RefundNetting {
+    /// 实际支出 = 原额 − 累计已退（下限 0）
+    static func net(gross: Decimal, refunded: Decimal) -> Decimal {
+        max(gross - refunded, 0)
+    }
+
+    /// 是否仍算一笔消费（全额退掉的不算）
+    static func isStillConsumption(gross: Decimal, refunded: Decimal) -> Bool {
+        refunded < gross
+    }
+
+    /// 「支出 1000 元，退款 300 元，实际支出 700 元」；没有退款时只返回「支出 1000 元」
+    static func narration(gross: Decimal, refunded: Decimal) -> String {
+        guard refunded > 0 else { return "支出 \(plain(gross)) 元" }
+        return "支出 \(plain(gross)) 元，退款 \(plain(refunded)) 元，实际支出 \(plain(net(gross: gross, refunded: refunded))) 元"
+    }
+
+    /// 整数不带小数，其余两位小数
+    static func plain(_ value: Decimal) -> String {
+        let number = NSDecimalNumber(decimal: value)
+        let rounded = number.rounding(accordingToBehavior: nil)
+        if rounded == number { return String(format: "%.0f", number.doubleValue) }
+        return String(format: "%.2f", number.doubleValue)
+    }
+}
+
+extension Transaction {
+    /// 该笔支出的实际金额（扣除累计已退），refunded 来自 FinanceRepository.refundedTotalsByOriginal()
+    func netExpenseAmount(refunded: Decimal) -> Decimal {
+        RefundNetting.net(gross: amountAsDecimal, refunded: refunded)
     }
 }

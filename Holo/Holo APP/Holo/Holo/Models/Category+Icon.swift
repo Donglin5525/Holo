@@ -25,10 +25,8 @@ func transactionCategoryIcon(_ category: Category, size: CGFloat) -> some View {
     let name = category.icon
 
     if name.hasPrefix("icon_") {
-        // 兼容：用户自定义分类仍使用旧 icon_ 名称，回退到 tag.fill
-        Image(systemName: "tag.fill")
-            .font(.system(size: size * 0.6, weight: .medium))
-            .foregroundColor(category.swiftUIColor)
+        // 兼容：用户自定义分类仍使用旧 icon_ 名称，回退到统一线性标签资产
+        categoryIconGlyph("entity_tag", size: size * 0.6, color: category.swiftUIColor)
     } else {
         categoryIconGlyph(name, size: size * 0.6, color: category.swiftUIColor)
     }
@@ -41,7 +39,7 @@ func categoryIconGlyph(_ iconName: String, size: CGFloat, color: Color) -> some 
 
 /// 用户自建实体（习惯/财务项目/记账分类）图标统一渲染：
 /// emoji 原样彩色文本（东林 2026-10-22 拍板保留用户自选）→ 资产 template 染色 →
-/// holo.category.* 自绘兜底 → SF Symbol 染色 → 脏数据回退通用图标
+/// 存量 SF Symbol 1:1 映射桥 → holo.category.* 自绘兜底 → 其余 SF Symbol 去实心线描 → 脏数据回退线性资产
 @ViewBuilder
 func entityIconGlyph(_ iconName: String, size: CGFloat, color: Color) -> some View {
     if isEmojiIconName(iconName) {
@@ -55,19 +53,37 @@ func entityIconGlyph(_ iconName: String, size: CGFloat, color: Color) -> some Vi
             .scaledToFit()
             .frame(width: size, height: size)
             .foregroundColor(color)
+    } else if let mappedAsset = UnifiedIconCatalog.linearAssetName(forSFSymbol: iconName) {
+        Image(mappedAsset)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .foregroundColor(color)
     } else if CategoryIconCatalog.isCustomIcon(iconName) {
         HoloFallbackCategoryIcon(kind: iconName, size: size)
             .foregroundColor(color)
     } else if isSystemSymbolName(iconName) {
-        Image(systemName: iconName)
-            .font(.system(size: size, weight: .medium))
+        let resolvedSymbol = outlineSystemSymbolName(for: iconName)
+        Image(systemName: resolvedSymbol)
+            .font(.system(size: size, weight: .regular))
             .foregroundColor(color)
     } else {
-        // icon 字段是既非 SF Symbol/资产名/emoji 的脏数据（如「¥4」）：回退通用图标，不渲染成文字
-        Image(systemName: "tag.fill")
-            .font(.system(size: size, weight: .medium))
+        // icon 字段是既非 SF Symbol/资产名/emoji 的脏数据（如「¥4」）：回退统一线性标签资产
+        Image("entity_tag")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
             .foregroundColor(color)
     }
+}
+
+/// 若未进入映射桥的冷门 SF Symbol 以 `.fill` 结尾且存在对应轮廓版，则自动去 `.fill` 保持线性一致性
+private func outlineSystemSymbolName(for name: String) -> String {
+    guard name.hasSuffix(".fill") else { return name }
+    let candidate = String(name.dropLast(".fill".count))
+    return isSystemSymbolName(candidate) ? candidate : name
 }
 
 /// icon 字段是否为可作图标渲染的 emoji 文本。

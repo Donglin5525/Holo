@@ -14,6 +14,16 @@ enum HoloLongTermMemoryCandidateObserver {
     private static let logger = Logger(subsystem: "com.holo.app", category: "MemoryCandidateObserver")
     private static var observer: NSObjectProtocol?
 
+    private nonisolated struct RawCardInput: Sendable {
+        let id: String
+        let title: String
+        let summary: String
+        let patternType: String
+        let cardTypeRaw: String
+        let evidence: [[String: String]]
+        let memoryCandidate: [String: String]?
+    }
+
     // MARK: - Start Observing
 
     static func startObserving() {
@@ -26,13 +36,32 @@ enum HoloLongTermMemoryCandidateObserver {
         ) { notification in
             guard let insightID = notification.userInfo?["insightID"] as? String,
                   let cards = notification.userInfo?["cards"] as? [[String: Any]] else { return }
+            let parsedCards: [RawCardInput] = cards.compactMap { cardData in
+                guard let cardID = cardData["id"] as? String,
+                      let title = cardData["title"] as? String,
+                      let summary = cardData["summary"] as? String,
+                      let patternType = cardData["patternType"] as? String,
+                      !patternType.isEmpty,
+                      let evidenceData = cardData["evidence"] as? [[String: String]],
+                      !evidenceData.isEmpty else { return nil }
+                return RawCardInput(
+                    id: cardID,
+                    title: title,
+                    summary: summary,
+                    patternType: patternType,
+                    cardTypeRaw: cardData["cardType"] as? String ?? "habit",
+                    evidence: evidenceData,
+                    memoryCandidate: cardData["memoryCandidate"] as? [String: String]
+                )
+            }
+            guard !parsedCards.isEmpty else { return }
             // 写入权切换（报告融合理解方案 §九）：新链路已拥有该回放时旧链路跳过，
             // 禁止双写晋升。两链路开关同时开启才可能命中。
             Task.detached(priority: .utility) {
                 if await HoloReportUnderstandingCoordinator.ownsReplay(insightID: insightID) {
                     return
                 }
-                extractCandidates(from: insightID, cards: cards)
+                await extractCandidates(from: insightID, cards: parsedCards)
             }
         }
     }
@@ -46,25 +75,17 @@ enum HoloLongTermMemoryCandidateObserver {
 
     // MARK: - Extract Candidates
 
-    private static func extractCandidates(from insightID: String, cards: [[String: Any]]) {
+    private static func extractCandidates(from insightID: String, cards: [RawCardInput]) {
         guard HoloAIFeatureFlags.memoryInsightCandidateExtractionEnabled else { return }
 
         logger.info("开始从洞察 \(insightID) 提取长期记忆候选")
 
         var candidates: [HoloLongTermMemory] = []
 
-        for cardData in cards {
-            guard let cardID = cardData["id"] as? String,
-                  let title = cardData["title"] as? String,
-                  let summary = cardData["summary"] as? String,
-                  let patternType = cardData["patternType"] as? String,
-                  !patternType.isEmpty,
-                  let evidenceData = cardData["evidence"] as? [[String: String]],
-                  !evidenceData.isEmpty else { continue }
-
-            let evidence = evidenceData.enumerated().map { index, ev -> HoloLongTermMemoryEvidence in
+        for card in cards {
+            let evidence = card.evidence.enumerated().map { index, ev -> HoloLongTermMemoryEvidence in
                 HoloLongTermMemoryEvidence(
-                    id: "\(insightID)-\(cardID)-ev\(index)",
+                    id: "\(insightID)-\(card.id)-ev\(index)",
                     source: .memoryInsight,
                     sourceID: ev["sourceID"],
                     excerpt: ev["excerpt"] ?? "",
@@ -72,12 +93,12 @@ enum HoloLongTermMemoryCandidateObserver {
                 )
             }
 
-            guard let mcData = cardData["memoryCandidate"] as? [String: String],
+            guard let mcData = card.memoryCandidate,
                   let subjectKey = mcData["subjectKey"],
                   let semanticType = mcData["semanticType"],
                   let displaySummary = mcData["displaySummary"],
                   let aiUseSummary = mcData["aiUseSummary"] else {
-                logger.info("卡片 \(cardID) 没有完整新格式 memoryCandidate，跳过")
+                logger.info("卡片 \(card.id) 没有完整新格式 memoryCandidate，跳过")
                 continue
             }
 
@@ -88,13 +109,12 @@ enum HoloLongTermMemoryCandidateObserver {
                 aiUseSummary: aiUseSummary
             )
 
-            let cardTypeRaw = cardData["cardType"] as? String ?? "habit"
-            let cardType = MemoryInsightCardType(rawValue: cardTypeRaw) ?? .habit
+            let cardType = MemoryInsightCardType(rawValue: card.cardTypeRaw) ?? .habit
             let tempCard = MemoryInsightCard(
-                id: cardID,
+                id: card.id,
                 type: cardType,
-                title: title,
-                body: summary,
+                title: card.title,
+                body: card.summary,
                 evidence: [],
                 suggestedQuestion: nil,
                 memoryCandidate: mcPayload
@@ -105,7 +125,7 @@ enum HoloLongTermMemoryCandidateObserver {
                 card: tempCard,
                 evidence: evidence
             ) else {
-                logger.info("Mapper 丢弃不合格新格式候选 \(cardID)")
+                logger.info("Mapper 丢弃不合格新格式候选 \(card.id)")
                 continue
             }
             candidates.append(mapped)

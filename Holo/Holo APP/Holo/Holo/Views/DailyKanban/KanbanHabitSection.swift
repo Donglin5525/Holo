@@ -66,19 +66,18 @@ struct KanbanHabitSection: View {
         .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in
             loadStatus()
         }
-        .confirmationDialog(
-            undoHabit.map { String(localized: "撤销「\($0.name)」今日最近一笔记录？") } ?? "",
+        .holoBottomConfirm(
             isPresented: Binding(
                 get: { undoHabit != nil },
                 set: { if !$0 { undoHabit = nil } }
             ),
-            titleVisibility: .visible
+            title: undoHabit.map { String(localized: "撤销「\($0.name)」今日最近一笔记录？") } ?? "",
+            confirmTitle: String(localized: "撤销"),
+            presentation: .sheet,
+            onCancel: { undoHabit = nil }
         ) {
-            Button("撤销", role: .destructive) {
-                if let habit = undoHabit { undoLatestRecord(habit) }
-                undoHabit = nil
-            }
-            Button("取消", role: .cancel) { undoHabit = nil }
+            if let habit = undoHabit { undoLatestRecord(habit) }
+            undoHabit = nil
         }
     }
 
@@ -100,6 +99,8 @@ struct KanbanHabitSection: View {
                     Text("习惯打卡")
                     Text("\(completedHabits.count)/\(activeHabits.count)")
                         .font(.holoTinyLabel)
+                        .contentTransition(.numericText())
+                        .animation(HoloAnimation.quick, value: completedHabits.count)
                         .foregroundColor(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 1)
@@ -300,6 +301,14 @@ struct KanbanHabitSection: View {
                 undoHabit = habit
             }
         }
+        #if os(macOS)
+        // Mac 没有长按：同一动作放进右键菜单
+        .contextMenu {
+            if todayValues[habit.id] != nil {
+                Button(String(localized: "撤销今日打卡")) { undoHabit = habit }
+            }
+        }
+        #endif
     }
 
     // MARK: - Actions

@@ -87,6 +87,7 @@ struct TodayRoutineStrip: View {
         } else {
             parts.append(String(localized: "习惯暂无待办"))
         }
+        #if !os(macOS)
         if let sleep = routine.sleepHours {
             parts.append(String(localized: "睡眠 \(String(format: "%.1f", sleep))h"))
         }
@@ -96,6 +97,7 @@ struct TodayRoutineStrip: View {
         if !routine.hasHealthData && !routine.healthAuthorized {
             parts.append(String(localized: "连接 Apple Health"))
         }
+        #endif
         return parts.joined(separator: "  ·  ")
     }
 

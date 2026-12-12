@@ -169,7 +169,7 @@ enum GoalMetricEvaluator {
     // MARK: - 展示格式化
 
     /// 数值展示：整数不带小数点，小数保留一位（与 Habit.formatValue 同口径）
-    static func formatValue(_ value: Double) -> String {
+    nonisolated static func formatValue(_ value: Double) -> String {
         if value.truncatingRemainder(dividingBy: 1) == 0 {
             return String(format: "%.0f", value)
         }

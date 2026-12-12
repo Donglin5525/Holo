@@ -33,8 +33,8 @@ struct AccountCardPalette {
     )
 
     static func palette(for account: Account) -> AccountCardPalette {
-        // 用户没改色（账户色 == 类型默认色）时直接用预设，呈现设计稿精确效果
-        if account.color == account.accountType.defaultColor {
+        // 用户没改色（账户色 == 类型新/旧默认色）时直接用预设，呈现设计稿精确效果
+        if account.accountType.isDefaultColor(account.color) {
             switch account.accountType {
             case .cash:
                 return AccountCardPalette(c1: Color(hex: "#1A1B14"), c2: Color(hex: "#23684A"), c3: Color(hex: "#35A06D"), accent: Color(hex: "#2E8B60"))

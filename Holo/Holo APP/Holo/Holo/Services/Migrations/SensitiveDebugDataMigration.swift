@@ -11,12 +11,9 @@ enum SensitiveDebugDataMigration {
     private static let keychainCompletionAccount = "com.holo.migration.sensitiveDebugData.v1"
 
     private static var hasCompletedInKeychain: Bool {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainCompletionAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
+        var query = KeychainService.baseQuery(account: keychainCompletionAccount)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let data = result as? Data else { return false }
@@ -24,16 +21,11 @@ enum SensitiveDebugDataMigration {
     }
 
     private static func markCompletedInKeychain() {
-        SecItemDelete([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainCompletionAccount
-        ] as CFDictionary)
-        SecItemAdd([
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: keychainCompletionAccount,
-            kSecValueData as String: Data([1]),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        ] as CFDictionary, nil)
+        SecItemDelete(KeychainService.baseQuery(account: keychainCompletionAccount) as CFDictionary)
+        var addQuery = KeychainService.baseQuery(account: keychainCompletionAccount)
+        addQuery[kSecValueData as String] = Data([1])
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(addQuery as CFDictionary, nil)
     }
 
     @MainActor

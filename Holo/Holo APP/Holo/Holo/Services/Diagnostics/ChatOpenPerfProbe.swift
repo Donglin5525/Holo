@@ -40,12 +40,12 @@ final class ChatOpenPerfProbe {
     /// 到点仍未收尾就按 timeout 落盘，杜绝「只开始不收尾」的哑记录。
     private static let autoFlushInterval: TimeInterval = 15
 
-    private static let directoryURL = FileManager.default
+    private nonisolated static let directoryURL = FileManager.default
         .urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ChatOpenPerf", isDirectory: true)
-    private static let fileURL = directoryURL.appendingPathComponent("chat-open.jsonl")
-    private static let archiveURL = directoryURL.appendingPathComponent("chat-open.old.jsonl")
-    private static let maxFileBytes = 256 * 1024
+    private nonisolated static let fileURL = directoryURL.appendingPathComponent("chat-open.jsonl")
+    private nonisolated static let archiveURL = directoryURL.appendingPathComponent("chat-open.old.jsonl")
+    private nonisolated static let maxFileBytes = 256 * 1024
 
     private static let timestampFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()

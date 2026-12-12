@@ -2,18 +2,16 @@
 //  MacThoughtsWorkspaceView.swift
 //  HoloMac
 //
-//  想法模块三栏浏览工作台（Phase B：只读浏览/搜索/查看，编辑器 Phase C 交付）
+//  想法模块三栏浏览工作台（Scheme B 纸本三栏：主题/#标签纸本栏 + 列表栏 + 阅读/编辑栏）
 //
-//  - 侧栏：macOS 原生 List(.sidebar) 承载浏览范围树；数据层全量复用 iOS 侧栏
-//    （ThoughtBrowseScope 范围唯一事实源、ThoughtSidebarTagTreeBuilder 标签树、
-//    ThoughtSidebarPreference 置顶/展开本机导航偏好），不用 iOS 的抽屉拖拽形态
-//  - 中栏：MacThoughtListColumnView（复用 ThoughtCardView 渲染 + Repository 谓词）
-//  - 右栏：MacThoughtDetailView（Mac 专属只读详情）
-//  编辑（Phase C 交付）：工具栏「新建想法」(⌘N)、卡片右键「编辑」、右栏「编辑」
-//  统一大 sheet 打开 MacThoughtEditorView；保存走 +EditorCommit 管线，列表经
-//  .thoughtDataDidChange 通知自动刷新。
-//  AI 整理（Phase E）：工具栏齿轮开想法设置；中栏列表头「发现新主题」触发跨想法
-//  归并确认（ConvergenceConfirmView）；归并任务与建议缓存复用 iOS 同一单例/存储。
+//  - 侧栏：同色系暖纸/炭墨纸本范围树（不再使用 macOS 蓝灰毛玻璃 List(.sidebar)）；
+//    数据层全量复用 iOS 侧栏（ThoughtBrowseScope 范围唯一事实源、
+//    ThoughtSidebarTagTreeBuilder 标签树、ThoughtSidebarPreference 置顶/展开本机导航偏好）
+//  - 中栏：MacThoughtListColumnView（纸底紧凑行 + Repository 谓词）
+//  - 右栏：阅读 / 就地编辑。点「编辑」或 ⌘N，编辑器直接占满右栏；
+//    完成 / Esc 回到阅读态。保存走 +EditorCommit 管线，列表经
+//    .thoughtDataDidChange 通知自动刷新。
+//  AI 整理（Phase E）：中栏列表头「⋯ → 发现新主题」触发跨想法归并确认。
 //
 
 import SwiftUI
@@ -119,128 +117,81 @@ struct MacThoughtsWorkspaceView: View {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "MacThoughtsWorkspace")
 
-    @StateObject private var model = MacThoughtsBrowserModel()
-    /// 中栏点选 → 右栏详情联动（跨栏唯一选中态）
-    @State private var selectedThoughtId: UUID?
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    /// 编辑器会话（nil = 无编辑器打开；thoughtId == nil = 新建）
-    @State private var editorRequest: MacThoughtEditorRequest?
+    @ObservedObject var model: MacThoughtsBrowserModel
+    /// 主内容区可用宽度（窗口过窄时自动收起左侧范围栏）
+    @Environment(\.holoContentWidth) private var workspaceContentWidth
+    /// 用户主动展开/收起左侧范围栏偏好
+    @AppStorage("mac.thoughtsScopeVisible") private var isScopeTreeVisible = true
+    /// 信息流内当前正在就地编辑的想法 ID（nil = 无卡片处于编辑态）
+    @State private var inlineEditingThoughtId: UUID?
+    /// 顶部快记框发布后重置 token（清空输入框准备写下一条）
+    @State private var composerResetToken = UUID()
+    /// ⌘N 时自动把光标落入顶部快记框
+    @State private var composerAutoFocus = false
+    /// 搜索框焦点（⌘F 聚焦）
+    @FocusState private var searchFieldFocused: Bool
 
-    // MARK: - AI 整理（Phase E，与 iOS ThoughtsView 同一组宿主状态）
+    // MARK: - AI 整理 & 弹窗
 
-    /// 跨想法标签归并确认任务（复用 iOS 单例：持久化待确认建议冷启动即恢复）
     @ObservedObject private var convergenceJob = ThoughtTagConvergenceJob.shared
     @State private var showConvergence = false
-    /// 设置中心（MacSettingsView：iCloud 同步/想法整理/关于；⌘, 同入口）
-    @State private var showSettings = false
+    @State private var pendingConfirmationCount: Int = 0
+    @State private var showConfirmationQueue = false
+    @State private var deleteConfirmThought: Thought?
+    @State private var shareCardThought: Thought?
+    @State private var galleryRequest: MacThoughtGalleryRequest?
 
-    // MARK: - 本地库加载终态失败（指纹预检拒绝/装载失败）的恢复引导
+    // MARK: - 本地库加载终态失败恢复引导
 
-    /// 非nil = 库加载失败已定，工作台盖恢复引导层（拒绝态此前是「静默空列表」，
-    /// 用户会以为数据丢了——实际数据原样保留，恢复通道是从 iCloud 重新拉取）
     @State private var storeRecoveryMessage: String?
-    /// 恢复引导层「从 iCloud 重新拉取全部数据」→ 确认弹层（入口闸与设置页同款）
     @State private var confirmRepullFromRecovery = false
-    /// 确认后承载 CloudRepullView（弹层即启动）
     @State private var showRepullFromRecovery = false
+    @State private var showNarrowScopePopover = false
+    @State private var referencedThoughtRequest: MacThoughtEditorRequest?
+    @State private var referencedTaskId: UUID?
 
     private let topicRepository = TopicRepository()
-    /// 归档/删除写库（与 iOS 列表左滑、编辑器「…」菜单同一 Repository 管线）
     private let thoughtRepository = ThoughtRepository()
 
+    private var effectiveContentWidth: CGFloat {
+        workspaceContentWidth ?? 1000
+    }
+
+    private var shouldShowScopeTree: Bool {
+        isScopeTreeVisible && effectiveContentWidth >= 760
+    }
+
+    private var scopeTitle: String {
+        switch model.scope {
+        case .all: return String(localized: "全部想法")
+        case .topic(let topicId): return model.topicTitleCache[topicId] ?? String(localized: "主题")
+        case .userTag(let pathKey):
+            return "#" + pathKey.split(separator: "/").map(String.init).joined(separator: "/")
+        case .archived: return String(localized: "已归档")
+        }
+    }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            MacThoughtsSidebar(model: model)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
-        } content: {
-            MacThoughtListColumnView(
-                model: model,
-                selectedThoughtId: $selectedThoughtId,
-                onEditThought: { thoughtId in
-                    editorRequest = MacThoughtEditorRequest(thoughtId: thoughtId)
-                },
-                onArchiveThought: toggleArchiveThought,
-                onDeleteThought: deleteThought,
-                onDiscoverTopics: {
-                    startTopicConvergence()
-                })
-                .navigationSplitViewColumnWidth(min: 340, ideal: 420, max: 620)
-        } detail: {
-            MacThoughtDetailView(
-                thoughtId: selectedThoughtId,
-                listThoughts: model.thoughts,
-                onOpenThought: { selectedThoughtId = $0 },
-                onEditThought: { thoughtId in
-                    editorRequest = MacThoughtEditorRequest(thoughtId: thoughtId)
-                },
-                onArchiveThought: toggleArchiveThought,
-                onDeleteThought: deleteThought,
-                onTagTap: { tagName in
-                    model.scope = .userTag(
-                        pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(tagName)))
-                })
-        }
-        .frame(minWidth: 1000, minHeight: 640)
-        .toolbar {
-            // 新建想法（Phase C）：⌘N 直达编辑器；对齐 Mac 惯例的主操作位
-            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                Button {
-                    editorRequest = MacThoughtEditorRequest(thoughtId: nil)
-                } label: {
-                    Label(String(localized: "新建想法"), systemImage: "square.and.pencil")
-                }
-                .keyboardShortcut("n", modifiers: .command)
-                .accessibilityIdentifier("mac.thought.newButton")
+        HStack(spacing: 0) {
+            if shouldShowScopeTree {
+                MacThoughtsSidebar(model: model)
+                    .frame(width: 220)
+                    .frame(maxHeight: .infinity)
+
+                Rectangle()
+                    .fill(Color.holoToolBorder.opacity(0.6))
+                    .frame(width: 0.5)
+                    .ignoresSafeArea()
             }
-            // 设置中心：工具栏齿轮打开 MacSettingsView（iCloud 同步/想法整理/关于）
-            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                Button {
-                    showSettings = true
-                } label: {
-                    Label(String(localized: "设置"), systemImage: "gearshape")
-                }
-                .accessibilityIdentifier("mac.thought.settingsButton")
-            }
+
+            streamColumn
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        // 大编辑窗（对齐 iOS fullScreenCover 的全屏语义，Mac 用大 sheet 承载）
-        .sheet(item: $editorRequest) { request in
-            MacThoughtEditorView(
-                editingThoughtId: request.thoughtId,
-                onBrowseTag: { path in
-                    // Token 菜单「查看标签」：切浏览范围（编辑器会自行关闭）
-                    model.scope = .userTag(
-                        pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(path)))
-                },
-                onDeleteThought: { thoughtId in
-                    // 编辑器删除的正是右栏选中时收掉选中态（列表经通知自动刷新）
-                    if selectedThoughtId == thoughtId { selectedThoughtId = nil }
-                })
+        .background(Color.holoToolBackground)
+        .sheet(item: unifiedSheetBinding, onDismiss: handleUnifiedSheetDismiss) { sheet in
+            unifiedSheetContent(sheet)
+                .buttonStyle(.plain)
         }
-        // 跨想法标签归并确认（Phase E：ConvergenceConfirmView 跨平台，直接宿主）
-        .sheet(isPresented: $showConvergence) {
-            ConvergenceConfirmView(
-                job: convergenceJob,
-                topicRepository: topicRepository,
-                rejectionRepository: ConvergenceRejectionRepository())
-                .frame(minWidth: 460, minHeight: 560)
-        }
-        // 设置中心（齿轮 / ⌘,）
-        .sheet(isPresented: $showSettings) {
-            MacSettingsView()
-        }
-        // 恢复引导层的重拉流程页（确认弹层是唯一入口闸，弹层即启动）
-        .sheet(isPresented: $showRepullFromRecovery, onDismiss: {
-            // 重拉完成/中断回到工作台：库已重建则收掉引导层并重载，仍失败则保持引导
-            refreshStoreRecoveryState()
-        }) {
-            CloudRepullView()
-                .frame(minWidth: 520, minHeight: 640)
-                .task {
-                    await CloudRepullService.shared.start()
-                }
-        }
-        // 本地库加载终态失败：恢复引导层盖住全工作台（防误判数据丢失/误操作）
         .overlay {
             if let storeRecoveryMessage {
                 MacStoreRecoveryOverlay(
@@ -248,6 +199,21 @@ struct MacThoughtsWorkspaceView: View {
                     cloudRepullAvailable: CloudKitRuntimeAvailability.isAvailable,
                     onRepull: { confirmRepullFromRecovery = true })
             }
+        }
+        .confirmationDialog(
+            "删除这条想法？",
+            isPresented: Binding(
+                get: { deleteConfirmThought != nil },
+                set: { if !$0 { deleteConfirmThought = nil } }),
+            titleVisibility: .visible,
+            presenting: deleteConfirmThought
+        ) { thought in
+            Button("删除", role: .destructive) {
+                deleteThought(thought)
+            }
+            Button("取消", role: .cancel) {}
+        } message: { _ in
+            Text(String(localized: "删除后将进入回收站并保留 30 天，可在「设置 → 数据管理 → 最近删除」中恢复。"))
         }
         .confirmationDialog(
             "从 iCloud 重新拉取全部数据",
@@ -262,41 +228,492 @@ struct MacThoughtsWorkspaceView: View {
             Text("本机当前数据将被删除，并用 iCloud 云端数据完整替换。开始前会自动备份本机数据，完成后可一键恢复。此过程需要保持网络连接，可能需要几分钟，期间不建议使用其他功能。")
         }
         .task {
-            // 与 MacSyncVerifyView/HoloApp 相同的启动序：先触发容器懒加载再等就绪
             CoreDataStack.shared.prepareIfNeeded()
-            // 云端数据到达中继：Mac 启动链没有任何 Repository init 挂接它，
-            // 不显式启动则 .holoCloudDataDidSync 永不广播（重拉完成后列表/侧栏
-            // 不会自动刷新）。幂等，与 iOS 侧各 Repository addObserver 同一入口。
             CloudImportRelay.shared.start()
             if CloudKitRuntimeAvailability.isAvailable {
-                // 与 iOS HoloApp 启动序对齐：静默拉一次账号状态，
-                // 空态的「首次恢复未完成」判断与设置页账号行依赖它
                 Task { await ICloudSyncStatusService.shared.warmUpAccountStatus() }
             }
             await CoreDataStack.shared.waitUntilReady()
             refreshStoreRecoveryState()
             model.reload()
+            loadPendingConfirmationCount()
+        }
+        .onChange(of: model.searchText) { _, _ in
+            model.scheduleReload()
+        }
+        .onChange(of: model.sortOption) { _, _ in
+            model.reload()
         }
         .onReceive(NotificationCenter.default.publisher(for: .thoughtDataDidChange)) { _ in
             model.scheduleReload()
+            loadPendingConfirmationCount()
         }
         .onReceive(NotificationCenter.default.publisher(for: .holoCloudDataDidSync)) { _ in
-            // iCloud 云端数据到达：新设备后台导入晚于首载，收到广播即刷新
             model.scheduleReload()
             refreshStoreRecoveryState()
         }
         .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
-            // ⌘,（菜单栏「Holo Mac > 设置」）：与齿轮同入口
-            guard event?.action == .openSettings else { return }
-            showSettings = true
+            guard let action = event?.action else { return }
+            switch action {
+            case .newItemAtCurrentModule:
+                if model.scope == .archived {
+                    model.scope = .all
+                }
+                inlineEditingThoughtId = nil
+                composerAutoFocus = true
+                composerResetToken = UUID()
+            case .searchInCurrentModule:
+                searchFieldFocused = true
+            default:
+                break
+            }
         }
         .onChange(of: model.scope) { _, _ in
-            // 切浏览范围 = 换一组内容：右栏退回引导位（选中想法多半不在新范围内）
-            selectedThoughtId = nil
-            // 立即按新范围重查（与 iOS onChange(drawerSelection) → reloadByDrawer
-            // 同语义）。此前缺这一步：点侧栏标签/主题只换标题、列表不过滤。
+            inlineEditingThoughtId = nil
+            showNarrowScopePopover = false
             model.reload()
         }
+    }
+
+    private enum MacThoughtsSheet: Identifiable {
+        case convergence
+        case confirmationQueue
+        case shareCard(Thought)
+        case gallery(MacThoughtGalleryRequest)
+        case referencedThought(MacThoughtEditorRequest)
+        case referencedTask(UUID)
+        case repullFromRecovery
+
+        var id: String {
+            switch self {
+            case .convergence: return "convergence"
+            case .confirmationQueue: return "confirmationQueue"
+            case .shareCard(let t): return "share-\(t.id.uuidString)"
+            case .gallery(let req): return "gallery-\(req.id)"
+            case .referencedThought(let req): return "refThought-\(req.id)"
+            case .referencedTask(let id): return "refTask-\(id.uuidString)"
+            case .repullFromRecovery: return "repull"
+            }
+        }
+    }
+
+    private var unifiedSheetBinding: Binding<MacThoughtsSheet?> {
+        Binding(
+            get: {
+                if showConvergence { return .convergence }
+                if showConfirmationQueue { return .confirmationQueue }
+                if let t = shareCardThought { return .shareCard(t) }
+                if let req = galleryRequest { return .gallery(req) }
+                if let req = referencedThoughtRequest { return .referencedThought(req) }
+                if let id = referencedTaskId { return .referencedTask(id) }
+                if showRepullFromRecovery { return .repullFromRecovery }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showConvergence { showConvergence = false; return }
+                if showConfirmationQueue { showConfirmationQueue = false; return }
+                if shareCardThought != nil { shareCardThought = nil; return }
+                if galleryRequest != nil { galleryRequest = nil; return }
+                if referencedThoughtRequest != nil { referencedThoughtRequest = nil; return }
+                if referencedTaskId != nil { referencedTaskId = nil; return }
+                if showRepullFromRecovery { showRepullFromRecovery = false; return }
+            }
+        )
+    }
+
+    private func handleUnifiedSheetDismiss() {
+        loadPendingConfirmationCount()
+        refreshStoreRecoveryState()
+    }
+
+    @ViewBuilder
+    private func unifiedSheetContent(_ sheet: MacThoughtsSheet) -> some View {
+        switch sheet {
+        case .convergence:
+            ConvergenceConfirmView(
+                job: convergenceJob,
+                topicRepository: topicRepository,
+                rejectionRepository: ConvergenceRejectionRepository())
+                .frame(minWidth: 460, minHeight: 560)
+        case .confirmationQueue:
+            TopicConfirmationQueueView(
+                thoughtRepository: thoughtRepository,
+                topicRepository: topicRepository,
+                onQueueDrained: { loadPendingConfirmationCount() })
+                .frame(minWidth: 460, minHeight: 520)
+        case .shareCard(let thought):
+            ThoughtShareSheet(thought: thought)
+                .frame(minWidth: 480, minHeight: 640)
+        case .gallery(let req):
+            ThoughtGalleryView(
+                attachments: req.thought.sortedAttachments,
+                startIndex: req.startIndex)
+                .frame(minWidth: 640, minHeight: 520)
+        case .referencedThought(let req):
+            MacThoughtEditorView(
+                editingThoughtId: req.thoughtId,
+                onSave: { model.reload() }
+            )
+            .frame(minWidth: 520, minHeight: 460)
+        case .referencedTask(let taskId):
+            if let task = TodoRepository.shared.findTask(by: taskId) {
+                TaskDetailView(task: task, repository: TodoRepository.shared)
+                    .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
+            } else {
+                VStack(spacing: 12) {
+                    Text(String(localized: "关联任务已删除或不可用"))
+                        .font(.holoEditorialSerif(size: 15))
+                        .foregroundColor(.holoToolTextSecondary)
+                    Button(String(localized: "关闭")) {
+                        referencedTaskId = nil
+                    }
+                    .buttonStyle(.holoSecondary)
+                }
+                .padding(32)
+                .frame(minWidth: 320, minHeight: 160)
+                .background(Color.holoToolBackground)
+            }
+        case .repullFromRecovery:
+            CloudRepullView()
+                .frame(minWidth: 520, minHeight: 640)
+                .task {
+                    await CloudRepullService.shared.start()
+                }
+        }
+    }
+
+    // MARK: - 主信息流（flomo 风格：顶部快记盒 + 完整可读卡片流 + 点击就地编辑）
+
+    private var streamColumn: some View {
+        VStack(spacing: 0) {
+            streamHeader
+            HoloHairlineDivider()
+
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if pendingConfirmationCount > 0 {
+                            pendingConfirmationBanner
+                        }
+
+                        // 顶部常驻快记输入框（归档视图下隐藏）
+                        if model.scope != .archived {
+                            MacThoughtEditorView(
+                                editingThoughtId: nil,
+                                autoFocusOnAppear: composerAutoFocus,
+                                isInlineWorkspace: true,
+                                isCompactCard: true,
+                                onSubmitted: { _ in
+                                    composerAutoFocus = false
+                                    composerResetToken = UUID()
+                                    model.reload()
+                                },
+                                onBrowseTag: { path in
+                                    model.scope = .userTag(
+                                        pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(path)))
+                                })
+                                .id("composer-\(composerResetToken.uuidString)")
+                        }
+
+                        if model.thoughts.isEmpty, model.hasLoadedOnce {
+                            emptyStreamState
+                        } else {
+                            LazyVStack(spacing: 12) {
+                                ForEach(model.thoughts.renderable, id: \.id) { thought in
+                                    if inlineEditingThoughtId == thought.id {
+                                        MacThoughtEditorView(
+                                            editingThoughtId: thought.id,
+                                            autoFocusOnAppear: true,
+                                            isInlineWorkspace: true,
+                                            isCompactCard: true,
+                                            onCancel: {
+                                                inlineEditingThoughtId = nil
+                                            },
+                                            onBrowseTag: { path in
+                                                inlineEditingThoughtId = nil
+                                                model.scope = .userTag(
+                                                    pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(path)))
+                                            },
+                                            onArchiveThought: { item in
+                                                inlineEditingThoughtId = nil
+                                                toggleArchiveThought(item)
+                                            },
+                                            onDeleteThought: { deletedId in
+                                                if inlineEditingThoughtId == deletedId {
+                                                    inlineEditingThoughtId = nil
+                                                }
+                                            },
+                                            onFinish: {
+                                                inlineEditingThoughtId = nil
+                                                model.reload()
+                                            })
+                                            .id("edit-\(thought.id.uuidString)")
+                                    } else {
+                                        MacThoughtFeedCard(
+                                            thought: thought,
+                                            onBeginEdit: {
+                                                inlineEditingThoughtId = thought.id
+                                            },
+                                            onTagTap: { tagName in
+                                                model.scope = .userTag(
+                                                    pathKey: ThoughtTagNormalizer.key(ThoughtTagNormalizer.displayPath(tagName)))
+                                            },
+                                            onOpenReference: { noteId in
+                                                referencedThoughtRequest = MacThoughtEditorRequest(thoughtId: noteId)
+                                            },
+                                            onOpenTaskMark: { taskId in
+                                                referencedTaskId = taskId
+                                            },
+                                            onOpenTopic: { topic in
+                                                model.scope = .topic(topic.id)
+                                            },
+                                            onArchive: { toggleArchiveThought(thought) },
+                                            onShareCard: { shareCardThought = thought },
+                                            onDelete: { deleteConfirmThought = thought },
+                                            onOpenGallery: { index in
+                                                galleryRequest = MacThoughtGalleryRequest(thought: thought, startIndex: index)
+                                            })
+                                            .id(thought.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: 740, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 16)
+                    .padding(.bottom, 40)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                }
+                .onChange(of: composerResetToken) { _, _ in
+                    if composerAutoFocus {
+                        withAnimation(HoloAnimation.quick) {
+                            scrollProxy.scrollTo("composer-\(composerResetToken.uuidString)", anchor: .top)
+                        }
+                    }
+                }
+            }
+        }
+        .background(Color.holoToolBackground)
+    }
+
+    private var streamHeader: some View {
+        HStack(spacing: 12) {
+            if effectiveContentWidth >= 760 {
+                Button {
+                    withAnimation(HoloAnimation.snappy) {
+                        isScopeTreeVisible.toggle()
+                    }
+                } label: {
+                    Image(systemName: "sidebar.leading")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(shouldShowScopeTree ? .holoToolText : .holoToolTextSecondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+                .help(shouldShowScopeTree ? String(localized: "隐藏目录栏") : String(localized: "显示目录栏"))
+            } else {
+                Button {
+                    showNarrowScopePopover.toggle()
+                } label: {
+                    Image(systemName: "sidebar.leading")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(showNarrowScopePopover ? .holoToolText : .holoToolTextSecondary)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+                .help(String(localized: "切换想法目录"))
+                .popover(isPresented: $showNarrowScopePopover, arrowEdge: .bottom) {
+                    MacThoughtsSidebar(model: model)
+                        .frame(width: 240, height: 420)
+                        .background(Color.holoToolBackground)
+                }
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(scopeTitle)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.holoToolText)
+                    .lineLimit(1)
+                Text(String(localized: "\(model.thoughts.count) 条"))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundColor(.holoTextPlaceholder)
+            }
+
+            Spacer(minLength: 12)
+
+            // 搜索框
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundColor(.holoTextPlaceholder)
+
+                TextField(String(localized: "搜索想法 ⌘F"), text: $model.searchText)
+                    .focused($searchFieldFocused)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.holoToolText)
+                    .accessibilityIdentifier("mac.thought.searchField")
+
+                if !model.searchText.isEmpty {
+                    Button {
+                        model.searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(.holoTextPlaceholder)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.holoToolInset)
+            )
+            .frame(width: 200)
+
+            // 排序
+            Menu {
+                ForEach([ThoughtSortOption.createdAtDescending, .createdAtAscending, .updatedAtDescending], id: \.self) { option in
+                    Button {
+                        model.sortOption = option
+                    } label: {
+                        if model.sortOption == option {
+                            Label(Self.sortTitle(option), systemImage: "checkmark")
+                        } else {
+                            Text(Self.sortTitle(option))
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .holoHover()
+            .help(String(localized: "排序方式"))
+
+            // AI 整理
+            Menu {
+                Button(action: startTopicConvergence) {
+                    Label(String(localized: "发现新主题"), systemImage: "smallcircle.filled.circle")
+                }
+                .accessibilityIdentifier("mac.thought.discoverTopicsButton")
+
+                if pendingConfirmationCount > 0 {
+                    Button {
+                        showConfirmationQueue = true
+                    } label: {
+                        Label(String(localized: "查看待确认的主题归属"), systemImage: "checklist")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 26, height: 26)
+                    .overlay(alignment: .topTrailing) {
+                        if pendingConfirmationCount > 0 {
+                            Circle()
+                                .fill(Color.holoToolAction)
+                                .frame(width: 6, height: 6)
+                                .offset(x: 1, y: 1)
+                        }
+                    }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .holoHover()
+            .help(String(localized: "AI 整理"))
+        }
+        .padding(.horizontal, 22)
+        .frame(height: 46)
+        .background(Color.holoToolBackground)
+    }
+
+    private var pendingConfirmationBanner: some View {
+        Button {
+            showConfirmationQueue = true
+        } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.holoToolAction)
+                    .frame(width: 6, height: 6)
+                Text(String(localized: "AI 有 \(pendingConfirmationCount) 条主题归属想跟你确认"))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(.holoToolText)
+                Spacer()
+                Text(String(localized: "去看看"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.holoToolAction)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.holoToolSurface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .holoHover()
+    }
+
+    private var emptyStreamState: some View {
+        let isSearching = !model.searchText.trimmingCharacters(in: .whitespaces).isEmpty
+        let emptyMessage: String = {
+            if isSearching {
+                return String(localized: "没有找到相关想法")
+            }
+            if model.scope == .archived {
+                return String(localized: "还没有已归档的想法")
+            }
+            return String(localized: "这里还没有想法，直接在上方输入框写下第一条吧")
+        }()
+        return VStack(spacing: 10) {
+            Text(emptyMessage)
+                .font(.holoEditorialSerif(size: 15))
+                .foregroundColor(.holoToolTextSecondary)
+            if ICloudSyncStatusService.shared.isInitialSyncPending {
+                Text(String(localized: "正在从 iCloud 恢复数据，稍等片刻就会显示"))
+                    .font(.system(size: 12))
+                    .foregroundColor(.holoTextPlaceholder)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 56)
+    }
+
+    private static func sortTitle(_ option: ThoughtSortOption) -> String {
+        switch option {
+        case .createdAtDescending: return String(localized: "最新创建")
+        case .createdAtAscending: return String(localized: "最早创建")
+        case .updatedAtDescending: return String(localized: "最近更新")
+        case .mood: return String(localized: "心情")
+        }
+    }
+
+    private func loadPendingConfirmationCount() {
+        guard CoreDataStack.shared.isReady else { return }
+        pendingConfirmationCount =
+            (try? thoughtRepository.fetchThoughtsPendingTopicConfirmation().count) ?? 0
     }
 
     /// 库加载终态复查：失败已定 → 盖恢复引导层；恢复成功（重拉重建）→ 收掉引导层并重载
@@ -310,19 +727,14 @@ struct MacThoughtsWorkspaceView: View {
         }
     }
 
-    /// 统一的主题归纳入口（与 iOS ThoughtsView.startTopicConvergence 同逻辑）：
-    /// 已有可确认建议时直接展示，否则触发一次归并生成（绝不自动应用）。
     private func startTopicConvergence() {
         showConvergence = true
         if case .ready = convergenceJob.state { return }
         Task { await convergenceJob.run(autoApply: false, persist: false) }
     }
 
-    // MARK: - 归档 / 删除（卡片右键、右栏头部、编辑器「…」菜单共用）
+    // MARK: - 归档 / 删除
 
-    /// 归档/移出归档（ThoughtRepository.archive/unarchive，与 iOS 列表左滑同通道；
-    /// 文案按 thought.isArchived 切换）。归档态变化后卡片会离开当前浏览范围：
-    /// 若正是右栏选中项，右栏回空态。
     private func toggleArchiveThought(_ thought: Thought) {
         do {
             if thought.isArchived {
@@ -334,14 +746,12 @@ struct MacThoughtsWorkspaceView: View {
             Self.logger.error("归档/移出归档失败：\(error.localizedDescription)")
             return
         }
-        if selectedThoughtId == thought.id {
-            selectedThoughtId = nil
+        if inlineEditingThoughtId == thought.id {
+            inlineEditingThoughtId = nil
         }
         NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
     }
 
-    /// 删除想法（ThoughtRepository.delete 软删进 30 天回收站，与 iOS 同口径）。
-    /// 各入口先经二次确认再调到这里。
     private func deleteThought(_ thought: Thought) {
         do {
             try thoughtRepository.delete(thought.id)
@@ -349,18 +759,17 @@ struct MacThoughtsWorkspaceView: View {
             Self.logger.error("删除想法失败：\(error.localizedDescription)")
             return
         }
-        if selectedThoughtId == thought.id {
-            selectedThoughtId = nil
+        if inlineEditingThoughtId == thought.id {
+            inlineEditingThoughtId = nil
         }
         NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
     }
 }
 
-// MARK: - 侧栏（浏览范围树）
+// MARK: - 侧栏（同色系纸本浏览范围树）
 
-/// 侧栏 UI 壳为 macOS 原生 List(.sidebar)；数据与持久化逻辑复用
-/// ThoughtSidebarView 的数据层（主题/标签树/置顶/展开），主题候选建议簇
-/// （含建立/忽略写入）不带入 Phase B。
+/// 侧栏 UI 壳改为同色系纸本 ScrollView（Scheme B：告别 macOS 蓝灰毛玻璃 List(.sidebar)）；
+/// 数据与持久化逻辑全量复用 iOS 侧栏（主题/标签树/置顶/展开）。
 struct MacThoughtsSidebar: View {
 
     @ObservedObject var model: MacThoughtsBrowserModel
@@ -368,7 +777,14 @@ struct MacThoughtsSidebar: View {
     private let thoughtRepository = ThoughtRepository()
     private let topicRepository = TopicRepository()
 
+    @State private var allThoughtCount: Int = 0
+    @State private var totalTagCount: Int = 0
+    @State private var activeDaysCount: Int = 0
+    @State private var dailyCounts: [Date: Int] = [:]
+    @State private var archivedCount: Int = 0
     @State private var topics: [Topic] = []
+    /// 主题 id → 想法条数（loadData 时算一次；行渲染与排序都只读这张表）
+    @State private var topicCounts: [UUID: Int] = [:]
     @State private var tagTree: [ThoughtSidebarTagNode] = []
     @State private var pins: [ThoughtSidebarPin] = []
     @State private var expandedPaths: Set<String> = []
@@ -379,50 +795,105 @@ struct MacThoughtsSidebar: View {
     /// 通知刷新节流任务（与 iOS 侧栏同样合并 400ms 内的重复通知）
     @State private var refreshTask: Task<Void, Never>?
 
-    private var scopeSelection: Binding<ThoughtBrowseScope?> {
-        Binding(
-            get: { model.scope },
-            set: { model.scope = $0 ?? .all })
-    }
-
     var body: some View {
-        List(selection: scopeSelection) {
-            Section(String(localized: "想法")) {
-                Label(String(localized: "全部想法"), systemImage: "tray.full")
-                    .tag(ThoughtBrowseScope.all)
-            }
+        VStack(spacing: 0) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 2) {
+                    // 顶部三项累计统计（flomo 式克制读数）
+                    HStack(spacing: 0) {
+                        statItem(value: allThoughtCount, label: String(localized: "想法"))
+                        statItem(value: totalTagCount, label: String(localized: "标签"))
+                        statItem(value: activeDaysCount, label: String(localized: "天"))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
 
-            if !pins.isEmpty {
-                Section(String(localized: "置顶")) {
-                    ForEach(pins) { pin in
-                        if let pinScope = pin.scope {
-                            sidebarPinRow(pin, scope: pinScope)
+                    // 12 周记录热力图
+                    MacThoughtActivityHeatmap(dailyCounts: dailyCounts)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 12)
+
+                    HoloHairlineDivider()
+                        .padding(.bottom, 10)
+                        .padding(.horizontal, 6)
+
+                    // 全部想法
+                    paperScopeRow(isSelected: model.scope == .all) {
+                        model.scope = .all
+                    } content: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "tray.full")
+                                .font(.system(size: 12.5, weight: model.scope == .all ? .semibold : .regular))
+                                .foregroundColor(model.scope == .all ? .holoToolText : .holoToolTextSecondary)
+                                .frame(width: 16)
+                            Text(String(localized: "全部想法"))
+                                .font(.system(size: 13, weight: model.scope == .all ? .semibold : .regular))
+                                .foregroundColor(model.scope == .all ? .holoToolText : .holoToolTextSecondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            if allThoughtCount > 0 {
+                                countText(allThoughtCount)
+                            }
+                        }
+                    }
+
+                    // 置顶
+                    if !pins.isEmpty {
+                        sectionHeader(String(localized: "置顶"))
+                        ForEach(pins) { pin in
+                            if let pinScope = pin.scope {
+                                sidebarPinRow(pin, scope: pinScope)
+                            }
+                        }
+                    }
+
+                    // 主题
+                    if !topics.isEmpty {
+                        sectionHeader(String(localized: "主题"))
+                        ForEach(topics.renderable, id: \.id) { topic in
+                            topicRow(topic)
+                        }
+                    }
+
+                    // 我的 #标签
+                    if !flatTagRows.isEmpty {
+                        sectionHeader(String(localized: "我的 #标签"))
+                        ForEach(flatTagRows) { row in
+                            flatTagRowView(row)
+                        }
+                    }
+
+                    HoloHairlineDivider()
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 6)
+
+                    // 已归档
+                    paperScopeRow(isSelected: model.scope == .archived) {
+                        model.scope = .archived
+                    } content: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "archivebox")
+                                .font(.system(size: 12.5, weight: model.scope == .archived ? .semibold : .regular))
+                                .foregroundColor(model.scope == .archived ? .holoToolText : .holoToolTextSecondary)
+                                .frame(width: 16)
+                            Text(String(localized: "已归档"))
+                                .font(.system(size: 13, weight: model.scope == .archived ? .semibold : .regular))
+                                .foregroundColor(model.scope == .archived ? .holoToolText : .holoToolTextSecondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            if archivedCount > 0 {
+                                countText(archivedCount)
+                            }
                         }
                     }
                 }
-            }
-
-            Section(String(localized: "主题")) {
-                ForEach(topics, id: \.id) { topic in
-                    topicRow(topic)
-                }
-            }
-
-            Section(String(localized: "我的 #标签")) {
-                // macOS 的 List(selection:) 只认「行级」tag：标签树必须打平成
-                // 独立列表行（嵌套 VStack 内的子视图 tag 在 macOS 点击不触发选中，
-                // 2026-10-27 东林三次报告「点标签无效」的结构性根因）。
-                ForEach(flatTagRows) { row in
-                    flatTagRowView(row)
-                }
-            }
-
-            Section {
-                Label(String(localized: "已归档"), systemImage: "archivebox")
-                    .tag(ThoughtBrowseScope.archived)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 12)
             }
         }
-        .listStyle(.sidebar)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.holoToolBackground)
         .task {
             await CoreDataStack.shared.waitUntilReady()
             loadData()
@@ -436,11 +907,65 @@ struct MacThoughtsSidebar: View {
         .onReceive(NotificationCenter.default.publisher(for: ThoughtTagEmojiStore.didChangeNotification)) { _ in
             emojiTick &+= 1
         }
-        // 2026-10-28：模块切换区（想法｜任务）悬浮在列表顶部
-        .safeAreaInset(edge: .top, spacing: 0) {
-            MacModuleSwitcher()
-                .background(Color.holoToolBackground.opacity(0.9))
+    }
+
+    private func statItem(value: Int, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(value)")
+                .font(.system(size: 17, weight: .semibold))
+                .monospacedDigit()
+                .foregroundColor(.holoToolText)
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundColor(.holoTextPlaceholder)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(0.8)
+            .foregroundColor(.holoToolTextSecondary)
+            .padding(.horizontal, 10)
+            .padding(.top, 14)
+            .padding(.bottom, 4)
+    }
+
+    private func countText(_ count: Int) -> some View {
+        Text("\(count)")
+            .font(.system(size: 11))
+            .monospacedDigit()
+            .foregroundColor(.holoTextPlaceholder)
+    }
+
+    private func paperScopeRow<Content: View>(
+        isSelected: Bool,
+        action: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        Button(action: action) {
+            content()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    if isSelected {
+                        ZStack(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                                .fill(Color.holoToolText.opacity(0.08))
+                            Capsule()
+                                .fill(Color.holoToolAction)
+                                .frame(width: 2.5, height: 15)
+                                .padding(.leading, 1)
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .holoHover()
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - 数据（与 ThoughtSidebarView.loadData 同源，去掉语义建议簇）
@@ -456,10 +981,29 @@ struct MacThoughtsSidebar: View {
 
     private func loadData() {
         guard CoreDataStack.shared.isReady else { return }
+        let allActive = (try? thoughtRepository.fetchAll()) ?? []
+        allThoughtCount = allActive.count
+        archivedCount = (try? thoughtRepository.fetchArchived().count) ?? 0
+        let calendar = Calendar.current
+        var countsByDay: [Date: Int] = [:]
+        for item in allActive {
+            let day = calendar.startOfDay(for: item.createdAt)
+            countsByDay[day, default: 0] += 1
+        }
+        dailyCounts = countsByDay
+        activeDaysCount = countsByDay.count
         // 侧栏是回看入口：空的预设主题留在管理页，不占据找回内容的空间
         topics = ((try? topicRepository.fetchVisibleTopics()) ?? [])
             .filter { topicRepository.thoughtCount(of: $0) > 0 }
+        // 与 iOS 侧栏同口径的投影计数。逐个写入而不是 Dictionary(uniqueKeysWithValues:)：
+        // 后者在 iCloud 副本出现重复主键时会抛 ObjC 异常（全库禁用，Banned API R1）
+        var counts: [UUID: Int] = [:]
+        for topic in topics {
+            counts[topic.id] = ThoughtTopicLinkProjection.effectiveActiveThoughtCount(of: topic)
+        }
+        topicCounts = counts
         let names = thoughtRepository.fetchUserRecognizedTagNames(limit: 400)
+        totalTagCount = names.count
         tagTree = ThoughtSidebarTagTreeBuilder.build(from: names)
         var displayByKey: [String: String] = [:]
         for name in names {
@@ -479,9 +1023,9 @@ struct MacThoughtsSidebar: View {
         expandedPaths = ThoughtSidebarPreference.loadExpandedTagPaths()
     }
 
-    // MARK: - 标签树平铺行（macOS List 行级 tag 要求）
+    // MARK: - 标签树平铺行
 
-    /// 打平后的标签行：每个可见标签 = 一个独立 List 行（行级 tag 可选中）
+    /// 打平后的标签行：每个可见标签 = 一个独立行
     private struct FlatTagRow: Identifiable {
         let node: ThoughtSidebarTagNode
         let depth: Int
@@ -520,81 +1064,83 @@ struct MacThoughtsSidebar: View {
 
     private func flatTagRowView(_ row: FlatTagRow) -> some View {
         let pin = ThoughtSidebarPin(kind: .userTag, topicID: nil, tagPathKey: row.node.fullPathKey)
-        return HStack(spacing: 2) {
-            if row.depth > 0 {
-                Color.clear.frame(width: CGFloat(row.depth) * 14, height: 1)
-            }
-            if row.hasChildren {
-                Button {
-                    setTagExpanded(row.node.fullPathKey, !row.isExpanded)
-                } label: {
-                    Image(systemName: row.isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
+        let isSelected = model.scope == row.scope
+        return paperScopeRow(isSelected: isSelected) {
+            model.scope = row.scope
+        } content: {
+            HStack(spacing: 4) {
+                if row.depth > 0 {
+                    Color.clear.frame(width: CGFloat(row.depth) * 12, height: 1)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(row.isExpanded
-                    ? String(localized: "收起 \(row.node.displayName)")
-                    : String(localized: "展开 \(row.node.displayName)"))
-            } else {
-                Color.clear.frame(width: 18, height: 1)
-            }
+                if row.hasChildren {
+                    Button {
+                        setTagExpanded(row.node.fullPathKey, !row.isExpanded)
+                    } label: {
+                        Image(systemName: row.isExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(.holoToolTextSecondary)
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(row.isExpanded
+                        ? String(localized: "收起 \(row.node.displayName)")
+                        : String(localized: "展开 \(row.node.displayName)"))
+                } else {
+                    Color.clear.frame(width: 16, height: 1)
+                }
 
-            tagLabel(node: row.node)
+                tagLabel(node: row.node, isSelected: isSelected)
+            }
         }
-        .tag(row.scope)
         .contextMenu {
             pinMenuButton(pin)
         }
     }
 
     /// 标签展示（emoji 图标优先，与 iOS 标签树一致）
-    private func tagLabel(node: ThoughtSidebarTagNode) -> some View {
-        HStack(spacing: 6) {
+    private func tagLabel(node: ThoughtSidebarTagNode, isSelected: Bool) -> some View {
+        let _ = emojiTick
+        return HStack(spacing: 6) {
             if let emoji = ThoughtTagEmojiStore.emoji(forKey: node.fullPathKey) {
                 Text(emoji)
                     .font(.system(size: 12))
             } else {
-                Image(systemName: "number")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.secondary)
+                Text("#")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(isSelected ? .holoToolAction : .holoTextPlaceholder)
             }
             Text(node.displayName)
+                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
                 .lineLimit(1)
+            Spacer(minLength: 0)
         }
     }
 
     private func topicRow(_ topic: Topic) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "leaf.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(Color.holoSuccessText)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(topic.title)
-                    .lineLimit(1)
-                // 与 iOS 侧栏同口径的投影计数
-                Text(String(localized: "\(ThoughtTopicLinkProjection.effectiveActiveThoughtCount(of: topic)) 条想法"))
-                    .font(.holoTinyLabel)
-                    .foregroundStyle(.tertiary)
-            }
+        let scope = ThoughtBrowseScope.topic(topic.id)
+        let isSelected = model.scope == scope
+        return paperScopeRow(isSelected: isSelected) {
+            model.scope = scope
+        } content: {
+            sidebarCountedRow(title: topic.title, count: topicCounts[topic.id], isSelected: isSelected)
         }
-        .tag(ThoughtBrowseScope.topic(topic.id))
         .contextMenu {
             pinMenuButton(ThoughtSidebarPin(kind: .topic, topicID: topic.id, tagPathKey: nil))
         }
     }
 
     private func sidebarPinRow(_ pin: ThoughtSidebarPin, scope: ThoughtBrowseScope) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: pin.kind == .topic ? "leaf.fill" : "number")
-                .font(.system(size: 11))
-                .foregroundStyle(pin.kind == .topic ? Color.holoSuccessText : Color.secondary)
-            Text(pinDisplayTitle(pin))
-                .lineLimit(1)
+        let isSelected = model.scope == scope
+        return paperScopeRow(isSelected: isSelected) {
+            model.scope = scope
+        } content: {
+            sidebarCountedRow(
+                title: pinDisplayTitle(pin),
+                count: pin.kind == .topic ? pin.topicID.flatMap { topicCounts[$0] } : nil,
+                isSelected: isSelected)
         }
-        .tag(scope)
         .contextMenu {
             Button {
                 togglePin(pin)
@@ -604,9 +1150,24 @@ struct MacThoughtsSidebar: View {
         }
     }
 
+    /// 侧栏单行：名称在左、条数靠右（等宽数字、弱化色）
+    private func sidebarCountedRow(title: String, count: Int?, isSelected: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            if let count {
+                countText(count)
+            }
+        }
+    }
+
     /// 置顶行显示名（与 ThoughtSidebarView.pinDisplayTitle 同逻辑：主题查标题、
     /// 标签查展示名缓存，有 emoji 图标时以图标开头）
     private func pinDisplayTitle(_ pin: ThoughtSidebarPin) -> String {
+        let _ = emojiTick
         switch pin.kind {
         case .topic:
             return topics.first { $0.id == pin.topicID }?.title ?? ""
@@ -721,5 +1282,328 @@ struct MacStoreRecoveryOverlay: View {
             .padding(HoloSpacing.xl)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - 图片灯箱请求
+
+private struct MacThoughtGalleryRequest: Identifiable {
+    let id = UUID()
+    let thought: Thought
+    let startIndex: Int
+}
+
+// MARK: - 12 周记录热力图（flomo 式克制暖朱砂渐变）
+
+private struct MacThoughtActivityHeatmap: View {
+    let dailyCounts: [Date: Int]
+
+    private let weeks = 12
+    private let daysPerWeek = 7
+
+    private var gridDates: [[Date]] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let weekday = calendar.component(.weekday, from: today) // 1=Sun...7=Sat
+        let daysFromMonday = (weekday + 5) % 7
+        guard let currentWeekMonday = calendar.date(byAdding: .day, value: -daysFromMonday, to: today),
+              let firstMonday = calendar.date(byAdding: .weekOfYear, value: -(weeks - 1), to: currentWeekMonday) else {
+            return []
+        }
+        return (0..<weeks).map { weekOffset in
+            (0..<daysPerWeek).compactMap { dayOffset in
+                calendar.date(byAdding: .day, value: weekOffset * 7 + dayOffset, to: firstMonday)
+            }
+        }
+    }
+
+    var body: some View {
+        let today = Calendar.current.startOfDay(for: Date())
+        HStack(spacing: 3) {
+            ForEach(Array(gridDates.enumerated()), id: \.offset) { _, week in
+                VStack(spacing: 3) {
+                    ForEach(week, id: \.self) { day in
+                        let isFuture = day > today
+                        let count = isFuture ? 0 : (dailyCounts[day] ?? 0)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(cellColor(count: count, isFuture: isFuture))
+                            .frame(width: 12, height: 12)
+                    }
+                }
+            }
+        }
+    }
+
+    private func cellColor(count: Int, isFuture: Bool) -> Color {
+        if isFuture { return Color.holoToolText.opacity(0.025) }
+        switch count {
+        case 0: return Color.holoToolText.opacity(0.06)
+        case 1: return Color.holoToolAction.opacity(0.32)
+        case 2...3: return Color.holoToolAction.opacity(0.60)
+        default: return Color.holoToolAction.opacity(0.90)
+        }
+    }
+}
+
+// MARK: - 信息流想法卡片（flomo 风格：完整可读正文 + 点击卡片就地编辑 + 无删除叉号）
+
+private struct MacThoughtFeedCard: View {
+    @ObservedObject var thought: Thought
+    let onBeginEdit: () -> Void
+    let onTagTap: (String) -> Void
+    let onOpenReference: (UUID) -> Void
+    let onOpenTaskMark: (UUID) -> Void
+    let onOpenTopic: (Topic) -> Void
+    let onArchive: () -> Void
+    let onShareCard: () -> Void
+    let onDelete: () -> Void
+    let onOpenGallery: (Int) -> Void
+
+    @State private var isHovering = false
+    @State private var isExpanded = false
+
+    private static let timestampFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f
+    }()
+
+    private var isLongContent: Bool {
+        thought.content.count > 360 || thought.content.components(separatedBy: "\n").count > 10
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            cardHeader
+            tagAndTopicRow
+            bodyContent
+            photoGrid
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if thought.appearanceStyle == .plain {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.holoToolSurface)
+            } else {
+                ThoughtStationeryBackground(style: thought.appearanceStyle)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(
+                    isHovering ? Color.holoToolText.opacity(0.18) : Color.holoToolBorder,
+                    lineWidth: 0.5
+                )
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onTapGesture {
+            onBeginEdit()
+        }
+        .onHover { hovering in
+            isHovering = hovering
+        }
+        .contextMenu {
+            cardMenuItems
+        }
+    }
+
+    private var cardHeader: some View {
+        HStack(spacing: 8) {
+            Text(Self.timestampFormatter.string(from: thought.createdAt))
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundColor(.holoTextPlaceholder)
+
+            if let mood = thought.moodType {
+                Text("\(mood.emoji) \(mood.displayName)")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.holoToolTextSecondary)
+            }
+
+            if thought.isArchived {
+                Text(String(localized: "已归档"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.holoTextPlaceholder)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.holoToolText.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            }
+
+            Spacer(minLength: 8)
+
+            Menu {
+                cardMenuItems
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 26, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .opacity(isHovering ? 1 : 0.45)
+            .help(String(localized: "更多操作"))
+        }
+    }
+
+    @ViewBuilder
+    private var tagAndTopicRow: some View {
+        let recognizedTags = thought.recognizedTagNames
+        let effectiveTopics = ThoughtTopicLinkProjection.effectiveTopics(for: thought)
+            .filter { $0.statusEnum == .active || $0.statusEnum == .classification }
+        if !recognizedTags.isEmpty || !effectiveTopics.isEmpty {
+            FlowLayout(spacing: 6) {
+                ForEach(recognizedTags, id: \.self) { name in
+                    Button {
+                        onTagTap(name)
+                    } label: {
+                        HStack(spacing: 3) {
+                            if let emoji = ThoughtTagEmojiStore.emoji(forKey: name) {
+                                Text(emoji).font(.system(size: 11))
+                            }
+                            Text("#\(ThoughtTagNormalizer.displayPath(name))")
+                        }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(.holoToolAction)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.holoToolAction.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                }
+
+                ForEach(effectiveTopics.renderable, id: \.id) { topic in
+                    Button {
+                        onOpenTopic(topic)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "leaf.fill")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text(topic.title)
+                                .lineLimit(1)
+                        }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.holoToolText.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bodyContent: some View {
+        let hasBody = !thought.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasBody {
+            ReadOnlyRichTextView(
+                nodes: RichContentSerializer.nodes(
+                    richJSON: thought.richContentJSON,
+                    fallbackPlainText: thought.content),
+                onTokenTap: { node in
+                    switch node {
+                    case .tag(_, let displayPath):
+                        onTagTap(displayPath)
+                    case .reference(let noteId, _, _):
+                        onOpenReference(noteId)
+                    case .taskMark(_, let taskId, _, _):
+                        onOpenTaskMark(taskId)
+                    case .text:
+                        break
+                    }
+                },
+                lineLimit: (isLongContent && !isExpanded) ? 10 : nil,
+                presentationStyle: thought.appearanceStyle)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    onBeginEdit()
+                }
+
+            if isLongContent {
+                Button {
+                    withAnimation(HoloAnimation.quick) {
+                        isExpanded.toggle()
+                    }
+                } label: {
+                    Text(isExpanded ? String(localized: "收起") : String(localized: "展开全文"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.holoToolAction)
+                }
+                .buttonStyle(.plain)
+                .holoHover()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var photoGrid: some View {
+        let attachments = thought.sortedAttachments
+        if !attachments.isEmpty {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 132), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(Array(attachments.renderable.enumerated()), id: \.element.id) { index, attachment in
+                    Button {
+                        onOpenGallery(index)
+                    } label: {
+                        ThoughtAttachmentThumbnailView(
+                            thumbnailData: attachment.thumbnailData,
+                            fileName: attachment.thumbnailFileName,
+                            thoughtId: thought.id)
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    @ViewBuilder
+    private var cardMenuItems: some View {
+        Button {
+            onBeginEdit()
+        } label: {
+            Label(String(localized: "编辑"), systemImage: "pencil")
+        }
+        Button {
+            onArchive()
+        } label: {
+            Label(
+                thought.isArchived ? String(localized: "移出归档") : String(localized: "归档"),
+                systemImage: "archivebox"
+            )
+        }
+        Divider()
+        Button {
+            let text = thought.content
+            guard !text.isEmpty else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        } label: {
+            Label(String(localized: "复制文字"), systemImage: "doc.on.doc")
+        }
+        Button {
+            onShareCard()
+        } label: {
+            Label(String(localized: "生成分享卡"), systemImage: "square.and.arrow.up")
+        }
+        Divider()
+        Button(role: .destructive) {
+            onDelete()
+        } label: {
+            Label(String(localized: "删除想法"), systemImage: "trash")
+        }
     }
 }

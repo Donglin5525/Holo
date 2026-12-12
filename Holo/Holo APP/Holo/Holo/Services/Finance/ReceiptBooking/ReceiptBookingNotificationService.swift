@@ -18,11 +18,11 @@ final class ReceiptBookingNotificationService {
     static let shared = ReceiptBookingNotificationService()
 
     /// 通知分类标识（注册并入 TodoNotificationService 的分类数组）
-    static let categoryIdentifier = "RECEIPT_BOOKING"
+    nonisolated static let categoryIdentifier = "RECEIPT_BOOKING"
 
     /// 待复核提醒押后时长（东林 2026-09-16 拍板 5 分钟）：快捷指令会打开复核页，
     /// 用户当场确认就撤回提醒不再打扰；一直未确认才到点弹出来兜底。
-    static let reviewReminderDelay: TimeInterval = 5 * 60
+    nonisolated static let reviewReminderDelay: TimeInterval = 5 * 60
 
     /// 待复核提醒的稳定标识：绑定 draftID，确认/放弃草案时按此撤回
     /// （未投递的押后提醒 + 已投递挂在通知栏的旧提醒一并清掉）
@@ -57,7 +57,7 @@ final class ReceiptBookingNotificationService {
         case .authorized, .provisional, .ephemeral:
             return true
         case .notDetermined:
-            return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            return await NotificationPermissionCoordinator.shared.requestSystemAuthorization(source: .receiptBooking)
         default:
             return false
         }

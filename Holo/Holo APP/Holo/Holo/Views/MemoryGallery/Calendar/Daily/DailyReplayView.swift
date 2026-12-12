@@ -141,6 +141,34 @@ struct DailyReplayView: View {
                         onCommit: { jump(to: pickerDate, proxy: proxy) }
                     )
                 }
+                #if os(macOS)
+                .background {
+                    Group {
+                        Button("") {
+                            if let prev = calendar.date(byAdding: .day, value: -1, to: focusedDate) {
+                                jump(to: prev, proxy: proxy)
+                            }
+                        }
+                        .keyboardShortcut("[", modifiers: .command)
+
+                        Button("") {
+                            if let next = calendar.date(byAdding: .day, value: 1, to: focusedDate) {
+                                jump(to: min(next, today), proxy: proxy)
+                            }
+                        }
+                        .keyboardShortcut("]", modifiers: .command)
+
+                        Button("") {
+                            jump(to: today, proxy: proxy)
+                        }
+                        .keyboardShortcut("t", modifiers: .command)
+                    }
+                    .frame(width: 0, height: 0)
+                    .opacity(0.001)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+                #endif
             }
         }
     }
@@ -619,6 +647,8 @@ private struct DailyReplayDatePickerSheet: View {
             )
             .datePickerStyle(.graphical)
             .padding()
+            // 弹层高度跟图形日历内容走，避免 6 周月/小屏在半屏档裁切底部日期
+            .holoContentFittedSheet(navigationBar: true)
             .navigationTitle("回到某一天")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -635,7 +665,6 @@ private struct DailyReplayDatePickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 }
 

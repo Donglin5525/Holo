@@ -176,9 +176,11 @@ struct GoalStarterTemplateForm: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
+                    #if !os(macOS)
                     if kind.usesHealthKit {
                         healthControlRow
                     }
+                    #endif
 
                     if let errorText {
                         Text(errorText)
@@ -288,7 +290,9 @@ struct GoalStarterTemplateForm: View {
             }
             HStack(spacing: 8) {
                 TextField(String(localized: "或直接输入数字"), text: $targetText)
+                    #if canImport(UIKit)
                     .keyboardType(.decimalPad)
+                    #endif
                     .holoText(.body)
                     .monospacedDigit()
                     .foregroundStyle(Color.holoToolText)
@@ -354,7 +358,11 @@ struct GoalStarterTemplateForm: View {
         case .reading:
             return matchedHabit == nil ? String(localized: "没有阅读习惯时，将同时建一个按分钟记录的「阅读」习惯。") : nil
         case .workout, .sleep:
+            #if os(macOS)
+            return String(localized: "可在目标详情中手动记录进度。")
+            #else
             return String(localized: "第一次用会请求苹果健康授权；不授权就改用手动记录。")
+            #endif
         }
     }
 

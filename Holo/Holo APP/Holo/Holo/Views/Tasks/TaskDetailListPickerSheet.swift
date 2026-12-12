@@ -153,6 +153,8 @@ struct TaskDetailListPickerSheet: View {
                     }
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.md)
+                    // 弹层高度随清单数量走，清单多时不卡在半屏挡住底部选项
+                    .holoContentFittedSheet(navigationBar: true)
                 }
             }
             .navigationTitle("选择清单")
@@ -175,20 +177,27 @@ struct TaskDetailListPickerSheet: View {
                     EditListSheet(repository: repository, list: list, folders: repository.folders)
                 }
             }
-            .alert("确认删除", isPresented: $showDeleteConfirm, presenting: itemToDelete) { target in
-                Button("取消", role: .cancel) { }
-                Button("删除", role: .destructive) {
-                    onDeleteTarget(target)
-                }
-            } message: { target in
-                switch target {
-                case .list(let list):
-                    Text("确定要删除清单「\(list.name)」吗？该清单下的所有任务都将被删除。")
-                }
-            }
         }
-        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirm,
+            title: String(localized: "确认删除"),
+            message: {
+                switch itemToDelete {
+                case .list(let list):
+                    return String(localized: "确定要删除清单「\(list.name)」吗？该清单下的所有任务都将被删除。")
+                case nil:
+                    return nil
+                }
+            }(),
+            confirmTitle: String(localized: "删除"),
+            onCancel: { itemToDelete = nil }
+        ) {
+            if let target = itemToDelete {
+                onDeleteTarget(target)
+            }
+            itemToDelete = nil
+        }
     }
 
     /// 所有清单（包括没有文件夹的）

@@ -3,7 +3,7 @@
 //  HoloHangDiagnosticCollector.swift
 //  Holo
 //
-//  卡顿取证装置（2026-10-08 掉帧诊断批次）
+//  卡顿取证装置（2026-10-08 掉帧诊断批次）+ 崩溃 / 卡顿上报（2026-12-10 闪退上报）
 //
 //  背景：东林真机反馈「各功能模块阶段性卡几秒自愈」，代码侧最大嫌疑是
 //  CloudKit 分批导入触发的全 App 数据刷新连锁，但按「日志先行」纪律需
@@ -16,7 +16,13 @@
 //  与 CloudImportRelay 的同步批次 os_log 对时，即可回答
 //  「卡顿发生时是否恰有 iCloud 导入批次在落地」。
 //
+//  2026-12-10 起兼任崩溃上报的采集端（东林：用户反馈下载后闪退，而崩溃那一刻 App
+//  已死、产品埋点来不及说，装上就崩的用户在服务端完全看不见）。MetricKit 同一份
+//  payload 里还会给 MXCrashDiagnostic，本类一并接收：崩溃全部入上报队列，卡顿
+//  ≥2 秒的入队，交回即经 HoloProductAnalytics 补报到后端 crash_reports 表。
+//
 
+import CryptoKit
 import Foundation
 import MetricKit
 import os.log
@@ -53,28 +59,97 @@ final class HoloHangDiagnosticCollector: NSObject, MXMetricManagerSubscriber {
 
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
         // 系统择机回调（通常下次启动后），时间戳用收到时刻即可——精确时长在报告内
-        let hangs = payloads.compactMap(\.hangDiagnostics).flatMap { $0 }
-        guard !hangs.isEmpty else { return }
-        for hang in hangs {
-            save(hang)
+        // 单份诊断不带发生时刻，payload 只给一个 24 小时窗口；逐个 payload 展开，
+        // 取不到原文时间戳的诊断以窗口起点计
+        let hangs = payloads.flatMap { payload in
+            payload.hangDiagnostics?.map { ($0, payload.timeStampBegin) } ?? []
         }
-        logger.notice("收到卡顿报告 \(hangs.count) 份（累计落盘 \(self.savedCount)），拉取路径 Documents/HangDiagnostics")
+        let crashes = payloads.flatMap { payload in
+            payload.crashDiagnostics?.map { ($0, payload.timeStampBegin) } ?? []
+        }
+        for (hang, windowBegin) in hangs {
+            save(hang, windowBegin: windowBegin)
+        }
+        for (crash, windowBegin) in crashes {
+            save(crash, windowBegin: windowBegin)
+        }
+        if !hangs.isEmpty {
+            logger.notice("收到卡顿报告 \(hangs.count) 份（累计落盘 \(self.savedCount)），拉取路径 Documents/HangDiagnostics")
+        }
+        if !crashes.isEmpty {
+            logger.notice("收到崩溃报告 \(crashes.count) 份（累计落盘 \(self.savedCount)），拉取路径 Documents/HangDiagnostics")
+        }
+        guard !hangs.isEmpty || !crashes.isEmpty else { return }
+        // 交回即报：崩溃循环的用户可能等不到下一次冲刷，这一刻是唯一的上报窗口
+        Task { await HoloProductAnalytics.shared.uploadPendingDiagnosticsIfNeeded() }
     }
 
-    /// didReceive 在后台线程回调（MXMetricManager 约定），落盘本身线程安全
-    private func save(_ hang: MXHangDiagnostic) {
+    /// 卡顿：全部照旧落盘供 devicectl 拉回分析；≥ 2 秒的另入上报队列
+    /// （MetricKit 门槛是 250ms，短卡顿量大且多数是系统调度噪声，不占上报额度）。
+    private func save(_ hang: MXHangDiagnostic, windowBegin: Date) {
         let durationMs = Int(hang.hangDuration.converted(to: .seconds).value * 1000)
-        let stamp = Self.fileStamp.string(from: Date())
+        let json = hang.jsonRepresentation()
         let file = storageDirectory
-            .appendingPathComponent("hang-\(stamp)-\(durationMs)ms.json")
+            .appendingPathComponent("hang-\(Self.fileStamp.string(from: Date()))-\(durationMs)ms.json")
         do {
-            try hang.jsonRepresentation().write(to: file, options: .atomic)
+            try json.write(to: file, options: .atomic)
             savedCount += 1
             // 关键字段同步打日志：不拉文件也能先做粗判（挂起时长 + 落盘文件名对时）
             logger.notice("卡顿 \(durationMs)ms 调用树已落 \(file.lastPathComponent, privacy: .public)")
         } catch {
             logger.error("卡顿报告落盘失败：\(error.localizedDescription, privacy: .public)")
         }
+        guard durationMs >= Self.uploadHangThresholdMs else { return }
+        enqueue(.hang, windowBegin: windowBegin, json: json, extra: ["durationMs": String(durationMs)])
+    }
+
+    /// 崩溃：落盘 + 入上报队列。崩溃是这次上报的主角，一份不漏。
+    private func save(_ crash: MXCrashDiagnostic, windowBegin: Date) {
+        let json = crash.jsonRepresentation()
+        let signal = crash.signal?.intValue ?? 0
+        let file = storageDirectory
+            .appendingPathComponent("crash-\(Self.fileStamp.string(from: Date()))-sig\(signal).json")
+        do {
+            try json.write(to: file, options: .atomic)
+            savedCount += 1
+            logger.notice("崩溃 signal=\(signal, privacy: .public) 调用树已落 \(file.lastPathComponent, privacy: .public)")
+        } catch {
+            logger.error("崩溃报告落盘失败：\(error.localizedDescription, privacy: .public)")
+        }
+        enqueue(.crash, windowBegin: windowBegin, json: json, extra: [:])
+    }
+
+    private static let uploadHangThresholdMs = 2000
+
+    /// 诊断原文进上报队列。id = 类型 + 原文内容指纹：单份诊断没有自己的时间戳，
+    /// 按时间编号会撞，按内容编号则同一份诊断无论被系统派发几次都是同一个号，
+    /// 本地与服务端都据此去重。
+    private func enqueue(
+        _ kind: HoloDiagnosticReportKind,
+        windowBegin: Date,
+        json: Data,
+        extra: [String: String]
+    ) {
+        var summary = HoloDiagnosticSummary.make(
+            json: json,
+            executableName: Bundle.main.infoDictionary?["CFBundleExecutable"] as? String,
+            extra: extra
+        )
+        summary["appBuild"] = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        let fingerprint = SHA256.hash(data: json).map { String(format: "%02x", $0) }.joined().prefix(24)
+        let report = HoloDiagnosticReport(
+            id: "\(kind.rawValue)-\(fingerprint)",
+            kind: kind,
+            timestampMs: Int64(HoloDiagnosticSummary.occurredDate(json: json, fallback: windowBegin).timeIntervalSince1970 * 1000),
+            appVersion: HoloProductAnalytics.appVersion,
+            buildChannel: HoloProductAnalytics.buildChannel,
+            deviceModel: HoloProductAnalytics.diagnosticDeviceModel,
+            osVersion: HoloProductAnalytics.diagnosticOSVersion,
+            summary: summary,
+            payload: String(data: json, encoding: .utf8)
+        )
+        HoloProductAnalytics.diagnosticStore.append(report)
+        logger.notice("诊断报告入上报队列 kind=\(kind.rawValue, privacy: .public)")
     }
 
     private static let fileStamp: DateFormatter = {

@@ -18,6 +18,16 @@ import AuthenticationServices
 /// 设置页面
 struct SettingsView: View {
 
+    enum InitialDestination: Equatable {
+        case appearance
+
+        fileprivate var paperRoute: SettingsPaperHost.InitialRoute {
+            switch self {
+            case .appearance: return .appearance
+            }
+        }
+    }
+
     /// 设置分组：与单列滚动的 section 一一对应，双栏左列的导航项。
     /// danger 不进常规导航——单列时孤立页面底部，双栏时左列底部固定红行（iOS 危险操作惯例）。
     private enum SettingsSection: String, Identifiable {
@@ -61,6 +71,14 @@ struct SettingsView: View {
     var onClose: (() -> Void)? = nil
     /// 从个人页打开设置时，重看引导需要一并退回首页。
     var onReturnHome: (() -> Void)? = nil
+
+    /// true = 在外层导航栈内被推入（弹层里「进入页面」，不再叠第二个抽屉）：
+    /// 不自带 NavigationStack、不显示关闭 X，返回交给系统返回键。
+    /// false = 自带导航栈的弹层（iPhone）/ 页面层（iPad）。
+    var isPushed = false
+    /// 打开设置时自动直达的二级页面（如首页月相引导蒙版「去设置看看」直达「外观」）
+    var initialDestination: InitialDestination? = nil
+    @State private var didApplyLegacyInitialDestination = false
 
     /// 统一关闭入口
     private func close() {
@@ -132,35 +150,91 @@ struct SettingsView: View {
     @Environment(\.holoContentWidth) private var settingsWindowWidth
     private var isWideLayout: Bool { HoloAdaptiveLayout.isExpandedWidth(settingsWindowWidth) }
 
+    /// 设置主页纸本改版开关（2026-12-04 Batch 2：iPad 宽屏与竖屏 834pt 双栏同步切纸本，全面淘汰旧版灰卡）
+    private var usesPaperPage: Bool {
+        HoloUIRollout.isPersonalV3Enabled()
+    }
+
     // MARK: - Body
 
     var body: some View {
-        NavigationStack {
-            settingsContent
-                .background(Color.holoToolBackground)
-                .navigationTitle("设置")
-                #if canImport(UIKit)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
-                        Button {
-                            close()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.holoToolTextSecondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                        }
-                        .accessibilityLabel("关闭设置")
-                    }
-                }
+        Group {
+            if usesPaperPage {
+                paperHost
+            } else {
+                legacyBody
+            }
         }
         .preferredColorScheme(darkModeManager.colorScheme)
-        .swipeBackToDismiss { close() }
+    }
+
+    private var usesPaperSplitLayout: Bool {
+        !isPushed && HoloLayoutPolicy.isSplitReady(contentWidth: settingsWindowWidth)
+    }
+
+    /// 单列弹层自带导航栈；推入模式复用外层，双栏模式由右栏独立管理导航。
+    private var paperHost: some View {
+        Group {
+            if isPushed || usesPaperSplitLayout {
+                paperHostContent
+            } else {
+                NavigationStack { paperHostContent }
+                    .swipeBackToDismiss { close() }
+            }
+        }
+    }
+
+    private func fetchStickerCount() -> Int {
+        VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+    }
+
+    @ViewBuilder
+    private var paperHostContent: some View {
+        #if DEBUG
+        SettingsPaperHost(
+            isPushed: isPushed,
+            isSplitLayout: usesPaperSplitLayout,
+            initialRoute: initialDestination?.paperRoute,
+            onReturnHome: onReturnHome ?? onClose,
+            loadStickerCount: fetchStickerCount,
+            thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
+            thoughtSettingsSheet: { AnyView(ThoughtOrganizationSettingsView()) }
+        ) {
+            developerOptionsSection
+        }
+        #else
+        SettingsPaperHost(
+            isPushed: isPushed,
+            isSplitLayout: usesPaperSplitLayout,
+            initialRoute: initialDestination?.paperRoute,
+            onReturnHome: onReturnHome ?? onClose,
+            loadStickerCount: fetchStickerCount,
+            thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
+            thoughtSettingsSheet: { AnyView(ThoughtOrganizationSettingsView()) }
+        )
+        #endif
+    }
+
+    /// 旧版 body（回退开关关闭 / iPad 宽屏时使用，内容与改版前逐字一致）
+    private var legacyBody: some View {
+        Group {
+            if isPushed {
+                settingsRoot
+            } else {
+                NavigationStack { settingsRoot }
+                    .swipeBackToDismiss { close() }
+            }
+        }
         .task {
             await authService.refreshCredentialState()
             await iCloudSyncStatus.refreshAccountStatus()
+        }
+        .onAppear {
+            guard !didApplyLegacyInitialDestination, initialDestination == .appearance else { return }
+            didApplyLegacyInitialDestination = true
+            DispatchQueue.main.async {
+                showAppearancePage = true
+            }
         }
         .alert("退出 Apple 登录？", isPresented: $showSignOutConfirmation) {
             Button("取消", role: .cancel) {}
@@ -187,6 +261,32 @@ struct SettingsView: View {
         .sheet(isPresented: $showUserProfileEditor) {
             UserProfileEditorView()
         }
+    }
+
+    // MARK: - 根页（弹层模式包进 NavigationStack，推入模式直接落在外层栈里）
+
+    private var settingsRoot: some View {
+        settingsContent
+            .background(Color.holoToolBackground)
+            .navigationTitle("设置")
+            #if canImport(UIKit)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                if !isPushed {
+                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                        Button {
+                            close()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.holoToolTextSecondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .accessibilityLabel("关闭设置")
+                    }
+                }
+            }
     }
 
     // MARK: - 双栏外壳（expanded）/ 单列长滚动（medium 与 iPhone）
@@ -621,7 +721,11 @@ struct SettingsView: View {
 
     private var appLockSubtitle: String {
         if !appLockSettings.isEnabled {
+            #if os(macOS)
+            return String(localized: "打开 Holo 时验证触控 ID 或登录密码")
+            #else
             return String(localized: "打开 Holo 时验证面容或设备密码")
+            #endif
         }
         return String(localized: "已开启 · \(appLockSettings.graceStyle.subtitle)")
     }
@@ -727,13 +831,13 @@ struct SettingsView: View {
                     showStickerLibrary = true
                 }
                 .onAppear {
-                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                    stickerCount = fetchStickerCount()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .visualAssetsDidChange)) { _ in
-                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                    stickerCount = fetchStickerCount()
                 }
                 .sheet(isPresented: $showStickerLibrary, onDismiss: {
-                    stickerCount = VisualAssetGroupStore.visibleStickerCount(in: CoreDataStack.shared.viewContext)
+                    stickerCount = fetchStickerCount()
                 }) {
                     VisualAssetLibraryView()
                 }
@@ -840,14 +944,14 @@ struct SettingsView: View {
     private func replayCoachTour() {
         if let onReturnHome { onReturnHome() } else { close() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            NotificationCenter.default.post(name: .replayHomeCoachTour, object: nil)
+            OnboardingDoorFlowCoordinator.shared.reopenFromActionCard()
         }
     }
 
     private func replayWelcomeNote() {
         if let onReturnHome { onReturnHome() } else { close() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: WelcomeNoteSeed.noteId))
+            OnboardingDoorFlowCoordinator.shared.showGuideSheet = true
         }
     }
 
@@ -958,6 +1062,7 @@ struct SettingsView: View {
                         NavigationStack { AIMemoryLabView() }
                     }
 
+                    #if !os(macOS)
                     // HealthKit 诊断页是开发自测工具（生成 raw 报告 + 复制），普通用户无价值，Release 不暴露
                     settingsRow(
                         icon: "heart.text.square",
@@ -972,6 +1077,7 @@ struct SettingsView: View {
                             HealthKitDiagnosticsView()
                         }
                     }
+                    #endif
                 }
             }
         }

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>记一笔 · 风格统一方案</title>
+<link rel="stylesheet" href="docs/design/2026-11-28-探索五轮/_base.css">
+<style>
+:root{--up:#B84A3E;--down:#4E8C64}
+.nb{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;position:relative;border-bottom:.5px solid var(--rule)}
+.nb .bt{width:34px;height:34px;border-radius:50%;background:var(--paper-warm);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--ink-mid)}
+.nb .ct{position:absolute;left:50%;transform:translateX(-50%);font-size:16px;font-weight:600}
+.nb .sv{font-size:15px;font-weight:600;padding:0 12px;color:var(--ink-deep)}
+.nb .sv.off{color:var(--stone)}
+/* 类型：文字分段，墨色下划线 */
+.tp{display:flex;gap:26px;padding:10px 22px 0}
+.tp span{font-size:15px;color:var(--ink-soft);padding-bottom:7px;border-bottom:2px solid transparent}
+.tp span.on{color:var(--ink-deep);font-weight:600;border-color:var(--ink-deep)}
+/* 读数式金额 */
+.hero{padding:12px 22px 0}
+.hero .lb{font-size:11.5px;color:var(--ink-mid)}
+.hero .nu{font-family:var(--serif);font-weight:700;font-size:40px;line-height:1.1;letter-spacing:-.4px;margin-top:2px;display:flex;align-items:center;font-variant-numeric:tabular-nums}
+.hero .nu.ph{color:var(--stone);font-weight:400}
+.hero .nu small{font-size:20px;font-weight:400;color:var(--ink-mid)}
+.hero .nu u{display:inline-block;width:2px;height:34px;background:var(--vermilion);margin-left:2px}
+.hero .nm{margin-top:10px;font-size:16px;padding-bottom:7px;border-bottom:.5px solid var(--rule-strong);display:flex;justify-content:space-between}
+.hero .nm.ph{color:var(--stone)}
+.hero .nm i{font-style:normal;color:var(--ink-soft)}
+/* 最近使用 */
+.rc{display:flex;gap:8px;padding:12px 22px 0;overflow:hidden;white-space:nowrap}
+.rc span{font-size:12.5px;color:var(--ink-mid);border:.5px solid var(--rule-strong);border-radius:14px;padding:3px 11px}
+/* 分类 */
+.cg{display:grid;grid-template-columns:repeat(5,1fr);row-gap:10px;padding:14px 14px 0}
+.cg .k{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11.5px;color:var(--ink-mid)}
+.cg .k b{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:500}
+.cg .k.s{color:var(--ink-deep);font-weight:600}
+.cg .k.s b{box-shadow:0 0 0 1.5px var(--paper),0 0 0 3px var(--ink-deep)}
+.cg .k.add b{background:none;border:.5px dashed var(--ink-soft);color:var(--ink-mid)}
+/* 信息行 */
+.ir{padding:8px 22px 0}
+.ir div{display:flex;justify-content:space-between;align-items:center;height:40px;border-bottom:.5px solid var(--rule);font-size:14px}
+.ir div span{color:var(--ink-mid)} .ir div b{font-weight:500;color:var(--ink)}
+.ir div b::after{content:"›";color:var(--ink-soft);margin-left:8px;font-weight:400}
+/* 键盘 */
+.kp{position:absolute;left:0;right:0;bottom:0;border-top:.5px solid var(--rule-strong);background:var(--paper)}
+.kp .tr{display:flex;gap:8px;padding:7px 14px;align-items:center;font-size:12.5px;color:var(--ink-mid);border-bottom:.5px solid var(--rule)}
+.kp .tr em{font-style:normal;width:30px;height:24px;display:flex;align-items:center;justify-content:center;border:.5px solid var(--rule-strong);border-radius:12px;font-size:14px;color:var(--ink)}
+.kp .tr i{font-style:normal;margin-left:auto;display:flex;gap:12px}
+.kp .g{display:grid;grid-template-columns:repeat(4,1fr);padding:2px 10px 14px}
+.kp .g span{height:44px;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--ink-deep)}
+.kp .g span.f{font-size:15px;color:var(--ink-mid)}
+.kp .g span.ok{background:var(--vermilion);color:#fff;border-radius:10px;font-size:20px}
+.inc .cg .k b{background:#EEE8DA!important}
+.box{background:#fff;border:.5px solid var(--rule-strong);border-radius:6px;padding:16px 20px;margin-top:14px;max-width:980px;font-size:13.5px;line-height:1.85}
+.box ul{padding-left:20px} .box b{font-family:var(--serif)}
+</style></head><body><div class="wrap">
+<div class="head"><div class="kicker">HOLO · 记一笔</div><h1>记一笔 · 与账本首页统一</h1>
+<p class="lead">账本首页的语言是：无卡片、0.5pt 发丝线、衬线大数字、墨色为主、一页只留一处朱砂。「记一笔」现在是另一套：圆角白卡片 + 蓝色粉色糖果 chip + 橙边输入框 + 灰色托盘键盘。下面把它翻成同一套语言，功能与交互一个不动。</p></div>
+
+<div class="sec"><div class="sec-h"><h2><i>01</i>新版 · 三个状态</h2><small>支出输入中 · 已填写可保存 · 收入</small></div>
+<div class="row">
+
+<div class="col"><div class="col-h">① 刚打开（键盘已展开）<span class="tag new">NEW</span></div>
+<div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="scr">
+<div class="nb"><div class="bt">✕</div><div class="ct">记一笔</div><div class="sv off">保存</div></div>
+<div class="tp"><span class="on">支出</span><span>收入</span></div>
+<div class="hero"><div class="lb">金额</div><div class="nu ph">¥ 0<u></u></div><div class="nm ph"><span>名称</span></div></div>
+<div class="rc"><span>午餐</span><span>早餐</span><span>咖啡</span><span>超市</span><span>晚餐</span></div>
+<div class="cg">
+<div class="k"><b style="background:#E3F1FB;color:#3C8DC9">餐</b>餐饮</div><div class="k"><b style="background:#E3F4EA;color:#4E8C64">行</b>交通</div><div class="k"><b style="background:#FCEBDD;color:#E0813A">购</b>购物</div><div class="k"><b style="background:#FBE5EF;color:#D4508A">乐</b>娱乐</div><div class="k"><b style="background:#E8E8F8;color:#6A66D0">住</b>居住</div>
+<div class="k"><b style="background:#FBE3E6;color:#D0485A">医</b>医疗</div><div class="k"><b style="background:#DFF3F6;color:#2C9AAE">学</b>学习</div><div class="k"><b style="background:#FDF0D8;color:#D6A02E">礼</b>人情</div><div class="k"><b style="background:#ECEDF1;color:#6E7380">?</b>其他</div><div class="k add"><b>＋</b>新增</div></div>
+<div class="kp"><div class="tr"><em>÷</em><em>×</em><em>−</em><em>+</em><i><span>¥36</span><span>¥58</span><span>¥42</span></i></div>
+<div class="g"><span>7</span><span>8</span><span>9</span><span class="f">⌫</span><span>4</span><span>5</span><span>6</span><span class="f">AC</span><span>1</span><span>2</span><span>3</span><span class="f">↵</span><span>.</span><span>0</span><span>00</span><span class="ok">✓</span></div></div>
+</div></div></div>
+
+<div class="col"><div class="col-h">② 已填写（键盘收起）<span class="tag new">NEW</span></div>
+<div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="scr">
+<div class="nb"><div class="bt">✕</div><div class="ct">记一笔</div><div class="sv">保存</div></div>
+<div class="tp"><span class="on">支出</span><span>收入</span></div>
+<div class="hero"><div class="lb">金额</div><div class="nu">¥ 36<small>.00</small></div><div class="nm"><span>午餐</span><i>✕</i></div></div>
+<div class="cg" style="padding-top:18px">
+<div class="k s"><b style="background:#E3F1FB;color:#3C8DC9">餐</b>餐饮</div><div class="k"><b style="background:#E3F4EA;color:#4E8C64">行</b>交通</div><div class="k"><b style="background:#FCEBDD;color:#E0813A">购</b>购物</div><div class="k"><b style="background:#FBE5EF;color:#D4508A">乐</b>娱乐</div><div class="k"><b style="background:#E8E8F8;color:#6A66D0">住</b>居住</div>
+<div class="k"><b style="background:#FBE3E6;color:#D0485A">医</b>医疗</div><div class="k"><b style="background:#DFF3F6;color:#2C9AAE">学</b>学习</div><div class="k"><b style="background:#FDF0D8;color:#D6A02E">礼</b>人情</div><div class="k"><b style="background:#ECEDF1;color:#6E7380">?</b>其他</div><div class="k add"><b>＋</b>新增</div></div>
+<div class="ir" style="margin-top:12px"><div><span>账户</span><b>现金</b></div><div><span>日期</span><b>今天 12 月 2 日</b></div><div><span>票根</span><b>添加</b></div><div><span>项目</span><b>无</b></div><div><span>备注</span><b>未填</b></div></div>
+<div class="fab" style="display:none"></div>
+</div></div></div>
+
+<div class="col"><div class="col-h">③ 收入<span class="tag new">NEW</span></div>
+<div class="phone inc"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="scr">
+<div class="nb"><div class="bt">✕</div><div class="ct">记一笔</div><div class="sv">保存</div></div>
+<div class="tp"><span>支出</span><span class="on">收入</span></div>
+<div class="hero"><div class="lb">金额</div><div class="nu" style="color:var(--down)">+ ¥ 8,000<small>.00</small></div><div class="nm"><span>十二月工资</span><i>✕</i></div></div>
+<div class="cg" style="padding-top:18px">
+<div class="k s"><b style="color:#4E8C64">工</b>工资</div><div class="k"><b style="color:#B7873A">奖</b>奖金</div><div class="k"><b style="color:#40546B">投</b>投资</div><div class="k"><b style="color:#7A5C7E">兼</b>兼职</div><div class="k add"><b>＋</b>新增</div></div>
+<div class="ir" style="margin-top:12px"><div><span>账户</span><b>招商银行</b></div><div><span>日期</span><b>今天 12 月 2 日</b></div><div><span>备注</span><b>未填</b></div></div>
+</div></div></div>
+
+</div></div>
+
+<div class="sec"><div class="sec-h"><h2><i>02</i>改了什么</h2><small>对照账本首页的同一套规则</small></div>
+<div class="box"><ul>
+<li><b>顶栏</b>：与全 App 紧凑页头同款——左圆钮关闭、居中标题、底部发丝线。右上角由「灰/橙圆形 ✓」改为文字「保存」（可保存＝墨色，不可保存＝浅灰）。</li>
+<li><b>支出 / 收入</b>：去掉带底色的分段胶囊，改为两个文字页签，选中项墨色加粗 + 2pt 墨色下划线。</li>
+<li><b>金额</b>：不再是带橙色描边的输入框，而是账本首页「本月支出」同款的衬线大数字（40pt），小数灰色；光标是页面唯一的朱砂。名称变成一条发丝下划线输入。收入时金额用绿色 + 号，与账本流水一致。</li>
+<li><b>最近使用</b>：蓝色糖果胶囊 → 发丝描边的素色小标签。</li>
+<li><b>分类宫格</b>：去掉整块白卡片，图标保留彩色圆（与账本明细同一套、同 40pt），选中改为墨色双圈（不再用橙色）；「新增」用虚线圈。</li>
+<li><b>信息行</b>（账户/日期/票根/项目/备注）：去掉卡片，改为发丝分隔的行，左灰标签、右墨色值 + 箭头。</li>
+<li><b>键盘</b>：去掉带阴影的灰色圆角托盘，改为纸色底 + 顶部发丝线；数字键不再有底色块；运算符为发丝描边小圆角；<b>右下角确认键是整页唯一的朱砂</b>。</li>
+</ul></div>
+<div class="box"><b>需要你定的两点</b><ul>
+<li><b>确认键</b>：键盘里已有朱砂「✓」，所以顶栏改成文字「保存」避免两处都亮。键盘收起时，由顶栏「保存」负责。——我推荐这样；如果你想顶栏仍保留圆形 ✓，也可以，只是键盘展开时会有两个亮点。</li>
+<li><b>分类图标</b>：保留彩色圆底（与账本明细一致、辨识度高）。若想更克制，可以改成「素色圆底 + 彩色图标」，我没有这样做，因为你之前强调过图标不能弱化。</li>
+</ul></div>
+<div class="box"><b>不动的</b>：退款引导、票根打印机、分期弹层、分类拖拽排序、快捷金额、手势与保存逻辑——只换视觉，不改行为。涉及文件主要是 <code>AddTransactionSheet.swift</code> 与 <code>Views/AddTransaction/</code> 下的分类宫格、信息区、键盘组件。</div>
+</div>
+</div></body></html>

@@ -71,6 +71,8 @@ struct AccountListView: View {
     @State private var showAddProject = false
     @State private var editingAccount: Account?
     @State private var adjustingAccount: Account?
+    /// 账户间转账启动请求（净资产卡「账户转账」或信用卡行「去还款」）
+    @State private var transferLaunchRequest: AccountTransferLaunchRequest?
 
     @State private var errorMessage: String?
     @State private var showError = false
@@ -78,7 +80,46 @@ struct AccountListView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // macOS：页签名在窗口工具栏的分段控件里；「添加」进窗口工具栏，页内不占标题行
+                #if os(macOS)
+                Color.clear
+                    .frame(width: 0, height: 0)
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                if pageMode == .accounts {
+                                    showAddAccount = true
+                                } else {
+                                    showAddProject = true
+                                }
+                            } label: {
+                                Image(systemName: "plus")
+                            }
+                            .accessibilityLabel(pageMode == .accounts ? String(localized: "添加账户") : String(localized: "新建项目"))
+                            .accessibilityIdentifier(pageMode == .accounts ? "finance.addAccount" : "finance.addProject")
+                        }
+                    }
+                #else
+                HoloPageHeader(
+                    title: pageMode == .accounts ? String(localized: "账户") : String(localized: "项目"),
+                    style: .compact,
+                    onBack: onBack
+                ) {
+                    FinanceHeaderAddButton(
+                        accessibilityLabelText: pageMode == .accounts ? "添加账户" : "新建项目",
+                        accessibilityId: pageMode == .accounts ? "finance.addAccount" : "finance.addProject"
+                    ) {
+                        if pageMode == .accounts {
+                            showAddAccount = true
+                        } else {
+                            showAddProject = true
+                        }
+                    }
+                }
+                #endif
+
                 pageSwitcher
+                    .holoDashboardColumn()
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: HoloSpacing.md) {
@@ -91,67 +132,44 @@ struct AccountListView: View {
                     }
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.xs)
+                    #if os(macOS)
+                    .padding(.bottom, 36)
+                    #endif
+                    .holoDashboardColumn()
                 }
             }
             // 背景贯穿到导航栏/状态栏后面，避免玻璃导航栏下露出黑底
             .background(Color.holoBackground.ignoresSafeArea())
+            #if !os(macOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 88)
             }
-            .navigationTitle(pageMode == .accounts ? "账户" : "项目")
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
             #endif
             #if canImport(UIKit)
-            .toolbarBackground(Color.holoBackground, for: .navigationBar)
-            #else
-            // macOS：导航栏背景恒等
+            .toolbar(.hidden, for: .navigationBar)
             #endif
-            #if canImport(UIKit)
-            .toolbarBackground(.visible, for: .navigationBar)
-            #else
-            // macOS：导航栏背景恒等
-            #endif
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                    Button {
-                        onBack()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.holoTextPrimary)
-                    }
-                }
-                ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                    Button {
-                        if pageMode == .accounts {
-                            showAddAccount = true
-                        } else {
-                            showAddProject = true
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.holoPrimary)
-                    }
-                    // 添加入口的无障碍标签供读屏与 UI 测试定位
-                    .accessibilityLabel(pageMode == .accounts ? "添加账户" : "新建项目")
-                    .accessibilityIdentifier(pageMode == .accounts ? "finance.addAccount" : "finance.addProject")
-                }
-            }
             .navigationDestination(isPresented: $showDetail) {
                 if let account = detailAccount {
                     AccountDetailView(account: account)
                 }
             }
+            #if os(macOS)
+            .sheet(item: macUnifiedSheetBinding) { sheet in
+                macUnifiedSheetContent(sheet)
+                    .buttonStyle(.plain)
+            }
+            #else
             .sheet(isPresented: $showAddAccount) {
                 AddAccountSheet(mode: .create) { _ in loadData() }
+                    .holoSheetWidth(.form)
             }
             .sheet(isPresented: $showAddProject) {
                 AddProjectSheet(mode: .create) { }
+                    .holoSheetWidth(.form)
             }
             .sheet(item: $editingAccount) { account in
                 AddAccountSheet(mode: .edit(account)) { _ in loadData() }
+                    .holoSheetWidth(.form)
             }
             .sheet(item: $adjustingAccount) { account in
                 ReconcileSheet(
@@ -162,7 +180,15 @@ struct AccountListView: View {
                     },
                     onComplete: { loadData() }
                 )
+                .holoSheetWidth(.form)
             }
+            .sheet(item: $transferLaunchRequest) { request in
+                AccountTransferSheet(request: request) {
+                    loadData()
+                }
+                .holoSheetWidth(.form)
+            }
+            #endif
             .alert("操作失败", isPresented: $showError) {
                 Button("确定", role: .cancel) {}
             } message: {
@@ -186,9 +212,96 @@ struct AccountListView: View {
         }
     }
 
+    #if os(macOS)
+    private enum MacAccountListSheet: Identifiable {
+        case addAccount
+        case addProject
+        case editAccount(Account)
+        case adjustAccount(Account)
+        case transfer(AccountTransferLaunchRequest)
+
+        var id: String {
+            switch self {
+            case .addAccount: return "addAccount"
+            case .addProject: return "addProject"
+            case .editAccount(let a): return "edit-\(a.id.uuidString)"
+            case .adjustAccount(let a): return "adjust-\(a.id.uuidString)"
+            case .transfer(let req): return "transfer-\(req.id.uuidString)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacAccountListSheet?> {
+        Binding(
+            get: {
+                if showAddAccount { return .addAccount }
+                if showAddProject { return .addProject }
+                if let a = editingAccount { return .editAccount(a) }
+                if let a = adjustingAccount { return .adjustAccount(a) }
+                if let req = transferLaunchRequest { return .transfer(req) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showAddAccount { showAddAccount = false; return }
+                if showAddProject { showAddProject = false; return }
+                if editingAccount != nil { editingAccount = nil; return }
+                if adjustingAccount != nil { adjustingAccount = nil; return }
+                if transferLaunchRequest != nil { transferLaunchRequest = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacAccountListSheet) -> some View {
+        switch sheet {
+        case .addAccount:
+            AddAccountSheet(mode: .create) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .addProject:
+            AddProjectSheet(mode: .create) { }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .editAccount(let account):
+            AddAccountSheet(mode: .edit(account)) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .adjustAccount(let account):
+            ReconcileSheet(
+                account: account,
+                onEditInitialBalance: { target in
+                    adjustingAccount = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { editingAccount = target }
+                },
+                onComplete: { loadData() }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        case .transfer(let request):
+            AccountTransferSheet(request: request) { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 560, idealHeight: 680)
+        }
+    }
+    #endif
+
     // MARK: - 页面切换条（账户 | 项目，与分析页下划线 Tab 同款样式）
 
+    @ViewBuilder
     private var pageSwitcher: some View {
+        #if os(macOS)
+        // Mac：与任务/习惯/固定支出统一的胶囊分段（原橙色下划线仅 iOS 保留）
+        FocusSegmented(
+            items: [(AccountPageMode.accounts, String(localized: "账户")),
+                    (AccountPageMode.projects, String(localized: "项目"))],
+            selection: $pageMode
+        )
+        .frame(maxWidth: 260)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.vertical, HoloSpacing.xs)
+        #else
+        iosPageSwitcher
+        #endif
+    }
+
+    private var iosPageSwitcher: some View {
         HStack(spacing: 0) {
             ForEach(AccountPageMode.allCases, id: \.hashValue) { mode in
                 Button {
@@ -224,6 +337,23 @@ struct AccountListView: View {
 
     @ViewBuilder
     private var accountsContent: some View {
+        #if os(macOS)
+        // Mac 宽窗口：净资产卡在左、账户列表在右；窄于 880pt 自动退回单栏
+        HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+            netWorthCard
+        } right: {
+            VStack(spacing: HoloSpacing.md) {
+                if items.isEmpty {
+                    emptyStateView
+                } else {
+                    accountListSection
+                }
+                if !archivedItems.isEmpty {
+                    archivedSection
+                }
+            }
+        }
+        #else
         netWorthCard
 
         if items.isEmpty {
@@ -235,17 +365,44 @@ struct AccountListView: View {
         if !archivedItems.isEmpty {
             archivedSection
         }
+        #endif
     }
 
     // MARK: - 净资产卡（暖深褐材质 + 品牌橙负债比例条）
 
     private var netWorthCard: some View {
         VStack(spacing: HoloSpacing.md) {
-            Text("总净资产 · NET WORTH")
-                .font(.system(size: 11, weight: .medium))
-                .tracking(1.1)
-                .foregroundColor(Color(hex: "#F0C9A8"))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .center) {
+                Text("总净资产 · NET WORTH")
+                    .font(.system(size: 11, weight: .medium))
+                    .tracking(1.1)
+                    .foregroundColor(Color(hex: "#F0C9A8"))
+
+                Spacer()
+
+                // 克制入口：仅当拥有 2 个及以上活跃账户时展示「账户转账」
+                if items.count >= 2 {
+                    Button {
+                        transferLaunchRequest = AccountTransferLaunchRequest()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.system(size: 10.5, weight: .medium))
+                            Text(String(localized: "账户转账"))
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                        .overlay(
+                            Capsule().strokeBorder(Color.white.opacity(0.26), lineWidth: 0.5)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("accounts.transferButton")
+                }
+            }
 
             Text(formatAmount(netWorthData.netWorth))
                 .font(.holoHeroNumber(size: 31))
@@ -374,138 +531,185 @@ struct AccountListView: View {
 
     private func accountRow(item: AccountRowItem, isArchived: Bool) -> some View {
         let palette = AccountCardPalette.palette(for: item.account)
-        return Button {
-            detailAccount = item.account
-            showDetail = true
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(palette.accent.opacity(0.16))
-                    Image(systemName: item.account.icon)
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundColor(palette.accent)
-                }
-                .frame(width: 40, height: 40)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(palette.accent.opacity(0.25), lineWidth: 0.5)
-                )
+        return VStack(spacing: 0) {
+            Button {
+                detailAccount = item.account
+                showDetail = true
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(palette.accent.opacity(0.16))
+                        Image(systemName: item.account.icon)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundColor(palette.accent)
+                    }
+                    .frame(width: 40, height: 40)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(palette.accent.opacity(0.25), lineWidth: 0.5)
+                    )
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(item.account.name)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.holoTextPrimary)
-                            .lineLimit(1)
-                        if item.account.isDefault && !isArchived {
-                            Text("默认")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundColor(.holoToolWarning)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Color.holoPrimary.opacity(0.10)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(item.account.name)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.holoTextPrimary)
+                                .lineLimit(1)
+                            if item.account.isDefault && !isArchived {
+                                Text("默认")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(.holoToolWarning)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(Color.holoPrimary.opacity(0.10)))
+                            }
+                            if isArchived {
+                                Text("已归档")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundColor(.holoTextSecondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(Color.holoGlassBackground))
+                            }
                         }
-                        if isArchived {
-                            Text("已归档")
-                                .font(.system(size: 9.5, weight: .semibold))
+                        HStack(spacing: 4) {
+                            Text("\(item.account.accountType.displayName) · \(item.account.accountType.englishLabel)")
+                                .font(.system(size: 11))
                                 .foregroundColor(.holoTextSecondary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Color.holoGlassBackground))
+                            switch item.reconcileBadge {
+                            case .none:
+                                EmptyView()
+                            case .ok:
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.holoSuccess)
+                                    .accessibilityHidden(true)
+                            case .needsRecheck:
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.holoToolError)
+                                    .accessibilityHidden(true)
+                            }
                         }
                     }
-                    HStack(spacing: 4) {
-                        Text("\(item.account.accountType.displayName) · \(item.account.accountType.englishLabel)")
-                            .font(.system(size: 11))
+
+                    Spacer(minLength: 8)
+
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(displayAmount(for: item))
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(rowAmountColor(for: item))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                        Text(rowAmountLabel(for: item))
+                            .font(.system(size: 9.5))
+                            .tracking(0.6)
                             .foregroundColor(.holoTextSecondary)
-                        switch item.reconcileBadge {
-                        case .none:
-                            EmptyView()
-                        case .ok:
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 9))
-                                .foregroundColor(.holoSuccess)
-                                .accessibilityHidden(true)
-                        case .needsRecheck:
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 9))
-                                .foregroundColor(.holoToolError)
-                                .accessibilityHidden(true)
-                        }
+                            .lineLimit(1)
                     }
+                    .layoutPriority(1)
                 }
-
-                Spacer(minLength: 8)
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(displayAmount(for: item))
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(rowAmountColor(for: item))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    Text(rowAmountLabel(for: item))
-                        .font(.system(size: 9.5))
-                        .tracking(0.6)
-                        .foregroundColor(.holoTextSecondary)
-                        .lineLimit(1)
-                }
-                .layoutPriority(1)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            if isArchived {
-                Button {
-                    do {
-                        try FinanceRepository.shared.unarchiveAccount(item.account)
+            .buttonStyle(.plain)
+            .contextMenu {
+                if isArchived {
+                    Button {
+                        FinanceRepository.shared.unarchiveAccount(item.account)
                         HapticManager.light()
                         HoloToastCenter.shared.show(String(localized: "已恢复「\(item.account.name)」"), type: .success)
                         loadData()
-                    } catch {
-                        errorMessage = String(localized: "恢复账户失败，请稍后重试")
-                        showError = true
-                    }
-                } label: {
-                    Label("取消归档", systemImage: "arrow.uturn.backward")
-                }
-            } else {
-                Button { editingAccount = item.account } label: {
-                    Label("编辑账户", systemImage: "pencil")
-                }
-                Button { adjustingAccount = item.account } label: {
-                    Label("对账", systemImage: "checkmark.seal")
-                }
-                if item.account.isDefault {
-                    Label("设为默认（当前默认）", systemImage: "star.fill")
-                } else {
-                    Button {
-                        FinanceRepository.shared.setDefaultAccount(item.account)
-                        HapticManager.light()
-                        HoloToastCenter.shared.show(String(localized: "已将「\(item.account.name)」设为默认账户"), type: .success)
-                        loadData()
                     } label: {
-                        Label("设为默认", systemImage: "star")
+                        Label("取消归档", systemImage: "arrow.uturn.backward")
+                    }
+                } else {
+                    if items.count >= 2 {
+                        if item.account.accountType.isCreditCard {
+                            Button {
+                                transferLaunchRequest = AccountTransferLaunchRequest(
+                                    presetToAccount: item.account,
+                                    presetAmount: item.outstanding,
+                                    presetNote: String(localized: "还\(item.account.name)")
+                                )
+                            } label: {
+                                Label(String(localized: "去还款"), systemImage: "arrow.left.arrow.right")
+                            }
+                        } else {
+                            Button {
+                                transferLaunchRequest = AccountTransferLaunchRequest(
+                                    presetFromAccount: item.account
+                                )
+                            } label: {
+                                Label(String(localized: "发起转账"), systemImage: "arrow.left.arrow.right")
+                            }
+                        }
+                    }
+                    Button { editingAccount = item.account } label: {
+                        Label("编辑账户", systemImage: "pencil")
+                    }
+                    Button { adjustingAccount = item.account } label: {
+                        Label("对账", systemImage: "checkmark.seal")
+                    }
+                    if item.account.isDefault {
+                        Label("设为默认（当前默认）", systemImage: "star.fill")
+                    } else {
+                        Button {
+                            FinanceRepository.shared.setDefaultAccount(item.account)
+                            HapticManager.light()
+                            HoloToastCenter.shared.show(String(localized: "已将「\(item.account.name)」设为默认账户"), type: .success)
+                            loadData()
+                        } label: {
+                            Label("设为默认", systemImage: "star")
+                        }
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        do {
+                            try FinanceRepository.shared.archiveAccount(item.account)
+                            HapticManager.light()
+                            HoloToastCenter.shared.show(String(localized: "已归档「\(item.account.name)」，可在已归档列表随时恢复"), type: .info)
+                            loadData()
+                        } catch {
+                            errorMessage = String(localized: "归档失败，请稍后重试")
+                            showError = true
+                        }
+                    } label: {
+                        Label("归档账户", systemImage: "archivebox")
                     }
                 }
+            }
+
+            if item.isDebt && item.outstanding == nil && !isArchived {
                 Divider()
-                Button(role: .destructive) {
-                    do {
-                        try FinanceRepository.shared.archiveAccount(item.account)
-                        HapticManager.light()
-                        HoloToastCenter.shared.show(String(localized: "已归档「\(item.account.name)」，可在已归档列表随时恢复"), type: .info)
-                        loadData()
-                    } catch {
-                        errorMessage = String(localized: "归档失败，请稍后重试")
-                        showError = true
-                    }
+                    .background(Color.holoDivider.opacity(0.55))
+                    .padding(.leading, 68)
+                Button {
+                    adjustingAccount = item.account
                 } label: {
-                    Label("归档账户", systemImage: "archivebox")
+                    HStack(spacing: 6) {
+                        Text("余额为负，可核对期初余额")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.holoToolTextSecondary)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 2) {
+                            Text("去对账")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundColor(.holoToolAction)
+                    }
+                    .padding(.leading, 68)
+                    .padding(.trailing, 16)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -524,7 +728,7 @@ struct AccountListView: View {
     }
 
     private func rowAmountColor(for item: AccountRowItem) -> Color {
-        (item.isDebt || item.outstanding != nil) ? AccountCardMaterial.debtColor : .holoTextPrimary
+        (item.isDebt || item.outstanding != nil) ? .holoToolError : .holoTextPrimary
     }
 
     // MARK: - 空状态

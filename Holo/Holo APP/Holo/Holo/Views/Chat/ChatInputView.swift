@@ -12,6 +12,7 @@
 
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 
 struct ChatInputView: View {
 
@@ -26,6 +27,7 @@ struct ChatInputView: View {
 
     /// 当前窗口宽度（v2 断点：宽屏输入条收窄居中）
     @Environment(\.holoContentWidth) private var inputWindowWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showImageSourceDialog = false
     @State private var showPhotoPicker = false
@@ -53,6 +55,16 @@ struct ChatInputView: View {
         self.onImagePicked = onImagePicked
         self.onImagePickFailed = onImagePickFailed
         self._inputFocusTrigger = inputFocusTrigger
+    }
+
+    /// 承接/追问草稿条：从输入框顶部轻落；减少动态效果时只淡入
+    private var draftBannerTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
+    }
+
+    /// 发送键与停止键原位互换：轻缩放 + 淡入淡出
+    private var sendStopSwapTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96))
     }
 
     var body: some View {
@@ -92,7 +104,7 @@ struct ChatInputView: View {
                 .padding(.top, 7)
                 .padding(.bottom, 8)
                 .padding(.trailing, 2)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(draftBannerTransition)
 
                 Rectangle()
                     .fill(Color.holoToolBorder.opacity(0.6))
@@ -139,7 +151,7 @@ struct ChatInputView: View {
                 .padding(.top, 7)
                 .padding(.bottom, 8)
                 .padding(.trailing, 2)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(draftBannerTransition)
 
                 Rectangle()
                     .fill(Color.holoToolBorder.opacity(0.6))
@@ -148,6 +160,7 @@ struct ChatInputView: View {
                     .padding(.bottom, 2)
             }
 
+            #if canImport(UIKit)
             TextField(String(localized: "告诉 Holo 发生了什么…"), text: $viewModel.inputText, axis: .vertical)
                 .focused($isInputFocused)
                 .lineLimit(1...6)
@@ -162,14 +175,59 @@ struct ChatInputView: View {
                         onInputActivated()
                     }
                 )
-                .onSubmit {
-                    // 流式中发送按钮已切换为停止键；回车不允许并发发送第二条消息
-                    guard !viewModel.isStreaming else { return }
-                    Task { await viewModel.sendMessage() }
+            #else
+            // macOS：纯回车发送（IME 组字态不拦截），Shift+回车换行；同时保留 ⌘+回车 快捷发送
+            // 以隐藏 Text 作为布局底座（1...6 行），TextEditor 放进 overlay 严格锁在底座边界内，
+            // 防止 macOS TextEditor 贪婪撑满剩余半屏高度。
+            let sizingText: String = {
+                if viewModel.inputText.isEmpty { return " " }
+                return viewModel.inputText.hasSuffix("\n") ? viewModel.inputText + " " : viewModel.inputText
+            }()
+            Text(sizingText)
+                .holoText(.body)
+                .lineLimit(1...6)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+                .padding(.trailing, 6)
+                .opacity(0)
+                .accessibilityHidden(true)
+                .overlay(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) {
+                        if viewModel.inputText.isEmpty {
+                            Text(String(localized: "告诉 Holo 发生了什么…（↩ 发送 · ⇧↩ 换行）"))
+                                .holoText(.body)
+                                .foregroundColor(.holoToolTextSecondary.opacity(0.65))
+                                .padding(.top, 10)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                        }
+
+                        TextEditor(text: $viewModel.inputText)
+                            .focused($isInputFocused)
+                            .holoText(.body)
+                            .scrollContentBackground(.hidden)
+                            .padding(.top, 6)
+                            .padding(.bottom, 6)
+                            .padding(.trailing, 6)
+                            .macReturnToSubmit(
+                                isFocused: isInputFocused,
+                                canSubmit: { canSend && !viewModel.isStreaming },
+                                onSubmit: { Task { await viewModel.sendMessage() } }
+                            )
+                            .simultaneousGesture(
+                                TapGesture().onEnded {
+                                    onInputActivated()
+                                }
+                            )
+                    }
                 }
+            #endif
 
             // 工具行：左图片/语音，右发送（生成中切停止键），始终锚在舱底
             HStack(spacing: 4) {
+                // Mac 版无截图记账能力，隐藏图片识别入口
+                #if !os(macOS)
                 // 截图识别入口：拍照或选相册图（小票/支付截图）
                 Button {
                     showImageSourceDialog = true
@@ -186,6 +244,7 @@ struct ChatInputView: View {
                 }
                 .disabled(viewModel.isStreaming || isLoadingPick)
                 .accessibilityLabel(String(localized: "图片识别记账"))
+                #endif
 
                 Button {
                     onVoiceInputTap()
@@ -194,7 +253,9 @@ struct ChatInputView: View {
                         .font(.system(size: 20, weight: .medium))
                         .foregroundColor(voiceButtonColor)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(viewModel.isStreaming)
                 .accessibilityLabel(String(localized: "语音输入"))
 
@@ -216,9 +277,12 @@ struct ChatInputView: View {
                                 Circle().strokeBorder(Color.holoToolAction.opacity(0.28), lineWidth: 1)
                             }
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .keyboardShortcut(".", modifiers: .command)
                     .accessibilityLabel(String(localized: "停止生成"))
+                    .transition(sendStopSwapTransition)
                 }
                 if !viewModel.isStreaming && (!viewModel.hasActiveStreamingMessage || canSend) {
                     Button {
@@ -232,15 +296,22 @@ struct ChatInputView: View {
                             .clipShape(Circle())
                             .shadow(color: canSend ? Color.holoPrimary.opacity(0.38) : .clear, radius: 7, y: 3)
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(!canSend)
                     .animation(HoloAnimation.quick, value: canSend)
                     // 外接键盘 Cmd+回车发送。纯回车保留换行（TextField 竖轴默认行为），
                     // 不改 iPhone 软件键盘体验；停止键同样给 Cmd+.（系统标准取消）
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityLabel(String(localized: "发送消息"))
+                    .transition(sendStopSwapTransition)
                 }
             }
+            // 发送⇄停止互换、图片按钮加载态：只在这几个状态翻转时淡入淡出，不随输入逐字触发
+            .animation(HoloAnimation.quick, value: viewModel.isStreaming)
+            .animation(HoloAnimation.quick, value: viewModel.hasActiveStreamingMessage)
+            .animation(HoloAnimation.quick, value: isLoadingPick)
         }
         .padding(.top, 6)
         .padding(.leading, 16)
@@ -261,18 +332,26 @@ struct ChatInputView: View {
         .frame(maxWidth: .infinity)
         .animation(HoloAnimation.standard, value: viewModel.continuationDraft != nil)
         .animation(HoloAnimation.standard, value: viewModel.insightFollowUpDraft != nil)
-        .confirmationDialog(
-            String(localized: "识别图片记账"),
+        #if !os(macOS)
+        .holoBottomActionSheet(
             isPresented: $showImageSourceDialog,
-            titleVisibility: .visible
+            title: String(localized: "识别图片记账"),
+            presentation: .sheet
         ) {
-            Button(String(localized: "拍照")) {
+            var list: [HoloBottomAction] = []
+            #if canImport(UIKit)
+            list.append(HoloBottomAction(String(localized: "拍照")) {
                 showCamera = true
-            }
-            Button(String(localized: "从相册选择")) {
+            })
+            #else
+            list.append(HoloBottomAction(String(localized: "从本地文件选择")) {
+                showCamera = true
+            })
+            #endif
+            list.append(HoloBottomAction(String(localized: "从相册选择")) {
                 showPhotoPicker = true
-            }
-            Button(String(localized: "取消"), role: .cancel) {}
+            })
+            return list
         }
         .photosPicker(
             isPresented: $showPhotoPicker,
@@ -301,23 +380,16 @@ struct ChatInputView: View {
             .ignoresSafeArea()
         }
         #else
-                .sheet(
+        .fileImporter(
             isPresented: $showCamera,
-            onDismiss: {
-                // 捕获数据在 dismiss 后处理（任务/想法附件同范式，规避 sheet 竞态）
-                guard let data = pendingCameraData else { return }
-                pendingCameraData = nil
-                onImagePicked?(data)
-            }
-        ) {
-            CameraView(
-                onCapture: { data in
-                    pendingCameraData = data
-                    showCamera = false
-                },
-                onDismiss: { showCamera = false }
-            )
-            .ignoresSafeArea()
+            allowedContentTypes: [.image],
+            allowsMultipleSelection: false
+        ) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            let secured = url.startAccessingSecurityScopedResource()
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { return }
+            onImagePicked?(data)
         }
         #endif
         .onChange(of: pickedItems) { _, newItems in
@@ -325,6 +397,7 @@ struct ChatInputView: View {
             pickedItems = []
             loadAndForward(item: newItem)
         }
+        #endif
         .onAppear { consumeInputFocusSignal() }
         .onChange(of: inputFocusTrigger) { _, _ in consumeInputFocusSignal() }
     }

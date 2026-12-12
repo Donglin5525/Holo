@@ -21,9 +21,16 @@ struct HoloApp: App {
     @StateObject private var plusActionCoordinator = HoloPlusActionCoordinator.shared
     /// 识图记账落点页（待复核 / 最近结果）：置顶弹层，见 ReceiptBookingPagePresenter
     @ObservedObject private var receiptBookingPresenter = ReceiptBookingPagePresenter.shared
+    /// 通知权限说明页（建完第一个习惯后）：协调器是唯一状态源，这里只负责置顶呈现
+    @ObservedObject private var notificationPermission = NotificationPermissionCoordinator.shared
+    /// 统一即时 AI 数据处理授权弹层：首次发起 AI 功能时置顶询问，同意后自动续跑
+    @ObservedObject private var aiConsentCoordinator = HoloAIConsentCoordinator.shared
 
     /// 应用锁：isLocked 在冷启动首帧前同步确定，根部闸门层防内容闪现（方案 §5.3）
     @ObservedObject private var appLock = AppLockManager.shared
+
+    /// 外接硬件键盘在位状态：根部注入 `holoHasHardwareKeyboard` 环境（iPad 纸本工作台 v3 键盘模式地基）
+    @State private var keyboardMode = HoloKeyboardMode()
 
     /// APNs 推送（云端分析完成通知）：UIApplicationDelegateAdaptor 只为接收
     /// 远程通知 token 回调（didRegister/didFail），SwiftUI App 没有该回调入口。
@@ -80,6 +87,9 @@ struct HoloApp: App {
         // 卡顿取证（2026-10-08 掉帧诊断）：只订阅 MetricKit 落盘，无行为影响；
         // 与 CloudImportRelay 的同步批次日志对时，定位「卡顿时刻主线程在干什么」
         HoloHangDiagnosticCollector.shared.startIfNeeded()
+        // 上次崩溃的诊断在这里就补报（2026-12-10 闪退上报）：不等到业务库就绪之后——
+        // 启动早期就崩的用户，等不到那一步，这份报告是他唯一能留下的线索。
+        Task { await HoloProductAnalytics.shared.uploadPendingDiagnosticsIfNeeded() }
 
         // 签名未携带 iCloud entitlement 时，CloudKit 容器初始化会触发系统 trap。
         // 因此只在运行时确认可用后提前启动监听；设置页仍可按需展示不可用状态。
@@ -105,6 +115,9 @@ struct HoloApp: App {
         TaskExecutionMigration.runIfNeeded()
         TodoListEphemeralMigration.runIfNeeded()
         HoloWidgetSnapshotService.shared.startObserving()
+        // 专注：触碰单例即安装锁屏 / 灵动岛按钮的指令处理，并恢复被系统杀掉前正在进行的专注
+        _ = FocusEngine.shared
+        HoloHomeScreenQuickActionService.shared.startObserving()
         GoalMilestoneAnnouncer.shared.startObserving()
         HoloReplayDigestObserver.startObserving()
         HoloReportUnderstandingCoordinator.startObserving()
@@ -200,6 +213,9 @@ struct HoloApp: App {
     /// 业务根视图与启动链；hosted test 下不挂载（见 init 注释）。
     private var appRoot: some View {
         ContentView()
+            // 全局键盘模式（iPad 纸本工作台 v3）：外接硬件键盘在位状态从根部下发，
+            // 读取 `holoHasHardwareKeyboard` 的界面自行切换键盘工作态（弹层内容继承同一环境）
+            .environment(\.holoHasHardwareKeyboard, keyboardMode.hasHardwareKeyboard)
             .modifier(HoloGrowthFeedbackModifier())
             .preferredColorScheme(darkModeManager.colorScheme)
             .onOpenURL { url in
@@ -229,6 +245,31 @@ struct HoloApp: App {
                 HoloPlusPaywallView(context: request.context)
                     .holoContentColumn()
             }
+            // 通知权限说明页同样置顶：建完习惯的表单正在收起，不能挂在会被它挡住的页面上
+            .holoTopSheet(
+                item: $notificationPermission.primerRequest,
+                onDismiss: { notificationPermission.primerDidDismiss() }
+            ) { request in
+                NotificationPrimerView(
+                    request: request,
+                    onAccept: { notificationPermission.primerAccepted() },
+                    onDecline: { notificationPermission.primerDeclined() },
+                    onChangeTime: { hour, minute in
+                        notificationPermission.updatePrimerReminderTime(hour: hour, minute: minute)
+                    }
+                )
+            }
+            // 统一即时 AI 授权弹层：任意模块发起 AI 功能未授权时置顶弹出，不与语音/工坊表单抢通道
+            .holoTopSheet(
+                item: $aiConsentCoordinator.activeRequest,
+                onDismiss: { aiConsentCoordinator.handleDismiss() }
+            ) { _ in
+                HoloAIConsentSheet(
+                    onGrant: { aiConsentCoordinator.accept() },
+                    onDecline: { aiConsentCoordinator.decline() }
+                )
+                .holoContentColumn()
+            }
             // 识图记账落点页同样置顶：截图后不管开着什么页面，确认页立刻盖在最上面
             .holoTopSheet(
                 item: receiptBookingPage,
@@ -247,6 +288,13 @@ struct HoloApp: App {
                             // 确认页真正到达才落「已自动弹出」去重标记（2026-10-14）：
                             // 没弹成就不落，下次回前台仍会重试
                             ReceiptBookingForegroundPresenter.acknowledge(draftID: draftID)
+                        }
+                case .captureReview(let draftID):
+                    ScreenshotCaptureReviewListView(initialDraftID: draftID)
+                        .holoSheetWidth(.form)
+                        .id(draftID)
+                        .onAppear {
+                            ScreenshotCaptureForegroundPresenter.acknowledge(draftID: draftID)
                         }
                 case .bookingSettings:
                     NavigationStack {
@@ -354,8 +402,11 @@ struct HoloApp: App {
                 // 通知排期、小组件全量快照、历史标签归一化、记忆观测与语义对账不与首屏前 2.5s
                 // 的滑动交互争抢主线程，波次间让出 RunLoop 保持 120Hz 帧预算（≤8.3ms）。
                 Task { @MainActor in
+                    HoloInteractionGate.shared.installProbeIfNeeded()
                     try? await Task.sleep(for: .seconds(2.5))
                     guard !Task.isCancelled else { return }
+                    // 主线程治理（2026-12-06）：固定延时之外再看用户在不在操作，波次之间同样等安静
+                    await HoloInteractionGate.shared.waitUntilIdle()
 
                     // 目标风险通知 + 各模块滚动本地通知排期（波次间让出主线程）
                     GoalNotificationService.shared.rescheduleAll()
@@ -372,6 +423,7 @@ struct HoloApp: App {
 
                     try? await Task.sleep(for: .seconds(1.5))
                     guard !Task.isCancelled else { return }
+                    await HoloInteractionGate.shared.waitUntilIdle()
 
                     // 宣传图截图模式由 Seeder 全权提供可复现记忆数据；跳过迁移与候选重评估，
                     // 避免旧版本地记忆在启动时覆盖「待确认」演示状态。
@@ -380,7 +432,9 @@ struct HoloApp: App {
                         await HoloMemoryRuntime.shared.reconcilePendingCandidatesIfNeeded()
                         // 通用知识（v2.2）：存量分流迁移（幂等收据/断点续跑）必须先于新写入开放；
                         // 来源失效扇出挂业务保存/远端变更/授权变更信号。
+                            await HoloInteractionGate.shared.waitUntilIdle()
                         await HoloMemoryRuntime.shared.migrateKnowledgeIfNeeded()
+                        await HoloInteractionGate.shared.waitUntilIdle()
                         HoloMemoryRuntime.shared.startKnowledgeInvalidationFanout()
                     }
                     await HoloMemorySettings.shared.reconcileWithRepository()
@@ -404,6 +458,7 @@ struct HoloApp: App {
                     ReceiptBookingResultStore.shared.purgeExpired()
                     SpendingProjectBackgroundService.shared.scheduleNextTask()
                     if !appStoreScreenshotModeActive {
+                        // 后台任务已退役（做不完 ~40s 的洞察生成）：清掉老版本已排的任务
                         MemoryInsightBackgroundService.shared.scheduleBackgroundTask()
                         await MemoryInsightBackgroundService.shared.checkForegroundCompensation()
                     }
@@ -506,6 +561,8 @@ struct HoloApp: App {
         #endif
         switch phase {
         case .background:
+            // 退回桌面瞬间刷新长按快捷操作副标题，确保次日跨天或刚操作完即刻最新
+            HoloHomeScreenQuickActionService.shared.refreshDynamicShortcuts()
             // 产品埋点：会话终点（与 .active 的 trackSessionStart 对称）+
             // 停前台定时上报 + 退后台兜底冲刷一次
             HoloProductAnalytics.shared.trackSessionEndIfNeeded()
@@ -520,6 +577,7 @@ struct HoloApp: App {
                 HoloBackgroundContinuationManager.shared.appDidEnterBackground()
             }
         case .active:
+            HoloInteractionGate.shared.installProbeIfNeeded()
             let isColdStart = !hasLoggedSession
             // 产品埋点：冷启动首激活记 cold 会话；inactive 抖动（拉下通知中心等）不重复记
             if isColdStart || lastScenePhase == .background {
@@ -538,8 +596,11 @@ struct HoloApp: App {
             // 任何一路回到 Holo 都命中这里，不再依赖快捷指令拉起或通知点击。
             // 2026-10-14 结果播报必达：确认页没弹（无待复核草案/非刚识别）时，
             // 拒识/失败等结果改由悬浮 toast 交代「这笔没入账」，不再只依赖通知权限。
-            if !ReceiptBookingForegroundPresenter.presentIfNeeded() {
-                ReceiptBookingResultSurfacer.surfaceIfNeeded()
+            if !ReceiptBookingForegroundPresenter.presentIfNeeded()
+                && !ScreenshotCaptureForegroundPresenter.presentIfNeeded() {
+                if !ReceiptBookingResultSurfacer.surfaceIfNeeded() {
+                    ScreenshotCaptureResultSurfacer.surfaceIfNeeded()
+                }
             }
             // 冷启动时下列重任务已由 appRoot.task 错峰调度，不在首帧重复再跑一遍（2026-11-28）；
             // 仅「后台回前台」才执行回前台补偿，且延后 1.5s 避开刚回前台的首屏滑动窗口。
@@ -555,6 +616,7 @@ struct HoloApp: App {
                 }
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(1.5))
+                    await HoloInteractionGate.shared.waitUntilIdle()
                     // 回前台滚动重排早报/习惯提醒/晨报：跨天驻留后文案快照已过期
                     await DailyBriefScheduler.shared.handleAppActivity()
                     await HabitReminderScheduler.shared.handleAppActivity()
@@ -609,16 +671,17 @@ struct HoloIPadCommands: Commands {
     /// 仅原生 iPadOS 注册菜单快捷键
     private var registersShortcuts: Bool { !ProcessInfo.processInfo.isiOSAppOnMac }
 
-    /// 菜单命令按钮：按运行态决定是否携带 ⌘ 快捷键
+    /// 菜单命令按钮：按运行态决定是否携带快捷键
     @ViewBuilder
     private func commandButton(
         _ title: String,
         key: KeyEquivalent,
+        modifiers: EventModifiers = .command,
         action: @escaping () -> Void
     ) -> some View {
         if registersShortcuts {
             Button(title, action: action)
-                .keyboardShortcut(key, modifiers: .command)
+                .keyboardShortcut(key, modifiers: modifiers)
         } else {
             Button(title, action: action)
         }
@@ -626,6 +689,13 @@ struct HoloIPadCommands: Commands {
 
     var body: some Commands {
         CommandMenu(String(localized: "前往")) {
+            commandButton(String(localized: "快速命令面板…"), key: "k") {
+                HoloShortcutBus.shared.post(.openCommandPalette)
+            }
+            commandButton(String(localized: "显示/隐藏侧边栏"), key: "s", modifiers: [.command, .option]) {
+                HoloShortcutBus.shared.post(.toggleSidebar)
+            }
+            Divider()
             ForEach(HoloSidebarDestination.mainItems) { dest in
                 if let number = dest.shortcutNumber {
                     commandButton(dest.title, key: KeyEquivalent(Character(String(number)))) {
@@ -640,11 +710,23 @@ struct HoloIPadCommands: Commands {
             commandButton(String(localized: "设置"), key: ",") {
                 HoloShortcutBus.shared.post(.openSettings)
             }
+            Divider()
+            // ⌘[ / ⌘] 切当前模块子页签（纸本工作台 v3）：本批只发事件，消费方由后续批次在各模块接
+            commandButton(String(localized: "上一个子页签"), key: "[") {
+                HoloShortcutBus.shared.post(.cycleModuleTab(-1))
+            }
+            commandButton(String(localized: "下一个子页签"), key: "]") {
+                HoloShortcutBus.shared.post(.cycleModuleTab(1))
+            }
         }
 
         CommandMenu(String(localized: "文件")) {
             commandButton(String(localized: "新建"), key: "n") {
                 HoloShortcutBus.shared.post(.newItemAtCurrentModule)
+            }
+            // ⌘⇧N 强制记一笔：不看当前模块，直接打开记一笔
+            commandButton(String(localized: "强制记一笔"), key: "n", modifiers: [.command, .shift]) {
+                HoloShortcutBus.shared.post(.forceNewTransaction)
             }
             commandButton(String(localized: "关闭当前模块"), key: "w") {
                 HoloShortcutBus.shared.post(.closeCurrentModule)

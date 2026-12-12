@@ -17,9 +17,11 @@ import XCTest
 final class ReceiptBookingResultSurfacerTests: XCTestCase {
 
     private let key = "receiptBookingLastSurfacedResultID"
+    private let captureKey = "screenshotCaptureLastSurfacedResultID"
 
     override func tearDown() async throws {
         UserDefaults.standard.removeObject(forKey: key)
+        UserDefaults.standard.removeObject(forKey: captureKey)
         try await super.tearDown()
     }
 
@@ -62,6 +64,19 @@ final class ReceiptBookingResultSurfacerTests: XCTestCase {
         )
     }
 
+    func testRejectedImageUnreadableMessagePointsToShortcut() {
+        let result = makeResult(kind: .rejected, reasonCode: ReceiptBookingReason.rejectImageUnreadable.rawValue)
+
+        let toast = ReceiptBookingResultSurfacer.message(for: result)
+
+        XCTAssertNotNil(toast)
+        XCTAssertEqual(toast?.type, .warning)
+        XCTAssertTrue(toast?.text.contains("这笔没有入账") == true)
+        XCTAssertTrue(toast?.text.contains("没有收到有效图片") == true)
+        XCTAssertTrue(toast?.text.contains("快捷指令") == true)
+        XCTAssertFalse(toast?.text.contains("没认出可靠的金额") == true)
+    }
+
     func testRejectedWithoutReasonCodeIsOperationLogNotSurfaced() {
         // 列表里删掉待复核的留痕（kind=rejected 但无原因码）：用户自己删的不播报
         let result = makeResult(kind: .rejected, reasonCode: nil, summaryText: "已删除一条待复核记录")
@@ -75,7 +90,7 @@ final class ReceiptBookingResultSurfacerTests: XCTestCase {
         let toast = ReceiptBookingResultSurfacer.message(for: result)
 
         XCTAssertEqual(toast?.type, .error)
-        XCTAssertTrue(toast?.text.contains("今天的识别次数用完了") == true)
+        XCTAssertTrue(toast?.text.contains("本月 AI 积分已用完") == true)
     }
 
     func testFailedGenericUsesRetryText() {
@@ -164,6 +179,49 @@ final class ReceiptBookingResultSurfacerTests: XCTestCase {
         XCTAssertFalse(
             ReceiptBookingResultSurfacer.isFresh(now.addingTimeInterval(5), now: now),
             "未来时间（时钟偏差）不算新鲜"
+        )
+    }
+
+    // MARK: - 前台复核确认落已播标记（不延迟到下次打开 App 补弹）
+
+    func testAcknowledgePreventsForegroundResurfaceForReceiptBooking() {
+        let result = makeResult(kind: .booked, summaryText: "复核入账 1 笔")
+        ReceiptBookingResultSurfacer.acknowledge(resultID: result.id)
+
+        let stored = UserDefaults.standard.string(forKey: key)
+        XCTAssertEqual(stored, result.id.uuidString)
+        XCTAssertFalse(
+            ReceiptBookingResultSurfacer.shouldSurface(latest: result, lastSurfacedID: stored, now: Date()),
+            "前台复核页已当场播报并 acknowledge 后，回前台兜底不得再次补弹"
+        )
+    }
+
+    func testAcknowledgePreventsForegroundResurfaceForScreenshotCapture() {
+        let resultID = UUID()
+        let result = ScreenshotCaptureResultStore.StoredResult(
+            id: resultID,
+            createdAt: Date(),
+            kind: .committed,
+            targetKind: .bill,
+            reasonCode: nil,
+            title: "瑞幸咖啡",
+            summaryText: "已记 ¥19.90",
+            sourceKey: "test-source",
+            transactionIDs: [UUID()],
+            taskIDs: [],
+            thoughtID: nil,
+            draftID: nil,
+            attachedOriginalImage: false,
+            editableText: nil,
+            undoneAt: nil
+        )
+        ScreenshotCaptureResultSurfacer.acknowledge(resultID: resultID)
+
+        let stored = UserDefaults.standard.string(forKey: captureKey)
+        XCTAssertEqual(stored, resultID.uuidString)
+        XCTAssertFalse(
+            ScreenshotCaptureResultSurfacer.shouldSurface(latest: result, lastSurfacedID: stored, now: Date()),
+            "全能截图捕捉复核页已当场播报并 acknowledge 后，回前台兜底不得重复补弹"
         )
     }
 }

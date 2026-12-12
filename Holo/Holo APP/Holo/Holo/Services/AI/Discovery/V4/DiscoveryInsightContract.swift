@@ -130,7 +130,7 @@ nonisolated struct InsightDraft: Equatable, Sendable {
     }
 }
 
-extension InsightDraft: Decodable {
+nonisolated extension InsightDraft: Decodable {
     nonisolated enum CodingKeys: String, CodingKey {
         case schemaVersion, kind, selected, noneReason, quota
     }
@@ -159,8 +159,8 @@ extension InsightDraft: Decodable {
     }
 }
 
-extension InsightDraft.Selected: Decodable {}
-extension InsightDraft.EvidenceLine: Decodable {}
+nonisolated extension InsightDraft.Selected: Decodable {}
+nonisolated extension InsightDraft.EvidenceLine: Decodable {}
 
 nonisolated enum InsightDraftParser {
     enum ParseError: Error, Equatable {

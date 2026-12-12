@@ -114,3 +114,17 @@ extension View {
         #endif
     }
 }
+
+/// 仅在弹层模式下挂载下拉关闭守卫；推入模式直通，避免入场动画帧遍历 VC 树。
+struct ConditionalSheetDismissGuard: ViewModifier {
+    let enabled: Bool
+    let onAttempt: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.sheetDismissGuard(onAttempt: onAttempt)
+        } else {
+            content
+        }
+    }
+}

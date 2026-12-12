@@ -48,9 +48,11 @@ struct DiscoveryCapsuleView: View {
             .padding(.vertical, 6)
             .background(background(viewed: viewed))
             .cornerRadius(16)
+            .contentShape(Capsule())
             // 与 QuickActionBar 同规矩：横向滚动时不被父级压缩
             .fixedSize(horizontal: true, vertical: false)
         }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("chat.discovery.capsule")
         .accessibilityLabel(Text(viewed ? "一个发现" : "一个发现，今天有一条"))
         .accessibilityHint(Text("查看记录里的规律和整理状态"))

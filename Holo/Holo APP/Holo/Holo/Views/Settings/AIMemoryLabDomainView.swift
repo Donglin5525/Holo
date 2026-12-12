@@ -26,15 +26,19 @@ struct AIMemoryLabDomainView: View {
 
     var body: some View {
         List {
-            if case .domain = scope {
-                livePipelineSection
+            Group {
+                if case .domain = scope {
+                    livePipelineSection
+                }
+                dryRunSection
+                if scope == .crossDomain {
+                    crossDomainAuditSection
+                }
+                recordsSection
             }
-            dryRunSection
-            if scope == .crossDomain {
-                crossDomainAuditSection
-            }
-            recordsSection
+            .listRowBackground(Color.holoToolSurface)
         }
+        .holoFormSurface()
         .navigationTitle(scope.title)
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
@@ -288,7 +292,8 @@ private struct AIMemoryLabRecordInspectorView: View {
 
     var body: some View {
         List {
-            Section("身份与版本") {
+            Group {
+                Section("身份与版本") {
                 debugRow("stable ID", record.id)
                 debugRow("version", "v\(record.recordVersion)")
                 debugRow("predecessor", record.predecessorVersionID ?? "—")
@@ -358,7 +363,10 @@ private struct AIMemoryLabRecordInspectorView: View {
                     }
                 }
             }
+            }
+            .listRowBackground(Color.holoToolSurface)
         }
+        .holoFormSurface()
         .navigationTitle("记录检查")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)

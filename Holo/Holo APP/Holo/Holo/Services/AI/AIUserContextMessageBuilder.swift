@@ -6,6 +6,9 @@
 //
 
 import Foundation
+import os.log
+
+private let memoryInjectionLogger = Logger(subsystem: "com.holo.app", category: "MemoryInjection")
 
 enum AIUserContextPurpose {
     case chat
@@ -16,7 +19,7 @@ enum AIUserContextMessageBuilder {
 
     static func build(from context: UserContext, purpose: AIUserContextPurpose, userText: String? = nil) -> String {
         if purpose == .intentRecognition {
-            return buildIntentRecognitionContext(from: context)
+            return buildIntentRecognitionContext(from: context, userText: userText)
         }
 
         var message = """
@@ -40,6 +43,9 @@ enum AIUserContextMessageBuilder {
         }
 
         if purpose == .chat {
+            message += "\n\n--- 数据一致性 ---"
+            message += "\n规则：以上「当前用户上下文」和本轮工具查回的数据是最新实时真相；与历史对话、长期记忆或画像里的旧金额、旧名称、旧状态不一致时，一律以实时数据为准（用户可能刚手动改过或删过原记录）。"
+
             let decision = HoloExpressionDecisionEngine.decide(for: context, userText: userText)
             message += "\n\n--- 表达强度 ---"
             message += "\n\(decision.promptSummary)"
@@ -83,20 +89,30 @@ enum AIUserContextMessageBuilder {
 
         // 聊天场景：注入记忆摘要 + 动态用户画像与跨模块洞察（2026-11-20 Phase 4）
         if purpose == .chat {
-            if HoloAIFeatureFlags.memorySummaryInjectionEnabled,
-               let memorySummary = context.memorySummary {
+            // 诊断日志（2026-11-28）：只记数量与开关状态，不记任何记忆正文。
+            // 用于回答「这次回答到底带没带记忆」——后端日志默认不留请求正文，只能在端上留证。
+            let memorySwitchOn = HoloAIFeatureFlags.memorySummaryInjectionEnabled
+            var memoryCount = 0
+            if memorySwitchOn, let memorySummary = context.memorySummary {
                 let envelope = HoloMemoryContextEnvelope.render(memorySummary)
                 if !envelope.isEmpty {
                     message += "\n\n" + envelope
+                    memoryCount = memorySummary.entries.count
                 }
             }
-            if HoloAIDataProcessingConsent.shared.isGranted,
+            var portraitInjected = false
+            let consentGranted = HoloAIDataProcessingConsent.shared.isGranted
+            if consentGranted,
                let portraitBlock = HoloPortraitContextInjector.renderForChat(
                    store: HoloPortraitSynthesisRuntime.loadStore(),
                    userText: userText
                ) {
                 message += "\n\n" + portraitBlock
+                portraitInjected = true
             }
+            memoryInjectionLogger.info(
+                "chat 记忆注入：开关=\(memorySwitchOn, privacy: .public) 记忆条数=\(memoryCount, privacy: .public) 画像=\(portraitInjected, privacy: .public) AI授权=\(consentGranted, privacy: .public)"
+            )
         }
 
         return message
@@ -104,7 +120,7 @@ enum AIUserContextMessageBuilder {
 
     // MARK: - Intent Recognition Context
 
-    private static func buildIntentRecognitionContext(from context: UserContext) -> String {
+    private static func buildIntentRecognitionContext(from context: UserContext, userText: String?) -> String {
         var message = """
         当前用户上下文：
         - 日期：\(context.todayDate)
@@ -125,6 +141,13 @@ enum AIUserContextMessageBuilder {
             message += "\n\n--- 财务项目（进行中） ---"
             message += "\n- " + projectNames.joined(separator: "、")
             message += "\n规则：仅当用户明确提到上述某个项目名时，record_expense 和 record_income 才在 extractedData 里填 projectCandidate（照抄项目名原文）；未提及项目一律不填，不要猜测。"
+        }
+
+        // 用户自定义记账分类：供 record_expense / record_income 优先识别自建科目（200 以内全量，超 200 智能召回）
+        if let customCategoryTree = HoloCustomCategoryPromptBuilder.currentHint(queryText: userText) {
+            message += "\n\n--- 用户自定义分类 ---\n"
+            message += customCategoryTree
+            message += "\n规则：若消费或收入语义符合上述用户自定义分类，优先在 category / subCategory 中填对应的自定义分类原文，不要强行改写为无关的系统默认分类。"
         }
 
         // 纪念日/覆盖度/备忘单等注入块由注册表统一供给（含各域专属路由规则）

@@ -52,19 +52,21 @@ struct GoalWorkshopResumeCard: View {
         }
         .padding(HoloSpacing.md)
         .background(Color.holoToolSurface, in: RoundedRectangle(cornerRadius: HoloRadius.lg))
-        .confirmationDialog("放弃这份规划？", isPresented: Binding(
-            get: { pendingDiscard != nil },
-            set: { if !$0 { pendingDiscard = nil } }
-        ), titleVisibility: .visible) {
+        .holoBottomConfirm(
+            isPresented: Binding(
+                get: { pendingDiscard != nil },
+                set: { if !$0 { pendingDiscard = nil } }
+            ),
+            title: String(localized: "放弃这份规划？"),
+            message: String(localized: "这份未完成的规划将被删除，已有目标不受影响。"),
+            confirmTitle: String(localized: "放弃规划"),
+            presentation: .sheet,
+            onCancel: { pendingDiscard = nil }
+        ) {
             if let id = pendingDiscard {
-                Button("放弃规划", role: .destructive) {
-                    pendingDiscard = nil
-                    onDiscard(id)
-                }
+                pendingDiscard = nil
+                onDiscard(id)
             }
-            Button("取消", role: .cancel) { pendingDiscard = nil }
-        } message: {
-            Text("这份未完成的规划将被删除，已有目标不受影响。")
         }
     }
 

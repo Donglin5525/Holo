@@ -36,20 +36,29 @@ struct HabitReviewView: View {
                 if model.reviewLoadFailed {
                     loadFailedState
                 } else if let snapshot {
+                    #if os(macOS)
+                    // Mac 宽窗口：月份与汇总在左，各习惯的积累在右；窄窗退回单栏
+                    HoloMacTwoColumn(spacing: 36) {
+                        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+                            monthNav
+                            scopeLine
+                            if !isCurrentMonth {
+                                backToCurrentMonth
+                            }
+                            summaryCards(snapshot)
+                        }
+                    } right: {
+                        reviewResultBlock(snapshot)
+                    }
+                    #else
                     monthNav
                     scopeLine
                     if !isCurrentMonth {
                         backToCurrentMonth
                     }
                     summaryCards(snapshot)
-
-                    if model.visibleIdsForReview == [] {
-                        allHiddenState
-                    } else if snapshot.rows.isEmpty {
-                        monthEmptyState
-                    } else {
-                        resultList(snapshot)
-                    }
+                    reviewResultBlock(snapshot)
+                    #endif
                 } else if model.isLoading {
                     ProgressView()
                         .frame(maxWidth: .infinity)
@@ -59,9 +68,10 @@ struct HabitReviewView: View {
             .padding(.horizontal, HoloSpacing.lg)
             .padding(.top, HoloSpacing.xs)
             .padding(.bottom, 40)
+            .holoDashboardColumn()
         }
-        .sheet(isPresented: $showMonthPicker) { monthPicker }
-        .sheet(isPresented: $showMetricInfo) { metricInfo }
+        .sheet(isPresented: $showMonthPicker) { monthPicker.holoSheetWidth(.form) }
+        .sheet(isPresented: $showMetricInfo) { metricInfo.holoSheetWidth(.form) }
     }
 
     // MARK: 月份导航
@@ -190,7 +200,6 @@ struct HabitReviewView: View {
                 .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
-        .padding(.top, -6)
         .frame(maxWidth: .infinity)
     }
 
@@ -236,6 +245,17 @@ struct HabitReviewView: View {
     }
 
     // MARK: 结果列表
+
+    @ViewBuilder
+    private func reviewResultBlock(_ snapshot: HabitReviewOverviewSnapshot) -> some View {
+        if model.visibleIdsForReview == [] {
+            allHiddenState
+        } else if snapshot.rows.isEmpty {
+            monthEmptyState
+        } else {
+            resultList(snapshot)
+        }
+    }
 
     private func resultList(_ snapshot: HabitReviewOverviewSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -300,7 +320,7 @@ struct HabitReviewView: View {
     }
 
     private func rowIcon(_ row: HabitReviewRowSnapshot) -> some View {
-        let color = Color(hex: row.colorHex)
+        let color = HoloEntityPalette.color(forHex: row.colorHex)
         return row.iconImage(size: 18)
             .foregroundColor(color)
             .frame(width: 37, height: 37)

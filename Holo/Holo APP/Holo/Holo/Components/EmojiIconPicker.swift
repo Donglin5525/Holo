@@ -18,6 +18,9 @@ struct EmojiCatalogGrid: View {
     /// 当前已选图标（传实际展示值，含默认回退；用于高亮标记）
     var currentIcon: String? = nil
 
+    /// 是否嵌入表单/卡片内部（嵌入时不自带独立页底色，避免深色模式下在卡片里挖出黑框）
+    var embedded: Bool = false
+
     /// 选中回调；是否关闭容器由调用方决定
     let onSelect: (String) -> Void
 
@@ -52,7 +55,7 @@ struct EmojiCatalogGrid: View {
                 }
             }
         }
-        .background(Color.holoBackground)
+        .background(embedded ? Color.clear : Color.holoBackground)
         .onAppear {
             recentEmojis = EmojiCatalog.loadRecent()
         }
@@ -87,7 +90,7 @@ struct EmojiCatalogGrid: View {
         }
         .padding(.horizontal, HoloSpacing.md)
         .padding(.vertical, 8)
-        .background(Color.holoCardBackground)
+        .background(embedded ? Color.holoToolInset : Color.holoCardBackground)
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
         .padding(.horizontal, HoloSpacing.md)
         .padding(.vertical, HoloSpacing.sm)
@@ -184,6 +187,7 @@ struct EmojiIconPickerSheet: View {
                 }
             }
         }
+        .holoSheetShell()
         .presentationDetents([.large])
     }
 }

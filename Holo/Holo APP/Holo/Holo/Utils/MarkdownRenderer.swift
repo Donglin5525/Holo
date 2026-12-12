@@ -61,7 +61,7 @@ struct MarkdownRenderer {
     private static func renderNode(_ node: MarkdownNode) -> AnyView {
         switch node {
         case let textNode as TextNode:
-            AnyView(
+            return AnyView(
                 Text(textNode.text)
                     .font(.body)
                     .foregroundColor(.holoTextPrimary)
@@ -69,7 +69,7 @@ struct MarkdownRenderer {
             )
 
         case let paragraph as ParagraphNode:
-            AnyView(
+            return AnyView(
                 renderInlineNodes(paragraph.children)
                     .font(.body)
                     .foregroundColor(.holoTextPrimary)
@@ -77,36 +77,69 @@ struct MarkdownRenderer {
             )
 
         case let bold as BoldNode:
-            AnyView(
+            return AnyView(
                 renderInlineNodes(bold.children)
                     .fontWeight(.bold)
             )
 
         case let italic as ItalicNode:
-            AnyView(
+            return AnyView(
                 renderInlineNodes(italic.children)
                     .italic()
             )
 
         case let underline as UnderlineNode:
-            AnyView(
+            return AnyView(
                 renderInlineNodes(underline.children)
                     .underline()
             )
 
+        case let strike as StrikethroughNode:
+            return AnyView(
+                renderInlineNodes(strike.children)
+                    .strikethrough()
+            )
+
+        case let code as InlineCodeNode:
+            return AnyView(
+                Text(code.code)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundColor(.holoTextPrimary)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Color.holoToolInset)
+                    .cornerRadius(4)
+            )
+
+        case let link as LinkNode:
+            return AnyView(
+                Text(link.title)
+                    .underline()
+                    .foregroundColor(.holoPrimary)
+            )
+
         case let colored as ColoredNode:
-            AnyView(
+            return AnyView(
                 renderInlineNodes(colored.children)
                     .foregroundColor(Color(hex: colored.colorHex))
             )
 
         case let tag as InlineTagNode:
-            AnyView(InlineTagChip(tagName: tag.tagName))
+            return AnyView(InlineTagChip(tagName: tag.tagName))
+
+        case let heading as HeadingNode:
+            return AnyView(
+                renderInlineNodes(heading.children)
+                    .font(heading.level == 1 ? .title2.bold() : (heading.level == 2 ? .title3.bold() : .headline))
+                    .foregroundColor(.holoTextPrimary)
+                    .lineSpacing(bodyLineSpacing)
+            )
 
         case let item as UnorderedListItemNode:
-            AnyView(
+            let bullet = item.indentLevel == 0 ? "\u{2022}" : (item.indentLevel == 1 ? "◦" : "▪")
+            return AnyView(
                 HStack(alignment: .top, spacing: HoloSpacing.xs) {
-                    Text("\u{2022}")
+                    Text(bullet)
                         .font(.body)
                         .foregroundColor(.holoTextSecondary)
                         .frame(width: 16)
@@ -115,10 +148,11 @@ struct MarkdownRenderer {
                         .foregroundColor(.holoTextPrimary)
                         .lineSpacing(bodyLineSpacing)
                 }
+                .padding(.leading, CGFloat(item.indentLevel) * 16)
             )
 
         case let item as OrderedListItemNode:
-            AnyView(
+            return AnyView(
                 HStack(alignment: .top, spacing: HoloSpacing.xs) {
                     Text("\(item.index).")
                         .font(.body)
@@ -129,10 +163,60 @@ struct MarkdownRenderer {
                         .foregroundColor(.holoTextPrimary)
                         .lineSpacing(bodyLineSpacing)
                 }
+                .padding(.leading, CGFloat(item.indentLevel) * 16)
+            )
+
+        case let item as ChecklistItemNode:
+            return AnyView(
+                HStack(alignment: .top, spacing: HoloSpacing.xs) {
+                    Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 14))
+                        .foregroundColor(item.isChecked ? .holoPrimary : .holoTextSecondary)
+                        .frame(width: 16, height: 22)
+                    renderInlineNodes(item.children)
+                        .font(.body)
+                        .foregroundColor(item.isChecked ? .holoTextSecondary : .holoTextPrimary)
+                        .strikethrough(item.isChecked)
+                        .lineSpacing(bodyLineSpacing)
+                }
+                .padding(.leading, CGFloat(item.indentLevel) * 16)
+            )
+
+        case let quote as BlockquoteNode:
+            return AnyView(
+                HStack(spacing: HoloSpacing.sm) {
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(Color.holoPrimary.opacity(0.6))
+                        .frame(width: 3)
+                    renderInlineNodes(quote.children)
+                        .font(.body)
+                        .foregroundColor(.holoTextSecondary)
+                        .lineSpacing(bodyLineSpacing)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            )
+
+        case is HorizontalRuleNode:
+            return AnyView(
+                Rectangle()
+                    .fill(Color.holoDivider)
+                    .frame(height: 1)
+                    .padding(.vertical, 6)
+            )
+
+        case let codeBlock as CodeBlockNode:
+            return AnyView(
+                Text(codeBlock.code)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundColor(.holoTextPrimary)
+                    .padding(HoloSpacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.holoToolInset)
+                    .cornerRadius(HoloRadius.sm)
             )
 
         default:
-            AnyView(EmptyView())
+            return AnyView(EmptyView())
         }
     }
 
@@ -185,6 +269,25 @@ struct MarkdownRenderer {
                     continue
                 }
                 let segment = inner.underline()
+                result = result.map { $0 + segment } ?? segment
+
+            case let strike as StrikethroughNode:
+                guard let inner = buildCombinedText(strike.children) else {
+                    hasNonText = true
+                    continue
+                }
+                let segment = inner.strikethrough()
+                result = result.map { $0 + segment } ?? segment
+
+            case let code as InlineCodeNode:
+                let segment = Text(code.code)
+                    .font(.system(.callout, design: .monospaced))
+                result = result.map { $0 + segment } ?? segment
+
+            case let link as LinkNode:
+                let segment = Text(link.title)
+                    .underline()
+                    .foregroundColor(.holoPrimary)
                 result = result.map { $0 + segment } ?? segment
 
             case let colored as ColoredNode:

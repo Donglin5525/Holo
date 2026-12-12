@@ -38,6 +38,20 @@ test("profile channel: chat 注入档案 system 消息（主 system 之后、用
   assert.equal(result.messages[2].content, "你好", "用户消息在档案消息之后");
 });
 
+test("profile channel: today_daily_brief 与 discovery_insight_v2 注入档案 system 消息", () => {
+  for (const purpose of ["today_daily_brief", "discovery_insight_v2"]) {
+    assert.equal(isProfileChannelPurpose(purpose), true, purpose);
+    const result = injectServerPrompt(
+      purpose,
+      [{ role: "user", content: "{}" }],
+      { profileBrief: "我是自由职业者，习惯凌晨一点睡" },
+    );
+    const profile = result.messages[1];
+    assert.equal(profile.role, "system", purpose);
+    assert.match(profile.content, /我是自由职业者，习惯凌晨一点睡/, purpose);
+  }
+});
+
 test("profile channel: 结构化、核验和原文编辑 purpose 不注入", () => {
   for (const purpose of ["intent", "memory_domain_extraction", "personal_context_verification", "replayDigest", "thought_voice_summary"]) {
     assert.equal(isProfileChannelPurpose(purpose), false, purpose);
@@ -266,7 +280,7 @@ test("云端 period_replay：context JSON 根字段 profileBrief → 注入档�
       return {
         choices: [{
           index: 0,
-          message: { role: "assistant", content: '{"title":"上周","summary":"摘要","cards":[],"suggestedQuestions":[]}' },
+          message: { role: "assistant", content: '{"title":"上周","summary":"摘要","cards":[{"id":"c1"}],"suggestedQuestions":[]}' },
           finish_reason: "stop",
         }],
         usage: { prompt_tokens: 10, completion_tokens: 5 },

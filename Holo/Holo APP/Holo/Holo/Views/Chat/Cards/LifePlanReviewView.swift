@@ -62,7 +62,8 @@ struct LifePlanReviewView: View {
             }
             .sheet(item: $rejectingAction) { action in
                 rejectionSheet(action)
-                    .presentationDetents([.medium])
+                    // 弹层高度跟内容走：内容多时不再卡在半屏被切掉
+                    .holoContentFittedSheet()
             }
         }
     }

@@ -48,6 +48,8 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
     let listAvailable: Bool
     /// 归档但未删除的清单：保留名称并可标记（方案 §7.3）
     let listIsArchived: Bool
+    /// 所属清单颜色 hex（listAvailable 时透传；nil 走默认配色）
+    var listColorHex: String? = nil
     /// 是否有合法成对的计划时段（非法/半缺按未安排，方案 §6.3）
     let hasValidPlannedRange: Bool
     /// 计划时段原值（非法/半缺时仍有值，合法性看 hasValidPlannedRange；
@@ -92,6 +94,7 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
             listName: listAvailable ? list?.name : nil,
             listAvailable: listAvailable,
             listIsArchived: listAvailable && (list?.archived ?? false),
+            listColorHex: listAvailable ? list?.color : nil,
             hasValidPlannedRange: {
                 guard let start = task.plannedStart, let end = task.plannedEnd else { return false }
                 return TodoTask.isValidPlannedRange(start, end)
@@ -105,7 +108,7 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
     }
 }
 
-extension TaskRecordSnapshot {
+nonisolated extension TaskRecordSnapshot {
 
     /// 未完成子任务数（进度环与展开态共用派生口径）
     var pendingCheckItemCount: Int {
@@ -115,7 +118,7 @@ extension TaskRecordSnapshot {
 
 // MARK: - 快照派生规则
 
-extension TaskRecordSnapshot {
+nonisolated extension TaskRecordSnapshot {
 
     /// 有效截止时刻（全天按当天 23:59:59；与所有新读路径同一规则，方案 §2/§3.2）
     func effectiveDue(calendar: Calendar) -> Date? {
@@ -182,6 +185,51 @@ extension TaskRecordSnapshot {
             if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
             return lhs.id.uuidString < rhs.id.uuidString
         }
+    }
+}
+
+// MARK: - 批量默认排序（主线程治理 2026-12-06）
+
+/// 批量排序用：把每个任务的紧急分/有效截止预先算好
+private nonisolated struct TaskSortKeyed {
+    let item: TaskRecordSnapshot
+    let score: Int?
+    let due: Date?
+}
+
+nonisolated extension Sequence where Element == TaskRecordSnapshot {
+
+    /// 与 `TaskRecordSnapshot.defaultOrder` 完全同序，但每个任务只算一次紧急分与有效截止。
+    /// 逐次比较的写法每比一对就要各重算两遍（含 Calendar 日期运算），象限看板这类每次 body
+    /// 重算都要排序的位置，真机录制里单次占用主线程最长 230ms。
+    func sortedByDefaultOrder(now: Date, calendar: Calendar) -> [TaskRecordSnapshot] {
+        let keyed = map {
+            TaskSortKeyed(item: $0,
+                  score: $0.urgencyScore(now: now, calendar: calendar),
+                  due: $0.effectiveDue(calendar: calendar))
+        }
+        return keyed.sorted { lhs, rhs in
+            switch (lhs.score, rhs.score) {
+            case let (l?, r?) where l != r:
+                return l > r
+            case (.some, .none):
+                return true
+            case (.none, .some):
+                return false
+            default:
+                switch (lhs.due, rhs.due) {
+                case let (l?, r?) where l != r:
+                    return l < r
+                case (.some, .none):
+                    return true
+                case (.none, .some):
+                    return false
+                default:
+                    if lhs.item.createdAt != rhs.item.createdAt { return lhs.item.createdAt < rhs.item.createdAt }
+                    return lhs.item.id.uuidString < rhs.item.id.uuidString
+                }
+            }
+        }.map { $0.item }
     }
 }
 

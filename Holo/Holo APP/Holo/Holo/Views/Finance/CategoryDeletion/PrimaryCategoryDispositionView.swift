@@ -101,16 +101,21 @@ struct PrimaryCategoryDispositionView: View {
     var body: some View {
         NavigationStack {
             List {
-                summarySection
-                blockerSection
-                modeSection
+                Group {
+                    summarySection
+                    blockerSection
+                    modeSection
 
-                if mode == .moveChildren {
-                    moveChildrenSection
-                } else {
-                    disposeGroupSection
+                    if mode == .moveChildren {
+                        moveChildrenSection
+                    } else {
+                        disposeGroupSection
+                    }
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(String(localized: "删除分组「\(sourceName)」"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -149,14 +154,14 @@ struct PrimaryCategoryDispositionView: View {
             } message: {
                 Text(String(localized: "打开此页面期间该分类的数据发生了变化，请返回分类列表重新发起删除。"))
             }
-            .alert(String(localized: "确认删除整组"), isPresented: $showFinalConfirmation) {
-                Button(String(localized: "取消"), role: .cancel) {}
-                Button(String(localized: "删除分组与已选账目"), role: .destructive) {
-                    Task { await submit() }
-                }
-            } message: {
-                Text(String(localized: "分组、所选一并删除的账目与关联配置将一同移入回收站，30 天内可恢复。已选择转移的账目不受影响。"))
-            }
+        }
+        .holoBottomConfirm(
+            isPresented: $showFinalConfirmation,
+            title: String(localized: "确认删除整组"),
+            message: String(localized: "分组、所选一并删除的账目与关联配置将一同移入回收站，30 天内可恢复。已选择转移的账目不受影响。"),
+            confirmTitle: String(localized: "删除分组与已选账目")
+        ) {
+            Task { await submit() }
         }
     }
 

@@ -29,9 +29,13 @@ nonisolated enum UnderstandingDataSource {
         // 排对账调整/软删/未入账——重度库 1.2 万笔不再全量 fetch 后内存滤，
         // 性能挂账由此消除）。支出类型与退款笔仍在内存滤（统计口径返回收支两类）。
         guard let transactions = try? await repository.getStatisticsTransactions(from: windowStart, to: now) else { return [] }
+        let refundedTotals = (try? await repository.refundedTotalsByOriginal()) ?? [:]
         return transactions.compactMap { transaction in
             guard transaction.transactionType == .expense,
-                  !transaction.isRefund else { return nil }
+                  !transaction.isRefund,
+                  // 全额退掉的支出不算消费行为
+                  RefundNetting.isStillConsumption(gross: transaction.amountAsDecimal, refunded: refundedTotals[transaction.id] ?? 0)
+            else { return nil }
             let note = transaction.note?.trimmingCharacters(in: .whitespacesAndNewlines)
             // 类目可选：无类目的账单只带备注概念（观察不强求类目）。
             let categoryNames: String? = transaction.category.map { category in
@@ -42,8 +46,8 @@ nonisolated enum UnderstandingDataSource {
                 id: transaction.id.uuidString,
                 note: (note?.isEmpty == true) ? nil : note,
                 occurredAt: transaction.date,
-                recordedAt: transaction.createdAt ?? transaction.date,
-                updatedAt: transaction.updatedAt ?? transaction.date,
+                recordedAt: transaction.createdAt,
+                updatedAt: transaction.updatedAt,
                 isRefund: false,
                 categoryName: categoryNames
             )
@@ -64,7 +68,7 @@ nonisolated enum UnderstandingDataSource {
             guard thought.updatedAt >= windowStart else { return nil }
             let text = thought.content.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
-            let created = thought.createdAt ?? thought.updatedAt
+            let created = thought.createdAt
             return ThoughtObservationInput(
                 id: thought.id.uuidString,
                 text: text,
@@ -113,7 +117,7 @@ extension UnderstandingDataSource {
                         note: record.note,
                         isPaused: habit.isPaused,
                         occurredAt: date,
-                        updatedAt: record.createdAt ?? date
+                        updatedAt: record.createdAt
                     ))
                 }
             }

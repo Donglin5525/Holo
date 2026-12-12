@@ -175,7 +175,10 @@ struct TodayReliefSheet: View {
                 }
 
                 Button {
-                    viewModel.submit(context: context)
+                    Task {
+                        guard await HoloAIConsentCoordinator.shared.ensureConsent() else { return }
+                        viewModel.submit(context: context)
+                    }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "smallcircle.filled.circle")
@@ -699,7 +702,10 @@ struct TodayReliefSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        .background(Color.holoToolBackground)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+        }
     }
 
     private func pendingAcknowledgementCount(_ candidate: HoloTodayReliefCandidate) -> Int {

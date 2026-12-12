@@ -114,15 +114,15 @@ final class WeeklyReviewAggregator {
     private let habits: HabitRepository
 
     init(
-        finance: FinanceRepository = .shared,
-        thoughts: ThoughtRepository = ThoughtRepository(),
-        todos: TodoRepository = .shared,
-        habits: HabitRepository = HabitRepository.shared
+        finance: FinanceRepository? = nil,
+        thoughts: ThoughtRepository? = nil,
+        todos: TodoRepository? = nil,
+        habits: HabitRepository? = nil
     ) {
-        self.finance = finance
-        self.thoughts = thoughts
-        self.todos = todos
-        self.habits = habits
+        self.finance = finance ?? .shared
+        self.thoughts = thoughts ?? ThoughtRepository()
+        self.todos = todos ?? .shared
+        self.habits = habits ?? .shared
     }
 
     /// 生成周回顾快照。now 仅作区间右端点与首周判定基准，同一周内任意时刻结论一致。

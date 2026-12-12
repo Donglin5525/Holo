@@ -100,25 +100,22 @@ struct HabitTileView: View {
             }
             // 挂在磁贴根部（不能挂 measureRow）：长按菜单的「撤销今日最近一笔」
             // 对全部数值类开放，计数类卡片不渲染 measureRow，dialog 必须全场在场
-            .confirmationDialog(
-                "撤销今日最近一笔记录？",
+            .holoBottomConfirm(
                 isPresented: $showUndoConfirm,
-                titleVisibility: .visible
+                title: String(localized: "撤销今日最近一笔记录？"),
+                confirmTitle: String(localized: "撤销"),
+                presentation: .sheet
             ) {
-                Button("撤销", role: .destructive) {
-                    undoLatestRecord()
-                }
-                Button("取消", role: .cancel) {}
+                undoLatestRecord()
             }
-            // 与详情页删除确认同用 alert：取消按钮显式渲染（confirmationDialog 在
-            // iOS 26 会把 cancel 省略成点外部关闭，两个入口样式需一致）
-            .alert("删除“\(deleteTargetName)”？", isPresented: $showDeleteConfirm) {
-                Button("取消", role: .cancel) {}
-                Button("删除", role: .destructive) {
-                    deleteHabit()
-                }
-            } message: {
-                Text("删除后将无法恢复，包括所有记录数据。")
+            .holoBottomConfirm(
+                isPresented: $showDeleteConfirm,
+                title: String(localized: "删除“\(deleteTargetName)”？"),
+                message: String(localized: "删除后将无法恢复，包括所有记录数据。"),
+                confirmTitle: String(localized: "删除"),
+                presentation: .sheet
+            ) {
+                deleteHabit()
             }
             .onAppear {
                 cachedHabitId = habit.id
@@ -430,7 +427,7 @@ struct HabitTileView: View {
 
     /// weekPattern 下标 → 该日 Date（下标 0 = 本周第一天）
     private func weekDayDate(_ day: Int) -> Date {
-        let calendar = Calendar.current
+        let calendar = HabitStatsDisplaySettings.shared.weekCalendar
         let weekStart = calendar.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
         return calendar.date(byAdding: .day, value: day, to: weekStart) ?? Date()
     }
@@ -1035,6 +1032,7 @@ struct HabitProgressHeader: View {
                     Text("\(completed)")
                         .font(.holoHeroNumber(size: 33))
                         .foregroundColor(.holoPrimary)
+                        .contentTransition(.numericText(value: Double(completed)))
                     Text("/ \(total)")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.holoToolTextSecondary)
@@ -1055,8 +1053,9 @@ struct HabitProgressHeader: View {
                         .frame(height: 9)
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.45), value: completed)
         }
+        // 计数逐位翻动、进度段点亮、全部完成文案切换走同一条曲线
+        .animation(HoloAnimation.resolved(HoloAnimation.smooth, reduceMotion: reduceMotion), value: completed)
         .padding(.horizontal, 18)
         .padding(.vertical, 15)
         .background(

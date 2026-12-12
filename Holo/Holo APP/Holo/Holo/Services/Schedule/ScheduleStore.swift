@@ -87,11 +87,12 @@ final class ScheduleStore: ObservableObject {
             forName: willEnterForeground,
             object: nil, queue: .main
         ) { [weak self] _ in
+            let owner = self
             Task { @MainActor in
-                guard let self else { return }
-                self.refreshAuthorizationStatus()
-                if self.isEnabled, self.authorizationStatus == .fullAccess {
-                    self.scheduleReload()
+                guard let owner else { return }
+                owner.refreshAuthorizationStatus()
+                if owner.isEnabled, owner.authorizationStatus == .fullAccess {
+                    owner.scheduleReload()
                     ScheduleSyncEngine.shared.reconcileNow()
                 }
             }
@@ -327,8 +328,9 @@ final class ScheduleStore: ObservableObject {
         changeObserver = NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged, object: nil, queue: .main
         ) { [weak self] _ in
+            let owner = self
             Task { @MainActor in
-                self?.scheduleReload()
+                owner?.scheduleReload()
             }
         }
     }

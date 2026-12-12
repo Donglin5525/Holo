@@ -196,7 +196,7 @@ nonisolated enum GlobalDuplicateRepair {
 
 // MARK: - 修复结果 → 数据域通知（2026-10-09 C3a）
 
-extension GlobalDuplicateRepair {
+nonisolated extension GlobalDuplicateRepair {
 
     /// 主容器六域刷新通知全集（域外实体兜底用）
     static let allDomainNotifications: [Notification.Name] = [
@@ -227,6 +227,7 @@ extension GlobalDuplicateRepair {
         "Habit": .habitDataDidChange,
         "HabitFolder": .habitDataDidChange,
         "HabitRecord": .habitDataDidChange,
+        "FocusSession": .focusDataDidChange,
         // 想法域
         "Thought": .thoughtDataDidChange,
         "ThoughtAttachment": .thoughtDataDidChange,

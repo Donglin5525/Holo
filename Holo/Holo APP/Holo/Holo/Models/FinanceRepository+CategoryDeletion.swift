@@ -445,7 +445,7 @@ enum CategoryDeletionExecutor {
 
     /// 名称制规则治理：改写优先于删除；targetSub 命中改写/删除集，或 targetPrimary
     /// 命中删除集的行按映射处理。同 type 才匹配，防止跨收支类型误伤同名分类。
-    private static func rewriteLearnedRules(
+    static func rewriteLearnedRules(
         typeRaw: String,
         primaryRename: [String: String],
         subRename: [String: String],
@@ -475,7 +475,12 @@ enum CategoryDeletionExecutor {
                     record.targetPrimary = newPrimary
                 }
             } else if let newPrimary = primaryRename[record.targetPrimary] {
+                let oldPrimary = record.targetPrimary
                 record.targetPrimary = newPrimary
+                // 无二级子分类时 targetSub == targetPrimary，一级分类改名需一并同步。
+                if record.targetSub == oldPrimary {
+                    record.targetSub = newPrimary
+                }
             } else {
                 continue
             }
@@ -498,7 +503,11 @@ enum CategoryDeletionExecutor {
                     rule.targetPrimary = newPrimary
                 }
             } else if let newPrimary = primaryRename[rule.targetPrimary] {
+                let oldPrimary = rule.targetPrimary
                 rule.targetPrimary = newPrimary
+                if rule.targetSub == oldPrimary {
+                    rule.targetSub = newPrimary
+                }
             } else {
                 continue
             }

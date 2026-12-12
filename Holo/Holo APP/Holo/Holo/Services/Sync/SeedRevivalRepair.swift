@@ -17,7 +17,7 @@ import CoreData
 import Foundation
 import OSLog
 
-enum SeedRevivalRepair {
+nonisolated enum SeedRevivalRepair {
 
     private static let seedTimestampKey = "holo.seed.revival.timestamp.v1"
     /// 未编辑判定容差：种子行创建时 createdAt 与 updatedAt 几乎同刻

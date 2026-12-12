@@ -156,7 +156,7 @@ nonisolated enum HoloMemoryUserControlRequestValidator {
     }
 }
 
-extension HoloMemoryUserControlAction {
+nonisolated extension HoloMemoryUserControlAction {
     /// 除 undo 外，每个动作对应投影中的一个可用操作。
     var requiredProjectionAction: HoloMemoryManagementAction? {
         switch self {

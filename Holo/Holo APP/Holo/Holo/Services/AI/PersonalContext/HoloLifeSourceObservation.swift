@@ -19,7 +19,7 @@ import Foundation
 
 // MARK: - sourceKey 规范（§3.1）
 
-enum HoloLifeSourceKeys {
+nonisolated enum HoloLifeSourceKeys {
     static let financePrefix = "finance:"
     static let taskPrefix = "task:"
     static let habitPrefix = "habit:"
@@ -404,8 +404,8 @@ struct HoloGoalContextSourcePaging: HoloContextSourcePaging {
         try HoloContextCursorPagination.page(
             context: context,
             entityName: "Goal",
-            // 目标无软删（物理删除由回查 deleted 哨兵发现）；三态状态如实进 businessState。
-            alivePredicate: NSPredicate(format: "TRUEPREDICATE"),
+            // 目标已统一走软删（deletedAt != nil），已删目标不再入游标页，由回查 deleted 哨兵失效。
+            alivePredicate: NSPredicate(format: "deletedAt == nil"),
             cursor: cursor,
             baseline: baseline,
             limit: limit,
@@ -497,8 +497,9 @@ enum HoloLifeSourceObservation {
     static func currentRevisionDigests(
         sourceKeys: [String],
         context: NSManagedObjectContext = CoreDataStack.shared.viewContext,
-        thoughtRepository: ThoughtRepository = ThoughtRepository()
+        thoughtRepository: ThoughtRepository? = nil
     ) -> [String: String] {
+        let thoughtRepository = thoughtRepository ?? ThoughtRepository()
         var revisions: [String: String] = [:]
         for sourceKey in sourceKeys {
             guard let uuid = UUID(uuidString: HoloLifeSourceKeys.entityID(of: sourceKey)) else {
@@ -559,7 +560,9 @@ enum HoloLifeSourceObservation {
                 let request = Goal.fetchRequest()
                 request.predicate = NSPredicate(format: "id == %@", uuid as CVarArg)
                 if let goal = (try? context.fetch(request))?.first {
-                    revisions[sourceKey] = HoloGoalContextSourcePaging.revisionDigest(goal)
+                    revisions[sourceKey] = goal.deletedAt == nil
+                        ? HoloGoalContextSourcePaging.revisionDigest(goal)
+                        : "deleted"
                 } else {
                     revisions[sourceKey] = "deleted"
                 }

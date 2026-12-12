@@ -11,7 +11,11 @@ import Combine
 struct HabitTodayView: View {
 
     @ObservedObject var model: HabitModuleViewModel
+    /// 左滑露出「专注」的那一行（同一时间只展开一行）
+    @State private var swipedFocusRowID: UUID?
     let onOpenAddHabit: (UUID?) -> Void
+    /// 开始专注（nil = 不提供入口）。第二个参数 true = 直接按上次设置开始（时长型习惯的 ▶），false = 打开弹层可调整（菜单、左滑）。
+    var onStartFocus: ((FocusBinding, Bool) -> Void)? = nil
     /// 打开「今天的记录」弹层
     var onOpenTodayRecords: (UUID) -> Void
     /// 打开习惯编辑表单（长按菜单「编辑习惯」，容器接 AddHabitSheet 编辑态）
@@ -26,7 +30,6 @@ struct HabitTodayView: View {
 
     /// 完成事件在本层统一消费一次，再分发到行内点亮与页面级飞行
     @StateObject private var lightDirector = HabitLightDirector()
-    @ObservedObject private var motionCenter = HoloMotionFeedbackCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.holoMotionSurfaceIsActive) private var parentSurfaceActive
@@ -38,6 +41,14 @@ struct HabitTodayView: View {
     @State private var recordedHabitIds: Set<UUID> = []
     /// 数值/计数习惯对应的目标副标题缓存（页级批量预计算，避免滚动时每行主线程查 CoreData）
     @State private var goalSublines: [UUID: String] = [:]
+    /// 上一次数值/计数习惯状态指纹：普通打卡行变动时指纹不变，零次目标查库
+    @State private var lastNumericGoalFingerprint: [NumericGoalSublineFingerprint] = []
+
+    private struct NumericGoalSublineFingerprint: Equatable {
+        let id: UUID
+        let isRecorded: Bool
+        let todayValue: Double?
+    }
 
     private var lampMotionAllowed: Bool {
         completionMotionEnabled && !reduceMotion
@@ -140,25 +151,35 @@ struct HabitTodayView: View {
             .onAppear {
                 consumeFocus(proxy)
                 recordedHabitIds = currentRecordedHabitIds()
-                reloadGoalSublines()
+                reloadGoalSublines(force: true)
                 dispatchHabitLightEvents()
             }
             .onChange(of: focusHabitId) { _, _ in consumeFocus(proxy) }
-            .onChange(of: model.todayRows.map(\.id)) { _, _ in consumeFocus(proxy) }
-            // 同步分发：与数据更新落在同一次界面刷新里就压住页头小灯。
-            // 用 .task 会晚一拍，小灯会先亮一帧再被压住（模拟器连拍实抓）
-            .onChange(of: lightDelivery) { _, _ in
+            .onChange(of: model.todayRows.map(\.id)) { _, _ in
+                consumeFocus(proxy)
+                dispatchHabitLightEvents()
+            }
+            // 定向监听 .habit 域完成事件：在写入动作返回前同步压住页头小灯，同时避免订阅全 App 跨模块反馈
+            .onReceive(HoloMotionFeedbackCenter.shared.subjectPublisher) { subject in
+                guard subject.domain == .habit else { return }
+                dispatchHabitLightEvents()
+            }
+            .onChange(of: lightSurfaceActive) { _, _ in
+                dispatchHabitLightEvents()
+            }
+            .onChange(of: lampMotionAllowed) { _, _ in
                 dispatchHabitLightEvents()
             }
             .onChange(of: model.todayRows) { _, rows in
                 cancelLightsForUnrecorded(rows)
-                reloadGoalSublines()
+                reloadGoalSublines(force: false)
             }
             .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in
-                reloadGoalSublines()
+                reloadGoalSublines(force: true)
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { lightDirector.clearTransient() }
+                dispatchHabitLightEvents()
             }
         }
         .sheet(item: $presentedSheet) { route in
@@ -179,28 +200,10 @@ struct HabitTodayView: View {
 
     // MARK: 光归处：事件分发（一处消费，两路播放）
 
-    /// 事件投递信号：今天页各习惯的完成世代 + 三个门控，任一变化即重新评估
-    private struct HabitLightDelivery: Hashable {
-        var generations: [UUID: UUID]
-        var allowsMotion: Bool
-        var surfaceActive: Bool
-        var appActive: Bool
-    }
-
-    private var lightDelivery: HabitLightDelivery {
-        var generations: [UUID: UUID] = [:]
-        for row in model.todayRows {
-            generations[row.id] = motionCenter.generations[HoloMotionSubject(domain: .habit, id: row.id)]
-        }
-        return HabitLightDelivery(generations: generations,
-                                  allowsMotion: lampMotionAllowed,
-                                  surfaceActive: lightSurfaceActive,
-                                  appActive: scenePhase == .active)
-    }
-
     /// 事件分发：常规路径同步消费，与数据更新落在同一次界面刷新里；
     /// 只有「等弹层退出」这一种情况需要延迟。
     private func dispatchHabitLightEvents() {
+        let motionCenter = HoloMotionFeedbackCenter.shared
         guard lampMotionAllowed, scenePhase == .active else {
             // 关闭动效 / 后台：与 HoloRecordArrival 同口径，直接取走丢弃，重开不补播
             for row in model.todayRows {
@@ -229,12 +232,13 @@ struct HabitTodayView: View {
     /// 把账上的完成事件取走，分发行内点亮与飞行
     private func drainHabitLightEvents() {
         guard lampMotionAllowed, scenePhase == .active, lightSurfaceActive else { return }
+        let motionCenter = HoloMotionFeedbackCenter.shared
         for row in model.todayRows {
             let subject = HoloMotionSubject(domain: .habit, id: row.id)
             guard let event = motionCenter.consume(subject, enabled: true, isVisible: true) else { continue }
             lightDirector.handle(event: event,
                                  habitId: row.id,
-                                 color: Color(hex: row.colorHex),
+                                 color: HoloEntityPalette.color(forHex: row.colorHex),
                                  flight: flightPlan(for: row))
         }
     }
@@ -272,25 +276,47 @@ struct HabitTodayView: View {
             heroExpanded = true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            withAnimation {
+            withAnimation(HoloAnimation.smooth) {
                 proxy.scrollTo(focusHabitId, anchor: .center)
             }
             onFocusConsumed()
         }
     }
 
-    private func reloadGoalSublines() {
-        var next: [UUID: String] = [:]
-        for row in model.todayRows where row.kind != .checkIn && !row.isBadHabit {
-            if let habit = HabitRepository.shared.findHabit(by: row.id),
-               !habit.isInvalidated,
-               let subline = GoalHabitSourceLink.tileSubline(for: habit) {
-                next[row.id] = subline
-            }
-        }
+    private func reloadGoalSublines(force: Bool = false) {
+        let fingerprint = model.todayRows
+            .filter { $0.kind != .checkIn && !$0.isBadHabit }
+            .map { NumericGoalSublineFingerprint(id: $0.id, isRecorded: $0.today.isRecorded, todayValue: $0.today.todayValue) }
+        guard force || fingerprint != lastNumericGoalFingerprint else { return }
+        lastNumericGoalFingerprint = fingerprint
+
+        let next = GoalHabitSourceLink.tileSublines(for: Set(fingerprint.map(\.id)))
         if next != goalSublines {
             goalSublines = next
         }
+    }
+
+    /// 能不能关联专注：未暂停/归档、非坏习惯，且打卡型或单位是分钟的数值型
+    private func focusEligible(_ row: HabitRowSnapshot) -> Bool {
+        guard onStartFocus != nil, row.allowsTodayRecord, !row.isBadHabit else { return false }
+        return row.kind == .checkIn || isDurationHabit(row)
+    }
+
+    /// 时长型：不是打卡型，且单位是分钟（行内 ▶ 智能按钮只给它们）
+    private func isDurationHabit(_ row: HabitRowSnapshot) -> Bool {
+        guard row.kind != .checkIn else { return false }
+        let unit = row.unit.lowercased()
+        return unit.contains("分") || unit.contains("min")
+    }
+
+    private func focusBinding(_ row: HabitRowSnapshot) -> FocusBinding {
+        .habit(id: row.id, title: row.name)
+    }
+
+    /// 菜单 / 左滑：打开开始弹层（预绑定该习惯）
+    private func openFocusSheet(_ row: HabitRowSnapshot) -> (() -> Void)? {
+        guard focusEligible(row), let onStartFocus else { return nil }
+        return { onStartFocus(focusBinding(row), false) }
     }
 
     private func habitRow(_ row: HabitRowSnapshot) -> some View {
@@ -318,48 +344,42 @@ struct HabitTodayView: View {
             },
             onMeasureRecord: {
                 presentedSheet = .numeric(row)
-            }
+            },
+            focusBinding: (focusEligible(row) && isDurationHabit(row)) ? focusBinding(row) : nil,
+            onQuickFocus: { binding in onStartFocus?(binding, true) }
         )
-        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings) {
+        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings, onStartFocus: openFocusSheet(row)) {
             presentedSheet = .move(row)
+        }
+        .modifier(HabitFocusSwipe(row: row, swipedId: $swipedFocusRowID, action: openFocusSheet(row)))
+    }
+
+    // MARK: 头部（日期已上移到页面头刊头；这里只留今日的灯 + 补录文字入口）
+
+    private var headerSection: some View {
+        HStack(spacing: HoloSpacing.sm) {
+            if !model.todayLights.isEmpty {
+                todayLightsRow
+            } else {
+                Spacer(minLength: 0)
+            }
+            retroactiveLink
         }
     }
 
-    // MARK: 头部（日期 + 今日的灯 + 补录入口；「已记录 N 项」挪到第二行，P1 光归处）
-
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-            HStack(spacing: 6) {
-                Text(dateLineText)
-                    .font(.system(size: 13))
-                    .foregroundColor(.holoToolTextSecondary)
-
-                Spacer(minLength: 0)
-
-                Button {
-                    presentedSheet = .retroactive
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 11))
-                            .foregroundColor(.holoToolTextSecondary)
-                        Text(String(localized: "补录"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(.holoToolText)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 30)
-                    .background(Capsule().fill(Color.holoToolInset))
-                }
-                .buttonStyle(HoloPressStyle())
-                .accessibilityIdentifier("habit.today.retroactive")
-            }
-            .accessibilityElement(children: .combine)
-
-            if !model.todayLights.isEmpty {
-                todayLightsRow
-            }
+    private var retroactiveLink: some View {
+        Button {
+            presentedSheet = .retroactive
+        } label: {
+            Text(String(localized: "补录"))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.holoToolText)
+                .underline(true, color: .holoToolBorder)
+                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(HoloPressStyle())
+        .accessibilityIdentifier("habit.today.retroactive")
     }
 
     /// 第二行：今天点亮了 N / M + 一排小灯（M > 12 只留文字；飞行落地前 N 与小灯先压住）
@@ -385,7 +405,7 @@ struct HabitTodayView: View {
                     ForEach(lights) { light in
                         HabitTodayHeaderLamp(
                             light: light,
-                            color: Color(hex: light.colorHex),
+                            color: HoloEntityPalette.color(forHex: light.colorHex),
                             landingSuppressed: lightDirector.pendingLanding.contains(light.id),
                             animatesLanding: lampMotionAllowed
                         )
@@ -400,17 +420,6 @@ struct HabitTodayView: View {
         .animation(HoloAnimation.lightLandPulse, value: lit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("今天点亮了 \(lit) / \(lights.count)"))
-    }
-
-    private static let dateLineFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale.current
-        formatter.setLocalizedDateFormatFromTemplate("MMMMd EEEE")
-        return formatter
-    }()
-
-    private var dateLineText: String {
-        Self.dateLineFormatter.string(from: model.projectionNow)
     }
 
     // MARK: 分节列表（今天的打卡主角 → 记数字 → 每周每月 → 想减少的事）
@@ -485,7 +494,7 @@ struct HabitTodayView: View {
 
     private func heroCard(_ row: HabitRowSnapshot) -> some View {
         let done = row.today.isRecorded
-        let accent = Color(hex: row.colorHex)
+        let accent = HoloEntityPalette.color(forHex: row.colorHex)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: HoloSpacing.md) {
                 // 左侧信息区=行主体（AX 单元素，identifier 与普通行同款；点开概览弹层）
@@ -582,7 +591,7 @@ struct HabitTodayView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(accent.opacity(0.25), lineWidth: 1)
         )
-        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings) {
+        .habitRowLifecycleMenu(row, onEdit: onOpenHabitSettings, onStartFocus: openFocusSheet(row)) {
             presentedSheet = .move(row)
         }
     }
@@ -636,6 +645,7 @@ struct HabitTodayView: View {
         } label: {
             HStack(spacing: HoloSpacing.sm) {
                 Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.system(size: 12, weight: .semibold))
                     .frame(width: 16)
                     .foregroundColor(.holoToolTextSecondary)
@@ -866,12 +876,17 @@ struct HabitMeasureInputSheet: View {
     @State private var showDismissAlert = false
     @FocusState private var focusedField: Field?
 
+    private var hasUnsavedChanges: Bool {
+        !valueText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         HoloSheetScaffold(
             title: String(localized: "记录\(snapshot.name)"),
             onClose: {
                 // 与原「取消」同语义：空内容直接关，动过就先确认（§2.3）
-                if valueText.isEmpty && note.isEmpty { dismiss() } else { showDismissAlert = true }
+                if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
             },
             primaryTitle: isSaving ? String(localized: "保存中…") : String(localized: "保存"),
             primaryAction: { Task { await save() } },
@@ -928,10 +943,15 @@ struct HabitMeasureInputSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .presentationDetents([.height(300)])
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents([.height(300), .large])
         .onAppear { focusedField = .value }
         .disabled(isSaving)
-        .interactiveDismissDisabled(isSaving || !valueText.isEmpty || !note.isEmpty)
+        .interactiveDismissDisabled(isSaving || hasUnsavedChanges)
+        .sheetDismissGuard {
+            guard !isSaving else { return }
+            if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
+        }
         .unsavedChangesAlert(isPresented: $showDismissAlert) { dismiss() }
     }
 
@@ -994,6 +1014,9 @@ private struct RetroactiveHabitPicker: View {
         model.todayRows.filter { !$0.isBadHabit }
     }
 
+    /// 首行高度（行高一致，用作所有行的行高）
+    @State private var rowHeight: CGFloat = 0
+
     var body: some View {
         NavigationStack {
             List(eligibleRows) { row in
@@ -1004,7 +1027,7 @@ private struct RetroactiveHabitPicker: View {
                 } label: {
                     HStack(spacing: HoloSpacing.md) {
                         row.iconImage(size: 15)
-                            .foregroundColor(Color(hex: row.colorHex))
+                            .foregroundColor(HoloEntityPalette.color(forHex: row.colorHex))
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.name)
@@ -1018,7 +1041,14 @@ private struct RetroactiveHabitPicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.holoToolSurface)
+                // List 量不到自身内容高度：量首行高度，行数 × 行高交给弹层
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
+            // 习惯多时不再卡在半屏、最后一个习惯被切掉：弹层高度 = 列表上下留白 + 行数 × 行高
+            .holoContentFittedSheet(navigationBar: true, contentHeight: pickerContentHeight)
             .navigationTitle(String(localized: "选择要补录的习惯"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -1030,7 +1060,12 @@ private struct RetroactiveHabitPicker: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+    }
+
+    /// 列表内容高度（insetGrouped 列表上下各约 30pt 留白）
+    private var pickerContentHeight: CGFloat? {
+        guard rowHeight > 0 else { return nil }
+        return 60 + rowHeight * CGFloat(eligibleRows.count)
     }
 
     /// 实际动作按既有资格区分（V2 §5.2：入口统一叫补录，动作再分补签/补记）
@@ -1046,4 +1081,34 @@ final class PendingRetroactiveOpener: ObservableObject {
     static let shared = PendingRetroactiveOpener()
     @Published var habitId: UUID?
     func open(habitId: UUID) { self.habitId = habitId }
+}
+
+
+// MARK: - 习惯行左滑「专注」
+
+/// 习惯行左滑露出墨色「专注」键。action 为 nil（不适合专注的习惯）时原样返回，不挂任何手势。
+private struct HabitFocusSwipe: ViewModifier {
+    let row: HabitRowSnapshot
+    @Binding var swipedId: UUID?
+    let action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let action {
+            SwipeActionView(
+                isRevealed: Binding(
+                    get: { swipedId == row.id },
+                    set: { revealed in
+                        if revealed { swipedId = row.id } else if swipedId == row.id { swipedId = nil }
+                    }
+                ),
+                customAction: SwipeCustomAction(
+                    title: String(localized: "专注"),
+                    systemImage: "moonphase.first.quarter",
+                    action: action
+                )
+            ) { content }
+        } else {
+            content
+        }
+    }
 }

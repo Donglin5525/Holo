@@ -53,29 +53,25 @@ struct MatterDetailView: View {
             }
         }
         .toolbar { toolbarTrailing }
-        .confirmationDialog(
-            String(localized: "完成这件事？"),
+        .holoBottomConfirm(
             isPresented: $showCompleteConfirm,
-            titleVisibility: .visible
+            title: String(localized: "完成这件事？"),
+            message: String(localized: "完成后它会从首页焦点位撤下，你随时可以在列表里回看或重新打开。未解决的问题会保留记录。"),
+            cancelTitle: String(localized: "再等等"),
+            confirmTitle: String(localized: "确认完成"),
+            confirmRole: .normal
         ) {
-            Button(String(localized: "确认完成")) {
-                Task { try? await repository.completeMatter(id: matterID) }
-            }
-            Button(String(localized: "再等等"), role: .cancel) {}
-        } message: {
-            Text(String(localized: "完成后它会从首页焦点位撤下，你随时可以在列表里回看或重新打开。未解决的问题会保留记录。"))
+            Task { try? await repository.completeMatter(id: matterID) }
         }
-        .confirmationDialog(
-            String(localized: "归档这件事？"),
+        .holoBottomConfirm(
             isPresented: $showArchiveConfirm,
-            titleVisibility: .visible
+            title: String(localized: "归档这件事？"),
+            message: String(localized: "归档是轻性的收起，不删除任何数据，随时可以重新打开。"),
+            cancelTitle: String(localized: "先不归档"),
+            confirmTitle: String(localized: "确认归档"),
+            confirmRole: .normal
         ) {
-            Button(String(localized: "确认归档")) {
-                Task { try? await repository.archiveMatter(id: matterID) }
-            }
-            Button(String(localized: "先不归档"), role: .cancel) {}
-        } message: {
-            Text(String(localized: "归档是轻性的收起，不删除任何数据，随时可以重新打开。"))
+            Task { try? await repository.archiveMatter(id: matterID) }
         }
     }
 

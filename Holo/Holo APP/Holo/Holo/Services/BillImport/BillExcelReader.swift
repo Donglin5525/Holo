@@ -177,7 +177,7 @@ enum BillExcelReader {
     }
 
     /// 严格 CSV 转义：含引号/逗号/换行的字段用引号包裹，内部引号翻倍
-    private static func escapeCSVField(_ field: String) -> String {
+    private nonisolated static func escapeCSVField(_ field: String) -> String {
         if field.contains("\"") || field.contains(",") || field.contains("\n") || field.contains("\r") {
             return "\"\(field.replacingOccurrences(of: "\"", with: "\"\""))\""
         }

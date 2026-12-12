@@ -170,6 +170,7 @@ struct TransactionReceiptStack: View {
     let items: [ReceiptDisplayItem]   // 旧→新
     let onTap: (Int) -> Void
     let onDetach: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func stubLayout(count: Int, index: Int) -> (angle: Double, dx: CGFloat, dy: CGFloat) {
         switch count {
@@ -214,7 +215,7 @@ struct TransactionReceiptStack: View {
                 .rotationEffect(.degrees(layout.angle))
                 .offset(x: layout.dx, y: layout.dy)
                 .zIndex(Double(index))
-                .transition(Self.receiptTransition)
+                .transition(reduceMotion ? .opacity : Self.receiptTransition)
             }
         }
         .frame(width: 200, height: 152)
@@ -293,20 +294,36 @@ struct PhotoLibraryPickerView: UIViewControllerRepresentable {
     }
 }
 #else
-/// macOS：UIImagePickerController 为 iOS 专属；Phase A 相册选图入口给占位说明
+import AppKit
+import UniformTypeIdentifiers
+
+/// macOS：使用原生 NSOpenPanel 选择本地图片文件作为票根（DA1-29 / DA2-32）
 struct PhotoLibraryPickerView: View {
     let onPicked: (Data) -> Void
     let onCancel: () -> Void
+    @State private var didOpenPanel = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "photo.on.rectangle")
-                .font(.largeTitle)
-            Text("相册选图将在 Mac 版后续阶段提供")
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { onCancel() }
+        Color.clear
+            .frame(width: 1, height: 1)
+            .onAppear {
+                guard !didOpenPanel else { return }
+                didOpenPanel = true
+                DispatchQueue.main.async {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.image]
+                    panel.allowsMultipleSelection = false
+                    panel.canChooseDirectories = false
+                    panel.title = String(localized: "选择票根图片")
+                    panel.begin { response in
+                        if response == .OK, let url = panel.url, let data = try? Data(contentsOf: url) {
+                            onPicked(data)
+                        } else {
+                            onCancel()
+                        }
+                    }
+                }
+            }
     }
 }
 #endif
@@ -345,15 +362,6 @@ struct ReceiptImagePickerServicesModifier: ViewModifier {
             #endif
             #if canImport(UIKit)
             .fullScreenCover(isPresented: $showCamera) {
-                CameraView(onCapture: { data in
-                    showCamera = false
-                    onSelect(data, .camera)
-                }, onDismiss: {
-                    showCamera = false
-                })
-            }
-            #else
-            .sheet(isPresented: $showCamera) {
                 CameraView(onCapture: { data in
                     showCamera = false
                     onSelect(data, .camera)
@@ -441,7 +449,7 @@ struct ReceiptGalleryView: View {
                                 isZoomed = zoomed
                                 if zoomed {
                                     // 放大瞬间把拖拽残留复位，避免图片位置与手势打架
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                    withAnimation(HoloAnimation.grounded) {
                                         dragOffset = 0
                                     }
                                 }
@@ -486,11 +494,12 @@ struct ReceiptGalleryView: View {
         .task {
             loadImages()
         }
-        .confirmationDialog(String(localized: "撕掉这张票根？"), isPresented: $showTearConfirm) {
-            Button(String(localized: "撕掉票根"), role: .destructive) {
-                tearCurrent()
-            }
-            Button(String(localized: "取消"), role: .cancel) {}
+        .holoBottomConfirm(
+            isPresented: $showTearConfirm,
+            title: String(localized: "撕掉这张票根？"),
+            confirmTitle: String(localized: "撕掉票根")
+        ) {
+            tearCurrent()
         }
     }
 
@@ -516,7 +525,7 @@ struct ReceiptGalleryView: View {
                 if shouldClose {
                     dismiss()
                 } else {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                    withAnimation(HoloAnimation.grounded) {
                         dragOffset = 0
                     }
                 }
@@ -638,7 +647,7 @@ struct TransactionReceiptDetailSection: View {
     private func detachAt(_ index: Int) {
         guard items.indices.contains(index) else { return }
         let attachment = items[index].attachment
-        _ = withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+        _ = withAnimation(HoloAnimation.grounded) {
             items.remove(at: index)
         }
         if let attachment {

@@ -17,8 +17,8 @@ import OSLog
 
 enum FinanceProjectIncomeDetachBootstrap {
 
-    private static let onceKey = "financeProject.incomeDetachDone"
-    private static let logger = Logger(subsystem: "com.holo.Holo", category: "FinanceProject")
+    private nonisolated static let onceKey = "financeProject.incomeDetachDone"
+    private nonisolated static let logger = Logger(subsystem: "com.holo.Holo", category: "FinanceProject")
 
     /// App 启动后台调用（幂等，per 设备一次）。失败不打标记，下次启动重试。
     static func performIfNeeded() {

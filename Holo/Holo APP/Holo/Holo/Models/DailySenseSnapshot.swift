@@ -201,8 +201,10 @@ final class DailySenseSnapshotStore {
     /// 清除今日快照，供源数据变更后重新生成
     func invalidateToday() {
         let calendar = Calendar.current
+        let countBefore = snapshots.count
         snapshots.removeAll { calendar.isDate($0.date, inSameDayAs: Date()) }
-        save()
+        // 批量同步会连发多条数据变更通知：今日快照已经清掉时不重复落盘。
+        if snapshots.count != countBefore { save() }
     }
 
     /// 获取最近 N 天快照

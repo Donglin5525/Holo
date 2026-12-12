@@ -38,6 +38,9 @@ nonisolated struct HoloPeriodReplayJob: Equatable, Sendable {
     var resumeCount: Int
     var lastErrorCategory: String?
     var updatedAt: Date
+    /// 自动生成（用户没点按钮）的静默任务：只在聊天里放一个助手占位，不写用户发言；
+    /// 云端失败时占位直接撤掉并计入自动尝试失败账本，不留失败卡。
+    var isSilent: Bool = false
 
     init(
         periodType: MemoryInsightPeriodType,
@@ -88,6 +91,7 @@ nonisolated struct HoloPeriodReplayJob: Equatable, Sendable {
         self.backgroundExpirationCount = Int(dictionary["backgroundExpirationCount"] ?? "0") ?? 0
         self.resumeCount = Int(dictionary["resumeCount"] ?? "0") ?? 0
         self.lastErrorCategory = dictionary["lastErrorCategory"]
+        self.isSilent = dictionary["silent"] == "1"
         self.updatedAt = Date(
             timeIntervalSince1970: TimeInterval(dictionary["updatedAt"] ?? "") ?? 0
         )
@@ -108,6 +112,9 @@ nonisolated struct HoloPeriodReplayJob: Equatable, Sendable {
         ]
         if let lastErrorCategory, !lastErrorCategory.isEmpty {
             dictionary["lastErrorCategory"] = lastErrorCategory
+        }
+        if isSilent {
+            dictionary["silent"] = "1"
         }
         guard let data = try? JSONEncoder().encode(dictionary) else { return nil }
         return String(data: data, encoding: .utf8)

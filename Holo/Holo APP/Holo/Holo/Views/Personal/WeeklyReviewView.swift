@@ -13,30 +13,47 @@
 import SwiftUI
 
 struct WeeklyReviewView: View {
+    @Environment(\.dismiss) private var dismiss
     @State private var snapshot: WeeklyReviewSnapshot?
     @State private var hasAppeared = false
 
     private let aggregator: WeeklyReviewAggregator
     private let calendar: Calendar
+    private let showsBackButton: Bool
 
-    init(aggregator: WeeklyReviewAggregator = .shared, calendar: Calendar = .current) {
-        self.aggregator = aggregator
+    init(aggregator: WeeklyReviewAggregator? = nil, calendar: Calendar = .current, showsBackButton: Bool = true) {
+        self.aggregator = aggregator ?? .shared
         self.calendar = calendar
+        self.showsBackButton = showsBackButton
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            if let snapshot {
-                if snapshot.current.hasAnyActivity {
-                    reviewContent(snapshot)
-                } else {
-                    emptyState(snapshot)
+        VStack(spacing: 0) {
+            HoloPageHeader(
+                title: String(localized: "每周回顾"),
+                style: .compact,
+                onBack: showsBackButton ? { dismiss() } : nil,
+                topInset: 8,
+                backgroundColor: .holoPaper
+            )
+
+            ScrollView(showsIndicators: false) {
+                Group {
+                    if let snapshot {
+                        if snapshot.current.hasAnyActivity {
+                            reviewContent(snapshot)
+                        } else {
+                            emptyState(snapshot)
+                        }
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 120)
+                    }
                 }
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 120)
+                .holoContentColumn(paintsBackground: false)
             }
+            .clipped()
         }
         // 纵向 ScrollView 默认按子视图收缩宽度：加载态仅含 20pt 宽 ProgressView 时，
         // ScrollView 自身只有 20pt 宽，挂在其上的 .background(Color.holoPaper) 会画成
@@ -45,8 +62,10 @@ struct WeeklyReviewView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.holoPaper.ignoresSafeArea())
         .modifier(WeekReviewNavContainerBackground())
-        .navigationTitle(String(localized: "每周回顾"))
-        .navigationBarTitleDisplayMode(.inline)
+        #if canImport(UIKit)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: true) { dismiss() }
         .task {
             guard snapshot == nil else { return }
             let now = Date()
@@ -77,8 +96,9 @@ struct WeeklyReviewView: View {
     // MARK: - 刊头双线（个人周刊小报）
 
     private func masthead(_ snapshot: WeeklyReviewSnapshot) -> some View {
-        let weekOfYear = calendar.component(.weekOfYear, from: snapshot.weekStart)
-        let year = calendar.component(.year, from: snapshot.weekStart)
+        let isoCalendar = Calendar(identifier: .iso8601)
+        let weekOfYear = isoCalendar.component(.weekOfYear, from: snapshot.weekStart)
+        let year = isoCalendar.component(.yearForWeekOfYear, from: snapshot.weekStart)
         return VStack(spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
                 Text("HOLO WEEKLY")
@@ -509,11 +529,15 @@ struct WeeklyReviewView: View {
 /// 见 body 内注释：导航容器底色与页面底色统一为 holoPaper，杜绝转场/加载首帧双色伪影
 private struct WeekReviewNavContainerBackground: ViewModifier {
     func body(content: Content) -> some View {
+        #if os(iOS)
         if #available(iOS 18.0, *) {
             content.containerBackground(Color.holoPaper, for: .navigation)
         } else {
             content
         }
+        #else
+        content
+        #endif
     }
 }
 

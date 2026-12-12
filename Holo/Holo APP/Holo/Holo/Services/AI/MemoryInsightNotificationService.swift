@@ -23,11 +23,9 @@ final class MemoryInsightNotificationService {
 
     /// 请求通知权限
     func requestAuthorization(completion: @escaping (Bool) -> Void) {
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            DispatchQueue.main.async {
-                completion(granted)
-            }
+        Task { @MainActor in
+            let granted = await NotificationPermissionCoordinator.shared.requestSystemAuthorization(source: .memoryInsight)
+            completion(granted)
         }
     }
 

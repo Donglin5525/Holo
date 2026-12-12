@@ -18,7 +18,7 @@ import Foundation
 // MARK: - 通用 JSON 值（未知版本载荷的无损保留）
 
 /// 任意 JSON 值的保真表示，用于未知 schemaVersion 载荷的原样读写。
-indirect enum HoloContextJSONValue: Codable, Equatable, Sendable {
+nonisolated indirect enum HoloContextJSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
     case number(Double)

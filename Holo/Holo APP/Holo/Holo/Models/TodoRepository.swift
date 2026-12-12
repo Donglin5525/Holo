@@ -13,7 +13,7 @@ import os.log
 
 // MARK: - 通知名称
 
-extension Notification.Name {
+nonisolated extension Notification.Name {
     /// 待办数据变更通知（新增/编辑/删除任务、清单、文件夹时发送）
     static let todoDataDidChange = Notification.Name("todoDataDidChange")
 }
@@ -430,10 +430,18 @@ class TodoRepository: ObservableObject {
                 throw TaskInputError.invalidPlannedRange
             }
         }
+        let previousTitle = task.title
+        let previousDesc = task.desc
+        let previousStatus = task.taskStatus
+        let previousPriority = task.taskPriority
         if let title = title { task.title = title }
         if let description = description { task.desc = description }
         if let status = status { task.taskStatus = status }
         if let priority = priority { task.taskPriority = priority }
+        let metadataChanged = task.title != previousTitle
+            || task.desc != previousDesc
+            || task.taskStatus != previousStatus
+            || task.taskPriority != previousPriority
         // 轻重缓急两轴独立：nil = 不修改；unknown/auto 是明确设值（方案 §8.2）。
         // 两轴变化不发 dueDateChanged、不触发提醒重排、不影响完成/延期计数。
         if let importance = importance { task.importance = importance }
@@ -487,6 +495,8 @@ class TodoRepository: ObservableObject {
         notifyDataChange()
         if dueDateChanged {
             notifyTaskChange(.dueDateChanged, taskId: task.id)
+        } else if metadataChanged {
+            notifyTaskChange(.updated, taskId: task.id)
         }
 
         // 截止时间改动后，把已调度的通知挪到新时间：先取消旧的，再按新时间重建。

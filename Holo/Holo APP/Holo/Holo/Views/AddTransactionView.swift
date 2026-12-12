@@ -222,7 +222,7 @@ struct DatePickerRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
             Button {
-                withAnimation {
+                withAnimation(HoloAnimation.standard) {
                     showPicker.toggle()
                 }
             } label: {

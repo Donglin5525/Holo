@@ -83,8 +83,12 @@ struct TaskDayAgendaView: View {
     }
 
     private func weekdayName(_ day: Date) -> String {
-        let symbols = calendar.veryShortWeekdaySymbols
-        return symbols[calendar.component(.weekday, from: day) - 1]
+        var localized = calendar
+        if Bundle.main.preferredLocalizations.first?.hasPrefix("zh") != false {
+            localized.locale = Locale(identifier: "zh_CN")
+        }
+        let symbols = localized.veryShortWeekdaySymbols
+        return symbols[localized.component(.weekday, from: day) - 1]
     }
 
     /// 「N 项任务 · M 项有时间安排 · 已占用 X小时Y分钟」（§5.1-7）

@@ -154,7 +154,11 @@ struct TaskCalendarWeekStrip: View {
     }
 
     private var weekdayNames: [String] {
-        let symbols = calendar.veryShortWeekdaySymbols // 周日起
+        var localized = calendar
+        if Bundle.main.preferredLocalizations.first?.hasPrefix("zh") != false {
+            localized.locale = Locale(identifier: "zh_CN")
+        }
+        let symbols = localized.veryShortWeekdaySymbols // 周日起
         // 周一起
         return [symbols[1], symbols[2], symbols[3], symbols[4], symbols[5], symbols[6], symbols[0]]
     }

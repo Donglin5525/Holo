@@ -69,15 +69,17 @@ enum FinanceEvidenceLedgerBuilder {
         df.dateFormat = "yyyy-MM-dd"
 
         // —— 总览（方向箭头式行文：方向由程序写死，模型不判方向）——
-        // 统计口径：退款笔按负支出冲减（statisticsAmount 取负），不进收入侧；冲减行不计消费笔数
+        // 退款净额口径：退款折回原支出（实际支出=原额−已退），退款笔不单独计，不进收入侧；全额退掉的不计消费笔数
+        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
         func stats(_ rows: [Transaction]) -> (expense: Double, income: Double, count: Int) {
             var e = 0.0, i = 0.0, c = 0
-            for r in rows {
-                if r.statisticsType == .expense {
-                    e += NSDecimalNumber(decimal: r.statisticsAmount).doubleValue
-                    if !r.isRefund { c += 1 }
+            for r in rows where !r.isRefund {
+                if r.transactionType == .expense {
+                    let refunded = refundedTotals[r.id] ?? 0
+                    e += NSDecimalNumber(decimal: r.netExpenseAmount(refunded: refunded)).doubleValue
+                    if RefundNetting.isStillConsumption(gross: r.amountAsDecimal, refunded: refunded) { c += 1 }
                 }
-                else if r.statisticsType == .income { i += NSDecimalNumber(decimal: r.statisticsAmount).doubleValue }
+                else if r.transactionType == .income { i += r.amount.doubleValue }
             }
             return (e, i, c)
         }
@@ -93,16 +95,16 @@ enum FinanceEvidenceLedgerBuilder {
             return line + "）"
         }
         var lines: [String] = []
-        lines.append("【窗口】本期 \(df.string(from: currentStart)) ~ \(df.string(from: currentEnd))；上期（对比基线）\(df.string(from: baselineStart)) ~ \(df.string(from: window.baselineLastDay))。口径：统计读源（排除对账调整与未来行），金额 CNY。")
+        lines.append("【窗口】本期 \(df.string(from: currentStart)) ~ \(df.string(from: currentEnd))；上期（对比基线）\(df.string(from: baselineStart)) ~ \(df.string(from: window.baselineLastDay))。口径：统计读源（排除对账调整与未来行），金额 CNY；退款已折回原支出，支出均为扣除退款后的实际支出（如支出 1000、退款 300 → 实际 700），全额退掉的不计消费。")
         lines.append(deltaLine("总支出", cs.expense, bs.expense) + "；支出笔数从 \(bs.count) 笔变为 \(cs.count) 笔。")
         lines.append(deltaLine("总收入", cs.income, bs.income))
 
-        // —— 分类贡献（家族归并，差额绝对值 top8；退款笔负冲原分类家族）——
+        // —— 分类贡献（家族归并，差额绝对值 top8；按实际支出（扣退款）归入原分类家族）——
         func familyStats(_ rows: [Transaction]) -> [String: Double] {
             var m: [String: Double] = [:]
-            for r in rows where r.statisticsType == .expense {
+            for r in rows where !r.isRefund && r.transactionType == .expense {
                 let k = familyName(r.category?.name ?? "未分类")
-                m[k, default: 0] += NSDecimalNumber(decimal: r.statisticsAmount).doubleValue
+                m[k, default: 0] += NSDecimalNumber(decimal: r.netExpenseAmount(refunded: refundedTotals[r.id] ?? 0)).doubleValue
             }
             return m
         }
@@ -133,8 +135,10 @@ enum FinanceEvidenceLedgerBuilder {
             lines.append("【本期单笔≥2000元】（一次性事件候选，与日常结构分开看）")
             for (t, refunded) in big {
                 let note = (t.note ?? t.remark ?? "").prefix(20)
-                let refundNote = refunded > 0 ? "（已退\(fmt(NSDecimalNumber(decimal: refunded).doubleValue))元）" : ""
-                lines.append("  \(df.string(from: t.date)) \(fmt(t.amount.doubleValue)) 元 \(t.category?.name ?? "未分类") \(note)\(refundNote)")
+                let amountText = refunded > 0
+                    ? RefundNetting.narration(gross: t.amountAsDecimal, refunded: refunded)
+                    : "\(fmt(t.amount.doubleValue)) 元"
+                lines.append("  \(df.string(from: t.date)) \(amountText) \(t.category?.name ?? "未分类") \(note)")
             }
         }
 

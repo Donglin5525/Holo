@@ -2,37 +2,26 @@
 //  MacRichTextEditor.swift
 //  HoloMac
 //
-//  想法模块 Mac 编辑核心（Phase C）：NSTextView（AppKit）封装
+//  想法模块 Mac 编辑核心：NSTextView（AppKit）封装
 //
 //  与 iOS MarkdownTextView 同一条数据管线的 Mac 端实现：
-//  - 打开渲染 / 序列化回写全部复用 MarkdownTextView 共享扩展
-//    （makeAttributedText(from:) / serializeNodes(from:) / makeTokenAttributedText…），
+//  - 打开渲染 / 序列化回写全部复用 MarkdownTextView 共享扩展，
 //    节点模型（HoloContentNode）与富文本属性键两端同一份；
-//  - #/@ 触发检测复用 TriggerDetector（纯函数）；
-//  - Token 原子化（点按吸附 / 删除整删 / 禁止内部插入）与任务标记维护
-//    （sourceLength 回写 / 空标记清理 / 打字继承下划线）按 iOS 版逐条对齐；
-//  - Phase E：「转为任务」补齐（convertToTask 选区分流 + insertTaskMarks
-//    经共享 attributedTextByInsertingTaskMarks 写入关系标记）；
-//  - IME 组字（marked text）期间不做任何程序化重写与触发检测，与 iOS 铁律一致。
-//  Mac 特有：⌘B/⌘I/⌘U 快捷键、候选面板 ↑↓/回车/Esc 走 NSTextViewDelegate 的
-//  doCommandBy；编辑器自带 NSScrollView（长文内部滚动，TextEdit 惯例）。
+//  - 完整经典笔记交互：实时 Markdown 块级/行内语法触发、列表续行与回车换行、
+//    Backspace 一键退出列表/标题/引用、Tab/Shift+Tab 多级缩进、有序列表自动重排、
+//    点击切换待办复选框、引用左竖线与分割线绘制、全套桌面快捷键；
+//  - 禁用 macOS 自动替换/文本补全/行内预测/数学表达式/写作工具浮标，避免干扰输入；
+//  - IME 组字（marked text）期间不做任何程序化重写与触发检测。
 //
 
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
-// MARK: - 跨文件共享的私有属性键 / 存储访问
-
-extension NSAttributedString.Key {
-    /// 与 MarkdownTextView 内 fileprivate 声明的键同 rawValue：
-    /// 富文本属性按键的字符串值判等，两端序列化读写的是同一个属性。
-    static let macHoloItalic = NSAttributedString.Key("holoMarkdownItalic")
-    static let macHoloUnderline = NSAttributedString.Key("holoMarkdownUnderline")
-}
+// MARK: - 存储访问辅助
 
 extension NSTextView {
-    /// macOS 的 textStorage 声明为可选；init(frame:) 创建的 NSTextView 恒有存储，
-    /// 统一从本入口取非可选存储（不为想象中的异常堆防御，真实异常尽早暴露）
+    /// macOS 的 textStorage 声明为可选；init(frame:) 创建的 NSTextView 恒有存储
     var editorStorage: NSTextStorage {
         guard let textStorage else {
             fatalError("NSTextView 缺少 textStorage")
@@ -43,20 +32,33 @@ extension NSTextView {
 
 // MARK: - NSTextView 子类
 
-/// 编辑器正文视图：快捷键与语义剪贴板挂点。
-/// 其余行为全部由 Coordinator（NSTextViewDelegate）承担，与 iOS 版职责划分一致。
+/// 编辑器正文视图：快捷键、自定义块级绘制、复选框点击、链接点击与语义剪贴板挂点。
 final class MacEditorTextView: NSTextView {
 
-    /// ⌘B/⌘I/⌘U：与工具栏按钮走同一条 pendingAction 管线
+    /// ⌘B/⌘I/⌘U 等格式命令：与工具栏按钮走同一条 pendingAction 管线
     var onFormatCommand: ((MarkdownEditorAction) -> Void)?
     /// 语义复制（copy/cut）：选区触碰 Token 时展开到整段并写入 Holo 节点 JSON；返回 true 表示已接管
     var onSemanticCopy: ((NSRange, Bool) -> Bool)?
-    /// 语义粘贴（paste）：优先恢复 Holo 节点身份，外部富文本只取纯文字；返回 true 表示已接管
+    /// 语义粘贴（paste）：优先恢复 Holo 节点身份，其次图片/链接/Markdown 智能粘贴；返回 true 表示已接管
     var onPaste: (() -> Bool)?
+    /// 纯文本粘贴（⌘⇧V / ⌥⌘⇧V）：忽略剪贴板图片、链接包装与 Markdown 解析，只粘贴纯文字
+    var onPastePlainText: (() -> Bool)?
+    /// 点按待办复选框字符：传入字符偏移，返回 true 表示已消费点击
+    var onToggleCheckbox: ((Int) -> Bool)?
+
+    @available(macOS 15.0, *)
+    override var supportsAdaptiveImageGlyph: Bool {
+        get { false }
+        set {}
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
-            switch event.charactersIgnoringModifiers {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let key = (event.charactersIgnoringModifiers ?? "").lowercased()
+        let keyCode = event.keyCode
+
+        if flags == .command {
+            switch key {
             case "b":
                 onFormatCommand?(.toggleBold)
                 return true
@@ -66,11 +68,130 @@ final class MacEditorTextView: NSTextView {
             case "u":
                 onFormatCommand?(.toggleUnderline)
                 return true
+            case "e":
+                onFormatCommand?(.toggleInlineCode)
+                return true
+            case "]":
+                onFormatCommand?(.indentList)
+                return true
+            case "[":
+                onFormatCommand?(.outdentList)
+                return true
+            case "\\":
+                onFormatCommand?(.clearFormatting)
+                return true
             default:
                 break
             }
+        } else if flags == [.command, .shift] {
+            if key == "x" {
+                onFormatCommand?(.toggleStrikethrough)
+                return true
+            } else if key == "7" || keyCode == 26 {
+                onFormatCommand?(.insertOrderedList)
+                return true
+            } else if key == "8" || keyCode == 28 {
+                onFormatCommand?(.insertUnorderedList)
+                return true
+            } else if key == "9" || keyCode == 25 {
+                onFormatCommand?(.toggleChecklist)
+                return true
+            } else if key == "." || key == ">" {
+                onFormatCommand?(.toggleBlockquote)
+                return true
+            } else if key == "v" {
+                if onPastePlainText?() == true { return true }
+            }
+        } else if flags == [.command, .option, .shift] {
+            if key == "v" {
+                if onPastePlainText?() == true { return true }
+            }
+        } else if flags == [.command, .option] {
+            if key == "0" || keyCode == 29 {
+                onFormatCommand?(.setHeading(level: nil))
+                return true
+            } else if key == "1" || keyCode == 18 {
+                onFormatCommand?(.setHeading(level: 1))
+                return true
+            } else if key == "2" || keyCode == 19 {
+                onFormatCommand?(.setHeading(level: 2))
+                return true
+            } else if key == "3" || keyCode == 20 {
+                onFormatCommand?(.setHeading(level: 3))
+                return true
+            }
         }
+
         return super.performKeyEquivalent(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let storage = editorStorage
+        if storage.length > 0 {
+            let charIndex = characterIndexForInsertion(at: point)
+            let probes = [charIndex, max(0, charIndex - 1)]
+            for probe in probes where probe >= 0 && probe < storage.length {
+                if let onToggleCheckbox {
+                    let ns = storage.string as NSString
+                    let ch = ns.substring(with: NSRange(location: probe, length: 1))
+                    if (ch == "☐" || ch == "☑"),
+                       storage.attribute(.holoChecklistState, at: probe, effectiveRange: nil) != nil,
+                       onToggleCheckbox(probe) {
+                        return
+                    }
+                }
+                if event.modifierFlags.contains(.command),
+                   let urlString = storage.attribute(.holoLinkURL, at: probe, effectiveRange: nil) as? String,
+                   let url = URL(string: urlString) {
+                    NSWorkspace.shared.open(url)
+                    return
+                }
+            }
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        Self.drawBlockDecorations(in: self, dirtyRect: rect)
+    }
+
+    /// 供编辑态与只读态共用的块级装饰绘制（引用左竖线 + 分割线细线）
+    static func drawBlockDecorations(in textView: NSTextView, dirtyRect: NSRect) {
+        let storage = textView.editorStorage
+        guard storage.length > 0,
+              let tlm = textView.textLayoutManager,
+              let cm = tlm.textContentManager else { return }
+
+        tlm.ensureLayout(for: tlm.documentRange)
+        let origin = textView.textContainerOrigin
+        let containerWidth = textView.textContainer?.containerSize.width ?? textView.bounds.width
+        let quoteColor = (NSColor(named: "Primary") ?? NSColor(Color.holoPrimary)).withAlphaComponent(0.6)
+        let hrColor = (NSColor(named: "Divider") ?? NSColor.separatorColor).withAlphaComponent(0.75)
+
+        tlm.enumerateTextLayoutFragments(from: cm.documentRange.location, options: [.ensuresLayout]) { fragment in
+            var frame = fragment.layoutFragmentFrame
+            frame.origin.x += origin.x
+            frame.origin.y += origin.y
+            if frame.maxY < dirtyRect.minY { return true }
+            if frame.minY > dirtyRect.maxY { return false }
+
+            let charLocation = cm.offset(from: cm.documentRange.location, to: fragment.rangeInElement.location)
+            guard charLocation >= 0 && charLocation < storage.length else { return true }
+
+            let attrs = storage.attributes(at: charLocation, effectiveRange: nil)
+            if (attrs[.holoBlockquote] as? Bool) == true {
+                quoteColor.setFill()
+                let barRect = NSRect(x: origin.x + 2, y: frame.minY + 2, width: 2.5, height: max(8, frame.height - 4))
+                NSBezierPath(roundedRect: barRect, xRadius: 1.25, yRadius: 1.25).fill()
+            } else if (attrs[.holoHorizontalRule] as? Bool) == true {
+                hrColor.setFill()
+                let lineRect = NSRect(x: origin.x, y: floor(frame.midY), width: max(40, containerWidth), height: 1)
+                lineRect.fill()
+            }
+            return true
+        }
     }
 
     override func copy(_ sender: Any?) {
@@ -87,47 +208,43 @@ final class MacEditorTextView: NSTextView {
         if let onPaste, onPaste() { return }
         super.paste(sender)
     }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        if let onPastePlainText, onPastePlainText() { return }
+        super.pasteAsPlainText(sender)
+    }
 }
 
 // MARK: - MacRichTextEditor（NSViewRepresentable）
 
-/// Mac 富文本编辑器：能力对齐 iOS MarkdownTextView（正文富文本 / #/@ Token / 任务标记维护）
+/// Mac 富文本编辑器：能力对齐并超越 iOS MarkdownTextView
 struct MacRichTextEditor: NSViewRepresentable {
 
     @Binding var text: String
-    /// 工具栏动作管线（与 iOS 同一枚举）
     @Binding var pendingAction: MarkdownEditorAction?
-    /// 光标处格式状态（工具栏高亮反馈）
     @Binding var formatState: TypingFormatState
-    /// 当前 #/@ 触发上下文（候选面板数据源，nil=关闭面板）
     @Binding var triggerContext: EditorTriggerContext?
-    /// 当前被点选的 Token（弹操作菜单）
     @Binding var selectedToken: HoloContentNode?
-    /// Token 操作菜单锚定 rect（编辑器容器坐标）
     @Binding var tokenMenuRect: CGRect?
-    /// 光标 rect（编辑器容器坐标，候选浮层吸附）
     @Binding var caretRect: CGRect
 
-    /// 编辑已有想法时的结构化内容（恢复 Token；nil=纯文本）
     var initialRichJSON: String? = nil
-    /// 新建想法自动聚焦正文；编辑已有想法保持阅读优先
+    var presentationStyle: ThoughtStyle = .plain
     var autoFocus: Bool = false
-    /// 空内容占位提示
     var placeholder: String? = nil
-    /// 恢复草稿等场景的强制重建令牌（与 iOS editorReloadToken 同语义）
     var reloadToken: Int = 0
-    /// 节点模型变化回调（保存时取 richContentJSON 用）
     var onNodesChange: (([HoloContentNode]) -> Void)? = nil
-    /// 候选面板键盘操作（↑↓/回车/Esc）
     var onSuggestionCommand: ((SuggestionKeyboardCommand) -> Void)? = nil
-    /// 候选面板打开时接管 Esc；有条目时再接管方向键和回车
     var suggestionKeyboardEnabled: Bool = false
     var suggestionKeyboardHasItems: Bool = false
-    /// IME 组字状态变化回调（父视图据此推迟自动保存）
     var onCompositionChange: ((Bool) -> Void)? = nil
-    /// 「转为任务」分流回调（Phase E）：有选中文字回传 (选区文本, 选区范围)，
-    /// 无选中传 (nil, nil) 表示整篇转化；由父视图落库后弹提取确认面板
+    /// 正文文档高度变化回调（就地编辑时，父视图据此把图片缩略条排在正文下方）
+    var onDocumentHeightChange: ((CGFloat) -> Void)? = nil
+    /// 滚动区底部留白（长文时给贴底的图片缩略条让位，避免盖住最后几行）
+    var bottomContentInset: CGFloat = 0
     var onConvertToTask: ((String?, NSRange?) -> Void)? = nil
+    /// 粘贴截图/图片文件回调（收到原始图片 Data 数组，交由上层纳入附件/暂存条）
+    var onPasteImages: (([Data]) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -150,9 +267,29 @@ struct MacRichTextEditor: NSViewRepresentable {
         textView.isSelectable = true
         textView.isEditable = true
         textView.allowsUndo = true
-        // 外部链接自动检测会把 URL 变成属性富文本；序列化虽不读 link 属性，
-        // 但保留原文更符合「记录想法」的心智，关掉。
+
+        // 全面禁用 macOS 自动替换/智能破折号/预测/数学表达式/写作工具浮标，
+        // 避免输入「- 」或「---」时被系统弹窗（如数字/符号浮标）或自动替字符打断。
         textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticTextCompletionEnabled = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.smartInsertDeleteEnabled = false
+        textView.usesRuler = false
+        textView.allowsCharacterPickerTouchBarItem = false
+        if #available(macOS 14.0, *) {
+            textView.inlinePredictionType = .no
+        }
+        if #available(macOS 15.0, *) {
+            textView.writingToolsBehavior = .none
+            textView.mathExpressionCompletionType = .no
+        }
+
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainerInset = NSSize(width: 16, height: 14)
         textView.minSize = NSSize(width: 0, height: 0)
@@ -162,7 +299,6 @@ struct MacRichTextEditor: NSViewRepresentable {
         textView.autoresizingMask = [.width]
 
         textView.onFormatCommand = { action in
-            // 与 iOS makeUIView 一致：快捷键直接写入 pendingAction 管线
             self.pendingAction = action
         }
         textView.onSemanticCopy = { [weak textView] range, deletes in
@@ -173,6 +309,14 @@ struct MacRichTextEditor: NSViewRepresentable {
             guard let textView else { return false }
             return context.coordinator.performPaste(in: textView)
         }
+        textView.onPastePlainText = { [weak textView] in
+            guard let textView else { return false }
+            return context.coordinator.performPastePlainText(in: textView)
+        }
+        textView.onToggleCheckbox = { [weak textView] charIndex in
+            guard let textView else { return false }
+            return context.coordinator.toggleCheckbox(at: charIndex, in: textView)
+        }
 
         let scrollView = NSScrollView()
         scrollView.documentView = textView
@@ -182,28 +326,30 @@ struct MacRichTextEditor: NSViewRepresentable {
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
 
-        // 初始内容（与 iOS makeUIView 同序：节点 → 富文本 → 编辑态行距）
         let initialNodes = RichContentSerializer.nodes(richJSON: initialRichJSON, fallbackPlainText: text)
         let initialAttributed = MarkdownTextView.makeAttributedText(from: initialNodes)
         textView.editorStorage.setAttributedString(
-            MarkdownTextView.applyingEditorLineSpacing(to: initialAttributed))
+            Self.applyingMacHorizontalRuleAppearance(
+                to: MarkdownTextView.applyingEditorLineSpacing(to: initialAttributed)))
 
-        // 以节点派生文本为准（存量引用可能由快照补齐标题），保证 Binding 与编辑器一致
         let canonicalMarkdown = RichContentSerializer.plainText(from: initialNodes)
         context.coordinator.lastKnownMarkdown = canonicalMarkdown
         context.coordinator.lastAppliedRichJSON = initialRichJSON
         context.coordinator.lastAppliedReloadToken = reloadToken
+        context.coordinator.lastKnownTextLength = textView.editorStorage.length
         context.coordinator.nodes = initialNodes
+        context.coordinator.presentationStyle = presentationStyle
         context.coordinator.onNodesChange = onNodesChange
         context.coordinator.onSuggestionCommand = onSuggestionCommand
         context.coordinator.onCompositionChange = onCompositionChange
         context.coordinator.onConvertToTask = onConvertToTask
+        context.coordinator.onPasteImages = onPasteImages
         context.coordinator.attachPlaceholder(
             text: placeholder, font: MarkdownTextView.baseFont, in: textView)
+        ThoughtEditorAppearance.apply(presentationStyle, to: textView)
         context.coordinator.refreshTypingAttributes(for: textView)
-
-        // 滚动不改变选区，但候选浮层锚点会漂移；滚动时重报光标 rect
         context.coordinator.observeScrollViewClipView(scrollView)
+        context.coordinator.observeDocumentHeight(of: textView)
 
         if initialRichJSON != nil, canonicalMarkdown != text {
             let coordinator = context.coordinator
@@ -226,20 +372,37 @@ struct MacRichTextEditor: NSViewRepresentable {
         context.coordinator.onSuggestionCommand = onSuggestionCommand
         context.coordinator.onCompositionChange = onCompositionChange
         context.coordinator.onConvertToTask = onConvertToTask
+        context.coordinator.onPasteImages = onPasteImages
         context.coordinator.suggestionKeyboardEnabled = suggestionKeyboardEnabled
         context.coordinator.suggestionKeyboardHasItems = suggestionKeyboardHasItems
+        context.coordinator.onDocumentHeightChange = onDocumentHeightChange
+        let targetBottomInset = bottomContentInset
+        if scrollView.contentInsets.bottom != targetBottomInset {
+            scrollView.contentInsets.bottom = targetBottomInset
+            scrollView.scrollerInsets.bottom = targetBottomInset
+        }
 
-        // 新建会话自动聚焦：makeNSView 时窗口可能未挂载，挂载后的首轮更新补做
+        // 展示区宽度变化会让正文重新换行：高度可能变了，重报一次
+        DispatchQueue.main.async { [weak textView] in
+            guard let textView, textView.window != nil else { return }
+            MainActor.assumeIsolated {
+                context.coordinator.onDocumentHeightChange?(Coordinator.documentHeight(of: textView))
+            }
+        }
+
+        if context.coordinator.presentationStyle != presentationStyle {
+            context.coordinator.presentationStyle = presentationStyle
+            if !textView.hasMarkedText() {
+                ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                context.coordinator.refreshTypingAttributes(for: textView)
+            }
+        }
+
         if context.coordinator.pendingFocus, textView.window != nil {
             context.coordinator.pendingFocus = false
             textView.window?.makeFirstResponder(textView)
         }
 
-        // 恢复草稿的强制重建：只在「编辑器尚无本地输入且未在组字」时允许。
-        // 会话所有权红线（2026-10-26 组字消失事故）：编辑器一旦有本地输入，
-        // 它就是正文唯一事实源；reloadToken 语义 = 打开/恢复草稿时的整体重建请求，
-        // 正常流程只发生在用户尚未输入时。编辑中收到的令牌变化一律吞掉并保持现状
-        // （组字窗口内 setAttributedString = 冲掉正文 + 杀死 IME 会话，字母直出）。
         if context.coordinator.lastAppliedReloadToken != reloadToken {
             context.coordinator.lastAppliedReloadToken = reloadToken
             guard !context.coordinator.hasLocalEdits, !textView.hasMarkedText() else { return }
@@ -248,8 +411,6 @@ struct MacRichTextEditor: NSViewRepresentable {
             return
         }
 
-        // 会话所有权：发生过本地输入后 NSTextView 就是正文事实源，
-        // SwiftUI 回放的任意旧快照只能被纠正，不能反向重建编辑器。
         if let protectedMarkdown = context.coordinator.replacementForHostText(text) {
             let coordinator = context.coordinator
             DispatchQueue.main.async {
@@ -275,8 +436,6 @@ struct MacRichTextEditor: NSViewRepresentable {
             return
         }
 
-        // 编辑器可能先于编辑数据创建：richJSON 异步到达后重新水合 Token 身份，
-        // 否则 @/任务看似有颜色，实际已失去 Token 身份（与 iOS updateUIView 同口径）
         if !context.coordinator.hasLocalEdits,
            initialRichJSON != context.coordinator.lastAppliedRichJSON,
            !textView.hasMarkedText() {
@@ -285,8 +444,6 @@ struct MacRichTextEditor: NSViewRepresentable {
             return
         }
 
-        // 纯文本初始内容异步到达（编辑已有纯文本想法）：无本地修改时按平文本载入。
-        // canonical 写回在途时跳过——此刻绑定是滞后值，按它重建等于冲掉刚水合的内容。
         if !context.coordinator.hasLocalEdits,
            !context.coordinator.isProgrammaticChange,
            !textView.hasMarkedText(),
@@ -295,18 +452,33 @@ struct MacRichTextEditor: NSViewRepresentable {
             let preservedSelection = MarkdownTextView.clampedRange(
                 textView.selectedRange(), for: textView.editorStorage.length)
             let newNodes = RichContentSerializer.nodes(fromPlainText: text)
-            let attributedText = MarkdownTextView.applyingEditorLineSpacing(
-                to: MarkdownTextView.makeAttributedText(from: newNodes))
+            let attributedText = Self.applyingMacHorizontalRuleAppearance(
+                to: MarkdownTextView.applyingEditorLineSpacing(
+                    to: MarkdownTextView.makeAttributedText(from: newNodes)))
             context.coordinator.isProgrammaticChange = true
             textView.editorStorage.setAttributedString(attributedText)
             textView.setSelectedRange(MarkdownTextView.clampedRange(
                 preservedSelection, for: attributedText.length))
             context.coordinator.isProgrammaticChange = false
             context.coordinator.lastKnownMarkdown = text
+            context.coordinator.lastKnownTextLength = textView.editorStorage.length
             context.coordinator.nodes = newNodes
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
             context.coordinator.refreshTypingAttributes(for: textView)
         }
         context.coordinator.updatePlaceholderVisibility(in: textView)
+    }
+
+    /// Mac 编辑态由 drawBackground 绘制通栏发丝分割线，占位字符置透明避免与细线重叠
+    static func applyingMacHorizontalRuleAppearance(to source: NSAttributedString) -> NSAttributedString {
+        guard source.length > 0 else { return source }
+        let mutable = NSMutableAttributedString(attributedString: source)
+        let fullRange = NSRange(location: 0, length: mutable.length)
+        mutable.enumerateAttribute(.holoHorizontalRule, in: fullRange, options: []) { value, range, _ in
+            guard (value as? Bool) == true else { return }
+            mutable.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
+        }
+        return mutable
     }
 }
 
@@ -325,49 +497,46 @@ extension MacRichTextEditor {
 
         var isProgrammaticChange = false
         var lastKnownMarkdown = ""
-        /// 本次编辑会话是否已产生本地修改（正文事实源归属，与 iOS 同语义）
+        var lastKnownTextLength = 0
         private(set) var hasLocalEdits = false
         var isPendingActionScheduled = false
-        /// 编辑期结构化内容模型（事实源）
         var nodes: [HoloContentNode] = []
         var lastAppliedRichJSON: String? = nil
         var lastAppliedReloadToken = 0
+        var presentationStyle: ThoughtStyle = .plain
 
         var onNodesChange: (([HoloContentNode]) -> Void)?
         var onSuggestionCommand: ((SuggestionKeyboardCommand) -> Void)?
         var onCompositionChange: ((Bool) -> Void)?
         var onConvertToTask: ((String?, NSRange?) -> Void)?
+        var onPasteImages: (([Data]) -> Void)?
+        var onDocumentHeightChange: ((CGFloat) -> Void)?
         var suggestionKeyboardEnabled = false
         var suggestionKeyboardHasItems = false
-        /// autoFocus 待执行：makeNSView 时窗口可能尚未挂载，updateNSView 补做
         var pendingFocus = false
 
-        /// 当前活跃的 #/@ 触发
         private var activeTrigger: EditorTriggerContext?
-        /// rehydrate 的 canonical 绑定写回在途值：落地前纯文本装载分支不得按滞后
-        /// 绑定重建存储（否则刚水合的结构化内容会被旧绑定冲掉——IME 自检 P1 实锤）。
-        /// updateNSView 在 Coordinator 外读取，保持 internal。
         var pendingCanonicalBinding: String?
-        /// 最近一次点按的完整 Token 区间
         private var selectedTokenRange: NSRange?
         private var lastSelectionLocation = 0
+        /// 防重入闸：防止 selectionChange 内部间接改动属性/选区时再次触发 textViewDidChangeSelection 导致栈溢出
+        private var isHandlingSelectionChange = false
         private var lastPublishedTrigger: EditorTriggerContext?
-        /// 被用户手动关闭的触发起点（同一触发片段内不再自动弹出面板）
         private var suppressedTriggerLocation: Int?
-        /// 最近一次上报的组字状态（跳变检测）
         private var lastReportedComposing = false
 
-        // 用户显式切换的格式状态（sticky toggle，与 iOS 同语义）
+        // 用户显式切换的格式状态（sticky toggle）
         var explicitBold: Bool? = nil
         var explicitItalic: Bool? = nil
         var explicitUnderline: Bool? = nil
+        var explicitStrikethrough: Bool? = nil
+        var explicitInlineCode: Bool? = nil
         var explicitColorHex: String? = nil
 
-        /// 占位提示（AppKit 原生 label，随内容显隐）
         private var placeholderLabel: NSTextField?
-
-        /// 滚动重报光标的观察者
         private var clipViewObserver: NSObjectProtocol?
+        /// 正文文档高度（随内容增减 / 换行）变化的观察者
+        private var documentHeightObserver: NSObjectProtocol?
 
         init(
             text: Binding<String>,
@@ -389,13 +558,15 @@ extension MacRichTextEditor {
             if let clipViewObserver {
                 NotificationCenter.default.removeObserver(clipViewObserver)
             }
+            if let documentHeightObserver {
+                NotificationCenter.default.removeObserver(documentHeightObserver)
+            }
         }
 
         // MARK: - 正文绑定（会话所有权）
 
         var boundText: String { text }
 
-        /// 初始化/异步加载阶段写回规范文本；尚未建立本地编辑所有权
         func setBoundText(_ value: String) {
             guard text != value else { return }
             text = value
@@ -418,17 +589,23 @@ extension MacRichTextEditor {
             text = value
         }
 
+        private func clearExplicitOverrides() {
+            explicitBold = nil
+            explicitItalic = nil
+            explicitUnderline = nil
+            explicitStrikethrough = nil
+            explicitInlineCode = nil
+            explicitColorHex = nil
+        }
+
         // MARK: - 内容水合
 
-        /// 按 richJSON（或纯文本回退）整体重建编辑器内容（初始加载 / 异步数据到达 / 恢复草稿）。
-        /// 无条件防线：本地已有输入或组字进行中时拒绝重建——setAttributedString 会冲掉
-        /// 正文并杀死 IME 组字会话（marked text 被程序化替换后，输入法以字母直出收场；
-        /// 2026-10-26 组字消失事故实锤，分支入口守卫之外再加函数级兜底，杜绝未来新调用方复踩）。
         func rehydrateContent(in textView: NSTextView, richJSON: String?, fallbackText: String) {
             guard !hasLocalEdits, !textView.hasMarkedText() else { return }
             let hydratedNodes = RichContentSerializer.nodes(richJSON: richJSON, fallbackPlainText: fallbackText)
-            let attributed = MarkdownTextView.applyingEditorLineSpacing(
-                to: MarkdownTextView.makeAttributedText(from: hydratedNodes))
+            let attributed = MacRichTextEditor.applyingMacHorizontalRuleAppearance(
+                to: MarkdownTextView.applyingEditorLineSpacing(
+                    to: MarkdownTextView.makeAttributedText(from: hydratedNodes)))
             let preservedSelection = MarkdownTextView.clampedRange(
                 textView.selectedRange(), for: attributed.length)
             isProgrammaticChange = true
@@ -438,16 +615,18 @@ extension MacRichTextEditor {
             nodes = hydratedNodes
             let canonicalMarkdown = RichContentSerializer.plainText(from: hydratedNodes)
             lastKnownMarkdown = canonicalMarkdown
+            lastKnownTextLength = textView.editorStorage.length
+            lastSelectionLocation = preservedSelection.location
             lastAppliedRichJSON = richJSON
             hasLocalEdits = false
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
             refreshTypingAttributes(for: textView)
             updatePlaceholderVisibility(in: textView)
             activeTrigger = nil
             publishTrigger(nil)
             publishSelectedToken(nil)
             onNodesChange?(hydratedNodes)
-            // updateNSView 内同步发布 SwiftUI State 有未定义的重入顺序，延后到下一轮主循环。
-            // 写回在途期间禁止纯文本装载分支按滞后绑定重建存储（会话所有权注释见下）。
+
             pendingCanonicalBinding = canonicalMarkdown
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -459,24 +638,41 @@ extension MacRichTextEditor {
 
         // MARK: - NSTextViewDelegate
 
+        func textView(
+            _ textView: NSTextView,
+            completions words: [String],
+            forPartialWordRange charRange: NSRange,
+            indexOfSelectedItem index: UnsafeMutablePointer<Int>?
+        ) -> [String] {
+            // 禁用系统词句补全候选窗
+            []
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             reportCompositionState(textView)
             updatePlaceholderVisibility(in: textView)
             guard !isProgrammaticChange else { return }
-            // IME 组字期间不重写、不检测触发：marked text 由输入法会话独占
             guard !textView.hasMarkedText() else { return }
+            cleanupOrphanedListParagraphStyles(in: textView)
             normalizeTaskMetadata(after: textView)
+            lastKnownTextLength = textView.editorStorage.length
+            lastSelectionLocation = textView.selectedRange().location
             syncMarkdown(from: textView)
             updateTriggerState(textView)
+            refreshTypingAttributes(for: textView)
+            onDocumentHeightChange?(Self.documentHeight(of: textView))
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isHandlingSelectionChange else { return }
+            isHandlingSelectionChange = true
+            defer { isHandlingSelectionChange = false }
+
             guard let textView = notification.object as? NSTextView else { return }
             reportCompositionState(textView)
             guard !textView.hasMarkedText() else { return }
 
-            // Token 菜单打开期间用户点走（选区离开该 Token）→ 关闭菜单
             if !isProgrammaticChange, let menuRange = selectedTokenRange {
                 let selection = textView.selectedRange()
                 if NSIntersectionRange(selection, menuRange).length == 0 {
@@ -484,14 +680,23 @@ extension MacRichTextEditor {
                 }
             }
 
-            // Token 原子化：光标/选区进入 Token 时先调整，调整后等待重入回调
             if !isProgrammaticChange, adjustSelectionForTokenAtomicity(textView) {
                 return
             }
+
+            let selectionLocation = textView.selectedRange().location
+            if !isProgrammaticChange,
+               textView.editorStorage.length == lastKnownTextLength,
+               selectionLocation != lastSelectionLocation {
+                // 纯光标移动（未发生打字改字）→ 清除 sticky 格式开关，跟随新位置上下文
+                clearExplicitOverrides()
+            }
+            lastKnownTextLength = textView.editorStorage.length
+            lastSelectionLocation = selectionLocation
+
             refreshTypingAttributes(for: textView)
             updateTriggerState(textView)
             reportCaretRect(textView)
-            lastSelectionLocation = textView.selectedRange().location
         }
 
         func textView(
@@ -501,70 +706,83 @@ extension MacRichTextEditor {
         ) -> Bool {
             guard !isProgrammaticChange else { return true }
             guard let replacement = replacementString else { return true }
-
-            // 组字按键是 IME 缓冲区操作而非正文编辑，不参与 Token 拦截与列表续行
             guard !textView.hasMarkedText() else { return true }
 
-            // Token 原子化：编辑范围触碰 Token 时扩展为完整 Token 操作
             if handleTokenEditInterception(textView, range: affectedCharRange, replacementText: replacement) {
                 return false
             }
 
-            // 任务作用范围内的常规键入：typingAttributes 携带 taskId，新文字自然继承下划线
             let taskId = taskIdForTextChange(range: affectedCharRange, in: textView.editorStorage)
             if let taskId {
                 prepareTaskTypingAttributes(taskId: taskId, on: textView)
             }
 
-            // 行首「- / + / *」+ 空格 → 无序列表符「• 」（与 iOS 妙控键盘快打同构）
+            // 1. 空格触发块级 Markdown（- / * / + / 1. / [ ] / # / ## / ### / >）
             if replacement == " ",
-               let bulletRange = Self.inlineBulletPrefixRange(
-                in: textView.editorStorage.string as NSString, insertLocation: affectedCharRange.location) {
-                let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-                let prefixAttrs = MarkdownTextView.resolvedAttributes(from: textView.typingAttributes)
-                mutable.replaceCharacters(
-                    in: bulletRange,
-                    with: NSAttributedString(string: "\u{2022} ", attributes: prefixAttrs))
-                refreshTaskSourceLengths(in: mutable)
-                removeEmptyTaskMarkers(in: mutable)
-                performProgrammaticEdit(on: textView, actionName: String(localized: "无序列表")) {
-                    textView.editorStorage.setAttributedString(mutable)
-                    textView.setSelectedRange(NSRange(location: bulletRange.location + 2, length: 0))
-                }
-                syncMarkdown(from: textView)
+               affectedCharRange.length == 0,
+               handleBlockSpaceTrigger(in: textView, insertLocation: affectedCharRange.location, taskId: taskId) {
                 return false
             }
 
-            guard replacement == "\n" else { return true }
-            return handleListContinuation(
-                in: textView, insertLocation: affectedCharRange.location, taskId: taskId)
+            // 2. 闭合符号触发行内 Markdown（**粗体** / *斜体* / ++下划线++ / ~~删除线~~ / `代码`）
+            if affectedCharRange.length == 0,
+               (replacement == "*" || replacement == "~" || replacement == "+" || replacement == "`"),
+               handleInlineMarkdownTrigger(in: textView, insertLocation: affectedCharRange.location, insertedChar: replacement, taskId: taskId) {
+                return false
+            }
+
+            // 3. 回车键：块级续行 / 退出列表 / 分割线 / 标题回正文（拦截则返回 false，放行返回 true）
+            if replacement == "\n" || replacement == "\r" {
+                return !handleReturnKey(in: textView, affectedRange: affectedCharRange, taskId: taskId)
+            }
+
+            return true
         }
 
-        /// 候选面板键盘操作：↑↓ 移动、回车提交、Esc 关闭；无面板时不拦截原生按键
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            guard suggestionKeyboardEnabled else { return false }
+            if suggestionKeyboardEnabled {
+                switch commandSelector {
+                case #selector(NSResponder.moveUp(_:)):
+                    if suggestionKeyboardHasItems {
+                        onSuggestionCommand?(.moveSelection(offset: -1))
+                        return true
+                    }
+                case #selector(NSResponder.moveDown(_:)):
+                    if suggestionKeyboardHasItems {
+                        onSuggestionCommand?(.moveSelection(offset: 1))
+                        return true
+                    }
+                case #selector(NSResponder.insertNewline(_:)):
+                    if suggestionKeyboardHasItems {
+                        onSuggestionCommand?(.commitSelection)
+                        return true
+                    }
+                case #selector(NSResponder.cancelOperation(_:)):
+                    guard !textView.hasMarkedText() else { return false }
+                    onSuggestionCommand?(.dismiss)
+                    return true
+                default:
+                    break
+                }
+            }
+
+            guard !textView.hasMarkedText(), !isProgrammaticChange else { return false }
+
             switch commandSelector {
-            case #selector(NSResponder.moveUp(_:)):
-                if suggestionKeyboardHasItems {
-                    onSuggestionCommand?(.moveSelection(offset: -1))
+            case #selector(NSResponder.deleteBackward(_:)):
+                return handleBackspaceCommand(in: textView)
+            case #selector(NSResponder.insertTab(_:)):
+                if isSelectionInList(textView) {
+                    adjustListIndentation(delta: 1, on: textView)
+                    syncMarkdown(from: textView)
                     return true
                 }
-            case #selector(NSResponder.moveDown(_:)):
-                if suggestionKeyboardHasItems {
-                    onSuggestionCommand?(.moveSelection(offset: 1))
+            case #selector(NSResponder.insertBacktab(_:)):
+                if isSelectionInList(textView) {
+                    adjustListIndentation(delta: -1, on: textView)
+                    syncMarkdown(from: textView)
                     return true
                 }
-            case #selector(NSResponder.insertNewline(_:)):
-                if suggestionKeyboardHasItems {
-                    onSuggestionCommand?(.commitSelection)
-                    return true
-                }
-            case #selector(NSResponder.cancelOperation(_:)):
-                // Esc 优先交给系统取消组字：IME 组字期间吞掉 Esc 会让输入法无法
-                // 取消当前会话（候选悬浮 + 字母直出的帮凶）；无组字时才用于关面板
-                guard !textView.hasMarkedText() else { return false }
-                onSuggestionCommand?(.dismiss)
-                return true
             default:
                 break
             }
@@ -575,8 +793,6 @@ extension MacRichTextEditor {
 
         private func reportCompositionState(_ textView: NSTextView) {
             let composing = textView.hasMarkedText()
-            // macOS 的 textDidChange 不因组字触发：组字开始/结束必须在此刷新占位显隐，
-            // 否则 placeholder 与组字文字重叠（iOS UITextView 组字会触发 didChange，无此问题）
             updatePlaceholderVisibility(in: textView)
             guard composing != lastReportedComposing else { return }
             lastReportedComposing = composing
@@ -600,8 +816,7 @@ extension MacRichTextEditor {
             let inset = textView.textContainerInset
             NSLayoutConstraint.activate([
                 label.topAnchor.constraint(equalTo: textView.topAnchor, constant: inset.height),
-                label.leadingAnchor.constraint(
-                    equalTo: textView.leadingAnchor, constant: inset.width),
+                label.leadingAnchor.constraint(equalTo: textView.leadingAnchor, constant: inset.width),
                 label.trailingAnchor.constraint(lessThanOrEqualTo: textView.trailingAnchor)
             ])
             placeholderLabel = label
@@ -609,12 +824,9 @@ extension MacRichTextEditor {
         }
 
         func updatePlaceholderVisibility(in textView: NSTextView) {
-            // 组字中的 marked text 属于 storage 内容但 macOS 不发 didChange，
-            // 显式把组字态视作「有内容」，占位提示与组字文字不再同屏重叠
             placeholderLabel?.isHidden = textView.editorStorage.length > 0 || textView.hasMarkedText()
         }
 
-        /// 滚动会移动光标的可视位置：clipView bounds 变化时重报，候选浮层不漂移
         func observeScrollViewClipView(_ scrollView: NSScrollView) {
             let clipView = scrollView.contentView
             clipViewObserver = NotificationCenter.default.addObserver(
@@ -631,8 +843,30 @@ extension MacRichTextEditor {
             clipView.postsBoundsChangedNotifications = true
         }
 
-        /// 光标 rect（编辑器容器坐标）：firstRect 返回屏幕坐标，转换后统一为
-        /// SwiftUI overlay 可直接使用的左上原点坐标。
+        /// 正文内容高度（排版实际用掉的高度 + 上下留白）。不用 frame：被放进展示区时
+        /// NSTextView 的 frame 可能比内容高，拿 frame 当「正文有多长」会偏大
+        static func documentHeight(of textView: NSTextView) -> CGFloat {
+            let inset = textView.textContainerInset.height
+            let used = textView.layoutManager?.usedRect(for: textView.textContainer ?? NSTextContainer())
+                .height ?? 0
+            return used + inset * 2
+        }
+
+        /// 正文高度变化即上报：frame 变化（内容增减 / 重新换行）与每次输入后各报一次
+        func observeDocumentHeight(of textView: NSTextView) {
+            textView.postsFrameChangedNotifications = true
+            documentHeightObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: textView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.onDocumentHeightChange?(Self.documentHeight(of: textView))
+                }
+            }
+            onDocumentHeightChange?(Self.documentHeight(of: textView))
+        }
+
         func reportCaretRect(_ textView: NSTextView) {
             caretRect = Self.rectInViewContainer(
                 NSRange(location: min(textView.selectedRange().location, textView.editorStorage.length), length: 0),
@@ -676,7 +910,6 @@ extension MacRichTextEditor {
                 text: textView.editorStorage.string as NSString,
                 cursor: textView.selectedRange().location)
 
-            // 已有 Token 的可见文本也含 #/@：光标吸附到边缘不能误判为「正在输入新触发」
             if let detected,
                MarkdownTextView.triggerIntersectsToken(detected, in: textView.editorStorage) {
                 activeTrigger = nil
@@ -684,7 +917,6 @@ extension MacRichTextEditor {
                 return
             }
 
-            // 同一触发片段被手动关闭后保持关闭；片段消失后重置抑制
             if let detected {
                 if detected.range.location == suppressedTriggerLocation {
                     activeTrigger = nil
@@ -727,29 +959,27 @@ extension MacRichTextEditor {
             }
         }
 
-        /// 工具栏触发按钮：在光标处插入 # 或 @，并立即进入搜索态
         private func insertTriggerCharacter(_ character: String, on textView: NSTextView) {
             let safeRange = MarkdownTextView.clampedRange(
                 textView.selectedRange(), for: textView.editorStorage.length)
             let currentText = textView.editorStorage.string as NSString
-            // 光标紧贴禁止触发字符时自动补一个空格，保证插入后能正常打开候选面板
             let needsLeadingSpace = safeRange.location > 0
                 && !InlineTagDetector.isTriggerPosition(safeRange.location, in: currentText as String)
             let insertionText = (needsLeadingSpace ? " " : "") + character
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
             let insertion = makeTaskAwareReplacement(
                 insertionText, range: safeRange, in: textView)
-            mutable.replaceCharacters(in: safeRange, with: insertion)
 
-            performProgrammaticEdit(on: textView, actionName: String(localized: "插入触发字符")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(NSRange(location: safeRange.location + insertion.length, length: 0))
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "插入触发字符"),
+                newSelection: NSRange(location: safeRange.location + insertion.length, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: safeRange, with: insertion)
             }
             refreshTypingAttributes(for: textView)
             updateTriggerState(textView)
         }
 
-        /// 候选选中：把触发区间整体替换为 Token，尾随一个空格，光标移到空格后
         private func insertToken(
             type: HoloTokenType,
             id: UUID,
@@ -761,39 +991,32 @@ extension MacRichTextEditor {
             let tokenText = MarkdownTextView.applyingEditorLineSpacing(
                 to: MarkdownTextView.makeTokenAttributedText(
                     type: type, id: id, displayText: displayText, snapshot: snapshot))
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-            let safeRange = MarkdownTextView.clampedRange(trigger.range, for: mutable.length)
+            let safeRange = MarkdownTextView.clampedRange(trigger.range, for: textView.editorStorage.length)
             let taskAwareToken = NSMutableAttributedString(attributedString: tokenText)
             let destinationTaskId = taskIdForTextChange(range: safeRange, in: textView.editorStorage)
             if let destinationTaskId {
                 applyTaskScope(taskId: destinationTaskId, to: taskAwareToken)
             }
-            mutable.replaceCharacters(in: safeRange, with: taskAwareToken)
-
             let spaceLocation = safeRange.location + taskAwareToken.length
             let space = makeTaskAwareReplacement(
                 " ", range: NSRange(location: NSMaxRange(safeRange), length: 0), in: textView)
-            mutable.insert(space, at: spaceLocation)
 
-            // Token 改变底层 UTF-16 长度；落在任务作用范围内时必须同次重算 sourceLength
-            refreshTaskSourceLengths(in: mutable)
-            removeEmptyTaskMarkers(in: mutable)
-
-            performProgrammaticEdit(
+            performTargetedEdit(
                 on: textView,
-                actionName: type == .reference ? String(localized: "插入引用") : String(localized: "插入标签")
-            ) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(NSRange(location: spaceLocation + 1, length: 0))
+                actionName: type == .reference ? String(localized: "插入引用") : String(localized: "插入标签"),
+                newSelection: NSRange(location: spaceLocation + 1, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: safeRange, with: taskAwareToken)
+                storage.insert(space, at: spaceLocation)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
             }
-            lastSelectionLocation = spaceLocation + 1
 
             activeTrigger = nil
             publishTrigger(nil)
             refreshTypingAttributes(for: textView)
         }
 
-        /// 把选中的 Token 转为普通文本（保留文字、去除 #/@ 前缀与 Token 关系）
         private func removeSelectedToken(on textView: NSTextView) {
             let tokenRanges = MarkdownTextView.tokenRanges(in: textView.editorStorage)
             let selection = textView.selectedRange()
@@ -819,7 +1042,6 @@ extension MacRichTextEditor {
                 plainText = displayText
                 actionName = String(localized: "取消引用")
             case .taskMark(_, let taskId, _, let sourceLength):
-                // 任务标记是纯关系附件：取消时删除标记并移除原文专属下划线
                 taskIdToRemove = taskId
                 taskSourceLength = sourceLength
                 plainText = nil
@@ -828,34 +1050,33 @@ extension MacRichTextEditor {
                 return
             }
 
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-            if let taskIdToRemove {
-                let sourceLength = max(0, taskSourceLength ?? 0)
-                let sourceRange = NSRange(
-                    location: max(0, tokenRange.location - sourceLength),
-                    length: min(sourceLength, tokenRange.location))
-                removeTaskSourceDecoration(taskId: taskIdToRemove, sourceRange: sourceRange, from: mutable)
-            }
-            if let plainText {
-                let tokenAttributes = textView.editorStorage.attributes(
-                    at: tokenRange.location, effectiveRange: nil)
-                mutable.replaceCharacters(
-                    in: tokenRange,
-                    with: NSAttributedString(
-                        string: plainText,
-                        attributes: MarkdownTextView.plainTextAttributes(
-                            afterRemovingToken: tokenAttributes)))
-            } else {
-                mutable.deleteCharacters(in: tokenRange)
-            }
-
-            refreshTaskSourceLengths(in: mutable)
-            removeEmptyTaskMarkers(in: mutable)
-
             let replacementLength = plainText.map { ($0 as NSString).length } ?? 0
-            performProgrammaticEdit(on: textView, actionName: actionName) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(NSRange(location: tokenRange.location + replacementLength, length: 0))
+            let tokenAttributes = textView.editorStorage.attributes(
+                at: tokenRange.location, effectiveRange: nil)
+
+            performTargetedEdit(
+                on: textView,
+                actionName: actionName,
+                newSelection: NSRange(location: tokenRange.location + replacementLength, length: 0)
+            ) { storage in
+                if let taskIdToRemove {
+                    let sourceLength = max(0, taskSourceLength ?? 0)
+                    let sourceRange = NSRange(
+                        location: max(0, tokenRange.location - sourceLength),
+                        length: min(sourceLength, tokenRange.location))
+                    removeTaskSourceDecoration(taskId: taskIdToRemove, sourceRange: sourceRange, from: storage)
+                }
+                if let plainText {
+                    storage.replaceCharacters(
+                        in: tokenRange,
+                        with: NSAttributedString(
+                            string: plainText,
+                            attributes: MarkdownTextView.plainTextAttributes(afterRemovingToken: tokenAttributes)))
+                } else {
+                    storage.deleteCharacters(in: tokenRange)
+                }
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
             }
             publishSelectedToken(nil)
             refreshTypingAttributes(for: textView)
@@ -863,14 +1084,12 @@ extension MacRichTextEditor {
 
         // MARK: - Token 原子化
 
-        /// 选区与 Token 相交时扩展为完整 Token；光标落在 Token 内部时禁止插入
         private func handleTokenEditInterception(
             _ textView: NSTextView, range: NSRange, replacementText text: String
         ) -> Bool {
             let tokenRanges = MarkdownTextView.tokenRanges(in: textView.editorStorage)
             guard !tokenRanges.isEmpty else { return false }
 
-            // 纯插入且光标在 Token 内部 → 禁止（正常被光标吸附挡住，这里兜底）
             if range.length == 0 {
                 return tokenRanges.contains {
                     range.location > $0.location && range.location < $0.location + $0.length
@@ -884,10 +1103,6 @@ extension MacRichTextEditor {
             for tokenRange in intersecting {
                 unionRange = NSUnionRange(unionRange, tokenRange)
             }
-
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-            // 键盘直接删除任务附件时同步移除原文专属下划线
-            removeTaskDecorations(for: intersecting, from: textView.editorStorage, in: mutable)
 
             var replacementAttributes = MarkdownTextView.resolvedAttributes(from: textView.typingAttributes)
             let replacesTaskMarker = intersecting.contains { tokenRange in
@@ -903,21 +1118,25 @@ extension MacRichTextEditor {
                 replacementAttributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
             }
             let replacement = NSAttributedString(string: text, attributes: replacementAttributes)
-            mutable.replaceCharacters(in: unionRange, with: replacement)
-            refreshTaskSourceLengths(in: mutable)
-            removeEmptyTaskMarkers(in: mutable)
+            let snapshotSource = NSAttributedString(attributedString: textView.editorStorage)
 
-            performProgrammaticEdit(on: textView, actionName: String(localized: "编辑引用")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(NSRange(location: unionRange.location + replacement.length, length: 0))
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "编辑引用"),
+                newSelection: NSRange(location: unionRange.location + replacement.length, length: 0)
+            ) { storage in
+                removeTaskDecorations(for: intersecting, from: snapshotSource, in: storage)
+                storage.replaceCharacters(in: unionRange, with: replacement)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
             }
+
             syncMarkdown(from: textView)
             updateTriggerState(textView)
+            refreshTypingAttributes(for: textView)
             return true
         }
 
-        /// 光标进入 Token 内部时吸附到较近边缘；点按 Token 发布选中态弹操作菜单；
-        /// 选区横跨 Token 一部分时扩展为完整 Token
         private func adjustSelectionForTokenAtomicity(_ textView: NSTextView) -> Bool {
             let tokenRanges = MarkdownTextView.tokenRanges(in: textView.editorStorage)
             guard !tokenRanges.isEmpty else { return false }
@@ -973,7 +1192,6 @@ extension MacRichTextEditor {
             return true
         }
 
-        /// 选区触碰 Token 时扩展为完整区间；光标落在 Token 内部时返回 nil（拒绝操作）
         private func expandedTokenRange(_ range: NSRange, in textView: NSTextView) -> NSRange? {
             let tokenRanges = MarkdownTextView.tokenRanges(in: textView.editorStorage)
             if range.length == 0,
@@ -989,7 +1207,7 @@ extension MacRichTextEditor {
             return expanded
         }
 
-        // MARK: - 任务作用范围维护（与 iOS 同一套纯逻辑移植）
+        // MARK: - 任务作用范围维护
 
         private struct TaskSourceSpan {
             let taskId: String
@@ -1070,7 +1288,6 @@ extension MacRichTextEditor {
             }
         }
 
-        /// 中文组字提交后统一回写 sourceLength 并清理失去作用文字的标记（只改属性不重建文本）
         private func normalizeTaskMetadata(after textView: NSTextView) {
             let previousSelection = textView.selectedRange()
             isProgrammaticChange = true
@@ -1087,7 +1304,6 @@ extension MacRichTextEditor {
             textView.setSelectedRange(MarkdownTextView.clampedRange(
                 adjusted, for: textView.editorStorage.length))
             lastSelectionLocation = textView.selectedRange().location
-            refreshTypingAttributes(for: textView)
         }
 
         private func applyTaskScope(taskId: String, to attributedText: NSMutableAttributedString) {
@@ -1115,11 +1331,8 @@ extension MacRichTextEditor {
             return removedRanges
         }
 
-        // MARK: - 转为任务（Phase E，与 iOS insertTaskMarks 同逻辑）
+        // MARK: - 转为任务
 
-        /// 在富文本中批量写入任务关系标记（提取面板创建任务成功后回调）。
-        /// 范围映射/重叠过滤复用共享的 MarkdownTextView.attributedTextByInsertingTaskMarks；
-        /// 同一段文字再次转任务时新 taskId 覆盖旧范围，同次编辑清掉失去作用文字的孤立标记。
         private func insertTaskMarks(_ insertions: [TaskMarkInsertion], on textView: NSTextView) {
             guard let mutable = MarkdownTextView.attributedTextByInsertingTaskMarks(
                 insertions,
@@ -1129,16 +1342,16 @@ extension MacRichTextEditor {
             refreshTaskSourceLengths(in: mutable)
             removeEmptyTaskMarkers(in: mutable)
 
-            performProgrammaticEdit(on: textView, actionName: String(localized: "转为任务")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(NSRange(location: mutable.length, length: 0))
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "转为任务"),
+                newSelection: NSRange(location: mutable.length, length: 0)
+            ) { storage in
+                storage.setAttributedString(mutable)
             }
-            lastSelectionLocation = textView.selectedRange().location
             refreshTypingAttributes(for: textView)
         }
 
-        /// 「转为任务」分流：有选中文字只转选中部分，无选中转整篇；
-        /// 面板弹窗与落库由父视图承接（onConvertToTask），编辑器只负责报告选区。
         private func convertToTask(on textView: NSTextView) {
             let selection = textView.selectedRange()
             guard selection.length > 0 else {
@@ -1186,7 +1399,7 @@ extension MacRichTextEditor {
             }
             for range in sourceRanges {
                 var userUnderlineRanges: [NSRange] = []
-                attributedText.enumerateAttribute(.macHoloUnderline, in: range, options: []) { value, subrange, _ in
+                attributedText.enumerateAttribute(.holoUnderline, in: range, options: []) { value, subrange, _ in
                     guard (value as? Bool) == true else { return }
                     userUnderlineRanges.append(subrange)
                 }
@@ -1201,7 +1414,6 @@ extension MacRichTextEditor {
             }
         }
 
-        /// 统一构造普通文字进入编辑器时的属性：保留当前输入格式并继承目标任务范围
         private func makeTaskAwareReplacement(
             _ string: String, range: NSRange, in textView: NSTextView
         ) -> NSAttributedString {
@@ -1215,7 +1427,7 @@ extension MacRichTextEditor {
             return NSAttributedString(string: string, attributes: attributes)
         }
 
-        // MARK: - 编辑器撤销桥
+        // MARK: - 编辑器撤销桥（局部区间变更 + 整体快照撤销）
 
         private func registerUndo(
             on textView: NSTextView,
@@ -1260,38 +1472,51 @@ extension MacRichTextEditor {
             undoManager?.disableUndoRegistration()
             isProgrammaticChange = true
             textView.editorStorage.setAttributedString(attributedText)
-            textView.setSelectedRange(MarkdownTextView.clampedRange(
-                selectedRange, for: attributedText.length))
-            lastSelectionLocation = textView.selectedRange().location
+            let safeSel = MarkdownTextView.clampedRange(selectedRange, for: attributedText.length)
+            textView.setSelectedRange(safeSel)
+            lastSelectionLocation = safeSel.location
+            lastKnownTextLength = textView.editorStorage.length
             isProgrammaticChange = false
             undoManager?.enableUndoRegistration()
 
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
             refreshTypingAttributes(for: textView)
             syncMarkdown(from: textView)
             updateTriggerState(textView)
             reportCaretRect(textView)
         }
 
-        @discardableResult
-        private func performProgrammaticEdit(
+        /// 对 `textView.editorStorage` 做局部区间修改并登记单步撤销，避免整篇 `setAttributedString`
+        /// 重建 TextKit 2 布局或触发系统光标浮标。
+        private func performTargetedEdit(
             on textView: NSTextView,
             actionName: String,
-            _ mutation: () -> Void
-        ) -> NSAttributedString {
+            newSelection: NSRange,
+            _ mutation: (NSTextStorage) -> Void
+        ) {
             let previousText = NSAttributedString(attributedString: textView.editorStorage)
             let previousSelection = textView.selectedRange()
+            let undoManager = textView.undoManager
 
+            undoManager?.disableUndoRegistration()
             isProgrammaticChange = true
-            mutation()
+            textView.editorStorage.beginEditing()
+            mutation(textView.editorStorage)
+            textView.editorStorage.endEditing()
+            let clamped = MarkdownTextView.clampedRange(newSelection, for: textView.editorStorage.length)
+            textView.setSelectedRange(clamped)
+            lastSelectionLocation = clamped.location
+            lastKnownTextLength = textView.editorStorage.length
             isProgrammaticChange = false
-            textView.scrollRangeToVisible(textView.selectedRange())
+            undoManager?.enableUndoRegistration()
 
+            textView.scrollRangeToVisible(clamped)
             registerUndo(
                 on: textView,
                 restoring: previousText,
                 selectedRange: previousSelection,
                 actionName: actionName)
-            return NSAttributedString(attributedString: textView.editorStorage)
+            updatePlaceholderVisibility(in: textView)
         }
 
         private func registerTypingUndo(
@@ -1302,6 +1527,8 @@ extension MacRichTextEditor {
             let previousExplicitBold = explicitBold
             let previousExplicitItalic = explicitItalic
             let previousExplicitUnderline = explicitUnderline
+            let previousExplicitStrikethrough = explicitStrikethrough
+            let previousExplicitInlineCode = explicitInlineCode
             let previousExplicitColorHex = explicitColorHex
             textView.undoManager?.registerUndo(withTarget: self) { [weak textView] coordinator in
                 guard let textView else { return }
@@ -1311,6 +1538,8 @@ extension MacRichTextEditor {
                     explicitBold: previousExplicitBold,
                     explicitItalic: previousExplicitItalic,
                     explicitUnderline: previousExplicitUnderline,
+                    explicitStrikethrough: previousExplicitStrikethrough,
+                    explicitInlineCode: previousExplicitInlineCode,
                     explicitColorHex: previousExplicitColorHex,
                     actionName: actionName)
             }
@@ -1323,6 +1552,8 @@ extension MacRichTextEditor {
             explicitBold: Bool?,
             explicitItalic: Bool?,
             explicitUnderline: Bool?,
+            explicitStrikethrough: Bool?,
+            explicitInlineCode: Bool?,
             explicitColorHex: String?,
             actionName: String
         ) {
@@ -1330,6 +1561,8 @@ extension MacRichTextEditor {
             let currentExplicitBold = self.explicitBold
             let currentExplicitItalic = self.explicitItalic
             let currentExplicitUnderline = self.explicitUnderline
+            let currentExplicitStrikethrough = self.explicitStrikethrough
+            let currentExplicitInlineCode = self.explicitInlineCode
             let currentExplicitColorHex = self.explicitColorHex
 
             textView.undoManager?.registerUndo(withTarget: self) { [weak textView] coordinator in
@@ -1340,6 +1573,8 @@ extension MacRichTextEditor {
                     explicitBold: currentExplicitBold,
                     explicitItalic: currentExplicitItalic,
                     explicitUnderline: currentExplicitUnderline,
+                    explicitStrikethrough: currentExplicitStrikethrough,
+                    explicitInlineCode: currentExplicitInlineCode,
                     explicitColorHex: currentExplicitColorHex,
                     actionName: actionName)
             }
@@ -1350,16 +1585,16 @@ extension MacRichTextEditor {
             self.explicitBold = explicitBold
             self.explicitItalic = explicitItalic
             self.explicitUnderline = explicitUnderline
+            self.explicitStrikethrough = explicitStrikethrough
+            self.explicitInlineCode = explicitInlineCode
             self.explicitColorHex = explicitColorHex
             textView.typingAttributes = typingAttributes
             undoManager?.enableUndoRegistration()
-            notifyFormatState(typingAttributes)
+            notifyFormatState(typingAttributes, textView: textView)
         }
 
         // MARK: - 语义剪贴板
 
-        /// 复制/剪切：选区触碰 Token 时展开到整段，序列化节点写入
-        /// 纯文本 + Holo 节点 JSON（与 iOS copyNodesToPasteboard 同一函数）
         func performSemanticCopy(in textView: NSTextView, range: NSRange, deletes: Bool) -> Bool {
             guard let expanded = expandedTokenRange(range, in: textView),
                   expanded.length > 0,
@@ -1379,10 +1614,8 @@ extension MacRichTextEditor {
             return true
         }
 
-        /// 粘贴：优先恢复 Holo 节点身份；外部富文本只取纯文字（不带入外部字体/颜色）
         func performPaste(in textView: NSTextView) -> Bool {
             let pasteboard = NSPasteboard.general
-            // 应用内结构化粘贴：恢复 @引用/#标签 身份，避免降级为普通文字
             if let data = pasteboard.data(forType: NSPasteboard.PasteboardType(
                 MarkdownTextView.semanticPasteboardType)),
                let json = String(data: data, encoding: .utf8),
@@ -1390,18 +1623,313 @@ extension MacRichTextEditor {
                pasteSemanticContent(nodes, in: textView) {
                 return true
             }
-            guard let string = pasteboard.string(forType: .string), !string.isEmpty else {
+
+            let imageDatas = extractPastedImageDatas(from: pasteboard)
+            if !imageDatas.isEmpty, let onPasteImages {
+                onPasteImages(imageDatas)
+                return true
+            }
+
+            guard let rawString = pasteboard.string(forType: .string), !rawString.isEmpty else {
                 return false
             }
-            return pastePlainText(string, in: textView)
+            let normalized = MarkdownEditingRules.normalizeLineEndings(rawString)
+            let requestedRange = MarkdownTextView.clampedRange(
+                textView.selectedRange(), for: textView.editorStorage.length)
+
+            // 代码块或行内代码内粘贴始终保留字面纯文本，不做链接包裹或 Markdown 重渲染
+            if isSelectionInsideCode(requestedRange, in: textView) {
+                return pastePlainText(normalized, in: textView)
+            }
+
+            if let urlString = MarkdownEditingRules.detectWebURL(in: normalized) {
+                return pasteSmartURL(urlString, in: textView)
+            }
+
+            switch MarkdownParser.classifyPasteMarkdown(normalized) {
+            case .plainText:
+                return pastePlainText(normalized, in: textView)
+            case .inlineMarkdown:
+                return pasteMarkdown(normalized, isBlock: false, in: textView)
+            case .blockMarkdown:
+                return pasteMarkdown(normalized, isBlock: true, in: textView)
+            }
+        }
+
+        func performPastePlainText(in textView: NSTextView) -> Bool {
+            let pasteboard = NSPasteboard.general
+            guard let rawString = pasteboard.string(forType: .string), !rawString.isEmpty else {
+                return false
+            }
+            return pastePlainText(
+                MarkdownEditingRules.normalizeLineEndings(rawString),
+                in: textView
+            )
+        }
+
+        /// 从剪贴板提取真实图片数据：优先本地图片文件，其次纯图像剪贴板（避开 Finder 图标与表格富文本缩略图）
+        private func extractPastedImageDatas(from pasteboard: NSPasteboard) -> [Data] {
+            if let fileURLs = pasteboard.readObjects(
+                forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]
+            ) as? [URL], !fileURLs.isEmpty {
+                let allImages = fileURLs.allSatisfy { url in
+                    if let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType {
+                        return type.conforms(to: .image)
+                    }
+                    return UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
+                }
+                if allImages {
+                    let datas = fileURLs.compactMap { try? Data(contentsOf: $0) }.filter { !$0.isEmpty }
+                    if !datas.isEmpty { return datas }
+                }
+                return []
+            }
+
+            let hasText = !(pasteboard.string(forType: .string)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .isEmpty ?? true)
+            guard !hasText else { return [] }
+
+            let imageTypes: [NSPasteboard.PasteboardType] = [
+                .png,
+                NSPasteboard.PasteboardType(UTType.jpeg.identifier),
+                NSPasteboard.PasteboardType(UTType.heic.identifier)
+            ]
+            for type in imageTypes {
+                if let data = pasteboard.data(forType: type), !data.isEmpty {
+                    return [data]
+                }
+            }
+            if let tiffData = pasteboard.data(forType: .tiff), !tiffData.isEmpty {
+                if let pngData = NSBitmapImageRep(data: tiffData)?
+                    .representation(using: .png, properties: [:]) {
+                    return [pngData]
+                }
+                return [tiffData]
+            }
+            return []
+        }
+
+        private func isSelectionInsideCode(_ range: NSRange, in textView: NSTextView) -> Bool {
+            let storage = textView.editorStorage
+            if (textView.typingAttributes[.holoCodeBlock] as? Bool) == true
+                || (textView.typingAttributes[.holoInlineCode] as? Bool) == true {
+                return true
+            }
+            guard storage.length > 0 else { return false }
+            if range.length > 0 {
+                var foundCode = false
+                storage.enumerateAttributes(in: range, options: []) { attrs, _, stop in
+                    if (attrs[.holoCodeBlock] as? Bool) == true
+                        || (attrs[.holoInlineCode] as? Bool) == true {
+                        foundCode = true
+                        stop.pointee = true
+                    }
+                }
+                return foundCode
+            }
+            let probes = [range.location, max(0, range.location - 1)]
+            for probe in probes where probe >= 0 && probe < storage.length {
+                let attrs = storage.attributes(at: probe, effectiveRange: nil)
+                if (attrs[.holoCodeBlock] as? Bool) == true {
+                    return true
+                }
+            }
+            return false
+        }
+
+        private func pasteSmartURL(_ urlString: String, in textView: NSTextView) -> Bool {
+            let requestedRange = MarkdownTextView.clampedRange(
+                textView.selectedRange(), for: textView.editorStorage.length)
+            let storage = textView.editorStorage
+
+            let canWrapSelection: Bool = {
+                guard requestedRange.length > 0 else { return false }
+                let overlapsToken = MarkdownTextView.tokenRanges(in: storage).contains {
+                    NSIntersectionRange($0, requestedRange).length > 0
+                }
+                if overlapsToken { return false }
+                var hasAttachment = false
+                storage.enumerateAttribute(.attachment, in: requestedRange, options: []) { value, _, stop in
+                    if value != nil {
+                        hasAttachment = true
+                        stop.pointee = true
+                    }
+                }
+                guard !hasAttachment else { return false }
+                let selectedText = (storage.string as NSString).substring(with: requestedRange)
+                return MarkdownEditingRules.canWrapSelectionAsLink(selectedText: selectedText)
+            }()
+
+            if canWrapSelection {
+                let selectedText = (storage.string as NSString).substring(with: requestedRange)
+                var attrs = storage.attributes(at: requestedRange.location, effectiveRange: nil)
+                attrs.removeValue(forKey: .holoColorHex)
+                attrs[.holoLinkURL] = urlString
+                if let taskId = taskIdForTextChange(range: requestedRange, in: storage) {
+                    attrs[.holoTaskId] = taskId
+                }
+                let resolved = MarkdownTextView.resolvedAttributes(from: attrs)
+                let replacement = NSAttributedString(string: selectedText, attributes: resolved)
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "粘贴链接"),
+                    newSelection: NSRange(location: requestedRange.location + replacement.length, length: 0)
+                ) { mutableStorage in
+                    mutableStorage.replaceCharacters(in: requestedRange, with: replacement)
+                    refreshTaskSourceLengths(in: mutableStorage)
+                    removeEmptyTaskMarkers(in: mutableStorage)
+                }
+            } else {
+                if handleTokenEditInterception(
+                    textView, range: requestedRange, replacementText: urlString) {
+                    return true
+                }
+                var attrs = textView.typingAttributes
+                attrs.removeValue(forKey: .holoColorHex)
+                attrs[.holoLinkURL] = urlString
+                if let taskId = taskIdForTextChange(range: requestedRange, in: storage) {
+                    attrs[.holoTaskId] = taskId
+                }
+                let resolved = MarkdownTextView.resolvedAttributes(from: attrs)
+                let replacement = NSAttributedString(string: urlString, attributes: resolved)
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "粘贴链接"),
+                    newSelection: NSRange(location: requestedRange.location + replacement.length, length: 0)
+                ) { mutableStorage in
+                    mutableStorage.replaceCharacters(in: requestedRange, with: replacement)
+                    refreshTaskSourceLengths(in: mutableStorage)
+                    removeEmptyTaskMarkers(in: mutableStorage)
+                }
+            }
+
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            refreshTypingAttributes(for: textView)
+            syncMarkdown(from: textView)
+            updateTriggerState(textView)
+            return true
+        }
+
+        private func pasteMarkdown(_ markdown: String, isBlock: Bool, in textView: NSTextView) -> Bool {
+            let pasteNodes = RichContentSerializer.nodes(fromPlainText: markdown)
+            let raw = MarkdownTextView.makeAttributedText(from: pasteNodes)
+            let styled = MacRichTextEditor.applyingMacHorizontalRuleAppearance(
+                to: MarkdownTextView.applyingEditorLineSpacing(to: raw))
+            guard styled.length > 0 else {
+                return pastePlainText(markdown, in: textView)
+            }
+
+            let mutable = NSMutableAttributedString(attributedString: styled)
+            let requestedRange = MarkdownTextView.clampedRange(
+                textView.selectedRange(), for: textView.editorStorage.length)
+            guard let baseTargetRange = expandedTokenRange(requestedRange, in: textView) else {
+                return true
+            }
+            var targetRange = baseTargetRange
+
+            let ns = textView.editorStorage.string as NSString
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: requestedRange.location)
+            if isBlock,
+               requestedRange.length == 0,
+               let parsed = parseEditorListLine(at: lineStart, in: textView.editorStorage),
+               parsed.content.isEmpty,
+               requestedRange.location == lineStart + parsed.prefixUTF16Length,
+               !(MarkdownParser.parse(markdown).children.first is ParagraphNode) {
+                targetRange = NSRange(location: lineStart, length: requestedRange.location - lineStart)
+            }
+
+            if !isBlock, lineStart < textView.editorStorage.length {
+                let lineAttrs = textView.editorStorage.attributes(at: lineStart, effectiveRange: nil)
+                let blockKeys: [NSAttributedString.Key] = [
+                    .holoHeadingLevel,
+                    .holoBlockquote,
+                    .holoChecklistState,
+                    .holoListIndentLevel,
+                    .paragraphStyle
+                ]
+                var inheritedBlock: [NSAttributedString.Key: Any] = [:]
+                for key in blockKeys {
+                    if let value = lineAttrs[key] {
+                        inheritedBlock[key] = value
+                    }
+                }
+                if !inheritedBlock.isEmpty {
+                    mutable.enumerateAttributes(
+                        in: NSRange(location: 0, length: mutable.length),
+                        options: []
+                    ) { attrs, subrange, _ in
+                        guard attrs[.holoTokenType] == nil else { return }
+                        var merged = attrs
+                        for (key, value) in inheritedBlock {
+                            merged[key] = value
+                        }
+                        mutable.setAttributes(
+                            MarkdownTextView.resolvedAttributes(from: merged),
+                            range: subrange
+                        )
+                    }
+                }
+            }
+
+            let intersectingTokens = MarkdownTextView.tokenRanges(in: textView.editorStorage).filter {
+                NSIntersectionRange($0, targetRange).length > 0
+            }
+            let replacesTaskMarker = intersectingTokens.contains { tokenRange in
+                guard let node = MarkdownTextView.makeTokenNode(
+                    from: textView.editorStorage.attributes(
+                        at: tokenRange.location, effectiveRange: nil)) else { return false }
+                if case .taskMark = node { return true }
+                return false
+            }
+            let destinationTaskId: String? = replacesTaskMarker
+                ? nil
+                : taskIdForTextChange(range: targetRange, in: textView.editorStorage)
+            if let destinationTaskId {
+                applyTaskScope(taskId: destinationTaskId, to: mutable)
+            }
+
+            let snapshotSource = NSAttributedString(attributedString: textView.editorStorage)
+            let expectedLengthAfterReplace = max(
+                0,
+                textView.editorStorage.length - targetRange.length + mutable.length
+            )
+            let baseEndLocation = targetRange.location + mutable.length
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "粘贴 Markdown"),
+                newSelection: NSRange(location: baseEndLocation, length: 0)
+            ) { storage in
+                removeTaskDecorations(for: intersectingTokens, from: snapshotSource, in: storage)
+                storage.replaceCharacters(in: targetRange, with: mutable)
+                if isBlock {
+                    renumberOrderedLists(in: storage, preserveFirstNumber: true)
+                }
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
+            }
+            let lengthDelta = textView.editorStorage.length - expectedLengthAfterReplace
+            if lengthDelta != 0 {
+                textView.setSelectedRange(MarkdownTextView.clampedRange(
+                    NSRange(location: baseEndLocation + lengthDelta, length: 0),
+                    for: textView.editorStorage.length
+                ))
+            }
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            refreshTypingAttributes(for: textView)
+            syncMarkdown(from: textView)
+            updateTriggerState(textView)
+            return true
         }
 
         private func pasteSemanticContent(_ nodes: [HoloContentNode], in textView: NSTextView) -> Bool {
             let pasteNodes = MarkdownTextView.clipboardSafeNodes(from: nodes)
             guard !pasteNodes.isEmpty else { return false }
 
-            let replacement = MarkdownTextView.applyingEditorLineSpacing(
-                to: MarkdownTextView.makeAttributedText(from: pasteNodes))
+            let replacement = MacRichTextEditor.applyingMacHorizontalRuleAppearance(
+                to: MarkdownTextView.applyingEditorLineSpacing(
+                    to: MarkdownTextView.makeAttributedText(from: pasteNodes)))
             let requestedRange = MarkdownTextView.clampedRange(
                 textView.selectedRange(), for: textView.editorStorage.length)
             guard let targetRange = expandedTokenRange(requestedRange, in: textView) else {
@@ -1426,18 +1954,18 @@ extension MacRichTextEditor {
                 applyTaskScope(taskId: destinationTaskId, to: taskAwareReplacement)
             }
 
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-            removeTaskDecorations(
-                for: intersectingTokens, from: textView.editorStorage, in: mutable)
-            mutable.replaceCharacters(in: targetRange, with: taskAwareReplacement)
-            refreshTaskSourceLengths(in: mutable)
-            removeEmptyTaskMarkers(in: mutable)
-            performProgrammaticEdit(on: textView, actionName: String(localized: "粘贴 Holo 内容")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(NSRange(
-                    location: targetRange.location + taskAwareReplacement.length, length: 0))
+            let snapshotSource = NSAttributedString(attributedString: textView.editorStorage)
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "粘贴 Holo 内容"),
+                newSelection: NSRange(location: targetRange.location + taskAwareReplacement.length, length: 0)
+            ) { storage in
+                removeTaskDecorations(for: intersectingTokens, from: snapshotSource, in: storage)
+                storage.replaceCharacters(in: targetRange, with: taskAwareReplacement)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
             }
-            lastSelectionLocation = textView.selectedRange().location
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
             refreshTypingAttributes(for: textView)
             syncMarkdown(from: textView)
             updateTriggerState(textView)
@@ -1452,14 +1980,14 @@ extension MacRichTextEditor {
                 return true
             }
             let replacement = makeTaskAwareReplacement(string, range: requestedRange, in: textView)
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-            mutable.replaceCharacters(in: requestedRange, with: replacement)
-            refreshTaskSourceLengths(in: mutable)
-            removeEmptyTaskMarkers(in: mutable)
-            performProgrammaticEdit(on: textView, actionName: String(localized: "粘贴文字")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(NSRange(
-                    location: requestedRange.location + replacement.length, length: 0))
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "粘贴文字"),
+                newSelection: NSRange(location: requestedRange.location + replacement.length, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: requestedRange, with: replacement)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
             }
             refreshTypingAttributes(for: textView)
             syncMarkdown(from: textView)
@@ -1479,17 +2007,39 @@ extension MacRichTextEditor {
             case .toggleBold:
                 toggleInlineStyle(on: textView, attribute: .holoBold, value: true)
             case .toggleItalic:
-                toggleInlineStyle(on: textView, attribute: .macHoloItalic, value: true)
+                toggleInlineStyle(on: textView, attribute: .holoItalic, value: true)
             case .toggleUnderline:
-                toggleInlineStyle(on: textView, attribute: .macHoloUnderline, value: true)
+                toggleInlineStyle(on: textView, attribute: .holoUnderline, value: true)
+            case .toggleStrikethrough:
+                toggleInlineStyle(on: textView, attribute: .holoStrikethrough, value: true)
+            case .toggleInlineCode:
+                toggleInlineStyle(on: textView, attribute: .holoInlineCode, value: true)
             case .setColor(let hex):
                 setInlineColor(hex: hex, on: textView)
+            case .setHeading(let level):
+                applyHeading(level: level, on: textView)
             case .insertUnorderedList:
-                insertAtLineStart("\u{2022} ", on: textView)
+                toggleBlockList(.unordered, on: textView)
             case .insertOrderedList:
-                insertAtLineStart("1. ", on: textView)
+                toggleBlockList(.ordered, on: textView)
+            case .toggleChecklist:
+                toggleBlockList(.checklist(isChecked: false), on: textView)
+            case .toggleBlockquote:
+                toggleBlockquote(on: textView)
+            case .insertHorizontalRule:
+                insertHorizontalRule(on: textView)
+            case .indentList:
+                adjustListIndentation(delta: 1, on: textView)
+            case .outdentList:
+                adjustListIndentation(delta: -1, on: textView)
+            case .clearFormatting:
+                clearFormatting(on: textView)
             case .insertText(let text):
                 insertPlain(text, on: textView)
+            case .insertVoiceTranscript(let submission):
+                insertPlain(submission.text, on: textView)
+            case .swapVoiceTranscript, .dismissVoiceReplacement:
+                break
             case .insertTriggerCharacter(let character):
                 insertTriggerCharacter(character, on: textView)
             case .insertTagToken(let id, let displayPath):
@@ -1506,7 +2056,7 @@ extension MacRichTextEditor {
                 convertToTask(on: textView)
             case .removeSelectedToken:
                 removeSelectedToken(on: textView)
-            case .dismissSuggestion:
+            case .dismissSuggestion, .dismissTrigger:
                 dismissSuggestion()
             }
 
@@ -1532,33 +2082,37 @@ extension MacRichTextEditor {
                 ) { _, new in new }
             }
 
-            if let bold = explicitBold {
-                if bold {
-                    typingAttributes[.holoBold] = true
-                } else {
-                    typingAttributes.removeValue(forKey: .holoBold)
+            // 光标位于空行或行首时也继承该行既有段落块级属性
+            let ns = textView.editorStorage.string as NSString
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: location)
+            if lineStart < textView.editorStorage.length {
+                let lineAttrs = textView.editorStorage.attributes(at: lineStart, effectiveRange: nil)
+                if let headingLevel = lineAttrs[.holoHeadingLevel] as? Int, (1...3).contains(headingLevel) {
+                    typingAttributes[.holoHeadingLevel] = headingLevel
                 }
-            }
-            if let italic = explicitItalic {
-                if italic {
-                    typingAttributes[.macHoloItalic] = true
-                } else {
-                    typingAttributes.removeValue(forKey: .macHoloItalic)
+                if (lineAttrs[.holoBlockquote] as? Bool) == true {
+                    typingAttributes[.holoBlockquote] = true
                 }
-            }
-            if let underline = explicitUnderline {
-                if underline {
-                    typingAttributes[.macHoloUnderline] = true
-                } else {
-                    typingAttributes.removeValue(forKey: .macHoloUnderline)
+                if let isChecked = lineAttrs[.holoChecklistState] as? Bool {
+                    typingAttributes[.holoChecklistState] = isChecked
                 }
-            }
-            if let colorHex = explicitColorHex {
-                typingAttributes[.holoColorHex] = colorHex
-                typingAttributes[.foregroundColor] = MarkdownTextView.resolvedTextColor(for: colorHex)
+                if let indentLevel = lineAttrs[.holoListIndentLevel] as? Int, indentLevel > 0 {
+                    typingAttributes[.holoListIndentLevel] = indentLevel
+                }
+                if let pStyle = lineAttrs[.paragraphStyle] as? NSParagraphStyle {
+                    typingAttributes[.paragraphStyle] = pStyle
+                }
             }
 
-            // 打字属性携带编辑态行距；任务范围带进组字属性（中文提交后继续显示下划线）
+            applyExplicitBool(explicitBold, key: .holoBold, to: &typingAttributes)
+            applyExplicitBool(explicitItalic, key: .holoItalic, to: &typingAttributes)
+            applyExplicitBool(explicitUnderline, key: .holoUnderline, to: &typingAttributes)
+            applyExplicitBool(explicitStrikethrough, key: .holoStrikethrough, to: &typingAttributes)
+            applyExplicitBool(explicitInlineCode, key: .holoInlineCode, to: &typingAttributes)
+            if let colorHex = explicitColorHex {
+                typingAttributes[.holoColorHex] = colorHex
+            }
+
             typingAttributes.removeValue(forKey: .holoTaskId)
             typingAttributes.removeValue(forKey: .holoTaskSourceLength)
             if let taskId = taskIdForTextChange(
@@ -1566,10 +2120,8 @@ extension MacRichTextEditor {
                 typingAttributes[.holoTaskId] = taskId
                 typingAttributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
             }
-            typingAttributes[.font] = MarkdownTextView.font(from: typingAttributes)
-            if typingAttributes[.foregroundColor] == nil {
-                typingAttributes[.foregroundColor] = MarkdownTextView.baseTextColor
-            }
+
+            typingAttributes = MarkdownTextView.resolvedAttributes(from: typingAttributes)
             if let paragraphStyle = typingAttributes[.paragraphStyle] as? NSParagraphStyle,
                let mutableStyle = paragraphStyle.mutableCopy() as? NSMutableParagraphStyle,
                let typingFont = typingAttributes[.font] as? NSFont {
@@ -1577,18 +2129,66 @@ extension MacRichTextEditor {
                 typingAttributes[.paragraphStyle] = mutableStyle
             }
             textView.typingAttributes = typingAttributes
-            notifyFormatState(typingAttributes)
+            ThoughtEditorAppearance.applyTypingAttributes(presentationStyle, to: textView)
+            notifyFormatState(textView.typingAttributes, textView: textView)
         }
 
-        private func notifyFormatState(_ typingAttributes: [NSAttributedString.Key: Any]) {
+        private func applyExplicitBool(
+            _ value: Bool?,
+            key: NSAttributedString.Key,
+            to attrs: inout [NSAttributedString.Key: Any]
+        ) {
+            guard let value else { return }
+            if value {
+                attrs[key] = true
+            } else {
+                attrs.removeValue(forKey: key)
+            }
+        }
+
+        private func notifyFormatState(
+            _ typingAttributes: [NSAttributedString.Key: Any],
+            textView: NSTextView? = nil
+        ) {
+            var activeListKind: ActiveListKind? = nil
+            var headingLevel = typingAttributes[.holoHeadingLevel] as? Int
+            var isBlockquote = (typingAttributes[.holoBlockquote] as? Bool) == true
+
+            if let textView {
+                let ns = textView.editorStorage.string as NSString
+                let loc = min(textView.selectedRange().location, ns.length)
+                let lineStart = MarkdownTextView.lineStart(in: ns, before: loc)
+                let lineRange = fullLineRange(at: lineStart, in: ns)
+                if lineRange.length > 0 {
+                    let lineAttrs = textView.editorStorage.attributes(at: lineStart, effectiveRange: nil)
+                    if let h = lineAttrs[.holoHeadingLevel] as? Int { headingLevel = h }
+                    if (lineAttrs[.holoBlockquote] as? Bool) == true { isBlockquote = true }
+                    if let parsed = parseEditorListLine(at: lineStart, in: textView.editorStorage) {
+                        switch parsed.kind {
+                        case .unordered: activeListKind = .unordered
+                        case .ordered: activeListKind = .ordered
+                        case .checklist: activeListKind = .checklist
+                        }
+                    } else if lineAttrs[.holoChecklistState] != nil {
+                        activeListKind = .checklist
+                    }
+                }
+            }
+
             formatState = TypingFormatState(
                 isBold: (typingAttributes[.holoBold] as? Bool) == true,
-                isItalic: (typingAttributes[.macHoloItalic] as? Bool) == true,
-                isUnderline: (typingAttributes[.macHoloUnderline] as? Bool) == true,
-                colorHex: typingAttributes[.holoColorHex] as? String)
+                isItalic: (typingAttributes[.holoItalic] as? Bool) == true,
+                isUnderline: (typingAttributes[.holoUnderline] as? Bool) == true,
+                isStrikethrough: (typingAttributes[.holoStrikethrough] as? Bool) == true,
+                isInlineCode: (typingAttributes[.holoInlineCode] as? Bool) == true,
+                colorHex: typingAttributes[.holoColorHex] as? String,
+                headingLevel: headingLevel,
+                activeListKind: activeListKind,
+                isBlockquote: isBlockquote
+            )
         }
 
-        // MARK: - 行内格式
+        // MARK: - 行内格式（修多 run 串味 + 粘滞修复）
 
         private func toggleInlineStyle(
             on textView: NSTextView, attribute: NSAttributedString.Key, value: Bool
@@ -1605,16 +2205,15 @@ extension MacRichTextEditor {
                 } else {
                     typingAttributes[attribute] = value
                 }
-                typingAttributes[.font] = MarkdownTextView.font(from: typingAttributes)
-                if typingAttributes[.foregroundColor] == nil {
-                    typingAttributes[.foregroundColor] = MarkdownTextView.baseTextColor
-                }
+                typingAttributes = MarkdownTextView.resolvedAttributes(from: typingAttributes)
                 textView.typingAttributes = typingAttributes
 
                 if attribute == .holoBold { explicitBold = !isActive }
-                if attribute == .macHoloItalic { explicitItalic = !isActive }
-                if attribute == .macHoloUnderline { explicitUnderline = !isActive }
-                notifyFormatState(typingAttributes)
+                if attribute == .holoItalic { explicitItalic = !isActive }
+                if attribute == .holoUnderline { explicitUnderline = !isActive }
+                if attribute == .holoStrikethrough { explicitStrikethrough = !isActive }
+                if attribute == .holoInlineCode { explicitInlineCode = !isActive }
+                notifyFormatState(typingAttributes, textView: textView)
                 registerTypingUndo(
                     on: textView,
                     restoring: previousTypingAttributes,
@@ -1622,35 +2221,34 @@ extension MacRichTextEditor {
                 return
             }
 
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-            // Token 是语义整体：跨 Token 选区只处理普通文字子区间
             let editableRanges = MarkdownTextView.nonTokenRanges(
-                in: safeRange, attributedText: mutable)
+                in: safeRange, attributedText: textView.editorStorage)
             guard !editableRanges.isEmpty else {
                 refreshTypingAttributes(for: textView)
                 return
             }
             let shouldEnable = editableRanges.contains {
-                !MarkdownTextView.rangeHasAttribute(attribute, in: mutable, range: $0)
+                !MarkdownTextView.rangeHasAttribute(attribute, in: textView.editorStorage, range: $0)
             }
 
-            mutable.beginEditing()
-            for range in editableRanges {
-                let attrs = mutable.attributes(at: range.location, effectiveRange: nil)
-                var updated = attrs
-                if shouldEnable {
-                    updated[attribute] = value
-                } else {
-                    updated.removeValue(forKey: attribute)
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "修改文字样式"),
+                newSelection: safeRange
+            ) { storage in
+                for range in editableRanges {
+                    storage.enumerateAttributes(in: range, options: []) { attrs, subrange, _ in
+                        var updated = attrs
+                        if shouldEnable {
+                            updated[attribute] = value
+                        } else {
+                            updated.removeValue(forKey: attribute)
+                        }
+                        MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                    }
                 }
-                MarkdownTextView.applyResolvedAttributes(updated, to: mutable, range: range)
             }
-            mutable.endEditing()
-
-            performProgrammaticEdit(on: textView, actionName: String(localized: "修改文字样式")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(safeRange)
-            }
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
             refreshTypingAttributes(for: textView)
         }
 
@@ -1677,20 +2275,64 @@ extension MacRichTextEditor {
             }
             explicitColorHex = nil
 
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-            mutable.beginEditing()
-            for range in editableRanges {
-                let attrs = mutable.attributes(at: range.location, effectiveRange: nil)
-                var updated = attrs
-                updated[.holoColorHex] = hex
-                MarkdownTextView.applyResolvedAttributes(updated, to: mutable, range: range)
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "修改文字颜色"),
+                newSelection: safeRange
+            ) { storage in
+                for range in editableRanges {
+                    storage.enumerateAttributes(in: range, options: []) { attrs, subrange, _ in
+                        var updated = attrs
+                        updated[.holoColorHex] = hex
+                        MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                    }
+                }
             }
-            mutable.endEditing()
+            refreshTypingAttributes(for: textView)
+        }
 
-            performProgrammaticEdit(on: textView, actionName: String(localized: "修改文字颜色")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(safeRange)
+        private func clearFormatting(on textView: NSTextView) {
+            let safeRange = MarkdownTextView.clampedRange(
+                textView.selectedRange(), for: textView.editorStorage.length)
+            if safeRange.length == 0 {
+                clearExplicitOverrides()
+                let cleared = MarkdownTextView.resolvedAttributes(from: MarkdownTextView.baseAttributes)
+                textView.typingAttributes = cleared
+                ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                notifyFormatState(textView.typingAttributes, textView: textView)
+                return
             }
+
+            let editableRanges = MarkdownTextView.nonTokenRanges(
+                in: safeRange, attributedText: textView.editorStorage)
+            guard !editableRanges.isEmpty else { return }
+
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "清除格式"),
+                newSelection: safeRange
+            ) { storage in
+                for range in editableRanges {
+                    storage.enumerateAttributes(in: range, options: []) { attrs, subrange, _ in
+                        var updated = attrs
+                        for key in [
+                            NSAttributedString.Key.holoBold,
+                            .holoItalic,
+                            .holoUnderline,
+                            .holoStrikethrough,
+                            .holoInlineCode,
+                            .holoColorHex,
+                            .holoHeadingLevel,
+                            .holoBlockquote
+                        ] {
+                            updated.removeValue(forKey: key)
+                        }
+                        MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                    }
+                }
+            }
+            clearExplicitOverrides()
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
             refreshTypingAttributes(for: textView)
         }
 
@@ -1698,262 +2340,1075 @@ extension MacRichTextEditor {
             let safeRange = MarkdownTextView.clampedRange(
                 textView.selectedRange(), for: textView.editorStorage.length)
             let insertion = makeTaskAwareReplacement(string, range: safeRange, in: textView)
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-            mutable.replaceCharacters(in: safeRange, with: insertion)
-            performProgrammaticEdit(on: textView, actionName: String(localized: "插入文字")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(NSRange(
-                    location: safeRange.location + insertion.length, length: 0))
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "插入文字"),
+                newSelection: NSRange(location: safeRange.location + insertion.length, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: safeRange, with: insertion)
             }
             refreshTypingAttributes(for: textView)
         }
 
-        // MARK: - 列表
+        // MARK: - 实时 Markdown 块级 / 行内触发
 
-        private enum ListKind: Equatable {
-            case unordered
-            case ordered
-        }
-
-        private struct ExistingListPrefix {
-            let range: NSRange
-            let kind: ListKind
-        }
-
-        private struct ListEdit {
-            let range: NSRange
-            let newLength: Int
-        }
-
-        private func existingListPrefix(in text: NSString, at lineStart: Int) -> ExistingListPrefix? {
-            guard lineStart <= text.length else { return nil }
-            let remainingLength = text.length - lineStart
-            let newlineRange = text.range(
-                of: "\n", options: [], range: NSRange(location: lineStart, length: remainingLength))
-            let lineEnd = newlineRange.location == NSNotFound ? text.length : newlineRange.location
-            let line = text.substring(
-                with: NSRange(location: lineStart, length: max(0, lineEnd - lineStart)))
-
-            if let match = Self.listPrefixMatch(pattern: "^[\\-\\*\u{2022}] ", in: line) {
-                return ExistingListPrefix(
-                    range: NSRange(location: lineStart, length: match.length), kind: .unordered)
-            }
-            if let match = Self.listPrefixMatch(pattern: "^(\\d+)\\. ", in: line) {
-                return ExistingListPrefix(
-                    range: NSRange(location: lineStart, length: match.length), kind: .ordered)
-            }
-            return nil
-        }
-
-        /// 回车列表续行 / 空列表项退出列表。返回 true 表示已拦截（不再插入原生换行）。
-        private func handleListContinuation(
-            in textView: NSTextView, insertLocation: Int, taskId: String?
+        private func handleBlockSpaceTrigger(
+            in textView: NSTextView,
+            insertLocation: Int,
+            taskId: String?
         ) -> Bool {
-            let currentText = textView.editorStorage.string as NSString
-            let lineStart = MarkdownTextView.lineStart(in: currentText, before: insertLocation)
-            let lineLength = max(0, insertLocation - lineStart)
-            let currentLine = currentText.substring(
-                with: NSRange(location: lineStart, length: lineLength))
+            let ns = textView.editorStorage.string as NSString
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: insertLocation)
+            let lineRange = fullLineRange(at: lineStart, in: ns)
+            let beforeLength = max(0, insertLocation - lineStart)
+            let lineBeforeCaret = ns.substring(with: NSRange(location: lineStart, length: beforeLength))
 
-            // 无序列表（- * • 三种前缀）
-            if let match = Self.listPrefixMatch(pattern: "^[\\-\\*\u{2022}] ", in: currentLine) {
-                let contentAfterPrefix = String(
-                    currentLine.dropFirst(match.length)).trimmingCharacters(in: .whitespaces)
+            guard let trigger = MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: lineBeforeCaret) else {
+                return false
+            }
 
-                let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-                if contentAfterPrefix.isEmpty {
-                    // 空列表项：退出列表
-                    mutable.deleteCharacters(in: NSRange(location: lineStart, length: lineLength))
-                    mutable.insert(
-                        NSAttributedString(
-                            string: "\n", attributes: textView.typingAttributes),
-                        at: lineStart)
-                    refreshTaskSourceLengths(in: mutable)
-                    removeEmptyTaskMarkers(in: mutable)
-                    performProgrammaticEdit(on: textView, actionName: String(localized: "退出无序列表")) {
-                        textView.editorStorage.setAttributedString(mutable)
-                        textView.setSelectedRange(NSRange(location: lineStart + 1, length: 0))
-                    }
-                } else {
-                    // 续行：新行 + 圆点前缀
-                    let prefixAttrs = MarkdownTextView.resolvedAttributes(from: textView.typingAttributes)
-                    mutable.insert(
-                        NSAttributedString(string: "\n\u{2022} ", attributes: prefixAttrs),
-                        at: insertLocation)
-                    refreshTaskSourceLengths(in: mutable)
-                    removeEmptyTaskMarkers(in: mutable)
-                    performProgrammaticEdit(on: textView, actionName: String(localized: "续写无序列表")) {
-                        textView.editorStorage.setAttributedString(mutable)
-                        textView.setSelectedRange(NSRange(location: insertLocation + 3, length: 0))
-                    }
+            switch trigger {
+            case .unorderedList(let len):
+                let replaceRange = NSRange(location: insertLocation - len, length: len)
+                var prefixAttrs = MarkdownTextView.resolvedAttributes(from: textView.typingAttributes)
+                prefixAttrs[.foregroundColor] = MarkdownTextView.baseSecondaryColor
+                prefixAttrs[.holoListIndentLevel] = 0
+                prefixAttrs[.paragraphStyle] = MarkdownTextView.paragraphStyle(forList: true, indentLevel: 0)
+                if let taskId {
+                    prefixAttrs[.holoTaskId] = taskId
+                    prefixAttrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
                 }
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "无序列表"),
+                    newSelection: NSRange(location: replaceRange.location + 2, length: 0)
+                ) { storage in
+                    storage.replaceCharacters(
+                        in: replaceRange,
+                        with: NSAttributedString(string: "\u{2022} ", attributes: prefixAttrs))
+                    let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    storage.addAttributes([
+                        .holoListIndentLevel: 0,
+                        .paragraphStyle: MarkdownTextView.paragraphStyle(forList: true, indentLevel: 0)
+                    ], range: updatedLine)
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+
+            case .orderedList(let startNumber, let len):
+                let replaceRange = NSRange(location: insertLocation - len, length: len)
+                let visiblePrefix = "\(startNumber). "
+                var prefixAttrs = MarkdownTextView.resolvedAttributes(from: textView.typingAttributes)
+                prefixAttrs[.foregroundColor] = MarkdownTextView.baseSecondaryColor
+                prefixAttrs[.holoListIndentLevel] = 0
+                prefixAttrs[.paragraphStyle] = MarkdownTextView.paragraphStyle(forList: true, indentLevel: 0)
+                if let taskId {
+                    prefixAttrs[.holoTaskId] = taskId
+                    prefixAttrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                }
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "有序列表"),
+                    newSelection: NSRange(location: replaceRange.location + (visiblePrefix as NSString).length, length: 0)
+                ) { storage in
+                    storage.replaceCharacters(
+                        in: replaceRange,
+                        with: NSAttributedString(string: visiblePrefix, attributes: prefixAttrs))
+                    let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    storage.addAttributes([
+                        .holoListIndentLevel: 0,
+                        .paragraphStyle: MarkdownTextView.paragraphStyle(forList: true, indentLevel: 0)
+                    ], range: updatedLine)
+                    renumberOrderedLists(in: storage, preserveFirstNumber: true)
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+
+            case .checklist(let isChecked, let indentLevel, let len):
+                let replaceRange = NSRange(location: insertLocation - len, length: len)
+                let boxPrefix = isChecked ? "☑ " : "☐ "
+                let existingIndent = (lineStart < textView.editorStorage.length
+                    ? (textView.editorStorage.attribute(.holoListIndentLevel, at: lineStart, effectiveRange: nil) as? Int)
+                    : nil) ?? 0
+                let effectiveIndent = max(indentLevel, existingIndent)
+                let pStyle = MarkdownTextView.paragraphStyle(forList: true, indentLevel: effectiveIndent)
+                var boxAttrs = MarkdownTextView.resolvedAttributes(from: textView.typingAttributes)
+                boxAttrs[.holoChecklistState] = isChecked
+                boxAttrs[.holoListIndentLevel] = effectiveIndent
+                boxAttrs[.paragraphStyle] = pStyle
+                boxAttrs[.strikethroughStyle] = 0
+                boxAttrs[.foregroundColor] = isChecked ? MarkdownTextView.linkTextColor : MarkdownTextView.baseSecondaryColor
+                if let taskId {
+                    boxAttrs[.holoTaskId] = taskId
+                    boxAttrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                }
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "待办列表"),
+                    newSelection: NSRange(location: replaceRange.location + (boxPrefix as NSString).length, length: 0)
+                ) { storage in
+                    storage.replaceCharacters(
+                        in: replaceRange,
+                        with: NSAttributedString(string: boxPrefix, attributes: boxAttrs))
+                    let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    storage.addAttributes([
+                        .holoChecklistState: isChecked,
+                        .holoListIndentLevel: effectiveIndent,
+                        .paragraphStyle: pStyle
+                    ], range: updatedLine)
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+
+            case .heading(let level, let len):
+                let replaceRange = NSRange(location: insertLocation - len, length: len)
+                let pStyle = MarkdownTextView.paragraphStyle(forHeadingLevel: level)
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "设置标题"),
+                    newSelection: NSRange(location: replaceRange.location, length: 0)
+                ) { storage in
+                    storage.deleteCharacters(in: replaceRange)
+                    let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    if updatedLine.length > 0 {
+                        storage.enumerateAttributes(in: updatedLine, options: []) { attrs, subrange, _ in
+                            var updated = attrs
+                            updated[.holoHeadingLevel] = level
+                            updated[.paragraphStyle] = pStyle
+                            updated.removeValue(forKey: .holoBlockquote)
+                            updated.removeValue(forKey: .holoListIndentLevel)
+                            updated.removeValue(forKey: .holoChecklistState)
+                            MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                        }
+                    }
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+                // # 触发过标签浮层时立即收起
+                activeTrigger = nil
+                publishTrigger(nil)
+                var typing = textView.typingAttributes
+                typing[.holoHeadingLevel] = level
+                typing[.paragraphStyle] = pStyle
+                typing = MarkdownTextView.resolvedAttributes(from: typing)
+                textView.typingAttributes = typing
+                ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                notifyFormatState(textView.typingAttributes, textView: textView)
+                syncMarkdown(from: textView)
+                return true
+
+            case .blockquote(let len):
+                let replaceRange = NSRange(location: insertLocation - len, length: len)
+                let pStyle = MarkdownTextView.paragraphStyle(forBlockquote: true)
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "引用块"),
+                    newSelection: NSRange(location: replaceRange.location, length: 0)
+                ) { storage in
+                    storage.deleteCharacters(in: replaceRange)
+                    let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    if updatedLine.length > 0 {
+                        storage.enumerateAttributes(in: updatedLine, options: []) { attrs, subrange, _ in
+                            var updated = attrs
+                            updated[.holoBlockquote] = true
+                            updated[.paragraphStyle] = pStyle
+                            updated.removeValue(forKey: .holoHeadingLevel)
+                            MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                        }
+                    }
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+                var typing = textView.typingAttributes
+                typing[.holoBlockquote] = true
+                typing[.paragraphStyle] = pStyle
+                typing = MarkdownTextView.resolvedAttributes(from: typing)
+                textView.typingAttributes = typing
+                notifyFormatState(textView.typingAttributes, textView: textView)
                 syncMarkdown(from: textView)
                 return true
             }
 
-            // 有序列表
-            if let match = Self.listPrefixMatch(pattern: "^(\\d+)\\. ", in: currentLine),
-               match.numberValue != nil {
-                let prefixEnd = currentLine.index(
-                    currentLine.startIndex, offsetBy: match.length,
-                    limitedBy: currentLine.endIndex) ?? currentLine.endIndex
-                let contentAfterPrefix = String(currentLine[prefixEnd...])
-                    .trimmingCharacters(in: .whitespaces)
+            // 列表触发时也清理空行残留样式并同步
+            if lineRange.length == 0 {
+                clearExplicitOverrides()
+            }
+            refreshTypingAttributes(for: textView)
+            syncMarkdown(from: textView)
+            updateTriggerState(textView)
+            return true
+        }
 
-                let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
-                if contentAfterPrefix.isEmpty {
-                    mutable.deleteCharacters(in: NSRange(location: lineStart, length: lineLength))
-                    mutable.insert(
-                        NSAttributedString(
-                            string: "\n", attributes: textView.typingAttributes),
-                        at: lineStart)
-                    refreshTaskSourceLengths(in: mutable)
-                    removeEmptyTaskMarkers(in: mutable)
-                    performProgrammaticEdit(on: textView, actionName: String(localized: "退出有序列表")) {
-                        textView.editorStorage.setAttributedString(mutable)
-                        textView.setSelectedRange(NSRange(location: lineStart + 1, length: 0))
-                    }
-                } else {
-                    let nextNumber = (match.numberValue ?? 0) + 1
-                    let prefixAttrs = MarkdownTextView.resolvedAttributes(from: textView.typingAttributes)
-                    let newPrefix = "\n\(nextNumber). "
-                    mutable.insert(
-                        NSAttributedString(string: newPrefix, attributes: prefixAttrs),
-                        at: insertLocation)
-                    refreshTaskSourceLengths(in: mutable)
-                    removeEmptyTaskMarkers(in: mutable)
-                    performProgrammaticEdit(on: textView, actionName: String(localized: "续写有序列表")) {
-                        textView.editorStorage.setAttributedString(mutable)
-                        textView.setSelectedRange(NSRange(
-                            location: insertLocation + (newPrefix as NSString).length, length: 0))
-                    }
-                }
-                syncMarkdown(from: textView)
-                return true
+        private func handleInlineMarkdownTrigger(
+            in textView: NSTextView,
+            insertLocation: Int,
+            insertedChar: String,
+            taskId: String?
+        ) -> Bool {
+            let typing = textView.typingAttributes
+            if (typing[.holoInlineCode] as? Bool) == true || (typing[.holoCodeBlock] as? Bool) == true {
+                return false
             }
 
+            let ns = textView.editorStorage.string as NSString
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: insertLocation)
+            let beforeLength = max(0, insertLocation - lineStart)
+            let lineBeforeCaret = ns.substring(with: NSRange(location: lineStart, length: beforeLength))
+
+            guard let trigger = MarkdownEditingRules.detectInlineTrigger(
+                lineBeforeCaret: lineBeforeCaret,
+                insertedChar: insertedChar
+            ) else {
+                return false
+            }
+
+            let replaceUTF16Length: Int
+            let content: String
+            let formatKey: NSAttributedString.Key
+            switch trigger {
+            case .bold(let len, let text):
+                replaceUTF16Length = len; content = text; formatKey = .holoBold
+            case .italic(let len, let text):
+                replaceUTF16Length = len; content = text; formatKey = .holoItalic
+            case .underline(let len, let text):
+                replaceUTF16Length = len; content = text; formatKey = .holoUnderline
+            case .strikethrough(let len, let text):
+                replaceUTF16Length = len; content = text; formatKey = .holoStrikethrough
+            case .inlineCode(let len, let text):
+                replaceUTF16Length = len; content = text; formatKey = .holoInlineCode
+            }
+
+            let replaceStart = insertLocation - replaceUTF16Length
+            guard replaceStart >= lineStart else { return false }
+            let replaceRange = NSRange(location: replaceStart, length: replaceUTF16Length)
+
+            var attrs = textView.typingAttributes
+            attrs[formatKey] = true
             if let taskId {
-                prepareTaskTypingAttributes(taskId: taskId, on: textView)
+                attrs[.holoTaskId] = taskId
+                attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
             }
+            let styled = NSAttributedString(string: content, attributes: MarkdownTextView.resolvedAttributes(from: attrs))
+            let newCaret = replaceStart + styled.length
+
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "行内格式"),
+                newSelection: NSRange(location: newCaret, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: replaceRange, with: styled)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
+            }
+
+            // 闭合后关闭后续输入态的该格式开关，避免把用户困在粗体/代码里
+            var nextTyping = textView.typingAttributes
+            nextTyping.removeValue(forKey: formatKey)
+            if formatKey == .holoBold { explicitBold = false }
+            if formatKey == .holoItalic { explicitItalic = false }
+            if formatKey == .holoUnderline { explicitUnderline = false }
+            if formatKey == .holoStrikethrough { explicitStrikethrough = false }
+            if formatKey == .holoInlineCode { explicitInlineCode = false }
+            textView.typingAttributes = MarkdownTextView.resolvedAttributes(from: nextTyping)
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            notifyFormatState(textView.typingAttributes, textView: textView)
+            syncMarkdown(from: textView)
+            return true
+        }
+
+        // MARK: - 回车续行 / 退出块 / 分割线
+
+        /// 返回 true 表示已接管回车（调用方应拦截原生换行）；返回 false 表示放行普通换行。
+        private func handleReturnKey(
+            in textView: NSTextView,
+            affectedRange: NSRange,
+            taskId: String?
+        ) -> Bool {
+            let ns = textView.editorStorage.string as NSString
+            let insertLocation = affectedRange.location
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: insertLocation)
+            let lineRange = fullLineRange(at: lineStart, in: ns)
+            let fullLineText = ns.substring(with: lineRange)
+
+            // 1. 分割线 --- / *** / ___ + 回车
+            if affectedRange.length == 0,
+               insertLocation == NSMaxRange(lineRange),
+               MarkdownEditingRules.isHorizontalRuleTrigger(line: fullLineText) {
+                var hrAttrs = MarkdownTextView.baseAttributes
+                hrAttrs[.holoHorizontalRule] = true
+                hrAttrs[.foregroundColor] = NSColor.clear
+                let replacement = NSMutableAttributedString(string: "────────────", attributes: hrAttrs)
+                replacement.append(NSAttributedString(string: "\n", attributes: MarkdownTextView.baseAttributes))
+
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "插入分割线"),
+                    newSelection: NSRange(location: lineRange.location + replacement.length, length: 0)
+                ) { storage in
+                    storage.replaceCharacters(in: lineRange, with: replacement)
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+                clearExplicitOverrides()
+                ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                refreshTypingAttributes(for: textView)
+                syncMarkdown(from: textView)
+                return true
+            }
+
+            let lineAttrs: [NSAttributedString.Key: Any] = lineStart < ns.length
+                ? textView.editorStorage.attributes(at: lineStart, effectiveRange: nil)
+                : textView.typingAttributes
+
+            // 2. 标题行回车 → 新行复位为正文
+            let isHeading = (lineAttrs[.holoHeadingLevel] as? Int) != nil
+                || (textView.typingAttributes[.holoHeadingLevel] as? Int) != nil
+            if isHeading {
+                var newAttrs = MarkdownTextView.baseAttributes
+                if let taskId {
+                    newAttrs[.holoTaskId] = taskId
+                    newAttrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                }
+                let newline = NSAttributedString(string: "\n", attributes: MarkdownTextView.resolvedAttributes(from: newAttrs))
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "换行"),
+                    newSelection: NSRange(location: affectedRange.location + 1, length: 0)
+                ) { storage in
+                    storage.replaceCharacters(in: affectedRange, with: newline)
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+                clearExplicitOverrides()
+                var nextTyping = MarkdownTextView.resolvedAttributes(from: newAttrs)
+                nextTyping.removeValue(forKey: .holoHeadingLevel)
+                textView.typingAttributes = nextTyping
+                ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                notifyFormatState(textView.typingAttributes, textView: textView)
+                syncMarkdown(from: textView)
+                return true
+            }
+
+            // 3. 引用块回车 → 非空续写引用；空引用退出引用块
+            let isBlockquote = (lineAttrs[.holoBlockquote] as? Bool) == true
+                || (textView.typingAttributes[.holoBlockquote] as? Bool) == true
+            if isBlockquote {
+                if fullLineText.trimmingCharacters(in: .whitespaces).isEmpty {
+                    let normalStyle = MarkdownTextView.paragraphStyle(forBlockquote: false)
+                    var resetTyping = MarkdownTextView.baseAttributes
+                    resetTyping[.paragraphStyle] = normalStyle
+                    performTargetedEdit(
+                        on: textView,
+                        actionName: String(localized: "退出引用"),
+                        newSelection: NSRange(location: lineStart, length: 0)
+                    ) { storage in
+                        if lineRange.length > 0 {
+                            storage.removeAttribute(.holoBlockquote, range: lineRange)
+                            storage.addAttribute(.paragraphStyle, value: normalStyle, range: lineRange)
+                            storage.addAttribute(.foregroundColor, value: MarkdownTextView.baseTextColor, range: lineRange)
+                        }
+                    }
+                    clearExplicitOverrides()
+                    textView.typingAttributes = resetTyping
+                    ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                    notifyFormatState(textView.typingAttributes, textView: textView)
+                    syncMarkdown(from: textView)
+                    return true
+                }
+
+                var quoteAttrs = MarkdownTextView.baseAttributes
+                quoteAttrs[.holoBlockquote] = true
+                quoteAttrs[.paragraphStyle] = MarkdownTextView.paragraphStyle(forBlockquote: true)
+                if let taskId {
+                    quoteAttrs[.holoTaskId] = taskId
+                    quoteAttrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                }
+                let newline = NSAttributedString(string: "\n", attributes: MarkdownTextView.resolvedAttributes(from: quoteAttrs))
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "续写引用"),
+                    newSelection: NSRange(location: affectedRange.location + 1, length: 0)
+                ) { storage in
+                    storage.replaceCharacters(in: affectedRange, with: newline)
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+                refreshTypingAttributes(for: textView)
+                syncMarkdown(from: textView)
+                return true
+            }
+
+            // 4. 列表 / 复选框回车续行与退出
+            guard let parsed = parseEditorListLine(at: lineStart, in: textView.editorStorage) else {
+                return false
+            }
+
+            let prefixEnd = lineStart + parsed.prefixUTF16Length
+            // 光标在前缀本身内部时放行普通换行，避免意外删错位置
+            if affectedRange.location < prefixEnd && affectedRange.length == 0 {
+                return false
+            }
+
+            if parsed.content.trimmingCharacters(in: .whitespaces).isEmpty {
+                // 空列表项：有缩进先退一级；无缩进原地清空前缀退出列表
+                if parsed.indentLevel > 0 {
+                    adjustListIndentation(delta: -1, on: textView)
+                    syncMarkdown(from: textView)
+                    return true
+                }
+                let normalStyle = MarkdownTextView.paragraphStyle(forList: false)
+                let deleteRange = NSRange(location: lineStart, length: min(parsed.prefixUTF16Length, lineRange.length))
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "退出列表"),
+                    newSelection: NSRange(location: lineStart, length: 0)
+                ) { storage in
+                    storage.deleteCharacters(in: deleteRange)
+                    let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    if updatedLine.length > 0 {
+                        storage.removeAttribute(.holoListIndentLevel, range: updatedLine)
+                        storage.removeAttribute(.holoChecklistState, range: updatedLine)
+                        storage.addAttribute(.paragraphStyle, value: normalStyle, range: updatedLine)
+                        MarkdownTextView.applyResolvedAttributes(
+                            storage.attributes(at: updatedLine.location, effectiveRange: nil),
+                            to: storage,
+                            range: updatedLine)
+                    }
+                    renumberOrderedLists(in: storage, preserveFirstNumber: false)
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+                clearExplicitOverrides()
+                var nextTyping = MarkdownTextView.baseAttributes
+                nextTyping[.paragraphStyle] = normalStyle
+                textView.typingAttributes = nextTyping
+                ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                notifyFormatState(textView.typingAttributes, textView: textView)
+                syncMarkdown(from: textView)
+                return true
+            }
+
+            // 有内容：续写同类型列表（复选框永远生成未完成 ☐）
+            let pStyle = MarkdownTextView.paragraphStyle(forList: true, indentLevel: parsed.indentLevel)
+            let newPrefixText: String
+            var isNewChecklist = false
+            switch parsed.kind {
+            case .unordered:
+                newPrefixText = "\n" + MarkdownEditingRules.unorderedBulletPrefix(for: parsed.indentLevel)
+            case .ordered:
+                newPrefixText = "\n\((parsed.numberValue ?? 0) + 1). "
+            case .checklist:
+                newPrefixText = "\n☐ "
+                isNewChecklist = true
+            }
+
+            var prefixAttrs = MarkdownTextView.baseAttributes
+            prefixAttrs[.holoListIndentLevel] = parsed.indentLevel
+            prefixAttrs[.paragraphStyle] = pStyle
+            prefixAttrs[.foregroundColor] = MarkdownTextView.baseSecondaryColor
+            if isNewChecklist {
+                prefixAttrs[.holoChecklistState] = false
+            }
+            if let taskId {
+                prefixAttrs[.holoTaskId] = taskId
+                prefixAttrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+            }
+
+            let insertion = NSAttributedString(string: newPrefixText, attributes: prefixAttrs)
+            let newCaret = affectedRange.location + insertion.length
+
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "续写列表"),
+                newSelection: NSRange(location: newCaret, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: affectedRange, with: insertion)
+                let newLineStart = affectedRange.location + 1
+                let newLineRange = fullLineRange(at: newLineStart, in: storage.string as NSString)
+                storage.addAttributes([
+                    .holoListIndentLevel: parsed.indentLevel,
+                    .paragraphStyle: pStyle
+                ], range: newLineRange)
+                if isNewChecklist {
+                    storage.addAttributes([
+                        .holoChecklistState: false,
+                        .strikethroughStyle: 0
+                    ], range: newLineRange)
+                }
+                if parsed.kind == .ordered {
+                    renumberOrderedLists(in: storage, preserveFirstNumber: true)
+                }
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
+            }
+            if isNewChecklist {
+                explicitStrikethrough = nil
+            }
+            refreshTypingAttributes(for: textView)
+            syncMarkdown(from: textView)
+            return true
+        }
+
+        // MARK: - Backspace 与 Tab 缩进
+
+        private func handleBackspaceCommand(in textView: NSTextView) -> Bool {
+            let selection = textView.selectedRange()
+            guard selection.length == 0 else { return false }
+            let loc = selection.location
+            let ns = textView.editorStorage.string as NSString
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: loc)
+            let lineRange = fullLineRange(at: lineStart, in: ns)
+
+            // 行首按退格：清除标题或引用块样式
+            if loc == lineStart, lineRange.length > 0 {
+                let attrs = textView.editorStorage.attributes(at: lineStart, effectiveRange: nil)
+                if attrs[.holoHeadingLevel] != nil {
+                    performTargetedEdit(
+                        on: textView,
+                        actionName: String(localized: "取消标题"),
+                        newSelection: NSRange(location: lineStart, length: 0)
+                    ) { storage in
+                        storage.enumerateAttributes(in: lineRange, options: []) { subAttrs, subrange, _ in
+                            var updated = subAttrs
+                            updated.removeValue(forKey: .holoHeadingLevel)
+                            updated[.paragraphStyle] = MarkdownTextView.paragraphStyle(forList: false)
+                            MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                        }
+                    }
+                    ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                    refreshTypingAttributes(for: textView)
+                    syncMarkdown(from: textView)
+                    return true
+                }
+                if (attrs[.holoBlockquote] as? Bool) == true {
+                    performTargetedEdit(
+                        on: textView,
+                        actionName: String(localized: "取消引用块"),
+                        newSelection: NSRange(location: lineStart, length: 0)
+                    ) { storage in
+                        storage.enumerateAttributes(in: lineRange, options: []) { subAttrs, subrange, _ in
+                            var updated = subAttrs
+                            updated.removeValue(forKey: .holoBlockquote)
+                            updated[.paragraphStyle] = MarkdownTextView.paragraphStyle(forBlockquote: false)
+                            MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                        }
+                    }
+                    ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                    refreshTypingAttributes(for: textView)
+                    syncMarkdown(from: textView)
+                    return true
+                }
+            }
+
+            // 光标位于列表/复选框前缀末尾 → 退一级缩进或一键移除整段前缀
+            if let parsed = parseEditorListLine(at: lineStart, in: textView.editorStorage),
+               loc == lineStart + parsed.prefixUTF16Length {
+                if parsed.indentLevel > 0 {
+                    adjustListIndentation(delta: -1, on: textView)
+                    syncMarkdown(from: textView)
+                    return true
+                }
+                let prefixRange = NSRange(location: lineStart, length: parsed.prefixUTF16Length)
+                let normalStyle = MarkdownTextView.paragraphStyle(forList: false)
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "移除列表"),
+                    newSelection: NSRange(location: lineStart, length: 0)
+                ) { storage in
+                    storage.deleteCharacters(in: prefixRange)
+                    let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    if updatedLine.length > 0 {
+                        storage.enumerateAttributes(in: updatedLine, options: []) { attrs, subrange, _ in
+                            var updated = attrs
+                            updated.removeValue(forKey: .holoListIndentLevel)
+                            updated.removeValue(forKey: .holoChecklistState)
+                            updated[.paragraphStyle] = normalStyle
+                            MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                        }
+                    }
+                    renumberOrderedLists(in: storage, preserveFirstNumber: false)
+                    refreshTaskSourceLengths(in: storage)
+                    removeEmptyTaskMarkers(in: storage)
+                }
+                var nextTyping = MarkdownTextView.baseAttributes
+                nextTyping[.paragraphStyle] = normalStyle
+                textView.typingAttributes = nextTyping
+                ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+                refreshTypingAttributes(for: textView)
+                syncMarkdown(from: textView)
+                return true
+            }
+
             return false
         }
 
-        /// 工具栏列表按钮：选中多行时每行都加前缀；已是同类列表则整段移除（开关语义）
-        private func insertAtLineStart(_ prefix: String, on textView: NSTextView) {
-            let currentText = textView.editorStorage.string as NSString
-            let safeRange = MarkdownTextView.clampedRange(
-                textView.selectedRange(), for: currentText.length)
-            let mutable = NSMutableAttributedString(attributedString: textView.editorStorage)
+        private func cleanupOrphanedListParagraphStyles(in textView: NSTextView) {
+            let storage = textView.editorStorage
+            let ns = storage.string as NSString
+            guard ns.length > 0 else { return }
+            let loc = min(textView.selectedRange().location, ns.length)
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: loc)
+            let lineRange = fullLineRange(at: lineStart, in: ns)
+            guard lineRange.length > 0 else { return }
 
-            let lineStarts = MarkdownTextView.lineStartLocations(in: currentText, for: safeRange)
-            let isOrderedList = prefix == "1. "
-            let targetKind: ListKind = isOrderedList ? .ordered : .unordered
-            let existingPrefixes = lineStarts.map {
-                existingListPrefix(in: currentText, at: $0)
+            let attrs = storage.attributes(at: lineStart, effectiveRange: nil)
+            if (attrs[.holoBlockquote] as? Bool) == true
+                || (attrs[.holoCodeBlock] as? Bool) == true
+                || (attrs[.holoHorizontalRule] as? Bool) == true
+                || attrs[.holoHeadingLevel] != nil {
+                return
             }
-            let shouldRemoveTargetList = !existingPrefixes.isEmpty
-                && existingPrefixes.allSatisfy { $0?.kind == targetKind }
-            var edits: [ListEdit] = []
-
-            for (index, lineStart) in lineStarts.enumerated().reversed() {
-                if shouldRemoveTargetList {
-                    guard let existing = existingPrefixes[index] else { continue }
-                    mutable.deleteCharacters(in: existing.range)
-                    edits.append(ListEdit(range: existing.range, newLength: 0))
-                    continue
+            if parseEditorListLine(at: lineStart, in: storage) == nil,
+               let pStyle = attrs[.paragraphStyle] as? NSParagraphStyle,
+               pStyle.headIndent > 0 || pStyle.firstLineHeadIndent > 0 || attrs[.holoChecklistState] != nil {
+                isProgrammaticChange = true
+                storage.enumerateAttributes(in: lineRange, options: []) { subAttrs, subrange, _ in
+                    var updated = subAttrs
+                    updated.removeValue(forKey: .holoListIndentLevel)
+                    updated.removeValue(forKey: .holoChecklistState)
+                    updated[.paragraphStyle] = MarkdownTextView.paragraphStyle(forList: false)
+                    MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
                 }
+                isProgrammaticChange = false
+            }
+        }
 
-                let linePrefix = isOrderedList ? "\(index + 1). " : prefix
-                if let existing = existingPrefixes[index] {
-                    guard targetKind == .ordered || existing.kind != targetKind else { continue }
-                    let replacement = makeTaskAwareReplacement(
-                        linePrefix, range: existing.range, in: textView)
-                    mutable.replaceCharacters(in: existing.range, with: replacement)
-                    edits.append(ListEdit(range: existing.range, newLength: replacement.length))
+        // MARK: - 列表 / 复选框 / 标题 / 引用 工具栏动作
+
+        private func applyHeading(level: Int?, on textView: NSTextView) {
+            let ns = textView.editorStorage.string as NSString
+            let safeRange = MarkdownTextView.clampedRange(textView.selectedRange(), for: ns.length)
+            let lineStarts = MarkdownTextView.lineStartLocations(in: ns, for: safeRange)
+
+            let targetLevel: Int?
+            if let level {
+                let allAlreadySame = !lineStarts.isEmpty && lineStarts.allSatisfy { start in
+                    start < ns.length && (textView.editorStorage.attribute(.holoHeadingLevel, at: start, effectiveRange: nil) as? Int) == level
+                }
+                targetLevel = allAlreadySame ? nil : level
+            } else {
+                targetLevel = nil
+            }
+
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "设置标题"),
+                newSelection: safeRange
+            ) { storage in
+                for lineStart in lineStarts.reversed() {
+                    // 先剥离既有列表前缀（标题与列表互斥）
+                    if let parsed = parseEditorListLine(at: lineStart, in: storage) {
+                        storage.deleteCharacters(in: NSRange(location: lineStart, length: parsed.prefixUTF16Length))
+                    }
+                    let lineRange = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    guard lineRange.length > 0 else { continue }
+                    let pStyle = targetLevel.map { MarkdownTextView.paragraphStyle(forHeadingLevel: $0) }
+                        ?? MarkdownTextView.paragraphStyle(forList: false)
+                    storage.enumerateAttributes(in: lineRange, options: []) { attrs, subrange, _ in
+                        var updated = attrs
+                        updated.removeValue(forKey: .holoBlockquote)
+                        updated.removeValue(forKey: .holoListIndentLevel)
+                        updated.removeValue(forKey: .holoChecklistState)
+                        if let targetLevel {
+                            updated[.holoHeadingLevel] = targetLevel
+                        } else {
+                            updated.removeValue(forKey: .holoHeadingLevel)
+                        }
+                        updated[.paragraphStyle] = pStyle
+                        MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                    }
+                }
+                renumberOrderedLists(in: storage, preserveFirstNumber: false)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
+            }
+
+            if safeRange.length == 0 {
+                var typing = textView.typingAttributes
+                if let targetLevel {
+                    typing[.holoHeadingLevel] = targetLevel
+                    typing[.paragraphStyle] = MarkdownTextView.paragraphStyle(forHeadingLevel: targetLevel)
                 } else {
-                    let insert = makeTaskAwareReplacement(
-                        linePrefix, range: NSRange(location: lineStart, length: 0), in: textView)
-                    mutable.insert(insert, at: lineStart)
-                    edits.append(ListEdit(range: NSRange(location: lineStart, length: 0), newLength: insert.length))
+                    typing.removeValue(forKey: .holoHeadingLevel)
+                    typing[.paragraphStyle] = MarkdownTextView.paragraphStyle(forList: false)
+                }
+                textView.typingAttributes = MarkdownTextView.resolvedAttributes(from: typing)
+            }
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            refreshTypingAttributes(for: textView)
+        }
+
+        private func toggleBlockquote(on textView: NSTextView) {
+            let ns = textView.editorStorage.string as NSString
+            let safeRange = MarkdownTextView.clampedRange(textView.selectedRange(), for: ns.length)
+            let lineStarts = MarkdownTextView.lineStartLocations(in: ns, for: safeRange)
+            let allQuote = !lineStarts.isEmpty && lineStarts.allSatisfy { start in
+                start < ns.length && (textView.editorStorage.attribute(.holoBlockquote, at: start, effectiveRange: nil) as? Bool) == true
+            }
+            let enableQuote = !allQuote
+            let pStyle = MarkdownTextView.paragraphStyle(forBlockquote: enableQuote)
+
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "切换引用"),
+                newSelection: safeRange
+            ) { storage in
+                for lineStart in lineStarts {
+                    let lineRange = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    guard lineRange.length > 0 else { continue }
+                    storage.enumerateAttributes(in: lineRange, options: []) { attrs, subrange, _ in
+                        var updated = attrs
+                        updated.removeValue(forKey: .holoHeadingLevel)
+                        if enableQuote {
+                            updated[.holoBlockquote] = true
+                        } else {
+                            updated.removeValue(forKey: .holoBlockquote)
+                        }
+                        updated[.paragraphStyle] = pStyle
+                        MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                    }
+                }
+            }
+            var typing = textView.typingAttributes
+            if enableQuote {
+                typing[.holoBlockquote] = true
+            } else {
+                typing.removeValue(forKey: .holoBlockquote)
+            }
+            typing[.paragraphStyle] = pStyle
+            textView.typingAttributes = MarkdownTextView.resolvedAttributes(from: typing)
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            refreshTypingAttributes(for: textView)
+        }
+
+        private func insertHorizontalRule(on textView: NSTextView) {
+            let ns = textView.editorStorage.string as NSString
+            let safeRange = MarkdownTextView.clampedRange(textView.selectedRange(), for: ns.length)
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: safeRange.location)
+            let lineRange = fullLineRange(at: lineStart, in: ns)
+            let needsLeadingNewline = lineRange.length > 0
+
+            var hrAttrs = MarkdownTextView.baseAttributes
+            hrAttrs[.holoHorizontalRule] = true
+            hrAttrs[.foregroundColor] = NSColor.clear
+
+            let insertion = NSMutableAttributedString()
+            if needsLeadingNewline {
+                insertion.append(NSAttributedString(string: "\n", attributes: MarkdownTextView.baseAttributes))
+            }
+            insertion.append(NSAttributedString(string: "────────────", attributes: hrAttrs))
+            insertion.append(NSAttributedString(string: "\n", attributes: MarkdownTextView.baseAttributes))
+
+            let insertPos = needsLeadingNewline ? NSMaxRange(lineRange) : safeRange.location
+            let replaceRange = needsLeadingNewline ? NSRange(location: insertPos, length: 0) : safeRange
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "插入分割线"),
+                newSelection: NSRange(location: insertPos + insertion.length, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: replaceRange, with: insertion)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
+            }
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            refreshTypingAttributes(for: textView)
+        }
+
+        private func toggleBlockList(_ targetKind: MarkdownEditingRules.ParsedListKind, on textView: NSTextView) {
+            let currentText = textView.editorStorage.string as NSString
+            let safeRange = MarkdownTextView.clampedRange(textView.selectedRange(), for: currentText.length)
+            let lineStarts = MarkdownTextView.lineStartLocations(in: currentText, for: safeRange)
+            let existing = lineStarts.map { parseEditorListLine(at: $0, in: textView.editorStorage) }
+
+            let shouldRemove = !existing.isEmpty && existing.allSatisfy { item in
+                guard let item else { return false }
+                switch (item.kind, targetKind) {
+                case (.unordered, .unordered), (.ordered, .ordered), (.checklist, .checklist):
+                    return true
+                default:
+                    return false
                 }
             }
 
-            guard !edits.isEmpty else { return }
+            var locationDelta = 0
+            var selectionLengthDelta = 0
+            let selectionStart = safeRange.location
             let selectionEnd = NSMaxRange(safeRange)
-            let locationShift = edits
-                .filter { $0.range.location <= safeRange.location }
-                .reduce(0) { $0 + $1.newLength - $1.range.length }
-            let selectionLengthShift = edits
-                .filter { $0.range.location > safeRange.location && $0.range.location < selectionEnd }
-                .reduce(0) { $0 + $1.newLength - $1.range.length }
-            let newSelection = NSRange(
-                location: safeRange.location + locationShift,
-                length: safeRange.length + selectionLengthShift)
-            refreshTaskSourceLengths(in: mutable)
-            removeEmptyTaskMarkers(in: mutable)
-            // 列表动作是即时编辑：同步给选区段落写悬挂缩进，长文本第二行不顶格
-            let finalText = mutable.string as NSString
-            let paragraphStyle = Self.listParagraphStyle(isList: !shouldRemoveTargetList)
-            for lineStart in MarkdownTextView.lineStartLocations(in: finalText, for: newSelection) {
-                let remainingLength = finalText.length - lineStart
-                let newlineRange = finalText.range(
-                    of: "\n", options: [],
-                    range: NSRange(location: lineStart, length: remainingLength))
-                let lineEnd = newlineRange.location == NSNotFound
-                    ? finalText.length
-                    : newlineRange.location
-                let lineLength = max(0, lineEnd - lineStart)
-                guard lineLength > 0 else { continue }
-                mutable.addAttribute(
-                    .paragraphStyle,
-                    value: paragraphStyle,
-                    range: NSRange(location: lineStart, length: lineLength))
+
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "切换列表"),
+                newSelection: safeRange
+            ) { storage in
+                for (index, lineStart) in lineStarts.enumerated().reversed() {
+                    let parsed = existing[index]
+                    let indent = parsed?.indentLevel ?? 0
+                    if shouldRemove {
+                        guard let parsed else { continue }
+                        let prefixRange = NSRange(location: lineStart, length: parsed.prefixUTF16Length)
+                        storage.deleteCharacters(in: prefixRange)
+                        if prefixRange.location <= selectionStart { locationDelta -= prefixRange.length }
+                        else if prefixRange.location < selectionEnd { selectionLengthDelta -= prefixRange.length }
+
+                        let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                        if updatedLine.length > 0 {
+                            let normalStyle = MarkdownTextView.paragraphStyle(forList: false)
+                            storage.enumerateAttributes(in: updatedLine, options: []) { attrs, subrange, _ in
+                                var updated = attrs
+                                updated.removeValue(forKey: .holoListIndentLevel)
+                                updated.removeValue(forKey: .holoChecklistState)
+                                updated[.paragraphStyle] = normalStyle
+                                MarkdownTextView.applyResolvedAttributes(updated, to: storage, range: subrange)
+                            }
+                        }
+                        continue
+                    }
+
+                    let newPrefix: String
+                    let isChecklist: Bool
+                    switch targetKind {
+                    case .unordered:
+                        newPrefix = MarkdownEditingRules.unorderedBulletPrefix(for: indent)
+                        isChecklist = false
+                    case .ordered:
+                        newPrefix = "\(index + 1). "
+                        isChecklist = false
+                    case .checklist(let checked):
+                        newPrefix = checked ? "☑ " : "☐ "
+                        isChecklist = true
+                    }
+
+                    let pStyle = MarkdownTextView.paragraphStyle(forList: true, indentLevel: indent)
+                    var prefixAttrs = MarkdownTextView.resolvedAttributes(from: textView.typingAttributes)
+                    prefixAttrs.removeValue(forKey: .holoHeadingLevel)
+                    prefixAttrs.removeValue(forKey: .holoBlockquote)
+                    prefixAttrs[.holoListIndentLevel] = indent
+                    prefixAttrs[.paragraphStyle] = pStyle
+                    if isChecklist {
+                        prefixAttrs[.holoChecklistState] = false
+                        prefixAttrs[.strikethroughStyle] = 0
+                        prefixAttrs[.foregroundColor] = MarkdownTextView.baseSecondaryColor
+                    } else {
+                        prefixAttrs.removeValue(forKey: .holoChecklistState)
+                        prefixAttrs[.foregroundColor] = MarkdownTextView.baseSecondaryColor
+                    }
+
+                    let replaceRange: NSRange
+                    if let parsed {
+                        replaceRange = NSRange(location: lineStart, length: parsed.prefixUTF16Length)
+                    } else {
+                        replaceRange = NSRange(location: lineStart, length: 0)
+                    }
+                    let replacement = NSAttributedString(string: newPrefix, attributes: prefixAttrs)
+                    storage.replaceCharacters(in: replaceRange, with: replacement)
+
+                    let delta = replacement.length - replaceRange.length
+                    if replaceRange.location <= selectionStart { locationDelta += delta }
+                    else if replaceRange.location < selectionEnd { selectionLengthDelta += delta }
+
+                    let updatedLine = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    if updatedLine.length > 0 {
+                        storage.enumerateAttributes(in: updatedLine, options: []) { attrs, subrange, _ in
+                            var updated = attrs
+                            updated.removeValue(forKey: .holoHeadingLevel)
+                            updated.removeValue(forKey: .holoBlockquote)
+                            updated[.holoListIndentLevel] = indent
+                            updated[.paragraphStyle] = pStyle
+                            if isChecklist {
+                                updated[.holoChecklistState] = false
+                            } else {
+                                updated.removeValue(forKey: .holoChecklistState)
+                            }
+                            storage.setAttributes(updated, range: subrange)
+                        }
+                        let prefixLength = min(updatedLine.length, (newPrefix as NSString).length)
+                        if prefixLength > 0 {
+                            storage.addAttributes([
+                                .foregroundColor: MarkdownTextView.baseSecondaryColor,
+                                .strikethroughStyle: 0
+                            ], range: NSRange(location: lineStart, length: prefixLength))
+                        }
+                    }
+                }
+
+                renumberOrderedLists(in: storage, preserveFirstNumber: false)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
             }
-            performProgrammaticEdit(on: textView, actionName: String(localized: "插入列表")) {
-                textView.editorStorage.setAttributedString(mutable)
-                textView.setSelectedRange(newSelection)
+
+            let newSel = MarkdownTextView.clampedRange(
+                NSRange(
+                    location: max(0, selectionStart + locationDelta),
+                    length: max(0, safeRange.length + selectionLengthDelta)
+                ),
+                for: textView.editorStorage.length)
+            textView.setSelectedRange(newSel)
+            lastSelectionLocation = newSel.location
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            refreshTypingAttributes(for: textView)
+        }
+
+        private func isSelectionInList(_ textView: NSTextView) -> Bool {
+            let ns = textView.editorStorage.string as NSString
+            let safeRange = MarkdownTextView.clampedRange(textView.selectedRange(), for: ns.length)
+            let lineStarts = MarkdownTextView.lineStartLocations(in: ns, for: safeRange)
+            return lineStarts.contains { parseEditorListLine(at: $0, in: textView.editorStorage) != nil }
+        }
+
+        private func adjustListIndentation(delta: Int, on textView: NSTextView) {
+            let ns = textView.editorStorage.string as NSString
+            let safeRange = MarkdownTextView.clampedRange(textView.selectedRange(), for: ns.length)
+            let lineStarts = MarkdownTextView.lineStartLocations(in: ns, for: safeRange)
+            let parsedLines = lineStarts.map { parseEditorListLine(at: $0, in: textView.editorStorage) }
+            guard parsedLines.contains(where: { $0 != nil }) else { return }
+
+            performTargetedEdit(
+                on: textView,
+                actionName: delta > 0 ? String(localized: "增加缩进") : String(localized: "减少缩进"),
+                newSelection: safeRange
+            ) { storage in
+                for (index, lineStart) in lineStarts.enumerated().reversed() {
+                    guard let parsed = parsedLines[index] else { continue }
+                    let newIndent = max(0, min(4, parsed.indentLevel + delta))
+                    guard newIndent != parsed.indentLevel else { continue }
+                    let pStyle = MarkdownTextView.paragraphStyle(forList: true, indentLevel: newIndent)
+
+                    if parsed.kind == .unordered {
+                        let newBullet = MarkdownEditingRules.unorderedBulletPrefix(for: newIndent)
+                        let prefixRange = NSRange(location: lineStart, length: parsed.prefixUTF16Length)
+                        var bulletAttrs = storage.attributes(at: lineStart, effectiveRange: nil)
+                        bulletAttrs[.holoListIndentLevel] = newIndent
+                        bulletAttrs[.paragraphStyle] = pStyle
+                        bulletAttrs[.foregroundColor] = MarkdownTextView.baseSecondaryColor
+                        storage.replaceCharacters(
+                            in: prefixRange,
+                            with: NSAttributedString(string: newBullet, attributes: bulletAttrs))
+                    }
+
+                    let lineRange = fullLineRange(at: lineStart, in: storage.string as NSString)
+                    if lineRange.length > 0 {
+                        storage.addAttributes([
+                            .holoListIndentLevel: newIndent,
+                            .paragraphStyle: pStyle
+                        ], range: lineRange)
+                    }
+                }
+                renumberOrderedLists(in: storage, preserveFirstNumber: false)
+                refreshTaskSourceLengths(in: storage)
+                removeEmptyTaskMarkers(in: storage)
             }
             refreshTypingAttributes(for: textView)
         }
 
-        /// 与共享渲染的 listContentIndent 同一基线（MarkdownTextView.paragraphStyle(forList:)
-        /// 为 fileprivate，此处按同一公式复刻）
-        static func listParagraphStyle(isList: Bool) -> NSParagraphStyle {
-            let indent = max(24, MarkdownTextView.baseFont.pointSize * 1.4)
-            let style = NSMutableParagraphStyle()
-            style.lineSpacing = 6
-            style.firstLineHeadIndent = 0
-            style.headIndent = isList ? indent : 0
-            return style
-        }
-
-        // MARK: - 列表前缀辅助
-
-        private struct ListPrefixResult {
-            let length: Int
-            let numberValue: Int?
-        }
-
-        private static func listPrefixMatch(pattern: String, in line: String) -> ListPrefixResult? {
-            guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-                  match.range.location == 0 else {
-                return nil
+        /// 点按复选框字符切换勾选状态
+        func toggleCheckbox(at charIndex: Int, in textView: NSTextView) -> Bool {
+            let storage = textView.editorStorage
+            let ns = storage.string as NSString
+            guard charIndex >= 0, charIndex < ns.length else { return false }
+            let lineStart = MarkdownTextView.lineStart(in: ns, before: charIndex)
+            guard let parsed = parseEditorListLine(at: lineStart, in: storage),
+                  case .checklist(let currentChecked) = parsed.kind else {
+                return false
             }
-            let numberValue: Int? = match.numberOfRanges > 1
-                ? (Range(match.range(at: 1), in: line).flatMap { Int(String(line[$0])) })
-                : nil
-            return ListPrefixResult(length: match.range.length, numberValue: numberValue)
+
+            let newChecked = !currentChecked
+            let newBox = newChecked ? "☑ " : "☐ "
+            let prefixRange = NSRange(location: lineStart, length: parsed.prefixUTF16Length)
+            let preservedSelection = textView.selectedRange()
+
+            performTargetedEdit(
+                on: textView,
+                actionName: newChecked ? String(localized: "完成待办") : String(localized: "取消完成待办"),
+                newSelection: preservedSelection
+            ) { mutableStorage in
+                var boxAttrs = mutableStorage.attributes(at: lineStart, effectiveRange: nil)
+                boxAttrs[.holoChecklistState] = newChecked
+                boxAttrs[.strikethroughStyle] = 0
+                boxAttrs[.foregroundColor] = newChecked
+                    ? MarkdownTextView.linkTextColor
+                    : MarkdownTextView.baseSecondaryColor
+                mutableStorage.replaceCharacters(
+                    in: prefixRange,
+                    with: NSAttributedString(string: newBox, attributes: boxAttrs))
+
+                let updatedLine = fullLineRange(at: lineStart, in: mutableStorage.string as NSString)
+                let bodyLocation = min(NSMaxRange(updatedLine), lineStart + (newBox as NSString).length)
+                let bodyRange = NSRange(
+                    location: bodyLocation,
+                    length: max(0, NSMaxRange(updatedLine) - bodyLocation))
+                if bodyRange.length > 0 {
+                    mutableStorage.enumerateAttributes(in: bodyRange, options: []) { attrs, subrange, _ in
+                        var updated = attrs
+                        updated[.holoChecklistState] = newChecked
+                        MarkdownTextView.applyResolvedAttributes(updated, to: mutableStorage, range: subrange)
+                    }
+                }
+            }
+            ThoughtEditorAppearance.apply(presentationStyle, to: textView)
+            refreshTypingAttributes(for: textView)
+            syncMarkdown(from: textView)
+            return true
         }
 
-        /// 行首快打判定：即将插入空格的位置前一字符是「- / + / *」且位于行首
-        static func inlineBulletPrefixRange(in ns: NSString, insertLocation: Int) -> NSRange? {
-            guard insertLocation >= 1, insertLocation <= ns.length else { return nil }
-            let prefixLocation = insertLocation - 1
-            let prefix = ns.substring(with: NSRange(location: prefixLocation, length: 1))
-            guard prefix == "-" || prefix == "+" || prefix == "*" else { return nil }
-            guard prefixLocation == 0 || ns.character(at: prefixLocation - 1) == 0x0A else { return nil }
-            return NSRange(location: prefixLocation, length: 1)
+        // MARK: - 列表解析与重编号辅助
+
+        private func fullLineRange(at lineStart: Int, in text: NSString) -> NSRange {
+            let safeStart = max(0, min(lineStart, text.length))
+            let remaining = text.length - safeStart
+            let newline = remaining > 0
+                ? text.range(of: "\n", options: [], range: NSRange(location: safeStart, length: remaining))
+                : NSRange(location: NSNotFound, length: 0)
+            let lineEnd = newline.location == NSNotFound ? text.length : newline.location
+            return NSRange(location: safeStart, length: max(0, lineEnd - safeStart))
+        }
+
+        private func parseEditorListLine(at lineStart: Int, in storage: NSAttributedString) -> MarkdownEditingRules.ParsedListLine? {
+            let ns = storage.string as NSString
+            let range = fullLineRange(at: lineStart, in: ns)
+            guard range.length > 0 else { return nil }
+            let line = ns.substring(with: range)
+            let attrs = storage.attributes(at: lineStart, effectiveRange: nil)
+            let indentAttr = attrs[.holoListIndentLevel] as? Int
+            let checkAttr = attrs[.holoChecklistState] as? Bool
+            return MarkdownEditingRules.parseListLine(
+                line,
+                attributeIndentLevel: indentAttr,
+                attributeChecklistState: checkAttr)
+        }
+
+        private func renumberOrderedLists(in storage: NSMutableAttributedString, preserveFirstNumber: Bool) {
+            let ns = storage.string as NSString
+            guard ns.length > 0 else { return }
+            let fullRange = NSRange(location: 0, length: ns.length)
+            var infos: [MarkdownEditingRules.OrderedListLineInfo] = []
+
+            for lineStart in MarkdownTextView.lineStartLocations(in: ns, for: fullRange) {
+                if let parsed = parseEditorListLine(at: lineStart, in: storage) {
+                    infos.append(MarkdownEditingRules.OrderedListLineInfo(
+                        prefixRange: NSRange(location: lineStart, length: parsed.prefixUTF16Length),
+                        kind: parsed.kind,
+                        indentLevel: parsed.indentLevel,
+                        currentNumber: parsed.numberValue))
+                } else {
+                    infos.append(MarkdownEditingRules.OrderedListLineInfo(
+                        prefixRange: NSRange(location: lineStart, length: 0),
+                        kind: nil,
+                        indentLevel: 0,
+                        currentNumber: nil))
+                }
+            }
+
+            let edits = MarkdownEditingRules.renumberedOrderedListEdits(
+                lines: infos,
+                preserveFirstNumber: preserveFirstNumber)
+            guard !edits.isEmpty else { return }
+
+            for edit in edits.reversed() {
+                let attrs = storage.attributes(at: edit.range.location, effectiveRange: nil)
+                storage.replaceCharacters(
+                    in: edit.range,
+                    with: NSAttributedString(string: edit.replacement, attributes: attrs))
+            }
         }
     }
 }

@@ -27,7 +27,7 @@ struct HealthView: View {
     private var close: () -> Void { holoDismiss ?? { dismiss() } }
     @ObservedObject private var repository = HealthRepository.shared
     @State private var selectedMetric: HealthMetricType?
-    @State private var showVitals = false
+    @State private var showBodyLoad = false
     @State private var weeklySleepData: [DailyHealthData] = []
     @State private var weeklyStepsData: [DailyHealthData] = []
     @State private var weeklyWorkoutData: [DailyHealthData] = []
@@ -42,6 +42,13 @@ struct HealthView: View {
     @State private var dayData = HealthDayData()
     /// 所选结束日的按晚结果（方案第三步：主睡眠/额外记录与详情、「今日」同源）
     @State private var nightRecord: HealthNightSleepRecord?
+    /// 身体负荷（方向 A 平行主卡片，吸收原「身体状态」三项体征）
+    @State private var bodyLoadSnapshot: BodyLoadDaySnapshot?
+    @State private var vitals30Days: [DailyVitals] = []
+    @State private var vitalsCacheWindow: (start: Date, end: Date)?
+    @State private var bodyLoadCalibration: BodyLoadCalibrationRecord?
+    @State private var bodyLoadThoughtTag: BodyLoadCalibrationTag?
+    @State private var bodyLoadThoughtDraft: String = ""
     /// 近期作息回顾（周期区，锚定今天不随切日变化）
     @State private var routineReview: HealthRoutineReview?
     @State private var showRoutineDetail = false
@@ -97,24 +104,36 @@ struct HealthView: View {
                     topBackBar
                     unavailableView
                 } else {
+                    // 健康首页是密集仪表盘（环/指标格/芯片都按固定框排版），放大上限收在 xxxLarge 档，
+                    // 再大会出现标题吃掉日期行、指标格挤出屏等溢出（2026-11-30 巡检实拍）
                     healthContent
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
             }
             .navigationDestination(item: $selectedMetric) { metric in
                 HealthDetailView(type: metric, selectedDate: $selectedDate)
             }
-            .navigationDestination(isPresented: $showVitals) {
-                VitalsView()
+            .navigationDestination(isPresented: $showBodyLoad) {
+                BodyLoadDetailView(
+                    selectedDate: $selectedDate,
+                    nightRecord: nightRecord,
+                    routineReview: routineReview,
+                    initialSnapshot: bodyLoadSnapshot,
+                    initialVitals: vitals30DaysForSelectedDate,
+                    onCalibrationUpdated: { updated in
+                        bodyLoadCalibration = updated
+                    }
+                )
             }
             #if canImport(UIKit)
             .toolbar(.hidden, for: .navigationBar)
             #endif
         }
         // 手势挂在 NavigationStack 外面时让位判断恒失效（见 SwipeBackModifier 文档），
-        // 必须按 push 状态显式门控：详情页/身体状态页在前台时整层失效，
+        // 必须按 push 状态显式门控：详情页/身体负荷页在前台时整层失效，
         // 边缘右滑交给两个子页面各自的 swipeBackToDismiss(ignoreNavigationStack: true)
         .swipeBackToDismiss(
-            isEnabled: selectedMetric == nil && !showVitals,
+            isEnabled: selectedMetric == nil && !showBodyLoad && bodyLoadThoughtTag == nil,
             isResidentScreenRoot: true
         ) {
             if selectedMetric != nil {
@@ -148,53 +167,78 @@ struct HealthView: View {
     }
 
     private var healthContent: some View {
-        VStack(spacing: 0) {
-            headerView
-            // 左右滑动切天（与账本页共用容器）：左缘 24pt 让位给右滑返回手势
-            DaySwipeContainer(
-                state: daySwipeState,
-                onDayChange: { forward in switchDay(forward: forward) },
-                canSwipeForward: !Calendar.current.isDateInToday(selectedDate),
-                edgeExclusionWidth: 24
-            ) {
-                // 方案甲拆段后 .id 不再挂在内容根上（周期段不随日期换身份），
-                // 滚动复位改由锚点 scrollTo 承担，ScrollViewReader 提供锚点滚动
-                ScrollViewReader { proxy in
-                    ScrollView(showsIndicators: false) {
-                        if isExpandedWidth {
-                            expandedColumns
-                        } else {
-                            singleColumnStack
+        ZStack {
+            VStack(spacing: 0) {
+                headerView
+                // 左右滑动切天（与账本页共用容器）：左缘 24pt 让位给右滑返回手势
+                DaySwipeContainer(
+                    state: daySwipeState,
+                    onDayChange: { forward in switchDay(forward: forward) },
+                    canSwipeForward: !Calendar.current.isDateInToday(selectedDate),
+                    edgeExclusionWidth: 24
+                ) {
+                    // 方案甲拆段后 .id 不再挂在内容根上（周期段不随日期换身份），
+                    // 滚动复位改由锚点 scrollTo 承担，ScrollViewReader 提供锚点滚动
+                    ScrollViewReader { proxy in
+                        ScrollView(showsIndicators: false) {
+                            if isExpandedWidth {
+                                expandedColumns
+                            } else {
+                                singleColumnStack
+                            }
                         }
-                    }
-                    .onChange(of: selectedDate) {
-                        scrollToDateTop(proxy)
+                        .onChange(of: selectedDate) {
+                            scrollToDateTop(proxy)
+                        }
                     }
                 }
             }
+            .background(Color.holoToolBackground)
+
+            if let tag = bodyLoadThoughtTag, let snapshot = bodyLoadSnapshot {
+                BodyLoadThoughtCaptureOverlay(
+                    tag: tag,
+                    peakWindowText: snapshot.peakWindowText,
+                    draftText: $bodyLoadThoughtDraft,
+                    onSaveCalibrationOnly: {
+                        bodyLoadCalibration = BodyLoadContextService.saveCalibration(tag: tag, for: selectedDate)
+                        bodyLoadThoughtTag = nil
+                    },
+                    onSaveToThought: {
+                        try? BodyLoadContextService.saveCalibrationAsThought(
+                            date: selectedDate,
+                            snapshot: snapshot,
+                            tag: tag,
+                            draftText: bodyLoadThoughtDraft
+                        )
+                        bodyLoadCalibration = BodyLoadContextService.loadCalibration(for: selectedDate)
+                        bodyLoadThoughtTag = nil
+                    },
+                    onDismiss: {
+                        bodyLoadThoughtTag = nil
+                    }
+                )
+            }
         }
-        .background(Color.holoToolBackground)
     }
 
-    /// 单列阅读动线（方案甲）：日期段①（今天+趋势）→ 周期段（洞察+闭环，不随日期滑动）
-    /// → 日期段②（身体状态+数据源）→ 页脚
+    /// 单列阅读动线：日期段①（今天 + 身体负荷 + 近 7 天趋势）→ 周期段（洞察，不随日期滑动）
+    /// → 数据源异常卡（如有）→ 页脚
     private var singleColumnStack: some View {
         VStack(spacing: HoloSpacing.md) {
             dateSwipeSection(anchor: healthDateTopAnchorID) {
                 VStack(spacing: HoloSpacing.md) {
                     todayCard
+                    bodyLoadSection
                     weeklyTrendCard
                 }
             }
 
             periodSection
 
-            dateSwipeSection {
-                VStack(spacing: HoloSpacing.md) {
-                    vitalsEntry
-                    if shouldShowDataSourceCard {
-                        dataSourceCard
-                    }
+            if shouldShowDataSourceCard {
+                dateSwipeSection {
+                    dataSourceCard
                 }
             }
 
@@ -204,14 +248,14 @@ struct HealthView: View {
         .padding(.vertical, HoloSpacing.md)
     }
 
-    /// 宽屏双栏（方案甲）：左栏整体为日期段（今天+体征+数据源，随切天滑动）；
-    /// 右栏上部日期段（趋势）+ 下部周期段（洞察+闭环+页脚，不随日期滑动）
+    /// 宽屏双栏：左栏为日期段（今天 + 身体负荷 + 数据源，随切天滑动）；
+    /// 右栏上部日期段（趋势）+ 下部周期段（作息回顾 + 页脚，不随日期滑动）
     private var expandedColumns: some View {
         HStack(alignment: .top, spacing: HoloSpacing.md) {
             dateSwipeSection(anchor: healthDateTopAnchorID) {
                 VStack(spacing: HoloSpacing.md) {
                     todayCard
-                    vitalsEntry
+                    bodyLoadSection
                     if shouldShowDataSourceCard {
                         dataSourceCard
                     }
@@ -315,25 +359,19 @@ struct HealthView: View {
     /// 数据来源与免责说明由页脚承载，不再占副标题位（「刚刚」写死问题随副标题一并移除）。
     private var headerView: some View {
         VStack(spacing: HoloSpacing.xs) {
-            HStack(alignment: .center, spacing: HoloSpacing.md) {
-                backButton
-
-                Text("健康")
-                    .holoText(.pageTitle)
-                    .foregroundColor(.holoToolText)
-
-                Spacer()
-
+            HoloPageHeader(
+                title: "健康",
+                style: .large,
+                kicker: HoloPageHeaderKicker.date(selectedDate),
+                onBack: { close() }
+            ) {
                 syncButton
             }
-            .frame(height: 44)
 
             HealthDateNavigator(selectedDate: $selectedDate)
+                .padding(.horizontal, HoloSpacing.page)
         }
-        .padding(.top, HoloSpacing.sm)
         .padding(.bottom, HoloSpacing.sm)
-        // 与下方卡片统一左右留白，避免返回/同步按钮贴屏幕边缘
-        .padding(.horizontal, HoloSpacing.page)
     }
 
     /// 同步按钮：中性色 44pt 圆钮（与返回钮同款底），刷新时图标旋转。
@@ -443,6 +481,9 @@ struct HealthView: View {
                     Text(metric.title)
                         .font(.holoTinyLabel)
                         .foregroundColor(.holoToolTextSecondary)
+                        // 标题单行不拆字：大字号下徽标让位（徽标可缩），不再把「睡眠」竖着排成两行
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
 
@@ -514,7 +555,7 @@ struct HealthView: View {
             .background(color.opacity(0.10))
             .clipShape(Capsule())
             .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            .minimumScaleFactor(0.7)
     }
 
     private func metricCellAccessibilityValue(_ metric: HealthMetricSnapshot) -> String {
@@ -532,46 +573,27 @@ struct HealthView: View {
         return parts.joined(separator: " ")
     }
 
-    /// 身体状态窄入口：与今天卡共用表面样式，标题与卡片标题同级。
-    private var vitalsEntry: some View {
-        Button {
-            guard !daySwipeState.isSwiping else { return }
-            showVitals = true
-        } label: {
-            HStack(spacing: HoloSpacing.md) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.holoToolAction)
-                    .frame(width: 34, height: 34)
-                    .background(Color.holoToolInset)
-                    .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("身体状态")
-                        .holoText(.supporting)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.holoToolText)
-                    Text("静息心率 · HRV · 呼吸频率")
-                        .font(.holoTinyLabel)
-                        .foregroundColor(.holoToolTextSecondary)
+    /// 身体负荷平行主卡片（方向 A · 刻度留痕），替代原底部「身体状态」窄条。
+    @ViewBuilder
+    private var bodyLoadSection: some View {
+        if let snapshot = bodyLoadSnapshot {
+            HealthBodyLoadCard(
+                snapshot: snapshot,
+                calibration: bodyLoadCalibration,
+                onOpenDetail: {
+                    guard !daySwipeState.isSwiping else { return }
+                    showBodyLoad = true
+                },
+                onSelectCalibration: { tag in
+                    guard !daySwipeState.isSwiping else { return }
+                    bodyLoadCalibration = BodyLoadContextService.saveCalibration(tag: tag, for: selectedDate)
+                    if tag.suggestsThoughtCapture {
+                        bodyLoadThoughtDraft = BodyLoadContextService.defaultThoughtDraft(for: snapshot, tag: tag)
+                        bodyLoadThoughtTag = tag
+                    }
                 }
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Text("近 30 天")
-                        .font(.holoTinyLabel)
-                        .foregroundColor(.holoToolTextSecondary)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.holoToolTextSecondary.opacity(0.5))
-                }
-            }
-            .padding(.horizontal, HoloSpacing.md)
-            .padding(.vertical, 11)
-            .holoSurface()
+            )
         }
-        .buttonStyle(.plain)
     }
 
     private var dataSourceCard: some View {
@@ -865,6 +887,7 @@ struct HealthView: View {
     }
 
     private func refreshAll() async {
+        vitalsCacheWindow = nil
         await repository.refresh()
         await loadDateData(for: selectedDate)
         await loadRoutineReview()
@@ -887,26 +910,68 @@ struct HealthView: View {
         }
     }
 
+    private var vitals30DaysForSelectedDate: [DailyVitals] {
+        let calendar = Calendar.current
+        let end = calendar.startOfDay(for: selectedDate)
+        let start = calendar.date(byAdding: .day, value: -(HealthThresholds.vitalsWindowDays - 1), to: end) ?? end
+        return vitals30Days.filter {
+            let d = calendar.startOfDay(for: $0.date)
+            return d >= start && d <= end
+        }
+    }
+
     private func loadDateData(for date: Date) async {
         // R10（2026-10-04 体检）：日期作为请求身份——四路查询一律用捕获的日期，
         // 不在 await 后读变化中的 selectedDate；发布前核对代数，过期请求整体丢弃，
         // 不再出现「标题是新日期、数值来自旧日期」或「日数据与周数据来自不同日期」
         dateLoadGeneration += 1
         let generation = dateLoadGeneration
+        let calendar = Calendar.current
+        let dayStart = calendar.startOfDay(for: date)
+        let neededStart = calendar.date(byAdding: .day, value: -HealthThresholds.vitalsWindowDays, to: dayStart) ?? dayStart
+
+        let cachedVitals: [DailyVitals]
+        if let window = vitalsCacheWindow, neededStart >= window.start, dayStart <= window.end, !vitals30Days.isEmpty {
+            cachedVitals = vitals30Days
+        } else {
+            let fetchEnd = max(dayStart, calendar.startOfDay(for: Date()))
+            let fetchStart = calendar.date(byAdding: .day, value: -(HealthThresholds.vitalsWindowDays + 14), to: min(neededStart, fetchEnd)) ?? neededStart
+            let fetched = await repository.fetchVitalsRange(from: fetchStart, to: fetchEnd)
+            guard generation == dateLoadGeneration else { return }
+            vitals30Days = fetched
+            vitalsCacheWindow = (start: fetchStart, end: fetchEnd)
+            cachedVitals = fetched
+        }
+
         let day = await repository.fetchDayData(for: date)
         let sleep = await repository.fetchChartWeeklyData(for: .sleep, endingOn: date)
         let steps = await repository.fetchChartWeeklyData(for: .steps, endingOn: date)
         let workout = await repository.fetchChartWeeklyData(for: .workout, endingOn: date)
         let night = await repository.fetchNightSleepStrict(forEndDay: date)
         guard generation == dateLoadGeneration else { return }
+
+        let resolvedNight: HealthNightSleepRecord? = {
+            switch night {
+            case .value(let record): return record
+            case .noData, .waitingForUnlock, .unavailable: return nil
+            }
+        }()
+
+        let loadSnapshot = await repository.fetchBodyLoadSnapshot(
+            for: date,
+            nightRecord: resolvedNight,
+            workouts: day.workoutSessions,
+            vitals30Days: cachedVitals
+        )
+        guard generation == dateLoadGeneration else { return }
+
         dayData = day
         weeklySleepData = sleep
         weeklyStepsData = steps
         weeklyWorkoutData = workout
-        switch night {
-        case .value(let record): nightRecord = record
-        case .noData, .waitingForUnlock, .unavailable: nightRecord = nil
-        }
+        nightRecord = resolvedNight
+        bodyLoadSnapshot = loadSnapshot
+        bodyLoadCalibration = BodyLoadContextService.loadCalibration(for: date)
     }
 
     /// 左右滑动切天：与日期胶囊共用同一条边界规则（不越过今天）

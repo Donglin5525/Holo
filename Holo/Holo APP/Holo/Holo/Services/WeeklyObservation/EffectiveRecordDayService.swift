@@ -34,19 +34,27 @@ final class EffectiveRecordDayService: ObservableObject {
 
     private let logger = Logger(subsystem: "com.holo.app", category: "EffectiveRecordDayService")
     private var cancellables = Set<AnyCancellable>()
+    private var isObserving = false
+    private var debouncedRefreshTask: Task<Void, Never>?
+    private var activeRefreshTask: Task<Void, Never>?
+    private static let dataChangeDebounce: Duration = .seconds(2)
 
     private init() {}
 
     // MARK: - Setup
 
     /// 在 HomeView .task 中调用。先读缓存避免首屏全表扫，再监听四模块数据变化 + 回前台刷新。
+    /// 幂等：HomeView 随视图重建多次进入 .task 时不会重复注册通知监听。
     func setup() {
+        guard !isObserving else { return }
+        isObserving = true
+
         if let cached = readCache() {
             currentResult = cached
             logger.info("有效记录日缓存命中：\(cached.recordDayCount) 天，\(cached.coveredModules.count) 模块")
         }
 
-        // 监听四模块数据变化（增量刷新）
+        // 监听四模块数据变化（延迟合并刷新，避让前台 120Hz 动效窗口）
         let notifications: [Notification.Name] = [
             .financeDataDidChange,
             .todoDataDidChange,
@@ -57,7 +65,7 @@ final class EffectiveRecordDayService: ObservableObject {
             NotificationCenter.default.publisher(for: name)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
-                    self?.refresh()
+                    self?.scheduleDebouncedRefresh()
                 }
                 .store(in: &cancellables)
         }
@@ -81,11 +89,22 @@ final class EffectiveRecordDayService: ObservableObject {
 
     // MARK: - Refresh
 
+    private func scheduleDebouncedRefresh() {
+        debouncedRefreshTask?.cancel()
+        debouncedRefreshTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.dataChangeDebounce)
+            guard !Task.isCancelled else { return }
+            self?.refresh()
+        }
+    }
+
     /// 异步聚合四模块数据并更新缓存（currentResult 为 @Published，UI 自动更新）
     func refresh(now: Date = Date()) {
-        Task { [weak self] in
+        activeRefreshTask?.cancel()
+        activeRefreshTask = Task { [weak self] in
             guard let self else { return }
             let result = await self.buildResult(now: now)
+            guard !Task.isCancelled else { return }
             self.currentResult = result
             self.writeCache(result)
         }

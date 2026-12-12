@@ -191,8 +191,14 @@ struct TransactionRowView: View {
     var showsDate: Bool = false
     /// iPad 双栏选中态（右栏详情联动左栏高亮）
     var isSelected: Bool = false
+    /// 账本首页流水行（2026-11-30 财务首页 v2）：分类图标 + 15pt 标题 + 11pt 副标题 +
+    /// 15pt 等宽金额；收入绿色加「+」号，支出墨色。其他页面不传，保持原样
+    var ledgerStyle: Bool = false
     /// 父列表已批量预取退款总额时直接传入（nil = 行内自行按需查询；.some(amount) = 已预取，跳过逐行 .task 查库）
     var preloadedRefundTotal: Decimal?? = nil
+    /// 定位高亮（2026-12-02）：搜索「跳当日」/长按退款「查看原消费」的落点行。
+    /// 左侧朱砂竖标 + 暖色浅底，与双栏选中态（主色浅底）互斥——选中是用户主动点，定位是系统引导
+    var isLocateHighlighted: Bool = false
     let onTap: () -> Void
 
     /// 原交易的累计退款（「已退 ¥X」徽章；nil=无退款）。退款笔自身徽章走 isRefund 本地判断
@@ -218,12 +224,50 @@ struct TransactionRowView: View {
     /// 标题下方的退款族徽章：退款笔「退款」/ 原交易「已退 ¥X」。
     /// 独立成行不与标题挤同一行（徽章带金额太长会把科目名挤成省略号）
     private var refundBadgeText: String? {
+        if transaction.isTransfer { return nil }
         if transaction.isRefund { return String(localized: "退款") }
         let resolvedTotal = preloadedRefundTotal ?? refundedTotal
         if let resolvedTotal, resolvedTotal > 0 {
             return String(localized: "已退 ¥\(resolvedTotal.formattedAsCurrency())")
         }
         return nil
+    }
+
+    /// 转账行聚合信息（仅当 transaction.isTransfer 时懒解析）
+    private var transferRecord: FinanceRepository.TransferRecord? {
+        guard let gid = transaction.transferGroupId, !transaction.isInvalidated else { return nil }
+        return FinanceRepository.shared.fetchTransferRecord(groupId: gid)
+    }
+
+    /// 转账行主标题：总账本显示「A → B」，单账户详情页显示「转出至 B」/「自 A 转入」
+    private var transferTitleText: String {
+        guard let record = transferRecord else {
+            return String(localized: "账户间转账")
+        }
+        let fromName = record.fromAccount?.name ?? String(localized: "转出账户")
+        let toName = record.toAccount?.name ?? String(localized: "转入账户")
+        if ledgerStyle {
+            return "\(fromName) → \(toName)"
+        }
+        if transaction.isTransferOut {
+            return String(localized: "转出至 \(toName)")
+        }
+        return String(localized: "自 \(fromName) 转入")
+    }
+
+    /// 转账行副标题：备注 + 含手续费提示 / 不计收支
+    private var transferSubtitleText: String {
+        var parts: [String] = []
+        if let note = transaction.note, !note.isEmpty {
+            parts.append(note)
+        }
+        if let record = transferRecord, record.fee > 0 {
+            let feeStr = NumberFormatter.currency.string(from: NSDecimalNumber(decimal: record.fee)) ?? ""
+            parts.append(String(localized: "含手续费 \(feeStr)"))
+        } else if parts.isEmpty {
+            parts.append(String(localized: "不计收支"))
+        }
+        return parts.joined(separator: " · ")
     }
 
     /// 支出原交易的退款累计查询（列表行懒加载内跑，索引查询；父列表已批量预取时直接跳过）
@@ -275,17 +319,29 @@ struct TransactionRowView: View {
         Button(action: onTap) {
             // 列表行风格：左侧分类信息，右侧金额严格对齐
             HStack(alignment: .top, spacing: isCompact ? 10 : HoloSpacing.md) {
-                // 分类图标
+                // 分类图标（账本流水行同样保留，只缩小一档）
                 categoryIcon
 
                 VStack(alignment: .leading, spacing: 4) {
-                    // 主标题 + 分期标签
+                    // 主标题 + 分期/转账标签
                     HStack(spacing: 4) {
-                        Text(categoryPresentation.title)
-                            .holoText(.body)
+                        titleText
                             .foregroundColor(.holoToolText)
                             .lineLimit(1)
                             .layoutPriority(1)
+
+                        if transaction.isTransfer {
+                            Text(String(localized: "转账"))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Color.holoInfo)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(Color.holoInfo.opacity(0.45), lineWidth: 0.5)
+                                )
+                                .fixedSize()
+                        }
 
                         // 分期期数胶囊，如 "3/12期"
                         if let label = transaction.installmentLabel {
@@ -294,10 +350,13 @@ struct TransactionRowView: View {
                         }
                     }
 
-                    // 分类路径（父级 > 分类）：紧凑变体按需显示——标题是备注时路径行
-                    // 补分类身份；无备注时标题即分类名，恒显路径行是重复信息
-                    //（2026-11-16 明细页降密度拍板）。非紧凑（账本/搜索/双栏）保持恒显。
-                    if !isCompact || hasRemark {
+                    // 分类路径（父级 > 分类）：转账行展示简洁转账副标题，不走普通分类路径
+                    if transaction.isTransfer {
+                        Text(transferSubtitleText)
+                            .font(subtitleFont)
+                            .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
+                    } else if !isCompact || hasRemark {
                         TransactionCategoryPathView(presentation: categoryPresentation)
                     }
 
@@ -330,7 +389,7 @@ struct TransactionRowView: View {
                         // 副标题：有备注显示备注，无备注不显示副标题
                         if hasRemark, let remark = transaction.remark {
                             Text(remark)
-                                .font(.holoLabel)
+                                .font(subtitleFont)
                                 .foregroundColor(.holoToolTextSecondary)
                                 .lineLimit(1)
                         }
@@ -338,7 +397,7 @@ struct TransactionRowView: View {
                         // 挂靠的财务项目（如东京旅行）
                         if let tag = FinanceProjectTagCache.lookup(transaction.financeProjectId) {
                             Text("\(tag.icon) \(tag.name)")
-                                .font(.holoLabel)
+                                .font(subtitleFont)
                                 .foregroundColor(.holoToolTextSecondary.opacity(0.7))
                                 .lineLimit(1)
                         }
@@ -349,10 +408,8 @@ struct TransactionRowView: View {
 
                 // 金额：右侧对齐，空间不足时自动缩放
                 VStack(alignment: .trailing, spacing: HoloSpacing.xs) {
-                    Text(transaction.formattedAmount)
-                        .holoText(.body)
+                    amountText
                         .monospacedDigit()
-                        .foregroundColor(transaction.transactionType == .expense ? .holoToolText : .holoSuccess)
                         .minimumScaleFactor(0.7)
                         .lineLimit(1)
                     if let accountName {
@@ -376,6 +433,16 @@ struct TransactionRowView: View {
                     ? AnyShapeStyle(Color.holoPrimary.opacity(0.10))
                     : AnyShapeStyle(Color.clear)
             )
+            .background {
+                // 定位高亮：暖色浅底 + 左侧朱砂竖标（搜索跳当日 / 查看原消费落点）
+                if isLocateHighlighted {
+                    HStack(spacing: 0) {
+                        Rectangle().fill(Color.holoToolAction).frame(width: 3)
+                        Spacer(minLength: 0)
+                    }
+                    .background(Color.holoToolAction.opacity(0.10))
+                }
+            }
             .holoRowHitArea()
         }
         .buttonStyle(HoloPressStyle())
@@ -386,12 +453,71 @@ struct TransactionRowView: View {
         }
     }
     
-    /// 分类图标
-    private var categoryIcon: some View {
+    /// 分类色（图标底色 / 账本色点共用）
+    private var categoryColor: Color {
         let cat = transaction.category
-        let color: Color = (cat?.isDeleted ?? false) ? .holoPrimary : (cat?.swiftUIColor ?? .holoPrimary)
-        let iconName = cat?.icon ?? "questionmark.folder.fill"
-        return CategoryIconBadge(iconName: iconName, color: color, diameter: isCompact ? 40 : 48)
+        return (cat?.isDeleted ?? false) ? .holoPrimary : (cat?.swiftUIColor ?? .holoPrimary)
+    }
+
+    /// 分类图标（转账行展示墨蓝双向箭头图标）
+    @ViewBuilder
+    private var categoryIcon: some View {
+        let size: CGFloat = (isCompact || ledgerStyle) ? 40 : 48
+        if transaction.isTransfer {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: size * 0.38, weight: .medium))
+                .foregroundStyle(Color.holoInfo)
+                .frame(width: size, height: size)
+                .background(Circle().fill(Color.holoInfo.opacity(0.11)))
+        } else {
+            let iconName = transaction.category?.icon ?? "cat_other_exp"
+            CategoryIconBadge(iconName: iconName, color: categoryColor, diameter: size)
+        }
+    }
+
+    @ViewBuilder
+    private var titleText: some View {
+        let displayTitle = transaction.isTransfer ? transferTitleText : categoryPresentation.title
+        if ledgerStyle {
+            Text(displayTitle)
+                .font(.system(size: 15, weight: .medium))
+        } else {
+            Text(displayTitle)
+                .holoText(.body)
+        }
+    }
+
+    private var subtitleFont: Font {
+        ledgerStyle ? .system(size: 11) : .holoLabel
+    }
+
+    /// 金额：转账行用中性墨蓝（总账本无正负号，账户详情按方向带 ±）；账本流水行收入写绿色「+¥X」
+    @ViewBuilder
+    private var amountText: some View {
+        if transaction.isTransfer {
+            let formatted: String = {
+                if ledgerStyle { return transaction.formattedAmount }
+                return transaction.isTransferIn ? "+\(transaction.formattedAmount)" : "−\(transaction.formattedAmount)"
+            }()
+            if ledgerStyle {
+                Text(verbatim: formatted)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.holoInfo)
+            } else {
+                Text(verbatim: formatted)
+                    .holoText(.body)
+                    .foregroundColor(.holoInfo)
+            }
+        } else if ledgerStyle {
+            let isIncome = transaction.transactionType == .income
+            Text(verbatim: isIncome ? "+\(transaction.formattedAmount)" : transaction.formattedAmount)
+                .font(.system(size: 15))
+                .foregroundColor(isIncome ? .holoSuccess : .holoToolText)
+        } else {
+            Text(transaction.formattedAmount)
+                .holoText(.body)
+                .foregroundColor(transaction.transactionType == .expense ? .holoToolText : .holoSuccess)
+        }
     }
 
     /// 行级格式化器缓存：本视图在列表/搜索结果里每行每渲染周期都会调到，
@@ -399,13 +525,13 @@ struct TransactionRowView: View {
     /// （2026-10-30 性能审计 C9；缓存范式同 TaskQuadrantBoardView）
     private static let sameYearFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("MMMdHHmm")
+        f.setLocalizedDateFormatFromTemplate("MMMd")
         return f
     }()
 
     private static let crossYearFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("yMMMdHHmm")
+        f.setLocalizedDateFormatFromTemplate("yMMMd")
         return f
     }()
 
@@ -417,59 +543,31 @@ struct TransactionRowView: View {
     }
 }
 
-// MARK: - Empty State View
-
-/// 空状态视图
-/// isFirstRecord=true：全库还没有任何已发生交易（真·第一笔），显示激活引导副文案 + CTA；
-/// false：只是选中那天没记录——老用户不需要被教怎么记账，只留一句陈述。
-/// ctaTitle+ctaAction 同时提供且为首笔时显示行动按钮，空态从陈述句变成一键直达的起点（激活方案 §3.2）。
-struct EmptyStateView: View {
-    var isFirstRecord: Bool = true
-    var ctaTitle: String? = nil
-    var ctaAction: (() -> Void)? = nil
-
-    var body: some View {
-        VStack(spacing: HoloSpacing.md) {
-            Image(systemName: "wallet.pass")
-                .font(.system(size: 64, weight: .light))
-                // 深色下空态图标隐身：透明度从 0.3 提到 0.5 保住幽灵层级
-                .foregroundColor(.holoToolTextSecondary.opacity(0.5))
-
-            Text(isFirstRecord ? String(localized: "暂无交易记录") : String(localized: "这一天还没有记录"))
-                .holoText(.body)
-                .foregroundColor(.holoToolTextSecondary)
-
-            if isFirstRecord {
-                Text(String(localized: "说一句话或手动记一笔，都可以开始"))
-                    .holoText(.supporting)
-                    .foregroundColor(.holoToolTextSecondary.opacity(0.7))
-                    .multilineTextAlignment(.center)
-
-                if let ctaTitle, let ctaAction {
-                    // 右下 FAB 已是本屏唯一橙主行动；空态引导钮退为灰描边次级（2026-10-12 橙纪律）
-                    Button(action: ctaAction) {
-                        Label(ctaTitle, systemImage: "plus.circle")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.holoToolTextSecondary)
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 11)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.holoToolBorder, lineWidth: 1)
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoloPressStyle())
-                    .padding(.top, 4)
-                    .accessibilityIdentifier("financeEmptyCta")
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Preview
 
 #Preview {
     FinanceView()
+}
+
+// MARK: - 页面头主操作（新增）圆钮
+
+/// 与习惯页一致的朱砂色 38pt 圆钮（44pt 热区），用于 HoloPageHeader 右侧主操作
+struct FinanceHeaderAddButton: View {
+    let accessibilityLabelText: String
+    let accessibilityId: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.holoToolOnAction)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(Color.holoToolAction))
+        }
+        .frame(width: 44, height: 44)
+        .buttonStyle(HoloPressStyle())
+        .accessibilityLabel(accessibilityLabelText)
+        .accessibilityIdentifier(accessibilityId)
+    }
 }

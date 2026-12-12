@@ -78,6 +78,9 @@ nonisolated enum CoreDataStoreUpgrade {
         ]),
         PropertyBatch(release: "任务日程冲突提示（模糊时段）", additions: [
             "TodoTask": ["timeWindowRaw"]
+        ]),
+        PropertyBatch(release: "账户间转账与手续费关联", additions: [
+            "Transaction": ["transferGroupId", "transferFeeOfGroupId"]
         ])
     ]
 

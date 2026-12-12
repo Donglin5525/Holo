@@ -149,7 +149,7 @@ nonisolated enum TaskCalendarProjection {
     ) -> [TaskRecordSnapshot] {
         members
             .filter { validPlannedRange(of: $0) == nil }
-            .sorted { TaskRecordSnapshot.defaultOrder($0, $1, now: now, calendar: calendar) }
+            .sortedByDefaultOrder(now: now, calendar: calendar)
     }
 
     /// 逾期：有效截止 < asOf 的活动任务（与计划是否过去无关；含已安排但逾期）
@@ -160,7 +160,7 @@ nonisolated enum TaskCalendarProjection {
     ) -> [TaskRecordSnapshot] {
         members
             .filter { !$0.completed && $0.isOverdue(asOf: asOf, calendar: calendar) }
-            .sorted { TaskRecordSnapshot.defaultOrder($0, $1, now: asOf, calendar: calendar) }
+            .sortedByDefaultOrder(now: asOf, calendar: calendar)
     }
 
     // MARK: - 占用并集（§5.1-7）

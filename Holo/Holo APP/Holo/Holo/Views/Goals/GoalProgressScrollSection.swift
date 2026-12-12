@@ -15,6 +15,7 @@ final class GoalProgressFactsModel: ObservableObject {
     @Published var recentHabitRecords: [HabitRecord] = []
     @Published var sourceHabit: Habit?
     @Published var sourceAccountName: String?
+    @Published var inertiaSnapshot: GoalInertiaSnapshot?
 
     func load(_ goal: Goal) {
         guard goal.managedObjectContext != nil, !goal.isDeleted, goal.deletedAt == nil else {
@@ -23,6 +24,7 @@ final class GoalProgressFactsModel: ObservableObject {
             recentHabitRecords = []
             sourceHabit = nil
             sourceAccountName = nil
+            inertiaSnapshot = nil
             return
         }
         do {
@@ -30,6 +32,7 @@ final class GoalProgressFactsModel: ObservableObject {
             state = loadedState
             initialPlan = GoalPlanRevisionStore.allRevisionRows(goalID: goal.id, in: CoreDataStack.shared.viewContext).first?.planPayloadV2
             loadRecentSourceActivity(for: goal, state: loadedState)
+            inertiaSnapshot = GoalInertiaEvaluator.evaluate(goal: goal)
             error = nil
         } catch { self.error = GoalPlanEditService.message(for: error) }
     }
@@ -163,6 +166,7 @@ struct GoalProgressScrollSection: View {
     var onLinkExisting: () -> Void = {}
     var onOpenPlanEditor: () -> Void = {}
     let onEditProgress: () -> Void
+    var onGracefulPivot: () -> Void = {}
 
     @StateObject private var model = GoalProgressFactsModel()
     @State private var source: GoalOriginalSourceSelection?
@@ -181,6 +185,10 @@ struct GoalProgressScrollSection: View {
         } else {
         VStack(alignment: .leading, spacing: HoloSpacing.lg) {
             heroCard
+
+            if let inertia = model.inertiaSnapshot, inertia.shouldShowCalibrationCard, goal.goalStatus == .active {
+                inertiaCalibrationCard(inertia)
+            }
 
             if let error = model.error {
                 VStack(alignment: .leading, spacing: HoloSpacing.sm) {
@@ -307,6 +315,65 @@ struct GoalProgressScrollSection: View {
         }
         .padding(HoloSpacing.lg)
         .holoSurface()
+    }
+
+    private func inertiaCalibrationCard(_ inertia: GoalInertiaSnapshot) -> some View {
+        let activitySummary: String = {
+            var parts: [String] = []
+            if inertia.otherCompletedTasksCount > 0 {
+                parts.append(String(localized: "完成了 \(inertia.otherCompletedTasksCount) 项其他任务"))
+            }
+            if inertia.otherThoughtsCount > 0 {
+                parts.append(String(localized: "写下了 \(inertia.otherThoughtsCount) 条想法"))
+            }
+            let joined = parts.joined(separator: "、")
+            let domainTail = inertia.otherTopDomainLabel.map { String(localized: "（主要集中在「\($0)」）") } ?? ""
+            return String(localized: "过去 \(inertia.stagnantDays) 天里，这个目标没有推进，但你同期\(joined)\(domainTail)。")
+        }()
+
+        return VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            Text(String(localized: "INERTIA CHECK · 惯性校准"))
+                .holoText(.metadata)
+                .fontWeight(.semibold)
+                .tracking(1.1)
+                .foregroundStyle(Color.holoToolAction)
+
+            Text(String(localized: "这是暂时没空，还是你现在的重心已经变了？"))
+                .font(.custom("Songti SC", size: 17, relativeTo: .headline))
+                .fontWeight(.bold)
+                .foregroundStyle(Color.holoToolText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text(activitySummary)
+                .holoText(.supporting)
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: HoloSpacing.sm) {
+                Button(String(localized: "体面放下旧目标")) {
+                    HapticManager.light()
+                    onGracefulPivot()
+                }
+                .buttonStyle(.holoPrimaryFullWidth)
+                .accessibilityIdentifier("goal-inertia-graceful-pivot")
+
+                Button(String(localized: "保留并调小目标")) {
+                    HapticManager.light()
+                    onEditProgress()
+                }
+                .buttonStyle(.holoSecondaryFullWidth)
+                .accessibilityIdentifier("goal-inertia-adjust-goal")
+            }
+            .padding(.top, HoloSpacing.xs)
+        }
+        .padding(HoloSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.holoToolAction.opacity(0.35), lineWidth: 0.5)
+        )
+        .accessibilityIdentifier("goal-inertia-calibration-card")
     }
 
     @ViewBuilder

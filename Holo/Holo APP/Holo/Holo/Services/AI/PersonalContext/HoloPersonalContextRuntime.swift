@@ -81,33 +81,35 @@ struct HoloThoughtContextSourcePaging: HoloContextSourcePaging {
         limit: Int,
         baseline: Date?
     ) async throws -> (sources: [HoloContextSourceSnapshot], nextCursor: HoloContextSourceCursor?) {
-        let thoughts = try repository.fetchContextCandidates(
-            afterUpdatedAt: cursor?.updatedAt,
-            afterID: cursor.map { UUID(uuidString: $0.sourceID) ?? UUID() },
-            limit: limit
-        )
-        let filtered = thoughts.filter { thought in
-            if let baseline, thought.updatedAt < baseline { return false }
-            return true
-        }
-        let snapshots = filtered.map { thought in
-            HoloContextSourceSnapshot(
-                sourceID: thought.id.uuidString,
-                sourceDomain: "thought",
-                sourceKind: "userNote",
-                revisionDigest: Self.revisionDigest(thought),
-                sourceCreatedAt: thought.createdAt,
-                sourceUpdatedAt: thought.updatedAt,
-                plainText: HoloContextPlainTextNormalizer.normalize(thought.content).plainText,
-                sensitivity: .normal,
-                accessGeneration: 1
+        try await MainActor.run {
+            let thoughts = try repository.fetchContextCandidates(
+                afterUpdatedAt: cursor?.updatedAt,
+                afterID: cursor.map { UUID(uuidString: $0.sourceID) ?? UUID() },
+                limit: limit
             )
+            let filtered = thoughts.filter { thought in
+                if let baseline, thought.updatedAt < baseline { return false }
+                return true
+            }
+            let snapshots = filtered.map { thought in
+                HoloContextSourceSnapshot(
+                    sourceID: thought.id.uuidString,
+                    sourceDomain: "thought",
+                    sourceKind: "userNote",
+                    revisionDigest: Self.revisionDigest(thought),
+                    sourceCreatedAt: thought.createdAt,
+                    sourceUpdatedAt: thought.updatedAt,
+                    plainText: HoloContextPlainTextNormalizer.normalize(thought.content).plainText,
+                    sensitivity: .normal,
+                    accessGeneration: 1
+                )
+            }
+            guard let last = filtered.last else { return ([], nil) }
+            return (snapshots, HoloContextSourceCursor(
+                updatedAt: last.updatedAt,
+                sourceID: last.id.uuidString
+            ))
         }
-        guard let last = filtered.last else { return ([], nil) }
-        return (snapshots, HoloContextSourceCursor(
-            updatedAt: last.updatedAt,
-            sourceID: last.id.uuidString
-        ))
     }
 
     /// 与 MemorySignalDataAdapter 同式修订摘要：内容稳定摘要 + 更新时间。
@@ -126,15 +128,15 @@ struct HoloPersonalContextRuntimeWriter: HoloPersonalContextRecordWriting {
 
     init(
         repository: any HoloMemoryRepository,
-        thoughtRepository: ThoughtRepository = ThoughtRepository(),
+        thoughtRepository: ThoughtRepository? = nil,
         defaults: UserDefaults = .standard
     ) {
         self.repository = repository
-        self.thoughtRepository = thoughtRepository
+        self.thoughtRepository = thoughtRepository ?? ThoughtRepository()
         self.defaults = defaults
     }
 
-    private static let cursorKey = "holo_personal_context_extraction_cursor_v1"
+    private nonisolated static let cursorKey = "holo_personal_context_extraction_cursor_v1"
 
     /// 按域游标键：thought 沿用旧键（存量零迁移）；其余域独立键（R1）。
     nonisolated static func cursorKey(domain: String) -> String {
@@ -206,23 +208,27 @@ struct HoloPersonalContextRuntimeWriter: HoloPersonalContextRecordWriting {
     }
 
     func loadCursor() async throws -> HoloContextExtractionCursorState? {
-        guard let data = defaults.data(forKey: Self.cursorKey) else { return nil }
+        let data = await MainActor.run { defaults.data(forKey: Self.cursorKey) }
+        guard let data else { return nil }
         return try? JSONDecoder().decode(HoloContextExtractionCursorState.self, from: data)
     }
 
     func saveCursor(_ cursor: HoloContextExtractionCursorState) async throws {
         let data = try JSONEncoder().encode(cursor)
-        defaults.set(data, forKey: Self.cursorKey)
+        await MainActor.run { defaults.set(data, forKey: Self.cursorKey) }
     }
 
     func loadCursor(domain: String) async throws -> HoloContextExtractionCursorState? {
-        guard let data = defaults.data(forKey: Self.cursorKey(domain: domain)) else { return nil }
+        let key = Self.cursorKey(domain: domain)
+        let data = await MainActor.run { defaults.data(forKey: key) }
+        guard let data else { return nil }
         return try? JSONDecoder().decode(HoloContextExtractionCursorState.self, from: data)
     }
 
     func saveCursor(_ cursor: HoloContextExtractionCursorState, domain: String) async throws {
         let data = try JSONEncoder().encode(cursor)
-        defaults.set(data, forKey: Self.cursorKey(domain: domain))
+        let key = Self.cursorKey(domain: domain)
+        await MainActor.run { defaults.set(data, forKey: key) }
     }
 
     func currentGeneration() async throws -> HoloContextExtractionGeneration {

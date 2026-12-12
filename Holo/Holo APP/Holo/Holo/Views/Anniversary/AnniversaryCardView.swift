@@ -2,392 +2,313 @@
 //  AnniversaryCardView.swift
 //  Holo
 //
-//  纪念日列表卡片（作为 List 行，自带卡片样式）
+//  纪念日列表：纸本语言（与详情页同源）。
+//  Hero = 一条墨线 + 衬线大数字；列表行 = 无卡片、发丝线分隔；整页唯一橙色在最近一条的周期进度点与年轮圈。
+//  图标 / 主题色字段仍保留（编辑页、分享海报使用），列表不再展示。
 //
 
 import SwiftUI
+
+// MARK: - 共用格式
+
+private enum AnniversaryListFormat {
+    static let monthDay: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.setLocalizedDateFormatFromTemplate("MMMd")
+        return f
+    }()
+
+    static let fullDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.setLocalizedDateFormatFromTemplate("yMMMd")
+        return f
+    }()
+
+    static let monthDayWeekday: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.setLocalizedDateFormatFromTemplate("MMMdEEEE")
+        return f
+    }()
+
+    /// 「59 岁」/「已 3 周年」/「第 4 个周年」；非每年重复返回 nil
+    static func ageText(_ a: Anniversary, upcoming: Bool) -> String? {
+        guard a.repeatYearly else { return nil }
+        let n = upcoming ? a.anniversaryNumber + 1 : a.anniversaryNumber
+        guard n > 0 else { return nil }
+        if a.anniversaryType == .birthday { return String(localized: "\(n) 岁") }
+        return upcoming ? String(localized: "第 \(n) 个周年") : String(localized: "已 \(n) 周年")
+    }
+}
+
+// MARK: - 列表行
 
 struct AnniversaryCardView: View {
 
     let anniversary: Anniversary
     let onTap: () -> Void
 
-
     var body: some View {
         Button(action: onTap) {
-            HStack(alignment: .center, spacing: HoloSpacing.md) {
-                // 左侧：图标
-                CategoryIconBadge(
-                    iconName: anniversary.icon,
-                    color: themeColor,
-                    diameter: 48
-                )
-
-                // 中间：名称 + 日期信息块
+            HStack(alignment: .firstTextBaseline, spacing: HoloSpacing.md) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 4) {
-                        if anniversary.isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(themeColor)
-                        }
+                    HStack(spacing: 6) {
                         Text(anniversary.title)
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextPrimary)
+                            .font(.holoEditorialSerif(size: 17))
+                            .foregroundColor(.holoToolText)
                             .lineLimit(1)
                             .layoutPriority(1)
+                        if anniversary.isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundColor(.holoToolTextSecondary)
+                        }
+                        ringDots
                     }
-
                     Text(infoLine)
                         .font(.system(size: 12))
-                        .foregroundColor(.holoTextSecondary)
+                        .foregroundColor(.holoToolTextSecondary)
                         .lineLimit(1)
                 }
 
                 Spacer(minLength: 0)
 
-                // 右侧：天数 + 正倒数标识
-                VStack(alignment: .trailing, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("\(anniversary.displayDays)")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundColor(themeColor)
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(String(anniversary.displayDays))   // 先转字符串：避免千分位
+                            .font(.holoHeroNumber(size: 28))
+                            .monospacedDigit()
+                            .foregroundColor(.holoToolText)
                         Text("天")
-                            .font(.system(size: 12))
-                            .foregroundColor(.holoTextSecondary)
+                            .font(.system(size: 11))
+                            .foregroundColor(.holoToolTextSecondary)
                     }
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-
                     Text(directionLabel)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(isCountdown ? themeColor : .holoTextSecondary)
-                        .holoAmbientOpacity(dimmed: 0.4, duration: 1.6, enabled: isCountdown && anniversary.isApproaching)
+                        .font(.system(size: 10.5))
+                        .tracking(1)
+                        .foregroundColor(.holoToolTextSecondary)
                 }
-                .frame(alignment: .trailing)
             }
+            .padding(.vertical, 13)
             .frame(maxWidth: .infinity)
-            .padding(.leading, 11)
-            .padding(.trailing, HoloSpacing.md)
-            .padding(.vertical, 10)
-            .background(Color.holoCardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
-                    .stroke(themeColor.opacity(0.12), lineWidth: 0.5)
-            )
-            .shadow(color: HoloShadow.card, radius: 4, x: 0, y: 2)
             .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.holoToolBorder).frame(height: 0.5)
+            }
         }
         .buttonStyle(PlainButtonStyle())
-
     }
 
-    // MARK: - 计算
+    // MARK: 年轮小点（最近至多 5 圈：实心=已写，空心=未写）
 
-    private var themeColor: Color {
-        Color(hex: anniversary.color)
-    }
-
-    private var isCountdown: Bool {
-        anniversary.displayMode.isCountdown
+    @ViewBuilder
+    private var ringDots: some View {
+        let total = min(anniversary.repeatYearly ? anniversary.anniversaryNumber : 0, 5)
+        let written = Set(AnniversaryRingStore.shared.rings(for: anniversary.id).map { Int($0.cycleIndex) })
+        if total > 0, !written.isEmpty {   // 一圈都没写过就不画，避免满排空心点
+            let last = anniversary.anniversaryNumber
+            HStack(spacing: 3) {
+                ForEach(0..<total, id: \.self) { offset in
+                    let cycle = last - total + 1 + offset
+                    Circle()
+                        .strokeBorder(written.contains(cycle) ? Color.holoPrimary : Color.holoToolBorder, lineWidth: 1)
+                        .background(Circle().fill(written.contains(cycle) ? Color.holoPrimary : Color.clear))
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .padding(.leading, 2)
+        }
     }
 
     private var directionLabel: String {
-        let mode = anniversary.displayMode
-        switch mode {
-        case .countdown(let days):
-            return days == 0 ? String(localized: "就是今天") : String(localized: "还有")
-        case .elapsed:
-            return String(localized: "已过")
+        switch anniversary.displayMode {
+        case .countdown(let days): return days == 0 ? String(localized: "就是今天") : String(localized: "还有")
+        case .elapsed: return String(localized: "已过")
         }
     }
 
-    private static let cardDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("yMMMd")
-        return formatter
-    }()
-
     private var infoLine: String {
-        let baseDate = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
-
-        var parts: [String] = [Self.cardDateFormatter.string(from: baseDate)]
-        if anniversary.repeatYearly { parts.append(String(localized: "每年")) }
-        if anniversary.reminderEnabled {
-            if let preset = AnniversaryReminderPreset(rawValue: anniversary.reminderDaysBefore) {
-                parts.append(preset == .sameDay ? String(localized: "当天提醒") : String(localized: "\(preset.displayName)提醒"))
-            } else {
-                parts.append(String(localized: "提前\(anniversary.reminderDaysBefore)天提醒"))
+        if anniversary.repeatYearly {
+            let upcoming = anniversary.displayMode.isCountdown
+            let date = AnniversaryListFormat.monthDay.string(from: anniversary.nextOccurrenceDate())
+            if let age = AnniversaryListFormat.ageText(anniversary, upcoming: upcoming) {
+                return "\(date) · \(age)"
             }
+            return date
         }
-        return parts.joined(separator: " · ")
+        return AnniversaryListFormat.fullDate.string(from: anniversary.date)
     }
 }
 
-// MARK: - Hero 主卡（列表页情感焦点）
+// MARK: - Hero（列表首屏）
 
-/// 列表页首屏大卡：最近倒数的日子；到期当天自动变脸为庆祝样式
+/// 一条墨线 + 衬线大数字。最近的未来日；当天变为「就是今天 + 周年数」。
 struct AnniversaryHeroCard: View {
 
     let anniversary: Anniversary
     let onTap: () -> Void
 
-    private var tint: Color { Color(hex: anniversary.color) }
+    private var isToday: Bool { anniversary.isToday }
+    private var cycle: Int? { anniversary.currentCycleIndex() }
 
     var body: some View {
         Button(action: onTap) {
-            Group {
-                if anniversary.isToday {
-                    todayContent
-                } else {
-                    countdownContent
+            VStack(alignment: .leading, spacing: 0) {
+                Text(isToday ? String(localized: "就是今天") : String(localized: "下一个"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(2.2)
+                    .foregroundColor(.holoToolTextSecondary)
+
+                Text(anniversary.title)
+                    .font(.holoEditorialSerif(size: 20))
+                    .foregroundColor(.holoToolText)
+                    .lineLimit(1)
+                    .padding(.top, 6)
+
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(bigNumber)
+                        .font(.holoHeroNumber(size: 76))
+                        .monospacedDigit()
+                        .foregroundColor(.holoToolText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                    if !unit.isEmpty {
+                        Text(unit)
+                            .font(.system(size: 16, weight: .medium))
+                            .tracking(2)
+                            .foregroundColor(.holoToolTextSecondary)
+                    }
+                }
+                .padding(.top, 6)
+
+                Text(metaLine)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.top, 4)
+
+                if !isToday, let progress = anniversary.yearlyCycleProgress {
+                    cycleLine(progress)
+                        .padding(.top, 16)
+                }
+
+                if let quote = latestQuote {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(quote.label)
+                            .font(.system(size: 11))
+                            .tracking(1.5)
+                            .foregroundColor(.holoToolTextSecondary)
+                        Text(quote.text)
+                            .font(.holoEditorialSerif(size: 14))
+                            .lineSpacing(5)
+                            .foregroundColor(.holoToolText)
+                            .lineLimit(2)
+                    }
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(Color.holoToolBorder).frame(width: 2)
+                    }
+                    .padding(.top, 14)
+                }
+
+                if isToday, cycle != nil {
+                    Text("写下今年这一圈 ›")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.holoToolText)
+                        .padding(.bottom, 2)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(Color.holoToolText).frame(height: 1)
+                        }
+                        .padding(.top, 14)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .background(heroBackground)
-            .overlay(todayBadge)
-            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.top, 18)
+            .padding(.bottom, 20)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.holoToolText).frame(height: 1)
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.holoToolBorder).frame(height: 0.5)
+            }
+            .overlay(alignment: .topTrailing) {
+                if isToday, cycle != nil {
+                    AnniversaryRingMark(progress: 1, lineWidth: 3)
+                        .frame(width: 54, height: 54)
+                        .padding(.top, 18)
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
     }
 
-    private var heroBackground: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(
-                    colors: [tint, tint.darker(by: 0.28), tint.darker(by: 0.55)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
-            // 右上光斑
-            Circle()
-                .fill(RadialGradient(colors: [Color.white.opacity(0.22), .clear], center: .center, startRadius: 2, endRadius: 130))
-                .frame(width: 240, height: 240)
-                .offset(x: 110, y: -110)
+    // MARK: 周期进度线（全页唯一橙色）
+
+    private func cycleLine(_ progress: Double) -> some View {
+        GeometryReader { geo in
+            let x = geo.size.width * progress
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.holoToolBorder).frame(height: 1)
+                Rectangle().fill(Color.holoPrimary).frame(width: x, height: 3)
+                Circle().fill(Color.holoPrimary).frame(width: 7, height: 7).offset(x: x - 3.5)
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: tint.opacity(0.35), radius: 14, y: 7)
+        .frame(height: 7)
     }
 
-    @ViewBuilder
-    private var todayBadge: some View {
-        if anniversary.isToday {
-            Text(String(localized: "就是今天"))
-                .font(.system(size: 10.5, weight: .heavy))
-                .foregroundColor(Color(hex: "#C2410C"))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(Color.white))
-                .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(14)
+    // MARK: 文案
+
+    private var bigNumber: String {
+        if isToday {
+            if anniversary.repeatYearly, let cycle { return String(cycle) }
+            return String(localized: "今天")
         }
+        return String(anniversary.displayDays)
     }
 
-    // MARK: 倒数态
-
-    private var countdownContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(Color(red: 0.99, green: 0.90, blue: 0.54))
-                    .frame(width: 6, height: 6)
-                    .shadow(color: Color(red: 0.99, green: 0.90, blue: 0.54), radius: 4)
-                Text(String(localized: "下一个重要的日子"))
-                    .font(.system(size: 11, weight: .heavy))
-                    .kerning(1.2)
-                    .foregroundColor(.white.opacity(0.92))
-            }
-
-            HStack(spacing: 12) {
-                Group {
-                    if EmojiCatalog.isEmojiIcon(anniversary.icon) {
-                        Text(anniversary.icon).font(.system(size: 24))
-                    } else {
-                        Image(systemName: anniversary.icon)
-                            .font(.system(size: 20, weight: .medium))
-                            .foregroundColor(.white)
-                    }
-                }
-                .frame(width: 46, height: 46)
-                .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.white.opacity(0.22)))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        if anniversary.isPinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(.white.opacity(0.85))
-                        }
-                        Text(anniversary.title)
-                            .font(.system(size: 19, weight: .heavy))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                    }
-                    Text(heroSubtitle)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.85))
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 13)
-
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text("\(anniversary.displayDays)")
-                    .font(.holoHeroNumber(size: 54))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .animation(HoloAnimation.smooth, value: anniversary.displayDays)
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-                Text(String(localized: "天后"))
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(.white.opacity(0.92))
-            }
-            .padding(.top, 12)
-
-            HStack {
-                Text(heroDateText)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.88))
-                Spacer()
-                if let progress = anniversary.yearlyCycleProgress {
-                    Text(String(localized: "本轮周期 \(Int((progress * 100).rounded()))%"))
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.white.opacity(0.16)))
-                }
-            }
-            .padding(.top, 12)
-
-            if let progress = anniversary.yearlyCycleProgress {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.22))
-                        Capsule()
-                            .fill(LinearGradient(colors: [Color(red: 0.99, green: 0.90, blue: 0.54), Color.white.opacity(0.9)], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: geo.size.width * progress)
-                    }
-                }
-                .frame(height: 5)
-                .padding(.top, 11)
-            }
+    private var unit: String {
+        if isToday {
+            guard anniversary.repeatYearly, cycle != nil else { return "" }
+            return anniversary.anniversaryType == .birthday ? String(localized: "岁") : String(localized: "周年")
         }
+        return String(localized: "天后")
     }
 
-    // MARK: 当天庆祝态
-
-    private var todayContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(celebrationKicker)
-                    .font(.system(size: 11, weight: .heavy))
-                    .kerning(1.2)
-                    .foregroundColor(.white.opacity(0.95))
-                Spacer()
-            }
-
-            HStack(spacing: 12) {
-                Group {
-                    if EmojiCatalog.isEmojiIcon(anniversary.icon) {
-                        Text(anniversary.icon).font(.system(size: 26))
-                    } else {
-                        Image(systemName: anniversary.icon)
-                            .font(.system(size: 22, weight: .medium))
-                            .foregroundColor(.white)
-                    }
-                }
-                .frame(width: 46, height: 46)
-                .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.white.opacity(0.22)))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(anniversary.title)
-                        .font(.system(size: 19, weight: .heavy))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(todaySubtitle)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.85))
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 14)
-
-            Text(String(localized: "就是今天"))
-                .font(.system(size: 36, weight: .heavy, design: .rounded))
-                .foregroundColor(.white)
-                .padding(.top, 12)
-
-            HStack {
-                Text(heroDateText)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.88))
-                Spacer()
-                Text(String(localized: "送上祝福 ›"))
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundColor(Color(hex: "#C2410C"))
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white))
-            }
-            .padding(.top, 12)
+    private var metaLine: String {
+        let base = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
+        let date = AnniversaryListFormat.monthDayWeekday.string(from: base)
+        if isToday {
+            let total = String(anniversary.totalDaysSinceStart)
+            return anniversary.totalDaysSinceStart > 0 ? "\(date) · " + String(localized: "第 \(total) 天") : date
         }
+        if let age = AnniversaryListFormat.ageText(anniversary, upcoming: true) {
+            return "\(date) · \(age)"
+        }
+        return date
     }
 
-    private var celebrationKicker: String {
-        switch anniversary.anniversaryType {
-        case .birthday: return String(localized: "🎂 今天到了 · 生日快乐")
-        case .anniversary: return String(localized: "❤️ 今天到了 · 周年快乐")
-        default: return String(localized: "今天到了")
+    // MARK: 摘一句写过的话（当天取去年的，平时取最近一圈）
+
+    private struct Quote { let label: String; let text: String }
+
+    private var latestQuote: Quote? {
+        guard anniversary.repeatYearly else { return nil }
+        let rings = AnniversaryRingStore.shared.rings(for: anniversary.id)
+            .filter { $0.cycleIndex >= 1 && !$0.text.isEmpty }
+        let limit = isToday ? (cycle ?? Int.max) : Int.max
+        guard let ring = rings.last(where: { Int($0.cycleIndex) < limit }) else { return nil }
+        let year = String(Calendar.current.component(.year, from: anniversary.date) + Int(ring.cycleIndex))
+        let label: String
+        if isToday, let cycle, Int(ring.cycleIndex) == cycle - 1 {
+            label = String(localized: "去年今天你写的话 · \(year)")
+        } else {
+            label = String(localized: "上次你写的话 · \(year)")
         }
-    }
-
-    private var todaySubtitle: String {
-        if anniversary.repeatYearly {
-            let n = anniversary.anniversaryNumber
-            return n > 0 ? String(localized: "第 \(n + 1) 个周年") : String(localized: "每年循环")
-        }
-        return String(localized: "等到了这一天")
-    }
-
-    private var heroSubtitle: String {
-        var parts: [String] = []
-        if anniversary.repeatYearly {
-            let n = anniversary.anniversaryNumber + 1
-            parts.append(String(localized: "第 \(n) 个周年"))
-        }
-        switch anniversary.anniversaryType {
-        case .countdown: parts.append(String(localized: "倒数日"))
-        case .milestone: parts.append(String(localized: "里程碑"))
-        default: break
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private static let heroDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("M月d日EEEE")
-        return formatter
-    }()
-
-    private var heroDateText: String {
-        let baseDate = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
-        return Self.heroDateFormatter.string(from: baseDate)
-    }
-}
-
-// MARK: - Color 加深工具（Hero 卡渐变）
-
-extension Color {
-    /// 按比例加深（0...1），用于主题色渐变的深色端
-    func darker(by ratio: Double) -> Color {
-        let uiColor = UIColor(self)
-        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
-        uiColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        return Color(hue: hue, saturation: min(saturation * 1.12, 1), brightness: max(brightness * (1 - ratio), 0.1), opacity: alpha)
+        return Quote(label: label, text: ring.text)
     }
 }

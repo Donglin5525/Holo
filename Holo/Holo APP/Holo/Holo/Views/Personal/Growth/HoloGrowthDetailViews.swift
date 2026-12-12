@@ -102,12 +102,12 @@ struct HoloGrowthDatesView: View {
                         Text(metric == .thought ? "\(grouped[date]?.count ?? 0) 条想法" : "已记录")
                             .foregroundStyle(Color.holoToolTextSecondary)
                     }
+                    .listRowBackground(Color.holoToolSurface)
                 }
             }
         }
         .scrollIndicators(.hidden)
-        .scrollContentBackground(.hidden)
-        .background(Color.holoToolBackground.ignoresSafeArea())
+        .holoFormSurface()
         .navigationTitle("积累日期")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
@@ -201,31 +201,34 @@ struct HoloGrowthRulesView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("这些数字，怎么算？") {
-                    Text("累计记录天数：记账、想法和正向打卡型习惯所覆盖日期的并集。同一天有多种记录，也只算一天；它不表示连续使用天数。")
-                    ForEach(HoloGrowthMetric.allCases) { metric in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(metric.title).fontWeight(.medium)
-                            Text(metric.explanation).foregroundStyle(Color.holoToolTextSecondary)
+                Group {
+                    Section("这些数字，怎么算？") {
+                        Text("累计记录天数：记账、想法和正向打卡型习惯所覆盖日期的并集。同一天有多种记录，也只算一天；它不表示连续使用天数。")
+                        ForEach(HoloGrowthMetric.allCases) { metric in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(metric.title).fontWeight(.medium)
+                                Text(metric.explanation).foregroundStyle(Color.holoToolTextSecondary)
+                            }
                         }
                     }
+                    Section("真实的积累") {
+                        Text("补记与导入按原记录日期计算，不会把过去的积累写成今天的坚持。未来日期暂不计入。")
+                        Text("归档保留积累，删除会调整当前数字。已经达成的里程碑保留为历史，不会反复颁发；全量清空数据会同时清除里程碑。")
+                        Text("日期沿用各模块的业务时间和当前日历规则。较早记录未保存原始时区，跨时区查看时可能存在日期归属差异。")
+                    }
+                    Section {
+                        Toggle("里程碑提醒", isOn: Binding(get: { service.remindersEnabled }, set: { enabled in
+                            Task { await service.setRemindersEnabled(enabled) }
+                        }))
+                        Text("达成时轻轻提醒，不发送系统推送。关闭后仍会保存里程碑。")
+                            .holoText(.metadata).foregroundStyle(Color.holoToolTextSecondary)
+                        if let message = service.errorMessage { Text(message).foregroundStyle(Color.holoToolError) }
+                    }
                 }
-                Section("真实的积累") {
-                    Text("补记与导入按原记录日期计算，不会把过去的积累写成今天的坚持。未来日期暂不计入。")
-                    Text("归档保留积累，删除会调整当前数字。已经达成的里程碑保留为历史，不会反复颁发；全量清空数据会同时清除里程碑。")
-                    Text("日期沿用各模块的业务时间和当前日历规则。较早记录未保存原始时区，跨时区查看时可能存在日期归属差异。")
-                }
-                Section {
-                    Toggle("里程碑提醒", isOn: Binding(get: { service.remindersEnabled }, set: { enabled in
-                        Task { await service.setRemindersEnabled(enabled) }
-                    }))
-                    Text("达成时轻轻提醒，不发送系统推送。关闭后仍会保存里程碑。")
-                        .holoText(.metadata).foregroundStyle(Color.holoToolTextSecondary)
-                    if let message = service.errorMessage { Text(message).foregroundStyle(Color.holoToolError) }
-                }
+                .listRowBackground(Color.holoToolSurface)
             }
-            .scrollContentBackground(.hidden)
-            .background(Color.holoToolBackground.ignoresSafeArea())
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle("积累统计说明")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)

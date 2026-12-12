@@ -91,7 +91,11 @@ final class StreamingCSVReader {
             let chunk = fileHandle.readData(ofLength: chunkSize)
 
             if chunk.isEmpty {
-                // 文件结束，刷出缓冲剩余内容
+                // 文件结束：还有解不出来的残留字节说明文件末尾残缺，不能静默丢弃
+                if !pendingData.isEmpty {
+                    throw ImportError.encodingError
+                }
+                // 刷出缓冲剩余内容
                 if !pendingRecord.isEmpty {
                     try body(firstChunkDone ? pendingRecord : stripBOM(from: pendingRecord))
                 }
@@ -119,7 +123,12 @@ final class StreamingCSVReader {
                     }
                     pendingData = pendingData.suffix(pendingData.count - cut)
                 }
-                // cut == 0（整块都是残缺，极少见）→ 整块保留等下一块
+                // 去掉尾部残缺字节后剩余部分仍超过 maxPendingBytes，说明不是块边界截断，
+                // 而是文件中间有非法字节（混合编码/文件损坏）。继续攒只会让后面的内容
+                // 永远解不出来并被静默丢弃，必须立即报错。
+                if pendingData.count > maxPendingBytes {
+                    throw ImportError.encodingError
+                }
                 continue
             }
 
@@ -234,11 +243,15 @@ final class StreamingCSVReader {
         firstChunkDone: inout Bool,
         body: (String) throws -> Void
     ) throws {
-        for char in text {
-            if char == "\"" {
+        // 必须按 unicodeScalars 逐个判断：Swift 里 "\r\n" 是单个 Character，
+        // 按 Character 比较 "\n"/"\r" 永远不等，CRLF 文件会被整份当成 1 条记录。
+        // 标量级判断下 "\r\n" 是两个标量，"\r" 结束记录后紧跟的 "\n" 得到空记录被跳过，
+        // 块边界把 "\r" 与 "\n" 切开时同样成立。
+        for scalar in text.unicodeScalars {
+            if scalar == "\"" {
                 inQuotes.toggle()
-                pendingRecord.append(char)
-            } else if (char == "\n" || char == "\r") && !inQuotes {
+                pendingRecord.unicodeScalars.append(scalar)
+            } else if (scalar == "\n" || scalar == "\r") && !inQuotes {
                 // 记录结束。trim 判断空行（\r\n 会产生一条空记录，跳过）
                 let trimmed = pendingRecord.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -246,7 +259,7 @@ final class StreamingCSVReader {
                 }
                 pendingRecord = ""
             } else {
-                pendingRecord.append(char)
+                pendingRecord.unicodeScalars.append(scalar)
             }
         }
         // 首块处理标记放在 feed 结束，确保 BOM 剥除只对第一段生效

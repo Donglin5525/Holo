@@ -10,4 +10,4 @@ import Foundation
 import CoreData
 
 @objc(ChatMessage)
-final class ChatMessage: NSManagedObject, @unchecked Sendable {}
+final class ChatMessage: NSManagedObject {}

@@ -35,13 +35,25 @@ enum AccountType: String, CaseIterable {
         case .digital: return "wallet.pass"
         case .bank: return "building.columns"
         case .card: return "creditcard"
-        case .creditCard: return "creditcard.fill"
+        case .creditCard: return "creditcard.and.123"
         case .other: return "ellipsis.circle"
         }
     }
 
-    /// 默认颜色 hex
+    /// 默认颜色 hex（纸本双模色）
     var defaultColor: String {
+        switch self {
+        case .cash: return HoloEntityPalette.moss.lightHex
+        case .digital: return HoloEntityPalette.lake.lightHex
+        case .bank: return HoloEntityPalette.inkBlue.lightHex
+        case .card: return HoloEntityPalette.inkBlue.lightHex
+        case .creditCard: return HoloEntityPalette.wheat.lightHex
+        case .other: return HoloEntityPalette.warmStone.lightHex
+        }
+    }
+
+    /// 历史默认颜色 hex（用于识别老用户未改过色的默认账户，平滑升级到新双模色，不碰用户手选色）
+    var legacyDefaultColor: String {
         switch self {
         case .cash: return "#22C55E"
         case .digital: return "#1677FF"
@@ -50,6 +62,11 @@ enum AccountType: String, CaseIterable {
         case .creditCard: return "#F59E0B"
         case .other: return "#64748B"
         }
+    }
+
+    /// 判断给定 hex 是否仍为该账户类型的系统默认色（兼容新旧两代默认色）
+    func isDefaultColor(_ hex: String) -> Bool {
+        HoloEntityPalette.isDefaultColor(hex, defaultHex: defaultColor, legacyDefaultHex: legacyDefaultColor)
     }
 
     /// 在账户列表里的排序权重（数字越小越靠前）

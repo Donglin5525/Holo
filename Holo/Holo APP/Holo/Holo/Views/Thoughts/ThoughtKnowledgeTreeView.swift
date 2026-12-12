@@ -418,7 +418,7 @@ struct ThoughtKnowledgeTreeView: View {
         } else if orgQueue.dailyLimitHit {
             aiStatusRow(
                 icon: "moon.zzz.fill",
-                text: String(localized: "今日 AI 额度已用尽，剩余条目明天自动续做"),
+                text: String(localized: "本月 AI 积分已用完，剩余条目下月自动续做"),
                 badge: nil,
                 action: nil
             )

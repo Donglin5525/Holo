@@ -14,6 +14,7 @@
 //  都从当前时刻继续，不存在「转一半跳回起点」的相位重置。
 //
 
+import Combine
 import SwiftUI
 
 struct DailyKanbanEntryButton: View {
@@ -27,8 +28,6 @@ struct DailyKanbanEntryButton: View {
     /// 新版统一 ViewModel（HomeView 持有唯一实例；注入后才显示下方标题+摘要）。
     var todayViewModel: HoloTodayViewModel? = nil
 
-    @ObservedObject private var todoRepo = TodoRepository.shared
-    @ObservedObject private var habitRepo = HabitRepository.shared
     @ObservedObject private var displaySettings = HabitStatsDisplaySettings.shared
     @ObservedObject private var homeTemplate = HomeTemplateManager.shared
 
@@ -47,6 +46,8 @@ struct DailyKanbanEntryButton: View {
 
     /// 统一刷新三环进度（仅在数据变更时调用，而非每次 body 求值）
     private func refreshProgress() {
+        let todoRepo = TodoRepository.shared
+        let habitRepo = HabitRepository.shared
         let t = todoRepo.getDailyKanbanProgress()
         // 显式全部关闭（configured 标记）→ 看板进度归零，不回退成「显示全部」
         let h: (completed: Int, total: Int)
@@ -121,9 +122,13 @@ struct DailyKanbanEntryButton: View {
             refreshProgress()
         }
         // activeHabits 由 HomeView.task 异步 setup 加载，onAppear 时仍为空；
-        // 监听 count 变化，确保加载完成后能补刷新一次习惯进度
-        .onChange(of: habitRepo.activeHabits.count) { _, _ in
-            refreshProgress()
+        // 仅监听数量变化而非整个 HabitRepository.objectWillChange，避免隐藏期间打卡触发重绘
+        .onReceive(HabitRepository.shared.$activeHabits.map(\.count).removeDuplicates().dropFirst()) { _ in
+            if surfaceActive {
+                refreshProgress()
+            } else {
+                needsProgressRefresh = true
+            }
         }
         .onChange(of: cachedOverallPercent) { _, newValue in
             withAnimation(reduceMotion || !motionEnabled ? nil : .spring(response: 0.8, dampingFraction: 0.7)) {
@@ -331,12 +336,15 @@ extension DailyKanbanEntryButton {
             let now = timeline.date
             let t = now.timeIntervalSinceReferenceDate
             let outerRotate = Self.orbitAngle(t, period: 120)
+            // 参考经典光球进度环，两条进度弧均朝光点头部方向（顺时针）差速巡游，避免橙色彗尾倒退飞行
+            let taskArcOrbit = Self.orbitAngle(t, period: 84)
+            let habitArcOrbit = Self.orbitAngle(t, period: 56) + 135.0
             let tipBreath = 0.72 + 0.28 * sin(2 * .pi * t / 4.2)
             let dialHalo = 0.85 + 0.15 * sin(2 * .pi * t / 5.5)
-            // 实时日晷指针角：按 24 小时昼夜弧平滑推进（正午 12:00 指顶，06:00 偏左，18:00 偏右）
-            let comps = Calendar.current.dateComponents([.hour, .minute, .second], from: now)
-            let hourFloat = Double(comps.hour ?? 12) + Double(comps.minute ?? 0) / 60.0 + Double(comps.second ?? 0) / 3600.0
-            let handDegrees = ((hourFloat - 12.0) / 12.0) * 150.0
+            // 实时日晷指针角：按 24 小时完整 360° 表盘平滑推进（正午 12:00 指顶 0°，18:00 指右 90°，00:00 指底 180°，06:00 指左 270°） + 极轻微秒级游丝摆动
+            let baseDegrees = Self.sundialHandDegrees(at: now)
+            let microSweep = 0.45 * sin(2 * .pi * t / 3.2)
+            let handDegrees = baseDegrees + microSweep
 
             VStack(spacing: 10) {
                 Button(action: action) {
@@ -344,7 +352,7 @@ extension DailyKanbanEntryButton {
                         sundialPaperHalo(halo: dialHalo)
                         sundialDashedRing(rotation: outerRotate)
                         sundialDialTicks()
-                        // 外进度弧：任务（渐变暖墨）
+                        // 外进度弧：任务（渐变暖墨，随轨道缓慢滚动）
                         editorialGradientArc(
                             size: 162,
                             progress: animatedTask,
@@ -352,9 +360,10 @@ extension DailyKanbanEntryButton {
                             colors: [Color.holoAlmanacInk.opacity(0.20), Color.holoAlmanacInk.opacity(0.78)],
                             tipColor: Color.holoAlmanacInk,
                             lineWidth: 1.8,
-                            tipGlow: false
+                            tipGlow: false,
+                            rotation: taskArcOrbit
                         )
-                        // 内进度弧：习惯（渐进朱砂橙 + 微光尾点）
+                        // 内进度弧：习惯（渐进朱砂橙 + 微光尾点，随轨道对向滚动）
                         editorialGradientArc(
                             size: 138,
                             progress: animatedHabit,
@@ -363,7 +372,8 @@ extension DailyKanbanEntryButton {
                             tipColor: Color.holoPrimary,
                             lineWidth: 2.2,
                             tipGlow: true,
-                            tipPulse: tipBreath
+                            tipPulse: tipBreath,
+                            rotation: habitArcOrbit
                         )
                         sundialDialFace()
                         sundialHand(degrees: handDegrees, breath: tipBreath)
@@ -377,6 +387,15 @@ extension DailyKanbanEntryButton {
                 editorialBelowCaption
             }
         }
+    }
+
+    /// 24 小时日晷天象表盘角度：正午 12:00 指正上方（0°），18:00 指正右（+90°），午夜 00:00 指正下（±180°），清晨 06:00 指正左（-90°）
+    static func sundialHandDegrees(at date: Date, calendar: Calendar = .current) -> Double {
+        let comps = calendar.dateComponents([.hour, .minute, .second], from: date)
+        let hourFloat = Double(comps.hour ?? 12)
+            + Double(comps.minute ?? 0) / 60.0
+            + Double(comps.second ?? 0) / 3600.0
+        return ((hourFloat - 12.0) / 24.0) * 360.0
     }
 
     // MARK: 方案 ② 图层函数（按视觉图层拆小类型检查单元，修饰符/顺序/数值与原实现一致）
@@ -400,16 +419,28 @@ extension DailyKanbanEntryButton {
             .allowsHitTesting(false)
     }
 
-    /// 外虚线天象环（216pt，120s 缓慢匀速旋转）
+    /// 外虚线天象环（216pt，120s 缓慢匀速旋转 + 对向天象星点）
     private func sundialDashedRing(rotation: Double) -> some View {
-        Circle()
-            .stroke(
-                Color.holoAlmanacInk.opacity(0.14),
-                style: StrokeStyle(lineWidth: 0.75, dash: [2, 6])
-            )
-            .frame(width: 216, height: 216)
-            .rotationEffect(.degrees(rotation))
-            .allowsHitTesting(false)
+        ZStack {
+            Circle()
+                .stroke(
+                    Color.holoAlmanacInk.opacity(0.14),
+                    style: StrokeStyle(lineWidth: 0.75, dash: [2, 6])
+                )
+                .frame(width: 216, height: 216)
+
+            Circle()
+                .fill(Color.holoPrimary.opacity(0.72))
+                .frame(width: 3.5, height: 3.5)
+                .offset(y: -108)
+
+            Circle()
+                .fill(Color.holoAlmanacInk.opacity(0.38))
+                .frame(width: 2.8, height: 2.8)
+                .offset(y: 108)
+        }
+        .rotationEffect(.degrees(rotation))
+        .allowsHitTesting(false)
     }
 
     /// 60 枚精密表盘刻度（Canvas 零开销绘制；角度统一 CGFloat，避免 Double/CGFloat 混算拖慢类型检查）
@@ -515,13 +546,18 @@ extension DailyKanbanEntryButton {
 
     private var moonPhaseCenterpiece: some View {
         TimelineView(.animation(paused: !ambientMotionActive)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
+            let now = timeline.date
+            let t = now.timeIntervalSinceReferenceDate
             let starOrbit1 = Self.orbitAngle(t, period: 95)
             let starOrbit2 = -Self.orbitAngle(t, period: 130)
+            // 两条进度弧均朝光点头部方向（顺时针）差速巡游，让高亮光点始终领航在最前方、拖尾在后
+            let taskArcOrbit = Self.orbitAngle(t, period: 80)
+            let habitArcOrbit = Self.orbitAngle(t, period: 54) + 135.0
+            let meridianOrbit = Self.orbitAngle(t, period: 110)
             let lunarBreath = 0.82 + 0.18 * sin(2 * .pi * t / 5.0)
             let starPulse = 0.55 + 0.45 * sin(2 * .pi * t / 3.8)
-            // 即使 0% 空态也呈现一弯精致细眉月，随今日总进度丝滑盈满
-            let phaseProgress = max(0.14, min(1.0, animatedOverall))
+            // 清晨 06:00 起步（一弯细眉月）→ 傍晚 18:00 半月 → 夜间 21:00 约七分满 → 24:00 满月
+            let phaseProgress = Self.moonDayPhaseProgress(at: now)
 
             VStack(spacing: 10) {
                 Button(action: action) {
@@ -529,7 +565,7 @@ extension DailyKanbanEntryButton {
                         moonPhaseHalo(breath: lunarBreath)
                         moonStarOrbitOuter(orbit: starOrbit1, pulse: starPulse)
                         moonStarOrbitInner(orbit: starOrbit2, pulse: starPulse)
-                        // 外进度弧：任务（暮蓝-暖墨渐变）
+                        // 外进度弧：任务（暮蓝-暖墨渐变，随轨道缓慢滚动）
                         editorialGradientArc(
                             size: 160,
                             progress: animatedTask,
@@ -537,9 +573,10 @@ extension DailyKanbanEntryButton {
                             colors: [Color.holoInfo.opacity(0.22), Color.holoAlmanacInk.opacity(0.72)],
                             tipColor: Color.holoAlmanacInk,
                             lineWidth: 1.6,
-                            tipGlow: false
+                            tipGlow: false,
+                            rotation: taskArcOrbit
                         )
-                        // 内进度弧：习惯（暖金-朱砂渐变）
+                        // 内进度弧：习惯（暖金-朱砂渐变，随轨道对向滚动）
                         editorialGradientArc(
                             size: 140,
                             progress: animatedHabit,
@@ -548,9 +585,10 @@ extension DailyKanbanEntryButton {
                             tipColor: Color.holoPrimary,
                             lineWidth: 2.0,
                             tipGlow: true,
-                            tipPulse: starPulse
+                            tipPulse: starPulse,
+                            rotation: habitArcOrbit
                         )
-                        moonPhaseDial(phase: phaseProgress, breath: lunarBreath)
+                        moonPhaseDial(phase: phaseProgress, breath: lunarBreath, meridianOrbit: meridianOrbit)
                     }
                     .frame(width: 196, height: 196)
                     .contentShape(Circle())
@@ -560,6 +598,70 @@ extension DailyKanbanEntryButton {
                 editorialBelowCaption
             }
         }
+    }
+
+    /// 24 小时清醒作息月相盈满度（视觉面积均匀映射）：
+    /// - 清晨 06:00 起步：一弯细眉月（phase = 0.12，亮面面积约 4%）
+    /// - 正午 12:00：上峨眉月（phase = 0.31，亮面面积约 22%）
+    /// - 傍晚 18:00：上弦半月（phase = 0.50，亮面与暗面刚好各占 50%）
+    /// - 夜间 21:00：七分盈凸月（phase = 0.67，亮面约 73%，左侧保留约 27% 清晰暗面月牙）
+    /// - 午夜 24:00：满月（phase = 1.00）；凌晨 00:00–06:00 守夜归寂为细眉月（0.08 → 0.12）
+    static func moonDayPhaseProgress(at date: Date, calendar: Calendar = .current) -> Double {
+        let comps = calendar.dateComponents([.hour, .minute, .second], from: date)
+        let hourFloat = Double(comps.hour ?? 0)
+            + Double(comps.minute ?? 0) / 60.0
+            + Double(comps.second ?? 0) / 3600.0
+        if hourFloat < 6.0 {
+            let dawnProgress = max(0.0, min(1.0, hourFloat / 6.0))
+            return 0.08 + 0.04 * dawnProgress
+        }
+        // 06:00 -> 24:00 共 18 小时清醒活跃期：
+        // 采用 p < 0.5 与 p > 0.5 分段且对凸月段做幂次柔化（exponent 1.35），抵消球面余弦在中点附近的陡峭膨胀，让晚 9 点依然保留约 1/4 鲜明暗面
+        let activeProgress = max(0.0, min(1.0, (hourFloat - 6.0) / 18.0))
+        if activeProgress <= (2.0 / 3.0) {
+            // 06:00 (0.0) -> 18:00 (2/3)：从 0.12 线性推进至 0.50（18:00 精准半月）
+            let t = activeProgress / (2.0 / 3.0)
+            return 0.12 + 0.38 * t
+        } else {
+            // 18:00 (2/3) -> 24:00 (1.0)：从 0.50 柔化推进至 1.00（21:00 时 t=0.5，phase ≈ 0.67，亮面面积 73%、暗面面积 27%）
+            let t = (activeProgress - 2.0 / 3.0) / (1.0 / 3.0)
+            return 0.50 + 0.50 * pow(t, 1.35)
+        }
+    }
+
+    /// 真实天文球面月相切面路径（rect 内的亮面区域：0 = 极细眉月，0.5 = 上弦半月，1.0 = 满月）
+    static func lunarLitPath(in rect: CGRect, phase: Double) -> Path {
+        let p = max(0.0, min(1.0, phase))
+        let cx = rect.midX
+        let cy = rect.midY
+        let r = min(rect.width, rect.height) / 2.0
+        guard p < 0.999 else {
+            return Path(ellipseIn: rect)
+        }
+        // 晨昏线半短轴：cos(pi * p)，p < 0.5 时向左凹（眉月），p = 0.5 为垂直直线（半月），p > 0.5 向左凸（盈凸月）
+        let terminatorRx = CGFloat(cos(.pi * p)) * r
+        let steps = 48
+        var path = Path()
+        // 右侧外圆弧（从顶到底：-pi/2 -> +pi/2）
+        for i in 0...steps {
+            let theta = -.pi / 2.0 + (.pi * Double(i) / Double(steps))
+            let x = cx + r * CGFloat(cos(theta))
+            let y = cy + r * CGFloat(sin(theta))
+            if i == 0 {
+                path.move(to: CGPoint(x: x, y: y))
+            } else {
+                path.addLine(to: CGPoint(x: x, y: y))
+            }
+        }
+        // 晨昏分界椭圆弧（从底回顶：+pi/2 -> -pi/2）
+        for i in 1...steps {
+            let theta = .pi / 2.0 - (.pi * Double(i) / Double(steps))
+            let x = cx + terminatorRx * CGFloat(cos(theta))
+            let y = cy + r * CGFloat(sin(theta))
+            path.addLine(to: CGPoint(x: x, y: y))
+        }
+        path.closeSubpath()
+        return path
     }
 
     // MARK: 方案 ④ 图层函数（按视觉图层拆小类型检查单元，修饰符/顺序/数值与原实现一致）
@@ -620,10 +722,10 @@ extension DailyKanbanEntryButton {
         .allowsHitTesting(false)
     }
 
-    /// 立体月相表盘（106pt，含 `.mask` + `.blendMode(.destinationOut)` + `.compositingGroup()` 月轮整段原样保留）
-    private func moonPhaseDial(phase: Double, breath: Double) -> some View {
+    /// 立体月相表盘（106pt，随 24 小时呈现新月 → 峨眉月 → 上弦半月 → 盈凸月 → 满月的真实球面晨昏切面）
+    private func moonPhaseDial(phase: Double, breath: Double, meridianOrbit: Double) -> some View {
         ZStack {
-            // 暗面基底（晨昏微光）
+            // 表盘基底（晨昏微光）
             Circle()
                 .fill(
                     RadialGradient(
@@ -639,48 +741,57 @@ extension DailyKanbanEntryButton {
                 .frame(width: 106, height: 106)
                 .background(Color.holoPaper, in: Circle())
 
-            // 盈亏亮面月轮（柔和渐变 + 几何月相遮罩）
+            // 立体月轮（58pt：深炭暗面底盘 + 暖银白亮面球体切面，浅色与深色模式均保持真实月球明暗对比）
             ZStack {
+                // 月球暗面（未被照亮的背光面，保留微弱地球反照灰阶）
                 Circle()
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color.holoAlmanacInk.opacity(0.92),
-                                Color.holoAlmanacInk.opacity(0.78),
-                                Color.holoInfo.opacity(0.85)
+                                Color.holoMoonShadowEdge,
+                                Color.holoMoonShadowBase
                             ],
-                            center: UnitPoint(x: 0.65, y: 0.35),
+                            center: UnitPoint(x: 0.28, y: 0.30),
                             startRadius: 4,
                             endRadius: 38
                         )
                     )
                     .frame(width: 58, height: 58)
-                    .mask(
-                        ZStack {
-                            Circle()
-                                .frame(width: 58, height: 58)
-                            // 随完成度平滑退去的暗影圆，形成新月 → 半月 → 满月
-                            Circle()
-                                .frame(width: 56, height: 56)
-                                .offset(x: -(10 + CGFloat(phase) * 52))
-                                .blendMode(.destinationOut)
-                        }
-                        .compositingGroup()
+
+                // 月球亮面（随 24 小时逐渐盈满的暖银月白切面）
+                Canvas { ctx, size in
+                    let rect = CGRect(origin: .zero, size: size)
+                    let litPath = Self.lunarLitPath(in: rect, phase: phase)
+                    ctx.fill(
+                        litPath,
+                        with: .radialGradient(
+                            Gradient(colors: [
+                                Color.holoMoonLitHighlight,
+                                Color.holoMoonLitBody,
+                                Color.holoMoonLitRim
+                            ]),
+                            center: CGPoint(x: size.width * 0.65, y: size.height * 0.35),
+                            startRadius: 2,
+                            endRadius: size.width * 0.65
+                        )
                     )
+                }
+                .frame(width: 58, height: 58)
 
                 // 月轮外极细银边
                 Circle()
-                    .stroke(Color.holoAlmanacInk.opacity(0.16), lineWidth: 0.7)
+                    .stroke(Color.holoAlmanacInk.opacity(0.24), lineWidth: 0.75)
                     .frame(width: 58, height: 58)
             }
             .shadow(color: Color.holoAlmanacInk.opacity(0.12), radius: 8, x: 0, y: 3)
 
-            // 12 点位朱砂经线星点
+            // 经线朱砂星点（沿月轮外轨缓慢巡游）
             Circle()
                 .fill(Color.holoPrimary)
                 .frame(width: 4, height: 4)
                 .shadow(color: Color.holoPrimary.opacity(0.45 * breath), radius: 4)
                 .offset(y: -41)
+                .rotationEffect(.degrees(meridianOrbit))
 
             // 外环高光描边
             Circle()
@@ -707,7 +818,8 @@ extension DailyKanbanEntryButton {
         tipColor: Color,
         lineWidth: CGFloat,
         tipGlow: Bool,
-        tipPulse: Double = 1.0
+        tipPulse: Double = 1.0,
+        rotation: Double = 0
     ) -> some View {
         let clamped = max(0, min(1, progress))
         let tipAngle = (-90 + clamped * 360) * .pi / 180
@@ -746,6 +858,7 @@ extension DailyKanbanEntryButton {
                     .offset(x: tipRadius * cos(tipAngle), y: tipRadius * sin(tipAngle))
             }
         }
+        .rotationEffect(.degrees(rotation))
         .allowsHitTesting(false)
     }
 

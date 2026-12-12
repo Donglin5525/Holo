@@ -32,7 +32,20 @@ struct HoloWidgetModelsStandaloneTests {
         testFinanceSnapshotComputesTodayExpense()
         try testSnapshotStoreRoundTripsJSON()
         try testSnapshotStoreResolvesInsightSelection()
+        testPlusPaywallAndFreeQuickEntryEntitlement()
         print("HoloWidgetModels standalone tests passed")
+    }
+
+    private static func testPlusPaywallAndFreeQuickEntryEntitlement() {
+        expect(!HoloWidgetDeepLink.ai(voiceInput: true).requiresPlus, "语音启动入口应对免费用户开放")
+        expect(!HoloWidgetDeepLink.addTransaction.requiresPlus, "快捷记一笔入口应对免费用户开放")
+        expect(!HoloWidgetDeepLink.recordThought.requiresPlus, "写想法入口应对免费用户开放")
+        expect(!HoloWidgetDeepLink.addTask.requiresPlus, "加待办入口应对免费用户开放")
+        expect(HoloWidgetDeepLink.dailyKanban.requiresPlus, "今日全览大卡应保留 Holo Plus 门禁")
+        expect(HoloWidgetDeepLink.financeAnalysis.requiresPlus, "本月收支小组件应保留 Holo Plus 门禁")
+        expect(HoloWidgetDeepLink.plusPaywall.requiresPlus, "Plus 订阅墙深链应标记为 requiresPlus")
+        let emptyFinance = HoloWidgetFinanceSnapshot.empty()
+        expect(emptyFinance.monthExpense == 0 && emptyFinance.monthBudget == nil, "收支空快照不应回落假示例数据")
     }
 
     private static func testDeepLinkParsesVoiceEntry() {
@@ -136,6 +149,7 @@ struct HoloWidgetModelsStandaloneTests {
     private static func testDeepLinkParsesNextBatchEntries() {
         expect(HoloWidgetDeepLink.parse(URL(string: "holo://health")!) == .health, "健康小组件深链应解析为 .health")
         expect(HoloWidgetDeepLink.parse(URL(string: "holo://home")!) == .dailyKanban, "今日全览深链应解析为 .dailyKanban")
+        expect(HoloWidgetDeepLink.parse(URL(string: "holo://plus")!) == .plusPaywall, "锁定态小组件深链应解析为 .plusPaywall")
         expect(
             HoloWidgetDeepLink.parse(URL(string: "holo://memory?focus=insights")!) == .memoryGallery(focusInsights: true),
             "记忆长廊洞察深链应解析为 focusInsights=true"

@@ -12,7 +12,7 @@ extension TodoList {
 
     // MARK: - 创建方法
 
-    @nonobjc public class func create(
+    @nonobjc nonisolated public class func create(
         in context: NSManagedObjectContext,
         name: String,
         folder: TodoFolder? = nil,
@@ -41,14 +41,14 @@ extension TodoList {
 
     /// 是否还有未完成任务（未删除、未归档、未完成）——一次性清单退场判定，
     /// 与首页「全部未完成」范围的成员口径一致
-    var hasIncompleteTasks: Bool {
+    nonisolated var hasIncompleteTasks: Bool {
         let tasksArray = tasks?.allObjects as? [TodoTask] ?? []
         return tasksArray.contains { !$0.deletedFlag && !$0.archived && !$0.completed }
     }
 
     /// 是否有已完成任务（未删除）——存量迁移判定「做过且做完了」用，
     /// 区别于从未用过的空清单
-    var hasCompletedTasks: Bool {
+    nonisolated var hasCompletedTasks: Bool {
         let tasksArray = tasks?.allObjects as? [TodoTask] ?? []
         return tasksArray.contains { !$0.deletedFlag && $0.completed }
     }

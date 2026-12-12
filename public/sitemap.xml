@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://holoapp.cn/</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://holoapp.cn/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://holoapp.cn/en" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://holoapp.cn/" />
+  </url>
+  <url>
+    <loc>https://holoapp.cn/en</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://holoapp.cn/en" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://holoapp.cn/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://holoapp.cn/" />
+  </url>
+  <url>
+    <loc>https://holoapp.cn/screenshot-bookkeeping</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://holoapp.cn/screenshot-bookkeeping" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://holoapp.cn/en/screenshot-expense-tracker" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://holoapp.cn/screenshot-bookkeeping" />
+  </url>
+  <url>
+    <loc>https://holoapp.cn/en/screenshot-expense-tracker</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://holoapp.cn/en/screenshot-expense-tracker" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://holoapp.cn/screenshot-bookkeeping" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://holoapp.cn/screenshot-bookkeeping" />
+  </url>
+  <url>
+    <loc>https://holoapp.cn/all-in-one-planner</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://holoapp.cn/all-in-one-planner" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://holoapp.cn/en/all-in-one-ios-planner" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://holoapp.cn/all-in-one-planner" />
+  </url>
+  <url>
+    <loc>https://holoapp.cn/en/all-in-one-ios-planner</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="en" href="https://holoapp.cn/en/all-in-one-ios-planner" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://holoapp.cn/all-in-one-planner" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://holoapp.cn/all-in-one-planner" />
+  </url>
+  <url>
+    <loc>https://holoapp.cn/habit-tracker</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/memory-gallery</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/guides</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/guides/iphone-back-tap-screenshot-bookkeeping</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/guides/iphone-all-in-one-life-app-comparison</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/guides/iphone-eisenhower-matrix-tasks</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/guides/iphone-dynamic-island-pomodoro</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/guides/project-budget-renovation-travel</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/guides/import-wechat-alipay-csv-bills</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/support</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/privacy</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/terms</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://holoapp.cn/data-deletion</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.4</priority>
+  </url>
+</urlset>

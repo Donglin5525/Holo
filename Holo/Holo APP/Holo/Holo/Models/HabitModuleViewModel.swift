@@ -17,13 +17,17 @@ final class HabitModuleViewModel: ObservableObject {
 
     // MARK: 页签
 
+    /// 页签顺序（2026-12-04 全模块统一）：日常功能在左 → 数据分析在右。
+    /// 「专注」自带「开始 | 统计」二级切换，位于今天与回顾之间。
     enum Tab: String, CaseIterable {
         case today
+        case focus
         case review
 
         var displayName: String {
             switch self {
             case .today: return String(localized: "今天")
+            case .focus: return String(localized: "专注")
             case .review: return String(localized: "回顾")
             }
         }
@@ -31,6 +35,7 @@ final class HabitModuleViewModel: ObservableObject {
         var icon: String {
             switch self {
             case .today: return "checkmark.circle.fill"
+            case .focus: return "moonphase.first.quarter"
             case .review: return "calendar"
             }
         }
@@ -116,6 +121,8 @@ final class HabitModuleViewModel: ObservableObject {
         HabitStatsDisplaySettings.shared.effectiveStatsVisibleIds()
     }
 
+    var weekCalendar: Calendar { HabitStatsDisplaySettings.shared.weekCalendar }
+
     let coordinator: HabitActionCoordinator
     private let repository: HabitRepository
     private var cancellables: Set<AnyCancellable> = []
@@ -126,6 +133,8 @@ final class HabitModuleViewModel: ObservableObject {
 
     private var hasLoadedOnce = false
     private var needsReviewRebuild = true
+    private var isPresentationVisible = true
+    private var needsRefreshWhileHidden = false
     /// 本视图模型自身发起记录写入期间置 true：同步发出的 .habitDataDidChange 在进入
     /// 150ms 防抖前被过滤掉，防止打卡后第 150ms（灯芯点亮峰值）触发第二次全库 refresh()。
     private var isPerformingLocalRecordMutation = false
@@ -134,10 +143,10 @@ final class HabitModuleViewModel: ObservableObject {
     /// 测试可观测：记录单习惯增量刷新调用次数
     private(set) var incrementalRefreshCount = 0
 
-    init(repository: HabitRepository = .shared,
-         coordinator: HabitActionCoordinator = .shared) {
-        self.repository = repository
-        self.coordinator = coordinator
+    init(repository: HabitRepository? = nil,
+         coordinator: HabitActionCoordinator? = nil) {
+        self.repository = repository ?? .shared
+        self.coordinator = coordinator ?? .shared
         bindDataChangeNotifications()
         // 不在 init() 同步扫全库，避免点击习惯模块首帧阻塞主线程 1–2 秒；统一交 warmUp() 执行一次。
     }
@@ -161,7 +170,29 @@ final class HabitModuleViewModel: ObservableObject {
         }
     }
 
+    func setPresentationVisible(_ visible: Bool) {
+        guard visible != isPresentationVisible else { return }
+        isPresentationVisible = visible
+        if visible && needsRefreshWhileHidden {
+            needsRefreshWhileHidden = false
+            refresh()
+        }
+    }
+
     private func bindDataChangeNotifications() {
+        HabitStatsDisplaySettings.shared.$weekStartDay
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if self.isPresentationVisible {
+                    self.refresh()
+                } else {
+                    self.needsRefreshWhileHidden = true
+                }
+            }
+            .store(in: &cancellables)
+
         // 模块根容器观察：页面尚未创建时也不丢刷新；本 ViewModel 自身打卡触发的通知在
         // 进入 debounce 前直接过滤，彻底消灭动画播到第 150ms 时的第二次全库重算。
         NotificationCenter.default.publisher(for: .habitDataDidChange)
@@ -171,7 +202,12 @@ final class HabitModuleViewModel: ObservableObject {
             }
             .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in
-                self?.refresh()
+                guard let self else { return }
+                if self.isPresentationVisible {
+                    self.refresh()
+                } else {
+                    self.needsRefreshWhileHidden = true
+                }
             }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: .visualAssetsDidChange)
@@ -196,7 +232,7 @@ final class HabitModuleViewModel: ObservableObject {
         guard repository.isReady else { return }
         fullRefreshCount += 1
         projectionNow = Date()
-        let calendar = Calendar.current
+        let calendar = weekCalendar
 
         let facts: [HabitRecordFact]
         do {

@@ -68,13 +68,23 @@ struct DataManagementView: View {
             ClearAllDataConfirmSheet(moduleCounts: moduleCounts)
         }
         // 清理导入分类（从分类管理页迁入；只处理导入时自动创建的分类，D2）
-        .confirmationDialog("清理导入分类", isPresented: $showCleanupImportedConfirm, titleVisibility: .visible) {
-            Button("清理", role: .destructive) {
-                Task { await cleanupImportedCategories() }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("将删除所有导入账单时自动创建的分类，已被交易使用的分类会保留。删除后 30 天内可在最近删除中恢复。")
+        .holoBottomConfirm(
+            isPresented: $showCleanupImportedConfirm,
+            title: String(localized: "清理导入分类"),
+            message: String(localized: "将删除所有导入账单时自动创建的分类，已被交易使用的分类会保留。删除后 30 天内可在最近删除中恢复。"),
+            confirmTitle: String(localized: "清理"),
+            presentation: .sheet
+        ) {
+            Task { await cleanupImportedCategories() }
+        }
+        .holoBottomConfirm(
+            isPresented: $showClearCacheAlert,
+            title: String(localized: "确认清除缓存？"),
+            message: String(localized: "将清理 AI 诊断日志和过期数据，你的对话、记忆和其他数据不会受影响。"),
+            confirmTitle: String(localized: "清除"),
+            presentation: .sheet
+        ) {
+            Task { await storageService.clearCache() }
         }
     }
 
@@ -239,14 +249,6 @@ struct DataManagementView: View {
             }
             .background(Color.holoToolSurface)
             .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-        }
-        .alert("确认清除缓存？", isPresented: $showClearCacheAlert) {
-            Button("取消", role: .cancel) {}
-            Button("清除", role: .destructive) {
-                Task { await storageService.clearCache() }
-            }
-        } message: {
-            Text("将清理 AI 诊断日志和过期数据，你的对话、记忆和其他数据不会受影响。")
         }
     }
 

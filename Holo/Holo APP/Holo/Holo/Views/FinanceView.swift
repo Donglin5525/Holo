@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import Combine
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -16,13 +17,14 @@ import AppKit
 // MARK: - Finance Tab 枚举
 
 /// 财务模块底部 Tab 枚举
-/// 顺序：账户 → 账本（默认落地）→ 统计 → 固定支出 → 设置
+/// 顺序：账户 → 账本（默认落地）→ 固定支出 → 统计 → 设置
+/// 顺序规则（2026-12-04 东林拍板，全模块统一）：日常功能在左 → 数据分析在右 → 设置最右
 /// 纯 UI 枚举（未持久化）：rawValue 用英文标识，中文文案走 displayName
 enum FinanceTab: String, CaseIterable {
     case accounts
     case ledger
-    case analysis
     case spending
+    case analysis
     case settings
 
     /// Tab 显示名（进词表）
@@ -171,33 +173,78 @@ struct FinanceView: View {
         .task {
             FinanceRepository.shared.setup()
         }
-        // Cmd+F：切到账本 Tab（FinanceLedgerView 是 switch 销毁式，须先建活）再转发触发
-        .onReceive(HoloShortcutBus.shared.$lastEvent) { event in
-            guard event?.action == .searchInCurrentModule else { return }
-            selectedTab = .ledger
-            searchTrigger += 1
+        // Cmd+F：切到账本 Tab（FinanceLedgerView 是 switch 销毁式，须先建活）再转发触发；
+        // macOS 下同步消费 Cmd+N / 侧边栏「记一笔」
+        .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
+            guard let event else { return }
+            switch event.action {
+            case .searchInCurrentModule:
+                selectedTab = .ledger
+                searchTrigger += 1
+            #if os(macOS)
+            case .newItemAtCurrentModule:
+                showAddTransaction = true
+            #endif
+            default:
+                break
+            }
         }
         // v2：expanded 宽度 Tab 上移顶部（胶囊切换条），iPhone/窄屏保持吸底导航栏
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isExpandedWidth, evidenceReviewDeepLink == nil {
                 financeTabBarOnly
+                    // 底部导航最多到 xxxLarge（系统 TabBar 同口径），否则「固定支出」被截成「固…」
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if isExpandedWidth, evidenceReviewDeepLink == nil {
+                // macOS：五个页签的切换放进窗口工具栏的分段控件（见下方 .toolbar），
+                // 不再在内容区顶部占一行
+                #if os(macOS)
+                EmptyView()
+                #else
                 financeTopTabBar
+                #endif
             }
         }
+        #if os(macOS)
+        .toolbar {
+            if evidenceReviewDeepLink == nil {
+                ToolbarItem(placement: .principal) {
+                    Picker(String(localized: "视图"), selection: $selectedTab) {
+                        ForEach(FinanceTab.allCases, id: \.self) { tab in
+                            Text(tab.displayName).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityIdentifier("finance.viewPicker")
+                }
+            }
+        }
+        #endif
         .overlay(alignment: .bottomTrailing) {
             // 「记一笔」只在账本/账户两个页有语义；统计/固定支出/设置页
             // 各有自己的新增入口，且设置页内容会延伸到 FAB 区域造成遮挡。
+            // macOS：记一笔走侧边栏底部按钮与 ⌘N，添加账户走账户页自己的入口，
+            // 不在内容区再悬一个加号
+            #if !os(macOS)
             if evidenceReviewDeepLink == nil,
                selectedTab == .ledger || selectedTab == .accounts {
                 addTransactionFAB
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.86).combined(with: .opacity))
             }
+            #endif
         }
         .animation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion), value: selectedTab)
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showAddTransaction) {
             // 账本页正在看哪天就预填哪天（选中昨天即记昨天）；
             // 账户页无日期语境，保持默认今天，避免把残留选中日带进新账
@@ -236,6 +283,7 @@ struct FinanceView: View {
                 AccountDetailView(account: account)
             }
         }
+        #endif
         .onAppear {
             handleDeepLink(deepLinkState.pendingTarget)
         }
@@ -243,6 +291,80 @@ struct FinanceView: View {
             handleDeepLink(target)
         }
     }
+
+    #if os(macOS)
+    private enum MacFinanceRootSheet: Identifiable {
+        case addTransaction
+        case deepLinkedTransaction(Transaction)
+        case budgetDetail
+        case deepLinkedAccount(Account)
+
+        var id: String {
+            switch self {
+            case .addTransaction: return "addTransaction"
+            case .deepLinkedTransaction(let tx): return "tx-\(tx.id.uuidString)"
+            case .budgetDetail: return "budgetDetail"
+            case .deepLinkedAccount(let acc): return "acc-\(acc.id.uuidString)"
+            }
+        }
+    }
+
+    private var macUnifiedSheetBinding: Binding<MacFinanceRootSheet?> {
+        Binding(
+            get: {
+                if showAddTransaction { return .addTransaction }
+                if let tx = deepLinkedTransaction { return .deepLinkedTransaction(tx) }
+                if showBudgetDetail { return .budgetDetail }
+                if let acc = deepLinkedAccount { return .deepLinkedAccount(acc) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showAddTransaction { showAddTransaction = false; return }
+                if deepLinkedTransaction != nil { deepLinkedTransaction = nil; return }
+                if showBudgetDetail { showBudgetDetail = false; return }
+                if deepLinkedAccount != nil { deepLinkedAccount = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ sheet: MacFinanceRootSheet) -> some View {
+        switch sheet {
+        case .addTransaction:
+            AddTransactionSheet(
+                editingTransaction: nil,
+                presetDate: selectedTab == .ledger ? calendarState.selectedDate : nil
+            ) { _ in
+                NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+            }
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .deepLinkedTransaction(let transaction):
+            Group {
+                if transaction.isRefund,
+                   let originalId = transaction.refundOfTransactionId,
+                   let original = FinanceRepository.shared.findTransaction(by: originalId) {
+                    RefundEntrySheet(original: original, editingRefund: transaction)
+                } else if transaction.isRefund {
+                    RefundEntrySheet(original: transaction, editingRefund: transaction)
+                } else {
+                    AddTransactionSheet(editingTransaction: transaction) { _ in
+                        NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+                    }
+                }
+            }
+            .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .budgetDetail:
+            BudgetDetailView(anchoredAccountId: nil)
+                .holoMacSheetContainer(minWidth: 540, idealWidth: 620, minHeight: 520, idealHeight: 620)
+        case .deepLinkedAccount(let account):
+            NavigationStack {
+                AccountDetailView(account: account)
+            }
+            .holoMacSheetContainer(minWidth: 580, idealWidth: 660, minHeight: 540, idealHeight: 640)
+        }
+    }
+    #endif
 
     private func handleDeepLink(_ target: DeepLinkTarget?) {
         // 竞态根治（2026-11-10 东林实报「点核对点不进去、进财务即弹数据依据循环」）：
@@ -291,124 +413,82 @@ struct FinanceView: View {
     /// 底部导航栏：吸底全宽，5 个平等 Tab（账户/账本/统计/固定支出/设置）
     /// 骨架层（ContentView）已限宽 720：iPad 上整条栏跟随内容列宽，iPhone 撑满
     private var financeTabBarOnly: some View {
-        GeometryReader { geo in
-            let bottomInset = max(geo.safeAreaInsets.bottom, 20)
-            HStack(spacing: 0) {
-                ForEach(FinanceTab.allCases, id: \.self) { tab in
-                    financeTabButton(tab)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .padding(.bottom, bottomInset)
-            .background(
-                Color.holoToolSurface
-                    .shadow(color: HoloShadow.card, radius: 10, x: 0, y: -2)
-                    .ignoresSafeArea(edges: .bottom)
-            )
-        }
-        .frame(height: 88)
-        .frame(maxWidth: .infinity)
-        .background(Color.holoToolSurface.ignoresSafeArea(edges: .bottom))
-        .zIndex(40)
+        HoloModuleTabBar(
+            items: FinanceTab.allCases.map {
+                HoloModuleTabItem(id: $0, icon: $0.icon, title: $0.displayName,
+                                  accessibilityId: "finance.bottomTab.\($0.rawValue)")
+            },
+            selection: $selectedTab,
+            reduceMotion: reduceMotion
+        )
     }
 
     /// 悬浮新增按钮：账本页=记一笔；账户页=添加账户（此前账户页的 FAB 也弹记一笔，
     /// 「添加账户」却藏在导航栏小「+」里，2026-10-21 拍板按页签分语义）
     private var addTransactionFAB: some View {
-        Button {
+        HoloModuleFAB(
+            accessibilityId: selectedTab == .accounts ? "finance.fab.addAccount" : "finance.fab.addTransaction",
+            accessibilityLabel: selectedTab == .accounts ? "添加账户" : "记一笔"
+        ) {
             if selectedTab == .accounts {
                 showAddAccount = true
             } else {
                 showAddTransaction = true
             }
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 52, height: 52)
-                .background(Color.holoPrimary)
-                .clipShape(Circle())
-                .shadow(color: Color.holoPrimary.opacity(0.4), radius: 10, x: 0, y: 4)
         }
-        .buttonStyle(HoloPressStyle())
-        .holoHover()
-        .accessibilityIdentifier(selectedTab == .accounts ? "finance.fab.addAccount" : "finance.fab.addTransaction")
-        .accessibilityLabel(selectedTab == .accounts ? Text("添加账户") : Text("记一笔"))
         .padding(.trailing, 20)
         // 吸底 Tab 栏在位时抬高避开（88pt）；顶部切换条形态（v2 expanded）贴底即可
         .padding(.bottom, isExpandedWidth ? 24 : 104)
     }
 
-    /// v2 expanded 顶部切换条：胶囊式，替代吸底导航栏
-    /// 选中胶囊用 matchedGeometryEffect 在段间平滑滑动
+    /// v3 纸本顶部下划线切换条（一页一橙：暖墨选中下划线 + 底部发丝线 + 竖屏抽屉态左侧安全避让）
+    @Environment(\.holoWindowWidth) private var financeWindowWidth
+
     private var financeTopTabBar: some View {
-        HStack(spacing: 8) {
-            ForEach(FinanceTab.allCases, id: \.self) { tab in
-                Button {
-                    withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
-                        selectedTab = tab
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 12, weight: .medium))
-                            .symbolEffect(.bounce, value: reduceMotion ? false : selectedTab == tab)
-                        Text(tab.displayName)
-                            .font(.system(size: 13, weight: selectedTab == tab ? .semibold : .regular))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background {
-                        if selectedTab == tab {
-                            Capsule().fill(Color.holoPrimary.opacity(0.15))
-                                .matchedGeometryEffect(id: "financeTopTabCapsule", in: financeTabNamespace)
-                        } else {
-                            Capsule().fill(Color.holoToolSurface)
+        let needsDrawerInset = !HoloLayoutPolicy.prefersPersistentSidebar(windowWidth: financeWindowWidth ?? 1194)
+        return VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 20) {
+                    ForEach(FinanceTab.allCases, id: \.self) { tab in
+                        let isSelected = selectedTab == tab
+                        Button {
+                            withAnimation(HoloAnimation.resolved(HoloAnimation.snappy, reduceMotion: reduceMotion)) {
+                                selectedTab = tab
+                            }
+                        } label: {
+                            VStack(spacing: 6) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: tab.icon)
+                                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                    Text(tab.displayName)
+                                        .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
+                                        .lineLimit(1)
+                                }
+                                .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
+
+                                ZStack {
+                                    Color.clear.frame(height: 2)
+                                    if isSelected {
+                                        Capsule()
+                                            .fill(Color.holoToolText)
+                                            .frame(height: 2)
+                                            .matchedGeometryEffect(id: "financeTopTabUnderline", in: financeTabNamespace)
+                                    }
+                                }
+                            }
+                            .padding(.top, 10)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(HoloPressStyle())
+                        .holoHover()
                     }
-                    .foregroundColor(selectedTab == tab ? .holoPrimary : .holoToolTextSecondary)
                 }
-                .buttonStyle(HoloPressStyle())
-                .holoHover()
+                .padding(.leading, needsDrawerInset ? 60 : HoloSpacing.lg)
+                .padding(.trailing, HoloSpacing.lg)
             }
-            Spacer()
+            HoloHairlineDivider()
         }
-        .padding(.horizontal, HoloSpacing.lg)
-        .padding(.vertical, HoloSpacing.sm)
         .background(Color.holoToolBackground)
-    }
-
-    /// 单个 Tab 按钮
-    private func financeTabButton(_ tab: FinanceTab) -> some View {
-        let isSelected = selectedTab == tab
-        return Button {
-            withAnimation(HoloAnimation.resolved(HoloAnimation.quick, reduceMotion: reduceMotion)) {
-                selectedTab = tab
-            }
-        } label: {
-            VStack(spacing: 4) {
-                Circle()
-                    .fill(Color.holoPrimary)
-                    .frame(width: 4, height: 4)
-                    .scaleEffect(isSelected ? 1 : 0.01)
-                    .opacity(isSelected ? 1 : 0)
-
-                Image(systemName: tab.icon)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-
-                Text(tab.displayName)
-                    .font(.holoTinyLabel)
-                    .fontWeight(isSelected ? .bold : .medium)
-                    .foregroundColor(isSelected ? .holoPrimary : .holoToolTextSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HoloPressStyle())
-        // UI 测试定位用 identifier（rawValue 不随语言变化）
-        .accessibilityIdentifier("finance.bottomTab.\(tab.rawValue)")
     }
 }
 

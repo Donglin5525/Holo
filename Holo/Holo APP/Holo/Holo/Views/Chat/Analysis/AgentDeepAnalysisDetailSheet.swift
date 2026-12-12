@@ -170,28 +170,40 @@ nonisolated struct AgentDeepAnalysisNarrativeModel: Equatable, Sendable {
         openingBody: String
     ) -> [Observation] {
         let openingNormalized = normalizedForComparison(openingBody)
-        return sections.enumerated().compactMap { index, section in
+        let candidateSections = sections.enumerated().compactMap { index, section -> (index: Int, section: HoloRenderedAgentSection, rawTitle: String, body: String)? in
             let kind = section.kind?.lowercased() ?? ""
             guard !["suggestion", "recommendation", "action"].contains(kind) else { return nil }
             let rawTitle = clean(section.title)
             let body = clean(section.body)
             guard !body.isEmpty, normalizedForComparison(body) != openingNormalized else { return nil }
-            let title = displayTitle(
-                rawTitle,
-                body: body,
-                isFinanceLedgerMode: isFinanceLedgerMode,
-                isHealthMode: isHealthMode
-            )
+            return (index, section, rawTitle, body)
+        }
+        // 多段纯无标题段落（例如无小节的深度报告）保持纯正文呈现，不再每张都套模板兜底标题
+        let allUntitled = candidateSections.count >= 2 && candidateSections.allSatisfy { item in
+            item.rawTitle.isEmpty || isTruncatedBodyPrefix(item.rawTitle, body: item.body)
+        }
+        return candidateSections.map { item in
+            let title: String
+            if allUntitled || isTruncatedBodyPrefix(item.rawTitle, body: item.body) {
+                title = ""
+            } else {
+                title = displayTitle(
+                    item.rawTitle,
+                    body: item.body,
+                    isFinanceLedgerMode: isFinanceLedgerMode,
+                    isHealthMode: isHealthMode
+                )
+            }
             return Observation(
                 label: "",
                 title: title,
-                body: body,
-                accentIndex: index,
+                body: item.body,
+                accentIndex: item.index,
                 interpretation: {
-                    let value = clean(section.interpretation ?? "")
+                    let value = clean(item.section.interpretation ?? "")
                     return value.isEmpty ? nil : value
                 }(),
-                metricAssertions: section.metricAssertions
+                metricAssertions: item.section.metricAssertions
             )
         }
     }
@@ -314,6 +326,16 @@ nonisolated struct AgentDeepAnalysisNarrativeModel: Equatable, Sendable {
         return rawTitle
     }
 
+    /// 识别旧逻辑机械截取正文前几个字充当标题的脏数据（如「但 27 个晚上」「这一个月里有 7 晚睡不足」），
+    /// 展示层直接隐去，避免存量旧报告继续显示半截句子当大标题；保留 2-4 字合法分类/指标短标题（如「餐饮」「房租」）。
+    private static func isTruncatedBodyPrefix(_ rawTitle: String, body: String) -> Bool {
+        guard !rawTitle.isEmpty else { return false }
+        let normalizedTitle = normalizedForComparison(rawTitle)
+        let normalizedBody = normalizedForComparison(body)
+        guard normalizedTitle.count >= 5, normalizedBody.count > normalizedTitle.count else { return false }
+        return normalizedBody.hasPrefix(normalizedTitle)
+    }
+
     private static func normalizedForComparison(_ text: String) -> String {
         clean(text).lowercased().filter {
             !$0.isWhitespace && !"，,；;。.!！?？：:".contains($0)
@@ -412,6 +434,7 @@ struct AgentDeepAnalysisDetailSheet: View {
     var onOpenFollowUpReport: ((ChatMessageRepository.ReportArchiveDTO) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isEvidenceExpanded = false
     @State private var showsShareSheet = false
     /// 趋势速览：报告引用的数据集按本机序列回查（scope 有明确起止才画，
@@ -546,7 +569,10 @@ struct AgentDeepAnalysisDetailSheet: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
+            .background(Color.holoToolBackground)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.holoToolBorder.opacity(0.5)).frame(height: 0.5)
+            }
         }
         .safeAreaInset(edge: .bottom) {
             if let controller = followUpController {
@@ -561,7 +587,8 @@ struct AgentDeepAnalysisDetailSheet: View {
                 question: userQuestion,
                 scopeLabel: result.scope?.displayLabel,
                 generatedAt: askedAt,
-                digest: shareDigest
+                digest: shareDigest,
+                result: result
             )
         }
     }
@@ -943,11 +970,13 @@ struct AgentDeepAnalysisDetailSheet: View {
                     .foregroundColor(dark ? Color.white.opacity(0.48) : .holoTextSecondary)
             }
 
-            Text(observation.title)
-                .font(.system(size: 18, weight: .heavy))
-                .foregroundColor(dark ? .white : .holoTextPrimary)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
+            if !observation.title.isEmpty {
+                Text(observation.title)
+                    .font(.system(size: 18, weight: .heavy))
+                    .foregroundColor(dark ? .white : .holoTextPrimary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             // 与研报版式同一可读性规则：超长段按句界拆分，只强调短主题句与数字
             ForEach(Array(AgentDeepReportView.readableParagraphs([observation.body]).enumerated()), id: \.offset) { _, paragraph in
@@ -1077,7 +1106,7 @@ struct AgentDeepAnalysisDetailSheet: View {
             let dark = colorScheme == .dark
             VStack(alignment: .leading, spacing: 12) {
                 Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    withAnimation(HoloAnimation.standard) {
                         isEvidenceExpanded.toggle()
                     }
                 } label: {
@@ -1156,7 +1185,7 @@ struct AgentDeepAnalysisDetailSheet: View {
                             }
                         }
                     }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
             }
             .background(Color.holoCardBackground)
@@ -1369,7 +1398,7 @@ private struct ReportQuestionCard: View {
                 Spacer()
                 if needsExpansion {
                     Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        withAnimation(HoloAnimation.standard) {
                             isExpanded.toggle()
                         }
                     } label: {

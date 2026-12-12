@@ -1,6 +1,8 @@
 import SwiftUI
 import Charts
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// 构成趋势的一个层（如「餐饮」）；values 与桶同位，nil 按 0 层参与堆叠。
 struct HoloStackedAreaSeries: Identifiable, Equatable {
@@ -30,7 +32,9 @@ struct HoloStackedAreaChart: View {
     var presentation: StackedPresentation = .stackedBar
     var valueText: (Double) -> String = HoloChartFormat.number
 
+    #if canImport(UIKit)
     @State private var haptic = UISelectionFeedbackGenerator()
+    #endif
     @State private var focusedSeriesID: String? = nil
     @ScaledMetric(relativeTo: .caption2) private var axisSize: CGFloat = 11
 
@@ -99,10 +103,12 @@ struct HoloStackedAreaChart: View {
                 let isFocused = focusedSeriesID == item.id
                 let isDimmed = focusedSeriesID != nil && !isFocused
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
+                    withAnimation(HoloAnimation.quick) {
                         focusedSeriesID = isFocused ? nil : item.id
                     }
+                    #if canImport(UIKit)
                     haptic.selectionChanged()
+                    #endif
                 } label: {
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -241,6 +247,8 @@ struct HoloStackedAreaChart: View {
         let id = buckets[index].id
         guard selection != id else { return }
         selection = id
+        #if canImport(UIKit)
         haptic.selectionChanged()
+        #endif
     }
 }

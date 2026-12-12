@@ -10,7 +10,7 @@
 
 import Foundation
 
-enum GoalAdjustmentDraftWireMapper {
+nonisolated enum GoalAdjustmentDraftWireMapper {
 
     typealias Wire = HoloCloudAnalysisClient.StatusResponse.CloudResult.CloudGoalAdjustmentDraft
 
@@ -109,7 +109,7 @@ enum GoalAdjustmentDraftWireMapper {
     }
 }
 
-private extension String {
+private nonisolated extension String {
     var nilIfBlank: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed

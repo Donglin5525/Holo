@@ -51,6 +51,9 @@ struct MonthCell: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .aspectRatio(1, contentMode: .fit)
+        #if os(macOS)
+        .frame(maxHeight: 68)
+        #endif
         .background(backgroundColor)
         .overlay(borderOverlay)
         .overlay(alignment: .topTrailing) {
@@ -85,6 +88,9 @@ struct MonthCell: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(macOS)
+        .frame(minHeight: 54, maxHeight: 68)
+        #endif
         .background(
             isThisMonth
                 ? Color.holoCardBackground

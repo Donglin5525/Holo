@@ -26,7 +26,7 @@ struct HoloGrowthFeedbackModifier: ViewModifier {
                     }
                 }
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: service.celebration?.id)
+            .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: service.celebration?.id)
             .sheet(item: $selectedEvent) { event in NavigationStack { HoloGrowthMilestoneView(event: event) } }
     }
 }

@@ -33,6 +33,7 @@ struct HoloCrossDomainToolTests {
         test非法字段和未授权组合会被拒绝()
         try await test装饰器为原工具增加动态计算且保留固定查询()
         try await test对齐天数不足返回明确空结果()
+        try await test财务同日多笔支出应求和且默认排除收入()
         print("HoloCrossDomainToolTests passed")
     }
 
@@ -139,6 +140,35 @@ struct HoloCrossDomainToolTests {
         let result = try await tool.execute(request(plan))
         expect(result.status == .empty, "对齐不足应为空结果")
         expect(result.warnings.first?.code == "INSUFFICIENT_ALIGNED_DAYS", "应返回明确原因")
+    }
+
+    static func test财务同日多笔支出应求和且默认排除收入() async throws {
+        expect(
+            HoloCrossDomainTool.financeSchema.fields.contains(where: { $0.name == "type" }),
+            "financeSchema 必须暴露 type 字段"
+        )
+        // 每天 2 笔支出：第 d 天分别为 d*10 与 d*20，日合计应为 d*30；同时混入一笔 10000 元工资收入（应被默认排除）
+        let health = (1...6).map { row("h\($0)", day: $0, value: Double($0)) }
+        var finance: [HoloQueryRow] = []
+        for day in 1...6 {
+            finance.append(row("f-\(day)-a", day: day, value: Double(day * 10), textField: ("type", "expense")))
+            finance.append(row("f-\(day)-b", day: day, value: Double(day * 20), textField: ("type", "expense")))
+        }
+        finance.append(row("salary-1", day: 1, value: 10_000, textField: ("type", "income")))
+        let tool = HoloCrossDomainTool(dataSource: MockCrossDomainDataSource(values: [
+            "health.sleep": health,
+            "finance.transactions": finance
+        ]))
+        let plan = HoloCrossDomainQueryPlan(
+            leftSource: "health.sleep", leftField: "value",
+            rightSource: "finance.transactions", rightField: "amount",
+            operation: .conditionalAverage, threshold: 4, minimumAlignedDays: 5
+        )
+        let result = try await tool.execute(request(plan))
+        expect(result.status == .success, "同日多笔支出对齐应成功")
+        // conditionalAverage 取 left < 4（day 1,2,3），日支出和为 30, 60, 90，均值 = 60（若误取日均会变成 30，若混入工资会暴涨到 3393）
+        let value = result.metrics.first?.value ?? 0
+        expect(abs(value - 60) < 0.01, "同日多笔支出必须求和（期望 60，实际 \(value)），且不得混入工资收入")
     }
 }
 

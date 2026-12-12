@@ -186,7 +186,10 @@ struct TaskStatsDrilldownSheet: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityHint(String(localized: "打开任务详情"))
                 }
+                .listRowBackground(Color.holoToolSurface)
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .overlay(alignment: .bottom) {
                 if rows.isEmpty {
                     Text("暂无记录")
@@ -332,9 +335,13 @@ struct TaskStatsBucketDrilldownSheet: View {
                                 }
                             }
                         }
+                        .listRowBackground(Color.holoToolSurface)
                     }
                 }
+                .holoFormSurface()
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(bucketTitle)
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -345,7 +352,8 @@ struct TaskStatsBucketDrilldownSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        // List 容器无法量自然高度，补全屏档避免条目多时半屏装不下
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -504,10 +512,14 @@ struct TaskStatsTrendDrilldownSheet: View {
                                 }
                                 .textCase(nil)
                             }
+                            .listRowBackground(Color.holoToolSurface)
                         }
                     }
+                    .holoFormSurface()
                 }
             }
+            .background(Color.holoToolBackground.ignoresSafeArea())
+            .presentationBackground(Color.holoToolBackground)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("按 \(bucketGranularityText) 列出每个时段的新增与完成任务，最近的在上")
@@ -572,8 +584,11 @@ struct TaskStatsListDrilldownSheet: View {
                                 .foregroundColor(.holoTextSecondary)
                         }
                     }
+                    .listRowBackground(Color.holoToolSurface)
                 }
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(String(localized: "\(stat.name) · \(stat.count) 项完成"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
@@ -670,8 +685,11 @@ struct TaskStatsMatterDrilldownSheet: View {
                                 .foregroundColor(.holoTextSecondary)
                         }
                     }
+                    .listRowBackground(Color.holoToolSurface)
                 }
             }
+            .holoFormSurface()
+            .presentationBackground(Color.holoToolBackground)
             .safeAreaInset(edge: .top, spacing: 0) {
                 Text("一个任务链接多个事项会在多个事项下重复计入")
                     .font(.holoTinyLabel)

@@ -185,7 +185,7 @@ struct KanbanBudgetSection: View {
                                     .clipShape(Capsule())
                             }
                         }
-                        .animation(.spring(response: 0.5), value: data.progress)
+                        .animation(HoloAnimation.smooth, value: data.progress)
                 }
             }
             .frame(height: 6)
@@ -287,7 +287,7 @@ struct KanbanBudgetSection: View {
         if let carryoverFingerprint {
             BudgetCarryoverNotificationService.shared.markReceiptRead(carryoverFingerprint)
         }
-        withAnimation {
+        withAnimation(HoloAnimation.standard) {
             carryoverBannerText = nil
         }
     }

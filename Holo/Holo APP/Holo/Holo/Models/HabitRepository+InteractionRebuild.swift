@@ -45,14 +45,23 @@ extension HabitRepository {
 
         if let existing = findTodayCheckInRecord(for: habit) {
             let previous = existing.isCompleted
+            let oldNote = existing.note
+            let oldDate = existing.date
             existing.isCompleted.toggle()
-            if existing.isCompleted, let note, !note.isEmpty {
-                existing.note = note
+            if existing.isCompleted {
+                if !existing.isRetroactive && existing.date > Date() {
+                    existing.date = Date()
+                }
+                if let note, !note.isEmpty {
+                    existing.note = note
+                }
             }
             do {
                 try context.save()
             } catch {
                 existing.isCompleted = previous
+                existing.note = oldNote
+                existing.date = oldDate
                 throw error
             }
             notifyDataChange(habitId: habit.id)

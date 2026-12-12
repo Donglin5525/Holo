@@ -139,7 +139,7 @@ struct SuggestionPanelView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(isCreate ? .holoPrimary : .holoToolTextSecondary)
                     .frame(width: 18)
-                Text("#\(path)")
+                Text(isCreate ? String(localized: "创建 #\(path)") : path)
                     .font(ThoughtLayout.secondary.weight(.medium))
                     .foregroundColor(isCreate ? .holoPrimary : .holoToolText)
                     .lineLimit(1)

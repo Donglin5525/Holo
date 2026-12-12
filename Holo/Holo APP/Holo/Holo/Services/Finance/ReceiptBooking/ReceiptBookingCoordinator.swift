@@ -103,10 +103,12 @@ final class ReceiptBookingCoordinator {
         let outcome = await runBooking(request, jpeg: jpeg, sourceKey: sourceKey)
         if case .failed(let failure) = outcome {
             // 产品埋点：快捷指令/分享/锁屏相机入口的漏斗失败终点（成功侧由 bill_created 承接）。
-            // 整链失败都发生在识别阶段（capture 由系统相机/相册承担，无 App 内取消点；
-            // 复核页的放弃与失败在 ReceiptReviewDetailView 单独上报）
+            // 复核页的放弃与失败在 ReceiptReviewDetailView 单独上报
             let result = failure.reason == .failureCancelled ? "cancelled" : "failed"
             HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "extract", "result": result])
+        } else if case .rejected(.rejectImageUnreadable) = outcome {
+            // 快捷指令未传入有效图片（如传了文本或空字节）：记 capture 阶段失败，避免漏斗黑盒
+            HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "capture", "result": "failed"])
         }
         await persist(outcome, request: request, sourceKey: sourceKey, evidenceJPEG: jpeg)
         return outcome
@@ -205,10 +207,10 @@ final class ReceiptBookingCoordinator {
             ))
         }
 
-        // 2. 图片不可解码
+        // 2. 图片不可解码（未收到图片 / 非图片数据，如快捷指令误传文本）
         let itemKey = ReceiptBookingIdempotency.itemKey(index: 0)
         guard let jpeg else {
-            return .rejected(.rejectInvalidImage)
+            return .rejected(.rejectImageUnreadable)
         }
 
         // 3. 幂等预查（优化：命中直接返回既有交易，省一次视觉调用）
@@ -261,7 +263,8 @@ final class ReceiptBookingCoordinator {
                         typeIsIncome: tx.isIncome,
                         confidenceAmount: tx.confidence?.amount,
                         confidenceDirection: tx.confidence?.direction,
-                        confidencePaymentStatus: tx.confidence?.paymentStatus
+                        confidencePaymentStatus: tx.confidence?.paymentStatus,
+                        isTransfer: tx.transfer != nil
                     )
                 },
                 fixedAccountUnavailable: {
@@ -331,7 +334,7 @@ final class ReceiptBookingCoordinator {
 
     // MARK: - 提交（autoCommit 路径）
 
-    private static func commitDraft(
+    static func commitDraft(
         understanding: HoloVisionUnderstanding,
         accountResolution: ReceiptAccountResolution,
         projectResolution: (resolution: ReceiptProjectResolution, dateOutsideRange: Bool),
@@ -481,7 +484,7 @@ final class ReceiptBookingCoordinator {
     }
 
     /// 文本金额 → Decimal（复核确认用；容忍「19.90」「¥19.90」「1,234.50」）
-    static func decimal(fromText text: String) -> Decimal? {
+    nonisolated static func decimal(fromText text: String) -> Decimal? {
         let cleaned = text
             .replacingOccurrences(of: "¥", with: "")
             .replacingOccurrences(of: ",", with: "")
@@ -513,7 +516,7 @@ final class ReceiptBookingCoordinator {
         Decimal(string: value.description) ?? Decimal(value)
     }
 
-    static func formatAmount(_ amount: Decimal) -> String {
+    nonisolated static func formatAmount(_ amount: Decimal) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = 2
@@ -565,7 +568,7 @@ final class ReceiptBookingCoordinator {
         return true
     }
 
-    private static func makeReviewSnapshot(
+    static func makeReviewSnapshot(
         understanding: HoloVisionUnderstanding,
         reasons: [ReceiptBookingReason],
         capturedAt: Date,

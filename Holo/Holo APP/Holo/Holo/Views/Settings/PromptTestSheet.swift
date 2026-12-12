@@ -26,6 +26,8 @@ struct PromptTestSheet: View {
                 resultSection
             }
             .padding(HoloSpacing.lg)
+            // 弹层高度跟输入与响应结果区走，避免结果展开或弹键盘时卡在半屏
+            .holoContentFittedSheet(navigationBar: true)
             .background(Color.holoBackground)
             .navigationTitle("测试 Prompt")
             #if canImport(UIKit)
@@ -37,7 +39,6 @@ struct PromptTestSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
     }
 
     // MARK: - 输入区

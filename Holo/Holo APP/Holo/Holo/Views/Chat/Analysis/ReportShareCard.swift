@@ -28,29 +28,26 @@ struct ReportShareCard: View {
     let mode: ContentMode
     /// 品牌尾注开关（用户可在分享面板取消）
     var showsBrandFooter: Bool = true
+    /// 完整报告数据与预加载趋势图（有 reportStructure 时与详情页同源渲染，所见即所得）
+    var result: HoloRenderedAgentResult? = nil
+    var preloadedTrends: [String: HoloReportTrendSeries] = [:]
 
-    /// 导出宽度固定；高度由内容决定（与想法分享卡同宽，同一视觉体系）
-    static let cardWidth: CGFloat = 340
+    /// 导出宽度固定 375pt（与手机详情页内容宽一致，保证图表/热力条/换行与页面所见一致）
+    static let cardWidth: CGFloat = 375
 
-    /// ImageRenderer 渲染上限约 8192px（实测 6077px 正常、9115px 起输出全透明空图），
-    /// 长报告按内容高度动态降 scale 压回 8000px 内，超长报告以轻度降清换可用性
+    /// 单次 ImageRenderer 渲染上限约 8192px（超限会得到尺寸正确但全透明的空图）；
+    /// 完整结构化长图改为按「开篇 / 各章节 / 尾注」分片 3x 渲染再无缝整数像素拼接，
+    /// 彻底解除 8000px 降清限制（1125px 宽真 3x）；总像素高度上限 18000px。
     static let maxRenderPixel: CGFloat = 8000
+    static let maxExportPixel: CGFloat = 18000
 
-    /// 导出渲染：先按 3x，尺寸超渲染上限时降 scale 重渲（超限会得到尺寸正确但全透明的空图）
+    /// 导出渲染：完整报告有 reportStructure 时走 3x 分块拼接，其余走单次 3x 渲染（超 8000px 兜底降 scale）
     @MainActor static func renderExportImage(_ card: ReportShareCard) -> UIImage? {
         #if canImport(UIKit)
-        let renderer = ImageRenderer(content: card)
-        renderer.scale = 3
-        var image = renderer.uiImage
-        if let first = image {
-            let maxPixel = max(first.size.width, first.size.height) * first.scale
-            if maxPixel > maxRenderPixel {
-                let retry = ImageRenderer(content: card)
-                retry.scale = maxRenderPixel / max(first.size.width, first.size.height)
-                image = retry.uiImage
-            }
+        if card.mode == .full, let result = card.result, let report = result.reportStructure {
+            return renderStitchedStructuredImage(card, result: result, report: report)
         }
-        return image
+        return renderSingleSliceImage(card)
         #else
         // macOS：ImageRenderer 走 NSImage 出口（3x）
         let renderer = ImageRenderer(content: card)
@@ -58,6 +55,86 @@ struct ReportShareCard: View {
         return renderer.nsImage
         #endif
     }
+
+    #if canImport(UIKit)
+    @MainActor private static func renderSingleSliceImage<V: View>(_ content: V) -> UIImage? {
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 3
+        var image = renderer.uiImage
+        if let first = image {
+            let maxDim = max(first.size.width, first.size.height)
+            let maxPixel = maxDim * first.scale
+            if maxDim > 0, maxPixel > maxRenderPixel {
+                let retry = ImageRenderer(content: content)
+                retry.scale = maxRenderPixel / maxDim
+                image = retry.uiImage
+            }
+        }
+        return image
+    }
+
+    @MainActor private static func renderStitchedStructuredImage(
+        _ card: ReportShareCard,
+        result: HoloRenderedAgentResult,
+        report: HoloRenderedReportStructure
+    ) -> UIImage? {
+        var sliceImages: [CGImage] = []
+
+        let openingSlice = card.structuredOpeningSlice(result: result, report: report)
+        guard let openingCG = renderSingleSliceImage(openingSlice)?.cgImage else { return nil }
+        sliceImages.append(openingCG)
+
+        for index in report.sections.indices {
+            let sectionSlice = card.structuredSectionSlice(result: result, report: report, index: index)
+            guard let sectionCG = renderSingleSliceImage(sectionSlice)?.cgImage else { return nil }
+            sliceImages.append(sectionCG)
+        }
+
+        let tailSlice = card.structuredTailSlice(result: result, report: report)
+        guard let tailCG = renderSingleSliceImage(tailSlice)?.cgImage else { return nil }
+        sliceImages.append(tailCG)
+
+        let rawWidthPx = sliceImages.map(\.width).max() ?? Int(cardWidth * 3)
+        let rawTotalHeightPx = sliceImages.reduce(0) { $0 + $1.height }
+        guard rawWidthPx > 0, rawTotalHeightPx > 0 else { return nil }
+
+        let exceedsMax = CGFloat(rawTotalHeightPx) > maxExportPixel
+        let ratio: CGFloat = exceedsMax ? (maxExportPixel / CGFloat(rawTotalHeightPx)) : 1
+        let canvasWidthPx = exceedsMax ? max(1, Int((CGFloat(rawWidthPx) * ratio).rounded())) : rawWidthPx
+        let canvasHeightPx = exceedsMax ? max(1, Int((CGFloat(rawTotalHeightPx) * ratio).rounded())) : rawTotalHeightPx
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let paperColor = UIColor(Color.holoBackground)
+        let renderer = UIGraphicsImageRenderer(
+            size: CGSize(width: canvasWidthPx, height: canvasHeightPx),
+            format: format
+        )
+        let stitched = renderer.image { ctx in
+            paperColor.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: canvasWidthPx, height: canvasHeightPx))
+
+            var currentY: CGFloat = 0
+            for (idx, cg) in sliceImages.enumerated() {
+                let sliceHeight: CGFloat
+                if !exceedsMax {
+                    sliceHeight = CGFloat(cg.height)
+                } else if idx == sliceImages.count - 1 {
+                    sliceHeight = CGFloat(canvasHeightPx) - currentY
+                } else {
+                    sliceHeight = (CGFloat(cg.height) * ratio).rounded()
+                }
+                UIImage(cgImage: cg, scale: 1, orientation: .up).draw(
+                    in: CGRect(x: 0, y: currentY, width: CGFloat(canvasWidthPx), height: sliceHeight)
+                )
+                currentY += sliceHeight
+            }
+        }
+        guard let finalCG = stitched.cgImage else { return stitched }
+        return UIImage(cgImage: finalCG, scale: 3 * ratio, orientation: .up)
+    }
+    #endif
 
     // 暖纸手账固定色板（与 ThoughtShareCard 同源，刻意不随系统深色模式变）
     private let ink = Color(red: 0.239, green: 0.196, blue: 0.161)          // #3D3229
@@ -83,6 +160,181 @@ struct ReportShareCard: View {
     }()
 
     var body: some View {
+        Group {
+            if mode == .full, let result, let report = result.reportStructure {
+                structuredReportBody(result: result, report: report)
+            } else {
+                legacyNarrativeBody
+            }
+        }
+        .environment(\.colorScheme, .light)
+    }
+
+    // MARK: - 完整报告主轨（直接复用详情页 AgentDeepReportView）
+
+    private func structuredOpeningSlice(result: HoloRenderedAgentResult, report: HoloRenderedReportStructure) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let question = trimmedQuestion {
+                structuredQuestionBlock(question)
+                    .padding(.horizontal, 23)
+                    .padding(.top, 24)
+                    .padding(.bottom, 18)
+            }
+            AgentDeepReportView(
+                result: result,
+                report: report,
+                scopeLabel: resolvedScopeLine,
+                isStaticExport: true,
+                preloadedTrends: preloadedTrends,
+                exportSlice: .opening
+            )
+            .padding(.horizontal, 23)
+            .padding(.top, trimmedQuestion == nil ? 26 : 0)
+        }
+        .frame(width: Self.cardWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.holoBackground)
+        .environment(\.colorScheme, .light)
+    }
+
+    private func structuredSectionSlice(
+        result: HoloRenderedAgentResult,
+        report: HoloRenderedReportStructure,
+        index: Int
+    ) -> some View {
+        AgentDeepReportView(
+            result: result,
+            report: report,
+            scopeLabel: resolvedScopeLine,
+            isStaticExport: true,
+            preloadedTrends: preloadedTrends,
+            exportSlice: .section(index)
+        )
+        .padding(.horizontal, 23)
+        .frame(width: Self.cardWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.holoBackground)
+        .environment(\.colorScheme, .light)
+    }
+
+    private func structuredTailSlice(result: HoloRenderedAgentResult, report: HoloRenderedReportStructure) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AgentDeepReportView(
+                result: result,
+                report: report,
+                scopeLabel: resolvedScopeLine,
+                isStaticExport: true,
+                preloadedTrends: preloadedTrends,
+                exportSlice: .tail
+            )
+            .padding(.horizontal, 23)
+
+            if showsBrandFooter {
+                editorialFooter
+                    .padding(.horizontal, 23)
+                    .padding(.top, 28)
+                    .padding(.bottom, 26)
+            } else {
+                Spacer().frame(height: 28)
+            }
+        }
+        .frame(width: Self.cardWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.holoBackground)
+        .environment(\.colorScheme, .light)
+    }
+
+    private func structuredReportBody(result: HoloRenderedAgentResult, report: HoloRenderedReportStructure) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let question = trimmedQuestion {
+                structuredQuestionBlock(question)
+                    .padding(.horizontal, 23)
+                    .padding(.top, 24)
+                    .padding(.bottom, 18)
+            }
+
+            AgentDeepReportView(
+                result: result,
+                report: report,
+                scopeLabel: resolvedScopeLine,
+                isStaticExport: true,
+                preloadedTrends: preloadedTrends
+            )
+            .padding(.horizontal, 23)
+            .padding(.top, trimmedQuestion == nil ? 26 : 0)
+
+            if showsBrandFooter {
+                editorialFooter
+                    .padding(.horizontal, 23)
+                    .padding(.top, 28)
+                    .padding(.bottom, 26)
+            } else {
+                Spacer().frame(height: 28)
+            }
+        }
+        .frame(width: Self.cardWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.holoBackground)
+    }
+
+    private var trimmedQuestion: String? {
+        guard let question else { return nil }
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private var resolvedScopeLine: String? {
+        let line = Self.scopeLine(scopeLabel: scopeLabel, generatedAt: generatedAt)
+        return line.isEmpty ? scopeLabel : line
+    }
+
+    private func structuredQuestionBlock(_ question: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(String(localized: "提问"))
+                .font(.system(size: 10.5, weight: .bold))
+                .tracking(2)
+                .foregroundColor(.holoPrimary)
+            Text(question)
+                .font(.system(size: 14.5, weight: .medium))
+                .foregroundColor(.holoTextPrimary)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.holoToolInset)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.holoToolBorder, lineWidth: 0.75)
+        )
+    }
+
+    private var editorialFooter: some View {
+        VStack(spacing: 14) {
+            Rectangle()
+                .fill(Color.holoTextSecondary.opacity(0.18))
+                .frame(height: 0.5)
+            HStack(spacing: 7) {
+                Image("HoloFaceLineArt")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 14)
+                    .foregroundColor(.holoTextSecondary)
+                Text(String(localized: "HOLO · 人生数据库"))
+                    .font(.system(size: 10, weight: .semibold))
+                    .kerning(2.2)
+                    .foregroundColor(.holoTextSecondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    // MARK: - 旧报告兼容轨（无 reportStructure 或无摘要退回）
+
+    private var legacyNarrativeBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
                 .padding(.horizontal, 28)
@@ -92,7 +344,7 @@ struct ReportShareCard: View {
                 .padding(.horizontal, 28)
                 .padding(.top, 16)
 
-            if let question {
+            if let question = trimmedQuestion {
                 questionBlock(question)
                     .padding(.horizontal, 28)
                     .padding(.top, 16)
@@ -213,12 +465,13 @@ struct ReportShareCard: View {
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if let keyInsight = narrative.keyInsight {
+            let highlightText = narrative.keyInsight ?? (narrative.openingBody.isEmpty ? nil : narrative.openingBody)
+            if let highlightText {
                 HStack(alignment: .top, spacing: 10) {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(holo)
                         .frame(width: 3)
-                    Text(keyInsight)
+                    Text(highlightText)
                         .font(bodyFont.weight(.semibold))
                         .foregroundColor(ink.opacity(0.88))
                         .lineSpacing(5)
@@ -230,6 +483,14 @@ struct ReportShareCard: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(holo.opacity(0.08))
                 )
+            }
+
+            if mode == .full, let result, !result.components.isEmpty {
+                VStack(spacing: 10) {
+                    ForEach(result.components) { component in
+                        ReportComponentView(component: component)
+                    }
+                }
             }
 
             if !narrative.recommendations.isEmpty {
@@ -280,22 +541,36 @@ struct ReportShareCard: View {
     private func observationChapter(_ observation: AgentDeepAnalysisNarrativeModel.Observation) -> some View {
         let accent = accentPalette[observation.accentIndex % accentPalette.count]
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 7) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(accent)
-                    .frame(width: 3, height: 14)
-                    .padding(.top, 3)
-                Text(observation.title)
-                    .font(Font.custom("Songti SC", size: 14.5).weight(.bold))
-                    .foregroundColor(ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if !observation.title.isEmpty {
+                HStack(alignment: .top, spacing: 7) {
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(accent)
+                        .frame(width: 3, height: 14)
+                        .padding(.top, 3)
+                    Text(observation.title)
+                        .font(Font.custom("Songti SC", size: 14.5).weight(.bold))
+                        .foregroundColor(ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
-            Text(observation.body)
-                .font(bodyFont)
-                .foregroundColor(ink.opacity(0.82))
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(observation.body)
+                    .font(bodyFont)
+                    .foregroundColor(ink.opacity(0.82))
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(accent.opacity(0.75))
+                        .frame(width: 2.5)
+                        .padding(.vertical, 3)
+                    Text(observation.body)
+                        .font(bodyFont)
+                        .foregroundColor(ink.opacity(0.85))
+                        .lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
 
             if let interpretation = observation.interpretation {
                 Text(interpretation)
@@ -324,10 +599,11 @@ struct ReportShareCard: View {
 
             HStack(spacing: 7) {
                 Image("HoloFaceLineArt")
+                    .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
                     .frame(height: 15)
-                    .opacity(0.9)
+                    .foregroundColor(Color(red: 0.659, green: 0.573, blue: 0.478))
                 Text(String(localized: "HOLO · 人生数据库"))
                     .font(.system(size: 10, weight: .semibold))
                     .kerning(2.5)
@@ -364,17 +640,21 @@ struct ReportShareSheet: View {
     let generatedAt: Date?
     /// 一屏结论的内容摘要；nil 时「一屏」档退回旧版核心摘要长卡
     var digest: ReportShareDigest? = nil
+    /// 完整报告结构与组件源数据（传入后完整长图与详情页同源渲染）
+    var result: HoloRenderedAgentResult? = nil
 
     @AppStorage("reportShareCard.showsBrandFooter") private var showsBrandFooter = true
     /// 默认一屏结论：转发场景要的是「一眼看完」，完整长图作为可选档
     @State private var mode: ReportShareCard.ContentMode = .summary
     @State private var renderedImage: UIImage?
-    /// 预览专用降采样图：长报告 3x 下像素高度可破 GPU 纹理上限无法直接上屏，
-    /// 导出/分享走文件通道不受限——预览降采样，导出保持全量高清。
-    @State private var previewImage: UIImage?
-    @State private var saveState: SaveState = .idle
+    /// 预览切片（零降采样）：长图按 2400px 纵切为多张等宽切片连续展示，避开 GPU 纹理上限的同时保住真 3x 锐度。
+    @State private var previewTiles: [UIImage] = []
+    @State private var shareFileURL: URL?
+    @State private var preloadedTrends: [String: HoloReportTrendSeries] = [:]
+    @State private var didLoadTrends = false
+    @State private var saveState: ShareSaveState = .idle
 
-    private enum SaveState {
+    private enum ShareSaveState {
         case idle, saved, failed
     }
 
@@ -398,25 +678,31 @@ struct ReportShareSheet: View {
                 .padding(.top, 14)
 
             ZStack {
-                if let previewImage {
-                    // 长图极端宽高比下「整图缩放适配」会缩成细丝，预览区内全宽可滚动
+                if !previewTiles.isEmpty {
+                    // 长图零降采样分片预览：等宽连续切片绕过单张纹理上限，预览区内 1:1 清晰度滚动查看
                     GeometryReader { geo in
                         ScrollView(.vertical) {
-                            #if canImport(UIKit)
-                            Image(uiImage: previewImage)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: geo.size.width)
-                                .frame(maxWidth: .infinity)
-                                .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
-                            #else
-                            Image(nsImage: previewImage)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: geo.size.width)
-                                .frame(maxWidth: .infinity)
-                                .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
-                            #endif
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(previewTiles.enumerated()), id: \.offset) { _, tile in
+                                    #if canImport(UIKit)
+                                    Image(uiImage: tile)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: geo.size.width)
+                                    #else
+                                    Image(nsImage: tile)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: geo.size.width)
+                                    #endif
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+                            .background(
+                                previewPaperBackground
+                                    .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
+                            )
                         }
                         .scrollIndicators(.hidden)
                     }
@@ -460,14 +746,26 @@ struct ReportShareSheet: View {
                     #else
                     let shareItemImage = Image(nsImage: renderedImage)
                     #endif
-                    ShareLink(
-                        item: shareItemImage,
-                        preview: SharePreview(
-                            String(localized: "HOLO · 人生数据库"),
-                            image: shareItemImage
-                        )
-                    ) {
-                        actionLabel(title: String(localized: "分享图片"), icon: "square.and.arrow.up", filled: true)
+                    if let shareFileURL {
+                        ShareLink(
+                            item: shareFileURL,
+                            preview: SharePreview(
+                                String(localized: "HOLO · 人生数据库"),
+                                image: shareItemImage
+                            )
+                        ) {
+                            actionLabel(title: String(localized: "分享图片"), icon: "square.and.arrow.up", filled: true)
+                        }
+                    } else {
+                        ShareLink(
+                            item: shareItemImage,
+                            preview: SharePreview(
+                                String(localized: "HOLO · 人生数据库"),
+                                image: shareItemImage
+                            )
+                        ) {
+                            actionLabel(title: String(localized: "分享图片"), icon: "square.and.arrow.up", filled: true)
+                        }
                     }
                     Button {
                         saveToAlbum(renderedImage)
@@ -504,6 +802,11 @@ struct ReportShareSheet: View {
         .preferredColorScheme(.dark)
         .presentationDetents([.large])
         .task(id: renderKey) {
+            saveState = .idle
+            if mode == .full, !didLoadTrends, let result, let report = result.reportStructure {
+                preloadedTrends = await AgentDeepReportView.resolveTrendSeries(for: result, report: report)
+                didLoadTrends = true
+            }
             regenerateImage()
         }
     }
@@ -556,7 +859,13 @@ struct ReportShareSheet: View {
         )
     }
 
-    /// 渲染导出图。ImageRenderer 仅主线程可用；长报告渲染一次性成本，配「正在生成」占位。
+    private var previewPaperBackground: Color {
+        mode == .full && result?.reportStructure != nil
+            ? Color.holoBackground
+            : Color(red: 0.980, green: 0.969, blue: 0.945)
+    }
+
+    /// 渲染导出图。ImageRenderer 仅主线程可用；长报告分片 3x 渲染再无缝拼接。
     private func regenerateImage() {
         if mode == .summary, let digest {
             let card = ReportOnePageShareCard(
@@ -565,8 +874,10 @@ struct ReportShareSheet: View {
                 scopeLine: ReportShareCard.scopeLine(scopeLabel: scopeLabel, generatedAt: generatedAt),
                 showsBrandFooter: showsBrandFooter
             )
-            renderedImage = ReportOnePageShareCard.renderExportImage(card)
-            previewImage = renderedImage
+            let output = ReportOnePageShareCard.renderExportImage(card)
+            renderedImage = output
+            previewTiles = output.map { [$0] } ?? []
+            persistSharePNG(output)
             return
         }
         let card = ReportShareCard(
@@ -575,31 +886,55 @@ struct ReportShareSheet: View {
             scopeLabel: scopeLabel,
             generatedAt: generatedAt,
             mode: mode,
-            showsBrandFooter: showsBrandFooter
+            showsBrandFooter: showsBrandFooter,
+            result: result,
+            preloadedTrends: preloadedTrends
         )
-        renderedImage = ReportShareCard.renderExportImage(card)
-        previewImage = renderedImage.flatMap { Self.downsampledPreview($0) }
+        let output = ReportShareCard.renderExportImage(card)
+        renderedImage = output
+        previewTiles = output.map { Self.slicePreviewTiles($0) } ?? []
+        persistSharePNG(output)
     }
 
-    /// 把超大位图缩到 GPU 纹理上限以内（与 ThoughtShareSheet 同源策略，取 3500 留余量），仅供预览上屏
-    private static func downsampledPreview(_ image: UIImage, maxPixel: CGFloat = 3500) -> UIImage {
+    private func persistSharePNG(_ image: UIImage?) {
         #if canImport(UIKit)
-        let widthPx = image.size.width * image.scale
-        let heightPx = image.size.height * image.scale
-        let maxDimension = max(widthPx, heightPx)
-        guard maxDimension > maxPixel else { return image }
-
-        let ratio = maxPixel / maxDimension
-        let targetSize = CGSize(width: widthPx * ratio, height: heightPx * ratio)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
-        return renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        guard let data = image?.pngData() else {
+            shareFileURL = nil
+            return
+        }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("holo-report-share-\(mode == .full ? "full" : "summary").png")
+        do {
+            try data.write(to: url, options: .atomic)
+            shareFileURL = url
+        } catch {
+            shareFileURL = nil
         }
         #else
-        // macOS：预览不降采样（桌面端无 GPU 纹理上限问题）
-        return image
+        shareFileURL = nil
+        #endif
+    }
+
+    /// 把超长高清位图在精确整数像素边界纵向切成若干张安全尺寸纹理切片，供预览零降采样流畅滚动
+    static func slicePreviewTiles(_ image: UIImage, maxTilePixel: Int = 2400) -> [UIImage] {
+        #if canImport(UIKit)
+        guard maxTilePixel > 0, let cg = image.cgImage else { return [image] }
+        let totalHeight = cg.height
+        let width = cg.width
+        guard totalHeight > maxTilePixel, width > 0 else { return [image] }
+
+        var tiles: [UIImage] = []
+        var offsetY = 0
+        while offsetY < totalHeight {
+            let sliceHeight = min(maxTilePixel, totalHeight - offsetY)
+            if let cropped = cg.cropping(to: CGRect(x: 0, y: offsetY, width: width, height: sliceHeight)) {
+                tiles.append(UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation))
+            }
+            offsetY += sliceHeight
+        }
+        return tiles.isEmpty ? [image] : tiles
+        #else
+        return [image]
         #endif
     }
 

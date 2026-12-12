@@ -113,6 +113,8 @@ struct ChatView: View {
     /// 外部入口「只聚焦不预填」信号（看板「对 Holo 说」/第一步行动卡），透传给输入栏；
     /// Binding 以便输入栏消费后归零，防 AI 页重建后重复触发
     var inputFocusTrigger: Binding<Int> = .constant(0)
+    /// 嵌入式桌面工作台（如 Mac 侧边栏直达 AI 页）无需左上角关闭钮
+    var showsCloseButton: Bool = true
 
     private var internalLogAction: ((ChatMessageViewData) -> Void)? {
         #if DEBUG || INTERNAL_DIAGNOSTICS
@@ -132,12 +134,14 @@ struct ChatView: View {
         goalPlanningRequest: Binding<GoalPlanningRequest?> = .constant(nil),
         prefillText: String? = nil,
         opensVoiceInputOnAppear: Bool = false,
-        inputFocusTrigger: Binding<Int> = .constant(0)
+        inputFocusTrigger: Binding<Int> = .constant(0),
+        showsCloseButton: Bool = true
     ) {
         self._goalPlanningRequest = goalPlanningRequest
         self.prefillText = prefillText
         self.opensVoiceInputOnAppear = opensVoiceInputOnAppear
         self.inputFocusTrigger = inputFocusTrigger
+        self.showsCloseButton = showsCloseButton
     }
 
     var body: some View {
@@ -175,6 +179,7 @@ struct ChatView: View {
         }
         .animation(HoloAnimation.standard, value: memoryInboxSnapshot)
         .animation(HoloAnimation.standard, value: viewModel.memoryNotice)
+        #if canImport(UIKit)
         .sheet(item: $viewModel.goalWorkshopLaunch) { launch in
             GoalWorkshopFlowView(launch: launch)
         }
@@ -188,6 +193,13 @@ struct ChatView: View {
         .sheet(isPresented: $viewModel.showsDiscoveryDetail) {
             DiscoverySheetContent(viewModel: viewModel)
         }
+        #else
+        // macOS 统一单通道弹窗：避免同节点叠加 9 个并列 .sheet 互相吞掉点击与弹出触发
+        .sheet(item: macUnifiedSheetBinding, onDismiss: handleMacUnifiedSheetDismiss) { unified in
+            macUnifiedSheetContent(unified)
+                .buttonStyle(.plain)
+        }
+        #endif
         .task {
             // 打开链路分段计时起点（首屏 reveal 处收尾落盘，见 revealInitialConversationIfReady）
             ChatOpenPerfProbe.shared.beginOpen()
@@ -217,10 +229,12 @@ struct ChatView: View {
             }
             consumeInsightDeepLink()
             consumeCloudReportDeepLink()
+            consumePendingQuickChat()
         }
         .onChange(of: deepLinkState.pendingTarget) { _, _ in
             consumeInsightDeepLink()
             consumeCloudReportDeepLink()
+            consumePendingQuickChat()
         }
         .onChange(of: prefillText) { _, newValue in
             // 常驻页兜底：本页常驻不销毁，外部入口（今日看板「开始一件事」、
@@ -250,16 +264,6 @@ struct ChatView: View {
                     .holoContentColumn()
             }
         }
-        #else
-                .sheet(isPresented: Binding(
-            get: { viewingLog != nil },
-            set: { if !$0 { viewingLog = nil } }
-        )) {
-            if let viewingLog {
-                ChatLogView(log: viewingLog)
-                    .holoContentColumn()
-            }
-        }
         #endif
         #endif
         // 全屏 cover 单通道（弹层收敛 2026-10-23）：财务证据搜索 + 报告详情 +
@@ -269,17 +273,11 @@ struct ChatView: View {
         .fullScreenCover(item: coverBinding) { route in
             coverContent(route)
         }
-        #else
-                .sheet(item: coverBinding) { route in
-            coverContent(route)
-        }
         #endif
-        .confirmationDialog(
-            "复盘哪个目标？",
+        .holoBottomActionSheet(
             isPresented: Binding(
                 get: { viewModel.pendingGoalReviewChoice != nil },
                 set: { presented in
-                    // 关闭回调可能先于按钮动作：推迟一拍再判，选中的按钮已清掉挂起则不当取消处理
                     guard !presented else { return }
                     DispatchQueue.main.async {
                         if viewModel.pendingGoalReviewChoice != nil {
@@ -288,47 +286,30 @@ struct ChatView: View {
                     }
                 }
             ),
-            titleVisibility: .visible,
-            presenting: viewModel.pendingGoalReviewChoice
-        ) { pending in
-            ForEach(pending.options) { option in
-                Button(option.title) {
+            title: String(localized: "复盘哪个目标？"),
+            message: String(localized: "你有几个进行中的目标，选一个，Holo 只围绕它和它关联的习惯、任务来分析。")
+        ) {
+            guard let pending = viewModel.pendingGoalReviewChoice else { return [] }
+            var list = pending.options.map { option in
+                HoloBottomAction(option.title) {
                     viewModel.choosePendingGoalReview(option.id)
                 }
             }
-            Button("取消", role: .cancel) {
+            list.append(HoloBottomAction(String(localized: "取消"), role: .cancel) {
                 viewModel.choosePendingGoalReview(nil)
-            }
-        } message: { _ in
-            Text("你有几个进行中的目标，选一个，Holo 只围绕它和它关联的习惯、任务来分析。")
+            })
+            return list
         }
-        .confirmationDialog(
-            "删除确认",
+        .holoBottomConfirm(
             isPresented: $showDeleteConfirmation,
-            titleVisibility: .visible
+            title: String(localized: "删除确认"),
+            message: pendingDelete.map { String(localized: "确定删除\($0.description)吗？此操作不可撤销。") },
+            confirmTitle: String(localized: "删除"),
+            onCancel: { pendingDelete = nil }
         ) {
-            Button("删除", role: .destructive) {
-                executePendingDelete()
-            }
-            Button("取消", role: .cancel) {
-                pendingDelete = nil
-            }
-        } message: {
-            if let pending = pendingDelete {
-                Text("确定删除\(pending.description)吗？此操作不可撤销。")
-            }
+            executePendingDelete()
         }
-        .alert(
-            "需要开启 AI 数据处理授权",
-            isPresented: $viewModel.showConsentPrompt
-        ) {
-            Button("取消", role: .cancel) {}
-            Button("去开启") {
-                activeSheet = .aiConsent
-            }
-        } message: {
-            Text(HoloAIDataProcessingConsent.requiredMessage)
-        }
+        #if canImport(UIKit)
         .sheet(isPresented: $viewModel.showPeriodReplayPicker) {
             PeriodReplayPickerSheet { periodType, start, end in
                 viewModel.showPeriodReplayPicker = false
@@ -343,9 +324,9 @@ struct ChatView: View {
             CloudAnalysisPrivacySheet {
                 viewModel.confirmCloudPrivacyAndContinue()
             }
-            .presentationDetents([.medium])
+            // 内容会超出现在的高度：补全屏档，底部不再被切掉
+            .presentationDetents([.medium, .large])
         }
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $viewModel.showGoalDraftReview) {
             if let draft = viewModel.goalDraftForReview {
                 GoalDraftReviewView(
@@ -360,40 +341,7 @@ struct ChatView: View {
                 .holoContentColumn()
             }
         }
-        #else
-                .sheet(isPresented: $viewModel.showGoalDraftReview) {
-            if let draft = viewModel.goalDraftForReview {
-                GoalDraftReviewView(
-                    draft: draft,
-                    onCancel: {
-                        viewModel.cancelGoalPlanning()
-                    },
-                    onSaved: { result in
-                        viewModel.finishGoalPlanningSave(result)
-                    }
-                )
-                .holoContentColumn()
-            }
-        }
-        #endif
-        #if canImport(UIKit)
         .fullScreenCover(isPresented: $viewModel.showLifePlanReview) {
-            if let snapshot = viewModel.lifePlanForReview {
-                LifePlanReviewView(
-                    snapshot: snapshot,
-                    onConfirm: { selection in
-                        confirmLifePlanSelection(selection)
-                    },
-                    onCancel: {
-                        viewModel.lifePlanForReview = nil
-                        viewModel.showLifePlanReview = false
-                    }
-                )
-                .holoContentColumn()
-            }
-        }
-        #else
-                .sheet(isPresented: $viewModel.showLifePlanReview) {
             if let snapshot = viewModel.lifePlanForReview {
                 LifePlanReviewView(
                     snapshot: snapshot,
@@ -428,6 +376,7 @@ struct ChatView: View {
                 activeSheet = .holoAIUserSettings
             }
             ChatNavBar(
+                showsCloseButton: showsCloseButton,
                 onClose: {
                     viewModel.clearContinuationDraft()
                     close()
@@ -439,8 +388,8 @@ struct ChatView: View {
             )
 
             if !consent.isGranted {
-                // 未开启 AI 数据处理授权：首屏给出准确引导，避免误导性的「服务不可用」
-                ChatUnconfiguredView(isGranted: false, onOpenConsent: { activeSheet = .aiConsent })
+                // 未开启 AI 数据处理授权：首屏给出准确引导，直接拉起统一即时授权弹层
+                ChatUnconfiguredView(isGranted: false, onOpenConsent: { HoloAIConsentCoordinator.shared.present() })
             } else if viewModel.isConfigured || !viewModel.hasFinishedSetup || viewModel.didTimeoutLoadingConfig {
                 // 已连接、正在检查中、或检查超时：都允许先进入对话页面，避免首屏卡死
                 ChatPageTabBar(
@@ -514,7 +463,7 @@ struct ChatView: View {
                     selectedPageTab = .chat
                 }
                 reportViewModel.markHidden()
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                withAnimation(HoloAnimation.standard) {
                     viewModel.showAnalysisScenarioPanel = true
                 }
             }
@@ -687,6 +636,21 @@ struct ChatView: View {
         deepLinkState.pendingTarget = nil
         selectedPageTab = .chat
         pendingScrollTargetMessageID = messageID
+    }
+
+    /// 消费来自「今天」快记抽屉的直接发图或免二次点击自动发送。
+    private func consumePendingQuickChat() {
+        if let imageRequest = deepLinkState.consumePendingChatImage() {
+            selectedPageTab = .chat
+            viewModel.inputText = ""
+            Task { await viewModel.sendVisionMessage(rawImageData: imageRequest.data, caption: imageRequest.caption) }
+            return
+        }
+        if let autoSendText = deepLinkState.consumePendingChatAutoSend(), !viewModel.isStreaming {
+            selectedPageTab = .chat
+            viewModel.inputText = autoSendText
+            Task { await viewModel.sendMessage() }
+        }
     }
 
     /// 档案行点击分流：深度分析 → 全屏报告详情；周期回放 → 全屏阅读版。
@@ -862,7 +826,7 @@ struct ChatView: View {
             }
         case .habitCheckIn, .mood, .weight:
             break
-        case .analysisSummary, .analysisTrend, .analysisBreakdown, .analysisComparison, .analysisHighlights, .flexibleQuery, .goalChoice, .budget:
+        case .analysisSummary, .analysisTrend, .analysisBreakdown, .analysisComparison, .analysisHighlights, .flexibleQuery, .goalChoice, .budget, .taskQuery:
             break
         }
     }
@@ -894,7 +858,8 @@ struct ChatView: View {
             AddTransactionSheet(editingTransaction: transaction) { savedTransaction in
                 // 回调执行时原交易可能已被转换/删除，不能再读取已删除的 Core Data 对象。
                 ChatMessageRepository.shared.refreshTransactionCard(
-                    transactionId: savedTransaction?.id ?? originalTransactionID
+                    transactionId: savedTransaction?.id ?? originalTransactionID,
+                    replacingTransactionId: originalTransactionID
                 )
             }
         case .analysisDetail(let message):
@@ -1001,6 +966,95 @@ struct ChatView: View {
         Task { await viewModel.sendMessage() }
     }
 
+    #if os(macOS)
+    private var macUnifiedSheetBinding: Binding<MacChatUnifiedSheet?> {
+        Binding(
+            get: {
+                if let sheet = activeSheet { return .active(sheet) }
+                if let launch = viewModel.goalWorkshopLaunch { return .goalWorkshop(launch) }
+                if viewModel.showsDiscoveryDetail { return .discoveryDetail }
+                if viewModel.showPeriodReplayPicker { return .periodReplayPicker }
+                if viewModel.showCloudPrivacySheet { return .cloudPrivacy }
+                if let route = coverBinding.wrappedValue { return .cover(route) }
+                if viewModel.showGoalDraftReview { return .goalDraftReview }
+                if viewModel.showLifePlanReview { return .lifePlanReview }
+                #if DEBUG || INTERNAL_DIAGNOSTICS
+                if let log = viewingLog { return .viewingLog(log) }
+                #endif
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if activeSheet != nil { activeSheet = nil; return }
+                if viewModel.goalWorkshopLaunch != nil { viewModel.goalWorkshopLaunch = nil; return }
+                if viewModel.showsDiscoveryDetail { viewModel.showsDiscoveryDetail = false; return }
+                if viewModel.showPeriodReplayPicker { viewModel.showPeriodReplayPicker = false; return }
+                if viewModel.showCloudPrivacySheet { viewModel.showCloudPrivacySheet = false; return }
+                if coverBinding.wrappedValue != nil { coverBinding.wrappedValue = nil; return }
+                if viewModel.showGoalDraftReview { viewModel.showGoalDraftReview = false; return }
+                if viewModel.showLifePlanReview { viewModel.showLifePlanReview = false; return }
+                #if DEBUG || INTERNAL_DIAGNOSTICS
+                if viewingLog != nil { viewingLog = nil; return }
+                #endif
+            }
+        )
+    }
+
+    private func handleMacUnifiedSheetDismiss() {
+        handleSheetDismiss()
+        viewModel.abandonPendingCloudAnalysis()
+    }
+
+    @ViewBuilder
+    private func macUnifiedSheetContent(_ unified: MacChatUnifiedSheet) -> some View {
+        switch unified {
+        case .active(let sheet):
+            sheetContent(sheet)
+        case .goalWorkshop(let launch):
+            GoalWorkshopFlowView(launch: launch)
+        case .discoveryDetail:
+            DiscoverySheetContent(viewModel: viewModel)
+        case .periodReplayPicker:
+            PeriodReplayPickerSheet { periodType, start, end in
+                viewModel.showPeriodReplayPicker = false
+                Task { await viewModel.startPeriodReplay(periodType: periodType, start: start, end: end) }
+            }
+        case .cloudPrivacy:
+            CloudAnalysisPrivacySheet {
+                viewModel.confirmCloudPrivacyAndContinue()
+            }
+        case .cover(let route):
+            coverContent(route)
+        case .goalDraftReview:
+            if let draft = viewModel.goalDraftForReview {
+                GoalDraftReviewView(
+                    draft: draft,
+                    onCancel: { viewModel.cancelGoalPlanning() },
+                    onSaved: { result in viewModel.finishGoalPlanningSave(result) }
+                )
+                .holoContentColumn()
+            }
+        case .lifePlanReview:
+            if let snapshot = viewModel.lifePlanForReview {
+                LifePlanReviewView(
+                    snapshot: snapshot,
+                    onConfirm: { selection in confirmLifePlanSelection(selection) },
+                    onCancel: {
+                        viewModel.lifePlanForReview = nil
+                        viewModel.showLifePlanReview = false
+                    }
+                )
+                .holoContentColumn()
+            }
+        #if DEBUG || INTERNAL_DIAGNOSTICS
+        case .viewingLog(let log):
+            ChatLogView(log: log)
+                .holoContentColumn()
+        #endif
+        }
+    }
+    #endif
+
     @MainActor
     private func loadMemoryInboxNoticeIfNeeded() async {
         let snapshot = await HoloMemoryReceiptStore.inboxSnapshot()
@@ -1033,6 +1087,7 @@ private struct ChatContentColumn: View {
     @Binding var didInitialScrollToBottom: Bool
     @Binding var historyLoadGate: ChatHistoryLoadGate
     @Binding var pendingScrollTargetMessageID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let inputFocusTrigger: Binding<Int>
     let internalLogAction: ((ChatMessageViewData) -> Void)?
@@ -1096,7 +1151,7 @@ private struct ChatContentColumn: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 6)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
 
             // 流式超时未完成的工作中提示（watchdog 第一段触发）：让用户知道 AI 没有卡死
@@ -1157,7 +1212,7 @@ private struct ChatContentColumn: View {
         .animation(HoloAnimation.standard, value: viewModel.isTrulyEmptyConversation)
         .animation(HoloAnimation.standard, value: viewModel.streamingStatusHint)
         .animation(HoloAnimation.standard, value: viewModel.isGoalPlanningCollecting)
-        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: viewModel.showAnalysisScenarioPanel)
+        .animation(HoloAnimation.standard, value: viewModel.showAnalysisScenarioPanel)
         .animation(HoloAnimation.standard, value: viewModel.activeScenarioPrefillTitle)
         .onChange(of: viewModel.showAnalysisScenarioPanel) { _, isOpen in
             // 面板展开时收起键盘，保证场景目录完整可见
@@ -1291,19 +1346,79 @@ private enum ChatPageTab {
 
 /// 顶部导航栏：关闭 / 标题 / 设置入口（DEBUG）
 private struct ChatNavBar: View {
+    var showsCloseButton: Bool = true
     let onClose: () -> Void
     let onOpenMemory: () -> Void
     let onOpenSettings: () -> Void
 
     var body: some View {
+        #if os(macOS)
+        if !showsCloseButton {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Text("HOLO AI")
+                        .font(.system(size: 12, weight: .semibold))
+                        .tracking(1.2)
+                        .foregroundColor(.holoToolTextSecondary)
+
+                    Spacer()
+
+                    Button(action: onOpenMemory) {
+                        Text("记忆")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.holoToolAction)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                    .accessibilityLabel(Text("记忆"))
+                    .accessibilityIdentifier("chat.nav.memoryCenter")
+
+                    Button(action: onOpenSettings) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.holoToolTextSecondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .holoHover()
+                    .help(String(localized: "HoloAI 设置"))
+                    .accessibilityIdentifier("chat.nav.aiSettings")
+                    .accessibilityLabel(Text("HoloAI 设置"))
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+
+                HoloHairlineDivider()
+            }
+            .background(Color.holoToolBackground)
+            .zIndex(1)
+        } else {
+            standardNavBar
+        }
+        #else
+        standardNavBar
+        #endif
+    }
+
+    private var standardNavBar: some View {
         HStack {
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.holoToolTextSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.holoToolTextSecondary.opacity(0.1))
-                    .cornerRadius(16)
+            if showsCloseButton {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 32, height: 32)
+                        .background(Color.holoToolTextSecondary.opacity(0.1))
+                        .cornerRadius(16)
+                }
+                .buttonStyle(.plain)
+            } else {
+                // 保持中间「HOLO AI」标题在对称居中位置
+                Color.clear.frame(width: 76, height: 32)
             }
 
             Spacer()
@@ -1323,6 +1438,7 @@ private struct ChatNavBar: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityLabel(Text("记忆"))
             .accessibilityIdentifier("chat.nav.memoryCenter")
 
@@ -1336,6 +1452,7 @@ private struct ChatNavBar: View {
                     .background(Color.holoToolTextSecondary.opacity(0.1))
                     .cornerRadius(16)
             }
+            .buttonStyle(.plain)
             .accessibilityIdentifier("chat.nav.aiSettings")
             .accessibilityLabel(Text("HoloAI 设置"))
         }
@@ -1354,6 +1471,47 @@ private struct ChatUnconfiguredView: View {
     let onOpenConsent: () -> Void
 
     var body: some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("HOLO AI")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.6)
+                .foregroundColor(.holoToolTextSecondary)
+                .padding(.bottom, 10)
+
+            Text(isGranted ? "AI 服务暂时不可用" : "开启 AI 数据处理授权")
+                .font(.holoEditorialSerifFixed(size: 26, bold: true))
+                .foregroundColor(.holoToolText)
+                .padding(.bottom, 10)
+
+            Text(isGranted
+                 ? "请稍后重试或检查当前网络连接。"
+                 : "开启后可使用对话整理、日常建议与周期回放；只发送完成当前功能所需的必要上下文。")
+                .font(.system(size: 14))
+                .foregroundColor(.holoToolTextSecondary)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HoloHairlineDivider()
+                .padding(.vertical, 22)
+
+            if !isGranted {
+                Button(action: onOpenConsent) {
+                    Text("开启授权")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.holoToolOnAction)
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 10)
+                        .background(Color.holoToolAction, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: 400, alignment: .leading)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #else
         VStack(spacing: 24) {
             Image(systemName: isGranted ? "bubble.left.and.bubble.right.fill" : "lock.shield.fill")
                 .font(.system(size: 60, weight: .light))
@@ -1384,9 +1542,13 @@ private struct ChatUnconfiguredView: View {
                         .padding(.vertical, 12)
                         .background(Color.holoPrimary, in: Capsule())
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding()
+        // 授权提示与服务异常页都占满导航栏下方的空间，避免整列随内容高度居中。
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
     }
 }
 

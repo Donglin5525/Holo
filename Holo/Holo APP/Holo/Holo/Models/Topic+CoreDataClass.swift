@@ -113,18 +113,18 @@ extension Topic {
     }
 
     /// 便捷访问 status 枚举
-    var statusEnum: TopicStatus {
+    nonisolated var statusEnum: TopicStatus {
         get { TopicStatus(rawValue: status) ?? .candidate }
         set { status = newValue.rawValue }
     }
 
     /// 是否可出现在主题列表、日历和 AI 数据摘要中。
-    var isVisibleTopic: Bool {
+    nonisolated var isVisibleTopic: Bool {
         statusEnum == .active || statusEnum == .candidate || statusEnum == .classification
     }
 
     /// 是否是用户认可、可约束新想法 AI 分类的主题。
-    var isClassificationTopic: Bool {
+    nonisolated var isClassificationTopic: Bool {
         statusEnum == .classification
     }
 }

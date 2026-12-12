@@ -37,6 +37,8 @@ struct TaskDueDateTimeSheet: View {
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.md)
                     .padding(.bottom, HoloSpacing.lg)
+                    // 快捷日期 + 图形日历 + 时间区超出 560pt，高度随全天开关动态贴合内容
+                    .holoContentFittedSheet(navigationBar: true)
                 }
             }
             .navigationTitle("日期与时间")
@@ -61,7 +63,6 @@ struct TaskDueDateTimeSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(560), .large])
         .presentationDragIndicator(.visible)
     }
 

@@ -51,12 +51,20 @@ struct AccountDetailView: View {
     @State private var refundEditing: Transaction?
     /// 待删除的交易
     @State private var transactionToDelete: Transaction?
+    /// 是否显示普通交易删除确认卡
+    @State private var showDeleteTransactionConfirm = false
     /// 是否显示分期删除选项
     @State private var showInstallmentDeleteOptions = false
     /// 正在复制的交易
     @State private var copyingTransaction: Transaction?
     /// 复制目标日期
     @State private var copyTargetDate = Date()
+    /// 账户间转账 / 信用卡还款启动请求
+    @State private var transferLaunchRequest: AccountTransferLaunchRequest?
+    /// 查看中的转账详情目标
+    @State private var viewingTransferTarget: AccountTransferDetailTarget?
+    /// 是否有至少 2 个活跃账户（决定是否露出转账/还款入口）
+    @State private var canTransferBetweenAccounts: Bool = false
 
     // 分类预算相关
     @State private var categoryBudgetStatuses: [(budget: Budget, status: BudgetStatus)] = []
@@ -171,6 +179,12 @@ struct AccountDetailView: View {
                 }
             }
         }
+        #if os(macOS)
+        .sheet(item: macUnifiedSheetBinding) { sheet in
+            macUnifiedSheetContent(sheet)
+                .buttonStyle(.plain)
+        }
+        #else
         .sheet(isPresented: $showEditSheet) {
             AddAccountSheet(mode: .edit(account)) { _ in
                 loadData()
@@ -210,22 +224,30 @@ struct AccountDetailView: View {
                 editingCategoryBudget = nil
             }
         }
-        .alert("确认删除", isPresented: $showDeleteConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) {
-                do {
-                    // 业务守卫（有交易/默认账户）在这里预检，失败留在本页提示；
-                    // 真正的删除延后到 onDisappear，本页不再渲染已删对象
-                    try FinanceRepository.shared.validateAccountDeletable(account)
-                    pendingDeletion = true
-                    dismiss()
-                } catch {
-                    errorMessage = error.localizedDescription
-                    showError = true
-                }
+        #endif
+        .holoBottomConfirm(
+            isPresented: $showDeleteConfirm,
+            title: String(localized: "确认删除"),
+            message: String(localized: "确定要删除账户「\(account.name)」吗？"),
+            confirmTitle: String(localized: "删除"),
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }()
+        ) {
+            do {
+                // 业务守卫（有交易/默认账户）在这里预检，失败留在本页提示；
+                // 真正的删除延后到 onDisappear，本页不再渲染已删对象
+                try FinanceRepository.shared.validateAccountDeletable(account)
+                pendingDeletion = true
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                showError = true
             }
-        } message: {
-            Text("确定要删除账户「\(account.name)」吗？")
         }
         .onDisappear {
             guard pendingDeletion else { return }
@@ -244,6 +266,7 @@ struct AccountDetailView: View {
                 resume: { setDueReminder(true) }
             )
         }
+        #if !os(macOS)
         // 编辑交易
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in
@@ -262,6 +285,20 @@ struct AccountDetailView: View {
                 editingRefund: refund
             )
             .onDisappear { loadData() }
+        }
+        // 账户间转账 / 信用卡还款
+        .sheet(item: $transferLaunchRequest) { request in
+            AccountTransferSheet(request: request) {
+                loadData()
+            }
+            .holoSheetWidth(.form)
+        }
+        // 转账明细查看
+        .sheet(item: $viewingTransferTarget) { target in
+            AccountTransferDetailSheet(groupId: target.id) {
+                loadData()
+            }
+            .holoSheetWidth(.form)
         }
         // 复制交易日期选择
         .sheet(item: $copyingTransaction) { tx in
@@ -292,51 +329,58 @@ struct AccountDetailView: View {
                     }
                 }
             }
-            .presentationDetents([.medium])
+            // 内容会超出现在的高度：补全屏档，底部不再被切掉
+            .presentationDetents([.medium, .large])
         }
+        #endif
         // 普通交易删除确认
-        .confirmationDialog(
-            "确认删除",
-            isPresented: Binding(
-                get: { transactionToDelete != nil && !showInstallmentDeleteOptions },
-                set: { if !$0 { transactionToDelete = nil } }
-            ),
-            titleVisibility: .visible
+        .holoBottomConfirm(
+            isPresented: $showDeleteTransactionConfirm,
+            title: String(localized: "确认删除"),
+            message: String(localized: "删除后会移入回收站，30 天内可恢复。"),
+            confirmTitle: String(localized: "删除这笔交易"),
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }(),
+            onCancel: { transactionToDelete = nil }
         ) {
-            Button("删除这笔交易", role: .destructive) {
-                if let tx = transactionToDelete {
-                    deleteTransaction(tx)
-                }
-            }
-            Button("取消", role: .cancel) {
+            if let tx = transactionToDelete {
                 transactionToDelete = nil
+                deleteTransaction(tx)
             }
-        } message: {
-            Text("删除后会移入回收站，30 天内可恢复。")
         }
         // 分期交易删除选项
-        .confirmationDialog(
-            "删除分期交易",
+        .holoBottomActionSheet(
             isPresented: $showInstallmentDeleteOptions,
-            titleVisibility: .visible
+            title: String(localized: "删除分期交易"),
+            message: transactionToDelete.map { String(localized: "这是一笔分期交易（\($0.installmentLabel ?? "")），请选择删除方式") },
+            presentation: {
+                #if os(macOS)
+                return .overlay
+                #else
+                return .sheet
+                #endif
+            }()
         ) {
-            Button("仅删除此期", role: .destructive) {
-                if let tx = transactionToDelete {
-                    deleteTransaction(tx)
+            [
+                HoloBottomAction(String(localized: "仅删除此期"), role: .destructive) {
+                    if let tx = transactionToDelete {
+                        deleteTransaction(tx)
+                    }
+                },
+                HoloBottomAction(String(localized: "删除全部分期"), role: .destructive) {
+                    if let tx = transactionToDelete, let groupId = tx.installmentGroupId {
+                        deleteInstallmentGroup(groupId)
+                    }
+                },
+                HoloBottomAction(String(localized: "取消"), role: .cancel) {
+                    transactionToDelete = nil
                 }
-            }
-            Button("删除全部分期", role: .destructive) {
-                if let tx = transactionToDelete, let groupId = tx.installmentGroupId {
-                    deleteInstallmentGroup(groupId)
-                }
-            }
-            Button("取消", role: .cancel) {
-                transactionToDelete = nil
-            }
-        } message: {
-            if let tx = transactionToDelete {
-                Text("这是一笔分期交易（\(tx.installmentLabel ?? "")），请选择删除方式")
-            }
+            ]
         }
         .onAppear {
             loadData()
@@ -354,18 +398,19 @@ struct AccountDetailView: View {
             HStack(spacing: 6) {
                 switch reconciliationStatus {
                 case .neverReconciled:
-                    Image(systemName: "checkmark.seal")
+                    let isNegativeOrdinary = !account.accountType.isCreditCard && balance < 0
+                    Image(systemName: isNegativeOrdinary ? "exclamationmark.triangle" : "checkmark.seal")
                         .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-                    Text("尚未对账")
+                        .foregroundColor(isNegativeOrdinary ? .holoToolError : .holoTextSecondary)
+                    Text(isNegativeOrdinary ? "当前余额为负" : "尚未对账")
                         .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
+                        .foregroundColor(isNegativeOrdinary ? .holoToolError : .holoTextSecondary)
                     Text(verbatim: "·")
                         .font(.holoCaption)
                         .foregroundColor(.holoTextPlaceholder)
-                    Text("点此核对余额")
+                    Text(isNegativeOrdinary ? "去对账" : "点此核对余额")
                         .font(.holoCaption.weight(.medium))
-                        .foregroundColor(.holoPrimary)
+                        .foregroundColor(.holoToolAction)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.holoTextPlaceholder)
@@ -808,6 +853,30 @@ struct AccountDetailView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer()
+                if canTransferBetweenAccounts {
+                    Button {
+                        let suggestedAmount: Decimal? = balance < 0
+                            ? abs(balance)
+                            : (creditStatement.expense > 0 ? creditStatement.expense : nil)
+                        transferLaunchRequest = AccountTransferLaunchRequest(
+                            presetToAccount: account,
+                            presetAmount: suggestedAmount,
+                            presetNote: String(localized: "还\(account.name)")
+                        )
+                    } label: {
+                        Text(String(localized: "去还款"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolAction)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.holoToolAction.opacity(0.10)))
+                            .overlay(
+                                Capsule().strokeBorder(Color.holoToolAction.opacity(0.5), lineWidth: 0.5)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("accountDetail.repayButton")
+                }
             }
 
             HStack(spacing: HoloSpacing.md) {
@@ -1054,8 +1123,32 @@ struct AccountDetailView: View {
                                     }
                                 }
                                 .contextMenu {
+                                    if let refundOrigin = FinanceRefundOriginState.resolve(for: tx) {
+                                        switch refundOrigin {
+                                        case .linked(let summary):
+                                            Section(header: Text("关联原消费 · \(FinanceRefundOriginSummary.dateText(summary.date))")) {
+                                                Button {
+                                                    if let original = FinanceRepository.shared.findTransaction(by: summary.transactionID) {
+                                                        editingTransaction = original
+                                                    }
+                                                } label: {
+                                                    Label("查看原消费（\(summary.name) · ¥\(summary.amount.formattedAsCurrency())）", systemImage: "arrow.right.circle")
+                                                }
+                                            }
+                                        case .deleted:
+                                            Section {
+                                                Button {} label: {
+                                                    Label("原消费已删除", systemImage: "exclamationmark.circle")
+                                                }
+                                                .disabled(true)
+                                            }
+                                        }
+                                    }
+
                                     Button {
-                                        if tx.isRefund {
+                                        if let gid = tx.transferGroupId {
+                                            viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                                        } else if tx.isRefund {
                                             refundEditing = tx
                                         } else {
                                             editingTransaction = tx
@@ -1083,6 +1176,8 @@ struct AccountDetailView: View {
                                         transactionToDelete = tx
                                         if tx.isInstallment {
                                             showInstallmentDeleteOptions = true
+                                        } else {
+                                            showDeleteTransactionConfirm = true
                                         }
                                     } label: {
                                         Label("删除", systemImage: "trash")
@@ -1099,6 +1194,7 @@ struct AccountDetailView: View {
     // MARK: - Helpers
 
     private func loadData() {
+        canTransferBetweenAccounts = FinanceRepository.shared.getAccounts(includeArchived: false).count >= 2
         balance = FinanceRepository.shared.getAccountBalance(account)
         reconciliationStatus = FinanceRepository.shared.getReconciliationStatus(account)
         monthlySummary = FinanceRepository.shared.getAccountMonthlySummary(
@@ -1246,3 +1342,141 @@ struct AccountDetailView: View {
         }
     }
 }
+
+#if os(macOS)
+private extension AccountDetailView {
+    enum MacAccountDetailSheet: Identifiable {
+        case editAccount
+        case adjustBalance
+        case editFromReconcile(Account)
+        case budgetSettings
+        case categoryBudget
+        case editTransaction(Transaction)
+        case refundTarget(Transaction)
+        case refundEditing(Transaction)
+        case copyTransaction(Transaction)
+        case transfer(AccountTransferLaunchRequest)
+        case transferDetail(UUID)
+
+        var id: String {
+            switch self {
+            case .editAccount: return "editAccount"
+            case .adjustBalance: return "adjustBalance"
+            case .editFromReconcile(let a): return "reconcileEdit-\(a.id.uuidString)"
+            case .budgetSettings: return "budgetSettings"
+            case .categoryBudget: return "categoryBudget"
+            case .editTransaction(let tx): return "editTx-\(tx.id.uuidString)"
+            case .refundTarget(let tx): return "refund-\(tx.id.uuidString)"
+            case .refundEditing(let tx): return "refundEdit-\(tx.id.uuidString)"
+            case .copyTransaction(let tx): return "copyTx-\(tx.id.uuidString)"
+            case .transfer(let req): return "transfer-\(req.id.uuidString)"
+            case .transferDetail(let gid): return "transferDetail-\(gid.uuidString)"
+            }
+        }
+    }
+
+    var macUnifiedSheetBinding: Binding<MacAccountDetailSheet?> {
+        Binding(
+            get: {
+                if showEditSheet { return .editAccount }
+                if showAdjustBalance { return .adjustBalance }
+                if let a = editingFromReconcile { return .editFromReconcile(a) }
+                if showBudgetSettings { return .budgetSettings }
+                if showCategoryBudgetSheet { return .categoryBudget }
+                if let tx = editingTransaction { return .editTransaction(tx) }
+                if let tx = refundTarget { return .refundTarget(tx) }
+                if let tx = refundEditing { return .refundEditing(tx) }
+                if let tx = copyingTransaction { return .copyTransaction(tx) }
+                if let req = transferLaunchRequest { return .transfer(req) }
+                if let target = viewingTransferTarget { return .transferDetail(target.id) }
+                return nil
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                if showEditSheet { showEditSheet = false; return }
+                if showAdjustBalance { showAdjustBalance = false; return }
+                if editingFromReconcile != nil { editingFromReconcile = nil; return }
+                if showBudgetSettings { showBudgetSettings = false; return }
+                if showCategoryBudgetSheet { showCategoryBudgetSheet = false; return }
+                if editingTransaction != nil { editingTransaction = nil; return }
+                if refundTarget != nil { refundTarget = nil; return }
+                if refundEditing != nil { refundEditing = nil; return }
+                if copyingTransaction != nil { copyingTransaction = nil; return }
+                if transferLaunchRequest != nil { transferLaunchRequest = nil; return }
+                if viewingTransferTarget != nil { viewingTransferTarget = nil; return }
+            }
+        )
+    }
+
+    @ViewBuilder
+    func macUnifiedSheetContent(_ sheet: MacAccountDetailSheet) -> some View {
+        switch sheet {
+        case .editAccount:
+            AddAccountSheet(mode: .edit(account)) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .adjustBalance:
+            ReconcileSheet(
+                account: account,
+                onEditInitialBalance: { target in
+                    showAdjustBalance = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { editingFromReconcile = target }
+                },
+                onComplete: { loadData() }
+            )
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 440, idealHeight: 520)
+        case .editFromReconcile(let target):
+            AddAccountSheet(mode: .edit(target)) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 560)
+        case .budgetSettings:
+            BudgetSettingsSheet(account: account, existingBudget: budgetStatus?.budget) { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .categoryBudget:
+            BudgetSettingsSheet(account: account, existingBudget: editingCategoryBudget, initialMode: .category) {
+                loadData()
+                editingCategoryBudget = nil
+            }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .editTransaction(let transaction):
+            AddTransactionSheet(editingTransaction: transaction) { _ in loadData() }
+                .holoMacSheetContainer(minWidth: 500, idealWidth: 560, minHeight: 540, idealHeight: 640)
+        case .refundTarget(let original):
+            RefundEntrySheet(original: original)
+                .onDisappear { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .refundEditing(let refund):
+            RefundEntrySheet(
+                original: refund.refundOfTransactionId.flatMap { FinanceRepository.shared.findTransaction(by: $0) } ?? refund,
+                editingRefund: refund
+            )
+            .onDisappear { loadData() }
+            .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 460, idealHeight: 540)
+        case .copyTransaction(let tx):
+            NavigationStack {
+                DatePicker("", selection: $copyTargetDate, displayedComponents: [.date])
+                    .datePickerStyle(.graphical)
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    .padding(.horizontal, HoloSpacing.lg)
+                    .navigationTitle("复制到")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("取消") { copyingTransaction = nil }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("确认") {
+                                performCopyTransaction(tx, targetDate: copyTargetDate)
+                                copyingTransaction = nil
+                            }
+                        }
+                    }
+            }
+            .holoMacSheetContainer(minWidth: 400, idealWidth: 440, minHeight: 400, idealHeight: 460)
+        case .transfer(let request):
+            AccountTransferSheet(request: request) { loadData() }
+                .holoMacSheetContainer(minWidth: 460, idealWidth: 520, minHeight: 560, idealHeight: 680)
+        case .transferDetail(let groupId):
+            AccountTransferDetailSheet(groupId: groupId) { loadData() }
+                .holoMacSheetContainer(minWidth: 440, idealWidth: 480, minHeight: 440, idealHeight: 520)
+        }
+    }
+}
+#endif

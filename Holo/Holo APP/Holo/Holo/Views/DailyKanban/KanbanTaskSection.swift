@@ -138,6 +138,8 @@ struct KanbanTaskSection: View {
                     Text("今日待办")
                     Text("\(completedCount)/\(todayTasks.count)")
                         .font(.holoTinyLabel)
+                        .contentTransition(.numericText())
+                        .animation(HoloAnimation.quick, value: completedCount)
                         .foregroundColor(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 1)
@@ -239,7 +241,7 @@ struct KanbanTaskSection: View {
                     .foregroundColor(.white)
                     .opacity(isDone ? 1 : 0)
             }
-            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: isDone)
+            .animation(HoloAnimation.quick, value: isDone)
         }
         .buttonStyle(.plain)
     }

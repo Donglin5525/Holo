@@ -20,6 +20,7 @@ nonisolated enum HoloAgentToolCoverage {
         "habit",
         "health",
         "insight",
+        "matter",
         "memory",
         "profile",
         "project",
@@ -30,8 +31,9 @@ nonisolated enum HoloAgentToolCoverage {
     ]
     static let requiredDynamicDatasets: Set<String> = [
         "anniversary.events", "conversation.metadata", "finance.transactions", "goal.progress.daily",
-        "habit.daily", "health.steps", "health.sleep", "health.stand", "health.activity",
-        "insight.records", "memory.entries", "profile.items", "task.daily", "thought.daily"
+        "habit.daily", "health.steps", "health.sleep", "health.stand", "health.activity", "health.vitals",
+        "insight.records", "matter.active", "memory.entries", "profile.items",
+        "project.items", "schedule.events", "task.daily", "thought.daily"
     ]
 
     static func missingToolNames(in tools: [HoloDataTool]) -> [String] {

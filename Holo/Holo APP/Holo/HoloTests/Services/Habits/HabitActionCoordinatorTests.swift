@@ -328,4 +328,34 @@ final class HabitActionCoordinatorTests: XCTestCase {
         XCTAssertNil(result, "同习惯保存中，新动作被忽略不产生新意图")
         XCTAssertEqual(todayRecordCount(habitId: habit.id, in: context), 0)
     }
+
+    func test_未来时间未完成打卡再次完成会刷新到当前时间() async throws {
+        let (actionCoordinator, repoRef, context) = try makeStack()
+        let habit = try makeHabit(in: context, type: .checkIn)
+        try context.save()
+
+        let now = Date()
+        let endOfToday = Calendar.current.date(byAdding: DateComponents(day: 1, second: -1), to: Calendar.current.startOfDay(for: now)) ?? now
+        let futureSameDay = min(now.addingTimeInterval(120), endOfToday)
+        let record = HabitRecord.createCheckIn(in: context, habit: habit, isCompleted: false)
+        record.date = futureSameDay
+        record.isRetroactive = false
+        try context.save()
+
+        let receiptResult = await actionCoordinator.perform(.toggleCheckIn, habitId: habit.id)
+        guard case .confirmed = receiptResult else {
+            return XCTFail("带回执打卡应成功")
+        }
+        XCTAssertTrue(record.isCompleted)
+        XCTAssertLessThanOrEqual(record.date, Date(), "复用当天记录完成打卡时应刷新到不晚于现在，否则展示层按 date <= now 会过滤掉")
+
+        // 同样覆盖直接调用 toggleCheckIn 的路径
+        record.isCompleted = false
+        record.date = min(Date().addingTimeInterval(180), endOfToday)
+        try context.save()
+
+        let toggled = try repoRef.toggleCheckIn(for: habit)
+        XCTAssertTrue(toggled)
+        XCTAssertLessThanOrEqual(record.date, Date())
+    }
 }

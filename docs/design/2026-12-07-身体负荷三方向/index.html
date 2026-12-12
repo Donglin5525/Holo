@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Holo 健康「身体负荷」平行主卡片对比总览</title>
+<style>
+:root {
+  --bg: #ECE7DE;
+  --surface: #FDFCF8;
+  --card: #FFFFFF;
+  --inset: #F7F1EA;
+  --ink: #1F1C18;
+  --sub: #544E46;
+  --border: #DFD9CC;
+  --action: #C2410C;
+  --relax: #3A6E4D;
+  --steady: #40546B;
+  --tense: #8A3F08;
+  --high: #A8382B;
+  --sleep: #4980AC;
+  --serif: "Songti SC", "STSong", "New York", Georgia, serif;
+  --sans: -apple-system, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 24px 28px 28px;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1380px; margin: 0 auto; }
+
+.head {
+  padding-bottom: 16px;
+  border-bottom: 1.5px solid var(--ink);
+}
+.head h1 {
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 700;
+}
+.head p {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--sub);
+  max-width: 900px;
+}
+
+.consensus-strip {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+@media (max-width: 980px) { .consensus-strip { grid-template-columns: repeat(2, 1fr); } }
+.c-box {
+  background: rgba(253,252,248,0.88);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 14px;
+  color: var(--sub);
+}
+.c-box b { display: block; color: var(--ink); font-size: 15px; margin-bottom: 3px; }
+
+.grid-three {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px;
+  align-items: stretch;
+}
+@media (max-width: 1140px) { .grid-three { grid-template-columns: 1fr; max-width: 480px; margin-inline: auto; } }
+
+.dir-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.dir-card.dark-preview {
+  background: #141417;
+  border-color: #2C2C30;
+  color: #F5F5F5;
+}
+.badge-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.pill {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(31,28,24,0.09);
+  color: var(--ink);
+}
+.pill.rec { background: var(--action); color: #FFFFFF; }
+.dark-preview .pill { background: rgba(255,255,255,0.14); color: #F5F5F5; }
+
+.dir-name {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 700;
+}
+.dir-pitch {
+  font-size: 14px;
+  color: var(--sub);
+  margin-top: 6px;
+}
+.dark-preview .dir-pitch { color: #B8B8BE; }
+
+.specimen {
+  margin: 14px 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+.dark-preview .specimen {
+  background: #18181B;
+  border-color: #2C2C30;
+}
+
+.open-btn {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  height: 44px;
+  line-height: 44px;
+  border-radius: 12px;
+  font-size: 14.5px;
+  font-weight: 600;
+  background: var(--ink);
+  color: var(--surface);
+}
+.dir-card.rec-card .open-btn { background: var(--action); color: #FFFFFF; }
+.dark-preview .open-btn { background: #FF8A5C; color: #141417; }
+
+.pros-list {
+  font-size: 14px;
+  color: var(--sub);
+  margin-bottom: 16px;
+  padding-left: 18px;
+}
+.pros-list li { margin-bottom: 4px; }
+.dark-preview .pros-list { color: #B8B8BE; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="head">
+    <h1>健康页「身体负荷」平行主卡片三方向对比</h1>
+    <p>
+      已按你拍板的三项原则对齐：正式定名「身体负荷」、作为健康页与「今天」平行的主卡片、采用「晨起恢复与日间如实采样（不打伪精确分数）」。点进任意一套均可直接点击交互体验。
+    </p>
+  </header>
+
+  <section class="consensus-strip">
+    <div class="c-box">
+      <b>落位与结构收口</b>
+      位于健康页「今天」三环卡正下方，随切天滑动；原底部窄条「身体状态」并入详情页底层。
+    </div>
+    <div class="c-box">
+      <b>四档去医疗化表达</b>
+      不造 0～100 压力分，统一用「放松 / 平稳 / 偏紧绷 / 高负荷」对比近 30 天个人常态。
+    </div>
+    <div class="c-box">
+      <b>冷启动与稀疏坦诚</b>
+      前 7 天显示「建立常态中（4/7 天）」；白天没测到的时段留白，跑步走路自动排除。
+    </div>
+    <div class="c-box">
+      <b>全生活记录闭环</b>
+      紧绷时段可一秒轻点校准体感，顺手存为一条「想法」，并与咖啡账单、睡眠、待办对账。
+    </div>
+  </section>
+
+  <main class="grid-three">
+    <!-- 方向 A -->
+    <article class="dir-card rec-card">
+      <div>
+        <div class="badge-row">
+          <span class="pill rec">方向 A 推荐</span>
+          <span style="font-size:12.5px;color:var(--sub)">精密刻度派</span>
+        </div>
+        <h2 class="dir-name">刻度留痕（24h 真实采样轨）</h2>
+        <p class="dir-pitch">
+          把一天浓缩成横向发丝时间尺：左段是整晚睡眠恢复底带，白天只在手表真正采样的时刻立起刻度针，空白不连假折线。
+        </p>
+
+        <div class="specimen">
+          <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:600">
+            <span>身体负荷</span>
+            <span style="font-size:12.5px;color:var(--sub);font-weight:400">晨起恢复平稳 ›</span>
+          </div>
+          <div style="font-family:var(--serif);font-size:26px;font-weight:700;color:var(--tense);margin-top:5px">偏紧绷</div>
+          <p style="font-size:14px;color:var(--sub);margin-top:3px">15:20 与 16:45 两次安静采样高于常态</p>
+          <svg viewBox="0 0 300 44" style="width:100%;height:44px;margin-top:8px">
+            <line x1="0" y1="20" x2="300" y2="20" stroke="#DFD9CC" stroke-dasharray="3 3"/>
+            <rect x="0" y="18" width="90" height="20" rx="3" fill="#4980AC" fill-opacity="0.18"/>
+            <line x1="0" y1="18" x2="90" y2="18" stroke="#4980AC" stroke-width="1.8"/>
+            <line x1="112" y1="38" x2="112" y2="22" stroke="#40546B" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="112" cy="22" r="3" fill="#40546B"/>
+            <line x1="192" y1="38" x2="192" y2="9" stroke="#8A3F08" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="192" cy="9" r="3.2" fill="#8A3F08"/>
+            <line x1="212" y1="38" x2="212" y2="6" stroke="#A8382B" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="212" cy="6" r="3.2" fill="#A8382B"/>
+            <line x1="250" y1="38" x2="250" y2="19" stroke="#40546B" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="250" cy="19" r="3" fill="#40546B"/>
+            <line x1="0" y1="38" x2="300" y2="38" stroke="#DFD9CC"/>
+          </svg>
+        </div>
+
+        <ul class="pros-list">
+          <li>白天哪怕只有 2 个采样点也像腕表刻度一样干净利落</li>
+          <li>与上方圆环卡、下方柱状图形成清晰的图形节奏差异</li>
+          <li>一眼看清「早上底子」与「下午哪个钟点紧绷」</li>
+        </ul>
+      </div>
+      <a class="open-btn" href="direction-a-scale.html">打开方向 A 交互展板</a>
+    </article>
+
+    <!-- 方向 B -->
+    <article class="dir-card">
+      <div>
+        <div class="badge-row">
+          <span class="pill">方向 B</span>
+          <span style="font-size:12.5px;color:var(--sub)">人文手记派</span>
+        </div>
+        <h2 class="dir-name">晨间查房笺（四档游标卡）</h2>
+        <p class="dir-pitch">
+          主卡片彻底去图表化，用大号衬线状态词、四档水平游标与一行同日生活线索直给结论，把采样细节收进手记详情。
+        </p>
+
+        <div class="specimen">
+          <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:600">
+            <span>身体负荷</span>
+            <span style="font-size:12.5px;color:var(--sub);font-weight:400">5 次采样 ›</span>
+          </div>
+          <div style="font-family:var(--serif);font-size:26px;font-weight:700;color:var(--tense);margin-top:5px">偏紧绷</div>
+          <p style="font-family:var(--serif);font-size:14px;margin-top:3px">晨起恢复平稳；下午两次安静采样高于日常水平。</p>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:10px;font-size:12.5px;text-align:center;color:var(--sub)">
+            <div style="border-top:3px solid var(--border);padding-top:4px">放松</div>
+            <div style="border-top:3px solid var(--border);padding-top:4px">平稳</div>
+            <div style="border-top:3px solid var(--tense);padding-top:4px;color:var(--tense);font-weight:700">偏紧绷</div>
+            <div style="border-top:3px solid var(--border);padding-top:4px">高负荷</div>
+          </div>
+          <div style="margin-top:9px;padding-top:7px;border-top:1px solid var(--border);font-size:12.5px;color:var(--sub)">
+            同日线索：14:15 冰美式，待办余 5 项
+          </div>
+        </div>
+
+        <ul class="pros-list">
+          <li>零读图门槛，对不爱看曲线和刻度的用户最友好</li>
+          <li>在主卡片上直接透出咖啡账单与待办关联感</li>
+          <li>与「想法」模块的观察便笺纸张气质一脉相承</li>
+        </ul>
+      </div>
+      <a class="open-btn" href="direction-b-editorial.html">打开方向 B 交互展板</a>
+    </article>
+
+    <!-- 方向 C -->
+    <article class="dir-card dark-preview">
+      <div>
+        <div class="badge-row">
+          <span class="pill">方向 C</span>
+          <span style="font-size:12.5px;color:#B8B8BE">精力账本派（深色演示）</span>
+        </div>
+        <h2 class="dir-name">恢复进账 × 日间消耗双栏</h2>
+        <p class="dir-pitch">
+          沿用记账用户熟悉的「进账与出账」心智：左栏看昨晚睡眠充了多少电，右栏看白天紧绷消耗了多少，直接联动待办减负。
+        </p>
+
+        <div class="specimen">
+          <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:600">
+            <span>身体负荷</span>
+            <span style="font-size:12.5px;color:#B8B8BE;font-weight:400">较近 30 天常态 ›</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #2C2C30;border-bottom:1px solid #2C2C30;margin:9px -16px;padding:0">
+            <div style="padding:9px 15px;border-right:1px solid #2C2C30">
+              <div style="font-size:12.5px;color:#B8B8BE">晨起恢复</div>
+              <div style="font-family:var(--serif);font-size:21px;font-weight:700;color:#FFBE6A;margin-top:2px">偏弱</div>
+            </div>
+            <div style="padding:9px 15px">
+              <div style="font-size:12.5px;color:#B8B8BE">日间负荷</div>
+              <div style="font-family:var(--serif);font-size:21px;font-weight:700;color:#EDA49B;margin-top:2px">高负荷</div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-top:6px">
+            <span style="color:#B8B8BE">今日剩 6 项待办</span>
+            <span style="background:#FF8A5C;color:#141417;font-weight:600;padding:4px 10px;border-radius:999px">挑两件挪后</span>
+          </div>
+        </div>
+
+        <ul class="pros-list">
+          <li>把「昨晚没睡好」和「白天压力大」拆得最清楚</li>
+          <li>与「任务」模块的排期减负结合最紧，行动指向明确</li>
+          <li>支持深浅双模式切换，夜间复盘氛围感强</li>
+        </ul>
+      </div>
+      <a class="open-btn" href="direction-c-ledger.html">打开方向 C 交互展板</a>
+    </article>
+  </main>
+</div>
+</body>
+</html>

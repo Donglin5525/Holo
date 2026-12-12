@@ -22,28 +22,34 @@ struct ReceiptBookingResultRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: iconName)
+                .font(.system(size: 15))
                 .foregroundStyle(iconColor)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(mainText)
-                    .font(.subheadline)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.holoToolText)
                 Text(timeText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
             }
             Spacer()
             if canUndo {
                 Button("撤销") {
                     showUndoConfirmation = true
                 }
-                .font(.footnote)
-                .buttonStyle(.bordered)
+                .font(.system(size: 14))
+                .foregroundStyle(Color.holoToolError)
+                .frame(minHeight: 44)
             }
         }
-        .confirmationDialog("撤销这笔刚记的账？", isPresented: $showUndoConfirmation, titleVisibility: .visible) {
-            Button("撤销这笔", role: .destructive) {
-                undo()
-            }
+        .holoBottomConfirm(
+            isPresented: $showUndoConfirmation,
+            title: String(localized: "撤销这笔刚记的账？"),
+            confirmTitle: String(localized: "撤销这笔"),
+            presentation: .sheet
+        ) {
+            undo()
         }
         .alert("撤销失败", isPresented: Binding(
             get: { undoErrorMessage != nil },
@@ -72,12 +78,12 @@ struct ReceiptBookingResultRow: View {
 
     private var iconColor: Color {
         switch effectiveKind {
-        case .booked: return .green
-        case .duplicate: return .blue
-        case .needsReview: return .orange
-        case .rejected: return .secondary
-        case .failed: return .red
-        case .undone: return .secondary
+        case .booked: return .holoSuccess
+        case .duplicate: return .holoToolTextSecondary
+        case .needsReview: return .holoToolAction
+        case .rejected: return .holoToolTextSecondary
+        case .failed: return .holoToolError
+        case .undone: return .holoToolTextSecondary
         }
     }
 
@@ -109,9 +115,10 @@ struct ReceiptBookingResultRow: View {
         case .rejectPending: return String(localized: "订单尚未支付，没有记账")
         case .rejectFailedPayment: return String(localized: "支付未完成，没有记账")
         case .rejectForeignCurrency: return String(localized: "暂不支持外币账单")
+        case .rejectImageUnreadable: return String(localized: "没有收到有效图片，未入账")
         case .rejectUnrelated, .rejectInvalidImage: return String(localized: "没有识别到可记账内容")
         case .failureNetwork: return String(localized: "网络不可用，未入账")
-        case .failureRateLimited: return String(localized: "今日识别次数已用完")
+        case .failureRateLimited: return String(localized: "本月 AI 积分已用完")
         case .failureServer: return String(localized: "识别服务暂时不可用")
         case .failureCancelled: return String(localized: "已取消，未入账")
         case .failureNotConfigured: return String(localized: "图片记账尚未完成设置")

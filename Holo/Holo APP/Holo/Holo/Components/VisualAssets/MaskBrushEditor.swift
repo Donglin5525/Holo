@@ -13,6 +13,7 @@
 import SwiftUI
 
 struct MaskBrushEditor: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 归一化几何真源：工作图像素尺寸（mask 与工作图同尺寸）
     let imagePixelSize: CGSize
     /// 原图参考底图（垫在抠图下方，避免「恢复误删」时盲涂）
@@ -49,7 +50,7 @@ struct MaskBrushEditor: View {
                     ZStack {
                         // 原图弱透明底图：恢复误删时 38% 可清晰看清轮廓，擦除时 20% 作边界参照
                         if let originalImage {
-                            Image(uiImage: UIImage(cgImage: originalImage))
+                            Image(decorative: originalImage, scale: 1.0)
                                 .resizable()
                                 .interpolation(.medium)
                                 .aspectRatio(contentMode: .fit)
@@ -57,7 +58,7 @@ struct MaskBrushEditor: View {
                                 .opacity(eraseMode ? 0.20 : 0.38)
                         }
                         if let cachedPreview {
-                            Image(uiImage: UIImage(cgImage: cachedPreview))
+                            Image(decorative: cachedPreview, scale: 1.0)
                                 .resizable()
                                 .interpolation(.high)
                                 .aspectRatio(contentMode: .fit)
@@ -74,7 +75,7 @@ struct MaskBrushEditor: View {
                 .overlay(alignment: .topTrailing) {
                     if zoomScale > 1.02 {
                         Button {
-                            withAnimation(.easeOut(duration: 0.18)) {
+                            withAnimation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion)) {
                                 zoomScale = 1.0
                                 zoomBase = 1.0
                             }

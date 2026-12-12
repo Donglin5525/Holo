@@ -47,11 +47,19 @@ struct TaskCreationSheet: View {
     @State private var dismissedConflictPairKey: String?
     @State private var selectedTimeWindow: TaskTimeWindow = .unspecified
 
+    /// 纸感新建（融合 R4 + 新建习惯逻辑）；保留原 context 供纸感弹层使用
+    private let initialContext: TaskCreationContext
+    /// 保存成功回调（仅新建成功落库时调用，供新手引导 V6 接管完成页）
+    private let onSave: (() -> Void)?
+
     init(
         repository: TodoRepository,
-        context: TaskCreationContext = TaskCreationContext()
+        context: TaskCreationContext = TaskCreationContext(),
+        onSave: (() -> Void)? = nil
     ) {
         self.repository = repository
+        self.initialContext = context
+        self.onSave = onSave
         _draft = StateObject(wrappedValue: TaskCreationDraft(context: context))
     }
 
@@ -60,135 +68,42 @@ struct TaskCreationSheet: View {
         draft.importance != .unknown && draft.urgencyMode.isManual
     }
 
+    private var hasUnsavedChanges: Bool {
+        !(draft.isBlank && selectedReminders.isEmpty && !hasRepeat && selectedTimeWindow == .unspecified)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Capsule()
-                .fill(TaskQuadrantPalette.dash)
-                .frame(width: 40, height: 5)
-                .padding(.top, 8)
-
-            HStack(spacing: 8) {
-                Text("新建任务")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(TaskQuadrantPalette.ink)
-                Spacer()
-                Button {
-                    handleCancel()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(TaskQuadrantPalette.inkSecondary)
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(TaskQuadrantPalette.fill))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("关闭"))
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
-            .padding(.bottom, 10)
-
-            TextField(String(localized: "要做点什么?"), text: Binding(
-                get: { draft.title },
-                set: { draft.title = $0; draft.markEdited() }
-            ))
-            .font(.system(size: 15))
-            .foregroundColor(TaskQuadrantPalette.ink)
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(TaskQuadrantPalette.fill)
-            )
-            .padding(.horizontal, 16)
-            .padding(.top, 2)
-            .submitLabel(.done)
-            .onSubmit(save)
-
-            VStack(spacing: 6) {
-                TaskCreationTwoWaySegment(
-                    first: (String(localized: "重要"), TaskImportance.p1),
-                    second: (String(localized: "不重要"), TaskImportance.p3),
-                    selection: Binding(
-                        get: { draft.importance == .p1 || draft.importance == .p3 ? draft.importance : nil },
-                        set: { draft.importance = $0 ?? .unknown; draft.markEdited() }
-                    )
-                )
-                TaskCreationTwoWaySegment(
-                    first: (String(localized: "紧急"), TaskUrgencyMode.p1),
-                    second: (String(localized: "不紧急"), TaskUrgencyMode.p3),
-                    selection: Binding(
-                        get: { draft.urgencyMode == .p1 || draft.urgencyMode == .p3 ? draft.urgencyMode : nil },
-                        set: { draft.urgencyMode = $0 ?? .unknown; draft.markEdited() }
-                    )
-                )
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-
-            Button {
-                showTimeSheet = true
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 11))
-                    Text(dueChipText)
-                        .monospacedDigit()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11))
-                }
-                .font(.system(size: 11))
-                .foregroundColor(TaskQuadrantPalette.inkSecondary)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Capsule().fill(TaskQuadrantPalette.fill))
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(dueChipText)
-
-            if let pendingMove = pendingConflictMove {
-                TaskConflictPendingMoveView(label: pendingMove.label) {
-                    pendingConflictMove = nil
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-            } else if let conflictReport {
-                TaskConflictHintView(
-                    report: conflictReport,
-                    onSelect: handleConflictSuggestion,
-                    onKeepBoth: handleKeepBothConflict
-                )
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-            }
-
-            Button {
-                save()
-            } label: {
-                Text(primaryButtonTitle)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(primaryButtonColor)
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(!draft.canSave || isSaving)
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .accessibilityIdentifier("taskCreationSaveBar")
+        if TaskPaperFlag.isEnabled {
+            TaskPaperCreationSheet(repository: repository, context: initialContext, onSave: onSave)
+        } else {
+            legacyBody
         }
-        .padding(.bottom, 16)
-        .background(Color.holoCardBackground)
-        .presentationDetents([.height(hasConflictBanner ? 446 : 372)])
-        // 弹层背后全屏压暗（原型 scrim rgba(22,20,15,.25)）
-        .presentationBackground(TaskQuadrantPalette.scrim(0.25))
+    }
+
+    private var legacyBody: some View {
+        HoloSheetScaffold(
+            title: String(localized: "新建任务"),
+            onClose: handleCancel,
+            primaryTitle: primaryButtonTitle,
+            primaryAction: save,
+            primaryDisabled: !draft.canSave || isSaving,
+            primaryActionColor: primaryButtonColor,
+            footerBackground: .holoToolBackground,
+            footerShowsDivider: false,
+            primaryIdentifier: "taskCreationSaveBar"
+        ) {
+            ScrollView(showsIndicators: false) {
+                formContent
+                    .padding(.horizontal, HoloSpacing.page)
+                    .padding(.vertical, HoloSpacing.sm)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        // HoloSheetScaffold 撑满型壳，补全屏档避免冲突提示展开或大字号下内容受限
+        .presentationDetents([.height(hasConflictBanner ? 446 : 372), .large])
+        .presentationBackground(Color.holoToolBackground)
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .sheetDismissGuard { handleCancel() }
         .task(id: conflictCheckKey) {
             await refreshConflictReport()
         }
@@ -222,11 +137,13 @@ struct TaskCreationSheet: View {
         .onChange(of: hasRepeat) { _, _ in
             draft.markEdited()
         }
-        .alert(String(localized: "未保存的修改"), isPresented: $showDismissConfirm) {
-            Button(String(localized: "继续编辑"), role: .cancel) {}
-            Button(String(localized: "放弃修改"), role: .destructive) { dismiss() }
-        } message: {
-            Text("已有输入的内容还没有保存，确定要关闭吗？")
+        .unsavedChangesAlert(
+            isPresented: $showDismissConfirm,
+            title: String(localized: "未保存的修改"),
+            message: String(localized: "已有输入的内容还没有保存，确定要关闭吗？"),
+            confirmTitle: String(localized: "放弃修改")
+        ) {
+            dismiss()
         }
         .alert(
             String(localized: "没有保存成功"),
@@ -239,6 +156,83 @@ struct TaskCreationSheet: View {
             Button(String(localized: "知道了"), role: .cancel) {}
         } message: {
             Text(saveErrorMessage ?? String(localized: "请重试"))
+        }
+    }
+
+    private var formContent: some View {
+        VStack(spacing: 0) {
+            TextField(String(localized: "要做点什么?"), text: Binding(
+                get: { draft.title },
+                set: { draft.title = $0; draft.markEdited() }
+            ))
+            .holoText(.supporting)
+            .foregroundStyle(Color.holoToolText)
+            .padding(.horizontal, HoloSpacing.md)
+            .frame(height: 44)
+            .background(
+                RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
+                    .fill(Color.holoToolInset)
+            )
+            .submitLabel(.done)
+            .onSubmit(save)
+
+            VStack(spacing: 6) {
+                TaskCreationTwoWaySegment(
+                    first: (String(localized: "重要"), TaskImportance.p1),
+                    second: (String(localized: "不重要"), TaskImportance.p3),
+                    selection: Binding(
+                        get: { draft.importance == .p1 || draft.importance == .p3 ? draft.importance : nil },
+                        set: { draft.importance = $0 ?? .unknown; draft.markEdited() }
+                    )
+                )
+                TaskCreationTwoWaySegment(
+                    first: (String(localized: "紧急"), TaskUrgencyMode.p1),
+                    second: (String(localized: "不紧急"), TaskUrgencyMode.p3),
+                    selection: Binding(
+                        get: { draft.urgencyMode == .p1 || draft.urgencyMode == .p3 ? draft.urgencyMode : nil },
+                        set: { draft.urgencyMode = $0 ?? .unknown; draft.markEdited() }
+                    )
+                )
+            }
+            .padding(.top, 12)
+
+            Button {
+                showTimeSheet = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 11))
+                    Text(dueChipText)
+                        .monospacedDigit()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11))
+                }
+                .font(.system(size: 11))
+                .foregroundColor(TaskQuadrantPalette.inkSecondary)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Capsule().fill(TaskQuadrantPalette.fill))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(dueChipText)
+
+            if let pendingMove = pendingConflictMove {
+                TaskConflictPendingMoveView(label: pendingMove.label) {
+                    pendingConflictMove = nil
+                }
+                .padding(.top, 8)
+            } else if let conflictReport {
+                TaskConflictHintView(
+                    report: conflictReport,
+                    onSelect: handleConflictSuggestion,
+                    onKeepBoth: handleKeepBothConflict
+                )
+                .padding(.top, 8)
+            }
         }
     }
 
@@ -255,7 +249,6 @@ struct TaskCreationSheet: View {
     }
 
     private var primaryButtonColor: Color {
-        guard draft.canSave, !isSaving else { return Color.holoTextSecondary.opacity(0.3) }
         return bothSelected ? draft.previewQuadrant.tintColor : TaskQuadrantPalette.addGreen
     }
 
@@ -285,10 +278,10 @@ struct TaskCreationSheet: View {
     // MARK: - 动作
 
     private func handleCancel() {
-        if draft.isBlank && selectedReminders.isEmpty && !hasRepeat {
-            dismiss()
-        } else {
+        if hasUnsavedChanges {
             showDismissConfirm = true
+        } else {
+            dismiss()
         }
     }
 
@@ -417,6 +410,7 @@ struct TaskCreationSheet: View {
                 }
 
                 HapticManager.success()
+                onSave?()
                 isSaving = false
                 dismiss()
                 // 统一创建回执：首页展开定位、容器切回任务页（底部+/统计页入口同样生效）
@@ -465,7 +459,7 @@ private struct TaskCreationTwoWaySegment<T: Equatable>: View {
             Text(title)
                 .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                 .foregroundColor(isSelected ? TaskQuadrantPalette.ink : TaskQuadrantPalette.inkSecondary)
-                .frame(maxWidth: .infinity, minHeight: 32)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(isSelected ? TaskQuadrantPalette.segmentThumb : Color.clear)

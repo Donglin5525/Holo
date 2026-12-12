@@ -216,25 +216,28 @@ struct GoalManagementSheet: View {
             }
         }
         .presentationDetents([.height(580), .large])
-        .confirmationDialog("删除目标", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+        .holoBottomActionSheet(
+            isPresented: $showDeleteConfirm,
+            title: String(localized: "删除目标"),
+            message: !ownedImpact.isEmpty
+                ? String(localized: "这个目标创建了\(ownedImpact.summaryText)。选「删除目标及其创建的习惯和任务」时：习惯及其全部记录将被永久删除，无法恢复；任务进入回收站，30 天内可恢复。只是手动关联的旧习惯和任务会保留，仅解除关联。")
+                : String(localized: "删除目标后，任务和习惯会保留，仅解除关联。")
+        ) {
             if !ownedImpact.isEmpty {
-                Button("删除目标及其创建的习惯和任务", role: .destructive) {
-                    confirmDelete(cascading: true)
-                }
-                Button("仅删除目标", role: .destructive) {
-                    confirmDelete(cascading: false)
-                }
+                return [
+                    HoloBottomAction(String(localized: "删除目标及其创建的习惯和任务"), role: .destructive) {
+                        confirmDelete(cascading: true)
+                    },
+                    HoloBottomAction(String(localized: "仅删除目标"), role: .destructive) {
+                        confirmDelete(cascading: false)
+                    }
+                ]
             } else {
-                Button("删除目标", role: .destructive) {
-                    confirmDelete(cascading: false)
-                }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            if !ownedImpact.isEmpty {
-                Text("这个目标创建了\(ownedImpact.summaryText)。选「删除目标及其创建的习惯和任务」时：习惯及其全部记录将被永久删除，无法恢复；任务进入回收站，30 天内可恢复。只是手动关联的旧习惯和任务会保留，仅解除关联。")
-            } else {
-                Text("删除目标后，任务和习惯会保留，仅解除关联。")
+                return [
+                    HoloBottomAction(String(localized: "删除目标"), role: .destructive) {
+                        confirmDelete(cascading: false)
+                    }
+                ]
             }
         }
         .alert("操作失败", isPresented: Binding(

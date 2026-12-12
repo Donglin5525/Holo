@@ -61,6 +61,7 @@ extension AddTransactionSheet {
                     .padding(.top, 20)
                     .padding(.bottom, 8)
 
+                #if !os(macOS)
                 Button {
                     withAnimation(HoloAnimation.enter) {
                         showReceiptSourcePicker = false
@@ -72,6 +73,7 @@ extension AddTransactionSheet {
                 .buttonStyle(.plain)
 
                 Divider().padding(.leading, 52)
+                #endif
 
                 Button {
                     withAnimation(HoloAnimation.enter) {
@@ -84,7 +86,11 @@ extension AddTransactionSheet {
                         showReceiptPhotoPicker = true
                     }
                 } label: {
+                    #if os(macOS)
+                    popupRow(icon: "photo.on.rectangle.angled", iconColor: .holoToolAction, title: String(localized: "选择图片文件"))
+                    #else
                     popupRow(icon: "photo.on.rectangle.angled", iconColor: .purple, title: String(localized: "从相册选择"))
+                    #endif
                 }
                 .buttonStyle(.plain)
 
@@ -198,7 +204,7 @@ extension AddTransactionSheet {
             Task {
                 do {
                     _ = try await repository.attachReceipt(to: transaction, imageData: data, source: source)
-                    withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                    withAnimation(HoloAnimation.grounded) {
                         reloadReceiptItems()
                     }
                 } catch {
@@ -211,7 +217,7 @@ extension AddTransactionSheet {
 
         // 新建态：进待贴列表，保存时落库
         let receipt = PendingReceipt(id: UUID(), data: data, source: source, preview: nil)
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+        withAnimation(HoloAnimation.grounded) {
             pendingReceipts.append(receipt)
             reloadReceiptItems()
         }
@@ -237,7 +243,7 @@ extension AddTransactionSheet {
         if let attachment = item.attachment {
             do {
                 try repository.detachReceipt(attachment)
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+                withAnimation(HoloAnimation.grounded) {
                     reloadReceiptItems()
                 }
             } catch {
@@ -248,7 +254,7 @@ extension AddTransactionSheet {
         }
 
         if let pendingIndex = pendingReceipts.firstIndex(where: { $0.id == item.id }) {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+            withAnimation(HoloAnimation.grounded) {
                 pendingReceipts.remove(at: pendingIndex)
                 reloadReceiptItems()
             }

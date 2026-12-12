@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import Combine
 
 struct ChatMessageListPane: View {
     @ObservedObject var viewModel: ChatViewModel
@@ -25,6 +26,19 @@ struct ChatMessageListPane: View {
     @Binding var hasUnseenStreamingUpdate: Bool
     /// 深链定位请求：非 nil 时滚动到该消息（云端分析完成推送直达结果卡），消费后清空
     @Binding var pendingScrollTargetMessageID: UUID?
+
+    @State private var voiceEditTaskID: UUID? = nil
+    @State private var pendingWriteBack: TaskWriteBackDraft? = nil
+
+    private struct IdentifiableVoiceTaskID: Identifiable {
+        let id: UUID
+    }
+
+    fileprivate struct TaskWriteBackDraft {
+        let taskID: UUID
+        let taskTitle: String
+        let content: String
+    }
 
     /// 消息卡交互回弹：目标 @State 全在 ChatView（驱动 sheet / 全屏 cover / 侧栏），
     /// 闭包由 ChatView 构造时注入，保持单一数据源。
@@ -129,8 +143,51 @@ struct ChatMessageListPane: View {
                 scrollController.scrollToBottom(animated: false)
             }
         }
+        #if os(macOS)
+        .onReceive(scrollController.$scrollToBottomTicket.dropFirst()) { _ in
+            guard let lastId = viewModel.messages.last?.id else { return }
+            if scrollController.lastScrollAnimated {
+                withAnimation(HoloAnimation.quick) {
+                    proxy.scrollTo(lastId, anchor: .bottom)
+                }
+            } else {
+                proxy.scrollTo(lastId, anchor: .bottom)
+            }
+        }
+        .onChange(of: viewModel.messages.last?.id) { _, lastId in
+            guard let lastId else { return }
+            DispatchQueue.main.async {
+                proxy.scrollTo(lastId, anchor: .bottom)
+            }
+        }
+        #endif
         }
         }
+        .sheet(item: Binding(
+            get: { voiceEditTaskID.map(IdentifiableVoiceTaskID.init) },
+            set: { voiceEditTaskID = $0?.id }
+        )) { wrapper in
+            TaskVoiceActionSheet(taskID: wrapper.id)
+        }
+        .holoBottomActionSheet(
+            isPresented: Binding(
+                get: { pendingWriteBack != nil },
+                set: { if !$0 { pendingWriteBack = nil } }
+            ),
+            title: pendingWriteBack.map { String(localized: "写入「\($0.taskTitle)」") },
+            presentation: .sheet
+        ) {
+            guard let draft = pendingWriteBack else { return [] }
+            return [
+                HoloBottomAction(String(localized: "追加到任务备注")) {
+                    writeBackAsNote(draft)
+                },
+                HoloBottomAction(String(localized: "拆为子任务写入")) {
+                    writeBackAsSubtasks(draft)
+                }
+            ]
+        }
+        .taskVoiceUndoBanner()
     }
 
     // MARK: - Message Row
@@ -203,6 +260,24 @@ struct ChatMessageListPane: View {
             onOpenTask: { taskID in
                 actions.presentSheet(.taskDetail(taskID))
             },
+            onTaskQueryVoiceEdit: { taskID in
+                if let taskID {
+                    voiceEditTaskID = taskID
+                } else {
+                    DeepLinkState.shared.navigate(to: .ai(voiceInput: true))
+                }
+            },
+            onOpenTasksTab: {
+                DeepLinkState.shared.navigate(to: .tasks)
+            },
+            onTaskConsultWriteBack: { msg in
+                guard let consult = DeepLinkState.shared.pendingTaskConsult else { return }
+                pendingWriteBack = TaskWriteBackDraft(
+                    taskID: consult.taskID,
+                    taskTitle: consult.taskTitle,
+                    content: msg.content
+                )
+            },
             onSavedGoalCardTap: { goalId in
                 DeepLinkState.shared.navigate(to: .goalDetail(goalId: goalId))
             },
@@ -259,8 +334,10 @@ struct ChatMessageListPane: View {
                     note: renderData["note"] ?? renderData["categoryCandidate"],
                     type: type,
                     category: nil,
+                    primaryCategoryName: renderData["primaryCategory"],
+                    subCategoryName: renderData["subCategory"],
                     date: TransactionDateResolver.resolve(from: renderData),
-                    account: FinanceTransactionDraftResolver.matchAccount(candidate: renderData["accountCandidate"])
+                    account: FinanceTransactionDraftResolver.matchAccount(candidate: renderData["accountCandidate"] ?? renderData["accountName"])
                 )
                 actions.onCategoryEditPrefill(msg, pending.id, prefill)
             },
@@ -416,8 +493,8 @@ struct ChatMessageListPane: View {
 
         case .appended(let count):
             let appendedMessages = Array(viewModel.messages.suffix(count))
-            if appendedMessages.contains(where: { $0.role == "user" }) {
-                // 用户主动发送是明确的“回到当前对话”意图。
+            if appendedMessages.contains(where: { $0.role == "user" || $0.messageType == .goalPlanning }) {
+                // 用户主动发送或发起目标规划是明确的“回到当前对话”意图。
                 pendingNewMessageCount = 0
                 hasUnseenStreamingUpdate = false
                 scrollController.scrollToBottom(animated: true)
@@ -488,6 +565,10 @@ struct ChatMessageListPane: View {
         if message.content.contains("记忆洞察") {
             return .memoryGallery
         }
+        if let parentID = message.parentMessageId,
+           VisionImageStore.thumbnailURL(for: parentID) != nil {
+            return .screenshotCapture
+        }
         return .holoAI
     }
 }
@@ -499,6 +580,7 @@ private struct ChatScrollViewportOverlay: View {
     let pendingLatestActivityCount: Int
     let onJumpToLatest: () -> Void
     let onViewportChange: (ChatScrollViewportState) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -509,6 +591,7 @@ private struct ChatScrollViewportOverlay: View {
                             Text(pendingLatestActivityCount > 99 ? "99+" : "\(pendingLatestActivityCount)")
                                 .font(.system(size: 11, weight: .bold))
                                 .monospacedDigit()
+                                .contentTransition(.numericText())
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 6)
                                 .frame(minWidth: 20, minHeight: 20)
@@ -538,15 +621,85 @@ private struct ChatScrollViewportOverlay: View {
                 )
                 .padding(.trailing, 14)
                 .padding(.bottom, 12)
-                .transition(.scale(scale: 0.82).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.82).combined(with: .opacity))
             }
         }
         .animation(
             HoloAnimation.standard,
             value: scrollController.viewport.showsJumpToLatest
         )
+        // 新消息计数：数字滚动 + 徽标出现/消失时胶囊宽度平滑变化（按条数变化，非逐 token）
+        .animation(HoloAnimation.quick, value: pendingLatestActivityCount)
         .onChange(of: scrollController.viewport) { _, viewport in
             onViewportChange(viewport)
         }
+    }
+}
+
+private extension ChatMessageListPane {
+    func writeBackAsNote(_ draft: ChatMessageListPane.TaskWriteBackDraft) {
+        guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
+            HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
+            return
+        }
+        let trimmedNew = draft.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedNew.isEmpty else { return }
+        let existing = (task.desc ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let merged = existing.isEmpty ? trimmedNew : "\(existing)\n\n\(trimmedNew)"
+        do {
+            try TodoRepository.shared.updateTask(task, description: merged)
+            DeepLinkState.shared.pendingTaskConsult = nil
+            HoloToastCenter.shared.show(String(localized: "已将要点写入「\(draft.taskTitle)」备注"), type: .success)
+        } catch {
+            HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
+        }
+    }
+
+    func writeBackAsSubtasks(_ draft: ChatMessageListPane.TaskWriteBackDraft) {
+        guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
+            HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
+            return
+        }
+        let lines = Self.extractActionableLines(from: draft.content)
+        guard !lines.isEmpty else {
+            writeBackAsNote(draft)
+            return
+        }
+        var added = 0
+        var nextOrder = Int16(task.checkItems?.count ?? 0)
+        for line in lines.prefix(6) {
+            if (try? TodoRepository.shared.addCheckItem(title: line, to: task, order: nextOrder)) != nil {
+                added += 1
+                nextOrder += 1
+            }
+        }
+        DeepLinkState.shared.pendingTaskConsult = nil
+        if added > 0 {
+            HoloToastCenter.shared.show(String(localized: "已将 \(added) 条要点写入「\(draft.taskTitle)」子任务"), type: .success)
+        } else {
+            HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
+        }
+    }
+
+    static func extractActionableLines(from text: String) -> [String] {
+        let rawLines = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let bulletRegex = try? NSRegularExpression(pattern: #"^(?:[-*•·]|[0-9]+[\.、\)）])\s*"#)
+        var bullets: [String] = []
+        for line in rawLines {
+            let range = NSRange(line.startIndex..<line.endIndex, in: line)
+            if let regex = bulletRegex, let match = regex.firstMatch(in: line, range: range) {
+                let cleaned = regex.stringByReplacingMatches(in: line, range: match.range, withTemplate: "")
+                    .replacingOccurrences(of: "**", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if cleaned.count >= 2 {
+                    bullets.append(String(cleaned.prefix(60)))
+                }
+            }
+        }
+        return bullets
     }
 }
