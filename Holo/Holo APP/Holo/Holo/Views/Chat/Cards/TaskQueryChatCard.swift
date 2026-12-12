@@ -15,7 +15,7 @@ struct TaskQueryChatCard: View {
     var onToggleTask: (UUID) -> Void
     var onOpenTaskDetail: (UUID) -> Void
     var onVoiceEditTask: (UUID) -> Void
-    var onVoiceEditGroup: (String) -> Void
+    var onVoiceEditGroup: ([UUID], String) -> Void
     var onOpenTasksTab: () -> Void
 
     @ObservedObject private var todoRepository = TodoRepository.shared
@@ -31,6 +31,14 @@ struct TaskQueryChatCard: View {
             emptyPaperCard
         } else {
             VStack(alignment: .leading, spacing: HoloSpacing.xs) {
+                if !payload.leadCaption.isEmpty {
+                    Text(payload.leadCaption)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 2)
+                        .padding(.bottom, 2)
+                }
                 mainCard
                 if !payload.overdueItems.isEmpty {
                     overdueSection
@@ -177,18 +185,20 @@ struct TaskQueryChatCard: View {
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
-                Button {
-                    if let taskUUID {
-                        HapticManager.selection()
-                        onToggleTask(taskUUID)
+                if item.kind != .anniversary {
+                    Button {
+                        if let taskUUID {
+                            HapticManager.selection()
+                            onToggleTask(taskUUID)
+                        }
+                    } label: {
+                        checkIndicator(kind: item.kind, isImportant: item.isImportant, isCompleted: completed)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle().inset(by: -10))
                     }
-                } label: {
-                    checkIndicator(kind: item.kind, isImportant: item.isImportant, isCompleted: completed)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle().inset(by: -10))
+                    .buttonStyle(.plain)
+                    .disabled(taskUUID == nil)
                 }
-                .buttonStyle(.plain)
-                .disabled(taskUUID == nil)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title)
@@ -346,7 +356,11 @@ struct TaskQueryChatCard: View {
 
             Button {
                 HapticManager.light()
-                onVoiceEditGroup(payload.groupVoiceLabel)
+                let groupTaskIDs = payload.sections
+                    .flatMap(\.items)
+                    .filter { $0.kind == .task }
+                    .compactMap { $0.entityID.flatMap(UUID.init(uuidString:)) }
+                onVoiceEditGroup(groupTaskIDs, payload.groupVoiceLabel)
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "mic")

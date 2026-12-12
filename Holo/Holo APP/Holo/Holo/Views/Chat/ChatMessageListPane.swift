@@ -28,10 +28,17 @@ struct ChatMessageListPane: View {
     @Binding var pendingScrollTargetMessageID: UUID?
 
     @State private var voiceEditTaskID: UUID? = nil
+    @State private var batchVoiceTarget: BatchVoiceTarget? = nil
     @State private var pendingWriteBack: TaskWriteBackDraft? = nil
 
     private struct IdentifiableVoiceTaskID: Identifiable {
         let id: UUID
+    }
+
+    private struct BatchVoiceTarget: Identifiable {
+        let id = UUID()
+        let taskIDs: [UUID]
+        let groupLabel: String
     }
 
     fileprivate struct TaskWriteBackDraft {
@@ -59,6 +66,8 @@ struct ChatMessageListPane: View {
 
     let actions: Actions
 
+    @Environment(\.holoContentWidth) private var paneContentWidth
+
     var body: some View {
         ScrollViewReader { proxy in
         GeometryReader { viewport in
@@ -80,9 +89,11 @@ struct ChatMessageListPane: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 12)
+            // 宽屏：消息列与下方输入栏、能力条同为 720 居中列（ScrollView 仍铺满，两侧空白也能滚动）
+            .frame(maxWidth: HoloAdaptiveLayout.isExpandedWidth(paneContentWidth) ? 720 : .infinity)
             // 短对话贴近输入栏；长对话由 UIScrollView 的真实 contentSize 决定位置。
             // 不再使用 defaultScrollAnchor，避免它与手动 offset 同时重排内容。
-            .frame(minHeight: viewport.size.height, alignment: .bottom)
+            .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .bottom)
             .background(alignment: .topLeading) {
                 ChatScrollViewBridge(controller: scrollController)
                     .frame(width: 1, height: 1)
@@ -169,6 +180,9 @@ struct ChatMessageListPane: View {
         )) { wrapper in
             TaskVoiceActionSheet(taskID: wrapper.id)
         }
+        .sheet(item: $batchVoiceTarget) { target in
+            TaskBatchVoiceActionSheet(taskIDs: target.taskIDs, groupLabel: target.groupLabel)
+        }
         .holoBottomActionSheet(
             isPresented: Binding(
                 get: { pendingWriteBack != nil },
@@ -236,6 +250,9 @@ struct ChatMessageListPane: View {
             onAgentResumePaused: {
                 viewModel.resumePausedAgentJobs(sourceMessageID: message.id)
             },
+            onAgentStop: {
+                viewModel.cancelStreaming()
+            },
             onPeriodReplayExpansionChanged: { message, isExpanded in
                 // 收起方向：内容变短可能让偏移越过新边界，交给底层 UIScrollView 校正。
                 guard !isExpanded else {
@@ -264,17 +281,22 @@ struct ChatMessageListPane: View {
                 if let taskID {
                     voiceEditTaskID = taskID
                 } else {
-                    DeepLinkState.shared.navigate(to: .ai(voiceInput: true))
+                    DeepLinkState.shared.requestChatVoiceInput()
                 }
+            },
+            onTaskQueryBatchVoiceEdit: { taskIDs, label in
+                batchVoiceTarget = BatchVoiceTarget(taskIDs: taskIDs, groupLabel: label)
             },
             onOpenTasksTab: {
                 DeepLinkState.shared.navigate(to: .tasks)
             },
+            isLatestAssistantMessage: message.role != "user" && message.id == viewModel.messages.last(where: { $0.role != "user" })?.id,
             onTaskConsultWriteBack: { msg in
-                guard let consult = DeepLinkState.shared.pendingTaskConsult else { return }
+                guard let consult = DeepLinkState.shared.pendingTaskConsult,
+                      consult.kind == .task else { return }
                 pendingWriteBack = TaskWriteBackDraft(
-                    taskID: consult.taskID,
-                    taskTitle: consult.taskTitle,
+                    taskID: consult.entityID,
+                    taskTitle: consult.entityTitle,
                     content: msg.content
                 )
             },
@@ -638,47 +660,90 @@ private struct ChatScrollViewportOverlay: View {
 
 private extension ChatMessageListPane {
     func writeBackAsNote(_ draft: ChatMessageListPane.TaskWriteBackDraft) {
-        guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
-            HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
-            return
-        }
-        let trimmedNew = draft.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedNew.isEmpty else { return }
-        let existing = (task.desc ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let merged = existing.isEmpty ? trimmedNew : "\(existing)\n\n\(trimmedNew)"
-        do {
-            try TodoRepository.shared.updateTask(task, description: merged)
-            DeepLinkState.shared.pendingTaskConsult = nil
-            HoloToastCenter.shared.show(String(localized: "已将要点写入「\(draft.taskTitle)」备注"), type: .success)
-        } catch {
-            HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
+        Task { @MainActor in
+            guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
+                HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
+                return
+            }
+            // 智能提炼精简结论，过滤寒暄与冗余分析，避免上下文污染任务备注
+            let distilled = await Self.distillCleanSummary(from: draft.content, taskTitle: draft.taskTitle)
+            guard !distilled.isEmpty else { return }
+            let existing = (task.desc ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let merged = existing.isEmpty ? distilled : "\(existing)\n\n\(distilled)"
+            do {
+                try TodoRepository.shared.updateTask(task, description: merged)
+                DeepLinkState.shared.pendingTaskConsult = nil
+                HoloToastCenter.shared.show(String(localized: "已提炼精简要点写入「\(draft.taskTitle)」备注"), type: .success)
+            } catch {
+                HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
+            }
         }
     }
 
     func writeBackAsSubtasks(_ draft: ChatMessageListPane.TaskWriteBackDraft) {
-        guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
-            HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
-            return
-        }
-        let lines = Self.extractActionableLines(from: draft.content)
-        guard !lines.isEmpty else {
-            writeBackAsNote(draft)
-            return
-        }
-        var added = 0
-        var nextOrder = Int16(task.checkItems?.count ?? 0)
-        for line in lines.prefix(6) {
-            if (try? TodoRepository.shared.addCheckItem(title: line, to: task, order: nextOrder)) != nil {
-                added += 1
-                nextOrder += 1
+        Task { @MainActor in
+            guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
+                HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
+                return
+            }
+            let steps = await Self.distillCleanSubtasks(from: draft.content, taskTitle: draft.taskTitle)
+            guard !steps.isEmpty else {
+                writeBackAsNote(draft)
+                return
+            }
+            var added = 0
+            var nextOrder = Int16(task.checkItems?.count ?? 0)
+            for line in steps.prefix(5) {
+                if (try? TodoRepository.shared.addCheckItem(title: line, to: task, order: nextOrder)) != nil {
+                    added += 1
+                    nextOrder += 1
+                }
+            }
+            DeepLinkState.shared.pendingTaskConsult = nil
+            if added > 0 {
+                HoloToastCenter.shared.show(String(localized: "已提炼 \(added) 条行动要点写入「\(draft.taskTitle)」"), type: .success)
+            } else {
+                HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
             }
         }
-        DeepLinkState.shared.pendingTaskConsult = nil
-        if added > 0 {
-            HoloToastCenter.shared.show(String(localized: "已将 \(added) 条要点写入「\(draft.taskTitle)」子任务"), type: .success)
-        } else {
-            HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
+    }
+
+    /// 自动提炼精简行动备注（绝不把聊天寒暄和分析过程贴进任务）
+    static func distillCleanSummary(from rawReply: String, taskTitle: String) async -> String {
+        let systemPrompt = """
+        你是要点提炼助手。请把下面的对话回复提炼成适合写入任务备注的精简行动要点（不超过 120 字，去掉所有寒暄、共情、反问和废话）。
+        只输出 JSON：{"summary":"精简要点文本"}
+        """
+        if let json = await HoloInPlaceVoiceAIResolver.requestStructuredJSON(
+            systemPrompt: systemPrompt,
+            userPrompt: "任务：「\(taskTitle)」。回复内容：\n\(rawReply)"
+        ), let summary = json["summary"] as? String, !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return summary.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        // 本地离线兜底：优先提取带序号/圆点的要点行，否则截断首段去寒暄
+        let bullets = extractActionableLines(from: rawReply)
+        if !bullets.isEmpty {
+            return bullets.prefix(4).map { "· \($0)" }.joined(separator: "\n")
+        }
+        return String(rawReply.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140))
+    }
+
+    /// 自动提炼 2-4 条干净可执行子任务
+    static func distillCleanSubtasks(from rawReply: String, taskTitle: String) async -> [String] {
+        let systemPrompt = """
+        你是任务拆解提炼助手。请从下面的对话回复中提炼出 2 到 4 条干净、简短、可直接勾选执行的子任务（每条不超过 22 字，去掉寒暄与背景解释）。
+        只输出 JSON：{"steps":["步骤1","步骤2"]}
+        """
+        if let json = await HoloInPlaceVoiceAIResolver.requestStructuredJSON(
+            systemPrompt: systemPrompt,
+            userPrompt: "任务：「\(taskTitle)」。回复内容：\n\(rawReply)"
+        ), let steps = json["steps"] as? [String] {
+            let cleaned = steps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { $0.count >= 2 }
+            if !cleaned.isEmpty {
+                return Array(cleaned.prefix(5))
+            }
+        }
+        return extractActionableLines(from: rawReply)
     }
 
     static func extractActionableLines(from text: String) -> [String] {

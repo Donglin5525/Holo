@@ -26,6 +26,14 @@ struct FinanceLedgerView: View {
     
     /// 正在编辑的交易
     @State private var editingTransaction: Transaction? = nil
+    /// 查看中的转账详情目标
+    @State private var viewingTransferTarget: AccountTransferDetailTarget? = nil
+    /// 原地语音改写锁定的交易 ID
+    @State private var voiceActionTransactionID: UUID? = nil
+
+    private struct IdentifiableTransactionID: Identifiable {
+        let id: UUID
+    }
     
     /// 待删除的交易（滑动删除确认用）
     @State private var transactionToDelete: Transaction? = nil
@@ -206,7 +214,14 @@ struct FinanceLedgerView: View {
             )
         }
         .background(Color.holoToolBackground)
-        .environment(\.holoMotionSurfaceIsActive, parentMotionSurfaceActive && !showAddTransaction && editingTransaction == nil && quickAddDate == nil && refundTarget == nil && refundEditing == nil && !showSearch)
+        .sheet(item: Binding(
+            get: { voiceActionTransactionID.map(IdentifiableTransactionID.init) },
+            set: { voiceActionTransactionID = $0?.id }
+        )) { wrapper in
+            TransactionVoiceActionSheet(transactionID: wrapper.id)
+        }
+        .taskVoiceUndoBanner()
+        .environment(\.holoMotionSurfaceIsActive, parentMotionSurfaceActive && !showAddTransaction && editingTransaction == nil && quickAddDate == nil && refundTarget == nil && refundEditing == nil && !showSearch && voiceActionTransactionID == nil)
         .overlay(alignment: .top) {
             if let operationMessage {
                 FinanceOperationToast(text: operationMessage.text, isError: operationMessage.isError)
@@ -861,6 +876,10 @@ struct FinanceLedgerView: View {
                                 } else {
                                     showDeleteTransactionConfirm = true
                                 }
+                            },
+                            onVoiceAction: {
+                                HapticManager.light()
+                                voiceActionTransactionID = tx.id
                             }
                         )
                     // 行离场（删除/删分期）向右滑出淡出，与想法列表同一离场语言

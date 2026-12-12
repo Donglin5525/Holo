@@ -29,16 +29,19 @@ struct MessageBubbleView: View {
     var onAgentDeepAnalysisTap: (() -> Void)? = nil
     var onAgentScopeChange: ((AgentScopeChangePreset) -> Void)? = nil
     var onAgentResumePaused: (() -> Void)? = nil
+    var onAgentStop: (() -> Void)? = nil
     var onPeriodReplayExpansionChanged: ((ChatMessageViewData, Bool) -> Void)? = nil
     var onGoalDraftCardTap: (() -> Void)? = nil
     var onOpenMatter: ((UUID) -> Void)? = nil
     /// 方案卡单项「查看」已加入任务（跳任务详情）。
     var onOpenTask: ((UUID) -> Void)? = nil
-    /// 通用任务查询卡：原地语音修改单条（非 nil）或整组调整（nil）
+    /// 通用任务查询卡：原地语音修改单条（非 nil）或锁定卡片内整组任务批量调整
     var onTaskQueryVoiceEdit: ((UUID?) -> Void)? = nil
+    var onTaskQueryBatchVoiceEdit: (([UUID], String) -> Void)? = nil
     /// 通用任务查询卡：跳转任务页查看
     var onOpenTasksTab: (() -> Void)? = nil
-    /// 开放式求助聊完后：把当前回复要点写回锁定任务
+    /// 开放式求助聊完后：仅最新一条 AI 回复展示「将要点写入对象」按钮
+    var isLatestAssistantMessage: Bool = false
     var onTaskConsultWriteBack: ((ChatMessageViewData) -> Void)? = nil
     var onSavedGoalCardTap: ((UUID) -> Void)? = nil
     var onRetry: (() -> Void)? = nil
@@ -396,6 +399,10 @@ struct MessageBubbleView: View {
                         onAgentScopeChange?(preset)
                     } onResumePaused: {
                         onAgentResumePaused?()
+                    } onStop: {
+                        onAgentStop?()
+                    } onRetry: {
+                        onRetry?()
                     }
                 } else if message.analysisContext != nil {
                     AnalysisCompactChatCard(message: message) {
@@ -414,7 +421,10 @@ struct MessageBubbleView: View {
                     }
                 }
             } else if let flexibleQueryCard {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let trace = message.agentExecutionTrace, trace.kind == .quickQuery {
+                        AgentExecutionTrailView(trace: trace)
+                    }
                     cardView(for: flexibleQueryCard)
                     if !displayText.isEmpty {
                         bubbleContent
@@ -551,8 +561,9 @@ struct MessageBubbleView: View {
                     MemoryAttributionBadge(count: memoryCount, memoryIDs: message.memoryAttributionIDs)
                 }
 
-                // 开放式求助聊完后：轻轻浮出「将要点写入任务」按钮，零打扰形成闭环
-                if !message.isStreaming,
+                // 开放式求助聊完后：仅在最新一条 AI 回复下轻轻浮出「将要点写入对象」按钮，不污染历史气泡
+                if isLatestAssistantMessage,
+                   !message.isStreaming,
                    !message.isError,
                    !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let onWriteBack = onTaskConsultWriteBack,
@@ -564,7 +575,7 @@ struct MessageBubbleView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "square.and.pencil")
                                 .holoIconSize(.xs, weight: .medium)
-                            Text(String(localized: "将要点写入「\(consult.taskTitle)」"))
+                            Text(String(localized: "将要点写入「\(consult.entityTitle)」"))
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
                         }
@@ -733,8 +744,12 @@ struct MessageBubbleView: View {
                 onVoiceEditTask: { taskID in
                     onTaskQueryVoiceEdit?(taskID)
                 },
-                onVoiceEditGroup: { _ in
-                    onTaskQueryVoiceEdit?(nil)
+                onVoiceEditGroup: { taskIDs, label in
+                    if !taskIDs.isEmpty, let batchHandler = onTaskQueryBatchVoiceEdit {
+                        batchHandler(taskIDs, label)
+                    } else {
+                        onTaskQueryVoiceEdit?(nil)
+                    }
                 },
                 onOpenTasksTab: {
                     onOpenTasksTab?()

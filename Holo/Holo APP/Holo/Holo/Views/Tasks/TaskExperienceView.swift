@@ -973,7 +973,11 @@ struct TaskExperienceView: View {
             onArchive: { archiveTask(member) },
             onDelete: { pendingDeleteTask = member },
             onToggleCheckItem: { toggleCheckItem(member: member, snapshot: $0) },
-            onAddCheckItem: { addCheckItem(member: member, title: $0) }
+            onAddCheckItem: { addCheckItem(member: member, title: $0) },
+            onVoiceAction: {
+                HapticManager.light()
+                voiceActionTarget = member
+            }
         )
         .id("task-\(member.id.uuidString)")
     }

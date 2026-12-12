@@ -62,6 +62,7 @@ struct TaskExperienceRow: View {
     let onDelete: () -> Void
     let onToggleCheckItem: (CheckItemSnapshot) -> Void
     let onAddCheckItem: (String) -> Bool
+    var onVoiceAction: (() -> Void)? = nil
 
     /// 展开态（点行就地展开子任务，无弹窗）；LazyVStack 里按行自身 id 保持
     @State private var isExpanded = false
@@ -328,6 +329,12 @@ struct TaskExperienceRow: View {
 
     @ViewBuilder
     private var rowActions: some View {
+        if !isHistoryRow, let onVoiceAction {
+            Button(action: onVoiceAction) {
+                Label(String(localized: "对 Holo 说"), systemImage: "mic")
+            }
+            Divider()
+        }
         Button {
             onOpenDetail()
         } label: {

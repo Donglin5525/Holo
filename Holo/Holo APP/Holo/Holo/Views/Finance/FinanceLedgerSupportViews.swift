@@ -51,9 +51,16 @@ private struct FinanceLedgerRowMenu: ViewModifier {
     let onRecordRefund: () -> Void
     let onShowRefundOrigin: (FinanceRefundOriginSummary) -> Void
     let onDelete: () -> Void
+    var onVoiceAction: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
         content.contextMenu {
+            if let onVoiceAction {
+                Button(action: onVoiceAction) {
+                    Label(String(localized: "对 Holo 说"), systemImage: "mic")
+                }
+                Divider()
+            }
             if let refundOrigin {
                 // 关联原消费置顶：不点任何按钮就能先看清「这笔退款退的是哪笔」
                 switch refundOrigin {
@@ -104,7 +111,8 @@ extension View {
         onCopy: @escaping () -> Void,
         onRecordRefund: @escaping () -> Void,
         onShowRefundOrigin: @escaping (FinanceRefundOriginSummary) -> Void = { _ in },
-        onDelete: @escaping () -> Void
+        onDelete: @escaping () -> Void,
+        onVoiceAction: (() -> Void)? = nil
     ) -> some View {
         modifier(FinanceLedgerRowMenu(
             canRecordRefund: canRecordRefund,
@@ -113,7 +121,8 @@ extension View {
             onCopy: onCopy,
             onRecordRefund: onRecordRefund,
             onShowRefundOrigin: onShowRefundOrigin,
-            onDelete: onDelete
+            onDelete: onDelete,
+            onVoiceAction: onVoiceAction
         ))
     }
 }

@@ -1514,14 +1514,48 @@ final class IntentRouter {
         // 只在用户确实要改时间（dueDate 非空）时同步 isAllDay，避免误标原无截止时间任务。
         let isAllDay: Bool? = dueDate != nil ? !hasTime : nil
 
+        // 四象限两轴与提醒开关（与原地语音共用同一套原子语义）
+        var importanceUpdate: TaskImportance? = nil
+        var urgencyUpdate: TaskUrgencyMode? = nil
+        if let q = data["quadrant"] {
+            switch q {
+            case "doFirst": importanceUpdate = .p1; urgencyUpdate = .p1
+            case "scheduleTime": importanceUpdate = .p1; urgencyUpdate = .p3
+            case "batchHandle": importanceUpdate = .p3; urgencyUpdate = .p1
+            case "reviewLater": importanceUpdate = .p3; urgencyUpdate = .p3
+            case "unclassified": importanceUpdate = .unknown; urgencyUpdate = .unknown
+            default: break
+            }
+        }
+        var remindersUpdate: Set<TaskReminder>? = nil
+        if let remStr = data["enableReminder"]?.lowercased() {
+            var tempMutation = TaskVoiceMutation()
+            if remStr == "true" {
+                tempMutation.enableReminder = true
+                tempMutation.reminderOffsetMinutes = data["reminderOffsetMinutes"].flatMap(Int.init)
+            } else if remStr == "false" {
+                tempMutation.disableReminder = true
+            }
+            let calc = TaskVoiceActionEngine.computeReminderUpdate(
+                mutation: tempMutation,
+                effectiveDueDate: dueDate ?? task.dueDate,
+                effectiveIsAllDay: isAllDay ?? task.isAllDay,
+                existingReminders: Set(task.remindersArray)
+            )
+            remindersUpdate = calc.reminders
+        }
+
         try todoRepo.updateTask(
             task,
             title: newTitle,
             description: newDesc,
             priority: priority,
+            importance: importanceUpdate,
+            urgencyMode: urgencyUpdate,
             // 用户没提到时间时 map 产 nil = 不修改原截止时间
             dueDate: dueDate.map { TodoRepository.TaskDueDateUpdate.set($0) },
-            isAllDay: isAllDay
+            isAllDay: isAllDay,
+            reminders: remindersUpdate
         )
 
         logger.info("任务已更新：\(task.title)")
@@ -1720,10 +1754,41 @@ final class IntentRouter {
                 }
         }
 
+        var sourceAnniversaries: [TaskQuerySourceAnniversary] = []
+        if filter.includeAnniversaries {
+            let todayStart = calendar.startOfDay(for: now)
+            sourceAnniversaries = AnniversaryRepository.shared.activeAnniversaries
+                .filter { !$0.isArchived && !$0.isSoftDeleted }
+                .compactMap { ann -> TaskQuerySourceAnniversary? in
+                    let occ: Date
+                    if ann.repeatYearly {
+                        var comps = calendar.dateComponents([.month, .day], from: ann.date)
+                        comps.year = calendar.component(.year, from: todayStart)
+                        if let thisYear = calendar.date(from: comps) {
+                            occ = thisYear < todayStart
+                                ? (calendar.date(byAdding: .year, value: 1, to: thisYear) ?? thisYear)
+                                : thisYear
+                        } else {
+                            occ = ann.date
+                        }
+                    } else {
+                        occ = ann.date
+                    }
+                    let reminder = ann.reminderEnabled ? String(localized: "已设提醒") : nil
+                    return TaskQuerySourceAnniversary(
+                        id: ann.id,
+                        title: ann.title,
+                        occurrenceDate: occ,
+                        reminderText: reminder
+                    )
+                }
+        }
+
         let payload = TaskQueryEngine.buildPayload(
             filter: filter,
             tasks: sourceTasks,
             habits: sourceHabits,
+            anniversaries: sourceAnniversaries,
             now: now,
             calendar: calendar
         )

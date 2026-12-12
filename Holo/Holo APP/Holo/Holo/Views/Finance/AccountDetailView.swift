@@ -43,6 +43,12 @@ struct AccountDetailView: View {
 
     /// 正在编辑的交易（点击交易行进入编辑）
     @State private var editingTransaction: Transaction?
+    /// 原地语音改写锁定的交易 ID
+    @State private var voiceActionTransactionID: UUID?
+
+    private struct IdentifiableAccountTxID: Identifiable {
+        let id: UUID
+    }
 
     /// 记退款的目标原交易
     @State private var refundTarget: Transaction?
@@ -273,12 +279,21 @@ struct AccountDetailView: View {
                 loadData()
             }
         }
+        .sheet(item: Binding(
+            get: { voiceActionTransactionID.map(IdentifiableAccountTxID.init) },
+            set: { voiceActionTransactionID = $0?.id }
+        ), onDismiss: {
+            loadData()
+        }) { wrapper in
+            TransactionVoiceActionSheet(transactionID: wrapper.id)
+        }
+        .taskVoiceUndoBanner()
         // 记退款（从原支出发起）
         .sheet(item: $refundTarget) { original in
             RefundEntrySheet(original: original)
                 .onDisappear { loadData() }
         }
-        // 编辑退款笔：按退款笔解析原交易后进入同一弹层
+        // 正在编辑的退款笔
         .sheet(item: $refundEditing) { refund in
             RefundEntrySheet(
                 original: refund.refundOfTransactionId.flatMap { FinanceRepository.shared.findTransaction(by: $0) } ?? refund,
@@ -1115,14 +1130,23 @@ struct AccountDetailView: View {
 
                             ForEach(dayTransactions, id: \.objectID) { tx in
                                 TransactionRowView(transaction: tx) {
-                                    // 退款笔不走通用编辑表单，直接进退款编辑层
-                                    if tx.isRefund {
+                                    // 转账笔进专属转账明细页；退款笔进退款编辑层
+                                    if let gid = tx.transferGroupId {
+                                        viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                                    } else if tx.isRefund {
                                         refundEditing = tx
                                     } else {
                                         editingTransaction = tx
                                     }
                                 }
                                 .contextMenu {
+                                    Button {
+                                        HapticManager.light()
+                                        voiceActionTransactionID = tx.id
+                                    } label: {
+                                        Label(String(localized: "对 Holo 说"), systemImage: "mic")
+                                    }
+                                    Divider()
                                     if let refundOrigin = FinanceRefundOriginState.resolve(for: tx) {
                                         switch refundOrigin {
                                         case .linked(let summary):

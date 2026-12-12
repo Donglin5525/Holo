@@ -384,7 +384,9 @@ struct TaskDetailView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showVoiceActionSheet) {
+            .sheet(isPresented: $showVoiceActionSheet, onDismiss: {
+                syncDraftFromExistingTaskAfterVoiceEdit()
+            }) {
                 if let existingTask {
                     TaskVoiceActionSheet(taskID: existingTask.id)
                 }
@@ -1687,6 +1689,33 @@ private extension TaskDetailView {
     }
 }
 #endif
+
+// MARK: - 原地语音改写后同步表单状态（防退出详情页时旧 @State 覆盖新数据）
+
+private extension TaskDetailView {
+    func syncDraftFromExistingTaskAfterVoiceEdit() {
+        guard let id = existingTask?.id,
+              let fresh = repository.findTask(by: id) else {
+            return
+        }
+        title = fresh.title
+        description = fresh.desc ?? ""
+        if let freshDue = fresh.dueDate {
+            dueDate = freshDue
+            hasDueDate = true
+            hasTime = !fresh.isAllDay
+        } else {
+            hasDueDate = false
+            hasTime = false
+        }
+        selectedReminders = Set(fresh.remindersArray)
+        classificationImportance = fresh.importance
+        classificationUrgencyMode = fresh.urgencyMode
+        let items = fresh.checkItems?.allObjects as? [CheckItem] ?? []
+        checkItems = items.sorted { $0.order < $1.order }
+        displayedChecklistProgress = checklistProgress
+    }
+}
 
 // MARK: - Preview
 

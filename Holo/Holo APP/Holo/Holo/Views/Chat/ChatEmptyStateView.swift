@@ -13,6 +13,7 @@ struct ChatEmptyStateView: View {
 
     @ObservedObject var viewModel: ChatViewModel
     @State private var showsAllCapabilities = false
+    @Environment(\.holoContentWidth) private var emptyContentWidth
 
     private var isNewUser: Bool { !LightweightOnboardingSettings.isCompleted }
 
@@ -66,6 +67,9 @@ struct ChatEmptyStateView: View {
                 Spacer(minLength: HoloSpacing.xl)
             }
             .padding(.horizontal, HoloSpacing.md)
+            // 宽屏：与输入栏同为 720 居中列，不再通栏拉满
+            .frame(maxWidth: HoloAdaptiveLayout.isExpandedWidth(emptyContentWidth) ? 720 : .infinity)
+            .frame(maxWidth: .infinity)
         }
         .animation(HoloAnimation.standard, value: viewModel.emptyStateCapabilities)
     }

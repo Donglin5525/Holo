@@ -223,6 +223,10 @@ struct ChatView: View {
             #endif
             if let text = prefillText, !text.isEmpty {
                 viewModel.inputText = text
+                // 从对象原地语音发起的开放式求助：用户已经确认说完，直接自动发送，不让用户再点第二次
+                if DeepLinkState.shared.pendingTaskConsult != nil, !viewModel.isStreaming {
+                    Task { await viewModel.sendMessage() }
+                }
             }
             if opensVoiceInputOnAppear {
                 activeSheet = .voiceInput
@@ -235,6 +239,11 @@ struct ChatView: View {
             consumeInsightDeepLink()
             consumeCloudReportDeepLink()
             consumePendingQuickChat()
+        }
+        .onChange(of: DeepLinkState.shared.voiceInputRequestToken) { _, newValue in
+            if newValue > 0 {
+                activeSheet = .voiceInput
+            }
         }
         .onChange(of: prefillText) { _, newValue in
             // 常驻页兜底：本页常驻不销毁，外部入口（今日看板「开始一件事」、
