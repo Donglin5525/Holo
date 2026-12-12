@@ -75,6 +75,14 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
     SET stage = ?, stage_revision = stage_revision + 1, updated_at_ms = ?
     WHERE id = ?
   `);
+  const updateStageTraceStmt = db.prepare(`
+    UPDATE agent_cloud_analysis_tasks
+    SET stage = ?, stage_revision = stage_revision + 1, updated_at_ms = ?, stage_trace_json = ?
+    WHERE id = ?
+  `);
+  const getStageTraceStmt = db.prepare(`
+    SELECT stage_trace_json FROM agent_cloud_analysis_tasks WHERE id = ?
+  `);
   const attachResultStmt = db.prepare(`
     UPDATE agent_cloud_analysis_tasks
     SET result_ciphertext = ?, status = 'completed', completed_at_ms = ?
@@ -191,7 +199,73 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
       return result.changes === 1;
     },
 
+    /**
+     * 步骤轨迹打点（2026-12-12 Agent 步骤外显）：按 stepId 原位更新或追加。
+     * 只记录非敏感步骤 ID、状态（running/done/failed）、起止时间戳及简短计数摘要。
+     */
+    recordStageStep(id, { stepId, status = "running", detail = null, now = Date.now() }) {
+      if (!stepId || typeof stepId !== "string") return false;
+      const row = getStageTraceStmt.get(id);
+      if (!row) return false;
+      let trace = [];
+      if (row.stage_trace_json) {
+        try {
+          const parsed = JSON.parse(row.stage_trace_json);
+          if (Array.isArray(parsed)) trace = parsed;
+        } catch {
+          trace = [];
+        }
+      }
+      const existing = trace.find((item) => item && item.id === stepId);
+      const safeDetail = typeof detail === "string" && detail.trim() ? detail.trim().slice(0, 80) : null;
+      if (existing) {
+        existing.status = status;
+        if (status === "running" && !existing.startedAt) {
+          existing.startedAt = now;
+        }
+        if (status === "done" || status === "failed") {
+          if (!existing.startedAt) existing.startedAt = now;
+          existing.finishedAt = now;
+        }
+        if (safeDetail !== null) {
+          existing.detail = safeDetail;
+        }
+      } else {
+        trace.push({
+          id: stepId,
+          status,
+          startedAt: now,
+          finishedAt: status === "done" || status === "failed" ? now : null,
+          detail: safeDetail,
+        });
+      }
+      const result = updateStageTraceStmt.run(stepId, now, JSON.stringify(trace), id);
+      return result.changes === 1;
+    },
+
     complete({ id, result, now = Date.now() }) {
+      // 收尾所有未闭环的 running 步骤为 done
+      const row = getStageTraceStmt.get(id);
+      if (row?.stage_trace_json) {
+        try {
+          const trace = JSON.parse(row.stage_trace_json);
+          if (Array.isArray(trace)) {
+            let changed = false;
+            for (const item of trace) {
+              if (item && item.status === "running") {
+                item.status = "done";
+                item.finishedAt = now;
+                changed = true;
+              }
+            }
+            if (changed) {
+              updateStageTraceStmt.run("completed", now, JSON.stringify(trace), id);
+            }
+          }
+        } catch {
+          // 忽略坏 JSON，不阻断主结果落库
+        }
+      }
       const updated = attachResultStmt.run(encryptField(key, result, id), now, id);
       if (updated.changes === 1) {
         // 完成即焚第一段：输入侧数据立即销毁（结果仍在，等回传）
@@ -201,6 +275,28 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
     },
 
     fail({ id, reason, now = Date.now() }) {
+      // 把当前正在执行的步骤标记为 failed，前端可精确展示「停在第 N 步」
+      const row = getStageTraceStmt.get(id);
+      if (row?.stage_trace_json) {
+        try {
+          const trace = JSON.parse(row.stage_trace_json);
+          if (Array.isArray(trace)) {
+            let changed = false;
+            for (const item of trace) {
+              if (item && item.status === "running") {
+                item.status = "failed";
+                item.finishedAt = now;
+                changed = true;
+              }
+            }
+            if (changed) {
+              updateStageTraceStmt.run("failed", now, JSON.stringify(trace), id);
+            }
+          }
+        } catch {
+          // 忽略坏 JSON
+        }
+      }
       const updated = failStmt.run(encryptField(key, reason, id), now, id);
       if (updated.changes === 1) {
         destroyDataStmt.run(id);

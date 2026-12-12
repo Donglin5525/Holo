@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import Database from "better-sqlite3";
+
+import { createApp } from "../src/app.js";
+import { createDatabase } from "../src/db/database.js";
+import { loadConfig } from "../src/config.js";
+import { CHAT_AGENT_TOOLS, CHAT_AGENT_TOOL_NAMES } from "../src/prompts/chatAgentTools.js";
+import { createOpenAICompatibleProvider } from "../src/providers/openAICompatibleProvider.js";
+import { createFeatureFlagStore } from "../src/subscription/featureFlagStore.js";
+import { runMigrations } from "../src/db/migrations.js";
+
+function makeTestConfig(overrides = {}) {
+  const base = loadConfig();
+  return {
+    ...base,
+    database: createDatabase({ dbPath: ":memory:" }),
+    auth: {
+      ...base.auth,
+      enforceAppAttest: false,
+      enforceDeviceSession: false,
+    },
+    routes: {
+      ...base.routes,
+      chat_agent: {
+        provider: "stub",
+        model: "stub-flash",
+        temperature: 0.2,
+        maxTokens: 4096,
+        reasoningEffort: "low",
+      },
+      chat: {
+        provider: "stub",
+        model: "stub-flash",
+        temperature: 0.2,
+        maxTokens: 4096,
+        reasoningEffort: "low",
+      },
+    },
+    ...overrides,
+  };
+}
+
+test("CHAT_AGENT_TOOLS 真源包含 5 个合法扁平工具定义", () => {
+  assert.equal(CHAT_AGENT_TOOLS.length, 5);
+  assert.deepEqual(
+    CHAT_AGENT_TOOLS.map((t) => t.function.name),
+    CHAT_AGENT_TOOL_NAMES,
+  );
+  for (const tool of CHAT_AGENT_TOOLS) {
+    assert.equal(tool.type, "function");
+    assert.equal(tool.function.parameters.type, "object");
+    assert.ok(Object.keys(tool.function.parameters.properties).length > 0);
+  }
+});
+
+test("双轨隔离：老 chat 通道拒绝 tools 字段，新 chat_agent 通道放行并透传工具与多轮消息", async () => {
+  const capturedRequests = [];
+  const stubProvider = {
+    passesThroughSSE: false,
+    async complete(request) {
+      capturedRequests.push(request);
+      const hasToolResult = request.messages.some((m) => m.role === "tool");
+      if (!hasToolResult) {
+        return {
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  {
+                    id: "call_1",
+                    type: "function",
+                    function: {
+                      name: "query_life_data",
+                      arguments: JSON.stringify({
+                        domain: "finance",
+                        time_scope: "this_week",
+                        query_mode: "budget",
+                        keyword: "餐饮",
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+          usage: { prompt_tokens: 120, completion_tokens: 35, total_tokens: 155 },
+        };
+      }
+      return {
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: "assistant",
+              content: "这周餐饮已经花了 320 元，还在预算内。",
+            },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 210, completion_tokens: 20, total_tokens: 230 },
+      };
+    },
+    async *stream() {
+      yield { choices: [{ delta: { content: "ok" } }] };
+    },
+  };
+
+  const app = createApp(makeTestConfig({
+    providerOverrides: new Map([["stub", stubProvider]]),
+  }));
+
+  // 1. 老通道 chat 传 tools 必须被 400 拒绝，保证老轨道契约零污染
+  const legacyRes = await app.request("/v1/ai/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Holo-Device-Id": "dev-legacy" },
+    body: JSON.stringify({
+      purpose: "chat",
+      stream: false,
+      tools: CHAT_AGENT_TOOLS,
+      messages: [{ role: "user", content: "看看这周餐饮" }],
+    }),
+  });
+  assert.equal(legacyRes.status, 400);
+
+  // 2. 新通道 chat_agent 第 1 轮：携带 tools + profileBrief，返回 tool_calls (content=null)
+  const round1 = await app.request("/v1/ai/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Holo-Device-Id": "dev-agent-1",
+      "X-Holo-Quota-Mode": "credits",
+    },
+    body: JSON.stringify({
+      purpose: "chat_agent",
+      stream: false,
+      usageActionId: "turn-uuid-001",
+      profileBrief: "叫我东林，平时关注餐饮预算。",
+      tools: CHAT_AGENT_TOOLS,
+      tool_choice: "auto",
+      parallel_tool_calls: true,
+      messages: [{ role: "user", content: "看看这周餐饮超预算没" }],
+    }),
+  });
+  assert.equal(round1.status, 200);
+  const round1Json = await round1.json();
+  assert.equal(round1Json.choices[0].finish_reason, "tool_calls");
+  assert.equal(round1Json.choices[0].message.content, null);
+  assert.equal(round1Json.choices[0].message.tool_calls[0].function.name, "query_life_data");
+
+  // 验证透传参数与服务端 system/profileBrief 注入
+  assert.equal(capturedRequests[0].tools.length, 5);
+  assert.equal(capturedRequests[0].toolChoice, "auto");
+  assert.equal(capturedRequests[0].parallelToolCalls, true);
+  assert.ok(capturedRequests[0].messages[0].content.includes("自由对话模式"));
+  assert.ok(capturedRequests[0].messages[1].content.includes("叫我东林"));
+
+  // 3. 第 2 轮：回传 assistant(content:null, tool_calls) + role:"tool"(tool_call_id)，复用同一 usageActionId
+  const round2 = await app.request("/v1/ai/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Holo-Device-Id": "dev-agent-1",
+      "X-Holo-Quota-Mode": "credits",
+    },
+    body: JSON.stringify({
+      purpose: "chat_agent",
+      stream: false,
+      usageActionId: "turn-uuid-001",
+      tools: CHAT_AGENT_TOOLS,
+      messages: [
+        { role: "user", content: "看看这周餐饮超预算没" },
+        round1Json.choices[0].message,
+        {
+          role: "tool",
+          tool_call_id: "call_1",
+          content: JSON.stringify({ spent: 320, budget: 500, remaining: 180 }),
+        },
+      ],
+    }),
+  });
+  assert.equal(round2.status, 200);
+  const round2Json = await round2.json();
+  assert.equal(round2Json.choices[0].finish_reason, "stop");
+  assert.ok(round2Json.choices[0].message.content.includes("320"));
+
+  // 4. 验证同一 usageActionId 两轮往返只扣一次 chat 积分（2 分），绝不重扣
+  const statusRes = await app.request("/v1/subscription/status", {
+    headers: {
+      "X-Holo-Device-Id": "dev-agent-1",
+      "X-Holo-Quota-Mode": "credits",
+    },
+  });
+  assert.equal(statusRes.status, 200);
+  const statusJson = await statusRes.json();
+  assert.equal(statusJson.quotas.credits.used, 2, "多轮工具往反复用 usageActionId 必须只扣 2 积分");
+});
+
+test("openAICompatibleProvider.completeViaStream 正确汇聚并发 delta.tool_calls 且允许纯 tool_calls 收尾", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedBody = null;
+  globalThis.fetch = async (_url, init) => {
+    capturedBody = JSON.parse(init.body);
+    const ssePayload = [
+      'data: {"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"manage_tasks","arguments":""}}]}}]}\n\n',
+      'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"action\\":\\"update\\""}}]}}]}\n\n',
+      'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":",\\"target_keyword\\":\\"会议\\"}"}},{"index":1,"id":"call_b","type":"function","function":{"name":"query_life_data","arguments":"{\\"domain\\":\\"finance\\"}"}}]}}]}\n\n',
+      'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":100,"completion_tokens":40,"total_tokens":140}}\n\n',
+      "data: [DONE]\n\n",
+    ].join("");
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(ssePayload));
+        controller.close();
+      },
+    });
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  };
+
+  try {
+    const provider = createOpenAICompatibleProvider({
+      apiKey: "test-key",
+      baseURL: "https://example.invalid/v1",
+    });
+    const result = await provider.completeViaStream({
+      model: "deepseek-flash",
+      messages: [{ role: "user", content: "改会议并查餐饮" }],
+      temperature: 0.2,
+      maxTokens: 2048,
+      reasoningEffort: "low",
+      tools: CHAT_AGENT_TOOLS,
+      toolChoice: "auto",
+      parallelToolCalls: true,
+    });
+
+    assert.equal(capturedBody.tools.length, 5);
+    assert.equal(capturedBody.tool_choice, "auto");
+    assert.equal(capturedBody.parallel_tool_calls, true);
+    assert.equal(result.choices[0].finish_reason, "tool_calls");
+    assert.equal(result.choices[0].message.content, null);
+    assert.equal(result.choices[0].message.tool_calls.length, 2);
+    assert.deepEqual(result.choices[0].message.tool_calls[0], {
+      id: "call_a",
+      type: "function",
+      function: { name: "manage_tasks", arguments: '{"action":"update","target_keyword":"会议"}' },
+    });
+    assert.deepEqual(result.choices[0].message.tool_calls[1], {
+      id: "call_b",
+      type: "function",
+      function: { name: "query_life_data", arguments: '{"domain":"finance"}' },
+    });
+    assert.equal(result.usage.total_tokens, 140);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("featureFlagStore 注册 chatAgentV1 且默认关闭，可热切换急停", () => {
+  const db = new Database(":memory:");
+  runMigrations(db);
+  const store = createFeatureFlagStore(db);
+  assert.equal(store.getAll().chatAgentV1, false);
+  store.set("chatAgentV1", true);
+  assert.equal(store.getAll().chatAgentV1, true);
+  store.set("chatAgentV1", false);
+  assert.equal(store.getAll().chatAgentV1, false);
+});

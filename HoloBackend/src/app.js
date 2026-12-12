@@ -87,6 +87,10 @@ import { normalizeCapture, resolveCaptureEnabledDomains } from "./vision/capture
 import { VISION_CLOSING_REMINDER, visionCaptionLine, visionCustomCategoriesLine } from "./vision/visionPromptParts.js";
 
 const CLIENT_ROUTING_FIELDS = ["baseURL", "baseUrl", "apiKey", "provider", "model"];
+// 仅对显式声明支持原生 Tool Calling 的新通道开放 tools / tool_calls / tool_call_id 协议；
+// 老轨道（intent / chat 等）保持原校验与转发逻辑零改动，确保 1.2.1/1.2.2 老用户零回归。
+const TOOL_CALLING_PURPOSES = new Set(["chat_agent"]);
+const MAX_CLIENT_TOOLS = 16;
 
 // 想法正文类 purpose（隐私方案 §2.5）：调用方只向日志组件传元数据摘要，
 // 不把 messages/正文传进去；adminLogStore 另有 purpose 级强制白名单双保险。
@@ -1078,6 +1082,7 @@ export function createApp(overrides = {}) {
         profileBriefMaxBytes: config.limits?.profileBriefMaxBytes,
       });
       const isAgentLoop = purpose === "agent_loop";
+      const isToolCallingPurpose = TOOL_CALLING_PURPOSES.has(purpose);
       const upstreamRequest = {
         purpose,
         messages: serverPrompt.messages,
@@ -1087,6 +1092,16 @@ export function createApp(overrides = {}) {
         maxTokens: route.maxTokens,
         responseFormat: request.response_format,
         reasoningEffort: route.reasoningEffort,
+        ...(isToolCallingPurpose && Array.isArray(request.tools) && request.tools.length > 0
+          ? { tools: request.tools }
+          : {}),
+        ...(isToolCallingPurpose && request.tool_choice !== undefined
+          ? { toolChoice: request.tool_choice }
+          : {}),
+        ...(isToolCallingPurpose && typeof request.parallel_tool_calls === "boolean"
+          ? { parallelToolCalls: request.parallel_tool_calls }
+          : {}),
+        ...(isToolCallingPurpose ? { includeUsage: true } : {}),
         // agent_loop 是 step 幂等请求：锁屏/切后台导致的客户端断开是系统行为而非用户意图，
         // 不能连坐取消上游模型调用（2026-08-30 锁屏事故：30s 后台窗口内模型边算边被掐，
         // 缓存永远建不起来，4 次重试全部从头算全部作废）。断开后让上游算完并落幂等缓存，
@@ -1287,9 +1302,10 @@ export function createApp(overrides = {}) {
         // 流式输出不做审核，靠输入审核 + 上游模型自身安全兜底。
         const outputMessage = result?.choices?.[0]?.message;
         if (outputMessage) {
-          const outputModeration = await contentModeration.moderate(
-            extractMessageText(outputMessage.content),
-          );
+          const outputText = extractMessageText(outputMessage.content);
+          const outputModeration = outputText.trim()
+            ? await contentModeration.moderate(outputText)
+            : { passed: true };
           if (!outputModeration.passed) {
             outputMessage.content = MODERATION_REFUSAL_MESSAGE;
             result.choices[0].finish_reason = "content_filter";
@@ -2397,11 +2413,22 @@ export function createApp(overrides = {}) {
       }
       context.header("Cache-Control", "no-store");
       const body = { status: task.status };
-      // context_plan 阶段流（§5.3.6）：SSE 断线/重进/冷启动的轮询兜底同一快照
+      // context_plan 阶段流（§5.3.6）及 Agent 步骤轨迹（2026-12-12）：
+      // 轮询兜底与步骤外显共用同一快照，stageTrace 仅含非敏感步骤状态/时间戳/计数摘要。
       if (task.stage) {
         body.stage = task.stage;
         body.stageRevision = task.stage_revision ?? 0;
         body.stageUpdatedAt = task.updated_at_ms ?? null;
+      }
+      if (task.stage_trace_json) {
+        try {
+          const parsedTrace = JSON.parse(task.stage_trace_json);
+          if (Array.isArray(parsedTrace)) {
+            body.stageTrace = parsedTrace;
+          }
+        } catch {
+          // 忽略损坏的轨迹 JSON，不阻断主状态查询
+        }
       }
       if (task.status === "completed" && task.result) {
         // 领取不删（R1）：删除权交给客户端落地后的 ack——响应在网络回程丢失时
@@ -2784,13 +2811,86 @@ function validateChatRequest(request, options = {}) {
     throw new GatewayError("INVALID_REQUEST", "messages must be a non-empty array", 400);
   }
 
+  const purpose = request.purpose ?? "chat";
+  const allowToolCalling = TOOL_CALLING_PURPOSES.has(purpose);
+
   for (const message of request.messages) {
     if (!["system", "user", "assistant", "tool"].includes(message.role)) {
       throw new GatewayError("INVALID_REQUEST", "message role is invalid", 400);
     }
 
+    if (allowToolCalling && message.role === "assistant" && Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
+      if (message.content !== null && message.content !== undefined && typeof message.content !== "string") {
+        throw new GatewayError("INVALID_REQUEST", "assistant tool_calls message content must be string or null", 400);
+      }
+      for (const toolCall of message.tool_calls) {
+        if (
+          !toolCall ||
+          typeof toolCall.id !== "string" || !toolCall.id.trim() ||
+          toolCall.type !== "function" ||
+          !toolCall.function ||
+          typeof toolCall.function.name !== "string" || !toolCall.function.name.trim() ||
+          typeof toolCall.function.arguments !== "string"
+        ) {
+          throw new GatewayError("INVALID_REQUEST", "assistant tool_calls item is invalid", 400);
+        }
+      }
+      continue;
+    }
+
+    if (allowToolCalling && message.role === "tool") {
+      if (typeof message.tool_call_id !== "string" || !message.tool_call_id.trim()) {
+        throw new GatewayError("INVALID_REQUEST", "tool message must include non-empty tool_call_id", 400);
+      }
+      if (typeof message.content !== "string") {
+        throw new GatewayError("INVALID_REQUEST", "tool message content must be a string", 400);
+      }
+      continue;
+    }
+
     if (typeof message.content !== "string" || message.content.length === 0) {
       throw new GatewayError("INVALID_REQUEST", "message content must be a non-empty string", 400);
+    }
+  }
+
+  if (request.tools !== undefined) {
+    if (!allowToolCalling) {
+      throw new GatewayError("INVALID_REQUEST", `tools is not supported for purpose: ${purpose}`, 400);
+    }
+    if (!Array.isArray(request.tools) || request.tools.length > MAX_CLIENT_TOOLS) {
+      throw new GatewayError("INVALID_REQUEST", `tools must be an array of at most ${MAX_CLIENT_TOOLS} items`, 400);
+    }
+    for (const tool of request.tools) {
+      if (
+        !tool ||
+        tool.type !== "function" ||
+        !tool.function ||
+        typeof tool.function.name !== "string" || !tool.function.name.trim()
+      ) {
+        throw new GatewayError("INVALID_REQUEST", "tool definition is invalid", 400);
+      }
+    }
+  }
+
+  if (request.tool_choice !== undefined) {
+    if (!allowToolCalling) {
+      throw new GatewayError("INVALID_REQUEST", `tool_choice is not supported for purpose: ${purpose}`, 400);
+    }
+    const validStringChoice = ["auto", "none", "required"].includes(request.tool_choice);
+    const validObjectChoice =
+      typeof request.tool_choice === "object" &&
+      request.tool_choice !== null &&
+      request.tool_choice.type === "function" &&
+      typeof request.tool_choice.function?.name === "string" &&
+      request.tool_choice.function.name.trim().length > 0;
+    if (!validStringChoice && !validObjectChoice) {
+      throw new GatewayError("INVALID_REQUEST", "tool_choice is invalid", 400);
+    }
+  }
+
+  if (request.parallel_tool_calls !== undefined) {
+    if (!allowToolCalling || typeof request.parallel_tool_calls !== "boolean") {
+      throw new GatewayError("INVALID_REQUEST", "parallel_tool_calls must be a boolean on tool-calling purposes", 400);
     }
   }
 
@@ -3264,7 +3364,7 @@ function buildSubscriptionStatus(entitlement, quotaStore, { quotaMode = "legacy"
 function quotaTypeForPurpose(purpose) {
   // chat/analysis 都是单轮对话（聊天页分析模式成本与闲聊相同），共用对话池；
   // agent_loop 是多轮工具循环（单次 15~25s、多次上游调用），成本高一个量级，独立成池。
-  if (purpose === "chat" || purpose === "analysis") return QUOTA_TYPES.chat;
+  if (purpose === "chat" || purpose === "chat_agent" || purpose === "analysis") return QUOTA_TYPES.chat;
   if (purpose === "agent_loop") return QUOTA_TYPES.deepAnalysis;
   if (purpose === "weekly_plan_generation") return QUOTA_TYPES.lifePlan;
   if (purpose === "finance_action_parser") return QUOTA_TYPES.naturalLanguageFinance;

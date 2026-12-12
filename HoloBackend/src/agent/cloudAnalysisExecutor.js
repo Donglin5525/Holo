@@ -930,12 +930,19 @@ export function createCloudAnalysisExecutor({
         return "cancelled";
       }
       // 个人档案通道：回放快照（context JSON）根字段 profileBrief 随密文上行
+      const recordReplayStep = (stepId, status, detail = null) => {
+        if (typeof taskStore.recordStageStep === "function") {
+          taskStore.recordStageStep(taskId, { stepId, status, detail });
+        }
+      };
+      recordReplayStep("read_memory", "running");
       let replayProfileBrief;
       try {
         replayProfileBrief = JSON.parse(contextJSON)?.profileBrief ?? null;
       } catch {
         replayProfileBrief = null;
       }
+      recordReplayStep("read_memory", "done", replayProfileBrief ? "已加载个人档案与周期素材" : "已加载周期素材");
       const systemPrompted = injectServerPrompt("insight", [
         { role: "user", content: contextJSON },
       ], profileChannelOptions(replayProfileBrief));
@@ -960,6 +967,7 @@ export function createCloudAnalysisExecutor({
       ];
       // 完成前先校验输出可用（2026-12-04 洞察可信度方案 M1）：不合格重试 1 次，
       // 仍不合格则抛错 → 走下方 catch 释放额度并标 failed，用户不被扣、也不会拿到坏结果。
+      recordReplayStep("deep_analysis", "running");
       let content = "";
       let verdict = { ok: false, reason: "empty" };
       for (let attempt = 1; attempt <= REPLAY_OUTPUT_MAX_ATTEMPTS; attempt += 1) {
@@ -969,24 +977,32 @@ export function createCloudAnalysisExecutor({
           { taskId, deviceId: task.device_id, purpose: "cloud_period_replay", round: attempt },
         );
         content = response?.choices?.[0]?.message?.content ?? "";
+        recordReplayStep("deep_analysis", "done");
+        recordReplayStep("verify_facts", "running");
         verdict = checkInsightOutput(content);
-        if (verdict.ok) break;
+        if (verdict.ok) {
+          recordReplayStep("verify_facts", "done", "回放内容与格式校验通过");
+          break;
+        }
         log(`回放输出不可用 taskId=${taskId} attempt=${attempt} reason=${verdict.reason}`);
         if (!taskStore.get(taskId)) {
           // 重试前再看一眼取消检查点：行已删除就不再付第二次模型费用
           if (reservation) releaseQuota(reservation);
           return "cancelled";
         }
+        recordReplayStep("deep_analysis", "running", "正在优化回放表达");
       }
       if (!verdict.ok) {
         throw new Error(verdict.reason === "empty" ? "回放生成为空输出" : "回放输出格式不合规，已自动重试仍失败");
       }
+      recordReplayStep("finalize_report", "running");
       const result = {
         kind: "period_replay",
         output: content,
         completedAt: new Date().toISOString(),
         engine: "cloud-m2a-replay",
       };
+      recordReplayStep("finalize_report", "done");
       const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
       if (!completed) {
         // 行已在执行中被取消/删除：结果无处落地，不提交额度、不发推送
@@ -1318,6 +1334,11 @@ export function createCloudAnalysisExecutor({
         checkerSystemPrompt: checkerPrompt?.content ?? "",
         routes: deepReportRoutes,
         log,
+        onStage: (stepId, status, detail = null) => {
+          if (typeof taskStore.recordStageStep === "function") {
+            taskStore.recordStageStep(taskId, { stepId, status, detail });
+          }
+        },
       });
       result.snapshotCoverage = snapshotCoverage(snapshot);
       // 目标范围原样回显（iOS 以它为报告归类的权威依据，与旧引擎一致）
@@ -1564,6 +1585,27 @@ export function createCloudAnalysisExecutor({
       // 交付核验只给一次修复轮：第一次 final_claims 不过核验时把具体问题喂回
       // 模型重发；第二次仍空 claims 则诚实失败（不包装成普通完成）。
       let deliveryRepairUsed = false;
+      const recordLoopStep = (stepId, status, detail = null) => {
+        if (typeof taskStore.recordStageStep === "function") {
+          taskStore.recordStageStep(taskId, { stepId, status, detail });
+        }
+      };
+      const loopHasProfile = Boolean(typeof snapshot.profileBrief === "string" && snapshot.profileBrief.trim());
+      const loopConfirmedCount = typeof snapshot.confirmedKnowledgeBrief === "string"
+        ? snapshot.confirmedKnowledgeBrief.split("\n").map((l) => l.trim()).filter(Boolean).length
+        : 0;
+      recordLoopStep(
+        "read_memory",
+        "done",
+        loopHasProfile && loopConfirmedCount > 0
+          ? `参考了个人档案及 ${loopConfirmedCount} 条已确认理解`
+          : loopHasProfile
+            ? "已加载个人档案"
+            : loopConfirmedCount > 0
+              ? `参考了 ${loopConfirmedCount} 条已确认理解`
+              : "未填写个人档案，仅基于现有记录分析",
+      );
+      recordLoopStep("compute_facts", "running", "正在检索与统计相关记录");
 
       for (let round = 1; round <= maxRounds; round += 1) {
         // 取消检查点：取消即整行删除（cancel 是 DELETE），每轮调用模型前查一次，
@@ -1572,6 +1614,9 @@ export function createCloudAnalysisExecutor({
           if (reservation) releaseQuota(reservation);
           log(`任务已取消（行已删除），停止执行 taskId=${taskId} round=${round}`);
           return "cancelled";
+        }
+        if (round > 1) {
+          recordLoopStep("deep_analysis", "running", `正在进行第 ${round} 轮交叉分析`);
         }
         const response = await callProvider(messages, route, {
           taskId,
@@ -1612,6 +1657,9 @@ export function createCloudAnalysisExecutor({
         log(`轮次 ${round}/${maxRounds} taskId=${taskId} status=${output.status} claims=${(output.claims ?? []).length}${requestedTools ? ` tools=${requestedTools}` : ""}`);
 
         if (output.status === "final_claims") {
+          recordLoopStep("compute_facts", "done");
+          recordLoopStep("deep_analysis", "done");
+          recordLoopStep("verify_facts", "running", "正在核对结论与证据数字");
           // 交付核验（§3.4）：空 claims 不允许完成；数字断言/引用对不上 Ledger 的
           // 降级剥离并记 warning；叙事字段编数清空。「JSON 合法」不等于「可交付」。
           const financeLedgerNumbers = financeLedgerBlock
@@ -1698,6 +1746,8 @@ export function createCloudAnalysisExecutor({
             completedAt: new Date().toISOString(),
             engine: "cloud-m2a",
           };
+          recordLoopStep("verify_facts", "done", "事实与数字核验完成");
+          recordLoopStep("finalize_report", "running");
           const completed = taskStore.complete({ id: taskId, result: JSON.stringify(result) });
           if (!completed) {
             // 行已在执行中被取消/删除：结果无处落地，不提交额度、不发推送

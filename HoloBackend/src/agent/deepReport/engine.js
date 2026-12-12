@@ -109,18 +109,36 @@ function assertReportShape(text) {
  * @param {(messages: Array, opts: {purpose: string, route: object, responseFormat?: object}) => Promise<string>} p.callModel
  * @param {(…args: any[]) => void} p.log
  */
-export async function generateDeepReport({ snapshot, question, callModel, buildWriterMessages, checkerSystemPrompt, log = () => {}, routes }) {
+export async function generateDeepReport({ snapshot, question, callModel, buildWriterMessages, checkerSystemPrompt, log = () => {}, routes, onStage = () => {} }) {
+  onStage("compute_facts", "running", null);
   const sheet = computeFactSheet(snapshot);
   const window = sheet.window;
+  const factsCount = (sheet.text.match(/^F\d+/gm) ?? []).length;
+  onStage("compute_facts", "done", factsCount > 0 ? `已整理 ${factsCount} 条事实指标` : "已完成基础指标统计");
 
   // 0) 档案指令化（修复 1，2026-11-07 东林拍板）：任意写法的档案（一句话/模板字段/
   // 清单/表格/英文）先转成逐条自包含指令——writer 照办、checker 逐条审计；
   // 转写失败回退原文单条，行为不劣于修复前
+  onStage("read_memory", "running", null);
   const compiler = new ProfileCompiler(callModel, { route: routes.checker, log });
   const compiledProfile = await compiler.compile(snapshot.profileBrief);
 
   // 1) 写作（档案指令块放开头：对 qwen，明确指令清单比塞在长事实清单后面的原文执行力强）
   const confirmedBlock = confirmedKnowledgeBlock(snapshot.confirmedKnowledgeBrief);
+  const confirmedCount = typeof snapshot.confirmedKnowledgeBrief === "string"
+    ? snapshot.confirmedKnowledgeBrief.split("\n").map((l) => l.trim()).filter(Boolean).length
+    : 0;
+  const hasProfile = Boolean(typeof snapshot.profileBrief === "string" && snapshot.profileBrief.trim());
+  const memoryDetail = hasProfile && confirmedCount > 0
+    ? `参考了个人档案及 ${confirmedCount} 条已确认理解`
+    : hasProfile
+      ? "已加载个人档案"
+      : confirmedCount > 0
+        ? `参考了 ${confirmedCount} 条已确认理解`
+        : "未填写个人档案，仅基于现有记录分析";
+  onStage("read_memory", "done", memoryDetail);
+
+  onStage("deep_analysis", "running", null);
   const messages = buildWriterMessages(writerUserContent(sheet, question, ProfileCompiler.writerBlock(compiledProfile, snapshot.profileBrief), confirmedBlock));
   let report = await callModel(messages, { purpose: "cloud_deep_report_writer", route: routes.writer });
   let parsed = (() => { try { return assertReportShape(report); } catch (error) { throw error; } })();
@@ -129,12 +147,14 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
     report = await callModel([...messages, { role: "assistant", content: report }, { role: "user", content: `缺第一行「# 标题」。保留正文不变，只在最前面补一行标题，重新输出完整全文。${WRITER_FORMAT_REMINDER}` }], { purpose: "cloud_deep_report_writer", route: routes.writer });
     parsed = assertReportShape(report);
   }
+  onStage("deep_analysis", "done", null);
 
   const stats = { checkerSkipped: 0, profileSource: compiledProfile.source, profileDirectives: compiledProfile.directives.length, flaggedNumbers: 0, semanticProblems: 0, deleted: [], secondCheckProblems: 0 };
   // 已删句子永不复活：修复轮若原样吐回旧稿（实测会发生），把删过的句子再剥一次
   const stripDeleted = (text) => stats.deleted.reduce((acc, d) => (acc.includes(d) ? acc.replace(d, "") : acc), text);
 
   // 2) 数字核对（程序）→ 修复 → 仍不符的句子保守删除
+  onStage("verify_facts", "running", null);
   const allowed = sheet.whitelist;
   const numFlagged1 = flagSentenceNumbers(report, allowed);
   stats.flaggedNumbers = numFlagged1.length;
@@ -186,10 +206,18 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
     assertReportShape(report);
   }
 
+  const fixedTotal = stats.flaggedNumbers + stats.semanticProblems;
+  const verifyDetail = fixedTotal > 0
+    ? `核对完成，已修正 ${fixedTotal} 处表述或数字偏差`
+    : "数字与事实一致性核对全部通过";
+  onStage("verify_facts", "done", verifyDetail);
+
   log(`深度报告完成 flaggedNumbers=${stats.flaggedNumbers} semantic=${stats.semanticProblems} second=${stats.secondCheckProblems} deleted=${stats.deleted.length} checkerSkipped=${stats.checkerSkipped} whitelist=${allowed.length}`);
 
   // 4) 映射旧契约
+  onStage("finalize_report", "running", null);
   const mapped = mapReportToResult({ reportText: report, sheet, window, question, snapshotCoverage: null });
   if (mapped.empty) throw new DeepReportError("DEEP_REPORT_EMPTY", "报告映射后为空");
+  onStage("finalize_report", "done", null);
   return { result: mapped.result, stats, sheet };
 }

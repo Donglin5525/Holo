@@ -580,6 +580,13 @@ const MIGRATIONS = [
         ON crash_reports (device_id, timestamp_ms);
     `,
   },
+  {
+    id: 32,
+    description: '云端任务步骤轨迹列（2026-12-12 Agent 步骤外显）：stage_trace_json 仅存步骤 ID/状态/时间戳/非敏感计数摘要，严禁存用户正文或个人数据',
+    up: `
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN stage_trace_json TEXT;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

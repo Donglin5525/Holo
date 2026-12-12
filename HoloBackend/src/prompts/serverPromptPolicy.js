@@ -13,6 +13,7 @@ const PERSONA_PREAMBLE = defaultPrompts._persona_preamble ?? "";
 
 const PURPOSE_PROMPT_TYPES = Object.freeze({
   chat: "system_prompt",
+  chat_agent: "chat_agent",
   analysis: "analysis_prompt",
   intent: "intent_recognition",
   flexible_query_planner: "flexible_query_planner",
@@ -84,6 +85,7 @@ const LANGUAGE_DIRECTIVES = Object.freeze({
 });
 const LANGUAGE_ALLOWED_PURPOSES = new Set([
   "chat",
+  "chat_agent",
   "analysis",
   "insight",
   "replayDigest",
@@ -121,6 +123,7 @@ const PROFILE_CHANNEL_HEADER = defaultPrompts._profile_channel_header ?? "";
 const PROFILE_CHANNEL_RULES = defaultPrompts._profile_channel_rules ?? "";
 const PROFILE_CHANNEL_PURPOSES = new Set([
   "chat",
+  "chat_agent",
   "analysis",
   "insight",
   "health_insight_generation",

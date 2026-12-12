@@ -48,10 +48,12 @@ export function createOpenAICompatibleProvider(config) {
     },
 
     async *stream(request) {
-      const response = await callUpstream(config, {
+      const upstreamBody = {
         ...buildUpstreamBody(request),
         stream: true,
-      }, request.clientSignal);
+        ...(request.includeUsage ? { stream_options: { include_usage: true } } : {}),
+      };
+      const response = await callUpstream(config, upstreamBody, request.clientSignal);
 
       if (!response.body) {
         throw new GatewayError("MODEL_UNAVAILABLE", "Upstream response has no body", 503);
@@ -88,6 +90,7 @@ export function createOpenAICompatibleProvider(config) {
       let buffer = "";
       let contentParts = [];
       let reasoningParts = [];
+      const toolCallsByIndex = new Map();
       let finishReason = null;
       let usage = null;
       let sawDone = false;
@@ -144,6 +147,9 @@ export function createOpenAICompatibleProvider(config) {
           const delta = parsed.choices?.[0]?.delta;
           if (delta?.content) contentParts.push(delta.content);
           if (delta?.reasoning_content) reasoningParts.push(delta.reasoning_content);
+          if (Array.isArray(delta?.tool_calls)) {
+            accumulateToolCallDeltas(toolCallsByIndex, delta.tool_calls);
+          }
           if (parsed.choices?.[0]?.finish_reason) {
             finishReason = parsed.choices[0].finish_reason;
             sseStats.finishReasonReceived = true;
@@ -174,6 +180,9 @@ export function createOpenAICompatibleProvider(config) {
             const delta = parsed.choices?.[0]?.delta;
             if (delta?.content) contentParts.push(delta.content);
             if (delta?.reasoning_content) reasoningParts.push(delta.reasoning_content);
+            if (Array.isArray(delta?.tool_calls)) {
+              accumulateToolCallDeltas(toolCallsByIndex, delta.tool_calls);
+            }
             if (parsed.choices?.[0]?.finish_reason) {
               finishReason = parsed.choices[0].finish_reason;
               sseStats.finishReasonReceived = true;
@@ -198,7 +207,11 @@ export function createOpenAICompatibleProvider(config) {
       // P0-D：内容完整性不确定时返回明确 upstream incomplete/error，
       // 不合成 finish_reason=stop 掩盖异常。
       // 只有在确实收到 finishReason 或 [DONE] 且有内容时才算正常完成。
-      const hasContent = contentParts.length > 0 || reasoningParts.length > 0;
+      const assembledToolCalls = finalizeAccumulatedToolCalls(toolCallsByIndex);
+      const hasContent =
+        contentParts.length > 0 ||
+        reasoningParts.length > 0 ||
+        assembledToolCalls.length > 0;
       const streamCompletedNormally =
         (finishReason !== null || sawDone) &&
         hasContent &&
@@ -234,8 +247,9 @@ export function createOpenAICompatibleProvider(config) {
           index: 0,
           message: {
             role: "assistant",
-            content: contentParts.join(""),
+            content: contentParts.length > 0 ? contentParts.join("") : (assembledToolCalls.length > 0 ? null : ""),
             ...(reasoningParts.length > 0 ? { reasoning_content: reasoningParts.join("") } : {}),
+            ...(assembledToolCalls.length > 0 ? { tool_calls: assembledToolCalls } : {}),
           },
           finish_reason: finishReason ?? "stop",
         }],
@@ -283,6 +297,31 @@ async function readUpstreamChunk(reader, clientSignal) {
 
 /// 构建上游请求体的公共字段；reasoning_effort 仅在配置了时传递（DeepSeek 推理开关）。
 /// agent_loop 设为 "none" 可关闭推理模式，响应从 60-120 秒降到 2-5 秒。
+function accumulateToolCallDeltas(toolCallsByIndex, deltas) {
+  for (const item of deltas) {
+    const idx = Number.isInteger(item?.index) ? item.index : toolCallsByIndex.size;
+    let entry = toolCallsByIndex.get(idx);
+    if (!entry) {
+      entry = {
+        id: "",
+        type: "function",
+        function: { name: "", arguments: "" },
+      };
+      toolCallsByIndex.set(idx, entry);
+    }
+    if (typeof item?.id === "string" && item.id) entry.id = item.id;
+    if (typeof item?.type === "string" && item.type) entry.type = item.type;
+    if (typeof item?.function?.name === "string") entry.function.name += item.function.name;
+    if (typeof item?.function?.arguments === "string") entry.function.arguments += item.function.arguments;
+  }
+}
+
+function finalizeAccumulatedToolCalls(toolCallsByIndex) {
+  return [...toolCallsByIndex.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, entry]) => entry);
+}
+
 function buildUpstreamBody(request) {
   const body = {
     model: request.model,
@@ -293,6 +332,15 @@ function buildUpstreamBody(request) {
   };
   if (request.reasoningEffort) {
     body.reasoning_effort = request.reasoningEffort;
+  }
+  if (Array.isArray(request.tools) && request.tools.length > 0) {
+    body.tools = request.tools;
+  }
+  if (request.toolChoice !== undefined) {
+    body.tool_choice = request.toolChoice;
+  }
+  if (typeof request.parallelToolCalls === "boolean") {
+    body.parallel_tool_calls = request.parallelToolCalls;
   }
   return body;
 }

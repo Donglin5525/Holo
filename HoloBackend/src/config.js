@@ -116,6 +116,15 @@ const DEFAULT_CONFIG = {
       // 不配 reasoning_effort 时推理模型默认全速思考，正文极易被挤空；low 档保正文。
       reasoningEffort: process.env.HOLO_CHAT_REASONING_EFFORT ?? "low",
     },
+    chat_agent: {
+      provider: process.env.HOLO_CHAT_AGENT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+      model: process.env.HOLO_CHAT_AGENT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      temperature: Number(process.env.HOLO_CHAT_AGENT_TEMPERATURE ?? 0.2),
+      maxTokens: Number(process.env.HOLO_CHAT_AGENT_MAX_TOKENS ?? 4096),
+      // 原生 Tool Calling 自由对话双轨新通道（1.2.3+）：默认 low 档兼顾工具选择精准度与自然流式回复耗时，
+      // 严守 DeepSeek 仅限 deepseek-flash 红线，可经 env 独立切换模型与 effort 档位。
+      reasoningEffort: process.env.HOLO_CHAT_AGENT_REASONING_EFFORT ?? "low",
+    },
     analysis: {
       provider: process.env.HOLO_ANALYSIS_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
       model: process.env.HOLO_ANALYSIS_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
