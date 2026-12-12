@@ -72,7 +72,7 @@
       "ids": [
         "update_task"
       ],
-      "summary": "改已有任务，必填 taskKeyword；改什么填什么——改时间填 dueDate（同 create_task），改标题填 title，改优先级填 priority；未提及字段不填。",
+      "summary": "改任务，必填 taskKeyword；按需填 dueDate/title/priority/quadrant/enableReminder。",
       "requiredFields": [
         "taskKeyword"
       ],
@@ -214,7 +214,7 @@
         "query_tasks",
         "query_habits"
       ],
-      "summary": "查询任务或习惯状态。",
+      "summary": "查待办/日程/进度（如明天忙不忙）；按需填 timeScope/queryMode/keyword。",
       "examples": []
     },
     {
