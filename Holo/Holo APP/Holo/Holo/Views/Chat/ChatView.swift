@@ -1363,47 +1363,24 @@ private struct ChatNavBar: View {
     var body: some View {
         #if os(macOS)
         if !showsCloseButton {
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Text("HOLO AI")
-                        .font(.system(size: 12, weight: .semibold))
-                        .tracking(1.2)
-                        .foregroundColor(.holoToolTextSecondary)
-
-                    Spacer()
-
-                    Button(action: onOpenMemory) {
-                        Text("记忆")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.holoToolAction)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .holoHover()
-                    .accessibilityLabel(Text("记忆"))
-                    .accessibilityIdentifier("chat.nav.memoryCenter")
-
-                    Button(action: onOpenSettings) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.holoToolTextSecondary)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .holoHover()
-                    .help(String(localized: "HoloAI 设置"))
-                    .accessibilityIdentifier("chat.nav.aiSettings")
-                    .accessibilityLabel(Text("HoloAI 设置"))
+            HoloMacWorkspaceHeader {
+                HoloMacHeaderTitle(title: String(localized: "AI 对话"))
+            } trailing: {
+                HStack(spacing: 4) {
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "记忆"),
+                        foregroundColor: .holoToolAction,
+                        accessibilityId: "chat.nav.memoryCenter",
+                        action: onOpenMemory
+                    )
+                    HoloMacHeaderIconButton(
+                        systemName: "gearshape",
+                        title: String(localized: "HoloAI 设置"),
+                        accessibilityId: "chat.nav.aiSettings",
+                        action: onOpenSettings
+                    )
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
-
-                HoloHairlineDivider()
             }
-            .background(Color.holoToolBackground)
             .zIndex(1)
         } else {
             standardNavBar

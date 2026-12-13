@@ -342,6 +342,7 @@ struct TaskDetailView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if !os(macOS)
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button {
@@ -356,7 +357,7 @@ struct TaskDetailView: View {
                     .disabled(isSaving)
                 }
 
-                // 破坏性操作收进「⋯」菜单，不常驻编辑视图；macOS 增加「完成 ⌘↩」入口
+                // 破坏性操作收进「⋯」菜单，不常驻编辑视图
                 ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
                     HStack(spacing: 4) {
                         if existingTask != nil {
@@ -384,6 +385,7 @@ struct TaskDetailView: View {
                     }
                 }
             }
+            #endif
             .sheet(isPresented: $showVoiceActionSheet, onDismiss: {
                 syncDraftFromExistingTaskAfterVoiceEdit()
             }) {
@@ -665,6 +667,15 @@ struct TaskDetailView: View {
     // MARK: - 顶部标题
 
     private var headerSection: some View {
+        #if os(macOS)
+        TaskDetailMacHeader(
+            isEmbedded: onBack != nil,
+            hasExistingTask: existingTask != nil,
+            isSaving: isSaving,
+            onDone: { handleBack() },
+            onDelete: { showDeleteTaskAlert = true }
+        )
+        #else
         HStack {
             Spacer()
             Text("任务")
@@ -675,6 +686,7 @@ struct TaskDetailView: View {
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.top, HoloSpacing.sm)
         .padding(.bottom, HoloSpacing.sm)
+        #endif
     }
 
     // MARK: - 未保存修改 / 可保存
@@ -1412,6 +1424,70 @@ struct TaskDetailView: View {
         }
     }
 }
+
+#if os(macOS)
+private struct TaskDetailMacHeader: View {
+    let isEmbedded: Bool
+    let hasExistingTask: Bool
+    let isSaving: Bool
+    let onDone: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isEmbedded {
+                Text(String(localized: "自动保存 · ⌘↩ 收起"))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.holoToolTextSecondary)
+            } else {
+                Text(String(localized: "任务"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.holoToolText)
+            }
+
+            Spacer(minLength: 8)
+
+            if hasExistingTask {
+                Menu {
+                    Button(role: .destructive, action: onDelete) {
+                        Label(String(localized: "删除任务"), systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(isSaving)
+                .accessibilityLabel(String(localized: "更多操作"))
+            }
+
+            if isEmbedded {
+                HoloMacHeaderIconButton(
+                    systemName: "xmark",
+                    title: String(localized: "收起详情 (⌘↩)"),
+                    action: onDone
+                )
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(isSaving)
+            } else {
+                HoloMacHeaderActionButton(
+                    title: String(localized: "完成 ⌘↩"),
+                    action: onDone
+                )
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(isSaving)
+            }
+        }
+        .padding(.horizontal, HoloSpacing.lg)
+        .frame(height: 40)
+    }
+}
+#endif
 
 private struct TaskDetailTrailingToolbar: View {
     let hasExistingTask: Bool

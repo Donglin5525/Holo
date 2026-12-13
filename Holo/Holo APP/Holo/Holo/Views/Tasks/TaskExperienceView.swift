@@ -652,14 +652,15 @@ struct TaskExperienceView: View {
                 }
             },
             trailing: {
-                // macOS：这两个钮落在窗口工具栏里，用工具栏自己的无边框样式
+                // macOS：注入统一纸本顶栏右侧，使用纯暖墨图标风格
                 #if os(macOS)
-                Button {
+                HoloMacHeaderIconButton(
+                    systemName: "magnifyingglass",
+                    title: String(localized: "搜索任务 (⌘F)"),
+                    accessibilityId: "tasks.search"
+                ) {
                     showSearchView = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
                 }
-                .accessibilityLabel(String(localized: "搜索任务"))
                 moreMenu
                 #else
                 HStack(spacing: HoloSpacing.xs) {
@@ -786,6 +787,10 @@ struct TaskExperienceView: View {
         } label: {
             #if os(macOS)
             Image(systemName: "ellipsis")
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundColor(.holoToolTextSecondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
                 .accessibilityLabel(String(localized: "更多"))
             #else
             Image(systemName: "ellipsis")
@@ -797,6 +802,12 @@ struct TaskExperienceView: View {
                 .contentShape(Rectangle())
             #endif
         }
+        #if os(macOS)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .holoHover()
+        #endif
     }
 
     /// 菜单内切换三视图：历史范围切走时显式切回全部未完成并提示（§3.3）

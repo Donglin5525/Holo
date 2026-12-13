@@ -181,12 +181,22 @@ struct HoloSidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            #if os(macOS)
+            // 隐藏系统标题栏后，为左上角红黄绿窗口按钮预留呼吸区并支持拖拽窗口
+            HoloMacWindowDragArea()
+                .frame(height: HoloMacHeaderMetrics.sidebarTrafficLightInset)
+            #endif
+
             if isRail {
                 railHeader
             } else {
                 brandHeader
                     .padding(.horizontal, HoloSpacing.md)
+                    #if os(macOS)
+                    .padding(.top, 6)
+                    #else
                     .padding(.top, 18)
+                    #endif
                     .padding(.bottom, 10)
             }
 

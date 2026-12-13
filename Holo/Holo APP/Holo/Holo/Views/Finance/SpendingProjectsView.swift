@@ -34,19 +34,17 @@ struct SpendingProjectsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-            // macOS：页签名在窗口工具栏的分段控件里；「添加」进窗口工具栏，页内不占标题行
+            // macOS：「添加」注入父级 HoloMacWorkspaceHeader 右侧
             #if os(macOS)
             Color.clear
                 .frame(width: 0, height: 0)
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            showAdd = true
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel(String(localized: "添加固定支出"))
-                        .accessibilityIdentifier("finance.addSpendingProject")
+                .holoMacHeaderTrailing(token: "finance.spending") {
+                    HoloMacHeaderIconButton(
+                        systemName: "plus",
+                        title: String(localized: "添加固定支出"),
+                        accessibilityId: "finance.addSpendingProject"
+                    ) {
+                        showAdd = true
                     }
                 }
             #else

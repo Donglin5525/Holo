@@ -92,36 +92,32 @@ struct TasksView: View {
         ZStack {
             Color.holoBackground.ignoresSafeArea()
 
-            Group {
-                switch selectedTab {
-                case .stats:
-                    if taskExperienceV2Enabled {
-                        TaskExperienceStatsView(repository: repository, onBack: { close() })
-                    } else {
-                        TaskStatsView(repository: repository, onBack: { close() })
+            #if os(macOS)
+            HoloMacWorkspaceHeaderContainer(
+                leading: {
+                    HoloMacHeaderUnderlineTabs(
+                        items: TodoTab.allCases.map { ($0, $0.displayName) },
+                        selection: $selectedTab,
+                        accessibilityIdPrefix: "tasks.viewPicker"
+                    )
+                },
+                fallbackTrailing: {
+                    if selectedTab == .anniversary {
+                        HoloMacHeaderActionButton(
+                            title: String(localized: "新建纪念日"),
+                            systemName: "plus",
+                            accessibilityId: "mac.anniversary.addButton"
+                        ) {
+                            NotificationCenter.default.post(name: .anniversaryRequestAdd, object: nil)
+                        }
                     }
-                case .tasks:
-                    if taskExperienceV2Enabled {
-                        TaskExperienceView(
-                            repository: repository,
-                            onBack: { close() },
-                            searchTrigger: searchTrigger,
-                            session: presentationSession
-                        )
-                    } else {
-                        TaskListView(
-                            repository: repository,
-                            onBack: { close() },
-                            onFilterChanged: { selectedTaskFilter = $0 },
-                            searchTrigger: searchTrigger,
-                            onAddRequested: { showAddTask = true }
-                        )
-                    }
-                case .anniversary:
-                    AnniversaryListView(onBack: { close() })
                 }
+            ) {
+                tabContent
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #else
+            tabContent
+            #endif
 
             // 新增主行动（2026-10-12 视觉改版）：本模块唯一橙色焦点，
             // 独立悬浮右下，不再作为第 4 槽嵌进底部 Tab 栏
@@ -178,8 +174,7 @@ struct TasksView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if isExpandedWidth {
-                // macOS：三个视图的切换放进窗口工具栏的分段控件（见下方 .toolbar），
-                // 不再在内容区顶部占一行
+                // macOS：三个视图的切换已统一并入 HoloMacWorkspaceHeader 单行纸本顶栏
                 #if os(macOS)
                 EmptyView()
                 #else
@@ -187,33 +182,6 @@ struct TasksView: View {
                 #endif
             }
         }
-        #if os(macOS)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker(String(localized: "视图"), selection: $selectedTab) {
-                    ForEach(TodoTab.allCases, id: \.self) { tab in
-                        Text(tab.displayName).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityIdentifier("tasks.viewPicker")
-            }
-
-            if selectedTab == .anniversary {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        NotificationCenter.default.post(name: .anniversaryRequestAdd, object: nil)
-                    } label: {
-                        Label(String(localized: "新建纪念日"), systemImage: "plus")
-                    }
-                    .help(String(localized: "新建纪念日 (⌘N)"))
-                    .accessibilityIdentifier("mac.anniversary.addButton")
-                }
-            }
-        }
-        #endif
         .sheet(isPresented: $showAddTask) {
             Group {
                 if taskExperienceV2Enabled {
@@ -233,6 +201,40 @@ struct TasksView: View {
 
     /// 纪念日深链（小组件 + 通知提醒）：切到纪念日 Tab 并消费目标。
     /// 任务详情目标仍由 TaskListView.handleDeepLink() 消费，这里只处理纪念日。
+    @ViewBuilder
+    private var tabContent: some View {
+        Group {
+            switch selectedTab {
+            case .stats:
+                if taskExperienceV2Enabled {
+                    TaskExperienceStatsView(repository: repository, onBack: { close() })
+                } else {
+                    TaskStatsView(repository: repository, onBack: { close() })
+                }
+            case .tasks:
+                if taskExperienceV2Enabled {
+                    TaskExperienceView(
+                        repository: repository,
+                        onBack: { close() },
+                        searchTrigger: searchTrigger,
+                        session: presentationSession
+                    )
+                } else {
+                    TaskListView(
+                        repository: repository,
+                        onBack: { close() },
+                        onFilterChanged: { selectedTaskFilter = $0 },
+                        searchTrigger: searchTrigger,
+                        onAddRequested: { showAddTask = true }
+                    )
+                }
+            case .anniversary:
+                AnniversaryListView(onBack: { close() })
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private func handleDeepLink() {
         guard let target = deepLinkState.pendingTarget else { return }
         switch target {

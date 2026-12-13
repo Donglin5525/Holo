@@ -66,6 +66,7 @@ struct HoloMacApp: App {
                 DeepLinkState.shared.handle(url: url)
             }
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .commands {
             // 应用菜单「设置…」（⌘,）：直达双栏纸本设置页

@@ -147,15 +147,13 @@ struct FinanceAnalysisView: View {
 
     private var headerView: some View {
         #if os(macOS)
-        // macOS：统计是侧边栏一级页面，没有「返回」；时间范围胶囊进窗口工具栏
+        // macOS：时间范围胶囊注入父级 HoloMacWorkspaceHeader 右侧
         Color.clear
             .frame(width: 0, height: 0)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    TimeRangeLabel(state: state, isCompactHeader: true) {
-                        withAnimation(HoloAnimation.standard) {
-                            showTimeFilterBlock.toggle()
-                        }
+            .holoMacHeaderTrailing(token: "finance.analysis") {
+                TimeRangeLabel(state: state, isCompactHeader: true) {
+                    withAnimation(HoloAnimation.standard) {
+                        showTimeFilterBlock.toggle()
                     }
                 }
             }

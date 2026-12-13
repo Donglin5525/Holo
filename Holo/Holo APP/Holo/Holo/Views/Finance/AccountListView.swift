@@ -84,19 +84,17 @@ struct AccountListView: View {
                 #if os(macOS)
                 Color.clear
                     .frame(width: 0, height: 0)
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button {
-                                if pageMode == .accounts {
-                                    showAddAccount = true
-                                } else {
-                                    showAddProject = true
-                                }
-                            } label: {
-                                Image(systemName: "plus")
+                    .holoMacHeaderTrailing(token: "finance.accounts.\(pageMode == .accounts ? "accounts" : "projects")") {
+                        HoloMacHeaderIconButton(
+                            systemName: "plus",
+                            title: pageMode == .accounts ? String(localized: "添加账户") : String(localized: "新建项目"),
+                            accessibilityId: pageMode == .accounts ? "finance.addAccount" : "finance.addProject"
+                        ) {
+                            if pageMode == .accounts {
+                                showAddAccount = true
+                            } else {
+                                showAddProject = true
                             }
-                            .accessibilityLabel(pageMode == .accounts ? String(localized: "添加账户") : String(localized: "新建项目"))
-                            .accessibilityIdentifier(pageMode == .accounts ? "finance.addAccount" : "finance.addProject")
                         }
                     }
                 #else

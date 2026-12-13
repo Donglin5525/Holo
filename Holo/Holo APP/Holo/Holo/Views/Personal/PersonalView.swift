@@ -193,7 +193,13 @@ struct PersonalView: View {
     /// iPad 宽屏与竖屏 834pt 双栏纸本个人页：左栏菜单 + 右栏直出子页
     private var paperSplitRoot: some View {
         let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: personalContentWidth ?? 834)
-        return HStack(spacing: 0) {
+        return VStack(spacing: 0) {
+            #if os(macOS)
+            HoloMacWorkspaceHeader {
+                HoloMacHeaderTitle(title: String(localized: "个人"))
+            }
+            #endif
+            HStack(spacing: 0) {
             VStack(spacing: 0) {
                 // macOS：「个人」在窗口标题栏；设置在侧边栏（⌘,），左栏直接从内容开始，
                 // 不再与右栏的子页刊头叠两个大标题
@@ -246,6 +252,7 @@ struct PersonalView: View {
             .id(selectedSplitPane)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.holoToolBackground.ignoresSafeArea())
+        }
         }
         .background(Color.holoToolBackground.ignoresSafeArea())
     }

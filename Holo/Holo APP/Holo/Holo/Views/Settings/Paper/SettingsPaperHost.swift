@@ -385,7 +385,13 @@ struct SettingsPaperHost: View {
     /// iPad 宽屏与竖屏 834pt 纸本双栏：左列 6 组无卡属性导航 + 右栏直出选中子页
     private var splitPaperLayout: some View {
         let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: settingsContentWidth ?? 834)
-        return HStack(spacing: 0) {
+        return VStack(spacing: 0) {
+            #if os(macOS)
+            HoloMacWorkspaceHeader {
+                HoloMacHeaderTitle(title: String(localized: "设置"))
+            }
+            #endif
+            HStack(spacing: 0) {
             VStack(spacing: 0) {
                 // macOS：「设置」在窗口标题栏，左栏直接从账号条开始
                 #if !os(macOS)
@@ -412,6 +418,7 @@ struct SettingsPaperHost: View {
             .id(selectedSplitRoute)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.holoToolBackground.ignoresSafeArea())
+        }
         }
     }
 

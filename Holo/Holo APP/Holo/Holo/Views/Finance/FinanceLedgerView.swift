@@ -509,18 +509,16 @@ struct FinanceLedgerView: View {
     /// 原顶栏的日历入口移到读数行「11 月 ▾」，「今」移到读数行右侧文字链接
     private var headerView: some View {
         #if os(macOS)
-        // macOS：「账本」这个页签名在窗口工具栏的分段控件里；页内不再占一行标题，
-        // 桌面端无截图记账能力，工具栏仅保留搜索。
+        // macOS：搜索钮注入父级 HoloMacWorkspaceHeader 右侧
         Color.clear
             .frame(width: 0, height: 0)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        showSearch = true
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .accessibilityLabel(String(localized: "搜索"))
+            .holoMacHeaderTrailing(token: "finance.ledger") {
+                HoloMacHeaderIconButton(
+                    systemName: "magnifyingglass",
+                    title: String(localized: "搜索账单 (⌘F)"),
+                    accessibilityId: "finance.ledger.search"
+                ) {
+                    showSearch = true
                 }
             }
         #else

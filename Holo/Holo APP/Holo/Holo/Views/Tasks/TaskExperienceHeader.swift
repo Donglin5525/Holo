@@ -68,24 +68,23 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     }
 
     #if os(macOS)
-    /// macOS：操作钮（范围侧栏 / 搜索 / 更多）进窗口工具栏，内容区从范围行开始。
-    /// 四象限视图下的大标题「任务」不显示（窗口标题已是「任务」，范围切换走工具栏
-    /// 左侧的侧栏按钮）；列表 / 时间轴的大标题是「当前范围名 ▾」下拉，有功能，保留。
+    /// macOS：操作钮（搜索 / 更多 / 四象限范围侧栏）统一注入父级 HoloMacWorkspaceHeader 右侧，
+    /// 不再走系统窗口工具栏 .toolbar。
     private var macBody: some View {
-        // 可见内容（范围名 / 视图切换）已迁到 TaskMacSubHeader（分栏之上的整宽子页头），
-        // 这里只负责把搜索 / 更多 / 侧栏钮注入窗口工具栏；侧栏钮槽位恒占位，右侧三钮位置不随视图变
         Color.clear
             .frame(height: 0)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
+            .holoMacHeaderTrailing(token: "tasks-\(showsSidebarButton)") {
+                HStack(spacing: 4) {
                     trailing()
-                    HoloIconButton(systemName: "sidebar.right", title: "范围与待确认", showsSurface: false) {
-                        onToggleScope()
+                    if showsSidebarButton {
+                        HoloMacHeaderIconButton(
+                            systemName: "sidebar.right",
+                            title: String(localized: "范围与待确认"),
+                            accessibilityId: "tasks.sidebar"
+                        ) {
+                            onToggleScope()
+                        }
                     }
-                    .accessibilityIdentifier("tasks.sidebar")
-                    .opacity(showsSidebarButton ? 1 : 0)
-                    .disabled(!showsSidebarButton)
-                    .accessibilityHidden(!showsSidebarButton)
                 }
             }
     }

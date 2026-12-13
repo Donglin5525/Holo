@@ -111,9 +111,22 @@ struct DailyKanbanView: View {
 
                 VStack(spacing: 0) {
                     if useNewToday {
-                        // macOS：「今天」是侧边栏一级页面，没有「返回」；标题在窗口标题栏，
-                        // 日期在侧边栏品牌区，页内不再占一行
-                        #if !os(macOS)
+                        #if os(macOS)
+                        HoloMacWorkspaceHeader {
+                            HoloMacHeaderTitle(
+                                title: String(localized: "今天"),
+                                subtitle: todayString
+                            )
+                        } trailing: {
+                            HoloMacHeaderActionButton(
+                                title: String(localized: "记一句 / 问 Holo"),
+                                systemName: "square.and.pencil",
+                                accessibilityId: "today.quickCapture"
+                            ) {
+                                showCaptureSheet = true
+                            }
+                        }
+                        #else
                         HStack(alignment: .center, spacing: 8) {
                             Button { dismiss() } label: {
                                 Image(systemName: "chevron.left")
@@ -171,21 +184,9 @@ struct DailyKanbanView: View {
                     }
                 }
 
-                // 底部渐隐遮罩 + 撤回/回执轻提示 + 悬浮快记圆钮（macOS 走顶部工具栏，不放悬浮丸子）
+                // 底部渐隐遮罩 + 撤回/回执轻提示 + 悬浮快记圆钮（macOS 走顶部纸本栏，不放悬浮丸子）
                 bottomFloatingOverlay
             }
-            #if os(macOS)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showCaptureSheet = true
-                    } label: {
-                        Label("记一句 / 问 Holo", systemImage: "square.and.pencil")
-                    }
-                    .help("快速记录或向 Holo 提问")
-                }
-            }
-            #endif
             #if canImport(UIKit)
             .toolbar(.hidden, for: .navigationBar)
             #endif

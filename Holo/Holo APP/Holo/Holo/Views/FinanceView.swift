@@ -110,6 +110,35 @@ struct FinanceView: View {
 
     // MARK: - Body
 
+    @ViewBuilder
+    private var financeTabBody: some View {
+        switch selectedTab {
+        case .accounts:
+            AccountListView(
+                onBack: { close() },
+                externalAddRequest: $showAddAccount
+            )
+        case .analysis:
+            FinanceAnalysisView(
+                state: analysisState,
+                selectedTab: $selectedAnalysisTab,
+                onBack: { close() },
+                externalDeepLink: $analysisDeepLink
+            )
+        case .ledger:
+            FinanceLedgerView(
+                calendarState: calendarState,
+                onBack: { close() },
+                showAddTransaction: $showAddTransaction,
+                searchTrigger: searchTrigger
+            )
+        case .spending:
+            SpendingProjectsView(onBack: { close() })
+        case .settings:
+            FinanceSettingsView(onBack: { close() })
+        }
+    }
+
     var body: some View {
         ZStack {
             Color.holoToolBackground.ignoresSafeArea()
@@ -139,31 +168,22 @@ struct FinanceView: View {
                             }
                         )
                     } else {
-                        switch selectedTab {
-                        case .accounts:
-                            AccountListView(
-                                onBack: { close() },
-                                externalAddRequest: $showAddAccount
-                            )
-                        case .analysis:
-                            FinanceAnalysisView(
-                                state: analysisState,
-                                selectedTab: $selectedAnalysisTab,
-                                onBack: { close() },
-                                externalDeepLink: $analysisDeepLink
-                            )
-                    case .ledger:
-                        FinanceLedgerView(
-                            calendarState: calendarState,
-                            onBack: { close() },
-                            showAddTransaction: $showAddTransaction,
-                            searchTrigger: searchTrigger
-                        )
-                        case .spending:
-                            SpendingProjectsView(onBack: { close() })
-                        case .settings:
-                            FinanceSettingsView(onBack: { close() })
+                        #if os(macOS)
+                        HoloMacWorkspaceHeaderContainer(
+                            leading: {
+                                HoloMacHeaderUnderlineTabs(
+                                    items: FinanceTab.allCases.map { ($0, $0.displayName) },
+                                    selection: $selectedTab,
+                                    accessibilityIdPrefix: "finance.viewPicker"
+                                )
+                            },
+                            fallbackTrailing: { EmptyView() }
+                        ) {
+                            financeTabBody
                         }
+                        #else
+                        financeTabBody
+                        #endif
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -199,8 +219,7 @@ struct FinanceView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if isExpandedWidth, evidenceReviewDeepLink == nil {
-                // macOS：五个页签的切换放进窗口工具栏的分段控件（见下方 .toolbar），
-                // 不再在内容区顶部占一行
+                // macOS：五个页签已统一并入 HoloMacWorkspaceHeader 单行纸本顶栏
                 #if os(macOS)
                 EmptyView()
                 #else
@@ -208,23 +227,6 @@ struct FinanceView: View {
                 #endif
             }
         }
-        #if os(macOS)
-        .toolbar {
-            if evidenceReviewDeepLink == nil {
-                ToolbarItem(placement: .principal) {
-                    Picker(String(localized: "视图"), selection: $selectedTab) {
-                        ForEach(FinanceTab.allCases, id: \.self) { tab in
-                            Text(tab.displayName).tag(tab)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityIdentifier("finance.viewPicker")
-                }
-            }
-        }
-        #endif
         .overlay(alignment: .bottomTrailing) {
             // 「记一笔」只在账本/账户两个页有语义；统计/固定支出/设置页
             // 各有自己的新增入口，且设置页内容会延伸到 FAB 区域造成遮挡。
