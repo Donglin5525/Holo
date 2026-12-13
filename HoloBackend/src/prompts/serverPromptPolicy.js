@@ -62,6 +62,7 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   matter_reconciliation: "matter_reconciliation",
   goal_workshop: "goal_workshop",
   matter_execution_plan: "matter_execution_plan",
+  task_starter: "task_starter",
   today_relief_plan: "today_relief_plan",
   // HoloAI「一个发现」两阶段（2026-10-23）：专用控制器调用，通用 chat 显式拒绝
   discovery_candidate_v1: "discovery_candidate_v1",

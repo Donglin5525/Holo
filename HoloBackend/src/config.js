@@ -461,6 +461,18 @@ const DEFAULT_CONFIG = {
         perDay: Number(process.env.HOLO_TASK_EXECUTION_REQUESTS_PER_DAY ?? 80),
       },
     },
+    // 任务「帮我起个头」（2026-12-13 个人小事与破拖延助理）：单轮 JSON 契约（draft / micro_step / need_context）。
+    task_starter: {
+      provider: process.env.HOLO_TASK_STARTER_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+      model: process.env.HOLO_TASK_STARTER_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      temperature: Number(process.env.HOLO_TASK_STARTER_TEMPERATURE ?? 0.3),
+      maxTokens: Number(process.env.HOLO_TASK_STARTER_MAX_TOKENS ?? 1200),
+      reasoningEffort: process.env.HOLO_TASK_STARTER_REASONING_EFFORT ?? "none",
+      requestLimits: {
+        perMinute: Number(process.env.HOLO_TASK_STARTER_REQUESTS_PER_MINUTE ?? 12),
+        perDay: Number(process.env.HOLO_TASK_STARTER_REQUESTS_PER_DAY ?? 80),
+      },
+    },
     // 情境向量：独立 purpose，不沿用 thought_embedding 的「正文已审核」假设（§7.2）；
     // 端点对 personal_context_embedding 强制先过 moderation。
     personal_context_embedding: {

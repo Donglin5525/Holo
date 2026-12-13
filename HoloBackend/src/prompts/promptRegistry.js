@@ -90,6 +90,8 @@ const PROMPT_VERSIONS = {
   goal_workshop: 2, // v2: 目标闭环扩展（resultSource/fundSchedule/budget/constraints/reviewCadenceDays + 授权候选引用）；v1: 分阶段会话契约首版
   // 任务分步推进提案（2026-09-25 实施规格 §6.4）：proposal/clarification/cannotHelp 契约首版
   matter_execution_plan: 2,
+  // 任务「帮我起个头」（2026-12-13 个人小事与破拖延助理）：draft / micro_step / need_context 三类 JSON 契约首版
+  task_starter: 1,
   // 「今天减负」当日安排整理（2026-10-03 实施方案 §11）：proposal/clarification/cannotHelp 契约首版
   today_relief_plan: 1,
   // HoloAI「一个发现」两阶段（2026-10-23 实施包 05）。

@@ -3389,6 +3389,9 @@ function quotaTypeForPurpose(purpose) {
   // 2026-10-18 起独立成 taskSplit 月池（免费 5/月、Plus 100/月），
   // 客户端以会话稳定 usageActionId 计量——一次拆解（含澄清追问/修复重试）只扣一次。
   if (purpose === "matter_execution_plan") return QUOTA_TYPES.taskSplit;
+  // 任务「帮我起个头」（2026-12-13 个人小事与破拖延助理）：用户按需点击触发，归 chat 额度池；
+  // 本地积灰筛选与改天/归档零模型调用，客户端按任务+材料指纹复用缓存。
+  if (purpose === "task_starter") return QUOTA_TYPES.chat;
   // 「今天减负」当日安排整理（2026-10-03 方案 §11.4）：用户主动触发，归 chat 额度池；
   // 采用/手动操作/继续步骤调用 AI 为 0（客户端只有整理生成走本 purpose）。
   if (purpose === "today_relief_plan") return QUOTA_TYPES.chat;
