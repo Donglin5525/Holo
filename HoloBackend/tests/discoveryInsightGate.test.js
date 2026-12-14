@@ -109,19 +109,26 @@ test("检查3 槽位语法：完整槽位旁有残缺、嵌套或孤立括号时
   }
 });
 
-test("检查4 复述启发式：方向词+无连接词+criteria不足拒；有推测词或criteria达标过", () => {
+test("检查4 结构化加分维度：criteria 不足拒、达标过（已移除机械关键词复述启发式）", () => {
   const p = packet();
-  const restatement = selected({
+  const insufficient = selected({
     angleKey: "finance-dining×trend",
     insight: "你餐饮支出增加了。",
     criteria: ["D3"],
     evidence: [{ refId: "f_late_night", template: "无空位" }],
   });
-  assert.equal(evaluateInsightDraft(restatement, p).reason, "restatement");
-  const withSpeculation = selected({ ...restatement, criteria: ["D2", "D3"], insight: "你餐饮支出增加了，可能与加班有关。" });
-  assert.equal(evaluateInsightDraft(withSpeculation, p).ok, true);
-  const withTwoCriteria = selected({ ...restatement, criteria: ["D1", "D3"] });
+  assert.equal(evaluateInsightDraft(insufficient, p).reason, "criteria");
+  const withTwoCriteria = selected({ ...insufficient, criteria: ["D1", "D3"] });
   assert.equal(evaluateInsightDraft(withTwoCriteria, p).ok, true);
+});
+
+test("定量数字纪律升级：放行自然中文日常用语，拦截真正统计数字", () => {
+  for (const natural of ["一个人待着反而更专注", "一会儿就忘了打卡", "周二和周三晚间常断签", "一般都在饭后买咖啡", "一直想早睡但总推迟", "一半心思还在工作上"]) {
+    assert.equal(containsNumerals(natural), false, `不应误杀自然中文: ${natural}`);
+  }
+  for (const quant of ["最近三周都在晚睡", "昨晚只睡了六小时", "多喝了两杯咖啡", "本月多花了500元", "占了几分之几"]) {
+    assert.equal(containsNumerals(quant), true, `应拦截统计数字: ${quant}`);
+  }
 });
 
 test("检查5 角度去重：recentTopics 与 rejectedAngles 命中拒", () => {
