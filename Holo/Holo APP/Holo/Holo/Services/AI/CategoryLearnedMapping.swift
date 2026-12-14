@@ -69,6 +69,26 @@ enum CategoryLearnedMapping {
         logger.info("学习映射：\(key) → \(value)")
     }
 
+    /// 手动记账同一名称归入同一分类达到此次数后自动沉淀进记忆
+    static let manualRepeatThreshold = 2
+
+    /// 判断一段手动输入的交易名称是否适合作为自动学习锚点
+    static func isEligibleManualAnchor(
+        _ rawText: String,
+        categoryName: String,
+        subName: String
+    ) -> Bool {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return false }
+        // 纯数字或金额字符串不学
+        let digitsOnly = trimmed.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) || $0 == "." }
+        guard !digitsOnly else { return false }
+        let lowered = trimmed.lowercased()
+        guard lowered != categoryName.lowercased(),
+              lowered != subName.lowercased() else { return false }
+        return true
+    }
+
     /// 查找学习映射
     /// 两级匹配：精确匹配 → 归纳模式匹配
     /// - Parameters:
@@ -511,6 +531,26 @@ enum CategoryLearnedMapping {
     }
 
     // MARK: 归纳规则管理
+
+    /// 所有记忆规则总数（精确映射 + 包含/前后缀规则）
+    static func totalRuleCount() -> Int {
+        listAll().count + listInductionRules().count
+    }
+
+    /// 检查手动记账习惯：同一名称重复归入同一分类 ≥ 2 次时自动沉淀进分类记忆
+    static func recordManualHabitIfQualified(
+        note: String,
+        type: TransactionType,
+        targetPrimary: String,
+        targetSub: String
+    ) {
+        CategoryLearningStore.shared.recordManualHabitIfQualified(
+            note: note,
+            type: type,
+            targetPrimary: targetPrimary,
+            targetSub: targetSub
+        )
+    }
 
     /// 获取所有归纳规则
     static func listInductionRules() -> [InductionRule] {

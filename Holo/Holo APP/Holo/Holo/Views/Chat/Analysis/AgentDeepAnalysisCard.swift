@@ -68,14 +68,43 @@ struct AgentDeepAnalysisCard: View {
     var onScopeChange: ((AgentScopeChangePreset) -> Void)? = nil
     /// 暂停态「立即继续」回调；nil 时按钮不显示（详情页等场景）。
     var onResumePaused: (() -> Void)? = nil
+    /// 运行态「停止」回调（方案 A 纸本编目脉络底部按钮）。
+    var onStop: (() -> Void)? = nil
+    /// 失败/中断态「重新分析」回调。
+    var onRetry: (() -> Void)? = nil
 
     var body: some View {
         if message.isStreaming {
-            // 分析中：loading 卡片
-            loadingCard
+            if let trace = message.agentExecutionTrace {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let rootQuestion = message.continuationRootQuestion {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrowshape.turn.up.left.fill")
+                                .font(.system(size: 9, weight: .semibold))
+                            Text(String(localized: "追问自报告「\(rootQuestion)」"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundColor(Color.holoFollowUpTint)
+                    }
+                    AgentExecutionTrailView(trace: trace, onStop: onStop)
+                }
+            } else {
+                // 旧消息或无轨迹时保持既有 loading 卡片兜底
+                loadingCard
+            }
         } else if message.metadataState == .loaded, let result = message.agentResult {
-            // 已加载且有结果：真实卡片
-            realCard(result: result)
+            if result.failure != nil, let trace = result.executionTrace ?? message.agentExecutionTrace {
+                // 失败/中断态：用方案 A 纸本脉络标明停在第几步与缺失数据，并提供重新分析入口
+                AgentExecutionTrailView(trace: trace, onRetry: onRetry)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let trace = result.executionTrace ?? message.agentExecutionTrace {
+                        AgentExecutionTrailView(trace: trace)
+                    }
+                    realCard(result: result)
+                }
+            }
         } else if message.metadataState == .unloaded || message.metadataState == .loading {            // 元数据加载中：占位
             placeholderCard
         }

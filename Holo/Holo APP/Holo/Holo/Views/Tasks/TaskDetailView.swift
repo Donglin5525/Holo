@@ -240,7 +240,18 @@ struct TaskDetailView: View {
                             // 来源想法紧跟标题：想法转来的任务标题常被改写，
                             // 原话是高频查看项，不能压在属性设置之后
                             if let thought = existingTask?.sourceThought {
-                                sourceThoughtSection(thought)
+                                TaskDetailSourceThoughtRow(
+                                    thought: thought,
+                                    sourceTextSnippet: existingTask?.sourceTextSnippet,
+                                    onTap: {
+                                        let thoughtId = thought.id
+                                        HapticManager.selection()
+                                        dismiss()
+                                        DispatchQueue.main.async {
+                                            DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: thoughtId))
+                                        }
+                                    }
+                                )
                             }
 
                             // 专注（2026-12-04）：累计次数与时长、开始按钮；只对已创建的任务显示
@@ -1106,64 +1117,6 @@ struct TaskDetailView: View {
             saveErrorMessage = error.localizedDescription
             showSaveErrorAlert = true
         }
-    }
-
-    // MARK: - 来源想法（只读追溯）
-
-    @ViewBuilder
-    private func sourceThoughtSection(_ thought: Thought) -> some View {
-        VStack(spacing: 8) {
-            Button {
-                let thoughtId = thought.id
-                HapticManager.selection()
-                dismiss()
-                // 先关闭任务详情，再交给 HomeView 切到想法模块并打开这条想法。
-                DispatchQueue.main.async {
-                    DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: thoughtId))
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "lightbulb")
-                        .font(.system(size: 16))
-                        .foregroundColor(.holoPrimary)
-                        .frame(width: 24)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("来自想法")
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextSecondary)
-                        Text(thought.firstLine ?? String(thought.content.prefix(30)))
-                            .font(.holoCaption)
-                            .foregroundColor(.holoTextPrimary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.holoTextSecondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            // 选中文字转任务时保留的原文选区（任务标题后来改过时仍可追溯来源句）
-            if let snippet = existingTask?.sourceTextSnippet, !snippet.isEmpty {
-                Text("原文：\(snippet)")
-                    .font(.holoCaption)
-                    .foregroundColor(.holoTextSecondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .background(Color.holoBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 14)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
     }
 
     private var autosaveHint: some View {

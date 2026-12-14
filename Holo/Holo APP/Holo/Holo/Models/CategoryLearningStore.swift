@@ -420,6 +420,64 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         return fresh.count
     }
 
+    /// 检查某手动交易的名称在历史中是否已稳定归入同一分类（≥ 2 次），满足则自动沉淀学习映射
+    func recordManualHabitIfQualified(
+        note: String,
+        type: TransactionType,
+        targetPrimary: String,
+        targetSub: String
+    ) {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard CategoryLearnedMapping.isEligibleManualAnchor(
+            trimmed,
+            categoryName: targetPrimary,
+            subName: targetSub
+        ) else { return }
+
+        let targetValue = "\(targetPrimary)|\(targetSub)"
+        let normalized = trimmed.lowercased()
+        let key = "\(type.rawValue)||\(normalized)"
+
+        // 已精确映射到同一目标，直接跳过
+        if cachedMappings()[key] == targetValue { return }
+
+        context.perform { [weak self] in
+            guard let self else { return }
+            let request = Transaction.fetchRequest()
+            request.predicate = NSPredicate(
+                format: "deletedAt == nil AND type == %@ AND note != nil",
+                type.rawValue
+            )
+            request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
+            let rows = (try? self.context.fetch(request)) ?? []
+
+            var sameNoteCount = 0
+            var sameTargetCount = 0
+            for row in rows {
+                let rowNote = row.note?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                guard rowNote == normalized else { continue }
+                guard let category = row.category,
+                      ![FinancePendingCategory.currentName, FinancePendingCategory.legacyName].contains(category.name),
+                      let names = self.resolveCategoryNames(in: self.context, category: category)
+                else { continue }
+
+                sameNoteCount += 1
+                let rowSub = names.sub ?? names.primary
+                if names.primary == targetPrimary && rowSub == targetSub {
+                    sameTargetCount += 1
+                }
+                if sameNoteCount >= 5 { break }
+            }
+
+            // 最近同名称记录中，目标分类出现 ≥ 2 次且占半数以上 → 自动沉淀为分类记忆
+            if sameTargetCount >= CategoryLearnedMapping.manualRepeatThreshold,
+               sameTargetCount * 2 >= sameNoteCount {
+                self.upsertMappings([key: targetValue])
+                self.logger.info("手动习惯自动学习：\(trimmed) → \(targetPrimary)/\(targetSub)（命中 \(sameTargetCount)/\(sameNoteCount) 次）")
+            }
+        }
+    }
+
     /// 在指定上下文内解析分类层级名（一级返回 primary；二级查父级补 primary）
     private func resolveCategoryNames(
         in context: NSManagedObjectContext,
