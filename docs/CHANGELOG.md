@@ -447,6 +447,10 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS + iPadOS**: 根治健康等 5 模块 7 页面「左右滑动切天」手势中断导致内容偏移且彻底卡死（2026-12-14；纯客户端，零 CoreData 模型与后端改动）
+  - **根因**：共用切天容器 `DaySwipeContainer` 将实时拖拽偏移与锁定状态存放在 `@State` 中，且直接把 `.allowsHitTesting(!isSwiping)` 挂在无触控底座的 `content()` 上；当横向拖动中途被系统打断（边缘手势、切后台、弹窗或内部滚动抢占）而未触发 `onEnded` 时，内容区会永久停在偏移状态并同时锁死点击、滚动与后续手势通道，常驻模块（健康首页、财务账本）返回首页重进亦无法恢复。
+  - **修法**：① 拖拽瞬时状态迁入 `@GestureState`（`DaySwipeDragSession`），手势被任何原因取消时由系统框架保证自动归零；② 外层补齐稳定 `ZStack` 触控底座并固定命名坐标系，仅屏蔽子控件点击防误触而不关闭容器手势通道，回弹阶段不再锁死交互；③ 过渡动画改为可取消 `Task`，并在 `scenePhase != .active`、`holoMotionSurfaceIsActive == false` 及 `onDisappear` 时强制复位。覆盖健康（首页/指标详情）、财务（账本/分析）、习惯回顾、任务统计、专注统计共 7 个页面。
+  - **验证**：`HorizontalGestureLockTests` 16/16 真绿通过（含新增 3 条手势锁定、子手势让位及中断复位用例），审美守门 0 新增违例。
 - **iOS 17 模块「返回」、Holo AI「关闭」及页内按钮失灵根治（2026-12-11；纯客户端，零 CoreData 模型与后端改动，随 1.2.2 构建 67 归档）**
   - **根因**：全屏左缘右滑手势层（`SwipeBackModifier`、`EdgeSwipeBack`）以及挂载在 window 上仅作 bounds 锚点的横滑手势层（想法侧栏 `SidebarOpenPanModifier` / `SidebarClosePanModifier`、卡片左滑 `SwipeActionView` / `TaskPaperSwipeRow`）在整屏铺开 `UIViewRepresentable` / `UIViewControllerRepresentable` 并依赖子视图 `hitTest` 返回 `nil` 穿透触摸；在 iOS 17 上 SwiftUI 的 `PlatformViewHost` 不会随子视图 `hitTest == nil` 穿透，导致整屏点击（含五个模块主页返回、Holo AI 关闭与开启授权、任务列表/时间轴切换）全部被吞掉。
   - **修法**：① 将两套左缘右滑覆盖层（`SwipeBackModifier`、`EdgeSwipeBack`）约束在左缘 20pt 条带内（禁用时不挂载），手势起点与跟手拖拽不变、页面主体不再受遮挡；② 将四处 window-pan bounds 锚点覆盖层统一显式标记 `.allowsHitTesting(false)`（仅 UIKit 路径），消除 iOS 17 `PlatformViewHost` 误拦截。

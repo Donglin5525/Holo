@@ -192,4 +192,91 @@ final class HorizontalGestureLockTests: XCTestCase {
         state.endChildGesture()
         XCTAssertFalse(state.isChildGestureActive)
     }
+
+    func testDaySwipeDragSessionLocksHorizontalAndClearsOnChildGesture() {
+        var session = DaySwipeDragSession()
+        XCTAssertFalse(session.isActive)
+        XCTAssertFalse(session.isHorizontal)
+        XCTAssertEqual(session.offset, 0)
+
+        // 横向明显位移：锁定水平并产生 0.3x 跟手偏移
+        session.update(
+            startLocation: CGPoint(x: 180, y: 120),
+            translation: CGSize(width: -100, height: 8),
+            edgeExclusionWidth: 24,
+            excludedFrames: [],
+            isChildGestureActive: false
+        )
+        XCTAssertTrue(session.isActive)
+        XCTAssertTrue(session.isHorizontal)
+        XCTAssertEqual(session.offset, -30, accuracy: 0.001)
+
+        // 若中途子手势介入：立即让位并清零偏移
+        session.update(
+            startLocation: CGPoint(x: 180, y: 120),
+            translation: CGSize(width: -140, height: 8),
+            edgeExclusionWidth: 24,
+            excludedFrames: [],
+            isChildGestureActive: true
+        )
+        XCTAssertTrue(session.isExcluded)
+        XCTAssertFalse(session.isHorizontal)
+        XCTAssertEqual(session.offset, 0)
+    }
+
+    func testDaySwipeDragSessionYieldsVerticalAndExcludedRegion() {
+        var verticalSession = DaySwipeDragSession()
+        verticalSession.update(
+            startLocation: CGPoint(x: 180, y: 120),
+            translation: CGSize(width: 4, height: 30),
+            edgeExclusionWidth: 24,
+            excludedFrames: [],
+            isChildGestureActive: false
+        )
+        XCTAssertTrue(verticalSession.isActive)
+        XCTAssertFalse(verticalSession.isHorizontal)
+        XCTAssertEqual(verticalSession.offset, 0)
+
+        var edgeSession = DaySwipeDragSession()
+        edgeSession.update(
+            startLocation: CGPoint(x: 10, y: 120),
+            translation: CGSize(width: 80, height: 4),
+            edgeExclusionWidth: 24,
+            excludedFrames: [],
+            isChildGestureActive: false
+        )
+        XCTAssertTrue(edgeSession.isExcluded)
+        XCTAssertFalse(edgeSession.isHorizontal)
+        XCTAssertEqual(edgeSession.offset, 0)
+    }
+
+    func testDaySwipeDragTrackerConsumesAndResetsCleanly() {
+        let tracker = DaySwipeDragTracker()
+        var session = DaySwipeDragSession()
+        session.update(
+            startLocation: CGPoint(x: 200, y: 120),
+            translation: CGSize(width: -90, height: 5),
+            edgeExclusionWidth: 24,
+            excludedFrames: [],
+            isChildGestureActive: false
+        )
+        tracker.record(session)
+
+        let consumed = tracker.consume()
+        XCTAssertTrue(consumed.isHorizontal)
+        XCTAssertEqual(consumed.offset, -27, accuracy: 0.001)
+
+        // 消费后立即归零，避免重复触发
+        let second = tracker.consume()
+        XCTAssertFalse(second.isActive)
+        XCTAssertFalse(second.isHorizontal)
+        XCTAssertEqual(second.offset, 0)
+
+        // 模拟被取消后 reset，也能彻底清空
+        tracker.record(session)
+        tracker.reset()
+        let afterReset = tracker.consume()
+        XCTAssertFalse(afterReset.isActive)
+        XCTAssertEqual(afterReset.offset, 0)
+    }
 }
