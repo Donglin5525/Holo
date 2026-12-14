@@ -319,6 +319,9 @@ struct ResolvedTransactionDraft: Sendable, Equatable {
 
     /// AI 候选（分类待确认时供学习链）
     let aiCandidate: String?
+
+    /// 财务标签（含对象；自动入账静默匹配已有标签，复核确认以用户编辑为准）
+    var tags: [String] = []
 }
 
 // MARK: - 识图凭证自动归档（票根）

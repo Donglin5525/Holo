@@ -31,6 +31,11 @@ extension AddTransactionSheet {
 
             HoloHairlineDivider()
 
+            // 标签行（对象与普通标签统一入口）
+            financeTagRow
+
+            HoloHairlineDivider()
+
             // 日期行（点击弹窗选择）
             dateRow
 
@@ -158,6 +163,55 @@ extension AddTransactionSheet {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("transactionSheet.projectRow")
+    }
+
+    // MARK: - 标签选择行
+
+    private var financeTagRow: some View {
+        Button {
+            showNumericKeypad = false
+            isNoteFocused = false
+            isRemarkFocused = false
+            showTagPicker = true
+        } label: {
+            HStack(spacing: 12) {
+                Text("标签")
+                    .font(.system(size: 15))
+                    .foregroundColor(.holoTextSecondary)
+
+                Spacer()
+
+                HStack(spacing: 5) {
+                    if selectedTags.isEmpty {
+                        Text("无")
+                            .font(.system(size: 15))
+                            .foregroundColor(.holoTextSecondary.opacity(0.5))
+                    } else {
+                        let visible = Array(selectedTags.prefix(3))
+                        ForEach(visible, id: \.self) { name in
+                            FinanceTagChip(
+                                title: name,
+                                isObject: FinanceTagRepository.shared.isObjectTagName(name),
+                                isSelected: true,
+                                compact: true
+                            )
+                        }
+                        if selectedTags.count > 3 {
+                            Text("+\(selectedTags.count - 3)")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.holoTextSecondary)
+                        }
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.holoTextSecondary.opacity(0.5))
+                }
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("transactionSheet.tagRow")
     }
 
     // MARK: - 日期选择行

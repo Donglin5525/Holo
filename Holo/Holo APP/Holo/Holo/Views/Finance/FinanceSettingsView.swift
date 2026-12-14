@@ -284,6 +284,17 @@ private extension FinanceSettingsView {
             HoloSettingsDivider()
 
             NavigationLink {
+                FinanceTagManagementView()
+            } label: {
+                HoloSettingsRow(icon: "tag.fill", title: String(localized: "标签与对象")) {
+                    HoloSettingsChevron()
+                }
+            }
+            .buttonStyle(.plain)
+
+            HoloSettingsDivider()
+
+            NavigationLink {
                 CategoryLearnedMappingView()
             } label: {
                 HoloSettingsRow(
@@ -304,7 +315,7 @@ private extension FinanceSettingsView {
             }
             .buttonStyle(.plain)
             .onAppear {
-                learnedMappingCount = CategoryLearnedMapping.listAll().count
+                learnedMappingCount = CategoryLearnedMapping.totalRuleCount()
             }
         }
     }

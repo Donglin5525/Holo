@@ -30,6 +30,8 @@ struct FinanceAnalysisView: View {
     /// 账户/项目子视图的分类下钻 push（子视图上报请求，本层统一渲染，
     /// 与 pushedCategory 同层保证盖住整个分析页头部）
     @State private var pushedScopeDrillDown: ScopeDrillDownRequest?
+    /// 左右滑动切换时段的实时手势状态（与账本共用同一个滑动容器）
+    @State private var periodSwipeState = DaySwipeGestureState()
 
     init(
         state: FinanceAnalysisState,
@@ -68,10 +70,25 @@ struct FinanceAnalysisView: View {
                     .holoDashboardColumn()
                 HoloHairlineDivider()
 
-                // 内容区
-                tabContentBody
-                    .holoDashboardColumn()
-                    .overlay { if state.isLoading { loadingView } }
+                // 内容区：左右滑动切到相邻时段（与账本同一个滑动容器；头部日期胶囊留在原位跟着更新）。
+                // macOS 没有触摸滑动，鼠标拖拽不该触发切换，保持原样
+                #if os(macOS)
+                tabContent
+                #else
+                DaySwipeContainer(
+                    state: periodSwipeState,
+                    onDayChange: { forward in
+                        state.navigate(forward ? .next : .previous)
+                    },
+                    canSwipeForward: state.canNavigateToNext
+                ) {
+                    // 统计页是固定排版，留白处没有可命中的内容；铺一层透明触摸区，
+                    // 让手势落在内容区任何位置都能切时段（账本包的是整块滚动列表，天然铺满）
+                    tabContent
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .contentShape(Rectangle())
+                }
+                #endif
             }
 
             // 分类明细 push 层：必须盖住整个分析页（含自身头部与页签），
@@ -221,6 +238,12 @@ struct FinanceAnalysisView: View {
 
     // MARK: - Tab 内容
 
+    private var tabContent: some View {
+        tabContentBody
+            .holoDashboardColumn()
+            .overlay { if state.isLoading { loadingView } }
+    }
+
     /// 各页签内容。加载态不能走 if/else 分支替换：isLoading 每次刷新（含「看项目全程」
     /// 切范围、记账后数据变更）都会翻真，换分支会把整个页签子树拆掉重建，项目/账户
     /// 子视图的选中态随之丢失、被弹回列表（2026-10-03 模拟器实锤）。
@@ -239,6 +262,15 @@ struct FinanceAnalysisView: View {
             DetailTabView(state: state)
         case .category:
             CategoryTabView(state: state)
+        case .tag:
+            ScrollView {
+                let range = state.currentDateRange
+                FinanceTagAnalysisSection(dateRange: range.start...range.end)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                    .padding(.bottom, 100)
+                    .holoDashboardColumn()
+            }
         case .project:
             ProjectTabView(state: state, onDrillDownCategory: pushScopeDrillDown)
         case .account:

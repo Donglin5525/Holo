@@ -106,6 +106,7 @@ extension AddTransactionSheet {
                             startDate: selectedDate,
                             note: note.isEmpty ? nil : note,
                             remark: remark.isEmpty ? nil : remark,
+                            tags: selectedTags.isEmpty ? nil : selectedTags,
                             financeProject: selectedProject
                         ).first
                     } else if !isInstallment && wasInstallment {
@@ -121,7 +122,7 @@ extension AddTransactionSheet {
                             date: selectedDate,
                             note: note.isEmpty ? nil : note,
                             remark: remark.isEmpty ? nil : remark,
-                            tags: nil,
+                            tags: selectedTags.isEmpty ? nil : selectedTags,
                             financeProject: selectedProject
                         )
                     } else if isInstallment && wasInstallment {
@@ -145,7 +146,8 @@ extension AddTransactionSheet {
                                 account: account,
                                 startDate: groupStartDate,
                                 note: note.isEmpty ? nil : note,
-                                remark: remark.isEmpty ? nil : remark
+                                remark: remark.isEmpty ? nil : remark,
+                                tags: selectedTags
                             )
                             // 缩期时正在编辑的那笔可能已被删除，须用预先捕获的 ID 比对，
                             // 不能在闭包里读已删对象的属性
@@ -174,6 +176,7 @@ extension AddTransactionSheet {
                         updates.note = note
                         updates.remark = remark
                         updates.date = selectedDate
+                        updates.tags = selectedTags
                         updates.financeProjectId = projectUpdateTriState(for: transaction)
 
                         try await repository.updateTransaction(transaction, updates: updates)
@@ -197,6 +200,7 @@ extension AddTransactionSheet {
                         startDate: selectedDate,
                         note: note.isEmpty ? nil : note,
                         remark: remark.isEmpty ? nil : remark,
+                        tags: selectedTags.isEmpty ? nil : selectedTags,
                         financeProject: selectedProject
                     ).first
                 } else {
@@ -208,9 +212,10 @@ extension AddTransactionSheet {
                         date: selectedDate,
                         note: note.isEmpty ? nil : note,
                         remark: remark.isEmpty ? nil : remark,
-                        tags: nil,
+                        tags: selectedTags.isEmpty ? nil : selectedTags,
                         financeProject: selectedProject
                     )
+                    learnManualHabitIfNeeded(note: note, type: transactionType, category: category)
                 }
 
                 await attachPendingReceipts(to: savedTransaction)
@@ -299,6 +304,7 @@ extension AddTransactionSheet {
                         startDate: selectedDate,
                         note: note.isEmpty ? nil : note,
                         remark: remark.isEmpty ? nil : remark,
+                        tags: selectedTags.isEmpty ? nil : selectedTags,
                         financeProject: selectedProject
                     ).first
                 } else if !isInstallment && wasInstallment {
@@ -314,7 +320,7 @@ extension AddTransactionSheet {
                         date: selectedDate,
                         note: note.isEmpty ? nil : note,
                         remark: remark.isEmpty ? nil : remark,
-                        tags: nil,
+                        tags: selectedTags.isEmpty ? nil : selectedTags,
                         financeProject: selectedProject
                     )
                 } else if isInstallment && wasInstallment {
@@ -338,7 +344,8 @@ extension AddTransactionSheet {
                             account: account,
                             startDate: groupStartDate,
                             note: note.isEmpty ? nil : note,
-                            remark: remark.isEmpty ? nil : remark
+                            remark: remark.isEmpty ? nil : remark,
+                            tags: selectedTags
                         )
                         // 缩期时正在编辑的那笔可能已被删除，须用预先捕获的 ID 比对
                         savedTransaction = updated.first(where: { $0.id == editedTransactionID }) ?? updated.first
@@ -366,6 +373,7 @@ extension AddTransactionSheet {
                     updates.note = note
                     updates.remark = remark
                     updates.date = selectedDate
+                    updates.tags = selectedTags
                     updates.financeProjectId = projectUpdateTriState(for: transaction)
 
                     try await repository.updateTransaction(transaction, updates: updates)
@@ -389,6 +397,7 @@ extension AddTransactionSheet {
                     startDate: selectedDate,
                     note: note.isEmpty ? nil : note,
                     remark: remark.isEmpty ? nil : remark,
+                    tags: selectedTags.isEmpty ? nil : selectedTags,
                     financeProject: selectedProject
                 ).first
             } else {
@@ -400,9 +409,10 @@ extension AddTransactionSheet {
                     date: selectedDate,
                     note: note.isEmpty ? nil : note,
                     remark: remark.isEmpty ? nil : remark,
-                    tags: nil,
+                    tags: selectedTags.isEmpty ? nil : selectedTags,
                     financeProject: selectedProject
                 )
+                learnManualHabitIfNeeded(note: note, type: transactionType, category: category)
             }
 
             await attachPendingReceipts(to: savedTransaction)
@@ -563,7 +573,7 @@ extension AddTransactionSheet {
                     date: targetDate,
                     note: note.isEmpty ? nil : note,
                     remark: remark.isEmpty ? nil : remark,
-                    tags: editingTransaction?.tags,
+                    tags: selectedTags.isEmpty ? editingTransaction?.tags : selectedTags,
                     // 复制交易沿用原交易的项目挂靠
                     financeProject: editingTransaction?.financeProjectId.flatMap {
                         FinanceProjectRepository.shared.findProject(by: $0)
@@ -605,15 +615,18 @@ extension AddTransactionSheet {
     }
 
     /// 当用户修改分类时，学习映射关系
-    /// 覆盖两种场景：
-    /// 1. "待分类"交易改为具体分类（原有逻辑）
-    /// 2. AI 创建的交易被用户修改分类（二次纠错学习）
+    /// 覆盖三种场景：
+    /// 1. "待分类"交易改为具体分类（优先学交易名称/商户名，其次回退 AI 候选词）
+    /// 2. AI 创建的交易被用户修改分类（二次纠错学习，优先学交易名称/商户名）
+    /// 3. 手动记账修改分类后，若同名称已稳定归入同一分类 ≥ 2 次，自动沉淀习惯
     func learnCategoryMappingIfNeeded(
         transaction: Transaction,
         oldCategory: Category?,
         newCategory: Category
     ) {
         let categoryNames = FinanceRepository.shared.resolveCategoryNames(from: newCategory)
+        let targetSub = categoryNames.sub ?? categoryNames.primary
+        let trimmedNote = transaction.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         // 场景 1：待分类 → 具体分类
         if let oldCategory = oldCategory,
@@ -622,27 +635,55 @@ extension AddTransactionSheet {
            let candidateInfo = CategoryLearnedMapping.lookupTransactionCandidate(
                transactionId: transaction.id
            ) {
+            let anchor = !trimmedNote.isEmpty ? trimmedNote : candidateInfo.candidate
             CategoryLearnedMapping.record(
-                candidate: candidateInfo.candidate,
+                candidate: anchor,
                 type: candidateInfo.type,
                 targetPrimary: categoryNames.primary,
-                targetSub: categoryNames.sub ?? categoryNames.primary
+                targetSub: targetSub
             )
             CategoryLearnedMapping.removeTransactionCandidate(transactionId: transaction.id)
         }
 
-        // 场景 2：AI 创建交易的分类纠错学习
+        // 场景 2：AI 创建交易的分类纠错学习（优先学商户名/交易名称，其次学 AI 原始候选词）
         if transaction.isAICreated,
-           let candidate = transaction.aiCandidate,
-           !candidate.isEmpty,
            let oldCategory = oldCategory,
            oldCategory != newCategory {
-            CategoryLearnedMapping.record(
-                candidate: candidate,
-                type: transaction.transactionType,
-                targetPrimary: categoryNames.primary,
-                targetSub: categoryNames.sub ?? categoryNames.primary
-            )
+            let anchor = [trimmedNote, transaction.aiCandidate?.trimmingCharacters(in: .whitespacesAndNewlines)]
+                .compactMap { $0 }
+                .first { !$0.isEmpty }
+            if let anchor {
+                CategoryLearnedMapping.record(
+                    candidate: anchor,
+                    type: transaction.transactionType,
+                    targetPrimary: categoryNames.primary,
+                    targetSub: targetSub
+                )
+            }
         }
+
+        // 场景 3：手动交易改分类后检查重复习惯
+        if !transaction.isAICreated, !trimmedNote.isEmpty {
+            learnManualHabitIfNeeded(note: trimmedNote, type: transaction.transactionType, category: newCategory)
+        }
+    }
+
+    /// 手动记账自动沉淀：同一名称重复归入同一分类 ≥ 2 次时自动写入 AI 分类记忆
+    func learnManualHabitIfNeeded(
+        note: String,
+        type: TransactionType,
+        category: Category
+    ) {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              ![FinancePendingCategory.currentName, FinancePendingCategory.legacyName].contains(category.name)
+        else { return }
+        let names = FinanceRepository.shared.resolveCategoryNames(from: category)
+        CategoryLearnedMapping.recordManualHabitIfQualified(
+            note: trimmed,
+            type: type,
+            targetPrimary: names.primary,
+            targetSub: names.sub ?? names.primary
+        )
     }
 }

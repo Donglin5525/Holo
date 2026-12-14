@@ -71,6 +71,7 @@ final class FinanceTransactionCommandService {
             date: draft.date,
             note: draft.note,
             remark: draft.remark,
+            tags: draft.tags.isEmpty ? nil : draft.tags,
             financeProjectId: draft.financeProjectID,
             aiCandidate: draft.aiCandidate,
             aiSourceMessageId: draft.sourceKey,

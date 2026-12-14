@@ -405,6 +405,11 @@ final class ReceiptBookingCoordinator {
         let dateInferred = tx.date == nil
 
         let names = repo.resolveCategoryNames(from: finalCategory)
+        let tagSnapshot = FinanceTagRepository.loadCachedCatalogSnapshot()
+        let autoMatchedTags = FinanceTagMatcher.matchExistingTags(
+            in: [understanding.merchant, note, tx.transfer?.counterparty, request.caption],
+            catalog: tagSnapshot
+        ).map(\.name)
         let draft = ResolvedTransactionDraft(
             itemKey: itemKey,
             amount: Self.decimal(from: tx.amount),
@@ -432,7 +437,8 @@ final class ReceiptBookingCoordinator {
             imageDigest: sourceKey,
             sourceKey: sourceKey,
             schemaVersion: understanding.schemaVersion ?? 1,
-            aiCandidate: tx.categoryCandidate ?? note
+            aiCandidate: note ?? tx.categoryCandidate,
+            tags: autoMatchedTags
         )
 
         do {
@@ -529,8 +535,8 @@ final class ReceiptBookingCoordinator {
     /// 确认页用户显式改选科目后写回学习映射。
     /// 口径与 ChatViewModel.recordCategoryLearningIfNeeded 一致：只有用户改过才学，
     /// AI 建议被直接确认不学——防止模型猜测经确认反复自我强化。
-    /// candidate 锚点：AI 候选词优先，为空时用商户名（商户在小票上稳定复现，等价于
-    /// 聊天侧 candidate ?? note 的文本锚点）；两者皆空无锚点，跳过。
+    /// candidate 锚点：商户名/交易名称优先于 AI 泛品类词（商户在小票上稳定复现，
+    /// 避免 AI 猜的「超市」盖过具体商户「兴悦超市」）；商户名为空时回退 AI 候选词；两者皆空跳过。
     /// - Returns: 是否记录了学习（守卫/锚点任一不满足返回 false）
     @discardableResult
     static func recordCategoryLearningIfNeeded(
@@ -543,7 +549,7 @@ final class ReceiptBookingCoordinator {
     ) -> Bool {
         guard userSelectedCategoryID != nil,
               !targetPrimary.isEmpty, !targetSub.isEmpty else { return false }
-        let anchor = [categoryCandidate, merchant]
+        let anchor = [merchant, categoryCandidate]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
         guard let anchor else { return false }

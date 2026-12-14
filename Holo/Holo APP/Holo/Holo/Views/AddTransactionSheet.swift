@@ -132,6 +132,12 @@ struct AddTransactionSheet: View {
     /// 记住上次挂靠的项目（完结的项目自动失效回落「不挂」）
     @AppStorage("lastSelectedFinanceProjectId") var lastSelectedFinanceProjectId: String?
 
+    /// 选中的财务标签（含对象）
+    @State var selectedTags: [String] = []
+
+    /// 标签选择器是否展开
+    @State var showTagPicker: Bool = false
+
     /// 补充备注焦点（用于关闭数字键盘）
     @FocusState var isRemarkFocused: Bool
 
@@ -212,6 +218,7 @@ struct AddTransactionSheet: View {
                 || remark != (transaction.remark ?? "")
                 || !Calendar.current.isDate(selectedDate, inSameDayAs: transaction.date)
                 || selectedProject?.id != transaction.financeProjectId
+                || selectedTags != (transaction.tags ?? [])
         } else {
             return hasEnteredNewAmount
                 || selectedCategory != nil
@@ -219,6 +226,7 @@ struct AddTransactionSheet: View {
                 || !remark.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !pendingReceipts.isEmpty
                 || refundLink != nil
+                || !selectedTags.isEmpty
         }
     }
 
@@ -375,6 +383,15 @@ struct AddTransactionSheet: View {
                 confirmTitle: String(localized: "删除这笔交易")
             ) {
                 deleteTransaction()
+            }
+            .sheet(isPresented: $showTagPicker) {
+                FinanceTagPickerSheet(
+                    selectedTags: $selectedTags,
+                    category: selectedCategory,
+                    noteHint: note.isEmpty ? nil : note
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
             .swipeBackToDismiss {
                 if hasUnsavedChanges {

@@ -674,6 +674,22 @@ struct ReceiptReviewDetailView: View {
                projects.contains(where: { $0.id == projectID }) {
                 state.selectedProjectID = projectID
             }
+            // 标签自动匹配：仅自动预选已有标签；未入库的清晰商户/转账对象提供虚线一键采纳
+            let tagCatalog = FinanceTagRepository.shared.catalog
+            let matched = FinanceTagMatcher.matchExistingTags(
+                in: [draft.merchant, item.note, item.transferCounterparty],
+                catalog: tagCatalog
+            ).map(\.name)
+            state.selectedTags = matched
+            if let candidate = FinanceTagMatcher.suggestAdoptableCandidate(
+                merchant: draft.merchant,
+                counterparty: item.transferCounterparty,
+                alreadyMatchedNames: Set(matched),
+                catalog: tagCatalog
+            ) {
+                state.adoptableTagName = candidate.name
+                state.adoptableTagIsObject = candidate.isObject
+            }
             return state
         }
 
@@ -776,10 +792,12 @@ struct ReceiptReviewDetailView: View {
                 // 分类学习写回：用户在确认页改选过科目才学，AI 建议被直接确认不学；
                 // 用户所选科目已失效（解析落空）时目标不可信，同样不学
                 if item.selectedCategoryID != nil, category != nil {
+                    let trimmedNote = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let preferredMerchant = !trimmedNote.isEmpty ? trimmedNote : draft.merchant
                     ReceiptBookingCoordinator.recordCategoryLearningIfNeeded(
                         userSelectedCategoryID: item.selectedCategoryID,
                         categoryCandidate: item.item.categoryCandidate,
-                        merchant: draft.merchant,
+                        merchant: preferredMerchant,
                         typeIsIncome: item.typeIsIncome,
                         targetPrimary: names.primary,
                         targetSub: names.sub ?? names.primary
@@ -815,7 +833,8 @@ struct ReceiptReviewDetailView: View {
                     imageDigest: draft.sourceKey,
                     sourceKey: draft.sourceKey,
                     schemaVersion: 2,
-                    aiCandidate: item.item.categoryCandidate
+                    aiCandidate: item.note.isEmpty ? (draft.merchant ?? item.item.categoryCandidate) : item.note,
+                    tags: item.selectedTags
                 )
 
                 do {

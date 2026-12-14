@@ -29,6 +29,11 @@ struct ReceiptReviewItemEditState: Identifiable {
     var selectedCategoryID: UUID?
     var suggestedCategoryTitle = ""
     var suggestedCategoryTask: Task<Void, Never>?
+    /// 已选财务标签（含自动命中的已有标签）
+    var selectedTags: [String] = []
+    /// 未入库但清晰的候选新标签（虚线胶囊一键采纳）
+    var adoptableTagName: String? = nil
+    var adoptableTagIsObject: Bool = false
 }
 
 struct ReceiptReviewItemEditorBlock: View {
@@ -47,6 +52,7 @@ struct ReceiptReviewItemEditorBlock: View {
     var onDirectionChange: () -> Void
     var onTapEvidence: () -> Void
     var onTapDateChip: () -> Void
+    @State private var showTagPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -161,6 +167,67 @@ struct ReceiptReviewItemEditorBlock: View {
             .padding(.vertical, 8)
             .overlay(alignment: .bottom) { HoloHairlineDivider() }
         fieldGrid
+        tagSection
+    }
+
+    // MARK: - 标签胶囊栏
+
+    private var tagSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("标签")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.holoToolTextSecondary)
+
+            FinanceTagFlowLayout(spacing: 7, lineSpacing: 7) {
+                ForEach(state.selectedTags, id: \.self) { name in
+                    FinanceTagChip(
+                        title: name,
+                        isObject: FinanceTagRepository.shared.isObjectTagName(name),
+                        isSelected: true,
+                        compact: true
+                    ) {
+                        state.selectedTags.removeAll { $0 == name }
+                    }
+                }
+
+                if let candidate = state.adoptableTagName,
+                   !state.selectedTags.contains(candidate) {
+                    FinanceTagChip(
+                        title: "+ \(candidate)",
+                        isObject: state.adoptableTagIsObject,
+                        isDashed: true,
+                        compact: true
+                    ) {
+                        let groupId = state.adoptableTagIsObject
+                            ? FinanceTagGroup.objectGroupId
+                            : FinanceTagGroup.generalGroupId
+                        if let created = FinanceTagRepository.shared.createTag(name: candidate, groupId: groupId) {
+                            if !state.selectedTags.contains(created.name) {
+                                state.selectedTags.append(created.name)
+                            }
+                        }
+                        state.adoptableTagName = nil
+                    }
+                }
+
+                FinanceTagChip(
+                    title: String(localized: "+ 添加"),
+                    compact: true
+                ) {
+                    showTagPicker = true
+                }
+            }
+        }
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { HoloHairlineDivider() }
+        .sheet(isPresented: $showTagPicker) {
+            FinanceTagPickerSheet(
+                selectedTags: $state.selectedTags,
+                noteHint: state.note.isEmpty ? nil : state.note
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
     }
 
     // MARK: - 四字段 2×2 宫格（科目/账户/项目/日期，替代四整行）

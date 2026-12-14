@@ -154,5 +154,6 @@ final class UserPreferenceRepository {
         FinanceBudgetSettings.shared.restoreFromCloudIfClean()
         PromptManager.shared.restoreFromCloudIfClean()
         BudgetCarryoverNotificationService.shared.restoreFromCloudIfClean()
+        FinanceTagRepository.shared.reloadFromCloudIfNewer()
     }
 }
