@@ -80,6 +80,9 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     enum Step: Equatable {
         case doors
         case done(OnboardingDoorCompletion)
+        #if os(iOS)
+        case appearance
+        #endif
         /// 起名页：引导的最后一站（记好页之后 / 「先逛逛」之后），已起过名字的用户不再经过
         case name
     }
@@ -112,6 +115,25 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     /// 设置页「重看新人笔记」：独立打开「如何使用 Holo」说明页
     @Published var showGuideSheet: Bool = false
 
+    // Additional stages share the existing onboarding_door envelope; never include record contents.
+    enum JourneyStage: String {
+        case welcome = "v7_welcome", example = "v7_example", insight = "v7_insight"
+        case timeline = "v7_timeline", month = "v7_month", sources = "v7_sources"
+        case choices = "v7_choices", reading = "v7_reading", appearance = "v7_appearance"
+        case applied = "v7_style_applied", skippedStyle = "v7_style_skipped"
+        case scheduled = "v7_reminder_saved", failed = "v7_reminder_failed"
+    }
+    private var seenStages = Set<JourneyStage>()
+    func measure(_ stage: JourneyStage) {
+        guard HoloProductAnalytics.isOnboardingDoorUploadEnabled,
+              seenStages.insert(stage).inserted else { return }
+        HoloProductAnalytics.shared.track(.onboardingDoor, ["stage": stage.rawValue, "door": "none"])
+    }
+
+    private(set) var reopened = false
+    private(set) var readingExample = false
+    var createdTaskID: UUID?
+    var excerpt = ""
     private let defaults: UserDefaults
     private let notificationCoordinator: NotificationPermissionCoordinator
     private let primerAvailabilityCheck: @MainActor () async -> Bool
@@ -170,10 +192,15 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     /// 「先逛逛」用户在首页点击底部轻提示条后，重新打开四扇门首屏。
     func reopenFromActionCard() {
         guard !isPresented else { return }
-        presentDoors()
+        presentDoors(reopened: true)
     }
 
-    private func presentDoors() {
+    private func presentDoors(reopened: Bool = false) {
+        self.reopened = reopened
+        seenStages.removeAll()
+        excerpt = ""
+        createdTaskID = nil
+        readingExample = false
         releaseSuppressionTask?.cancel()
         releaseSuppressionTask = nil
         notificationCoordinator.isSuppressingAutoPrimerForOnboarding = true
@@ -187,7 +214,10 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
 
     // MARK: - 四扇门交互
 
-    func selectDoor(_ door: HoloProductAnalytics.OnboardingDoorKind) {
+    func selectDoor(_ door: HoloProductAnalytics.OnboardingDoorKind, readingExample: Bool = false) {
+        self.readingExample = readingExample
+        excerpt = ""
+        createdTaskID = nil
         guard door != .none else { return }
         inFlightDoor = door
         didSaveInFlightDoor = false
@@ -244,9 +274,11 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         step = .done(completion)
 
         HoloProductAnalytics.shared.trackOnboardingDoor(stage: .completed, door: door)
+        #if !os(iOS)
         if shouldShowPrimer {
             notificationCoordinator.recordOnboardingPrimerShown(source: completion.notificationSource)
         }
+        #endif
     }
 
     // MARK: - 记好页与「先逛逛」动作
@@ -291,7 +323,29 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         UserDisplayNameSettings(userDefaults: defaults)
     }
 
+    #if os(iOS)
+    func finishJourney() {
+        shouldShowNotificationPrimerOnDone = false
+        if reopened { dismissOnboarding(); return }
+        step = .appearance
+        measure(.appearance)
+    }
+
+    func finishAppearance(_ style: HomeTemplateStyle?) {
+        guard isPresented, step == .appearance else { return }
+        measure(style == nil ? .skippedStyle : .applied)
+        if let style {
+            defaults.set(style.rawValue, forKey: HomeTemplateManager.storageKey)
+            if defaults === UserDefaults.standard { HomeTemplateManager.shared.updateStyle(style) }
+        }
+        dismissOnboarding()
+    }
+    #endif
+
     private func presentNameStepIfNeeded() {
+        #if os(iOS)
+        finishJourney()
+        #else
         shouldShowNotificationPrimerOnDone = false
         guard needsNameStep else {
             dismissOnboarding()
@@ -299,6 +353,7 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         }
         nameDraft = ""
         step = .name
+        #endif
     }
 
     /// 起名页确认（名字为空时等同跳过）
@@ -327,6 +382,8 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     }
 
     private func dismissOnboarding() {
+        excerpt = ""
+        createdTaskID = nil
         activeDoorSheet = nil
         showThoughtCover = false
         nameDraft = ""
@@ -339,7 +396,7 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         releaseSuppressionTask?.cancel()
         releaseSuppressionTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
-            guard let self, !self.isPresented else { return }
+            guard !Task.isCancelled, let self, !self.isPresented else { return }
             self.notificationCoordinator.isSuppressingAutoPrimerForOnboarding = false
         }
     }

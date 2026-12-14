@@ -94,59 +94,92 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
     }
 
-    func testSkipReminderMarksPrimerShownAndDismisses() async {
+    func testSkipReminderMarksPrimerShownAndOffersAppearance() async {
         let coordinator = makeCoordinator(primerAvailable: true)
         coordinator.presentInitialIfNeeded(deepLinkPending: false)
 
         await coordinator.handleDoorSaved(door: .task)
         coordinator.chooseSkipReminderAndEnterHome()
 
-        // 未起过名字：记好页之后进起名页，而不是直接进首页
         XCTAssertTrue(coordinator.isPresented)
-        XCTAssertEqual(coordinator.step, .name)
+        XCTAssertEqual(coordinator.step, .appearance)
         XCTAssertTrue(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
     }
 
-    func testNameStepSavesTrimmedNameAndEntersHome() async {
-        let coordinator = makeCoordinator(primerAvailable: false)
-        coordinator.presentInitialIfNeeded(deepLinkPending: false)
-        await coordinator.handleDoorSaved(door: .money)
-        coordinator.chooseSkipReminderAndEnterHome()
-        XCTAssertEqual(coordinator.step, .name)
-
-        coordinator.nameDraft = "  小满\n"
-        coordinator.commitName()
-
-        XCTAssertFalse(coordinator.isPresented)
-        XCTAssertEqual(defaults.string(forKey: UserDisplayNameSettings.displayNameKey), "小满")
-        XCTAssertTrue(UserDisplayNameSettings(userDefaults: defaults).hasSetDisplayNameThisInstall)
-    }
-
-    func testNameStepSkippedWhenLeftEmpty() async {
-        let coordinator = makeCoordinator(primerAvailable: false)
-        coordinator.presentInitialIfNeeded(deepLinkPending: false)
-        coordinator.chooseBrowseFirst()
-        XCTAssertEqual(coordinator.step, .name)
-
-        coordinator.nameDraft = "   "
-        coordinator.commitName()
-
-        XCTAssertFalse(coordinator.isPresented)
-        XCTAssertNil(defaults.string(forKey: UserDisplayNameSettings.displayNameKey))
-    }
-
-    func testNameStepSkippedWhenNameAlreadySet() async {
+    func testStyleCommitsOnlyAfterConfirmationAndDoesNotChangeName() async {
         defaults.set("阿林", forKey: UserDisplayNameSettings.displayNameKey)
         let coordinator = makeCoordinator(primerAvailable: false)
         coordinator.presentInitialIfNeeded(deepLinkPending: false)
-
-        coordinator.chooseBrowseFirst()
+        await coordinator.handleDoorSaved(door: .money)
+        coordinator.finishJourney()
+        XCTAssertEqual(coordinator.step, .appearance)
+        XCTAssertNil(defaults.string(forKey: HomeTemplateManager.storageKey))
+        coordinator.finishAppearance(.sundial)
         XCTAssertFalse(coordinator.isPresented)
+        XCTAssertEqual(defaults.string(forKey: HomeTemplateManager.storageKey), "sundial")
+        XCTAssertEqual(defaults.string(forKey: UserDisplayNameSettings.displayNameKey), "阿林")
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        XCTAssertFalse(coordinator.isPresented)
+    }
 
+    func testSkipStylePreservesExistingChoiceAndDoesNotConsumePermission() {
+        defaults.set("classic", forKey: HomeTemplateManager.storageKey)
+        let coordinator = makeCoordinator()
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        coordinator.chooseBrowseFirst()
+        XCTAssertEqual(coordinator.step, .appearance)
+        coordinator.finishAppearance(nil)
+        XCTAssertFalse(coordinator.isPresented)
+        XCTAssertEqual(defaults.string(forKey: HomeTemplateManager.storageKey), "classic")
+        XCTAssertFalse(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
+    }
+
+    func testReopenedJourneyDoesNotAskForStyleAgain() async {
+        let coordinator = makeCoordinator(primerAvailable: false)
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        coordinator.chooseBrowseFirst()
+        coordinator.finishAppearance(.moonPhase)
         coordinator.reopenFromActionCard()
         await coordinator.handleDoorSaved(door: .thought)
-        coordinator.chooseSkipReminderAndEnterHome()
+        coordinator.finishJourney()
         XCTAssertFalse(coordinator.isPresented)
+        XCTAssertTrue(coordinator.reopened)
+    }
+
+    func testTimelineUsesOnlyVisibleRecords() {
+        for day in 1...30 {
+            let sample = JourneySample(day: day)
+            XCTAssertEqual(sample.records.count, day)
+            XCTAssertFalse(sample.finding.title.isEmpty)
+            XCTAssertEqual(sample.recordCount, sample.records.flatMap { $0.compactMap { $0 } }.count)
+            if day < 30 {
+                XCTAssertFalse(sample.finding.lines.joined().contains("二十分钟"))
+            }
+        }
+        XCTAssertEqual(JourneySample(day: 1).recordCount, 2)
+        XCTAssertEqual(JourneySample(day: 30).moduleCount, 5)
+        XCTAssertEqual(JourneySample(day: 30).recordCount, 82)
+        XCTAssertTrue(JourneySample(day: 30).finding.lines.joined().contains("366"))
+    }
+
+    func testOneShotUsesTomorrowEvenWhenSelectedTimeIsLaterToday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 8)))
+        let selected = try XCTUnwrap(calendar.date(bySettingHour: 21, minute: 15, second: 0, of: now))
+        let next = try XCTUnwrap(JourneyReminder.tomorrow(at: selected, now: now, calendar: calendar))
+        XCTAssertEqual(calendar.dateComponents([.year,.month,.day,.hour,.minute], from: next),
+                       DateComponents(year: 2027, month: 1, day: 1, hour: 21, minute: 15))
+    }
+
+    func testReadingExampleDoesNotLeakIntoManualCreation() {
+        let coordinator = makeCoordinator()
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        coordinator.selectDoor(.habit, readingExample: true)
+        XCTAssertTrue(coordinator.readingExample)
+        coordinator.handleDoorPresentationDismissed(for: .habit)
+        coordinator.selectDoor(.habit)
+        XCTAssertFalse(coordinator.readingExample)
     }
 
     func testBrowseFirstToExternalDestinationSkipsNameStep() {
@@ -166,7 +199,7 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
 
         XCTAssertFalse(coordinator.shouldShowNotificationPrimerOnDone)
         coordinator.chooseSkipReminderAndEnterHome()
-        XCTAssertEqual(coordinator.step, .name)
+        XCTAssertEqual(coordinator.step, .appearance)
         XCTAssertFalse(defaults.bool(forKey: NotificationPrimerPolicy.shownKey))
     }
 
@@ -194,12 +227,11 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
         coordinator.chooseBrowseFirst()
 
         XCTAssertTrue(coordinator.isPresented)
-        XCTAssertEqual(coordinator.step, .name)
+        XCTAssertEqual(coordinator.step, .appearance)
         XCTAssertTrue(LightweightOnboardingSettings.didSkipViaBrowse(defaults: defaults))
         XCTAssertTrue(defaults.bool(forKey: LightweightOnboardingSettings.completedKey))
 
-        coordinator.nameDraft = "小满"
-        coordinator.commitName()
+        coordinator.finishAppearance(.moonPhase)
         XCTAssertFalse(coordinator.isPresented)
 
         coordinator.reopenFromActionCard()

@@ -51,15 +51,18 @@ struct TaskCreationSheet: View {
     private let initialContext: TaskCreationContext
     /// 保存成功回调（仅新建成功落库时调用，供新手引导 V6 接管完成页）
     private let onSave: (() -> Void)?
+    private let onCreatedTask: ((TodoTask) -> Void)?
 
     init(
         repository: TodoRepository,
         context: TaskCreationContext = TaskCreationContext(),
+        onCreatedTask: ((TodoTask) -> Void)? = nil,
         onSave: (() -> Void)? = nil
     ) {
         self.repository = repository
         self.initialContext = context
         self.onSave = onSave
+        self.onCreatedTask = onCreatedTask
         _draft = StateObject(wrappedValue: TaskCreationDraft(context: context))
     }
 
@@ -74,7 +77,7 @@ struct TaskCreationSheet: View {
 
     var body: some View {
         if TaskPaperFlag.isEnabled {
-            TaskPaperCreationSheet(repository: repository, context: initialContext, onSave: onSave)
+            TaskPaperCreationSheet(repository: repository, context: initialContext, onCreatedTask: onCreatedTask, onSave: onSave)
         } else {
             legacyBody
         }
@@ -410,6 +413,7 @@ struct TaskCreationSheet: View {
                 }
 
                 HapticManager.success()
+                onCreatedTask?(task)
                 onSave?()
                 isSaving = false
                 dismiss()

@@ -45,6 +45,7 @@ struct ThoughtEditorView: View {
     var onSave: (() -> Void)?
     /// 仅「本次新建且最终留有内容并退出保存」时回调（供引导 V6「一句话」门判定，空关/删空/删除不触发）
     var onThoughtCreated: (() -> Void)? = nil
+    var onCreatedExcerpt: ((String) -> Void)? = nil
     /// 引导期间抑制「已记录」Toast，避免与记好页重复
     var suppressCreatedToast: Bool = false
     /// 编辑模式（传入已有想法 ID）
@@ -804,6 +805,7 @@ struct ThoughtEditorView: View {
 
             if didCreateThoughtInSession {
                 didCreateThoughtInSession = false
+                onCreatedExcerpt?(String(content.prefix(100)))
                 onThoughtCreated?()
                 if ThoughtSemanticFeatureFlags.uiEnabled && !suppressCreatedToast {
                     // V3 §4.2：保存完成即「已记录」，保存永不等待 AI。

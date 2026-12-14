@@ -102,10 +102,10 @@ struct ContentView: View {
                     .transition(.opacity)
                 }
 
-                // 新手引导 V6「选一扇门」：根层全屏覆盖（同时盖住 iPhone 底栏与 iPad 侧边栏），
+                // 新手引导 V7：根层全屏覆盖（同时盖住 iPhone 底栏与 iPad 侧边栏），
                 // 不用 fullScreenCover 承载，避免叠放四个真实 sheet/cover 时出现系统 presentation 卡死。
                 if onboardingCoordinator.isPresented {
-                    OnboardingDoorHostOverlay(coordinator: onboardingCoordinator)
+                    OnboardingJourney(coordinator: onboardingCoordinator)
                         .zIndex(600)
                         .transition(.opacity)
                 }
@@ -132,18 +132,21 @@ struct ContentView: View {
             case .money:
                 AddTransactionSheet(editingTransaction: nil) { saved in
                     NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
-                    guard saved != nil else { return }
+                    guard let saved else { return }
+                    onboardingCoordinator.excerpt = saved.formattedAmountWithSign
                     Task {
                         await onboardingCoordinator.handleDoorSaved(door: .money)
                     }
                 }
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             case .task:
-                TaskCreationSheet(repository: TodoRepository.shared) {
+                TaskCreationSheet(repository: TodoRepository.shared, onCreatedTask: { task in
+                    onboardingCoordinator.createdTaskID = task.id
+                }, onSave: {
                     Task {
                         await onboardingCoordinator.handleDoorSaved(door: .task)
                     }
-                }
+                })
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             case .habit:
                 AddHabitSheet(
@@ -161,7 +164,8 @@ struct ContentView: View {
                         Task {
                             await onboardingCoordinator.handleDoorSaved(door: .habit, habitReminder: snapshot)
                         }
-                    }
+                    },
+                    prefill: onboardingCoordinator.readingExample ? HabitPrefillDraft(name: String(localized: "阅读 10 分钟")) : nil
                 )
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             case .goal:
@@ -203,6 +207,7 @@ struct ContentView: View {
                             await onboardingCoordinator.handleDoorSaved(door: .thought)
                         }
                     },
+                    onCreatedExcerpt: { onboardingCoordinator.excerpt = $0 },
                     suppressCreatedToast: true
                 )
                 .holoContentColumn()

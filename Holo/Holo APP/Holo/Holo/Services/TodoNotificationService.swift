@@ -609,6 +609,14 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
     static func routeDefaultActionTap(category: String, userInfo: [AnyHashable: Any]) -> String? {
         let taskIdString = userInfo["taskId"] as? String
         switch category {
+        #if os(iOS)
+        case JourneyReminder.thoughtCategory:
+            DeepLinkState.shared.navigate(to: .recordThought)
+            return "recordThought"
+        case JourneyReminder.moneyCategory:
+            DeepLinkState.shared.navigate(to: .addTransaction)
+            return "addTransaction"
+        #endif
         case TodoNotificationCategory.task:
             if let taskIdString = taskIdString, let taskId = UUID(uuidString: taskIdString) {
                 Self.logger.info("任务通知 Deep Link：\(taskIdString)")

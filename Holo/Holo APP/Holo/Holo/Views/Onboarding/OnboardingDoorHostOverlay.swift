@@ -51,6 +51,10 @@ struct OnboardingDoorHostOverlay: View {
                 )
                 .transition(.opacity)
 
+            #if os(iOS)
+            case .appearance:
+                OnboardingAppearance(coordinator: coordinator)
+            #endif
             case .name:
                 OnboardingNameView(
                     draft: $coordinator.nameDraft,

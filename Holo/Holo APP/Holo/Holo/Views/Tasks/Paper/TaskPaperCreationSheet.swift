@@ -57,14 +57,17 @@ struct TaskPaperCreationSheet: View {
 
     private var calendar: Calendar { TaskAnalyticsPeriod.makeCalendar() }
     private let onSave: (() -> Void)?
+    private let onCreatedTask: ((TodoTask) -> Void)?
 
     init(
         repository: TodoRepository,
         context: TaskCreationContext = TaskCreationContext(),
+        onCreatedTask: ((TodoTask) -> Void)? = nil,
         onSave: (() -> Void)? = nil
     ) {
         self.repository = repository
         self.onSave = onSave
+        self.onCreatedTask = onCreatedTask
         _draft = StateObject(wrappedValue: TaskCreationDraft(context: context))
         _userManuallyTouchedDate = State(initialValue: context.dueDate != nil)
     }
@@ -917,6 +920,7 @@ struct TaskPaperCreationSheet: View {
                 )
                 createdTask = task
                 HapticManager.success()
+                onCreatedTask?(task)
                 onSave?()
                 isSaving = false
                 dismiss()
