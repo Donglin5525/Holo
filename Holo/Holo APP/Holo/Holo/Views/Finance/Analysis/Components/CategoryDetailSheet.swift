@@ -34,6 +34,10 @@ struct CategoryDetailSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只读查看层，只有 ✕ 关闭）
+            .holoMacSheetHeader(category.name)
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
                     // 只读查看层：关闭钮统一左上 X（§8.8），「完成」暗示有未完成的编辑
@@ -50,6 +54,7 @@ struct CategoryDetailSheet: View {
                     .accessibilityLabel(Text(String(localized: "关闭")))
                 }
             }
+            #endif
         }
         .presentationDragIndicator(.visible)
         .sheet(item: $editingTransaction) { transaction in

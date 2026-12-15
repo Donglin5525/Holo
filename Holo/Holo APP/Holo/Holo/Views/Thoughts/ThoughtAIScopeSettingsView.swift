@@ -33,11 +33,16 @@ struct ThoughtAIScopeSettingsView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "AI 分析范围"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
             }
+            #endif
             .holoSheetShell()
             .alert(
                 "把「\(pendingTag?.displayName ?? "")」留给自己？",

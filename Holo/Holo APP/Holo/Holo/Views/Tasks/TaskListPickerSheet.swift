@@ -120,6 +120,10 @@ struct TaskListPickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「取消」只是关掉，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "选择清单"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -128,6 +132,7 @@ struct TaskListPickerSheet: View {
                     .foregroundColor(.holoTextSecondary)
                 }
             }
+            #endif
             .sheet(isPresented: $showAddListSheet) {
                 AddListSheet(repository: repository, folder: nil)
             }

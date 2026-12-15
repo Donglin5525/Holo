@@ -112,6 +112,18 @@ struct CategoryDeletionImpactView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .holoSheetShell()
+            #if os(macOS)
+            // Mac：纸本弹层头（左 ✕ 关闭 / 右提交动作；「连同删除」仍先走最终确认）
+            .holoMacSheetHeader(String(localized: "删除「\(sourceName)」")) {
+                HoloMacSheetPrimaryButton(title: submitTitle, isEnabled: canSubmit) {
+                    if option == .deleteAlong {
+                        showFinalConfirmation = true
+                    } else {
+                        Task { await submit() }
+                    }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -130,6 +142,7 @@ struct CategoryDeletionImpactView: View {
                     .disabled(!canSubmit)
                 }
             }
+            #endif
             .task { await loadCandidates() }
             .onChange(of: targetCandidate) { _, newValue in
                 budgetDecisions = [:]

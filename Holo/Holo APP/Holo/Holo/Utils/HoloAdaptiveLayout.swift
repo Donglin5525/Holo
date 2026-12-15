@@ -387,9 +387,10 @@ extension HoloAdaptiveLayout {
 // MARK: - Mac 宽窗口「服帖」布局（2026-12-10）
 
 extension HoloAdaptiveLayout {
-    /// macOS 看板/列表类页面的内容列上限。窗口 1300pt 时两侧各留约 70pt，
-    /// 取代手机阅读栏的 720（那会让两侧各空 300pt，显得「镂空」）。
-    static let macDashboardColumnMaxWidth: CGFloat = 1160
+    /// macOS 看板/列表类页面的内容列上限。取代手机阅读栏的 720（那会让两侧各空 300pt，显得「镂空」）。
+    /// 2026-12-15 由 1160 调到 1280：常用窗口（内容区 ≤1280pt）里内容左缘与模块顶栏页签同为 20pt，
+    /// 不再比顶栏、账本、任务等满宽页多缩进一截；只在更大的窗口才居中留边。
+    static let macDashboardColumnMaxWidth: CGFloat = 1280
 }
 
 extension View {

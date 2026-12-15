@@ -68,7 +68,9 @@ struct FinanceAnalysisView: View {
                 // Tab 栏 + 0.5pt 暖灰细线
                 tabBar
                     .holoDashboardColumn()
+                #if !os(macOS)
                 HoloHairlineDivider()
+                #endif
 
                 // 内容区：左右滑动切到相邻时段（与账本同一个滑动容器；头部日期胶囊留在原位跟着更新）。
                 // macOS 没有触摸滑动，鼠标拖拽不该触发切换，保持原样
@@ -203,6 +205,19 @@ struct FinanceAnalysisView: View {
     // MARK: - Tab 栏
 
     private var tabBar: some View {
+        #if os(macOS)
+        // Mac：与「账户｜项目」「订阅与周期｜大件持有」同一款居左胶囊分段，
+        // 不再把六个下划线页签平摊到整宽（宽窗口下字与字隔出一大截，像另一套界面）
+        FocusSegmented(
+            items: AnalysisTab.allCases.map { ($0, $0.displayName) },
+            selection: $selectedTab
+        )
+        .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, HoloSpacing.page)
+        .padding(.top, HoloSpacing.xs)
+        .padding(.bottom, HoloSpacing.sm)
+        #else
         HStack(spacing: 0) {
             ForEach(AnalysisTab.allCases) { tab in
                 tabButton(tab)
@@ -210,6 +225,7 @@ struct FinanceAnalysisView: View {
         }
         .padding(.horizontal, HoloSpacing.md)
         .padding(.top, 2)
+        #endif
     }
 
     private func tabButton(_ tab: AnalysisTab) -> some View {

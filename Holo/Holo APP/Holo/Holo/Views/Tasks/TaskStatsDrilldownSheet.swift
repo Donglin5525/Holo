@@ -201,11 +201,13 @@ struct TaskStatsDrilldownSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if !os(macOS)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "完成")) { dismiss() }
                 }
             }
+            #endif
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(inclusionNote)
@@ -221,6 +223,10 @@ struct TaskStatsDrilldownSheet: View {
                 .padding(.vertical, 6)
                 .background(Color.holoCardBackground)
             }
+            #if os(macOS)
+            // Mac：纸本弹层头挂在顶部说明条之后，保证弹层头在最上方（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(title)
+            #endif
             .onAppear { model.clearUpdatedFlag() }
             // 撤回条位于当前可见弹层内（R34：跨页面只呈现一个有效撤回动作）
             .safeAreaInset(edge: .bottom) {
@@ -346,11 +352,16 @@ struct TaskStatsBucketDrilldownSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(bucketTitle)
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "完成")) { dismiss() }
                 }
             }
+            #endif
         }
         // List 容器无法量自然高度，补全屏档避免条目多时半屏装不下
         .presentationDetents([.medium, .large])
@@ -539,11 +550,16 @@ struct TaskStatsTrendDrilldownSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "趋势明细"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "完成")) { dismiss() }
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
     }
@@ -593,11 +609,16 @@ struct TaskStatsListDrilldownSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "\(stat.name) · \(stat.count) 项完成"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "完成")) { dismiss() }
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
     }
@@ -703,11 +724,16 @@ struct TaskStatsMatterDrilldownSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "\(stat.title) · \(stat.count) 项完成"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "完成")) { dismiss() }
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
     }

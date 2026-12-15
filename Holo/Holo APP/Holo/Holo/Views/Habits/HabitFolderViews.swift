@@ -77,6 +77,9 @@ struct HabitFolderManagementPage: View {
         }
         .holoFormSurface()
         .navigationTitle("管理文件夹")
+        #if os(macOS)
+        .holoMacSubpage(String(localized: "管理文件夹"))
+        #endif
         .toolbar {
             #if os(iOS)
             if model.folders.count > 1 {
@@ -130,11 +133,13 @@ struct HabitFolderEditSheet: View {
     var body: some View {
         NavigationStack {
             HabitFolderEditor(model: model, folder: folder, onFinish: { dismiss() })
+                #if !os(macOS)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("取消") { dismiss() }
                     }
                 }
+                #endif
         }
     }
 }
@@ -143,6 +148,8 @@ private struct HabitFolderEditor: View {
     @ObservedObject var model: HabitModuleViewModel
     let folder: HabitFolderSummary?
     let onFinish: () -> Void
+    /// 是否作为栈内推入页（「移到文件夹」里新建）；Mac 据此选子页头还是弹层头
+    let isPushed: Bool
 
     @State private var name: String
     @State private var selectedHabitIDs: Set<UUID>
@@ -153,9 +160,10 @@ private struct HabitFolderEditor: View {
     @State private var pushStickerPicker = false
 
     init(model: HabitModuleViewModel, folder: HabitFolderSummary?, selectedHabitIDs: Set<UUID> = [],
-         onFinish: @escaping () -> Void) {
+         isPushed: Bool = false, onFinish: @escaping () -> Void) {
         self.model = model
         self.folder = folder
+        self.isPushed = isPushed
         self.onFinish = onFinish
         _name = State(initialValue: folder?.name ?? "")
         _selectedHabitIDs = State(initialValue: selectedHabitIDs)
@@ -205,6 +213,14 @@ private struct HabitFolderEditor: View {
                 pushStickerPicker = false
             }
         }
+        #if os(macOS)
+        .modifier(HabitFolderEditorMacHeader(
+            title: folder == nil ? String(localized: "新建文件夹") : String(localized: "编辑文件夹"),
+            isPushed: isPushed,
+            canSave: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            onSave: save
+        ))
+        #else
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存", action: save)
@@ -212,6 +228,7 @@ private struct HabitFolderEditor: View {
                     .accessibilityIdentifier("habit.folders.save")
             }
         }
+        #endif
     }
 
     private var appearanceMenu: some View {
@@ -328,7 +345,7 @@ struct HabitFolderMoveSheet: View {
                         Button("移出文件夹") { move(to: nil) }
                     }
                     NavigationLink {
-                        HabitFolderEditor(model: model, folder: nil, selectedHabitIDs: [row.id]) { dismiss() }
+                        HabitFolderEditor(model: model, folder: nil, selectedHabitIDs: [row.id], isPushed: true) { dismiss() }
                     } label: {
                         Label("新建文件夹", systemImage: "plus")
                     }
@@ -341,11 +358,16 @@ struct HabitFolderMoveSheet: View {
             .holoFormSurface()
             .presentationBackground(Color.holoToolBackground)
             .navigationTitle("移到文件夹")
+            #if os(macOS)
+            // Mac：纸本弹层头（「取消」只是关掉，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "移到文件夹"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
                 }
             }
+            #endif
         }
     }
 
@@ -359,3 +381,30 @@ struct HabitFolderMoveSheet: View {
         }
     }
 }
+
+#if os(macOS)
+/// 文件夹编辑器的 Mac 头部：作为弹层根页画纸本弹层头，作为推入页画子页头；「保存」都在右侧
+private struct HabitFolderEditorMacHeader: ViewModifier {
+    let title: String
+    let isPushed: Bool
+    let canSave: Bool
+    let onSave: () -> Void
+
+    func body(content: Content) -> some View {
+        if isPushed {
+            content.holoMacSubpage(title) { saveButton }
+        } else {
+            content.holoMacSheetHeader(title) { saveButton }
+        }
+    }
+
+    private var saveButton: some View {
+        HoloMacSheetPrimaryButton(
+            title: String(localized: "保存"),
+            isEnabled: canSave,
+            accessibilityId: "habit.folders.save",
+            action: onSave
+        )
+    }
+}
+#endif

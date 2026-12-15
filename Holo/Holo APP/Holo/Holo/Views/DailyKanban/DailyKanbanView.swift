@@ -172,9 +172,16 @@ struct DailyKanbanView: View {
                             Spacer().frame(height: 88)
                             #endif
                         }
+                        #if os(macOS)
+                        // Mac：与其它模块同一条内容栏，左缘对齐顶栏标题（原 1120 居中 + 32 内边距多缩进一截）
+                        .padding(.horizontal, HoloSpacing.page)
+                        .padding(.top, 6)
+                        .holoDashboardColumn()
+                        #else
                         .padding(.horizontal, isExpandedWidth ? 32 : 18)
                         .padding(.top, 6)
                         .holoContentColumn(maxWidth: 1120, paintsBackground: false)
+                        #endif
                     }
                     .sheet(item: $numericEditingRow) { row in
                         TodayNumericInputSheet(row: row) { value in

@@ -94,12 +94,17 @@ struct ModuleClearSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只有 ✕ 关闭；「清空」仍在正文底部并走二次确认）
+            .holoMacSheetHeader(String(localized: "清空\(module.displayName)数据"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
                             .accessibilityLabel(Text("关闭"))
                 }
             }
+            #endif
         }
         .task {
             await loadPreview()

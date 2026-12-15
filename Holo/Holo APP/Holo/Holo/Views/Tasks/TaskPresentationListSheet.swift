@@ -71,11 +71,16 @@ struct TaskPresentationListSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」由 ✕ / Esc 承担）
+            .holoMacSheetHeader(title)
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "关闭")) { dismiss() }
                 }
             }
+            #endif
             // 弹层会盖住主页面的撤回 banner：pending 期间在弹层内就地显示撤回条（§8）
             .overlay(alignment: .bottom) {
                 if completionCoordinator.pending != nil, let onUndoCompletion {

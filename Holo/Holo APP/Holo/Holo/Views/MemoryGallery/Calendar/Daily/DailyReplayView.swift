@@ -653,6 +653,15 @@ private struct DailyReplayDatePickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 与原「取消」一致，只收起）
+            .holoMacSheetHeader(String(localized: "回到某一天"), onClose: { isPresented = false }) {
+                HoloMacSheetPrimaryButton(title: String(localized: "前往")) {
+                    isPresented = false
+                    onCommit()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { isPresented = false }
@@ -664,6 +673,7 @@ private struct DailyReplayDatePickerSheet: View {
                     }
                 }
             }
+            #endif
         }
     }
 }

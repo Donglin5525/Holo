@@ -88,6 +88,17 @@ struct AddListSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 走 requestDismiss，未保存确认照常生效）
+            .holoMacSheetHeader(String(localized: "新建清单"), onClose: { requestDismiss() }) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "创建"),
+                    isEnabled: !name.trimmingCharacters(in: .whitespaces).isEmpty
+                ) {
+                    createList()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") {
@@ -105,15 +116,16 @@ struct AddListSheet: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            #endif
         }
-        // 带所属文件夹区块时内容略超 320pt 且含裸 Spacer，补全屏档兜底
-        .presentationDetents([.height(320), .large])
-        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
+        // 带所属文件夹区块时内容略超 320pt 且含裸 Spacer，补全屏档兜底
+        .presentationDetents([.height(320), .large])
+        .presentationDragIndicator(.visible)
     }
 
     private var hasUnsavedChanges: Bool {

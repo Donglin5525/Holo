@@ -488,9 +488,14 @@ struct GoalReviewHistorySheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "历史分析"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
             }
+            #endif
         }
         .holoSheetShell()
     }
@@ -532,9 +537,14 @@ struct GoalReviewConsentHintSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "需要先同意云端分析"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
             }
+            #endif
         }
         .holoSheetShell()
         .presentationDetents([.medium])

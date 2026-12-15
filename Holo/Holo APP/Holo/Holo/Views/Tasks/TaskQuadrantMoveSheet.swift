@@ -67,12 +67,17 @@ struct TaskQuadrantMoveSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只有关闭）
+            .holoMacSheetHeader(String(localized: "移动到象限"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
                     .accessibilityLabel(Text("关闭"))
                 }
             }
+            #endif
         }
     }
 

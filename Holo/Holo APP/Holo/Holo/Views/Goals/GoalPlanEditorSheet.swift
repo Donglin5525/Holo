@@ -199,6 +199,13 @@ struct GoalPlanEditorSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「取消」走放弃确认，保存中不响应；「确认采用」仍在正文底部）
+            .holoMacSheetHeader(String(localized: "调整本目标约定"), onClose: {
+                guard !saving else { return }
+                cancel()
+            })
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { cancel() }.disabled(saving) }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -212,6 +219,7 @@ struct GoalPlanEditorSheet: View {
                     }
                 }
             }
+            #endif
             .sheet(isPresented: $showHabitPicker) {
                 NavigationStack {
                     List(HabitRepository.shared.activeHabits, id: \.id) { habit in
@@ -220,7 +228,12 @@ struct GoalPlanEditorSheet: View {
                     }
                     .holoFormSurface()
                     .navigationTitle("选择已有习惯")
+                        #if os(macOS)
+                        // Mac：纸本弹层头（✕ = 原「取消」）
+                        .holoMacSheetHeader(String(localized: "选择已有习惯"), onClose: { showHabitPicker = false })
+                        #else
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { showHabitPicker = false } } }
+                        #endif
                 }
                 .presentationBackground(Color.holoToolBackground)
             }
@@ -232,7 +245,12 @@ struct GoalPlanEditorSheet: View {
                     }
                     .holoFormSurface()
                     .navigationTitle("选择已有任务")
+                        #if os(macOS)
+                        // Mac：纸本弹层头（✕ = 原「取消」）
+                        .holoMacSheetHeader(String(localized: "选择已有任务"), onClose: { showTaskPicker = false })
+                        #else
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { showTaskPicker = false } } }
+                        #endif
                 }
                 .presentationBackground(Color.holoToolBackground)
             }

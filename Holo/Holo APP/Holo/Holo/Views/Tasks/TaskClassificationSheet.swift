@@ -50,6 +50,15 @@ struct TaskClassificationSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头
+            .holoMacSheetHeader(String(localized: "轻重缓急")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
+                    onConfirm(importance, urgencyMode)
+                    dismiss()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -62,6 +71,7 @@ struct TaskClassificationSheet: View {
                     }
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
     }

@@ -274,11 +274,16 @@ struct BillExportTutorialSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "如何导出账单"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
             }
+            #endif
         }
     }
 
@@ -329,11 +334,16 @@ struct BillPrivacyNoticeSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「我知道了」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "数据与隐私说明"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("我知道了") { dismiss() }
                 }
             }
+            #endif
         }
     }
 }

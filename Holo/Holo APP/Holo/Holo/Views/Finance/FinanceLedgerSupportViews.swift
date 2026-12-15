@@ -162,6 +162,12 @@ struct FinanceCopyDateSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「取消」，右侧「确认」）
+            .holoMacSheetHeader(String(localized: "复制到"), onClose: onCancel) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确认"), action: onConfirm)
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消", action: onCancel)
@@ -170,6 +176,7 @@ struct FinanceCopyDateSheet: View {
                     Button("确认", action: onConfirm)
                 }
             }
+            #endif
             .background(Color.holoToolBackground.ignoresSafeArea())
         }
         .holoSheetShell()

@@ -839,6 +839,13 @@ struct AccountTransferSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只需关闭，选中即收起）
+            .holoMacSheetHeader(
+                side == .from ? String(localized: "选择转出账户") : String(localized: "选择转入账户"),
+                onClose: { pickerSide = nil }
+            )
+            #endif
         }
     }
 
@@ -1105,6 +1112,10 @@ struct AccountTransferDetailSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "转账明细"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "关闭")) {
@@ -1112,6 +1123,7 @@ struct AccountTransferDetailSheet: View {
                     }
                 }
             }
+            #endif
             .onAppear {
                 reload()
             }

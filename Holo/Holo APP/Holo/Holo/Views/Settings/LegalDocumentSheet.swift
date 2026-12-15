@@ -29,6 +29,10 @@ struct LegalDocumentSheet: View {
                 #if canImport(UIKit)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
+                #if os(macOS)
+                // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+                .holoMacSheetHeader(documentType.title)
+                #else
                 .toolbar {
                     ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
                         Button("完成") {
@@ -36,6 +40,7 @@ struct LegalDocumentSheet: View {
                         }
                     }
                 }
+                #endif
         }
         .holoSheetShell()
     }

@@ -83,6 +83,17 @@ struct ReconcileSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（左 ✕ 关闭 / 右「确认对平」或「补齐差额」，对完后不显示）
+            .holoMacSheetHeader(String(localized: "对账")) {
+                if !reconciled {
+                    HoloMacSheetPrimaryButton(
+                        title: isFlat ? String(localized: "确认对平") : String(localized: "补齐差额"),
+                        isEnabled: difference != nil
+                    ) { reconcile() }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -98,6 +109,7 @@ struct ReconcileSheet: View {
                     }
                 }
             }
+            #endif
             .alert("对账失败", isPresented: $showError) {
                 Button("知道了", role: .cancel) {}
             } message: {

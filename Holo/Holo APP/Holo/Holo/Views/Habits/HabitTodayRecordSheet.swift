@@ -175,7 +175,7 @@ struct HabitTodayRecordSheet: View {
             // macOS：宽屏下这个面板嵌在右栏里，导航栏内容会全部汇进窗口工具栏——
             // 空标题会把窗口标题清掉、日期徽章会和页签分段控件挤在一起。
             // 嵌入态这些都不放（「习惯管理」菜单贴到右栏习惯名行上，见 identityHeader）；
-            // 标题、日期徽章与「习惯管理」菜单只在作为弹窗打开时才进工具栏
+            // 日期徽章与「习惯管理」菜单只在作为弹窗打开时才画进纸本弹层头
             #if os(macOS)
             .modifier(ClearsNavigationTitleOnlyAsSheet(isEmbeddedInSplit: isEmbeddedInSplit))
             #else
@@ -186,24 +186,16 @@ struct HabitTodayRecordSheet: View {
             .toolbarBackground(Color.holoToolBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             #endif
+            #if os(macOS)
+            // 嵌入态：「习惯管理」菜单已贴在右栏习惯名行上（见 identityHeader），不画头部；
+            // 弹窗态：纸本弹层头（✕ 关闭 / 居中日期徽章 / 右侧「习惯管理」菜单），不再长系统灰标题栏
+            .modifier(HabitTodayRecordMacSheetHeader(
+                isEmbeddedInSplit: isEmbeddedInSplit,
+                title: navDateBadgeText,
+                menu: { lifecycleMenu }
+            ))
+            #else
             .toolbar {
-                #if os(macOS)
-                // 嵌入态：「习惯管理」菜单已贴在右栏习惯名行上（见 identityHeader），工具栏不放
-                if !isEmbeddedInSplit {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "关闭")) { dismiss() }
-                    }
-                    ToolbarItem(placement: .principal) {
-                        Text(navDateBadgeText)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color.holoToolTextSecondary)
-                            .lineLimit(1)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        lifecycleMenu
-                    }
-                }
-                #else
                 if !isEmbeddedInSplit {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "关闭")) { dismiss() }
@@ -218,8 +210,8 @@ struct HabitTodayRecordSheet: View {
                 ToolbarItem(placement: .primaryAction) {
                     lifecycleMenu
                 }
-                #endif
             }
+            #endif
             .sheet(item: $pauseTarget) { habit in
                 HabitPauseSheet(habit: habit, onPaused: { dismiss() })
             }
@@ -245,8 +237,6 @@ struct HabitTodayRecordSheet: View {
             }
         }
         .holoSheetShell()
-        .presentationDetents([.medium, .large], selection: $drawerDetent)
-        .presentationDragIndicator(.visible)
         .onAppear { reloadRecords() }
         .onReceive(NotificationCenter.default.publisher(for: .habitDataDidChange)) { _ in
             reloadRecords()
@@ -305,6 +295,8 @@ struct HabitTodayRecordSheet: View {
             }
             pendingDeleteRecordId = nil
         }
+        .presentationDetents([.medium, .large], selection: $drawerDetent)
+        .presentationDragIndicator(.visible)
     }
 
     #if os(macOS)
@@ -885,6 +877,10 @@ struct HabitTodayRecordSheet: View {
                     .accessibilityIdentifier("habit.todayrecord.primary")
                 }
             }
+            #if os(macOS)
+            .frame(maxWidth: isEmbeddedInSplit ? 340 : .infinity)
+            .frame(maxWidth: .infinity)
+            #endif
             .padding(.top, HoloSpacing.sm)
             .padding(.bottom, HoloSpacing.sm)
             .padding(.horizontal, HoloSpacing.page)
@@ -1148,3 +1144,22 @@ private struct ClearsNavigationTitleOnlyAsSheet: ViewModifier {
         }
     }
 }
+
+#if os(macOS)
+/// macOS 专用：作为弹窗呈现时画纸本弹层头，嵌在右栏时什么都不加
+private struct HabitTodayRecordMacSheetHeader<MenuContent: View>: ViewModifier {
+    let isEmbeddedInSplit: Bool
+    let title: String
+    @ViewBuilder let menu: () -> MenuContent
+
+    func body(content: Content) -> some View {
+        if isEmbeddedInSplit {
+            content
+        } else {
+            content.holoMacSheetHeader(title) {
+                menu().holoMacHeaderMenuStyle(help: String(localized: "习惯管理"))
+            }
+        }
+    }
+}
+#endif

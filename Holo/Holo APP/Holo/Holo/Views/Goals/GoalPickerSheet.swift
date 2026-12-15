@@ -66,12 +66,17 @@ struct GoalPickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .holoSheetShell()
+            #if os(macOS)
+            // Mac：纸本弹层头（只有 ✕ 关闭，选中即收起）
+            .holoMacSheetHeader(String(localized: "选择目标"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
                             .accessibilityLabel(Text("关闭"))
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

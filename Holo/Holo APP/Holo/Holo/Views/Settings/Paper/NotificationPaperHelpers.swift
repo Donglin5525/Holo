@@ -114,6 +114,11 @@ struct NotificationDetailPaperScaffold<Content: View>: View {
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        #if os(macOS)
+        // Mac：已有带返回的纸本页头，只隐藏推入时长出的系统窗口工具栏与系统返回（否则盖住模块顶栏）
+        .toolbar(.hidden, for: .windowToolbar)
+        .navigationBarBackButtonHidden(true)
+        #endif
         .swipeBackToDismiss(ignoreNavigationStack: true) { dismiss() }
     }
 }

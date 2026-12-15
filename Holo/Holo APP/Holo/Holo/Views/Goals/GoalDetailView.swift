@@ -39,6 +39,9 @@ struct GoalDetailView: View {
     let onOpenLinkedEntity: (DeepLinkTarget) -> Void
     /// 删除确认回调（第二参 = 是否连带删除目标创建的习惯/任务）
     let onDeleteRequested: (UUID, Bool) -> Void
+    /// 是否作为弹层根页打开（深链直达的 DirectGoalDetailSheet）。
+    /// Mac 上只有被推入时才换纸本子页头；弹层根页保留原工具栏，由外层提供关闭
+    let isSheetRoot: Bool
 
     @State private var workshopEnabled = HoloAIFeatureFlags.goalWorkshopEnabled
     @State private var closedLoopEnabled = HoloAIFeatureFlags.goalClosedLoopEnabled
@@ -49,11 +52,27 @@ struct GoalDetailView: View {
     init(
         goal: Goal,
         onOpenLinkedEntity: @escaping (DeepLinkTarget) -> Void = { _ in },
-        onDeleteRequested: @escaping (UUID, Bool) -> Void = { _, _ in }
+        onDeleteRequested: @escaping (UUID, Bool) -> Void = { _, _ in },
+        isSheetRoot: Bool = false
     ) {
         self.goal = goal
         self.onOpenLinkedEntity = onOpenLinkedEntity
         self.onDeleteRequested = onDeleteRequested
+        self.isSheetRoot = isSheetRoot
+    }
+
+    /// 目标详情导航栏动作（iOS；Mac 仅弹层根页使用）
+    @ToolbarContentBuilder
+    private var goalDetailToolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: HoloToolbarPlacement.topBarTrailing) {
+            Button("编辑") { activeSheet = .edit }
+                .accessibilityIdentifier("goal-detail-edit")
+            Button { activeSheet = .management } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel("目标管理")
+            .accessibilityIdentifier("goal-detail-manage")
+        }
     }
 
     var body: some View {
@@ -85,17 +104,33 @@ struct GoalDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .tint(GoalJourneyStyle.action)
-            .toolbar {
-                ToolbarItemGroup(placement: HoloToolbarPlacement.topBarTrailing) {
-                    Button("编辑") { activeSheet = .edit }
-                        .accessibilityIdentifier("goal-detail-edit")
-                    Button { activeSheet = .management } label: {
-                        Image(systemName: "ellipsis.circle")
+            #if os(macOS)
+            // Mac：从目标列表 / Today 目标焦点 / 习惯来源推入时系统工具栏会盖住模块纸本顶栏，
+            // 改用统一纸本子页头（编辑 / 目标管理迁到右侧）；深链弹层根页保留原工具栏
+            .goalDetailMacChrome(isPushed: !isSheetRoot) { pushed in
+                pushed.holoMacSubpage(String(localized: "目标详情")) {
+                    HStack(spacing: 4) {
+                        HoloMacHeaderGhostButton(
+                            title: String(localized: "编辑"),
+                            accessibilityId: "goal-detail-edit"
+                        ) {
+                            activeSheet = .edit
+                        }
+                        HoloMacHeaderIconButton(
+                            systemName: "ellipsis",
+                            title: String(localized: "目标管理"),
+                            accessibilityId: "goal-detail-manage"
+                        ) {
+                            activeSheet = .management
+                        }
                     }
-                    .accessibilityLabel("目标管理")
-                    .accessibilityIdentifier("goal-detail-manage")
                 }
+            } sheetRoot: { root in
+                root.toolbar { goalDetailToolbarContent }
             }
+            #else
+            .toolbar { goalDetailToolbarContent }
+            #endif
             .sheet(item: $activeSheet, onDismiss: {
                 if let next = pendingSheet {
                     pendingSheet = nil
@@ -291,13 +326,13 @@ struct GoalEditSheet: View {
         .onAppear {
             hasActiveLedgerAccounts = !FinanceRepository.shared.getAccounts().isEmpty
         }
-        .presentationDetents([.large])
         .interactiveDismissDisabled(hasUnsavedChanges || isSaving)
         .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(
             isPresented: $showDiscardConfirm,
             onConfirmDismiss: { dismiss() }
         )
+        .presentationDetents([.large])
         .onChange(of: draft) { before, after in
             if before.goalKind != after.goalKind || before.sourceHabitId != after.sourceHabitId
                 || before.metricSource != after.metricSource || before.healthMetricKind != after.healthMetricKind
@@ -436,3 +471,21 @@ private struct GoalAchievementCelebrationSheet: View {
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
     }
 }
+
+#if os(macOS)
+fileprivate extension View {
+    /// 目标详情在 Mac 上按呈现方式二选一：被推入走纸本子页头，弹层根页保留原工具栏
+    @ViewBuilder
+    func goalDetailMacChrome<Pushed: View, SheetRoot: View>(
+        isPushed: Bool,
+        @ViewBuilder pushed: (Self) -> Pushed,
+        @ViewBuilder sheetRoot: (Self) -> SheetRoot
+    ) -> some View {
+        if isPushed {
+            pushed(self)
+        } else {
+            sheetRoot(self)
+        }
+    }
+}
+#endif

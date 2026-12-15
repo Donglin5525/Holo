@@ -489,6 +489,15 @@ struct TaskReminderPickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」要回写提醒，保留为主动作）
+            .holoMacSheetHeader(mode == .relative ? String(localized: "截止前提醒") : String(localized: "提醒时刻")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "完成")) {
+                    onDone(reminders)
+                    dismiss()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") {
@@ -499,6 +508,7 @@ struct TaskReminderPickerSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            #endif
         }
         .presentationDragIndicator(.visible)
         .onAppear {

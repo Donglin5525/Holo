@@ -112,6 +112,35 @@ struct VisualAssetLibraryView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 在多选态 = 原「取消」退出多选，否则关闭；右侧「选择 / 全选」）
+            .holoMacSheetHeader(
+                isSelecting
+                    ? String(localized: "已选 \(selectedIDs.count) 张")
+                    : String(localized: "我的贴纸"),
+                onClose: {
+                    if isSelecting {
+                        exitSelectionMode()
+                    } else {
+                        dismiss()
+                    }
+                }
+            ) {
+                if isSelecting {
+                    HoloMacHeaderGhostButton(
+                        title: selectedIDs.count == assets.count && !assets.isEmpty
+                            ? String(localized: "取消全选")
+                            : String(localized: "全选")
+                    ) { toggleSelectAll() }
+                    .disabled(assets.isEmpty)
+                } else if !assets.isEmpty {
+                    HoloMacHeaderGhostButton(title: String(localized: "选择")) {
+                        isSelecting = true
+                        selectedIDs.removeAll()
+                    }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if isSelecting {
@@ -147,6 +176,7 @@ struct VisualAssetLibraryView: View {
                     }
                 }
             }
+            #endif
             .navigationDestination(isPresented: Binding(
                 get: { confirmModel != nil },
                 set: { if !$0 { confirmModel = nil } }
@@ -1067,6 +1097,19 @@ private struct StickerAssetDetailSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（右「完成」= 保存改名并关闭）
+            .holoMacSheetHeader(String(localized: "贴纸详情")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "完成")) {
+                    let trimmed = nameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let original = (asset.value(forKey: "displayName") as? String) ?? ""
+                    if trimmed != original {
+                        onRename(trimmed)
+                    }
+                    dismiss()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(String(localized: "完成")) {
@@ -1080,6 +1123,7 @@ private struct StickerAssetDetailSheet: View {
                     .font(.system(size: 14, weight: .semibold))
                 }
             }
+            #endif
             .alert(String(localized: "新建分组"), isPresented: $showNewGroupAlert) {
                 TextField(String(localized: "分组名称"), text: $newGroupText)
                 Button(String(localized: "取消"), role: .cancel) { newGroupText = "" }

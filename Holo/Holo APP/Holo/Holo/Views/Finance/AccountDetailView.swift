@@ -79,6 +79,26 @@ struct AccountDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
+            #if os(macOS)
+            // Mac 宽窗口：账户概况与预算在左、交易流水在右（与账户页签「总资产卡 + 账户清单」同构），
+            // 不再把一串卡片拉成整窗宽；窄窗自动上下堆叠
+            HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+                VStack(spacing: HoloSpacing.md) {
+                    accountHeader
+                    if account.accountType.isCreditCard {
+                        creditCardStatementCard
+                    }
+                    monthlyStatsCard
+                    budgetCard
+                    categoryBudgetSection
+                }
+            } right: {
+                transactionListSection
+            }
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.vertical, HoloSpacing.md)
+            .holoDashboardColumn()
+            #else
             VStack(spacing: HoloSpacing.md) {
                 // 账户信息头部
                 accountHeader
@@ -101,90 +121,42 @@ struct AccountDetailView: View {
                 transactionListSection
             }
             .padding(HoloSpacing.lg)
+            #endif
         }
         // 背景必须贯穿到导航栏/状态栏后面：否则 iOS 26 玻璃导航栏底下
         // 露出系统窗口黑底，页面顶部出现黑色片区
         .background(Color.holoBackground.ignoresSafeArea())
+        #if !os(macOS)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // 让位 FinanceView 的「记一笔」浮钮（右下角，悬在列表上层）：
             // 浮钮顶缘约在屏底 156pt 处，浮钮顶缘实测距屏底 190pt，扣除主屏指示条后内容让出 160pt
             // 才能保证滚到底时最后一笔金额完整可见（2026-10-17 设计审查 C4）
             Color.clear.frame(height: 160)
         }
+        #endif
         .navigationTitle(account.name)
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头（操作菜单迁到右侧）
+        .holoMacSubpage(account.name) {
+            accountActionsMenu {
+                HoloMacHeaderMenuGlyph()
+            }
+            .holoMacHeaderMenuStyle()
+        }
+        #else
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                Menu {
-                    Button {
-                        showEditSheet = true
-                    } label: {
-                        Label("编辑", systemImage: "pencil")
-                    }
-
-                    Button {
-                        showAdjustBalance = true
-                    } label: {
-                        Label("对账", systemImage: "checkmark.seal")
-                    }
-
-                    Button {
-                        gateBudget { showBudgetSettings = true }
-                    } label: {
-                        Label("预算设置", systemImage: "chart.line.uptrend.xyaxis")
-                    }
-
-                    if account.isDefault {
-                        Button {} label: {
-                            Label("设为默认（当前默认）", systemImage: "star.fill")
-                        }
-                        .disabled(true)
-                    } else {
-                        Button {
-                            FinanceRepository.shared.setDefaultAccount(account)
-                            loadData()
-                        } label: {
-                            Label("设为默认", systemImage: "star")
-                        }
-                    }
-
-                    Divider()
-
-                    if !account.isArchived {
-                        Button(role: .destructive) {
-                            do {
-                                try FinanceRepository.shared.archiveAccount(account)
-                                loadData()
-                            } catch {
-                                errorMessage = error.localizedDescription
-                                showError = true
-                            }
-                        } label: {
-                            Label("归档", systemImage: "archivebox")
-                        }
-                    } else {
-                        Button {
-                            FinanceRepository.shared.unarchiveAccount(account)
-                            loadData()
-                        } label: {
-                            Label("取消归档", systemImage: "archivebox.fill")
-                        }
-                    }
-
-                    Button(role: .destructive) {
-                        showDeleteConfirm = true
-                    } label: {
-                        Label("删除", systemImage: "trash")
-                    }
-                } label: {
+                accountActionsMenu {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.holoTextPrimary)
                 }
             }
         }
+        #endif
         #if os(macOS)
         .sheet(item: macUnifiedSheetBinding) { sheet in
             macUnifiedSheetContent(sheet)
@@ -399,6 +371,74 @@ struct AccountDetailView: View {
         }
         .onAppear {
             loadData()
+        }
+    }
+
+    /// 账户操作菜单（iOS 走导航栏「⋯」，Mac 走纸本子页头右侧）
+    private func accountActionsMenu<MenuLabel: View>(@ViewBuilder label: () -> MenuLabel) -> some View {
+        Menu {
+            Button {
+                showEditSheet = true
+            } label: {
+                Label("编辑", systemImage: "pencil")
+            }
+
+            Button {
+                showAdjustBalance = true
+            } label: {
+                Label("对账", systemImage: "checkmark.seal")
+            }
+
+            Button {
+                gateBudget { showBudgetSettings = true }
+            } label: {
+                Label("预算设置", systemImage: "chart.line.uptrend.xyaxis")
+            }
+
+            if account.isDefault {
+                Button {} label: {
+                    Label("设为默认（当前默认）", systemImage: "star.fill")
+                }
+                .disabled(true)
+            } else {
+                Button {
+                    FinanceRepository.shared.setDefaultAccount(account)
+                    loadData()
+                } label: {
+                    Label("设为默认", systemImage: "star")
+                }
+            }
+
+            Divider()
+
+            if !account.isArchived {
+                Button(role: .destructive) {
+                    do {
+                        try FinanceRepository.shared.archiveAccount(account)
+                        loadData()
+                    } catch {
+                        errorMessage = error.localizedDescription
+                        showError = true
+                    }
+                } label: {
+                    Label("归档", systemImage: "archivebox")
+                }
+            } else {
+                Button {
+                    FinanceRepository.shared.unarchiveAccount(account)
+                    loadData()
+                } label: {
+                    Label("取消归档", systemImage: "archivebox.fill")
+                }
+            }
+
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        } label: {
+            label()
         }
     }
 
@@ -1481,15 +1521,14 @@ private extension AccountDetailView {
                     .environment(\.locale, Locale(identifier: "zh_CN"))
                     .padding(.horizontal, HoloSpacing.lg)
                     .navigationTitle("复制到")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("取消") { copyingTransaction = nil }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("确认") {
-                                performCopyTransaction(tx, targetDate: copyTargetDate)
-                                copyingTransaction = nil
-                            }
+                    // Mac：纸本弹层头（✕ = 原「取消」，右侧「确认」）
+                    .holoMacSheetHeader(
+                        String(localized: "复制到"),
+                        onClose: { copyingTransaction = nil }
+                    ) {
+                        HoloMacSheetPrimaryButton(title: String(localized: "确认")) {
+                            performCopyTransaction(tx, targetDate: copyTargetDate)
+                            copyingTransaction = nil
                         }
                     }
             }

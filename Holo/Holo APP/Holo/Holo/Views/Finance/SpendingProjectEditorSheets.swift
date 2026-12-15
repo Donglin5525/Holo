@@ -211,6 +211,12 @@ struct AddSpendingProjectSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .scrollDismissesKeyboard(.interactively)
+            #if os(macOS)
+            // Mac：纸本弹层头（左 ✕ 关闭 / 右「保存」；键盘「完成」条为 iOS 软键盘专用，Mac 无此需求）
+            .holoMacSheetHeader(String(localized: "添加固定支出")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "保存"), isEnabled: canSaveProject) { save() }
+            }
+            #else
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -229,6 +235,7 @@ struct AddSpendingProjectSheet: View {
                         .disabled(!canSaveProject)
                 }
             }
+            #endif
             .sheet(isPresented: $showAppearancePicker) {
                 SpendingProjectAppearancePicker(
                     currentPlacement: .none,
@@ -463,6 +470,12 @@ struct SpendingProjectEndConditionSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「取消」，右「保存」）
+            .holoMacSheetHeader(String(localized: "编辑项目")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "保存")) { save() }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
@@ -471,6 +484,7 @@ struct SpendingProjectEndConditionSheet: View {
                     Button("保存") { save() }
                 }
             }
+            #endif
             .onAppear {
                 accounts = FinanceRepository.shared.getAccounts()
             }
@@ -563,10 +577,17 @@ struct SpendingProjectOneOffEditorSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「取消」，右「保存」）
+            .holoMacSheetHeader(String(localized: "编辑大件")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "保存")) { save() }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("保存") { save() } }
             }
+            #endif
             .presentationBackground(Color.holoToolBackground)
         }
     }

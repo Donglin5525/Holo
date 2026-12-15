@@ -152,6 +152,17 @@ struct EditListSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 走 requestDismiss，未保存确认照常生效）
+            .holoMacSheetHeader(String(localized: "编辑清单"), onClose: { requestDismiss() }) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "保存"),
+                    isEnabled: !name.trimmingCharacters(in: .whitespaces).isEmpty
+                ) {
+                    saveList()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") {
@@ -169,6 +180,7 @@ struct EditListSheet: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            #endif
         }
         .onAppear {
             name = list.name
@@ -176,9 +188,6 @@ struct EditListSheet: View {
             selectedFolderId = list.folder?.id
             isEphemeral = list.isEphemeral
         }
-        // 含裸 Spacer 撑满型布局且五段表单略超 470pt，补全屏档避免归档入口被切掉
-        .presentationDetents([.height(470), .large])
-        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
@@ -193,6 +202,9 @@ struct EditListSheet: View {
         ) {
             archiveCurrentList()
         }
+        // 含裸 Spacer 撑满型布局且五段表单略超 470pt，补全屏档避免归档入口被切掉
+        .presentationDetents([.height(470), .large])
+        .presentationDragIndicator(.visible)
     }
 
     private var hasUnsavedChanges: Bool {

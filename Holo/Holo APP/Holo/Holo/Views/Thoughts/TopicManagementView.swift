@@ -73,11 +73,16 @@ struct TopicManagementView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .holoSheetShell()
+        #if os(macOS)
+        // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+        .holoMacSheetHeader(String(localized: "主题管理"))
+        #else
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("完成") { dismiss() }
             }
         }
+        #endif
         .task { loadTopics() }
         .onReceive(NotificationCenter.default.publisher(for: .thoughtDataDidChange)) { _ in
             loadTopics()

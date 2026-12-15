@@ -75,6 +75,15 @@ struct TaskContentEditSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「取消」只是关掉，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "调整内容")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定"), isEnabled: !trimmedTitle.isEmpty) {
+                    onDone(buildPatch())
+                    dismiss()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -93,6 +102,7 @@ struct TaskContentEditSheet: View {
                     .disabled(trimmedTitle.isEmpty)
                 }
             }
+            #endif
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

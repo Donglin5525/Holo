@@ -876,7 +876,7 @@ struct ChatView: View {
         case .matterDetail(let matterID):
             // sheet 根视图需外部包栈：MatterDetailView 本体已去内嵌 NavigationStack
             NavigationStack {
-                MatterDetailView(matterID: matterID) { discussID in
+                MatterDetailView(matterID: matterID, isSheetRoot: true) { discussID in
                     activeSheet = nil
                     matterChatStore.enter(matterID: discussID, source: .matterDetail)
                 }

@@ -115,11 +115,22 @@ struct PrimaryCategoryDispositionView: View {
                 .listRowBackground(Color.holoToolSurface)
             }
             .holoFormSurface()
-            .presentationBackground(Color.holoToolBackground)
             .navigationTitle(String(localized: "删除分组「\(sourceName)」"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（左 ✕ 关闭 / 右提交动作；「整组处置」仍先走最终确认）
+            .holoMacSheetHeader(String(localized: "删除分组「\(sourceName)」")) {
+                HoloMacSheetPrimaryButton(title: submitTitle, isEnabled: canSubmit) {
+                    if mode == .disposeGroup {
+                        showFinalConfirmation = true
+                    } else {
+                        Task { await submit() }
+                    }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -136,6 +147,7 @@ struct PrimaryCategoryDispositionView: View {
                     .disabled(!canSubmit)
                 }
             }
+            #endif
             .task { await loadCandidates() }
             .onChange(of: targetParent) { _, newValue in
                 childConflicts = [:]
@@ -163,6 +175,7 @@ struct PrimaryCategoryDispositionView: View {
         ) {
             Task { await submit() }
         }
+        .presentationBackground(Color.holoToolBackground)
     }
 
     // MARK: - 区块
