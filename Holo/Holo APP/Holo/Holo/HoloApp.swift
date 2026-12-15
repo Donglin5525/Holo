@@ -439,15 +439,11 @@ struct HoloApp: App {
                     }
                     await HoloMemorySettings.shared.reconcileWithRepository()
                     if !simulatorMemoryValidationActive {
-                        await HoloMemoryObservationScheduler.shared.lightweightCheck(trigger: .appLaunch)
-                        // 通用个人情境萃取：启动补建历史想法（内部闸，冷启动不防抖）。
+                        // 2026-12-14 统一理解底座收口：彻底退役旧版 7 域分拆萃取、个人情境旧调度器与影子实验调度器，
+                        // 冷启动只保留记忆中心快照预热 + 唯一真源 HoloPortraitSynthesisRuntime 全局画像合成。
                         if !appStoreScreenshotModeActive {
-                            Task { await HoloPersonalContextExtractionScheduler.runPassIfDue(bypassDebounce: true) }
-                            // 2026-11-20 记忆洞察重构（Phase 1-4）：停用旧版财务算术模板直写记忆；
-                            // 冷启动预热记忆中心快照缓存（实现秒开），并按智能节流运行全局画像与跨模块洞察合成。
                             Task.detached(priority: .utility) {
                                 await HoloMemoryCenterViewModel.prewarmIfNeeded()
-                                await UnderstandingShadowScheduler.runIfDue()
                                 _ = await HoloPortraitSynthesisRuntime.runIfDue()
                             }
                         }
@@ -568,11 +564,7 @@ struct HoloApp: App {
             HoloProductAnalytics.shared.trackSessionEndIfNeeded()
             HoloProductAnalytics.shared.endForegroundFlushLoop()
             Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
-            Task {
-                await HoloMemoryObservationScheduler.shared.lightweightCheck(
-                    trigger: .enteredBackground
-                )
-            }
+            // 2026-12-14 退役旧版后台 7 域观察调度，统一由全局画像合成在前台智能节流完成。
             if HoloAIFeatureFlags.agentRuntimeEnabled {
                 HoloBackgroundContinuationManager.shared.appDidEnterBackground()
             }
@@ -634,14 +626,8 @@ struct HoloApp: App {
                     await HoloReplayDigestService.shared.backfillIfNeeded(
                         historyRepo: MemoryInsightRepository()
                     )
-                    await HoloMemoryObservationScheduler.shared.lightweightCheck(
-                        trigger: .becameActive
-                    )
-                    // 通用个人情境萃取：回前台补偿（内部闸+30 分钟防抖）。
-                    Task { await HoloPersonalContextExtractionScheduler.runPassIfDue() }
-                    // 影子理解引擎与全局画像洞察：回前台跨天补偿（单飞+智能节流）。
+                    // 2026-12-14 统一理解底座收口：回前台仅运行唯一真源全局画像合成（单飞 + 智能节流）。
                     Task.detached(priority: .utility) {
-                        await UnderstandingShadowScheduler.runIfDue()
                         _ = await HoloPortraitSynthesisRuntime.runIfDue()
                     }
                 }

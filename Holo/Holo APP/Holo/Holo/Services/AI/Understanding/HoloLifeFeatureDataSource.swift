@@ -16,18 +16,20 @@ import CoreData
 @MainActor
 enum HoloLifeFeatureDataSource {
 
-    /// 采集七域近 30~180 天只读数据并蒸馏为紧凑的跨模块特征包。
+    /// 采集七域近 30~180 天只读数据并蒸馏为紧凑的跨模块特征包（与睡眠/身体负荷/财务标签/任务延期全量同源）。
     /// 未获 AI 数据处理授权时返回 nil。
     static func buildPacket(now: Date = Date()) async -> CrossDomainFeaturePacket? {
         guard HoloAIDataProcessingConsent.shared.isGranted else { return nil }
         let calendar = Calendar.current
 
-        let finance = await loadFinanceInputs(now: now, calendar: calendar)
+        let (finance, financeMacro) = await loadFinanceInputsWithMacro(now: now, calendar: calendar)
         let (sleep, steps, activeMinutes) = await loadHealthInputs(now: now, calendar: calendar)
+        let sleepRoutineReview = await loadSleepRoutineReview(now: now, calendar: calendar)
+        let bodyLoad = await loadBodyLoadSummary(now: now, calendar: calendar)
         let habits = loadHabitInputs(now: now, calendar: calendar)
         let thoughts = loadThoughtInputs(now: now, calendar: calendar)
         let tasks = loadTaskInputs(now: now, calendar: calendar)
-        let goals = loadGoalInputs()
+        let goals = loadGoalInputs(now: now)
         let profile = HoloProfileService.shared.loadProfile()
         let confirmedLegacy = await loadConfirmedLegacyMemories(now: now)
 
@@ -43,7 +45,10 @@ enum HoloLifeFeatureDataSource {
             tasks: tasks,
             goals: goals,
             profileMarkdown: profile,
-            confirmedLegacyMemories: confirmedLegacy
+            confirmedLegacyMemories: confirmedLegacy,
+            financeMacro: financeMacro,
+            sleepRoutineReview: sleepRoutineReview,
+            bodyLoad: bodyLoad
         )
     }
 
@@ -127,15 +132,22 @@ enum HoloLifeFeatureDataSource {
     // MARK: - 1. 财务（近 180 天，覆盖低频周期消费如猫粮）
 
     private static func loadFinanceInputs(now: Date, calendar: Calendar) async -> [FinanceFeatureInput] {
+        await loadFinanceInputsWithMacro(now: now, calendar: calendar).0
+    }
+
+    private static func loadFinanceInputsWithMacro(
+        now: Date,
+        calendar: Calendar
+    ) async -> ([FinanceFeatureInput], FinanceMacroInput) {
         guard let windowStart = calendar.date(
             byAdding: .day,
             value: -HoloLifeFeatureDistiller.financeWindowDays,
             to: now
-        ) else { return [] }
+        ) else { return ([], FinanceMacroInput()) }
 
         let repository = FinanceRepository.shared
         guard let transactions = try? await repository.getStatisticsTransactions(from: windowStart, to: now) else {
-            return []
+            return ([], FinanceMacroInput())
         }
 
         let context = CoreDataStack.shared.viewContext
@@ -148,7 +160,20 @@ enum HoloLifeFeatureDataSource {
         }
 
         let refundedTotals = (try? await repository.refundedTotalsByOriginal()) ?? [:]
-        return transactions.compactMap { tx in
+        let items: [FinanceFeatureInput] = transactions.compactMap { tx in
+            if tx.transactionType == .income {
+                return FinanceFeatureInput(
+                    id: tx.id.uuidString,
+                    note: tx.note?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    categoryName: tx.category.map { repository.resolveCategoryNames(from: $0).primary },
+                    occurredAt: tx.date,
+                    isMidnightDefault: false,
+                    amount: NSDecimalNumber(decimal: tx.amountAsDecimal).doubleValue,
+                    isFixedOrRecurring: false,
+                    tags: tx.tags ?? [],
+                    isIncome: true
+                )
+            }
             guard tx.transactionType == .expense, !tx.isRefund,
                   // 全额退掉的支出不算消费行为
                   RefundNetting.isStillConsumption(gross: tx.amountAsDecimal, refunded: refundedTotals[tx.id] ?? 0)
@@ -171,9 +196,41 @@ enum HoloLifeFeatureDataSource {
                 occurredAt: tx.date,
                 isMidnightDefault: isMidnight,
                 amount: NSDecimalNumber(decimal: tx.amountAsDecimal).doubleValue,
-                isFixedOrRecurring: isFixed
+                isFixedOrRecurring: isFixed,
+                tags: tx.tags ?? [],
+                isIncome: false
             )
         }
+
+        // 近 30 天 vs 前 30 天可控支出变化率
+        let cutoff30 = now.addingTimeInterval(-30 * 86_400)
+        let cutoff60 = now.addingTimeInterval(-60 * 86_400)
+        let expenses = items.filter { !$0.isIncome }
+        let rigidity = HoloExpenseRigidityClassifier.classify(expenses, now: now, calendar: calendar)
+        var recent30Sum = 0.0
+        var prior30Sum = 0.0
+        for item in expenses where rigidity[item.id] == .discretionary {
+            let amt = item.amount ?? 0
+            if item.occurredAt >= cutoff30 {
+                recent30Sum += amt
+            } else if item.occurredAt >= cutoff60 {
+                prior30Sum += amt
+            }
+        }
+        let changePct: Int? = prior30Sum >= 100
+            ? Int((((recent30Sum - prior30Sum) / prior30Sum) * 100).rounded())
+            : nil
+
+        let overBudgetCategories = BudgetRepository.shared
+            .computeMonthlyCategoryBudgetOverviews(accountId: nil)
+            .filter { $0.progress >= 1.0 && !$0.categoryName.isEmpty && $0.categoryName != "未知分类" }
+            .prefix(5)
+            .map(\.categoryName)
+
+        return (items, FinanceMacroInput(
+            overBudgetCategories: Array(overBudgetCategories),
+            recent30dExpenseChangePct: changePct
+        ))
     }
 
     // MARK: - 2. 健康（近 60 天：睡眠明细 + 步数 + 活动分钟数）
@@ -207,6 +264,99 @@ enum HoloLifeFeatureDataSource {
         let activeInputs = rawActive.map { HealthDailyMetricInput(date: $0.date, value: $0.value) }
 
         return (sleepInputs, stepInputs, activeInputs)
+    }
+
+    /// 与健康/睡眠模块 100% 同源的作息回顾（按晚主睡眠 + 14 天中位数 vs 28 天个人基线 + 适应性阈值 + 区分工作日/周末）。
+    private static func loadSleepRoutineReview(
+        now: Date,
+        calendar: Calendar
+    ) async -> SleepRoutineReviewInput? {
+        #if targetEnvironment(simulator)
+        return nil
+        #else
+        let repo = HealthRepository.shared
+        guard repo.hasRequestedPermission || repo.isAuthorized else { return nil }
+        let today = calendar.startOfDay(for: now)
+        let span = HealthRoutineReviewAnalyzer.referenceDays + HealthRoutineReviewAnalyzer.recentDays - 1
+        guard let windowStart = calendar.date(byAdding: .day, value: -span, to: today) else { return nil }
+        switch await repo.fetchNightSleepRangeStrict(from: windowStart, to: today) {
+        case .value(let records):
+            let nights = records.compactMap { record -> (Date, HealthNightSession)? in
+                guard let main = record.mainSession else { return nil }
+                return (record.endDate, main)
+            }
+            guard !nights.isEmpty else { return nil }
+            let review = HealthRoutineReviewAnalyzer.analyze(nights: nights, today: today, calendar: calendar)
+            func formatClock(_ clock: HealthClockMinute?) -> String? {
+                guard let c = clock else { return nil }
+                return String(format: "%02d:%02d", c.minutes / 60, c.minutes % 60)
+            }
+            return SleepRoutineReviewInput(
+                recentNightsTotal: review.recentNightsTotal,
+                durationMedianHours: review.durationMedianHours,
+                typicalOnsetHHMM: formatClock(review.onsetSummary.typical),
+                typicalWakeHHMM: formatClock(review.recordEndSummary.typical),
+                changes: review.changes.map { change in
+                    SleepRoutineReviewInput.Change(
+                        metric: change.metric.rawValue,
+                        deltaMinutes: Int(change.deltaMinutes.rounded()),
+                        recentMedian: change.recentMedian,
+                        referenceMedian: change.referenceMedian,
+                        sustained: change.sustained
+                    )
+                }
+            )
+        case .noData, .waitingForUnlock, .unavailable:
+            return nil
+        }
+        #endif
+    }
+
+    /// 身体负荷 2.0 摘要 + 近 7 天用户体感校准标签。
+    private static func loadBodyLoadSummary(
+        now: Date,
+        calendar: Calendar
+    ) async -> BodyLoadFeatureSummary? {
+        #if targetEnvironment(simulator)
+        return nil
+        #else
+        let repo = HealthRepository.shared
+        guard repo.hasRequestedPermission || repo.isAuthorized else { return nil }
+        let dayStart = calendar.startOfDay(for: now)
+        let vitalsStart = calendar.date(byAdding: .day, value: -(HealthThresholds.vitalsWindowDays + 14), to: dayStart) ?? dayStart
+        async let vitals = repo.fetchVitalsRange(from: vitalsStart, to: dayStart)
+        async let dayData = repo.fetchDayData(for: now)
+        async let nightOutcome = repo.fetchNightSleepStrict(forEndDay: now)
+
+        let (v, d, n) = await (vitals, dayData, nightOutcome)
+        let resolvedNight: HealthNightSleepRecord? = {
+            if case .value(let r) = n { return r }
+            return nil
+        }()
+        let snapshot = await repo.fetchBodyLoadSnapshot(
+            for: now,
+            nightRecord: resolvedNight,
+            workouts: d.workoutSessions,
+            vitals30Days: v
+        )
+        guard let tier = snapshot.phase.readyTier else { return nil }
+
+        // 收集近 7 天用户的体感校准标签
+        var calibrations: [String] = []
+        for offset in 0..<7 {
+            guard let day = calendar.date(byAdding: .day, value: -offset, to: dayStart),
+                  let rec = BodyLoadContextService.loadCalibration(for: day),
+                  let tag = rec.tag else { continue }
+            if !calibrations.contains(tag.title) {
+                calibrations.append(tag.title)
+            }
+        }
+        return BodyLoadFeatureSummary(
+            tier: tier.rawValue,
+            morningRecovery: snapshot.morningRecovery.rawValue,
+            recentCalibrations: Array(calibrations.prefix(3))
+        )
+        #endif
     }
 
     // MARK: - 3. 习惯（近 90 天，含数值型习惯 valueDouble 与 unit）
@@ -314,16 +464,20 @@ enum HoloLifeFeatureDataSource {
                 result.append(TaskFeatureInput(
                     title: task.title,
                     isCompleted: task.completed,
-                    updatedAt: task.updatedAt
+                    updatedAt: task.updatedAt,
+                    dueDate: task.dueDate,
+                    completedAt: task.completedAt,
+                    postponedCount: Int(task.postponedCount),
+                    listName: task.list?.name
                 ))
             }
         }
         return result
     }
 
-    // MARK: - 6. 目标（活跃且允许 AI 上下文的目标）
+    // MARK: - 6. 目标（活跃且允许 AI 上下文的目标，附带推进进度与截止时间）
 
-    private static func loadGoalInputs() -> [GoalFeatureInput] {
+    private static func loadGoalInputs(now: Date) -> [GoalFeatureInput] {
         let context = CoreDataStack.shared.viewContext
         var result: [GoalFeatureInput] = []
         context.performAndWait {
@@ -332,10 +486,25 @@ enum HoloLifeFeatureDataSource {
             req.sortDescriptors = [NSSortDescriptor(key: "updatedAt", ascending: false)]
             req.fetchLimit = 12
             for goal in (try? context.fetch(req)) ?? [] {
+                let daysSinceUpdate = max(0, Int(now.timeIntervalSince(goal.updatedAt) / 86_400))
+                let deadlineDaysLeft: Int? = goal.deadline.map {
+                    Int($0.timeIntervalSince(now) / 86_400)
+                }
+                var progressPercent: Int? = nil
+                if let taskSet = goal.tasks as? Set<TodoTask> {
+                    let validTasks = taskSet.filter { !$0.deletedFlag && $0.deletedAt == nil }
+                    if !validTasks.isEmpty {
+                        let done = validTasks.filter(\.completed).count
+                        progressPercent = Int((Double(done) / Double(validTasks.count) * 100).rounded())
+                    }
+                }
                 result.append(GoalFeatureInput(
                     title: goal.title,
                     status: goal.status,
-                    desiredOutcome: goal.desiredOutcome
+                    desiredOutcome: goal.desiredOutcome,
+                    progressPercent: progressPercent,
+                    daysSinceUpdate: daysSinceUpdate,
+                    deadlineDaysLeft: deadlineDaysLeft
                 ))
             }
         }

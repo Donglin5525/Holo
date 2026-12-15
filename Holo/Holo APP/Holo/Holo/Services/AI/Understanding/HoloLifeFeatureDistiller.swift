@@ -26,6 +26,8 @@ nonisolated struct FinanceFeatureInput: Sendable, Equatable {
     var isMidnightDefault: Bool
     var amount: Double? = nil
     var isFixedOrRecurring: Bool = false
+    var tags: [String] = []
+    var isIncome: Bool = false
 
     init(
         id: String,
@@ -34,7 +36,9 @@ nonisolated struct FinanceFeatureInput: Sendable, Equatable {
         occurredAt: Date,
         isMidnightDefault: Bool,
         amount: Double? = nil,
-        isFixedOrRecurring: Bool = false
+        isFixedOrRecurring: Bool = false,
+        tags: [String] = [],
+        isIncome: Bool = false
     ) {
         self.id = id
         self.note = note
@@ -43,7 +47,38 @@ nonisolated struct FinanceFeatureInput: Sendable, Equatable {
         self.isMidnightDefault = isMidnightDefault
         self.amount = amount
         self.isFixedOrRecurring = isFixedOrRecurring
+        self.tags = tags
+        self.isIncome = isIncome
     }
+}
+
+nonisolated struct FinanceMacroInput: Sendable, Equatable {
+    var overBudgetCategories: [String] = []
+    var recent30dExpenseChangePct: Int? = nil
+}
+
+nonisolated struct SleepRoutineReviewInput: Sendable, Equatable {
+    struct Change: Sendable, Equatable {
+        /// duration | onset | recordEnd
+        var metric: String
+        /// 变化量（分钟；正 = 变晚/变长，负 = 变早/变短）
+        var deltaMinutes: Int
+        var recentMedian: Double
+        var referenceMedian: Double
+        var sustained: Bool
+    }
+
+    var recentNightsTotal: Int
+    var durationMedianHours: Double?
+    var typicalOnsetHHMM: String?
+    var typicalWakeHHMM: String?
+    var changes: [Change]
+}
+
+nonisolated struct BodyLoadFeatureSummary: Codable, Sendable, Equatable {
+    var tier: String
+    var morningRecovery: String
+    var recentCalibrations: [String]
 }
 
 nonisolated struct HealthSleepFeatureInput: Sendable, Equatable {
@@ -120,12 +155,53 @@ nonisolated struct TaskFeatureInput: Sendable, Equatable {
     var title: String
     var isCompleted: Bool
     var updatedAt: Date
+    var dueDate: Date? = nil
+    var completedAt: Date? = nil
+    var postponedCount: Int = 0
+    var listName: String? = nil
+
+    init(
+        title: String,
+        isCompleted: Bool,
+        updatedAt: Date,
+        dueDate: Date? = nil,
+        completedAt: Date? = nil,
+        postponedCount: Int = 0,
+        listName: String? = nil
+    ) {
+        self.title = title
+        self.isCompleted = isCompleted
+        self.updatedAt = updatedAt
+        self.dueDate = dueDate
+        self.completedAt = completedAt
+        self.postponedCount = postponedCount
+        self.listName = listName
+    }
 }
 
 nonisolated struct GoalFeatureInput: Sendable, Equatable {
     var title: String
     var status: String
     var desiredOutcome: String?
+    var progressPercent: Int? = nil
+    var daysSinceUpdate: Int? = nil
+    var deadlineDaysLeft: Int? = nil
+
+    init(
+        title: String,
+        status: String,
+        desiredOutcome: String?,
+        progressPercent: Int? = nil,
+        daysSinceUpdate: Int? = nil,
+        deadlineDaysLeft: Int? = nil
+    ) {
+        self.title = title
+        self.status = status
+        self.desiredOutcome = desiredOutcome
+        self.progressPercent = progressPercent
+        self.daysSinceUpdate = daysSinceUpdate
+        self.deadlineDaysLeft = deadlineDaysLeft
+    }
 }
 
 // MARK: - 输出结构体（CrossDomainFeaturePacket）
@@ -166,6 +242,9 @@ nonisolated struct FinanceFeatureSummary: Codable, Sendable, Equatable {
     var totalTransactions: Int
     var excludedProxyOrOrgCount: Int
     var recurringConcepts: [FinanceConceptFeature]
+    var overBudgetCategories: [String]? = nil
+    var recent30dExpenseChangePct: Int? = nil
+    var incomeTxCount30d: Int? = nil
 }
 
 nonisolated struct SleepFeatureSummary: Codable, Sendable, Equatable {
@@ -200,6 +279,7 @@ nonisolated struct ActivityFeatureSummary: Codable, Sendable, Equatable {
 nonisolated struct HealthFeatureSummary: Codable, Sendable, Equatable {
     var sleep: SleepFeatureSummary
     var activity: ActivityFeatureSummary
+    var bodyLoad: BodyLoadFeatureSummary? = nil
 }
 
 nonisolated struct CheckinHabitTrend: Codable, Sendable, Equatable {
@@ -238,9 +318,25 @@ nonisolated struct NumericHabitTrend: Codable, Sendable, Equatable {
     var direction: String // up | down | flat
 }
 
+nonisolated struct HabitRhythmHighlight: Codable, Sendable, Equatable {
+    var name: String
+    var reliableWindow: String?
+    var weeklyLagSignal: Bool
+    var yesterdayBadHabitOverLimit: Bool
+    var isBadHabit: Bool
+}
+
 nonisolated struct HabitFeatureSummary: Codable, Sendable, Equatable {
     var checkins: [CheckinHabitTrend]
     var numerics: [NumericHabitTrend]
+    var rhythmHighlights: [HabitRhythmHighlight]? = nil
+}
+
+nonisolated struct TaskFeatureSummary: Codable, Sendable, Equatable {
+    var completed30dCount: Int
+    var openOverdueCount: Int
+    var repeatedlyPostponed: [String]
+    var topOverdueList: String?
 }
 
 nonisolated struct ThoughtExcerptFeature: Codable, Sendable, Equatable {
@@ -252,6 +348,9 @@ nonisolated struct GoalFeatureItem: Codable, Sendable, Equatable {
     var title: String
     var status: String
     var desiredOutcome: String?
+    var progressPercent: Int? = nil
+    var daysSinceUpdate: Int? = nil
+    var deadlineDaysLeft: Int? = nil
 }
 
 nonisolated struct CrossDomainAnomalySignal: Codable, Sendable, Equatable {
@@ -268,6 +367,7 @@ nonisolated struct CrossDomainFeaturePacket: Codable, Sendable, Equatable {
     var habits: HabitFeatureSummary
     var thoughts: [ThoughtExcerptFeature]
     var recentTasks: [String]
+    var taskSummary: TaskFeatureSummary? = nil
     var activeGoals: [GoalFeatureItem]
     var profileSummary: String?
     /// 用户此前亲手确认过的有价值旧记忆（已自动过滤浅层算术/模板复述），供新版画像融合升级为 confirmed 节点。
@@ -323,21 +423,46 @@ nonisolated enum HoloLifeFeatureDistiller {
         tasks: [TaskFeatureInput],
         goals: [GoalFeatureInput],
         profileMarkdown: String?,
-        confirmedLegacyMemories: [String] = []
+        confirmedLegacyMemories: [String] = [],
+        financeMacro: FinanceMacroInput? = nil,
+        sleepRoutineReview: SleepRoutineReviewInput? = nil,
+        bodyLoad: BodyLoadFeatureSummary? = nil
     ) -> CrossDomainFeaturePacket {
         var anomalies: [CrossDomainAnomalySignal] = []
 
-        let financeSummary = distillFinance(finance, now: now, calendar: calendar)
-        let sleepSummary = distillSleep(sleep, now: now, calendar: calendar, anomalies: &anomalies)
+        let financeSummary = distillFinance(
+            finance,
+            macro: financeMacro,
+            now: now,
+            calendar: calendar,
+            anomalies: &anomalies
+        )
+        let sleepSummary = distillSleep(
+            sleep,
+            routineReview: sleepRoutineReview,
+            now: now,
+            calendar: calendar,
+            anomalies: &anomalies
+        )
         let activitySummary = distillActivity(
             steps: steps,
             activeMinutes: activeMinutes,
             now: now,
             anomalies: &anomalies
         )
-        let habitSummary = distillHabits(habits, now: now, anomalies: &anomalies)
+        if let bodyLoad {
+            if bodyLoad.tier == "high" || bodyLoad.tier == "tense" || bodyLoad.morningRecovery == "weak" {
+                let cal = bodyLoad.recentCalibrations.isEmpty ? "" : "（体感：\(bodyLoad.recentCalibrations.joined(separator: "/"))）"
+                anomalies.append(CrossDomainAnomalySignal(
+                    code: "body_load_elevated",
+                    domain: "health",
+                    summary: "身体负荷偏高或晨起恢复偏弱\(cal)"
+                ))
+            }
+        }
+        let habitSummary = distillHabits(habits, now: now, calendar: calendar, anomalies: &anomalies)
         let thoughtExcerpts = distillThoughts(thoughts, now: now)
-        let taskTitles = distillTasks(tasks)
+        let (taskTitles, taskSummary) = distillTasks(tasks, now: now, anomalies: &anomalies)
         let goalItems = distillGoals(goals)
         let compactProfile = distillProfile(profileMarkdown)
         let cleanLegacy = distillLegacyConfirmed(confirmedLegacyMemories)
@@ -349,10 +474,11 @@ nonisolated enum HoloLifeFeatureDistiller {
             schemaVersion: 1,
             generatedAtISO: isoFormatter.string(from: now),
             finance: financeSummary,
-            health: HealthFeatureSummary(sleep: sleepSummary, activity: activitySummary),
+            health: HealthFeatureSummary(sleep: sleepSummary, activity: activitySummary, bodyLoad: bodyLoad),
             habits: habitSummary,
             thoughts: thoughtExcerpts,
             recentTasks: taskTitles,
+            taskSummary: taskSummary,
             activeGoals: goalItems,
             profileSummary: compactProfile,
             confirmedLegacyMemories: cleanLegacy,
@@ -385,15 +511,19 @@ nonisolated enum HoloLifeFeatureDistiller {
 
     private static func distillFinance(
         _ inputs: [FinanceFeatureInput],
+        macro: FinanceMacroInput?,
         now: Date,
-        calendar: Calendar
+        calendar: Calendar,
+        anomalies: inout [CrossDomainAnomalySignal]
     ) -> FinanceFeatureSummary {
         let cutoff30 = now.addingTimeInterval(-30 * 86_400)
-        let classifications = HoloExpenseRigidityClassifier.classify(inputs, now: now, calendar: calendar)
+        let incomeTxCount30d = inputs.filter { $0.isIncome && $0.occurredAt >= cutoff30 }.count
+        let expenses = inputs.filter { !$0.isIncome }
+        let classifications = HoloExpenseRigidityClassifier.classify(expenses, now: now, calendar: calendar)
         var excludedProxy = 0
         var grouped: [String: [FinanceFeatureInput]] = [:]
 
-        for item in inputs {
+        for item in expenses {
             let trimmedNote = item.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let rigidity = classifications[item.id] ?? .discretionary
             switch rigidity {
@@ -406,10 +536,32 @@ nonisolated enum HoloLifeFeatureDistiller {
             case .discretionary:
                 break
             }
-            guard let concept = extractFinanceConcept(note: trimmedNote, category: item.categoryName) else {
-                continue
+            // 优先吸收用户显式打标（财务标签与消费对象），其次回退到备注与类目。
+            let explicitTags = item.tags
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { $0.count >= 2 && !genericStopWords.contains($0) }
+            if !explicitTags.isEmpty {
+                for tag in explicitTags.prefix(2) {
+                    grouped[String(tag.prefix(16)), default: []].append(item)
+                }
+            } else if let concept = extractFinanceConcept(note: trimmedNote, category: item.categoryName) {
+                grouped[concept, default: []].append(item)
             }
-            grouped[concept, default: []].append(item)
+        }
+
+        if let macro, !macro.overBudgetCategories.isEmpty {
+            anomalies.append(CrossDomainAnomalySignal(
+                code: "finance_over_budget",
+                domain: "finance",
+                summary: "预算超支类目：\(macro.overBudgetCategories.prefix(3).joined(separator: "、"))"
+            ))
+        }
+        if let pct = macro?.recent30dExpenseChangePct, abs(pct) >= 25 {
+            anomalies.append(CrossDomainAnomalySignal(
+                code: pct > 0 ? "finance_spend_up" : "finance_spend_down",
+                domain: "finance",
+                summary: "近30天可控支出较上月变化\(pct > 0 ? "+" : "")\(pct)%"
+            ))
         }
 
         var concepts: [FinanceConceptFeature] = []
@@ -459,9 +611,12 @@ nonisolated enum HoloLifeFeatureDistiller {
 
         return FinanceFeatureSummary(
             windowDays: financeWindowDays,
-            totalTransactions: inputs.count,
+            totalTransactions: expenses.count,
             excludedProxyOrOrgCount: excludedProxy,
-            recurringConcepts: Array(concepts.prefix(20))
+            recurringConcepts: Array(concepts.prefix(20)),
+            overBudgetCategories: (macro?.overBudgetCategories.isEmpty == false) ? macro?.overBudgetCategories : nil,
+            recent30dExpenseChangePct: macro?.recent30dExpenseChangePct,
+            incomeTxCount30d: incomeTxCount30d > 0 ? incomeTxCount30d : nil
         )
     }
 
@@ -511,10 +666,58 @@ nonisolated enum HoloLifeFeatureDistiller {
 
     private static func distillSleep(
         _ inputs: [HealthSleepFeatureInput],
+        routineReview: SleepRoutineReviewInput?,
         now: Date,
         calendar: Calendar,
         anomalies: inout [CrossDomainAnomalySignal]
     ) -> SleepFeatureSummary {
+        // 优先使用健康模块同源「作息回顾（14 天中位数 vs 28 天个人基线 + 适应性阈值 + 区分工作日/周末）」，
+        // 彻底废除写死 7 小时 / 23:30 的通用阈值。
+        if let review = routineReview {
+            let coverage = coverageLevel(daysWithData: review.recentNightsTotal, windowDays: healthRecentDays)
+            var durationDelta: Int? = nil
+            var bedtimeShift: Int? = nil
+            var baselineHours: Double? = nil
+
+            for change in review.changes {
+                switch change.metric {
+                case "duration":
+                    durationDelta = change.deltaMinutes
+                    baselineHours = round1(change.referenceMedian)
+                    let isShorter = change.deltaMinutes < 0
+                    anomalies.append(CrossDomainAnomalySignal(
+                        code: isShorter ? "sleep_duration_shorter" : "sleep_duration_longer",
+                        domain: "health",
+                        summary: "近两周主睡眠中位数较个人常态\(isShorter ? "减少" : "增加")\(abs(change.deltaMinutes))分钟（均\(round1(change.recentMedian))小时）"
+                    ))
+                case "onset":
+                    bedtimeShift = change.deltaMinutes
+                    let isLater = change.deltaMinutes > 0
+                    anomalies.append(CrossDomainAnomalySignal(
+                        code: isLater ? "sleep_onset_later" : "sleep_onset_earlier",
+                        domain: "health",
+                        summary: "近两周典型入睡较个人常态\(isLater ? "推迟" : "提前")\(abs(change.deltaMinutes))分钟（常态\(review.typicalOnsetHHMM ?? "")）"
+                    ))
+                default:
+                    break
+                }
+            }
+
+            return SleepFeatureSummary(
+                coverage: coverage,
+                recentDaysWithData: review.recentNightsTotal,
+                recentWindowDays: healthRecentDays,
+                recentAvgHours: review.durationMedianHours.map(round1),
+                baselineAvgHours: baselineHours,
+                durationDeltaMinutes: durationDelta,
+                recentAvgBedtimeHHMM: review.typicalOnsetHHMM,
+                baselineAvgBedtimeHHMM: nil,
+                bedtimeShiftMinutes: bedtimeShift,
+                lateSleepRatio: nil,
+                shortSleepRatio: nil
+            )
+        }
+
         let recentStart = now.addingTimeInterval(-TimeInterval(healthRecentDays) * 86_400)
         let baselineStart = now.addingTimeInterval(-TimeInterval(healthBaselineDays) * 86_400)
 
@@ -556,30 +759,26 @@ nonisolated enum HoloLifeFeatureDistiller {
             ? (recentAvgBed ?? 0) - (baselineAvgBed ?? 0)
             : nil
 
-        // 23:30 距 18:00 为 330 分钟。
         let lateRatio: Double? = recentBedMins.isEmpty
             ? nil
             : round2(Double(recentBedMins.filter { $0 >= 330 }.count) / Double(recentBedMins.count))
         let shortRatio = round2(Double(recent.filter { $0.totalHours < 7.0 }.count) / Double(recent.count))
 
-        if recentAvgH < 6.8 || shortRatio >= 0.6 {
+        // 兜底（仅纯单测未传 routineReview 时）：同样只报相对个人基线的显著偏移，不再用写死阈值。
+        if let delta = durationDeltaMin, abs(delta) >= 30 {
+            let isShorter = delta < 0
             anomalies.append(CrossDomainAnomalySignal(
-                code: "sleep_short",
+                code: isShorter ? "sleep_duration_shorter" : "sleep_duration_longer",
                 domain: "health",
-                summary: "近\(healthRecentDays)天平均睡眠\(recentAvgH)小时（不足7小时天数占比\(Int((shortRatio * 100).rounded()))%）"
+                summary: "近\(healthRecentDays)天睡眠时长较个人基线\(isShorter ? "减少" : "增加")\(abs(delta))分钟（均\(recentAvgH)小时）"
             ))
         }
-        if let shift = bedtimeShift, shift >= 30 {
+        if let shift = bedtimeShift, abs(shift) >= 30 {
+            let isLater = shift > 0
             anomalies.append(CrossDomainAnomalySignal(
-                code: "sleep_later",
+                code: isLater ? "sleep_onset_later" : "sleep_onset_earlier",
                 domain: "health",
-                summary: "近\(healthRecentDays)天平均入睡较基线推迟约\(shift)分钟（均\(recentAvgBed.map(formatBedtime) ?? "")）"
-            ))
-        } else if let lr = lateRatio, lr >= 0.6, let avgBed = recentAvgBed {
-            anomalies.append(CrossDomainAnomalySignal(
-                code: "sleep_late",
-                domain: "health",
-                summary: "近\(healthRecentDays)天多数较晚入睡（均\(formatBedtime(avgBed))）"
+                summary: "近\(healthRecentDays)天入睡时间较个人基线\(isLater ? "推迟" : "提前")约\(abs(shift))分钟（均\(recentAvgBed.map(formatBedtime) ?? "")）"
             ))
         }
 
@@ -671,6 +870,18 @@ nonisolated enum HoloLifeFeatureDistiller {
                 domain: "health",
                 summary: "近\(healthRecentDays)天日均步数较基线下降\(abs(pct))%"
             ))
+        } else if let pct = activePct, pct >= 25 {
+            anomalies.append(CrossDomainAnomalySignal(
+                code: "activity_surge",
+                domain: "health",
+                summary: "近\(healthRecentDays)天日均活动时长较基线回升\(pct)%"
+            ))
+        } else if let pct = stepsPct, pct >= 25 {
+            anomalies.append(CrossDomainAnomalySignal(
+                code: "activity_surge",
+                domain: "health",
+                summary: "近\(healthRecentDays)天日均步数较基线回升\(pct)%"
+            ))
         }
 
         return ActivityFeatureSummary(
@@ -691,6 +902,7 @@ nonisolated enum HoloLifeFeatureDistiller {
     private static func distillHabits(
         _ inputs: [HabitFeatureInput],
         now: Date,
+        calendar: Calendar,
         anomalies: inout [CrossDomainAnomalySignal]
     ) -> HabitFeatureSummary {
         let recentStart = now.addingTimeInterval(-TimeInterval(habitRecentDays) * 86_400)
@@ -789,41 +1001,108 @@ nonisolated enum HoloLifeFeatureDistiller {
         checkins.sort { ($0.total90dCount, $0.name) > ($1.total90dCount, $1.name) }
         numerics.sort { ($0.sampleCount, $0.name) > ($1.sampleCount, $1.name) }
 
+        // 接入统一底座的习惯节律分析（剔除补签、识别稳定时段、周频滞后、坏习惯超限）
+        let rhythm = HoloHabitRhythmDistiller.distill(inputs, now: now, calendar: calendar)
+        var highlights: [HabitRhythmHighlight] = []
+        for profile in rhythm.profiles {
+            if profile.reliableWindow != nil || profile.weeklyLagSignal || profile.yesterdayBadHabitOverLimit {
+                highlights.append(HabitRhythmHighlight(
+                    name: profile.habitName,
+                    reliableWindow: profile.reliableWindow?.rawValue,
+                    weeklyLagSignal: profile.weeklyLagSignal,
+                    yesterdayBadHabitOverLimit: profile.yesterdayBadHabitOverLimit,
+                    isBadHabit: profile.isBadHabit
+                ))
+            }
+            if profile.weeklyLagSignal && !profile.isBadHabit {
+                anomalies.append(CrossDomainAnomalySignal(
+                    code: "habit_weekly_lag",
+                    domain: "habit",
+                    summary: "周频习惯「\(profile.habitName)」本周进度落后于往常节奏"
+                ))
+            }
+            if profile.yesterdayBadHabitOverLimit {
+                anomalies.append(CrossDomainAnomalySignal(
+                    code: "bad_habit_over_limit",
+                    domain: "habit",
+                    summary: "待控习惯「\(profile.habitName)」昨日出现超限记录"
+                ))
+            }
+        }
+
         return HabitFeatureSummary(
             checkins: Array(checkins.prefix(12)),
-            numerics: Array(numerics.prefix(8))
+            numerics: Array(numerics.prefix(8)),
+            rhythmHighlights: highlights.isEmpty ? nil : Array(highlights.prefix(10))
         )
     }
 
     // MARK: - 5. 想法 / 任务 / 目标 / 档案蒸馏
 
+    /// 取消关键词一刀切删想法：保留完整时间轴（daysAgo + 摘录），让 AI 自主语义区分单次偶发与跨天反复状态。
     private static func distillThoughts(_ inputs: [ThoughtFeatureInput], now: Date) -> [ThoughtExcerptFeature] {
         let sorted = inputs.sorted { $0.createdAt > $1.createdAt }
         return sorted.compactMap { item -> ThoughtExcerptFeature? in
             let trimmed = item.text
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty,
-                  !HoloShortTermEventIngestor.isSingleShotTransient(trimmed) else { return nil }
+            guard !trimmed.isEmpty else { return nil }
             let daysAgo = max(0, Int(now.timeIntervalSince(item.createdAt) / 86_400))
             return ThoughtExcerptFeature(daysAgo: daysAgo, excerpt: String(trimmed.prefix(80)))
-        }.prefix(12).map { $0 }
+        }.prefix(16).map { $0 }
     }
 
-    private static func distillTasks(_ inputs: [TaskFeatureInput]) -> [String] {
+    private static func distillTasks(
+        _ inputs: [TaskFeatureInput],
+        now: Date,
+        anomalies: inout [CrossDomainAnomalySignal]
+    ) -> ([String], TaskFeatureSummary?) {
         let sorted = inputs.sorted { $0.updatedAt > $1.updatedAt }
         var seen = Set<String>()
         var titles: [String] = []
+        var completedCount = 0
+        var overdueCount = 0
+        var overdueByList: [String: Int] = [:]
+        var postponedTitles: [String] = []
+
         for task in sorted {
             let trimmed = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.count >= 2 else { continue }
             let clipped = String(trimmed.prefix(30))
-            if seen.insert(clipped).inserted {
+            if seen.insert(clipped).inserted && titles.count < 12 {
                 titles.append(clipped)
-                if titles.count >= 12 { break }
+            }
+            if task.isCompleted {
+                completedCount += 1
+            } else {
+                if let due = task.dueDate, due < now {
+                    overdueCount += 1
+                    if let list = task.listName, !list.isEmpty {
+                        overdueByList[list, default: 0] += 1
+                    }
+                }
+                if task.postponedCount >= 2 && postponedTitles.count < 5 {
+                    postponedTitles.append(clipped)
+                }
             }
         }
-        return titles
+
+        let topList = overdueByList.max(by: { $0.value < $1.value })?.key
+        if overdueCount >= 3 || !postponedTitles.isEmpty {
+            anomalies.append(CrossDomainAnomalySignal(
+                code: "task_overdue_backlog",
+                domain: "task",
+                summary: "当前有\(overdueCount)项逾期任务，另有\(postponedTitles.count)项反复延期"
+            ))
+        }
+
+        let summary: TaskFeatureSummary? = inputs.isEmpty ? nil : TaskFeatureSummary(
+            completed30dCount: completedCount,
+            openOverdueCount: overdueCount,
+            repeatedlyPostponed: postponedTitles,
+            topOverdueList: topList
+        )
+        return (titles, summary)
     }
 
     private static func distillGoals(_ inputs: [GoalFeatureInput]) -> [GoalFeatureItem] {
@@ -835,7 +1114,10 @@ nonisolated enum HoloLifeFeatureDistiller {
             return GoalFeatureItem(
                 title: String(title.prefix(30)),
                 status: goal.status,
-                desiredOutcome: (outcome?.isEmpty == false) ? outcome.map { String($0.prefix(40)) } : nil
+                desiredOutcome: (outcome?.isEmpty == false) ? outcome.map { String($0.prefix(40)) } : nil,
+                progressPercent: goal.progressPercent,
+                daysSinceUpdate: goal.daysSinceUpdate,
+                deadlineDaysLeft: goal.deadlineDaysLeft
             )
         }
     }
