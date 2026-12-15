@@ -1194,6 +1194,14 @@ final class MarkdownTextViewNodePipelineTests: XCTestCase {
             .unorderedList(replaceUTF16Length: 1)
         )
         XCTAssertEqual(
+            MarkdownEditingRules.parseListLine("- 运营计划")?.kind,
+            .unordered
+        )
+        XCTAssertEqual(
+            MarkdownTextView.makeAttributedText(from: [.text(value: "- 运营计划")]).string,
+            "• 运营计划"
+        )
+        XCTAssertEqual(
             MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "+"),
             .unorderedList(replaceUTF16Length: 1)
         )
@@ -1363,5 +1371,44 @@ final class MarkdownTextViewNodePipelineTests: XCTestCase {
         coordinator.textViewDidChangeSelection(textView)
         XCTAssertEqual(textView.attributedText.string, "hello")
         XCTAssertEqual(boundText, "hello")
+    }
+
+    func testDashSpaceTriggersUnorderedListWhileChecklistKeepsWorking() {
+        // 1. 行首「-」+ 空格正常触发无序列表并可被识别为无序列表行
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "-"),
+            .unorderedList(replaceUTF16Length: 1)
+        )
+        XCTAssertEqual(MarkdownEditingRules.parseListLine("- 第一项")?.kind, .unordered)
+        XCTAssertEqual(MarkdownEditingRules.parseListLine("- ")?.kind, .unordered)
+
+        // 2. 粘贴分类：「- 第一项」识别为块级 Markdown 列表
+        XCTAssertEqual(MarkdownParser.classifyPasteMarkdown("- 第一项\n- 第二项"), .blockMarkdown)
+
+        // 3. 保存与重新水合往返：「- 第一项」渲染为「• 第一项」并保持无序列表结构
+        let dashMarkdown = "- 第一项\n- 第二项"
+        let dashNodes = RichContentSerializer.nodes(fromPlainText: dashMarkdown)
+        let dashAttributed = MarkdownTextView.makeAttributedText(from: dashNodes)
+        XCTAssertEqual(dashAttributed.string, "• 第一项\n• 第二项")
+        let dashRoundTrip = RichContentSerializer.plainText(from: MarkdownTextView.serializeNodes(from: dashAttributed))
+        XCTAssertEqual(dashRoundTrip, "• 第一项\n• 第二项")
+
+        // 4. 待办复选框「- [ ] / - [x]」与工具栏无序列表「• 」依然正常工作
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "[]"),
+            .checklist(isChecked: false, indentLevel: 0, replaceUTF16Length: 2)
+        )
+        XCTAssertEqual(
+            MarkdownEditingRules.detectBlockSpaceTrigger(lineBeforeCaret: "[x]"),
+            .checklist(isChecked: true, indentLevel: 0, replaceUTF16Length: 3)
+        )
+        let checklistNodes = RichContentSerializer.nodes(fromPlainText: "- [ ] 买牛奶\n- [x] 发周报\n• 工具栏圆点")
+        let checklistAttr = MarkdownTextView.makeAttributedText(from: checklistNodes)
+        XCTAssertEqual(checklistAttr.string, "☐ 买牛奶\n☑ 发周报\n• 工具栏圆点")
+
+        // 5. 日常算式与标点不误触发行内格式
+        XCTAssertNil(MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "a + b", insertedChar: "+"))
+        XCTAssertNil(MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "100 ~ 200", insertedChar: "~"))
+        XCTAssertNil(MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "```", insertedChar: "`"))
     }
 }
