@@ -660,7 +660,9 @@ struct ProjectHistoryPickerSheet: View {
                     .contentTransition(.symbolEffect(.replace))
                     .animation(HoloAnimation.quick, value: isSelected)
 
+                // 内层 TransactionRowView 自带 Button，关闭命中测试避免吞掉外层整行勾选点击
                 TransactionRowView(transaction: tx, showsDate: true) {}
+                    .allowsHitTesting(false)
             }
             .padding(.horizontal, HoloSpacing.md)
             .padding(.vertical, 2)

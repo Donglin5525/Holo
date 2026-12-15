@@ -254,7 +254,7 @@ struct FinanceTransactionDetailPane: View {
 
                     if tx.isRefund, let originalId = tx.refundOfTransactionId,
                        let original = FinanceRepository.shared.findTransaction(by: originalId) {
-                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
+                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · \(original.formattedAmount)"
                         if let onShowRefundOrigin {
                             Button {
                                 onShowRefundOrigin(original.id, original.date)
@@ -788,7 +788,7 @@ struct FinanceTransactionDetailPane: View {
 
                     if tx.isRefund, let originalId = tx.refundOfTransactionId,
                        let original = FinanceRepository.shared.findTransaction(by: originalId) {
-                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
+                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · \(original.formattedAmount)"
                         if let onShowRefundOrigin {
                             Button {
                                 onShowRefundOrigin(original.id, original.date)

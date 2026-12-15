@@ -162,13 +162,12 @@ struct FinanceSearchView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color.holoBackground)
+            .background(Color.holoToolInset)
             .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
             .opacity(isExactResultMode ? 0.6 : 1)
         }
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoCardBackground)
     }
 
     // MARK: - Recent Search
@@ -212,6 +211,12 @@ struct FinanceSearchView: View {
                     }
                     .buttonStyle(PlainButtonStyle())
                 }
+            } else {
+                Text("按名称、金额或分类搜索交易")
+                    .font(.holoCaption)
+                    .foregroundColor(.holoTextSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 72)
             }
         }
         .padding(.horizontal, HoloSpacing.lg)
@@ -235,54 +240,37 @@ struct FinanceSearchView: View {
     // MARK: - Empty Result
 
     private var emptyResultView: some View {
-        VStack(spacing: HoloSpacing.md) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 48, weight: .light))
-                .foregroundColor(.holoTextSecondary.opacity(0.3))
-
+        VStack(spacing: HoloSpacing.xs) {
             Text("未找到相关交易")
                 .font(.holoBody)
                 .foregroundColor(.holoTextSecondary)
 
-            Text("试试其他关键词")
+            Text("试试名称、金额或分类关键词")
                 .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary.opacity(0.7))
+                .foregroundColor(.holoTextSecondary.opacity(0.75))
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 60)
+        .padding(.top, 72)
     }
 
     // MARK: - Search Result List
 
     private var searchResultList: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            Text("找到 \(searchResults.count) 条结果")
+        let renderableResults = searchResults.renderable
+        return VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+            Text("找到 \(renderableResults.count) 条结果")
                 .font(.holoCaption)
                 .foregroundColor(.holoTextSecondary)
                 .padding(.horizontal, HoloSpacing.lg)
                 .padding(.top, HoloSpacing.md)
 
-            VStack(spacing: HoloSpacing.sm) {
-                ForEach(searchResults.renderable, id: \.self) { tx in
-                    TransactionRowView(transaction: tx, showsDate: true) {
-                        perform(.edit(transactionID: tx.id), editing: tx)
-                    }
-                    // 「跳当日」微按钮：贴在金额下方，轻点整行仍是编辑（不破坏既有习惯）
-                    .overlay(alignment: .bottomTrailing) {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(renderableResults.enumerated()), id: \.element) { index, tx in
+                    TransactionRowView(transaction: tx, showsDate: true, ledgerStyle: true) {
                         if onAction != nil {
-                            Button {
-                                perform(.jumpToDay(transactionID: tx.id, date: tx.date))
-                            } label: {
-                                Label("跳当日", systemImage: "calendar")
-                                    .font(.holoCaption)
-                                    .foregroundColor(.holoTextSecondary)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().stroke(Color.holoToolTextSecondary.opacity(0.5), lineWidth: 0.5))
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.trailing, HoloSpacing.md)
-                            .padding(.bottom, 6)
+                            perform(.jumpToDay(transactionID: tx.id, date: tx.date))
+                        } else {
+                            perform(.edit(transactionID: tx.id), editing: tx)
                         }
                     }
                     .contextMenu {
@@ -312,26 +300,24 @@ struct FinanceSearchView: View {
                                 }
                             }
                         }
-                        if onAction != nil {
-                            Button {
-                                perform(.jumpToDay(transactionID: tx.id, date: tx.date))
-                            } label: {
-                                Label("跳转当日账单", systemImage: "calendar")
-                            }
-                        }
                         Button {
                             perform(.edit(transactionID: tx.id), editing: tx)
                         } label: {
                             Label("编辑", systemImage: "pencil")
                         }
                         // 普通支出才可记退款（与账本长按菜单同口径）
-                        if tx.transactionType == .expense && !tx.isInstallment && !tx.isRefund {
+                        if tx.transactionType == .expense && !tx.isInstallment && !tx.isRefund && !tx.isTransfer {
                             Button {
                                 perform(.recordRefund(transactionID: tx.id))
                             } label: {
                                 Label("记退款", systemImage: "arrow.uturn.backward")
                             }
                         }
+                    }
+
+                    if index < renderableResults.count - 1 {
+                        HoloHairlineDivider()
+                            .padding(.leading, 56)
                     }
                 }
             }
@@ -340,11 +326,13 @@ struct FinanceSearchView: View {
         }
     }
 
-    /// 结果行动作：普通交易的编辑留在本页弹表单（原行为）；跳当日、记退款、退款笔编辑
-    /// 则关掉搜索页交给账本页承接（退款笔不走通用表单，要用账本页的退款编辑层）。
+    /// 结果行动作：从账本进入时轻点结果行直接跳当日并高亮；长按可原地编辑或记退款。
+    /// 普通交易的编辑留在本页弹表单；跳当日、记退款、退款笔及转账编辑交由账本页承接。
     /// 只有需要账本页承接的动作才 dismiss——连续切换两个模态会丢第二个。
     private func perform(_ action: FinanceSearchResultAction, editing transaction: Transaction? = nil) {
-        if case .edit = action, let transaction, onAction == nil || !transaction.isRefund {
+        isSearchFocused = false
+        if case .edit = action, let transaction,
+           onAction == nil || (!transaction.isRefund && !transaction.isTransfer) {
             editingTransaction = transaction
             return
         }
