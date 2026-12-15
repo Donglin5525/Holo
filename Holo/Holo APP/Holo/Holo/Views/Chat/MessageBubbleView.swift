@@ -45,6 +45,8 @@ struct MessageBubbleView: View {
     var onTaskConsultWriteBack: ((ChatMessageViewData) -> Void)? = nil
     var onSavedGoalCardTap: ((UUID) -> Void)? = nil
     var onRetry: (() -> Void)? = nil
+    /// 长按自己发出的用户气泡「重新编辑」（P0-3：回填输入框并聚焦，改完直接重发）
+    var onEditUserMessage: ((ChatMessageViewData) -> Void)? = nil
     /// 额度耗尽卡片「了解 Holo Plus」点击，由上层导航到会员中心
     var onLearnPlus: (() -> Void)? = nil
     var onCardDelete: ((ChatMessageViewData, UUID, EntityCategory, String) -> Void)? = nil
@@ -185,6 +187,17 @@ struct MessageBubbleView: View {
             }
         }
         .contextMenu {
+            // 长按用户气泡：重新编辑并重发（P0-3）
+            if isUser,
+               let onEditUserMessage,
+               !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
+                    HapticManager.light()
+                    onEditUserMessage(message)
+                } label: {
+                    Label("重新编辑", systemImage: "pencil")
+                }
+            }
             // 复制全文（替代逐段 .textSelection(.enabled)，消除百余个文本手势与滑动争抢）
             if !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
@@ -246,7 +259,25 @@ struct MessageBubbleView: View {
             // 用户已停止的消息统一走纯文本气泡（显示「已停止生成」），
             // 不再残留 Agent 分析卡 / loading 态。
             if message.messageType == .userCancelled {
-                bubbleContent
+                VStack(alignment: .leading, spacing: 6) {
+                    bubbleContent
+                    if let onRetry {
+                        Button {
+                            HapticManager.light()
+                            onRetry()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .font(.system(size: 12, weight: .medium))
+                                Text(String(localized: "重试"))
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundColor(.holoToolText)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "重试上一条消息"))
+                    }
+                }
             } else if message.isQuotaExhausted {
                 QuotaExhaustedChatCard(message: message.content, onLearnPlus: onLearnPlus)
             } else if let savedGoalCard = message.savedGoalCard {

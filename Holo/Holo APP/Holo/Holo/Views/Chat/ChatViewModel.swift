@@ -76,6 +76,20 @@ final class ChatViewModel: ObservableObject {
     @Published var continuationDraft: HoloAgentContinuationDraft?
     /// 用户从小组件「追问 Holo」发起的完整发现追问上下文；发送或点取消后清空。
     @Published var insightFollowUpDraft: HoloInsightFollowUpContext?
+    /// 生成中排队待发消息队列（P0-2：AI 思考/输出中不锁死输入框，按序接棒或立即插话）
+    @Published var pendingQueue: [String] = []
+    /// 当前正在重新编辑的用户消息 ID（P0-3：长按用户气泡「重新编辑并重发」）
+    @Published var editingMessageId: UUID?
+    /// 主动请求输入框落焦的递增信号（重新编辑 / 语音右滑转文字）
+    @Published var inputFocusRequestNonce: Int = 0
+    /// P1-4：已选中的 @ 生活对象锚点（最多 3 个，发送后清空）
+    @Published var selectedMentions: [ChatMentionCandidate] = []
+    /// P1-5：待发送的图片缩略图队列（最多 3 张，支持先挂预览 + 配话同发）
+    @Published var pendingAttachments: [ChatPendingImageAttachment] = []
+    /// P1-6：用户手动或发消息后已消费追问建议的最新 AI 消息 ID
+    @Published var consumedFollowUpMessageId: UUID?
+    /// P1-6：本次会话刚完成生成的 AI 消息 ID（历史冷启动为 nil，不翻旧账弹追问）
+    @Published var freshFollowUpTargetMessageId: UUID?
     /// 截图识别：AI 消息 → 识别出支付通道匹配的账户。确认落库后把交易
     /// 从默认账户搬到该账户（拍板 6）；会话级内存表，重装后自然消失。
     private var visionAccountByMessageID: [UUID: UUID] = [:]
@@ -1104,6 +1118,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         // 放弃场景」解除绑定（4764ad2849），先清后取会让每次显式场景发送都退回
         // 常规意图识别（2026-10-25 埋点冒烟实锤回归）。
         let explicitScenario = consumeExplicitScenarioIntent(for: text)
+        consumeEditingMessageBeforeResend(chatRepo: chatRepo)
         inputText = ""
         errorMessage = nil
         // 上一轮的记忆署名提示随新一轮发送收起（提示不再 3 秒自动消失后，
@@ -1852,9 +1867,14 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         if !keepsAgentActive {
             streamingText = ""
             activeStreamingMessageID = nil
+            freshFollowUpTargetMessageId = aiMessageId
         }
         // Matter 对账（方案 §11.4）：回答落定后再跑，与普通回答串行，不阻塞消息入库。
         triggerMatterReconciliationIfScoped()
+        // 若用户在流式生成期间排队了下一句，无缝取出队首继续发送
+        if !keepsAgentActive {
+            drainPendingQueueIfNeeded()
+        }
     }
 
     /// Matter 内对话的持续对账：失败静默（不写假状态），歧义转追问。
@@ -2197,12 +2217,12 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
     // MARK: - Retry
 
-    /// 重试发送：找到该错误消息对应的用户消息，重新发送
+    /// 重试发送：找到该错误或已停止消息对应的用户原话，原地重新发送
     func retryMessage(_ errorMessage: ChatMessageViewData) async {
-        guard let parentId = errorMessage.parentMessageId,
-              let userMessage = messages.first(where: { $0.id == parentId }) else { return }
+        guard !isStreaming else { return }
+        guard let userMessage = resolveUserMessageForRetry(of: errorMessage) else { return }
 
-        // 删除旧的错误消息
+        // 删除旧的错误或已停止消息
         chatRepo?.deleteMessage(errorMessage.id)
 
         // 用原始用户消息重新发送

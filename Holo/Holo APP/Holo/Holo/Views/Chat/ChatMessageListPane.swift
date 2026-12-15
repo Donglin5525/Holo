@@ -85,6 +85,15 @@ struct ChatMessageListPane: View {
                 ForEach(viewModel.messages, id: \.id) { message in
                     messageRow(for: message, proxy: proxy)
                 }
+
+                // P1-6：紧贴本轮刚生成的最新 AI 气泡正下方，随列表滚动，绝不与输入舱能力条叠层
+                if !viewModel.activeFollowUpSuggestions.isEmpty {
+                    ChatFollowUpChipsBar(chips: viewModel.activeFollowUpSuggestions) { suggestion in
+                        Task { await viewModel.sendFollowUpSuggestion(suggestion) }
+                    }
+                    .padding(.top, 2)
+                    .transition(.opacity)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -305,6 +314,9 @@ struct ChatMessageListPane: View {
             },
             onRetry: {
                 Task { await viewModel.retryMessage(message) }
+            },
+            onEditUserMessage: { msg in
+                viewModel.beginEditingUserMessage(msg)
             },
             onLearnPlus: {
                 handleQuotaLearnPlus(for: message)
