@@ -28,6 +28,13 @@ struct ConvergenceConfirmView: View {
                 #if canImport(UIKit)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
+                #if os(macOS)
+                // Mac：纸本弹层头（✕ 与原关闭一致：先重置任务再关闭）
+                .holoMacSheetHeader(String(localized: "发现新主题"), onClose: {
+                    job.reset()
+                    dismiss()
+                })
+                #else
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button {
@@ -43,6 +50,7 @@ struct ConvergenceConfirmView: View {
                         .accessibilityLabel(String(localized: "关闭"))
                     }
                 }
+                #endif
                 .alert("操作失败", isPresented: Binding(
                     get: { errorMessage != nil },
                     set: { if !$0 { errorMessage = nil } }

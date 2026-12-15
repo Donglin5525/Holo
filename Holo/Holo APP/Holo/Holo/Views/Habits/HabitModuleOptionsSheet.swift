@@ -112,11 +112,16 @@ struct HabitModuleOptionsSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "更多选项"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "关闭")) { dismiss() }
                 }
             }
+            #endif
             .onAppear {
                 if let initialPage, path.isEmpty {
                     switch initialPage {
@@ -151,6 +156,9 @@ struct HabitModuleOptionsSheet: View {
             }
         }
         .navigationTitle(String(localized: "每周起始日"))
+        #if os(macOS)
+        .holoMacSubpage(String(localized: "每周起始日"))
+        #endif
     }
 
     private func navigate(_ page: Page) {
@@ -251,6 +259,9 @@ private struct LifecycleListPage: View {
         .navigationTitle(String(localized: "已暂停与已归档"))
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
+        #if os(macOS)
+        .holoMacSubpage(String(localized: "已暂停与已归档"))
         #endif
     }
 
@@ -419,6 +430,9 @@ struct SortPage: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            .holoMacSubpage(String(localized: "今天列表排序"))
+            #endif
             .onAppear {
                 reorder.scrollProxy = proxy
                 if baselineIds.isEmpty {
@@ -583,6 +597,11 @@ private struct VisibilityPage: View {
                          : String(localized: "今日看板展示"))
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
+        #if os(macOS)
+        .holoMacSubpage(kind == .review
+                        ? String(localized: "回顾展示与顺序")
+                        : String(localized: "今日看板展示"))
         #endif
         .onAppear { initializeDraft() }
     }
@@ -764,6 +783,9 @@ private struct DataManagementPage: View {
         .navigationTitle(String(localized: "数据管理"))
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
+        #if os(macOS)
+        .holoMacSubpage(String(localized: "数据管理"))
         #endif
         .sheet(isPresented: $showClearSheet) {
             ModuleClearSheet(module: .habit)

@@ -380,6 +380,14 @@ private struct ThoughtTaskCustomDatePickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 走原「取消」回调）
+            .holoMacSheetHeader(String(localized: "选择日期"), onClose: onCancel) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
+                    onConfirm(draftDate, draftIsAllDay)
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消", action: onCancel)
@@ -393,6 +401,7 @@ private struct ThoughtTaskCustomDatePickerSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            #endif
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -436,6 +445,14 @@ private struct ThoughtTaskListPickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」回写所选清单，保留为主动作）
+            .holoMacSheetHeader(String(localized: "选择清单")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "完成")) {
+                    onSelect(selectedList)
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
                     Button("完成") {
@@ -444,6 +461,7 @@ private struct ThoughtTaskListPickerSheet: View {
                     .foregroundColor(.holoPrimary)
                 }
             }
+            #endif
             .onAppear {
                 // 想法页可能从未打开过任务模块，进弹层时刷新一次清单数据
                 TodoRepository.shared.loadFolders()

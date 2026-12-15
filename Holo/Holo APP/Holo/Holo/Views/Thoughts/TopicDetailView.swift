@@ -123,6 +123,32 @@ struct TopicDetailView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（原「返回」由 ✕ / Esc 承担，主题操作菜单留在右侧）
+            .holoMacSheetHeader(topic?.title ?? String(localized: "主题")) {
+                Menu {
+                    Button {
+                        showIconPicker = true
+                    } label: {
+                        Label("更换图标", systemImage: "face.smiling")
+                    }
+                    Button {
+                        renameInput = topic?.title ?? ""
+                        showRenameAlert = true
+                    } label: {
+                        Label("重命名", systemImage: "pencil")
+                    }
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Label("删除主题", systemImage: "trash")
+                    }
+                } label: {
+                    HoloMacHeaderMenuGlyph()
+                }
+                .holoMacHeaderMenuStyle()
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("返回") { dismiss() }
@@ -153,6 +179,7 @@ struct TopicDetailView: View {
                     }
                 }
             }
+            #endif
             .alert("重命名主题", isPresented: $showRenameAlert) {
                 TextField("新主题名", text: $renameInput)
                 Button("取消", role: .cancel) { renameInput = "" }
@@ -975,6 +1002,14 @@ struct TopicDetailView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 与原「取消」一致，只收起）
+            .holoMacSheetHeader(String(localized: "这个主题收什么"), onClose: { showDefinitionEditor = false }) {
+                HoloMacSheetPrimaryButton(title: String(localized: "保存"), isEnabled: !definitionOverLimit) {
+                    saveCategoryDefinition()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") { showDefinitionEditor = false }
@@ -987,6 +1022,7 @@ struct TopicDetailView: View {
                             .disabled(definitionOverLimit)
                     }
                 }
+            #endif
         }
     }
 

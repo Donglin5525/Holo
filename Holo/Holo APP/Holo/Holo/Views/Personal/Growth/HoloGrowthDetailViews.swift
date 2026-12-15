@@ -78,6 +78,8 @@ struct HoloGrowthMetricView: View {
         #endif
         .sheet(item: $selectedEvent) { event in NavigationStack { HoloGrowthMilestoneView(event: event, service: service) } }
         .accessibilityIdentifier("growth.detail.\(metric.rawValue)")
+        // Mac：推入子页改用纸本子页头，避免系统工具栏盖住「个人」顶栏
+        .holoMacSubpage(metric.title)
     }
 
     private var moduleLabel: String {
@@ -112,6 +114,8 @@ struct HoloGrowthDatesView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Mac：推入子页改用纸本子页头
+        .holoMacSubpage(String(localized: "积累日期"))
     }
 }
 
@@ -134,6 +138,8 @@ struct HoloGrowthHistoryView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Mac：推入子页改用纸本子页头
+        .holoMacSubpage(String(localized: "走过的里程碑"))
     }
 }
 
@@ -190,8 +196,16 @@ struct HoloGrowthMilestoneView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.holoToolBackground.ignoresSafeArea())
         .foregroundStyle(Color.holoToolText)
+        #if !os(macOS)
         .toolbar { ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) { Button("关闭") { dismiss() } } }
+        #endif
         .accessibilityIdentifier("growth.milestone")
+        #if os(macOS)
+        // Mac：从「走过的里程碑」推入或以弹层打开都走纸本子页头，「关闭」迁到右侧
+        .holoMacSubpage(String(localized: "里程碑")) {
+            HoloMacHeaderGhostButton(title: String(localized: "关闭")) { dismiss() }
+        }
+        #endif
     }
 }
 
@@ -233,7 +247,12 @@ struct HoloGrowthRulesView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "积累统计说明"))
+            #else
             .toolbar { ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) { Button("完成") { dismiss() } } }
+            #endif
         }
     }
 }

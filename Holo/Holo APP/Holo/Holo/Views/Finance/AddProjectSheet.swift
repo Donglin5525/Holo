@@ -57,6 +57,16 @@ struct AddProjectSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（左 ✕ 关闭 / 右「保存」）
+            .holoMacSheetHeader(isEditMode ? String(localized: "编辑项目") : String(localized: "新建项目")) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "保存"),
+                    isEnabled: canSave,
+                    accessibilityId: "projectSheet.save"
+                ) { save() }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -71,6 +81,7 @@ struct AddProjectSheet: View {
                         .accessibilityIdentifier("projectSheet.save")
                 }
             }
+            #endif
             .sheet(isPresented: $showIconPicker) {
                 UnifiedIconPickerSheet(currentIcon: icon) { icon = $0 }
             }

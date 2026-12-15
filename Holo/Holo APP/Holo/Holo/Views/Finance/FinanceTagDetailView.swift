@@ -111,25 +111,26 @@ struct FinanceTagDetailView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            if showsCloseButton {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Color.holoToolTextSecondary)
+        #if os(macOS)
+        // Mac：从标签管理推入时系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头；
+        // 从分析区以弹层打开（showsCloseButton）时是弹层根页，保留原工具栏
+        .financeTagDetailMacChrome(isPushed: !showsCloseButton) { pushed in
+            pushed.holoMacSubpage(tagName) {
+                if FinanceTagRepository.shared.tag(named: tagName) != nil {
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "编辑"),
+                        foregroundColor: .holoToolText
+                    ) {
+                        showEditSheet = true
                     }
                 }
             }
-            ToolbarItem(placement: .confirmationAction) {
-                if FinanceTagRepository.shared.tag(named: tagName) != nil {
-                    Button("编辑") { showEditSheet = true }
-                        .foregroundStyle(Color.holoToolText)
-                }
-            }
+        } sheetRoot: { root in
+            root.toolbar { tagToolbarContent }
         }
+        #else
+        .toolbar { tagToolbarContent }
+        #endif
         .onAppear { reload() }
         .onChange(of: scope) { _, _ in reload() }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in reload() }
@@ -147,6 +148,28 @@ struct FinanceTagDetailView: View {
                     }
                     reload()
                 }
+            }
+        }
+    }
+
+    /// 标签详情导航栏动作（iOS；Mac 仅弹层根页使用）
+    @ToolbarContentBuilder
+    private var tagToolbarContent: some ToolbarContent {
+        if showsCloseButton {
+            ToolbarItem(placement: .cancellationAction) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+            }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            if FinanceTagRepository.shared.tag(named: tagName) != nil {
+                Button("编辑") { showEditSheet = true }
+                    .foregroundStyle(Color.holoToolText)
             }
         }
     }
@@ -469,3 +492,21 @@ struct FinanceTagBackfillSheet: View {
         return formatter.string(from: date)
     }
 }
+
+#if os(macOS)
+fileprivate extension View {
+    /// 标签详情在 Mac 上按呈现方式二选一：被推入走纸本子页头，弹层根页保留原工具栏
+    @ViewBuilder
+    func financeTagDetailMacChrome<Pushed: View, SheetRoot: View>(
+        isPushed: Bool,
+        @ViewBuilder pushed: (Self) -> Pushed,
+        @ViewBuilder sheetRoot: (Self) -> SheetRoot
+    ) -> some View {
+        if isPushed {
+            pushed(self)
+        } else {
+            sheetRoot(self)
+        }
+    }
+}
+#endif

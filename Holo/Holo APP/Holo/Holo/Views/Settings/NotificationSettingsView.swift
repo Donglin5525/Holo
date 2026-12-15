@@ -162,6 +162,11 @@ struct NotificationSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(usesPaper ? .hidden : .visible, for: .navigationBar)
             #endif
+            #if os(macOS)
+            // Mac：纸本版已有自绘页头（关闭 / 返回），隐藏弹层 / 推入时长出的系统窗口工具栏，避免双层标题
+            .toolbar(usesPaper ? .hidden : .automatic, for: .windowToolbar)
+            .navigationBarBackButtonHidden(usesPaper && isPushed)
+            #endif
             .swipeBackToDismiss(isEnabled: usesPaper && showsBackButton && path.isEmpty, ignoreNavigationStack: isPushed) { dismiss() }
             .toolbar {
                 if !isPushed, !usesPaper {

@@ -109,6 +109,16 @@ struct GoalMetricLogSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「取消」走未保存确认，保存中不响应；「保存」仍在底部）
+            .holoMacSheetHeader(
+                isTargetKind ? String(localized: "记当前水平") : String(localized: "记一笔"),
+                onClose: {
+                    guard !isSaving else { return }
+                    requestDismiss()
+                }
+            )
+            #else
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -119,6 +129,7 @@ struct GoalMetricLogSheet: View {
                         .disabled(isSaving)
                 }
             }
+            #endif
             .onAppear {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     isValueFocused = true

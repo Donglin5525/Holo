@@ -46,6 +46,19 @@ struct FinanceTagManagementView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：从财务设置推入时系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头；
+        // 在选标签弹层里作根页打开时，子页头返回即关闭该弹层
+        .holoMacSubpage(String(localized: "标签与对象")) {
+            HoloMacHeaderGhostButton(
+                title: String(localized: "+ 分组"),
+                foregroundColor: .holoToolText
+            ) {
+                newGroupName = ""
+                showAddGroupAlert = true
+            }
+        }
+        #else
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("+ 分组") {
@@ -55,6 +68,7 @@ struct FinanceTagManagementView: View {
                 .foregroundStyle(Color.holoToolText)
             }
         }
+        #endif
         .onAppear { reload() }
         .onReceive(NotificationCenter.default.publisher(for: .financeTagsDidChange)) { _ in reload() }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in reload() }

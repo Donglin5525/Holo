@@ -47,11 +47,16 @@ struct SettingsFinanceTransferPage: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "账单导入与导出"))
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("关闭") { dismiss() }
                 }
             }
+            #endif
         }
     }
 }

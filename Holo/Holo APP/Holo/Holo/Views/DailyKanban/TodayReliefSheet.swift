@@ -39,6 +39,13 @@ struct TodayReliefSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 与原「关闭」一致：先 teardown 再关闭）
+            .holoMacSheetHeader(String(localized: "帮我理一理"), onClose: {
+                viewModel.teardown()
+                dismiss()
+            })
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button {
@@ -50,6 +57,7 @@ struct TodayReliefSheet: View {
                     .accessibilityIdentifier("todayReliefCloseButton")
                 }
             }
+            #endif
         }
         .holoSheetShell()
         .task {

@@ -235,6 +235,10 @@ struct RefundOriginalPickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只有 ✕ 关闭）
+            .holoMacSheetHeader(String(localized: "这笔退的是哪笔消费？"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
@@ -245,6 +249,7 @@ struct RefundOriginalPickerSheet: View {
                     .accessibilityLabel(Text("关闭"))
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large], selection: $detent)
         .presentationDragIndicator(.visible)

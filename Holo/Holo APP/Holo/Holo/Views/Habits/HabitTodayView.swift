@@ -943,8 +943,6 @@ struct HabitMeasureInputSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        // 内容会超出现在的高度：补全屏档，底部不再被切掉
-        .presentationDetents([.height(300), .large])
         .onAppear { focusedField = .value }
         .disabled(isSaving)
         .interactiveDismissDisabled(isSaving || hasUnsavedChanges)
@@ -953,6 +951,8 @@ struct HabitMeasureInputSheet: View {
             if hasUnsavedChanges { showDismissAlert = true } else { dismiss() }
         }
         .unsavedChangesAlert(isPresented: $showDismissAlert) { dismiss() }
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents([.height(300), .large])
     }
 
     /// 输入是否可保存（Locale 合法数值且过符号门槛）。无效即置灰主按钮，
@@ -1053,12 +1053,17 @@ private struct RetroactiveHabitPicker: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只有关闭）
+            .holoMacSheetHeader(String(localized: "选择要补录的习惯"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
                     .accessibilityLabel(Text("关闭"))
                 }
             }
+            #endif
         }
     }
 

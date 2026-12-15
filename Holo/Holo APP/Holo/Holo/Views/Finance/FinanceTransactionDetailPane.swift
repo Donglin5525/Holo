@@ -254,7 +254,7 @@ struct FinanceTransactionDetailPane: View {
 
                     if tx.isRefund, let originalId = tx.refundOfTransactionId,
                        let original = FinanceRepository.shared.findTransaction(by: originalId) {
-                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
+                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · \(original.formattedAmount)"
                         if let onShowRefundOrigin {
                             Button {
                                 onShowRefundOrigin(original.id, original.date)
@@ -618,6 +618,14 @@ struct FinanceTransactionDetailPane: View {
                     .padding(.vertical, 20)
 
                 if let onQuickAdd {
+                    #if os(macOS)
+                    // macOS 左下角边栏已有橙色主按钮「+ 记一笔 ⌘N」，此处收敛为克制的纸本轻按钮，守「一页一橙」
+                    HoloMacHeaderActionButton(
+                        title: String(localized: "记一笔 (⌘N)"),
+                        systemName: "plus",
+                        action: onQuickAdd
+                    )
+                    #else
                     Button(action: onQuickAdd) {
                         HStack(spacing: 6) {
                             Image(systemName: "plus")
@@ -638,6 +646,7 @@ struct FinanceTransactionDetailPane: View {
                     }
                     .buttonStyle(.plain)
                     .holoHover()
+                    #endif
                 }
             }
             .frame(maxWidth: 460, alignment: .leading)
@@ -726,7 +735,10 @@ struct FinanceTransactionDetailPane: View {
                                         .foregroundColor(.holoToolTextSecondary)
                                 }
                             }
-                            .menuStyle(.borderlessButton)
+                            // 系统 borderlessButton 会自带一枚「⇕」指示符，与自绘的上下箭头叠成两枚
+                            .menuStyle(.button)
+                            .buttonStyle(.plain)
+                            .menuIndicator(.hidden)
                             .fixedSize()
                         }
                         HoloHairlineDivider()
@@ -754,7 +766,10 @@ struct FinanceTransactionDetailPane: View {
                                         .foregroundColor(.holoToolTextSecondary)
                                 }
                             }
-                            .menuStyle(.borderlessButton)
+                            // 系统 borderlessButton 会自带一枚「⇕」指示符，与自绘的上下箭头叠成两枚
+                            .menuStyle(.button)
+                            .buttonStyle(.plain)
+                            .menuIndicator(.hidden)
                             .fixedSize()
                         }
                         HoloHairlineDivider()
@@ -788,7 +803,7 @@ struct FinanceTransactionDetailPane: View {
 
                     if tx.isRefund, let originalId = tx.refundOfTransactionId,
                        let original = FinanceRepository.shared.findTransaction(by: originalId) {
-                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · ¥\(original.formattedAmount)"
+                        let summary = "\(original.note?.isEmpty == false ? original.note! : (original.category?.name ?? "")) · \(original.formattedAmount)"
                         if let onShowRefundOrigin {
                             Button {
                                 onShowRefundOrigin(original.id, original.date)

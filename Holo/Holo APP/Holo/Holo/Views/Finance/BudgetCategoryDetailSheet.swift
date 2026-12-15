@@ -46,14 +46,18 @@ struct BudgetCategoryDetailSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(overview?.categoryName ?? String(localized: "分类预算"))
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
                     Button(String(localized: "完成")) { dismiss() }
                         .foregroundColor(.holoTextSecondary)
                 }
             }
+            #endif
         }
-        .presentationDragIndicator(.visible)
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in }
         }
@@ -78,6 +82,7 @@ struct BudgetCategoryDetailSheet: View {
                 }
             }
         }
+        .presentationDragIndicator(.visible)
         .onAppear { loadData() }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
             loadData()

@@ -128,7 +128,12 @@ struct AccountListView: View {
                             FinanceProjectListView(showAddProject: $showAddProject)
                         }
                     }
+                    #if os(macOS)
+                    // Mac：与财务其它页签同一左缘（= 顶栏页签的 20pt）
+                    .padding(.horizontal, HoloSpacing.page)
+                    #else
                     .padding(.horizontal, HoloSpacing.lg)
+                    #endif
                     .padding(.top, HoloSpacing.xs)
                     #if os(macOS)
                     .padding(.bottom, 36)
@@ -292,7 +297,7 @@ struct AccountListView: View {
         )
         .frame(maxWidth: 260)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.horizontal, HoloSpacing.page)
         .padding(.vertical, HoloSpacing.xs)
         #else
         iosPageSwitcher

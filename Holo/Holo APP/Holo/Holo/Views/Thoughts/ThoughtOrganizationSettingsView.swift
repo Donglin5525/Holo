@@ -154,7 +154,12 @@ struct ThoughtOrganizationSettingsView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "想法设置"))
+            #else
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            #endif
             .holoSheetShell()
             .sheet(item: $destination) { target in
                 switch target {

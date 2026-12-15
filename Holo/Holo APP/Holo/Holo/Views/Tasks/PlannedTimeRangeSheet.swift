@@ -76,6 +76,21 @@ struct PlannedTimeRangeSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 与原「取消」一致：先还原草稿再关闭）
+            .holoMacSheetHeader(String(localized: "计划时间段"), onClose: {
+                hasPlannedRange = initialHasRange
+                plannedStart = initialStart
+                plannedEnd = initialEnd
+                dismiss()
+            }) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
+                    clampEndAfterStartChange()
+                    onPendingConflictMove?(pendingConflictMove)
+                    dismiss()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -97,6 +112,7 @@ struct PlannedTimeRangeSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            #endif
         }
         .presentationDragIndicator(.visible)
         .onAppear { applyDefaultsIfNeeded() }

@@ -54,6 +54,8 @@ struct DiscoverySettingsView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Mac：推入子页改用纸本子页头，避免系统工具栏盖住「设置」顶栏
+        .holoMacSubpage(String(localized: "一个发现"))
         .sheet(isPresented: $showsEnableSheet) {
             DiscoveryFirstEnableSheet(
                 service: service,

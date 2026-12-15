@@ -55,6 +55,11 @@ struct AIDataProcessingConsentView: View {
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        #if os(macOS)
+        // Mac：已有带返回的纸本页头，只隐藏推入时长出的系统窗口工具栏与系统返回（否则盖住模块顶栏）
+        .toolbar(.hidden, for: .windowToolbar)
+        .navigationBarBackButtonHidden(true)
+        #endif
         .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: true) { dismiss() }
         .sheet(isPresented: $showPrivacyPolicy) {
             LegalDocumentSheet(documentType: .privacyPolicy)
@@ -91,6 +96,10 @@ struct AIDataProcessingConsentView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：弹层根页走纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）；被推入时走纸本子页头
+        .aiConsentMacChrome(isPushed: isPushed, title: String(localized: "HoloAI 数据授权"))
+        #else
         .toolbar {
             if !isPushed {
                 ToolbarItem(placement: .confirmationAction) {
@@ -98,6 +107,7 @@ struct AIDataProcessingConsentView: View {
                 }
             }
         }
+        #endif
         .sheet(isPresented: $showPrivacyPolicy) {
             LegalDocumentSheet(documentType: .privacyPolicy)
         }
@@ -110,3 +120,17 @@ struct AIDataProcessingConsentView: View {
         )
     }
 }
+
+#if os(macOS)
+fileprivate extension View {
+    /// 旧版授权页在 Mac 上按呈现方式二选一：弹层根页用纸本弹层头，推入用纸本子页头
+    @ViewBuilder
+    func aiConsentMacChrome(isPushed: Bool, title: String) -> some View {
+        if isPushed {
+            holoMacSubpage(title)
+        } else {
+            holoMacSheetHeader(title)
+        }
+    }
+}
+#endif

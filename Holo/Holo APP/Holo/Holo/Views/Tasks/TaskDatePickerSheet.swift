@@ -135,6 +135,14 @@ struct TaskDatePickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头
+            .holoMacSheetHeader(String(localized: "日期与时间")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
+                    commitAndDismiss()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -151,6 +159,7 @@ struct TaskDatePickerSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            #endif
         }
         .presentationDragIndicator(.visible)
         .onChange(of: draftHasDueDate) { _, isOn in
@@ -660,6 +669,14 @@ struct TaskDatePickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 与原「取消」一致，只收起结束日期选择）
+            .holoMacSheetHeader(String(localized: "选择结束日期"), onClose: { showEndDatePicker = false }) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
+                    showEndDatePicker = false
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -676,6 +693,7 @@ struct TaskDatePickerSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            #endif
         }
         .presentationDragIndicator(.visible)
     }

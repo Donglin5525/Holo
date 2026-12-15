@@ -59,6 +59,10 @@ struct HabitReminderDetailView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：从通知设置 / 习惯「更多选项」推入，系统工具栏会盖住纸本顶栏，改用统一纸本子页头
+        .holoMacSubpage(String(localized: "习惯打卡提醒"))
+        #endif
         .task {
             loadSchedulerSettings()
             loadHabits()
@@ -363,6 +367,14 @@ private struct HabitReminderEditSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头
+            .holoMacSheetHeader(String(localized: "打卡提醒")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
+                    confirm()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") {
@@ -379,6 +391,7 @@ private struct HabitReminderEditSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
     }

@@ -98,6 +98,16 @@ struct HabitRetroactiveSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（确认按钮显示条件与 disabled 条件同 iOS）
+            .holoMacSheetHeader(mode == .backfill ? String(localized: "补录记录") : String(localized: "补录打卡")) {
+                if !isPickerMode && !isSelectedDayRetroactive {
+                    HoloMacSheetPrimaryButton(title: confirmTitle, isEnabled: !(isSubmitting || !canSubmit)) {
+                        performRetroactive()
+                    }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -112,6 +122,7 @@ struct HabitRetroactiveSheet: View {
                     }
                 }
             }
+            #endif
         }
         .onAppear {
             if mode == .sign {

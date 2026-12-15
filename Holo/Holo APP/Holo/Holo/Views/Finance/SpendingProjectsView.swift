@@ -89,7 +89,12 @@ struct SpendingProjectsView: View {
                 #else
                 .padding(.bottom, 120)
                 #endif
+                #if os(macOS)
+                // Mac：与账户/统计/设置同一条内容栏（左缘对齐顶栏页签），不再是居中窄栏
+                .holoDashboardColumn()
+                #else
                 .holoContentColumn(paintsBackground: false)
+                #endif
             }
             }
             .background(Color.holoToolBackground)
@@ -152,36 +157,53 @@ struct SpendingProjectsView: View {
                 buttonTitle: String(localized: "添加第一条订阅")
             )
         } else {
+            #if os(macOS)
+            // Mac 宽窗口：总览在左、清单在右（与账户页「总资产卡 + 账户清单」同构）；窄窗自动堆叠
+            HoloMacTwoColumn {
+                recurringHeroSummary
+            } right: {
+                VStack(alignment: .leading, spacing: 0) {
+                    recurringGroups
+                }
+                // 首个分组标题自带的上留白抵掉，与左栏总览顶边对齐
+                .padding(.top, -HoloSpacing.lg)
+            }
+            #else
             recurringHeroSummary
+            recurringGroups
+            #endif
+        }
+    }
 
-            if !dueSoonProjects.isEmpty {
-                recurringGroup(
-                    title: "即将到期",
-                    trailing: String(localized: "7 天内"),
-                    items: dueSoonProjects
-                )
-            }
+    @ViewBuilder
+    private var recurringGroups: some View {
+        if !dueSoonProjects.isEmpty {
+            recurringGroup(
+                title: "即将到期",
+                trailing: String(localized: "7 天内"),
+                items: dueSoonProjects
+            )
+        }
 
-            if !regularSubscriptions.isEmpty {
-                let subMonthly = regularSubscriptions.compactMap(\.monthlyCommitment).reduce(Decimal(0), +)
-                recurringGroup(
-                    title: "订阅中",
-                    trailing: String(localized: "月均 \(NumberFormatter.currencyTrimmed.string(from: subMonthly as NSDecimalNumber) ?? "¥0")"),
-                    items: regularSubscriptions
-                )
-            }
+        if !regularSubscriptions.isEmpty {
+            let subMonthly = regularSubscriptions.compactMap(\.monthlyCommitment).reduce(Decimal(0), +)
+            recurringGroup(
+                title: "订阅中",
+                trailing: String(localized: "月均 \(NumberFormatter.currencyTrimmed.string(from: subMonthly as NSDecimalNumber) ?? "¥0")"),
+                items: regularSubscriptions
+            )
+        }
 
-            if !activeInstallments.isEmpty {
-                recurringGroup(
-                    title: "分期中",
-                    trailing: String(localized: "\(activeInstallments.count) 项"),
-                    items: activeInstallments
-                )
-            }
+        if !activeInstallments.isEmpty {
+            recurringGroup(
+                title: "分期中",
+                trailing: String(localized: "\(activeInstallments.count) 项"),
+                items: activeInstallments
+            )
+        }
 
-            if !inactiveRecurring.isEmpty {
-                inactiveSection
-            }
+        if !inactiveRecurring.isEmpty {
+            inactiveSection
         }
     }
 
@@ -385,24 +407,39 @@ struct SpendingProjectsView: View {
                 buttonTitle: String(localized: "添加第一件物品")
             )
         } else {
-            assetHeroSummary
-
-            HoloSectionHeader("持有中") {
-                HoloSectionDetailLabel(text: String(localized: "\(assetProjects.count) 件"))
+            #if os(macOS)
+            HoloMacTwoColumn {
+                assetHeroSummary
+            } right: {
+                VStack(alignment: .leading, spacing: 0) {
+                    assetList
+                }
+                .padding(.top, -HoloSpacing.lg)
             }
-            .padding(.top, HoloSpacing.lg)
-            .padding(.bottom, HoloSpacing.xs)
+            #else
+            assetHeroSummary
+            assetList
+            #endif
+        }
+    }
 
-            ForEach(assetProjects.renderable, id: \.objectID) { project in
-                NavigationLink {
-                    SpendingProjectDetailView(project: project) { reloadListOnly() }
-                } label: {
-                    assetRow(project)
-                }
-                .buttonStyle(.plain)
-                if project.objectID != assetProjects.renderable.last?.objectID {
-                    HoloHairlineDivider(leadingInset: 54)
-                }
+    @ViewBuilder
+    private var assetList: some View {
+        HoloSectionHeader("持有中") {
+            HoloSectionDetailLabel(text: String(localized: "\(assetProjects.count) 件"))
+        }
+        .padding(.top, HoloSpacing.lg)
+        .padding(.bottom, HoloSpacing.xs)
+
+        ForEach(assetProjects.renderable, id: \.objectID) { project in
+            NavigationLink {
+                SpendingProjectDetailView(project: project) { reloadListOnly() }
+            } label: {
+                assetRow(project)
+            }
+            .buttonStyle(.plain)
+            if project.objectID != assetProjects.renderable.last?.objectID {
+                HoloHairlineDivider(leadingInset: 54)
             }
         }
     }

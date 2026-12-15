@@ -40,6 +40,31 @@ struct MatterListView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.large)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担；右侧筛选菜单 + 添加）
+            // 标题沿用原 verbatim 口径（不进本地化表）
+            .holoMacSheetHeader("正在推进") {
+                HStack(spacing: 4) {
+                    Menu {
+                        Picker(selection: $selectedScope) {
+                            Text(verbatim: "正在推进").tag(HoloMatterLifecycleStatus.active)
+                            Text(verbatim: "已完成").tag(HoloMatterLifecycleStatus.completed)
+                            Text(verbatim: "已归档").tag(HoloMatterLifecycleStatus.archived)
+                        } label: {
+                            Text(verbatim: "筛选")
+                        }
+                    } label: {
+                        HoloMacHeaderMenuGlyph(systemName: "line.3.horizontal.decrease.circle")
+                    }
+                    .holoMacHeaderMenuStyle(help: "筛选")
+                    .accessibilityLabel(Text(verbatim: "筛选"))
+
+                    HoloMacHeaderIconButton(systemName: "plus", title: "添加正在推进的事") {
+                        onAddTapped?()
+                    }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
                     Menu {
@@ -67,6 +92,7 @@ struct MatterListView: View {
                     Button(String(localized: "完成")) { dismiss() }
                 }
             }
+            #endif
             .navigationDestination(item: $pushedMatterID) { id in
                 MatterDetailView(matterID: id) { discussID in
                     onDiscussMatter?(discussID)

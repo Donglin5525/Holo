@@ -84,11 +84,16 @@ struct ThoughtTagManagementView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .holoSheetShell()
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "标签管理"))
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
+            #endif
             .onAppear { loadData() }
             #if canImport(UIKit)
             .fullScreenCover(item: $viewingTag) { tag in
@@ -380,11 +385,16 @@ private struct TagThoughtListView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader("#" + ThoughtTagNormalizer.displayName(tagName))
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
             }
+            #endif
             #if canImport(UIKit)
             .fullScreenCover(item: $selectedThoughtId) { thoughtId in
                 ThoughtEditorView(editingThoughtId: thoughtId)

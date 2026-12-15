@@ -116,7 +116,27 @@ struct HoloProfileEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(isPushed ? .hidden : .visible, for: .navigationBar)
         #endif
+        #if os(macOS)
+        // Mac 推入态：已有带返回的纸本页头，隐藏推入时长出的系统窗口工具栏与系统返回；
+        // 弹层态：纸本弹层头（✕ 走未保存确认，右侧「⋯」恢复默认模板），同样隐藏系统工具栏
+        .toolbar(.hidden, for: .windowToolbar)
+        .navigationBarBackButtonHidden(isPushed)
+        .profileEditorMacSheetHeader(isSheetRoot: !isPushed, onClose: requestClose) {
+            Menu {
+                Button(role: .destructive) {
+                    showResetConfirmation = true
+                } label: {
+                    Label("恢复默认模板", systemImage: "arrow.counterclockwise")
+                }
+            } label: {
+                HoloMacHeaderMenuGlyph()
+            }
+            .holoMacHeaderMenuStyle(help: String(localized: "更多操作"))
+            .accessibilityLabel("更多操作")
+        }
+        #else
         .toolbar { editorToolbar }
+        #endif
         .swipeBackToDismiss(isEnabled: isPushed && showsBackButton, ignoreNavigationStack: true) { requestClose() }
         // 有改动时关闭需确认（保存并关闭 / 放弃修改 / 取消）。
         // 用 .alert 而非 confirmationDialog：聚焦 TextEditor 时弹 actionSheet 有失焦竞态。
@@ -215,6 +235,24 @@ struct HoloProfileEditorView: View {
 }
 
 // MARK: - Preview
+
+#if os(macOS)
+fileprivate extension View {
+    /// 个人档案编辑器在 Mac 上作为弹层根页时套纸本弹层头；推入态已有自绘页头，原样返回
+    @ViewBuilder
+    func profileEditorMacSheetHeader<Trailing: View>(
+        isSheetRoot: Bool,
+        onClose: @escaping () -> Void,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) -> some View {
+        if isSheetRoot {
+            holoMacSheetHeader(String(localized: "个人档案"), onClose: onClose, trailing: trailing)
+        } else {
+            self
+        }
+    }
+}
+#endif
 
 #Preview {
     NavigationStack {

@@ -575,7 +575,7 @@ struct HomeView: View {
         // sheet 根视图需外部包栈：MatterDetailView 本体已去内嵌 NavigationStack
         .sheet(item: $matterDetailTarget) { target in
             NavigationStack {
-                MatterDetailView(matterID: target.id) { discussID in
+                MatterDetailView(matterID: target.id, isSheetRoot: true) { discussID in
                     // 先保存 scoped 上下文再关 sheet（路由转换期间不清空 Matter context），随后进 resident Chat。
                     MatterChatContextStore.shared.enter(matterID: discussID, source: .homeFocusCard)
                     matterDetailTarget = nil
@@ -1855,7 +1855,8 @@ struct DirectGoalDetailSheet: View {
                             try? repository.deleteGoal(id: deletedId, deletingOwnedEntities: cascading)
                             GoalNotificationService.broadcastGoalDataChange()
                             onClose()
-                        }
+                        },
+                        isSheetRoot: true
                     )
                 } else {
                     VStack(spacing: HoloSpacing.md) {

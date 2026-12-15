@@ -61,12 +61,17 @@ struct GoalWorkshopFlowView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
                 .holoSheetShell()
+                #if os(macOS)
+                // Mac：纸本弹层头（✕ = 原「关闭」：只关闭不放弃，未发送回答先确认）
+                .holoMacSheetHeader(String(localized: "一起想清楚"), onClose: requestClose)
+                #else
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         // 只关闭不放弃：进度保留，下次进入给「继续/放弃/另建」
                         Button("关闭", action: requestClose)
                     }
                 }
+                #endif
                 .sheet(isPresented: $showConfirm) {
                     if let session, let plan = session.plan {
                         GoalDraftReviewView(
@@ -315,6 +320,26 @@ struct GoalWorkshopFlowView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「取消」，处理中不响应；右「提交」）
+            .holoMacSheetHeader(String(localized: "纠正这条"), onClose: {
+                guard !isBusy else { return }
+                correctingFact = nil
+            }) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "提交"),
+                    isEnabled: !(isBusy || correctionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ) {
+                    let text = correctionText
+                    let factID = fact.id
+                    Task {
+                        if await model.correct(factID: factID, text: text) {
+                            correctingFact = nil
+                        }
+                    }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { correctingFact = nil }
@@ -333,6 +358,7 @@ struct GoalWorkshopFlowView: View {
                     .disabled(isBusy || correctionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            #endif
         }
         .holoSheetShell()
         .interactiveDismissDisabled(isBusy)

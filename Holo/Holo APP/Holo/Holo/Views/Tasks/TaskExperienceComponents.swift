@@ -416,6 +416,14 @@ struct TaskDueQuickEditSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头
+            .holoMacSheetHeader(String(localized: "截止日期")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "保存")) {
+                    save()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -425,6 +433,7 @@ struct TaskDueQuickEditSheet: View {
                     Button(String(localized: "保存")) { save() }
                 }
             }
+            #endif
         }
         // Form 容器无法量自然高度，补全屏档避免开启截止或报错时半屏装不下
         .presentationDetents([.medium, .large])
@@ -577,6 +586,14 @@ struct TaskPlannedRangeQuickSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头
+            .holoMacSheetHeader(hasExistingPlan ? String(localized: "调整计划时间") : String(localized: "安排时间")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "保存"), isEnabled: isValid) {
+                    save()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -587,6 +604,7 @@ struct TaskPlannedRangeQuickSheet: View {
                         .disabled(!isValid)
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
     }
@@ -763,12 +781,19 @@ struct TaskExperienceSearchView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头；窗口工具栏隐藏后 .searchable 无处安放，搜索框放弹层头右侧
+            .holoMacSheetHeader(String(localized: "搜索任务")) {
+                macSearchField
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
                     .accessibilityLabel(Text("关闭"))
                 }
             }
+            #endif
         }
         #if canImport(UIKit)
         .searchable(
@@ -784,6 +809,38 @@ struct TaskExperienceSearchView: View {
         #endif
         .holoEdgeSwipeBack { dismiss() }
     }
+
+    #if os(macOS)
+    /// Mac 弹层头内的紧凑搜索框（替代被隐藏工具栏吞掉的 .searchable）
+    private var macSearchField: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.holoToolTextSecondary)
+            TextField(String(localized: "标题、描述、清单名"), text: $keyword)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundColor(.holoToolText)
+            if !keyword.isEmpty {
+                Button {
+                    keyword = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.holoToolTextSecondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "清除搜索"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(width: 200, height: 26)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.holoToolInset)
+        )
+    }
+    #endif
 
     @ViewBuilder
     private func searchRow(_ snapshot: TaskRecordSnapshot) -> some View {

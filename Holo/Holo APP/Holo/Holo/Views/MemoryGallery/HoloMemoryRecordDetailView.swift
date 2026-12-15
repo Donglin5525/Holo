@@ -56,11 +56,16 @@ struct HoloMemoryRecordDetailView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：纸本弹层头（各调用方都把本页包在弹层 NavigationStack 根上；「完成」只是关闭，由 ✕ / Esc 承担）
+        .holoMacSheetHeader(String(localized: "这条记忆"))
+        #else
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
                 Button("完成") { dismiss() }
             }
         }
+        #endif
         .sheet(isPresented: $showCorrection) {
             correctionSheet
         }
@@ -251,11 +256,16 @@ struct HoloMemoryRecordDetailView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是收起，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "记忆出处"), onClose: { selectedEvidence = nil })
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
                     Button("完成") { selectedEvidence = nil }
                 }
             }
+            #endif
             .task(id: evidence.id) {
                 liveEvidenceText = nil
                 liveEvidenceText = await HoloMemoryEvidenceSourceLookup.liveText(for: evidence)
@@ -363,6 +373,17 @@ struct HoloMemoryRecordDetailView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 与原「取消」一致，只收起纠正弹层）
+            .holoMacSheetHeader(String(localized: "纠正记忆"), onClose: { showCorrection = false }) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "保存"),
+                    isEnabled: !correctionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ) {
+                    Task { await saveCorrection() }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { showCorrection = false }
@@ -372,6 +393,7 @@ struct HoloMemoryRecordDetailView: View {
                         .disabled(correctionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
     }

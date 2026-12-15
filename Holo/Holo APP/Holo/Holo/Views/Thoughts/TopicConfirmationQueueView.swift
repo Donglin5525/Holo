@@ -53,6 +53,14 @@ struct TopicConfirmationQueueView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（原「返回」由 ✕ / Esc 承担，「全部跳过」留在右侧）
+            .holoMacSheetHeader(String(localized: "待确认")) {
+                if !thoughts.isEmpty {
+                    HoloMacHeaderGhostButton(title: String(localized: "全部跳过")) { dismiss() }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("返回") { dismiss() }
@@ -65,6 +73,7 @@ struct TopicConfirmationQueueView: View {
                     }
                 }
             }
+            #endif
             .overlay(alignment: .top) { noticeToast }
             .sheet(item: $pickerThoughtId) { thoughtId in
                 TopicPickerView(
