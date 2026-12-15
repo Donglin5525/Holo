@@ -1094,6 +1094,7 @@ export function createApp(overrides = {}) {
         maxTokens: route.maxTokens,
         responseFormat: request.response_format,
         reasoningEffort: route.reasoningEffort,
+        ...(typeof route.enableThinking === "boolean" ? { enableThinking: route.enableThinking } : {}),
         ...(isToolCallingPurpose && Array.isArray(request.tools) && request.tools.length > 0
           ? { tools: request.tools }
           : {}),
@@ -2068,6 +2069,7 @@ export function createApp(overrides = {}) {
           temperature: route.temperature,
           maxTokens: route.maxTokens,
           reasoningEffort: route.reasoningEffort,
+        ...(typeof route.enableThinking === "boolean" ? { enableThinking: route.enableThinking } : {}),
           clientSignal: context.req.raw.signal,
         });
       } catch (error) {

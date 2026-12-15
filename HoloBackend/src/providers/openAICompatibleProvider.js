@@ -330,7 +330,14 @@ function buildUpstreamBody(request) {
     max_tokens: request.maxTokens,
     response_format: request.responseFormat,
   };
-  if (request.reasoningEffort) {
+  const isQwenModel = typeof request.model === "string" && request.model.toLowerCase().includes("qwen");
+  if (typeof request.enableThinking === "boolean" && isQwenModel) {
+    body.enable_thinking = request.enableThinking;
+    // 关闭 Qwen 长思维链时不再附带冲突的 reasoning_effort
+    if (request.enableThinking && request.reasoningEffort) {
+      body.reasoning_effort = request.reasoningEffort;
+    }
+  } else if (request.reasoningEffort) {
     body.reasoning_effort = request.reasoningEffort;
   }
   if (Array.isArray(request.tools) && request.tools.length > 0) {

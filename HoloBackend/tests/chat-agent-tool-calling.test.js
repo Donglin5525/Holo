@@ -274,6 +274,39 @@ test("openAICompatibleProvider.completeViaStream 正确汇聚并发 delta.tool_c
   }
 });
 
+test("Qwen chat_agent 关闭 enableThinking 时向 DashScope 传 enable_thinking:false 且不传 reasoning_effort", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedBody = null;
+  globalThis.fetch = async (_url, init) => {
+    capturedBody = JSON.parse(init.body);
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { role: "assistant", content: "好的" }, finish_reason: "stop" }],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+  try {
+    const provider = createOpenAICompatibleProvider({
+      apiKey: "test-key",
+      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    });
+    await provider.complete({
+      model: "qwen3.7-flash",
+      messages: [{ role: "user", content: "明天有什么安排" }],
+      temperature: 0.2,
+      maxTokens: 2048,
+      enableThinking: false,
+      reasoningEffort: "low",
+      tools: CHAT_AGENT_TOOLS,
+    });
+    assert.equal(capturedBody.enable_thinking, false);
+    assert.equal(capturedBody.reasoning_effort, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("featureFlagStore 注册 chatAgentV1 且默认关闭，可热切换急停", () => {
   const db = new Database(":memory:");
   runMigrations(db);

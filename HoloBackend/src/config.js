@@ -121,9 +121,12 @@ const DEFAULT_CONFIG = {
       model: process.env.HOLO_CHAT_AGENT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
       temperature: Number(process.env.HOLO_CHAT_AGENT_TEMPERATURE ?? 0.2),
       maxTokens: Number(process.env.HOLO_CHAT_AGENT_MAX_TOKENS ?? 4096),
-      // 原生 Tool Calling 自由对话双轨新通道（1.2.3+）：默认 low 档兼顾工具选择精准度与自然流式回复耗时，
-      // 严守 DeepSeek 仅限 deepseek-flash 红线，可经 env 独立切换模型与 effort 档位。
+      // 原生 Tool Calling 自由对话双轨新通道（1.2.3+）：日常自由对话与 5 个扁平工具无需长思维链，
+      // 对 Qwen 系默认关闭 enable_thinking（从根源消除 15~20s 隐形推理耗时），可经 env 随时开启。
       reasoningEffort: process.env.HOLO_CHAT_AGENT_REASONING_EFFORT ?? "low",
+      enableThinking: process.env.HOLO_CHAT_AGENT_ENABLE_THINKING === undefined
+        ? false
+        : process.env.HOLO_CHAT_AGENT_ENABLE_THINKING === "true",
     },
     analysis: {
       provider: process.env.HOLO_ANALYSIS_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
