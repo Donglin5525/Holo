@@ -291,3 +291,17 @@ test("总开关关闭：返回 2xx accepted 0 且不落库（客户端清队列�
   assert.equal(body.disabled, true);
   assert.equal(store.count(), 0);
 });
+
+
+test("v2.7 留存事件与旧版混传，保留启动和选门关联，补报幂等", async () => {
+  const store = createProductEventStore(createDatabase({ dbPath: ":memory:" }).db);
+  const app = createTestApp({ productEventStore: store });
+  const names = ["app_launch","onboarding_editor","task_completed","task_reopened","goal_created","thought_revisited","thought_edited","health_detail_viewed","ai_action_result","notification_schedule","notification_followup","screenshot_capture","onboarding_door","bill_created","receipt_booking_outcome","quota_exceeded"];
+  const events = names.map((name, seq) => makeEvent({ name,
+    params: { launchId: "launch", seq: String(seq), selection: "choice", stage: "ready" } }));
+  assert.deepEqual(await (await sendEvents(app, events)).json(), { ok: true, accepted: events.length });
+  assert.deepEqual(await (await sendEvents(app, events)).json(), { ok: true, accepted: 0 });
+  const rows = store.listByDevice("device-a");
+  assert.equal(rows.length, events.length);
+  assert.deepEqual(JSON.parse(rows.find(row => row.name === "onboarding_editor").params), events[1].params);
+});

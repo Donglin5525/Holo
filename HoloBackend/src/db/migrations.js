@@ -587,6 +587,14 @@ const MIGRATIONS = [
       ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN stage_trace_json TEXT;
     `,
   },
+  {
+    id: 33,
+    description: '官网活动来源短码，旧记录保持未知',
+    up: `
+      ALTER TABLE web_hits ADD COLUMN campaign TEXT;
+      ALTER TABLE web_hits ADD COLUMN traffic_source TEXT;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

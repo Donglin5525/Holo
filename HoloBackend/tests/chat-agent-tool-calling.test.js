@@ -52,6 +52,20 @@ test("CHAT_AGENT_TOOLS 真源包含 5 个合法扁平工具定义", () => {
     assert.equal(tool.function.parameters.type, "object");
     assert.ok(Object.keys(tool.function.parameters.properties).length > 0);
   }
+  const queryTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "query_life_data");
+  assert.deepEqual(queryTool.function.parameters.properties.domain.enum, [
+    "finance",
+    "tasks",
+    "habits",
+    "anniversaries",
+    "thoughts",
+    "health",
+    "goals",
+    "focus",
+    "memory",
+    "overview",
+    "all",
+  ]);
 });
 
 test("双轨隔离：老 chat 通道拒绝 tools 字段，新 chat_agent 通道放行并透传工具与多轮消息", async () => {

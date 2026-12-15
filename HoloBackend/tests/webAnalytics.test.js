@@ -127,10 +127,37 @@ describe("summary 报表", () => {
     store.recordHit({ kind: "download", path: "/", ip: "1.1.1.1", userAgent: "Mozilla/5.0" });
     store.attributeDevice("device-A", "1.1.1.1");
     const s = store.summary();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     assert.deepEqual(s.dailyViews, [{ day: today, views: 2 }]);
     assert.deepEqual(s.downloads, [{ day: today, clicks: 1 }]);
     assert.ok(s.referrers.some((r) => r.referrer.includes("baidu")));
     assert.deepEqual(s.installs, [{ install_source: "web", devices: 1 }]);
   });
+});
+
+test("官网透传来源和活动，非法参数不入库", async () => {
+  const db = createDatabase({ dbPath: ":memory:" }).db;
+  const app = createTestApp({ webAnalytics: createWebAnalyticsStore(db) });
+  for (const campaign of ["retention_01", "not-a-code?content=private"]) {
+    await postHit(app, { kind: "download", path: "/", campaign, trafficSource: "ios" });
+  }
+  assert.deepEqual(db.prepare("SELECT campaign, traffic_source FROM web_hits ORDER BY id").all(), [
+    { campaign: "retention_01", traffic_source: "ios" }, { campaign: null, traffic_source: "ios" },
+  ]);
+});
+
+test("官网按北京时间跨日，过滤手机爬虫网段与伪装浏览器的下载", () => {
+  const db = createDatabase({ dbPath: ":memory:" }).db;
+  const store = createWebAnalyticsStore(db);
+  for (const [ip, userAgent] of [["111.0.49.12", "iPhone"], ["::ffff:106.8.1.4", "iPad"],
+    ["192.0.2.10", "HeadlessChrome"], ["111.0.50.1", "iPhone"]]) {
+    for (const kind of ["view", "download"]) store.recordHit({ kind, path: "/", ip, userAgent });
+    assert.equal(store.attributeDevice(ip, ip), ip === "111.0.50.1" ? "web" : "unknown");
+  }
+  db.exec("UPDATE web_hits SET created_at='2026-12-14 16:00:00'; UPDATE install_attribution SET first_seen_at='2026-12-14 15:59:59'");
+  const report = store.summary();
+  assert.deepEqual(report.dailyViews, [{ day: "2026-12-15", views: 1 }]);
+  assert.deepEqual(report.downloads, [{ day: "2026-12-15", clicks: 1 }]);
+  assert.deepEqual(report.webInstalls, [{ day: "2026-12-14", devices: 1 }]);
+  db.close();
 });
