@@ -10,7 +10,7 @@ const PROMPT_VERSIONS = {
   deep_report_writer: 5,            // v5: 百分比/差额统一一位小数（11-21 东林实报模型自写 4 位小数）
   deep_report_checker: 4,
   system_prompt: 5,                 // v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止
-  chat_agent: 2,                    // v2: 补充全模块深度查询与 domain="all" 跨模块关键词检索指引；v1: 原生 Tool Calling 自由对话双轨新通道（1.2.3+）
+  chat_agent: 3,                    // v3: 硬约束隐式口语记账/打卡/建任务必须真调工具，严禁未调工具假装落库；v2: 补充全模块深度查询与 domain="all"/memory 检索指引
   intent_recognition: 37,           // v37: 新客户端协商数量原文契约
   memory_insight_generation: 11,    // v11: 健康域入回顾（health 卡片类型+健康语义口径：分期缺失不当 0 解读/就寝时刻分钟编码/环比差额表达/上期对比字段）；v10: 按日/周/月/季扩大内容深度，强化证据与情绪推断边界
   replay_digest_consolidation: 1,   // v1: 周期回放历史归纳器，每次回放后把本期并入累计摘要

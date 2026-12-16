@@ -47,7 +47,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
           time_scope: {
             type: "string",
             description:
-              "时间范围，如 today、tomorrow、yesterday、this_week、last_week、next_week、this_month、last_month、recent_7d、recent_30d、this_year、overdue、all，或具体日期 YYYY-MM-DD。",
+              "时间范围，如 today、tomorrow、yesterday、this_week、last_week、next_week、this_month、last_month、recent_7d、recent_30d、this_year、last_year、overdue、all，具体月份 YYYY-MM（如 2026-10），具体日期 YYYY-MM-DD，或日期区间 YYYY-MM-DD..YYYY-MM-DD。",
           },
           query_mode: {
             type: "string",
@@ -59,6 +59,11 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
             type: "string",
             description:
               "可选筛选词，可匹配分类、商户、备注、财务项目、标签/对象、人名、事件名、任务/习惯/目标/想法/专注关键词。",
+          },
+          exclude_keyword: {
+            type: "string",
+            description:
+              "可选排除词，用于在财务查询中剔除匹配某项目、标签、分类、商户或备注的记录（如「日本旅游」；多个词用逗号分隔）。",
           },
         },
         required: ["domain", "time_scope", "query_mode"],
