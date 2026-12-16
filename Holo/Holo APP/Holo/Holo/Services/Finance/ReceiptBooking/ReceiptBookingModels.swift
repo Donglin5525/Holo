@@ -98,6 +98,7 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
     // ---- 失败类 ----
     case failureNetwork = "failure.network"
     case failureRateLimited = "failure.rateLimited"
+    case failureQuotaExceeded = "failure.quotaExceeded"
     case failureServer = "failure.server"
     case failureCancelled = "failure.cancelled"
     case failureNotConfigured = "failure.notConfigured"
@@ -142,6 +143,11 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
 /// 误导用户去排查自己的网络（2026-10-15 qwen 密钥失效事故实锤，5 台外部用户受误导）。
 enum ReceiptBookingFailureClassifier {
     static func reason(for error: Error) -> ReceiptBookingReason {
+        // 额度拒绝独立于限流：APIClient 把后端 QUOTA_EXCEEDED 抛成 HoloQuotaError（不是 APIError），
+        // 拆成 failureQuotaExceeded，避免与短暂可重试的 failureRateLimited 混在一起误导用户反复重试。
+        if error is HoloQuotaError {
+            return .failureQuotaExceeded
+        }
         if let apiError = error as? APIError {
             switch apiError {
             case .networkUnavailable, .timeout:
@@ -259,6 +265,7 @@ struct ReceiptBookingFailure: Sendable, Equatable {
     let reason: ReceiptBookingReason
     let retryable: Bool
     let userMessage: String
+    var upgradeAvailable: Bool = false
 }
 
 // MARK: - 统一结果

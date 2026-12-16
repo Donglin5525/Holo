@@ -3472,6 +3472,9 @@ const PRODUCT_EVENT_NAMES = new Set([
   "notification_prompt",
   // v2.6（2026-12-05）：新手引导 V6 四扇门漏斗——曝光/选门/完成/先逛逛/关闭
   "onboarding_door",
+  // v2.8（2026-12-15）：月度积分被后端拒绝的统一上报——识图/对话/洞察/语音等全部入口
+  // 的额度拒绝都经 APIClient 在同一处解码，记在这里才能回答「撞线后用户看到了什么、还回不回来」
+  "quota_exceeded",
 ]);
 
 const CRASH_REPORT_KINDS = new Set(["crash", "hang"]);

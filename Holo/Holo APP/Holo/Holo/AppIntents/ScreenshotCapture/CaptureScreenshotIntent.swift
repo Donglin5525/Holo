@@ -108,7 +108,13 @@ struct CaptureScreenshotIntent: AppIntent {
         if case .needsReview(let snapshot) = outcome, appInForeground {
             ScreenshotCaptureForegroundPresenter.present(draftID: snapshot.draftID)
         } else if appInForeground {
-            ScreenshotCaptureResultSurfacer.surfaceIfNeeded()
+            if ScreenshotQuotaPaywallSurfacer.presentPaywallIfNeeded() {
+                if let latest = ScreenshotCaptureResultStore.shared.loadResultsSync().first {
+                    ScreenshotCaptureResultSurfacer.acknowledge(resultID: latest.id)
+                }
+            } else {
+                ScreenshotCaptureResultSurfacer.surfaceIfNeeded()
+            }
         } else {
             await ScreenshotCaptureNotificationService.shared.notifyIfNeeded(for: outcome)
         }

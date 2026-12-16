@@ -93,9 +93,9 @@ enum ScreenshotCaptureReason: String, Codable, Sendable, Equatable, CaseIterable
         case .failureNetwork:
             return String(localized: "网络不可用，截图仍在照片里，可稍后重试。")
         case .failureRateLimited:
-            return String(localized: "识别请求较频繁，请稍后再试。")
+            return String(localized: "识别请求过于频繁，请稍后再试。")
         case .failureQuotaExceeded:
-            return String(localized: "本月的 AI 积分额度已用完，截图仍在照片里；升级 Holo Plus 或等待下月 1 日重置后可继续。")
+            return HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: false)
         case .failureServer:
             return String(localized: "识别没有成功，可稍后重试。")
         case .failureCancelled:
@@ -155,6 +155,7 @@ struct ScreenshotCaptureFailure: Sendable, Equatable {
     let reason: ScreenshotCaptureReason
     let retryable: Bool
     let userMessage: String
+    var upgradeAvailable: Bool = false
 }
 
 enum ScreenshotCaptureOutcome: Sendable {

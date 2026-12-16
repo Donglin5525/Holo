@@ -2225,6 +2225,20 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         // 删除旧的错误或已停止消息
         chatRepo?.deleteMessage(errorMessage.id)
 
+        // 若原始用户消息附带截图（如识图记账被积分拒绝后升级 Holo Plus 自动续接），
+        // 直接复用本地截图重新走识图流程，避免误发纯文本 "[图片]"。
+        let imagePlaceholder = String(localized: "[图片]")
+        if let imageURL = VisionImageStore.thumbnailURL(for: userMessage.id),
+           let imageData = try? Data(contentsOf: imageURL),
+           !imageData.isEmpty {
+            let caption = userMessage.content == imagePlaceholder ? "" : userMessage.content
+            await sendVisionMessage(rawImageData: imageData, caption: caption)
+            return
+        }
+        if userMessage.content == imagePlaceholder {
+            return
+        }
+
         // 用原始用户消息重新发送
         inputText = userMessage.content
         await sendMessage()

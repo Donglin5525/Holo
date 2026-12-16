@@ -89,10 +89,14 @@ final class ScreenshotCaptureCoordinator {
             await persistFailure(failure)
             return .failed(failure)
         } catch let quotaError as HoloQuotaError {
+            if quotaError.upgradeAvailable {
+                ScreenshotQuotaPaywallSurfacer.recordQuotaExhausted()
+            }
             let failure = ScreenshotCaptureFailure(
                 reason: .failureQuotaExceeded,
                 retryable: false,
-                userMessage: quotaError.userMessage
+                userMessage: quotaError.userMessage,
+                upgradeAvailable: quotaError.upgradeAvailable
             )
             await persistFailure(failure)
             Task { await HoloSubscriptionService.shared.refreshStatus() }
@@ -1028,6 +1032,7 @@ final class ScreenshotCaptureCoordinator {
     private func mapFailureReason(_ reason: ReceiptBookingReason) -> ScreenshotCaptureReason {
         switch reason {
         case .failureNetwork: return .failureNetwork
+        case .failureQuotaExceeded: return .failureQuotaExceeded
         case .failureRateLimited: return .failureRateLimited
         case .failureCancelled: return .failureCancelled
         case .failureNotConfigured: return .failureNotConfigured
