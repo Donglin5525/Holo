@@ -174,6 +174,15 @@ struct AddTransactionSheet: View {
 
     /// 分期设置弹窗
     @State var showInstallmentSheet: Bool = false
+    /// 打开分期弹窗时取的现存分期组快照（免费版小字「已用 x/3」用，弹层里不逐帧查库）
+    @State var existingInstallmentGroups: [InstallmentGroupSnapshot] = []
+    /// 「一次只能进行一个分期」说明卡（nil = 不展示；文案随它一起给）
+    @State var installmentOneAtATimeNotice: HoloQuotaNoticeContent?
+    /// 分期门禁已为冷启动空窗期等过一次权益刷新（到点也算），之后按现有会员状态直接判
+    @State var installmentGateHasWaitedForEntitlement = false
+
+    /// 会员状态：分期免费名额的小字只给免费版看
+    @ObservedObject var entitlementState = HoloEntitlementState.shared
 
     /// 智能快捷标签数据
     @State var quickTags: [QuickTagItem] = []
