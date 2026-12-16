@@ -98,6 +98,22 @@
         }
       }
     },
+  "3 个" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "3"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "3 個"
+        }
+      }
+    }
+  },
     "　" : {
 
     },
@@ -693,6 +709,262 @@
         }
       }
     },
+  "一次一个，结束再建下一个" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "One at a time"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "一次一個，結束再建下一個"
+        }
+      }
+    }
+  },
+  "一次只能进行一个分期" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Only one installment at a time"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "一次只能進行一個分期"
+        }
+      }
+    }
+  },
+  "不限" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Unlimited"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "不限"
+        }
+      }
+    }
+  },
+  "不限个数" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "No cap"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "不限個數"
+        }
+      }
+    }
+  },
+  "免费版一次只能进行一个分期，「%@」还剩 %lld 期，全部到期后就能建下一个。" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "The free plan runs one installment at a time. “%@” still has %lld payments to go. Start the next one once they're all due."
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "免費版一次只能進行一個分期，「%@」還剩 %lld 期，全部到期後就能建下一個。"
+        }
+      }
+    }
+  },
+  "免费版一次只能进行一个分期，结束后可再建；升级 Holo Plus 可同时进行多个分期" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "The free plan runs one installment at a time. Start the next one after it ends, or upgrade to Holo Plus to run several at once."
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "免費版一次只能進行一個分期，結束後可再建；升級 Holo Plus 可同時進行多個分期"
+        }
+      }
+    }
+  },
+  "免费版可建 3 个分期、一次进行一个；升级 Holo Plus 分期个数不限、可同时进行。" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Free plan: up to 3 installments, one at a time. Upgrade to Holo Plus for unlimited installments running side by side."
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "免費版可建 3 個分期、一次進行一個；升級 Holo Plus 分期個數不限、可同時進行。"
+        }
+      }
+    }
+  },
+  "免费版最多 3 个分期，一次进行一个 · 已用 %lld/3" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Free plan: up to 3 installments, one at a time · %lld/3 used"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "免費版最多 3 個分期，一次進行一個 · 已用 %lld/3"
+        }
+      }
+    }
+  },
+  "分期个数不限" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "No cap on installments"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "分期個數不限"
+        }
+      }
+    }
+  },
+  "分期个数不限、可同时进行" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Unlimited installments, side by side"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "分期個數不限、可同時進行"
+        }
+      }
+    }
+  },
+  "升级后可同时进行多个分期" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Multiple installments at once"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "升級後可同時進行多個分期"
+        }
+      }
+    }
+  },
+  "含预算、自定义周期及不限张数信用卡与订阅提醒" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Budgets, custom billing cycles, plus unlimited card and subscription reminders"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "含預算、自定義週期及不限張數信用卡與訂閱提醒"
+        }
+      }
+    }
+  },
+  "已有的分期随时可以查看和修改" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Your existing installments stay viewable and editable"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "已有的分期隨時可以查看和修改"
+        }
+      }
+    }
+  },
+  "批量导入账单文件、每周 5 件发现与预算工具" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Bulk bill-file import, 5 discoveries a week, and budget tools"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "批量導入帳單文件、每週 5 件發現與預算工具"
+        }
+      }
+    }
+  },
+  "批量导入账单文件并自动匹配分类，同步解锁预算与自定义周期" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Import bill files in bulk with auto-matched categories, and unlock budgets and custom billing cycles"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "批量導入帳單文件並自動匹配分類，同步解鎖預算與自定義週期"
+        }
+      }
+    }
+  },
+  "账单分期" : {
+    "localizations" : {
+      "en" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "Installments"
+        }
+      },
+      "zh-Hant" : {
+        "stringUnit" : {
+          "state" : "translated",
+          "value" : "帳單分期"
+        }
+      }
+    }
+  },
     "，一点就记账。" : {
 
     },

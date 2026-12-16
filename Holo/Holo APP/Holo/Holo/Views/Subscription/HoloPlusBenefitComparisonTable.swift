@@ -2,9 +2,9 @@
 //  HoloPlusBenefitComparisonTable.swift
 //  Holo
 //
-//  Holo Plus 权益对比表（精简 8 项，对齐 2026-12-07 统一积分制确认版）。
+//  Holo Plus 权益对比表（精简 9 项：2026-12-07 统一积分制确认版 8 项 + 2026-12-16 账单分期）。
 //  全 App 免费 vs Plus 档位差异的唯一展示来源：
-//  会员中心内嵌本表，付费墙通过「查看全部 8 项权益对比」打开 HoloPlusComparisonView。
+//  会员中心内嵌本表，付费墙通过「查看全部 N 项权益对比」打开 HoloPlusComparisonView。
 //  严禁在表内或说明里罗列单次动作积分标价（1/2/3/40）。
 //
 //  设计原则（2026-11-24 反 AI 味编辑感）：纸底无卡、0.5pt 细线分层、无装饰图标堆砌、日夜自适应。
@@ -30,7 +30,7 @@ struct HoloPlusBenefit: Identifiable {
     let plusValue: Value
 }
 
-/// 权益分组（兼容既有调用方；当前收敛为 1 组 8 项核心差异）。
+/// 权益分组（兼容既有调用方；当前收敛为 1 组核心差异）。
 struct HoloPlusBenefitGroup: Identifiable {
     let id: String
     let title: String
@@ -77,6 +77,14 @@ enum HoloPlusBenefits {
                 name: String(localized: "财务进阶工具"),
                 freeValue: .text(String(localized: "提醒限 3 张卡")),
                 plusValue: .text(String(localized: "全解锁"))
+            ),
+            // 2026-12-16 分期从 Plus 专属改为免费有限开放，单列一行说清免费额度
+            .init(
+                icon: "calendar.badge.clock",
+                name: String(localized: "账单分期"),
+                detail: String(localized: "一次一个，结束再建下一个"),
+                freeValue: .text(String(localized: "3 个")),
+                plusValue: .text(String(localized: "不限"))
             ),
         ]
         #if !os(macOS)
@@ -258,7 +266,7 @@ struct HoloPlusBenefitComparisonTable: View {
 
 // MARK: - 完整对比页（付费墙二级弹层）
 
-/// 纯展示的 8 项权益对比页，由付费墙「查看全部 8 项权益对比」打开；只含原则说明，无单次扣分价目表。
+/// 纯展示的权益对比页，由付费墙「查看全部 N 项权益对比」打开；只含原则说明，无单次扣分价目表。
 struct HoloPlusComparisonView: View {
     @ObservedObject private var entitlementState = HoloEntitlementState.shared
     @Environment(\.dismiss) private var dismiss

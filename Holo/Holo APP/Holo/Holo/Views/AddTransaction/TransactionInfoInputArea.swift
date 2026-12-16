@@ -249,22 +249,12 @@ extension AddTransactionSheet {
 
     // MARK: - 分期设置行
 
-    /// 分期设置行（点击弹窗）
+    /// 分期设置行（点击弹窗）。任何用户都能打开：已有分期随时可查看/修改，
+    /// 「创建新分期」的门禁在弹窗里的「启用分期」开关上
     private var installmentRow: some View {
         Button {
             showNumericKeypad = false
-            // 分期为 Plus 权益：非 Plus 弹付费墙，购买成功后回开分期设置；直接关闭 = 放弃
-            guard HoloEntitlementState.shared.isPlusActive else {
-                HoloPlusActionCoordinator.shared.requirePlus(
-                    context: .financeInstallment,
-                    resume: {
-                        await MainActor.run {
-                            withAnimation(HoloAnimation.enter) { showInstallmentSheet = true }
-                        }
-                    }
-                )
-                return
-            }
+            existingInstallmentGroups = InstallmentAccessPolicy.currentGroups()
             withAnimation(HoloAnimation.enter) {
                 showInstallmentSheet = true
             }
@@ -745,20 +735,16 @@ extension AddTransactionSheet {
                     .padding(.top, 20)
                     .padding(.bottom, 8)
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 0) {
-                        Toggle(isOn: $isInstallment) {
-                            Text("启用分期")
-                                .font(.system(size: 15, weight: .medium))
-                        }
-                        .padding(.horizontal, 16)
+                // 高度随内容走：放得下就直接排（开关关着时只剩标题、开关、免费版小字、完成），
+                // 小屏或大字号放不下才退回可滚动（沿用原 400 上限），不截断
+                ViewThatFits(in: .vertical) {
+                    installmentPopupContent
 
-                        if isInstallment {
-                            installmentDetailSection
-                        }
+                    ScrollView(showsIndicators: false) {
+                        installmentPopupContent
                     }
+                    .frame(maxHeight: 400)
                 }
-                .frame(maxHeight: 400)
 
                 Divider()
 
@@ -771,11 +757,104 @@ extension AddTransactionSheet {
                 .foregroundColor(.holoPrimary)
                 .padding(.vertical, 14)
             }
+            .onChange(of: isInstallment) { _, enabled in
+                gateInstallmentToggle(enabled)
+            }
             .frame(maxWidth: 340)
             .background(Color.holoCardBackground)
             .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
             .shadow(color: .black.opacity(0.15), radius: 20, y: 10)
         }
         .transition(.opacity)
+        .holoQuotaNotice(notice: $installmentOneAtATimeNotice) {
+            requestPlusForInstallment()
+        }
+    }
+
+    /// 分期设置弹窗的内容区：「启用分期」开关 + （打开时）期数/手续费/金额 + 免费版名额小字。
+    /// ViewThatFits 的两个分支共用，门禁的 onChange 挂在弹窗外框上，只有一份。
+    private var installmentPopupContent: some View {
+        VStack(spacing: 0) {
+            Toggle(isOn: $isInstallment) {
+                Text("启用分期")
+                    .font(.system(size: 15, weight: .medium))
+            }
+            .padding(.horizontal, 16)
+
+            if isInstallment {
+                installmentDetailSection
+            }
+
+            if !entitlementState.isPlusActive {
+                installmentFreeTierFootnote
+            }
+        }
+    }
+
+    // MARK: - 启用分期开关（创建新分期的门禁）
+
+    /// 「启用分期」开关拨到「开」时：会创建新分期组的，先过分期准入——
+    /// 名额已满 → 弹回关闭并弹付费墙，购买成功后自动打开；被「一次一个」挡住 → 弹回关闭并出说明卡。
+    /// 编辑已有分期时，开关只是在「保留 / 取消分期」之间切换（保存走原组就地更新，不创建新组），不设门禁。
+    private func gateInstallmentToggle(_ enabled: Bool) {
+        let editsExistingInstallment = editingTransaction?.isInstallment == true
+        guard enabled, !editsExistingInstallment else { return }
+
+        // 冷启动空窗期：内存里的「免费」可能只是磁盘上的旧快照。先弹回关闭，等权益刷新落定（或到点）再判，
+        // 通过才打开——等待期间开关是关的，不会被当成「已启用分期」存下去
+        if !entitlementState.hasSettledStatus && !installmentGateHasWaitedForEntitlement {
+            isInstallment = false
+            Task { @MainActor in
+                await HoloPlusActionCoordinator.shared.waitForSettledEntitlement()
+                installmentGateHasWaitedForEntitlement = true
+                // 等待期间用户已关掉分期弹窗 = 放弃这次打开，不再补判
+                guard showInstallmentSheet else { return }
+                applyInstallmentAccessDecision()
+            }
+            return
+        }
+        applyInstallmentAccessDecision()
+    }
+
+    /// 按准入结果处置开关：允许 → 打开（已打开则不变）；被挡 → 弹回关闭并给出对应出路
+    private func applyInstallmentAccessDecision() {
+        switch InstallmentAccessPolicy.evaluate(
+            isPlusActive: entitlementState.isPlusActive,
+            groups: InstallmentAccessPolicy.currentGroups()
+        ) {
+        case .allowed:
+            isInstallment = true
+        case .blockedByActiveInstallment(let occupying):
+            isInstallment = false
+            // 占位分期的称呼：备注优先，没填备注用每期金额
+            let amount = NumberFormatter.currency.string(from: NSDecimalNumber(decimal: occupying.perPeriodAmount)) ?? ""
+            installmentOneAtATimeNotice = .installmentOneAtATime(
+                name: occupying.note ?? amount,
+                remainingPeriods: occupying.remainingPeriods
+            )
+        case .blockedByQuota:
+            isInstallment = false
+            requestPlusForInstallment()
+        }
+    }
+
+    /// 分期名额已满 → 付费墙；购买成功后「启用分期」开关自动打开（直接关闭 = 维持关闭）
+    private func requestPlusForInstallment() {
+        let isInstallmentBinding = $isInstallment
+        HoloPlusActionCoordinator.shared.requirePlus(
+            context: .financeInstallment,
+            resume: { isInstallmentBinding.wrappedValue = true }
+        )
+    }
+
+    /// 免费版规则与已用名额小字（Plus 不显示）
+    private var installmentFreeTierFootnote: some View {
+        Text("免费版最多 3 个分期，一次进行一个 · 已用 \(existingInstallmentGroups.count)/3")
+            .font(.system(size: 12))
+            .foregroundColor(.holoTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
     }
 }

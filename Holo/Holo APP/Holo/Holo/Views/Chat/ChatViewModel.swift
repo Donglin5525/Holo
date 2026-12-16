@@ -3192,19 +3192,6 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
         let itemId = batch.items[pendingIndex].id
         guard !confirmingItemIds.contains(itemId) else { return }
-
-        // 分期入账为 Plus 权益：非 Plus 先弹付费墙，购买成功后自动续上本次确认；
-        // 直接关闭 = 放弃本次确认
-        if batch.items[pendingIndex].renderData?["installmentEnabled"] == "true",
-           !HoloEntitlementState.shared.isPlusActive {
-            HoloPlusActionCoordinator.shared.requirePlus(
-                context: .financeInstallment,
-                resume: { [weak self] in
-                    self?.confirmPendingTransaction(from: message, itemID: itemID)
-                }
-            )
-            return
-        }
         confirmingItemIds.insert(itemId)
 
         Task { @MainActor [weak self] in
@@ -3229,6 +3216,33 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     return
                 }
                 latestBatch = currentBatch
+
+                // 分期入账 = 创建新分期组：免费版先过分期准入（Plus 不受限）。
+                // 名额已满 → 弹付费墙，购买成功后自动续上本次确认（直接关闭 = 放弃本次确认）；
+                // 一次只能进行一个 → 不确认，落一条独立说明（卡片保持待确认，之后可再点）
+                if currentRenderData["installmentEnabled"] == "true" {
+                    switch await self.resolveInstallmentAccess() {
+                    case .allowed:
+                        break
+                    case .blockedByActiveInstallment:
+                        // 同「防重软提示」：独立消息不入卡片流（errorMessage 没有界面消费点）
+                        self.confirmingItemIds.remove(itemId)
+                        _ = chatRepo.addMessage(
+                            role: "assistant",
+                            content: String(localized: "免费版一次只能进行一个分期，结束后可再建；升级 Holo Plus 可同时进行多个分期")
+                        )
+                        return
+                    case .blockedByQuota:
+                        self.confirmingItemIds.remove(itemId)
+                        HoloPlusActionCoordinator.shared.requirePlus(
+                            context: .financeInstallment,
+                            resume: { [weak self] in
+                                self?.confirmPendingTransaction(from: message, itemID: itemID)
+                            }
+                        )
+                        return
+                    }
+                }
 
                 // 路由执行前先落 confirming 中间态：路由期间 App 被杀，
                 // 重启对账据此（配合实体上的 AI 来源标记）判断是否已入账，防止重复确认
@@ -3334,6 +3348,16 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
             self.confirmingItemIds.remove(itemId)
         }
+    }
+
+    /// 分期入账前的准入判定。冷启动空窗期先等权益刷新落定（或到点按现有快照判），
+    /// 不拿旧的免费快照把会员拦在说明卡外；等待发生在这一次确认里，不会被自己再触发。
+    private func resolveInstallmentAccess() async -> InstallmentAccessDecision {
+        await HoloPlusActionCoordinator.shared.waitForSettledEntitlement()
+        return InstallmentAccessPolicy.evaluate(
+            isPlusActive: HoloEntitlementState.shared.isPlusActive,
+            groups: InstallmentAccessPolicy.currentGroups()
+        )
     }
 
     func cancelPendingTransaction(from message: ChatMessageViewData, itemID: String? = nil) {
