@@ -16,6 +16,11 @@ struct FinanceTagDetailView: View {
     @State private var scope: TagDetailScope = .year
     @State private var transactions: [Transaction] = []
     @State private var monthlyPoints: [FinanceTagMonthPoint] = []
+    @State private var cachedNetExpense: Decimal = 0
+    @State private var cachedNonRefundCount: Int = 0
+    @State private var cachedRefundCount: Int = 0
+    @State private var cachedAverageAmount: Decimal = 0
+    @State private var cachedDayGroups: [(dayKey: Date, dayLabel: String, dayNet: Decimal, items: [Transaction])] = []
     @State private var showBackfillSheet = false
     @State private var showEditSheet = false
 
@@ -47,42 +52,9 @@ struct FinanceTagDetailView: View {
         }
     }
 
-    private var expenseTransactions: [Transaction] {
-        transactions.filter { $0.statisticsType == .expense }
-    }
-
-    private var netExpense: Decimal {
-        max(0, expenseTransactions.reduce(Decimal(0)) { $0 + $1.statisticsAmount })
-    }
-
-    private var nonRefundCount: Int {
-        expenseTransactions.filter { !$0.isRefund }.count
-    }
-
-    private var refundCount: Int {
-        expenseTransactions.filter { $0.isRefund }.count
-    }
-
-    private var averageAmount: Decimal {
-        guard nonRefundCount > 0 else { return 0 }
-        return netExpense / Decimal(nonRefundCount)
-    }
-
-    private var groupedByDay: [(dayKey: Date, items: [Transaction])] {
-        let cal = Calendar.current
-        var map: [Date: [Transaction]] = [:]
-        for tx in transactions.renderable {
-            let day = cal.startOfDay(for: tx.date)
-            map[day, default: []].append(tx)
-        }
-        return map
-            .map { (dayKey: $0.key, items: $0.value) }
-            .sorted { $0.dayKey > $1.dayKey }
-    }
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 scopeBar
                 heroSection
 
@@ -92,14 +64,14 @@ struct FinanceTagDetailView: View {
 
                 listHeader
 
-                if groupedByDay.isEmpty {
+                if cachedDayGroups.isEmpty {
                     Text("该时段暂无记录")
                         .font(.custom("HoloNoteSerif-Regular", size: 15))
                         .foregroundStyle(Color.holoToolTextSecondary)
                         .padding(.vertical, 36)
                 } else {
-                    ForEach(groupedByDay, id: \.dayKey) { section in
-                        daySection(day: section.dayKey, items: section.items)
+                    ForEach(cachedDayGroups, id: \.dayKey) { section in
+                        daySection(dayLabel: section.dayLabel, dayNet: section.dayNet, items: section.items)
                     }
                 }
             }
@@ -205,18 +177,18 @@ struct FinanceTagDetailView: View {
                 .foregroundStyle(Color.holoToolTextSecondary)
                 .padding(.top, 18)
 
-            Text("¥\(netExpense.formattedAsCurrency())")
+            Text("¥\(cachedNetExpense.formattedAsCurrency())")
                 .font(.custom("HoloNoteSerif-Bold", size: 34))
                 .monospacedDigit()
                 .foregroundStyle(Color.holoToolText)
 
             HStack(spacing: 14) {
-                Text(String(localized: "共 \(nonRefundCount) 笔"))
-                if nonRefundCount > 0 {
-                    Text(String(localized: "均单 ¥\(averageAmount.formattedAsCurrency())"))
+                Text(String(localized: "共 \(cachedNonRefundCount) 笔"))
+                if cachedNonRefundCount > 0 {
+                    Text(String(localized: "均单 ¥\(cachedAverageAmount.formattedAsCurrency())"))
                 }
-                if refundCount > 0 {
-                    Text(String(localized: "含 \(refundCount) 笔退款"))
+                if cachedRefundCount > 0 {
+                    Text(String(localized: "含 \(cachedRefundCount) 笔退款"))
                 }
             }
             .font(.system(size: 12.5))
@@ -272,14 +244,10 @@ struct FinanceTagDetailView: View {
         .padding(.bottom, 4)
     }
 
-    private func daySection(day: Date, items: [Transaction]) -> some View {
-        let dayNet = items
-            .filter { $0.statisticsType == .expense }
-            .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-
-        return VStack(alignment: .leading, spacing: 0) {
+    private func daySection(dayLabel: String, dayNet: Decimal, items: [Transaction]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(formatDay(day))
+                Text(dayLabel)
                     .font(.system(size: 12))
                     .foregroundStyle(Color.holoToolTextSecondary)
                 Spacer()
@@ -332,16 +300,40 @@ struct FinanceTagDetailView: View {
         }
     }
 
-    private func formatDay(_ date: Date) -> String {
+    private static let dayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "M月d日"
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
 
     private func reload() {
         let repo = FinanceTagRepository.shared
-        transactions = repo.transactions(forTag: tagName, in: dateRange)
+        let fetched = repo.transactions(forTag: tagName, in: dateRange)
+        transactions = fetched
         monthlyPoints = repo.monthlySeries(forTag: tagName, months: 6)
+
+        let expenses = fetched.filter { $0.statisticsType == .expense }
+        let net = max(0, expenses.reduce(Decimal(0)) { $0 + $1.statisticsAmount })
+        let nonRefund = expenses.filter { !$0.isRefund }.count
+        let refund = expenses.filter { $0.isRefund }.count
+        cachedNetExpense = net
+        cachedNonRefundCount = nonRefund
+        cachedRefundCount = refund
+        cachedAverageAmount = nonRefund > 0 ? net / Decimal(nonRefund) : 0
+
+        let cal = Calendar.current
+        var map: [Date: [Transaction]] = [:]
+        for tx in fetched.renderable {
+            let day = cal.startOfDay(for: tx.date)
+            map[day, default: []].append(tx)
+        }
+        cachedDayGroups = map.keys.sorted(by: >).compactMap { day in
+            guard let items = map[day], !items.isEmpty else { return nil }
+            let dayNet = items
+                .filter { $0.statisticsType == .expense }
+                .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+            return (dayKey: day, dayLabel: Self.dayFormatter.string(from: day), dayNet: dayNet, items: items)
+        }
     }
 }
 
@@ -486,10 +478,14 @@ struct FinanceTagBackfillSheet: View {
         selectedIDs = Set(candidates.map(\.id))
     }
 
-    private func formatDate(_ date: Date) -> String {
+    private static let fullDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy年M月d日"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private func formatDate(_ date: Date) -> String {
+        Self.fullDateFormatter.string(from: date)
     }
 }
 

@@ -21,6 +21,9 @@ struct FinanceProjectDetailView: View {
     @State private var expenseCount: Int = 0
     @State private var categoryAggregations: [CategoryAggregation] = []
     @State private var transactions: [Transaction] = []
+    @State private var cachedDayGroups: [(date: Date, label: String, items: [Transaction])] = []
+    @State private var cachedRefundTotals: [UUID: Decimal] = [:]
+    @State private var cachedTransferRecords: [UUID: FinanceRepository.TransferRecord] = [:]
 
     @State private var editingProject = false
     @State private var editingTransaction: Transaction?
@@ -51,7 +54,7 @@ struct FinanceProjectDetailView: View {
             .padding(.vertical, HoloSpacing.md)
             .holoDashboardColumn()
             #else
-            VStack(spacing: HoloSpacing.md) {
+            LazyVStack(spacing: HoloSpacing.md) {
                 headerCard
                 categorySection
                 transactionSection
@@ -146,6 +149,9 @@ struct FinanceProjectDetailView: View {
         }
         .onDisappear { performPendingDeletion() }
         .onAppear { loadData() }
+        .onChange(of: categoryFilter?.id) { _, _ in
+            rebuildDayGroups()
+        }
     }
 
     #if os(macOS)
@@ -500,7 +506,7 @@ struct FinanceProjectDetailView: View {
     }
 
     private var transactionSection: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+        LazyVStack(alignment: .leading, spacing: HoloSpacing.sm) {
             HStack {
                 Text("交易记录 · \(visibleTransactions.count) 笔")
                     .font(.holoLabel)
@@ -522,7 +528,7 @@ struct FinanceProjectDetailView: View {
                 Spacer()
             }
 
-            if visibleTransactions.isEmpty {
+            if cachedDayGroups.isEmpty {
                 VStack(spacing: HoloSpacing.md) {
                     Image(systemName: "receipt")
                         .font(.system(size: 32))
@@ -539,32 +545,32 @@ struct FinanceProjectDetailView: View {
                 .background(Color.holoToolSurface)
                 .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
             } else {
-                let grouped = groupByDate(visibleTransactions)
-                ForEach(grouped.keys.sorted(by: >), id: \.self) { date in
-                    if let dayTransactions = grouped[date] {
-                        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-                            Text(Self.dateFormatter.string(from: date))
-                                .font(.holoCaption)
-                                .foregroundColor(.holoToolTextSecondary)
-                                .padding(.leading, HoloSpacing.sm)
+                ForEach(cachedDayGroups, id: \.date) { group in
+                    Text(group.label)
+                        .font(.holoCaption)
+                        .foregroundColor(.holoToolTextSecondary)
+                        .padding(.leading, HoloSpacing.sm)
+                        .padding(.top, group.date == cachedDayGroups.first?.date ? 0 : HoloSpacing.xs)
 
-                            ForEach(dayTransactions, id: \.objectID) { tx in
-                                TransactionRowView(transaction: tx) {
-                                    editingTransaction = tx
-                                }
-                                .contextMenu {
-                                    Button {
-                                        editingTransaction = tx
-                                    } label: {
-                                        Label("编辑", systemImage: "pencil")
-                                    }
-                                    Button {
-                                        try? projectRepo.detach([tx])
-                                        loadData()
-                                    } label: {
-                                        Label("移出项目", systemImage: "minus.circle")
-                                    }
-                                }
+                    ForEach(group.items.renderable, id: \.objectID) { tx in
+                        TransactionRowView(
+                            transaction: tx,
+                            preloadedRefundTotal: .some(cachedRefundTotals[tx.id]),
+                            preloadedTransferRecord: .some(tx.transferGroupId.flatMap { cachedTransferRecords[$0] })
+                        ) {
+                            editingTransaction = tx
+                        }
+                        .contextMenu {
+                            Button {
+                                editingTransaction = tx
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
+                            Button {
+                                try? projectRepo.detach([tx])
+                                loadData()
+                            } label: {
+                                Label("移出项目", systemImage: "minus.circle")
                             }
                         }
                     }
@@ -580,11 +586,25 @@ struct FinanceProjectDetailView: View {
         totalIncome = projectRepo.totalIncome(forProject: project.id)
         expenseCount = projectRepo.fetchExpenseTransactions(forProject: project.id).count
         categoryAggregations = projectRepo.categoryAggregations(forProject: project.id)
-        transactions = projectRepo.fetchTransactions(forProject: project.id)
+        let fetched = projectRepo.fetchTransactions(forProject: project.id)
+        transactions = fetched
+        let expenseIDs = fetched.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
+        cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
+        let transferGroupIDs = fetched.compactMap(\.transferGroupId)
+        cachedTransferRecords = FinanceRepository.shared.fetchTransferRecordsByGroupId(transferGroupIDs)
         // 被过滤的分类可能已不在聚合里，兜底清空筛选
         if let filter = categoryFilter,
            !categoryAggregations.contains(where: { $0.category.id == filter.id }) {
             categoryFilter = nil
+        }
+        rebuildDayGroups()
+    }
+
+    private func rebuildDayGroups() {
+        let grouped = groupByDate(visibleTransactions)
+        cachedDayGroups = grouped.keys.sorted(by: >).compactMap { date in
+            guard let items = grouped[date], !items.isEmpty else { return nil }
+            return (date: date, label: Self.dateFormatter.string(from: date), items: items)
         }
     }
 

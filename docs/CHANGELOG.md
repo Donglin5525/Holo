@@ -598,6 +598,11 @@
 - **iOS**: 修复首页底部导航高亮残留——进入「记忆长廊」再退回首页，底部导航的「记忆长廊」一直保持选中态不消失。「个人」走 sheet 在 `onDismiss` 兜底复位，而「记忆长廊」走常驻导航栈，退回时无清理逻辑；改为在 `onChange(of: activeScreen)` 统一入口里「回到首页（activeScreen == nil）即复位 selectedTab」，覆盖所有常驻模块，不只是记忆长廊
 
 ### Improvements
+- **iOS + iPadOS + macOS · 财务账户页及全 App 大数据量长列表滑动卡顿根治（2026-12-16；纯客户端，零模型与后端改动）**：
+  - **账户详情与账户总览页**：`AccountDetailView` 交易流水改为 `LazyVStack` 按屏懒加载，按日分组与日期标题移入 `loadData()` 预计算缓存，并接入 `.renderable` 防线；`FinanceRepository` 新增两列字典投影批量退款汇总 `fetchRefundTotalsByOriginalID`，`TransactionRowView` 新增 `preloadedTransferRecord` 预取通道并消除同帧重复查询，彻底根治千笔账单逐行 `.task` N+1 查库；`AccountListView` 消除进页重复计算净资产与逐次构造 `NumberFormatter`，`AccountCardMaterial` 多层渐变与噪点混合层离屏光栅化并移除非当前态空跑阴影。
+  - **财务其余长列表与下钻页**：`FinanceProjectDetailView`、`FinanceTagDetailView`（含历史补标弹层）、`CategoryDetailSheet`、`BudgetCategoryDetailSheet`、`ScopeCategoryDrillDownView`、`FinanceEvidenceReviewView` 统一改为 `LazyVStack` + 预计算分组缓存 + 退款/转账批量预取 + 静态 `DateFormatter`。
+  - **跨模块大数据长列表补齐**：记忆中心（`HoloMemoryCenterView`、`HoloMemoryBucketListView`）、任务归档管理（`ArchiveManagementView`）、习惯单习惯回顾按日期列表（`HabitSingleReviewView`）统一改为 `LazyVStack` 按屏懒加载。
+  - **验证**：iOS 与 `HoloMac` 双端构建真绿，`perf_render_guard` / `view_weight_guard` / `foreach_managed_object_guard` / `aesthetic_guard` 在本次改动文件上 0 新增违例；`FinanceReconciliationTests` 23/23、`ScrollAndMotionPerfGuardTests` 8/8 全绿。
 - **iOS + macOS**: Holo Plus 权益对比表对齐与编辑排版优化（2026-12-11；按方向 A 原型 1:1 落实，纯客户端，无需后端发版）
   - **双轴严格对齐**：重构 `HoloPlusBenefitComparisonTable` 表头与数据列，「权益项 / 免费版 / Plus」三列按首行文字基线水平齐平，免费版与 Plus 两列数据统一右对齐形成笔直视觉轴线；「当前方案」标注移至对应列标题正下方右对齐，彻底解决胶囊横向挤歪表头的问题。
   - **编辑质感与呼吸感**：Plus 整列铺极淡暖色高亮柱，克制收口配色（仅表头 `Plus` 与首行核心积分额度点睛品牌橙，其余行改用沉稳暖墨粗体）；加大行高与列间距确保「暂停 + 无限补签」「提醒限 3 张卡」等长项单行舒展不贴边；会员中心移除重复的「免费版 vs Plus」副标题，会员中心与付费墙对比页同步生效。

@@ -17,11 +17,14 @@ struct CategoryDetailSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var editingTransaction: Transaction?
+    @State private var cachedDayGroups: [(date: Date, label: String, expense: Decimal, income: Decimal, items: [Transaction])] = []
+    @State private var cachedRefundTotals: [UUID: Decimal] = [:]
+    @State private var cachedTransferRecords: [UUID: FinanceRepository.TransferRecord] = [:]
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: HoloSpacing.lg) {
+                LazyVStack(spacing: HoloSpacing.lg) {
                     headerCard
                     transactionList
                 }
@@ -57,6 +60,7 @@ struct CategoryDetailSheet: View {
             #endif
         }
         .presentationDragIndicator(.visible)
+        .onAppear { rebuildCache() }
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in }
         }
@@ -115,27 +119,47 @@ struct CategoryDetailSheet: View {
         }
     }
 
-    private var groupedTransactionView: some View {
-        let grouped = Dictionary(grouping: transactions) { tx in
-            Calendar.current.startOfDay(for: tx.date)
-        }
+    private static let dayHeaderFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.setLocalizedDateFormatFromTemplate("MMMdEEEE")
+        return df
+    }()
 
-        return VStack(spacing: HoloSpacing.lg) {
-            ForEach(
-                grouped.keys.sorted(by: >),
-                id: \.self
-            ) { date in
+    private func rebuildCache() {
+        let cal = Calendar.current
+        let grouped = Dictionary(grouping: transactions.renderable) { tx in
+            cal.startOfDay(for: tx.date)
+        }
+        cachedDayGroups = grouped.keys.sorted(by: >).compactMap { date in
+            guard let dayTxns = grouped[date], !dayTxns.isEmpty else { return nil }
+            let expense = dayTxns.filter { $0.statisticsType == .expense }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+            let income = dayTxns.filter { $0.statisticsType == .income }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+            return (date: date, label: Self.dayHeaderFormatter.string(from: date), expense: expense, income: income, items: dayTxns)
+        }
+        let expenseIDs = transactions.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
+        cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
+        let transferGroupIDs = transactions.compactMap(\.transferGroupId)
+        cachedTransferRecords = FinanceRepository.shared.fetchTransferRecordsByGroupId(transferGroupIDs)
+    }
+
+    private var groupedTransactionView: some View {
+        LazyVStack(spacing: HoloSpacing.lg) {
+            ForEach(cachedDayGroups, id: \.date) { group in
                 VStack(alignment: .leading, spacing: HoloSpacing.sm) {
                     // 日期标题 + 日汇总
-                    dateHeader(date: date, transactions: grouped[date] ?? [])
+                    dateHeader(dateString: group.label, expense: group.expense, income: group.income)
 
                     // 交易列表
                     VStack(spacing: 0) {
-                        ForEach(grouped[date] ?? []) { tx in
-                            TransactionRowView(transaction: tx) {
+                        ForEach(group.items.renderable) { tx in
+                            TransactionRowView(
+                                transaction: tx,
+                                preloadedRefundTotal: .some(cachedRefundTotals[tx.id]),
+                                preloadedTransferRecord: .some(tx.transferGroupId.flatMap { cachedTransferRecords[$0] })
+                            ) {
                                 editingTransaction = tx
                             }
-                            if tx.id != grouped[date]?.last?.id {
+                            if tx.id != group.items.last?.id {
                                 Divider().padding(.leading, 72)
                             }
                         }
@@ -147,18 +171,8 @@ struct CategoryDetailSheet: View {
         }
     }
 
-    private func dateHeader(date: Date, transactions dayTxns: [Transaction]) -> some View {
-        let df = DateFormatter()
-        df.setLocalizedDateFormatFromTemplate("MMMdEEEE")
-        let dateString = df.string(from: date)
-        let expense = dayTxns
-            .filter { $0.statisticsType == .expense }
-            .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-        let income = dayTxns
-            .filter { $0.statisticsType == .income }
-            .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-
-        return HStack {
+    private func dateHeader(dateString: String, expense: Decimal, income: Decimal) -> some View {
+        HStack {
             Text(dateString)
                 .font(.holoCaption)
                 .foregroundColor(.holoTextSecondary)

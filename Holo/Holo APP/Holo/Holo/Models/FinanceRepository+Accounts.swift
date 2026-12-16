@@ -822,6 +822,28 @@ extension FinanceRepository {
         return result
     }
 
+    /// 批量按原交易 ID 查询累计退款总额（两列字典投影，不物化托管对象，消除列表逐行 .task N+1 查库）
+    func fetchRefundTotalsByOriginalID(_ originalIDs: [UUID]) -> [UUID: Decimal] {
+        let uniqueIDs = Array(Set(originalIDs))
+        guard !uniqueIDs.isEmpty else { return [:] }
+        let request = NSFetchRequest<NSDictionary>(entityName: "Transaction")
+        request.resultType = .dictionaryResultType
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "refundOfTransactionId IN %@", uniqueIDs),
+            NSPredicate(format: "deletedAt == nil")
+        ])
+        request.propertiesToFetch = ["refundOfTransactionId", "amount"]
+        guard let rows = try? context.fetch(request) as? [[String: Any]] else { return [:] }
+        var totals: [UUID: Decimal] = [:]
+        for row in rows {
+            guard let origID = row["refundOfTransactionId"] as? UUID,
+                  let amount = (row["amount"] as? NSDecimalNumber)?.decimalValue,
+                  amount > 0 else { continue }
+            totals[origID, default: 0] += amount
+        }
+        return totals
+    }
+
     private func buildTransferRecord(groupId: UUID, transactions: [Transaction]) -> TransferRecord? {
         guard let outTx = transactions.first(where: { $0.transferGroupId == groupId && $0.transactionType == .expense }),
               let inTx = transactions.first(where: { $0.transferGroupId == groupId && $0.transactionType == .income }) else {

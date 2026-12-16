@@ -80,7 +80,7 @@ struct ArchiveManagementView: View {
             tabSelectorView
 
             ScrollView {
-                VStack(spacing: 16) {
+                LazyVStack(spacing: 16) {
                     switch selectedTab {
                     case .tasks:
                         tasksContentView
@@ -191,7 +191,7 @@ struct ArchiveManagementView: View {
     // MARK: - 任务内容视图
 
     private var tasksContentView: some View {
-        VStack(spacing: 16) {
+        LazyVStack(spacing: 16) {
             statsHeaderView(
                 activeCount: repository.activeTasks.count,
                 archivedCount: archivedTasks.count,
