@@ -85,6 +85,15 @@ struct ChatMessageListPane: View {
                 ForEach(viewModel.messages, id: \.id) { message in
                     messageRow(for: message, proxy: proxy)
                 }
+
+                // P1-6：紧贴本轮刚生成的最新 AI 气泡正下方，随列表滚动，绝不与输入舱能力条叠层
+                if !viewModel.activeFollowUpSuggestions.isEmpty {
+                    ChatFollowUpChipsBar(chips: viewModel.activeFollowUpSuggestions) { suggestion in
+                        Task { await viewModel.sendFollowUpSuggestion(suggestion) }
+                    }
+                    .padding(.top, 2)
+                    .transition(.opacity)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -99,6 +108,13 @@ struct ChatMessageListPane: View {
                     .frame(width: 1, height: 1)
                 ChatScrollIndicator()
                     .frame(width: 1, height: 1)
+                ChatStreamingScrollFollower(
+                    store: viewModel.streamingTextStore,
+                    scrollController: scrollController,
+                    isStreaming: viewModel.isStreaming,
+                    hasUnseenStreamingUpdate: $hasUnseenStreamingUpdate
+                )
+                .frame(width: 1, height: 1)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -128,13 +144,6 @@ struct ChatMessageListPane: View {
         .onChange(of: viewModel.hasLoadedMessages) { _, _ in
             // 冷启动兜底：深链先到、消息后加载完成时补定位
             scrollToPendingTargetIfPossible(proxy: proxy)
-        }
-        .onChange(of: viewModel.streamingText) { _, _ in
-            if scrollController.viewport.showsJumpToLatest {
-                hasUnseenStreamingUpdate = true
-            } else if viewModel.isStreaming {
-                scrollController.scrollToBottom(animated: false)
-            }
         }
         .onChange(of: viewModel.isStreaming) { _, streaming in
             guard streaming else { return }
@@ -217,7 +226,9 @@ struct ChatMessageListPane: View {
 
         MessageBubbleView(
             message: message,
-            streamingText: viewModel.isStreaming && message.isStreaming ? viewModel.streamingText : nil,
+            streamingText: nil,
+            streamingTextStore: viewModel.isStreaming && message.isStreaming ? viewModel.streamingTextStore : nil,
+            activeThinkingTrace: viewModel.isStreaming && message.isStreaming ? viewModel.activeThinkingTrace : nil,
             goalDraftForReview: viewModel.goalDraftForReview,
             latestGoalPlanningAssistantMessageID: viewModel.latestGoalPlanningAssistantMessageID,
             showsAIHeader: message.showsAIHeader,
@@ -305,6 +316,9 @@ struct ChatMessageListPane: View {
             },
             onRetry: {
                 Task { await viewModel.retryMessage(message) }
+            },
+            onEditUserMessage: { msg in
+                viewModel.beginEditingUserMessage(msg)
             },
             onLearnPlus: {
                 handleQuotaLearnPlus(for: message)
@@ -766,5 +780,40 @@ private extension ChatMessageListPane {
             }
         }
         return bullets
+    }
+}
+
+/// 独立订阅流式文本容器的轻量滚动哨兵：
+/// 避免 ChatMessageListPane 订阅流式文本引发全列表重绘，同时对回底请求节流防布局打架。
+private struct ChatStreamingScrollFollower: View {
+    @ObservedObject var store: ChatStreamingTextStore
+    let scrollController: ChatScrollController
+    let isStreaming: Bool
+    @Binding var hasUnseenStreamingUpdate: Bool
+
+    @State private var lastScrollAt: ContinuousClock.Instant?
+
+    var body: some View {
+        Color.clear
+            .onChange(of: store.text) { _, newValue in
+                guard isStreaming, !newValue.isEmpty else { return }
+                if scrollController.viewport.showsJumpToLatest {
+                    if !hasUnseenStreamingUpdate {
+                        hasUnseenStreamingUpdate = true
+                    }
+                    return
+                }
+                let now = ContinuousClock.now
+                if let last = lastScrollAt, (now - last) < .milliseconds(120) {
+                    return
+                }
+                lastScrollAt = now
+                scrollController.scrollToBottom(animated: false)
+            }
+            .onChange(of: isStreaming) { _, streaming in
+                if !streaming {
+                    lastScrollAt = nil
+                }
+            }
     }
 }

@@ -13,6 +13,10 @@ import ImageIO
 struct MessageBubbleView: View {
     let message: ChatMessageViewData
     let streamingText: String?
+    /// 隔离的流式文本状态容器（非 nil 且消息处于流式态时，由叶子视图局部订阅刷新，避免整列表重绘）
+    var streamingTextStore: ChatStreamingTextStore? = nil
+    /// 流式期间的实时思考胶囊状态（方案 A）；非流式消息传 nil，自动读取持久化轨迹
+    var activeThinkingTrace: ChatThinkingTrace? = nil
     let goalDraftForReview: GoalDraft?
     /// 草案卡只允许落在最新一条 AI 规划消息上：否则草案就绪期间（含恢复场景）
     /// 历史追问消息会全部渲染成草案卡
@@ -45,6 +49,8 @@ struct MessageBubbleView: View {
     var onTaskConsultWriteBack: ((ChatMessageViewData) -> Void)? = nil
     var onSavedGoalCardTap: ((UUID) -> Void)? = nil
     var onRetry: (() -> Void)? = nil
+    /// 长按自己发出的用户气泡「重新编辑」（P0-3：回填输入框并聚焦，改完直接重发）
+    var onEditUserMessage: ((ChatMessageViewData) -> Void)? = nil
     /// 额度耗尽卡片「了解 Holo Plus」点击，由上层导航到会员中心
     var onLearnPlus: (() -> Void)? = nil
     var onCardDelete: ((ChatMessageViewData, UUID, EntityCategory, String) -> Void)? = nil
@@ -84,6 +90,18 @@ struct MessageBubbleView: View {
 
     private var displayText: String {
         streamingText ?? message.content
+    }
+
+    /// 本条 AI 消息应展示的方案 A 思考与调用胶囊轨迹（实时态优先，历史消息读持久化快照）
+    private var resolvedThinkingTrace: ChatThinkingTrace? {
+        guard !isUser else { return nil }
+        if let activeThinkingTrace {
+            return activeThinkingTrace
+        }
+        if !message.isStreaming, let persisted = message.thinkingTrace, persisted.shouldDisplayWhenFinished {
+            return persisted
+        }
+        return nil
     }
 
     /// 是否为目标计划草稿就绪消息（需要渲染为卡片而非气泡）
@@ -185,6 +203,17 @@ struct MessageBubbleView: View {
             }
         }
         .contextMenu {
+            // 长按用户气泡：重新编辑并重发（P0-3）
+            if isUser,
+               let onEditUserMessage,
+               !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
+                    HapticManager.light()
+                    onEditUserMessage(message)
+                } label: {
+                    Label("重新编辑", systemImage: "pencil")
+                }
+            }
             // 复制全文（替代逐段 .textSelection(.enabled)，消除百余个文本手势与滑动争抢）
             if !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
@@ -246,7 +275,25 @@ struct MessageBubbleView: View {
             // 用户已停止的消息统一走纯文本气泡（显示「已停止生成」），
             // 不再残留 Agent 分析卡 / loading 态。
             if message.messageType == .userCancelled {
-                bubbleContent
+                VStack(alignment: .leading, spacing: 6) {
+                    bubbleContent
+                    if let onRetry {
+                        Button {
+                            HapticManager.light()
+                            onRetry()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .font(.system(size: 12, weight: .medium))
+                                Text(String(localized: "重试"))
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundColor(.holoToolText)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "重试上一条消息"))
+                    }
+                }
             } else if message.isQuotaExhausted {
                 QuotaExhaustedChatCard(message: message.content, onLearnPlus: onLearnPlus)
             } else if let savedGoalCard = message.savedGoalCard {
@@ -437,7 +484,22 @@ struct MessageBubbleView: View {
                     cardView(for: cards[0])
                 }
             } else if let card = singleCard {
-                cardView(for: card)
+                if case .taskQuery(let payload) = card {
+                    // 自由对话 + V2 纸面查询卡并存：方案 A 思考胶囊置顶，卡片与 AI 自然总结顺次展示
+                    let trimmedBody = displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmedCaption = payload.leadCaption.trimmingCharacters(in: .whitespacesAndNewlines)
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let trace = resolvedThinkingTrace {
+                            ChatThinkingCapsuleView(trace: trace)
+                        }
+                        cardView(for: card)
+                        if !trimmedBody.isEmpty && trimmedBody != trimmedCaption {
+                            bubbleContentView(includeThinkingCapsule: false)
+                        }
+                    }
+                } else {
+                    cardView(for: card)
+                }
             } else {
                 bubbleContent
             }
@@ -537,6 +599,11 @@ struct MessageBubbleView: View {
 
     @ViewBuilder
     private var bubbleContent: some View {
+        bubbleContentView(includeThinkingCapsule: true)
+    }
+
+    @ViewBuilder
+    private func bubbleContentView(includeThinkingCapsule: Bool) -> some View {
         if isUser {
             // 2026-11-07 东林拍板「舒展」：行距 +4 拉开、内边距加宽，治长问题字墙感（密密麻麻）
             StreamingTextView(
@@ -549,16 +616,30 @@ struct MessageBubbleView: View {
             .background(Color.holoDivider.opacity(0.5))
             .clipShape(BubbleShape(isUser: true))
         } else {
-            VStack(alignment: .leading, spacing: 6) {
-                AIReadableResponseView(
-                    text: displayText,
-                    isStreaming: message.isStreaming && streamingText != nil,
-                    isError: message.isError,
-                    onRetry: onRetry
-                )
-                // 记忆引用署名：流式结束后按持久化数据展示，不参与流式重绘
-                if !message.isStreaming, let memoryCount = message.memoryAttributionCount {
-                    MemoryAttributionBadge(count: memoryCount, memoryIDs: message.memoryAttributionIDs)
+            VStack(alignment: .leading, spacing: 8) {
+                // 方案 A 暖纸嵌槽思考与记忆/数据调用胶囊（替代纯文字状态提示与底部旧记忆署名行）
+                if includeThinkingCapsule, let trace = resolvedThinkingTrace {
+                    ChatThinkingCapsuleView(trace: trace)
+                }
+
+                if message.isStreaming, let streamingTextStore {
+                    LiveStreamingAssistantTextView(
+                        store: streamingTextStore,
+                        isError: message.isError,
+                        hasThinkingTrace: resolvedThinkingTrace != nil,
+                        includeThinkingCapsule: includeThinkingCapsule,
+                        onRetry: onRetry
+                    )
+                } else {
+                    let hasVisibleText = !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    if hasVisibleText || !includeThinkingCapsule || resolvedThinkingTrace == nil {
+                        AIReadableResponseView(
+                            text: displayText,
+                            isStreaming: message.isStreaming && streamingText != nil,
+                            isError: message.isError,
+                            onRetry: onRetry
+                        )
+                    }
                 }
 
                 // 开放式求助聊完后：仅在最新一条 AI 回复下轻轻浮出「将要点写入对象」按钮，不污染历史气泡
@@ -836,6 +917,8 @@ extension MessageBubbleView: Equatable {
     static func == (lhs: MessageBubbleView, rhs: MessageBubbleView) -> Bool {
         lhs.message == rhs.message
             && lhs.streamingText == rhs.streamingText
+            && lhs.streamingTextStore === rhs.streamingTextStore
+            && lhs.activeThinkingTrace == rhs.activeThinkingTrace
             && lhs.goalDraftForReview == rhs.goalDraftForReview
             && lhs.showsAIHeader == rhs.showsAIHeader
     }

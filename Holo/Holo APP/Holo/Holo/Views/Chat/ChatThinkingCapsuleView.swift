@@ -1,0 +1,489 @@
+//
+//  ChatThinkingCapsuleView.swift
+//  Holo
+//
+//  Holo AI 思考与记忆/数据调用胶囊（2026-12-15 东林拍板方案 A：暖纸嵌槽胶囊）。
+//  - 默认收起 1 行（全宽暖纸嵌槽胶囊，不抢正文焦点）；
+//  - 思考中展示四点靛灰呼吸矩阵 + 当前步骤文案 + 步骤进度；
+//  - 完成后自动收拢为 1 行精炼摘要，点按原地向下展开成同材质纸笺容器，
+//    清晰呈现「执行步骤 + 调用的记忆（可点看详情/纠偏）+ 个人档案参考 + 读取的生活数据」；
+//  - 历史对话持久保留、随时点开回看；纯闲聊自动退场。
+//
+
+import SwiftUI
+
+struct ChatThinkingCapsuleView: View {
+    let trace: ChatThinkingTrace
+
+    @State private var isExpanded: Bool = false
+    @State private var loadedMemories: [String: HoloMemoryRecord] = [:]
+    @State private var removedMemoryIDs: Set<String> = []
+    @State private var selectedMemoryRecord: HoloMemoryRecord?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            triggerRow
+
+            if isExpanded && trace.hasExpandableDetail {
+                Rectangle()
+                    .fill(Color.holoToolBorder)
+                    .frame(height: 0.5)
+
+                expandedBody
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: isExpanded ? 16 : 18, style: .continuous)
+                .fill(Color.holoToolInset)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: isExpanded ? 16 : 18, style: .continuous)
+                .stroke(Color.holoToolBorder, lineWidth: 0.8)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: isExpanded ? 16 : 18, style: .continuous))
+        .sheet(item: $selectedMemoryRecord) { record in
+            NavigationStack {
+                HoloMemoryRecordDetailView(record: record, onChange: { change in
+                    if case .removed(let id) = change {
+                        loadedMemories.removeValue(forKey: id)
+                        removedMemoryIDs.insert(id)
+                    }
+                })
+            }
+        }
+        .task(id: memoryLoadKey) {
+            guard isExpanded else { return }
+            await loadMemoryRecordsIfNeeded()
+        }
+        .onChange(of: isExpanded) { _, expanded in
+            if expanded {
+                Task { await loadMemoryRecordsIfNeeded() }
+            }
+        }
+    }
+
+    private var memoryLoadKey: String {
+        trace.memoryReferences.map(\.id).joined(separator: ",")
+    }
+
+    // MARK: - 顶部单行胶囊触发区
+
+    private var triggerRow: some View {
+        Button {
+            guard trace.hasExpandableDetail else { return }
+            HapticManager.selection()
+            withAnimation(.easeInOut(duration: 0.22)) {
+                isExpanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 8) {
+                leadingStatusIcon
+
+                Text(trace.collapsedSummaryText)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(trace.status == .running ? Color.holoToolText : Color.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .id(trace.collapsedSummaryText)
+                    .transition(.opacity)
+
+                Spacer(minLength: 4)
+
+                if let meta = trailingMetaText {
+                    Text(meta)
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.72))
+                }
+
+                if trace.hasExpandableDetail {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.65))
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!trace.hasExpandableDetail)
+        .accessibilityLabel(Text(trace.collapsedSummaryText))
+        .accessibilityHint(
+            Text(trace.hasExpandableDetail
+                 ? (isExpanded ? "点按收起思考过程与调用依据" : "点按展开查看步骤、调用的记忆与数据")
+                 : "")
+        )
+    }
+
+    private var trailingMetaText: String? {
+        if let progress = trace.runningProgressText {
+            return progress
+        }
+        return trace.elapsedText
+    }
+
+    @ViewBuilder
+    private var leadingStatusIcon: some View {
+        switch trace.status {
+        case .running:
+            HoloThinkingDotMatrix(animate: !reduceMotion && scenePhase == .active)
+        case .completed:
+            statusCircle(bg: Color.holoSuccessLight, fg: Color.holoToolSuccess, symbol: "checkmark")
+        case .stopped, .failed:
+            statusCircle(bg: Color.holoErrorLight, fg: Color.holoToolError, symbol: "xmark")
+        }
+    }
+
+    private func statusCircle(bg: Color, fg: Color, symbol: String) -> some View {
+        ZStack {
+            Circle()
+                .fill(bg)
+                .frame(width: 15, height: 15)
+            Image(systemName: symbol)
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(fg)
+        }
+    }
+
+    // MARK: - 展开后的同材质纸笺内容区
+
+    private var expandedBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !trace.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(trace.steps) { step in
+                        stepRow(step)
+                    }
+                }
+            }
+
+            if !trace.memoryReferences.isEmpty || trace.usedProfileBrief {
+                if !trace.steps.isEmpty {
+                    dashedDivider
+                }
+                memoryAndProfileSection
+            }
+
+            if !trace.dataSources.isEmpty {
+                if !trace.steps.isEmpty || !trace.memoryReferences.isEmpty || trace.usedProfileBrief {
+                    dashedDivider
+                }
+                dataSourcesSection
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+    }
+
+    private func stepRow(_ step: ChatThinkingStep) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            stepIcon(for: step.state)
+                .padding(.top, 2)
+
+            Text(step.title)
+                .font(.system(size: 12.5))
+                .foregroundStyle(stepTextColor(for: step.state))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let detail = step.detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func stepIcon(for state: ChatThinkingStep.State) -> some View {
+        switch state {
+        case .running:
+            HoloThinkingDotMatrix(animate: !reduceMotion && scenePhase == .active)
+        case .done:
+            statusCircle(bg: Color.holoSuccessLight, fg: Color.holoToolSuccess, symbol: "checkmark")
+        case .failed:
+            statusCircle(bg: Color.holoErrorLight, fg: Color.holoToolError, symbol: "xmark")
+        case .pending:
+            Circle()
+                .stroke(Color.holoToolBorder, lineWidth: 1.4)
+                .frame(width: 13, height: 13)
+                .padding(.horizontal, 1)
+        }
+    }
+
+    private func stepTextColor(for state: ChatThinkingStep.State) -> Color {
+        switch state {
+        case .running: return .holoToolText
+        case .done: return .holoToolTextSecondary
+        case .failed: return .holoToolError
+        case .pending: return .holoToolTextSecondary.opacity(0.6)
+        }
+    }
+
+    // MARK: - 调用的记忆与个人档案区
+
+    private var visibleMemoryReferences: [ChatThinkingMemoryRef] {
+        trace.memoryReferences.filter { !removedMemoryIDs.contains($0.id) }
+    }
+
+    private var memoryAndProfileSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(memorySectionHeading)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.holoToolTextSecondary.opacity(0.8))
+
+            if visibleMemoryReferences.isEmpty && !trace.memoryReferences.isEmpty {
+                Text("相关记忆已被移除")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
+                    .padding(.vertical, 2)
+            } else {
+                ForEach(visibleMemoryReferences) { ref in
+                    memoryReferenceRow(ref)
+                }
+            }
+
+            if trace.usedProfileBrief {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(Color.holoToolAI.opacity(0.65))
+                        .frame(width: 5, height: 5)
+                    Text("已参考你的个人档案")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.holoToolSurface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(Color.holoToolBorder, lineWidth: 0.5)
+                )
+            }
+        }
+    }
+
+    private var memorySectionHeading: String {
+        if !visibleMemoryReferences.isEmpty {
+            return String(localized: "调用的记忆（\(visibleMemoryReferences.count)）")
+        }
+        if !trace.memoryReferences.isEmpty {
+            return String(localized: "调用的记忆")
+        }
+        return String(localized: "个人背景参考")
+    }
+
+    private func memoryReferenceRow(_ ref: ChatThinkingMemoryRef) -> some View {
+        let resolvedRecord = loadedMemories[ref.id]
+        let displayText: String = {
+            if let summary = resolvedRecord?.displaySummary, !summary.isEmpty {
+                return summary
+            }
+            if !ref.summary.isEmpty {
+                return ref.summary
+            }
+            return ref.title
+        }()
+
+        return Button {
+            if let record = resolvedRecord {
+                HapticManager.selection()
+                selectedMemoryRecord = record
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(Color.holoToolAI)
+                    .frame(width: 5, height: 5)
+
+                Text(displayText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if resolvedRecord != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.55))
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.holoToolSurface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(Color.holoToolBorder, lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(resolvedRecord == nil)
+    }
+
+    // MARK: - 读取的生活数据芯片区
+
+    private var dataSourcesSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("读取的生活数据")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.holoToolTextSecondary.opacity(0.8))
+
+            HoloThinkingWrapLayout(spacing: 6) {
+                ForEach(trace.dataSources) { source in
+                    HStack(spacing: 4) {
+                        Text(source.domainLabel)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolText)
+                        Text("·")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.6))
+                        Text(source.summary)
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.holoToolSurface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.holoToolBorder, lineWidth: 0.5)
+                    )
+                }
+            }
+        }
+    }
+
+    private var dashedDivider: some View {
+        Rectangle()
+            .fill(Color.holoToolBorder.opacity(0.75))
+            .frame(height: 0.5)
+    }
+
+    // MARK: - 按需拉取记忆实体（支持点入详情与编辑/遗忘）
+
+    private func loadMemoryRecordsIfNeeded() async {
+        let idsToFetch = trace.memoryReferences
+            .map(\.id)
+            .filter { !$0.hasPrefix("legacy-") && loadedMemories[$0] == nil }
+        guard !idsToFetch.isEmpty else { return }
+        guard let repository = try? await HoloMemoryRuntime.shared.repository() else { return }
+        for id in idsToFetch.prefix(8) {
+            if let record = try? await repository.fetch(id: id) {
+                await MainActor.run {
+                    loadedMemories[id] = record
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 四点靛灰呼吸矩阵（致敬反重力节奏，采用 Holo AI 靛灰克制表达）
+
+private struct HoloThinkingDotMatrix: View {
+    let animate: Bool
+    @State private var phase: Int = 0
+
+    private let order = [0, 1, 3, 2]
+
+    var body: some View {
+        VStack(spacing: 2.5) {
+            HStack(spacing: 2.5) {
+                dot(index: 0)
+                dot(index: 1)
+            }
+            HStack(spacing: 2.5) {
+                dot(index: 2)
+                dot(index: 3)
+            }
+        }
+        .frame(width: 15, height: 15)
+        .task(id: animate) {
+            guard animate else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 260_000_000)
+                guard !Task.isCancelled else { break }
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    phase = (phase + 1) % 4
+                }
+            }
+        }
+    }
+
+    private func dot(index: Int) -> some View {
+        let activeDot = order[phase]
+        let isHighlighted = animate ? (index == activeDot) : (index == 0 || index == 3)
+        return Circle()
+            .fill(Color.holoToolAI)
+            .opacity(isHighlighted ? 1.0 : 0.28)
+            .scaleEffect(isHighlighted ? 1.05 : 0.85)
+            .frame(width: 4.5, height: 4.5)
+    }
+}
+
+// MARK: - 轻量换行流式布局（用于数据源标签芯片）
+
+private struct HoloThinkingWrapLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX + size.width > maxWidth, currentX > 0 {
+                currentX = 0
+                currentY += rowHeight + spacing
+                rowHeight = 0
+            }
+            currentX += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: maxWidth.isFinite ? maxWidth : currentX, height: currentY + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX + size.width > bounds.maxX, currentX > bounds.minX {
+                currentX = bounds.minX
+                currentY += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: currentX, y: currentY),
+                proposal: ProposedViewSize(width: size.width, height: size.height)
+            )
+            currentX += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
