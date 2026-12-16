@@ -63,7 +63,9 @@ struct TaskQueryChatCard: View {
 
             sectionsBody
 
-            footerBar
+            if showsTaskFooter {
+                footerBar
+            }
         }
         .background(Color.holoToolSurface)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -91,18 +93,21 @@ struct TaskQueryChatCard: View {
 
             Spacer(minLength: 8)
 
-            VStack(alignment: .trailing, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(liveHeroValue)
-                    .font(.system(size: 28, weight: .semibold))
+                    .font(.system(size: 26, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(payload.heroAccent ? Color.holoToolAction : Color.holoToolText)
                     .lineLimit(1)
 
-                Text(payload.heroUnit)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.holoToolTextSecondary)
-                    .lineLimit(1)
+                if !payload.heroUnit.isEmpty {
+                    Text(payload.heroUnit)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                }
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 18)
         .padding(.top, 16)
@@ -177,8 +182,91 @@ struct TaskQueryChatCard: View {
         }
     }
 
+    /// 仅当卡片包含任务条目时展示「在任务页查看 / 语音调整」底栏；目标/习惯/纪念日卡片不误挂任务页入口
+    private var showsTaskFooter: Bool {
+        let allItems = payload.sections.flatMap(\.items)
+        return allItems.contains { $0.kind == .task }
+    }
+
     @ViewBuilder
     private func itemRow(_ item: TaskQueryCardItem, showsDivider: Bool) -> some View {
+        if item.kind == .goal {
+            goalItemRow(item, showsDivider: showsDivider)
+        } else {
+            standardItemRow(item, showsDivider: showsDivider)
+        }
+    }
+
+    /// 目标专属精致行：无任务空心圆圈，展示标题 + 进度百分比 + 极细进度轨 + 不截断的完整数值信息
+    @ViewBuilder
+    private func goalItemRow(_ item: TaskQueryCardItem, showsDivider: Bool) -> some View {
+        let completed = isItemCompleted(item)
+        let parsedRatio = Self.parsePercentRatio(from: item.timeText)
+
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(item.title)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(completed ? Color.holoToolTextSecondary : Color.holoToolText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+
+                    Spacer(minLength: 8)
+
+                    HStack(spacing: 6) {
+                        if let statusText = item.reminderText, !statusText.isEmpty {
+                            Text(statusText)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                        }
+                        if !item.timeText.isEmpty {
+                            Text(item.timeText)
+                                .font(.system(size: 13, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(completed ? Color.holoToolSuccess : Color.holoToolText)
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+
+                if let ratio = parsedRatio {
+                    HoloHairlineProgressTrack(
+                        progress: ratio,
+                        tint: completed ? .holoToolSuccess : .holoToolAction,
+                        height: 3
+                    )
+                }
+
+                if let subtitle = item.subtitleTag, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 12.5))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+
+            if showsDivider {
+                HoloHairlineDivider(leadingInset: 18, trailingInset: 18)
+            }
+        }
+    }
+
+    private static func parsePercentRatio(from text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasSuffix("%"),
+              let number = Double(trimmed.dropLast()) else {
+            return nil
+        }
+        return min(1.0, max(0.0, number / 100.0))
+    }
+
+    @ViewBuilder
+    private func standardItemRow(_ item: TaskQueryCardItem, showsDivider: Bool) -> some View {
         let completed = isItemCompleted(item)
         let isExpanded = expandedRowID == item.id
         let taskUUID = item.kind == .task ? item.entityID.flatMap(UUID.init(uuidString:)) : nil
