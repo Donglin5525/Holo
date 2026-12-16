@@ -246,7 +246,8 @@ test("system_prompt 默认 Prompt 使用结论先行与渐进披露约束", asyn
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 5);
+  assert.equal(prompt.version, 6);
+  // v6: 明确近 14 天数据边界、严禁编造历史月份数字与猜测话术、禁多余 emoji；
   // v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止；
   // 表达边界与档案规则由 Persona Preamble 接管，C 端阅读格式由 _consumer_readable_answer_v1_contract 契约片段 append。
   assert.match(prompt.content, /HOLO_CONSUMER_READABLE_ANSWER_V1/);
