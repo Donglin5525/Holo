@@ -205,7 +205,7 @@ struct ChatThinkingCapsuleView: View {
     }
 
     @ViewBuilder
-    private func stepIcon(for state: ChatThinkingStep.State) -> some View {
+    private func stepIcon(for state: ChatThinkingStep.StepState) -> some View {
         switch state {
         case .running:
             HoloThinkingDotMatrix(animate: !reduceMotion && scenePhase == .active)
@@ -221,7 +221,7 @@ struct ChatThinkingCapsuleView: View {
         }
     }
 
-    private func stepTextColor(for state: ChatThinkingStep.State) -> Color {
+    private func stepTextColor(for state: ChatThinkingStep.StepState) -> Color {
         switch state {
         case .running: return .holoToolText
         case .done: return .holoToolTextSecondary

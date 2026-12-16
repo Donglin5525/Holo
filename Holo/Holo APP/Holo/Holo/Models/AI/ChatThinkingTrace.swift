@@ -9,7 +9,7 @@
 import Foundation
 
 nonisolated struct ChatThinkingStep: Identifiable, Codable, Equatable, Hashable, Sendable {
-    enum State: String, Codable, Equatable, Hashable, Sendable {
+    enum StepState: String, Codable, Equatable, Hashable, Sendable {
         case pending
         case running
         case done
@@ -19,14 +19,14 @@ nonisolated struct ChatThinkingStep: Identifiable, Codable, Equatable, Hashable,
     let id: String
     var title: String
     var detail: String?
-    var state: State
+    var state: StepState
     var domainLabel: String?
 
     init(
         id: String = UUID().uuidString,
         title: String,
         detail: String? = nil,
-        state: State = .running,
+        state: StepState = .running,
         domainLabel: String? = nil
     ) {
         self.id = id
