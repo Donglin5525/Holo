@@ -91,6 +91,9 @@ struct ScopeCategoryDrillDownView: View {
 
     @State private var editingTransaction: Transaction?
     @State private var subAggregations: [CategoryAggregation] = []
+    @State private var cachedDayGroups: [(date: Date, label: String, expense: Decimal, income: Decimal, items: [Transaction])] = []
+    @State private var cachedRefundTotals: [UUID: Decimal] = [:]
+    @State private var cachedTransferRecords: [UUID: FinanceRepository.TransferRecord] = [:]
 
     private var category: Category { payload.category }
 
@@ -107,7 +110,7 @@ struct ScopeCategoryDrillDownView: View {
             ScopeSubHeaderView(title: category.name, onBack: onBack)
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: HoloSpacing.lg) {
+                LazyVStack(spacing: HoloSpacing.lg) {
                     headerCard
 
                     if showsSubBreakdown {
@@ -120,6 +123,7 @@ struct ScopeCategoryDrillDownView: View {
             }
         }
         .background(Color.holoToolBackground)
+        .onAppear { rebuildTransactionCache() }
         .task {
             let range = dateRange()
             subAggregations = (try? await FinanceRepository.shared.getSubCategoryAggregations(
@@ -239,27 +243,47 @@ struct ScopeCategoryDrillDownView: View {
         }
     }
 
-    private var groupedTransactions: some View {
-        let grouped = Dictionary(grouping: payload.transactions) { tx in
-            Calendar.current.startOfDay(for: tx.date)
-        }
+    private static let dayHeaderFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.setLocalizedDateFormatFromTemplate("MMMdEEEE")
+        return df
+    }()
 
-        return VStack(spacing: HoloSpacing.lg) {
-            ForEach(grouped.keys.sorted(by: >), id: \.self) { date in
-                let dayTxns = grouped[date] ?? []
+    private func rebuildTransactionCache() {
+        let cal = Calendar.current
+        let grouped = Dictionary(grouping: payload.transactions.renderable) { tx in
+            cal.startOfDay(for: tx.date)
+        }
+        cachedDayGroups = grouped.keys.sorted(by: >).compactMap { date in
+            guard let dayTxns = grouped[date], !dayTxns.isEmpty else { return nil }
+            let expense = dayTxns.filter { $0.statisticsType == .expense }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+            let income = dayTxns.filter { $0.statisticsType == .income }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+            return (date: date, label: Self.dayHeaderFormatter.string(from: date), expense: expense, income: income, items: dayTxns)
+        }
+        let expenseIDs = payload.transactions.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
+        cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
+        let transferGroupIDs = payload.transactions.compactMap(\.transferGroupId)
+        cachedTransferRecords = FinanceRepository.shared.fetchTransferRecordsByGroupId(transferGroupIDs)
+    }
+
+    private var groupedTransactions: some View {
+        LazyVStack(spacing: HoloSpacing.lg) {
+            ForEach(cachedDayGroups, id: \.date) { group in
                 VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                    dayHeader(date: date, transactions: dayTxns)
+                    dayHeader(dateString: group.label, expense: group.expense, income: group.income)
 
                     VStack(spacing: 0) {
-                        ForEach(dayTxns.renderable) { tx in
+                        ForEach(group.items.renderable) { tx in
                             TransactionRowView(
                                 transaction: tx,
                                 isCompact: true,
-                                showsDate: false
+                                showsDate: false,
+                                preloadedRefundTotal: .some(cachedRefundTotals[tx.id]),
+                                preloadedTransferRecord: .some(tx.transferGroupId.flatMap { cachedTransferRecords[$0] })
                             ) {
                                 editingTransaction = tx
                             }
-                            if tx.id != dayTxns.last?.id {
+                            if tx.id != group.items.last?.id {
                                 Divider()
                                     .background(Color.holoDivider.opacity(0.55))
                                     .padding(.leading, 56)
@@ -275,18 +299,9 @@ struct ScopeCategoryDrillDownView: View {
         }
     }
 
-    private func dayHeader(date: Date, transactions dayTxns: [Transaction]) -> some View {
-        let df = DateFormatter()
-        df.setLocalizedDateFormatFromTemplate("MMMdEEEE")
-        let expense = dayTxns
-            .filter { $0.statisticsType == .expense }
-            .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-        let income = dayTxns
-            .filter { $0.statisticsType == .income }
-            .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-
-        return HStack {
-            Text(df.string(from: date))
+    private func dayHeader(dateString: String, expense: Decimal, income: Decimal) -> some View {
+        HStack {
+            Text(dateString)
                 .font(.holoCaption)
                 .foregroundColor(.holoTextSecondary)
                 .lineLimit(1)

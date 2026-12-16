@@ -205,7 +205,7 @@ struct HabitSingleReviewView: View {
 
     private func content(_ snapshot: HabitRangeSnapshot) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 headerHead(snapshot.info)
                 HabitGoalSuggestionCard(habitId: habitId)
                 rangeRow
@@ -858,7 +858,7 @@ struct HabitSingleReviewView: View {
     // MARK: 按日期列表（大字号/VoiceOver 同构入口）
 
     private func dateListView(_ snapshot: HabitRangeSnapshot) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(daysIn(snapshot.interval).reversed(), id: \.self) { day in
                 let info = snapshot.day(day, today: model.projectionNow, calendar: .current)
                 Button {

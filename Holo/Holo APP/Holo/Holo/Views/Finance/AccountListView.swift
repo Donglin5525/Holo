@@ -766,20 +766,30 @@ struct AccountListView: View {
 
     private func loadData() {
         let all = FinanceRepository.shared.getAccounts(includeArchived: true)
-        items = all.filter { !$0.isArchived }.map { account in
+        let activeRows = all.filter { !$0.isArchived }.map { account in
             AccountRowItem(
                 account: account,
                 balance: FinanceRepository.shared.getAccountBalance(account),
                 reconcileBadge: reconcileBadge(for: account)
             )
         }
+        items = activeRows
         archivedItems = all.filter { $0.isArchived }.map { account in
             AccountRowItem(
                 account: account,
                 balance: FinanceRepository.shared.getAccountBalance(account)
             )
         }
-        netWorthData = FinanceRepository.shared.getTotalNetWorth()
+        var totalAssets: Decimal = 0
+        var totalLiabilities: Decimal = 0
+        for row in activeRows {
+            if row.balance >= 0 {
+                totalAssets += row.balance
+            } else {
+                totalLiabilities += abs(row.balance)
+            }
+        }
+        netWorthData = (totalAssets, totalLiabilities, totalAssets - totalLiabilities)
     }
 
     private func reconcileBadge(for account: Account) -> AccountRowItem.ReconcileBadge {
@@ -793,11 +803,15 @@ struct AccountListView: View {
         }
     }
 
-    private func formatAmount(_ amount: Decimal) -> String {
+    private static let currencyFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "¥0.00"
+        return formatter
+    }()
+
+    private func formatAmount(_ amount: Decimal) -> String {
+        Self.currencyFormatter.string(from: NSDecimalNumber(decimal: amount)) ?? "¥0.00"
     }
 }

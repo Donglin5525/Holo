@@ -20,6 +20,9 @@ struct BudgetCategoryDetailSheet: View {
 
     @State private var overview: CategoryBudgetOverview?
     @State private var transactions: [Transaction] = []
+    @State private var cachedDayGroups: [(date: Date, label: String, net: Decimal, items: [Transaction])] = []
+    @State private var cachedRefundTotals: [UUID: Decimal] = [:]
+    @State private var cachedTransferRecords: [UUID: FinanceRepository.TransferRecord] = [:]
     @State private var accounts: [Account] = []
     @State private var editingTransaction: Transaction?
     @State private var editingStatus: BudgetStatus?
@@ -28,7 +31,7 @@ struct BudgetCategoryDetailSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: HoloSpacing.lg) {
+                LazyVStack(spacing: HoloSpacing.lg) {
                     if let overview {
                         progressCard(overview)
                         editBudgetButton(overview)
@@ -194,22 +197,28 @@ struct BudgetCategoryDetailSheet: View {
         }
     }
 
-    private var groupedTransactionView: some View {
-        let grouped = Dictionary(grouping: transactions) { tx in
-            Calendar.current.startOfDay(for: tx.date)
-        }
+    private static let dayHeaderFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.setLocalizedDateFormatFromTemplate("MMMdEEEE")
+        return df
+    }()
 
-        return VStack(spacing: HoloSpacing.lg) {
-            ForEach(grouped.keys.sorted(by: >), id: \.self) { date in
+    private var groupedTransactionView: some View {
+        LazyVStack(spacing: HoloSpacing.lg) {
+            ForEach(cachedDayGroups, id: \.date) { group in
                 VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                    dateHeader(date: date, dayTxns: grouped[date] ?? [])
+                    dateHeader(dateString: group.label, net: group.net)
 
                     VStack(spacing: 0) {
-                        ForEach(grouped[date] ?? []) { tx in
-                            TransactionRowView(transaction: tx) {
+                        ForEach(group.items.renderable) { tx in
+                            TransactionRowView(
+                                transaction: tx,
+                                preloadedRefundTotal: .some(cachedRefundTotals[tx.id]),
+                                preloadedTransferRecord: .some(tx.transferGroupId.flatMap { cachedTransferRecords[$0] })
+                            ) {
                                 editingTransaction = tx
                             }
-                            if tx.id != grouped[date]?.last?.id {
+                            if tx.id != group.items.last?.id {
                                 Divider().padding(.leading, 72)
                             }
                         }
@@ -221,18 +230,9 @@ struct BudgetCategoryDetailSheet: View {
         }
     }
 
-    private func dateHeader(date: Date, dayTxns: [Transaction]) -> some View {
-        let df = DateFormatter()
-        df.setLocalizedDateFormatFromTemplate("MMMdEEEE")
-        // 统计口径：退款笔按负支出冲减当日净额（与头部「已花」对齐，避免收入侧双倍减）
-        let net = dayTxns.reduce(Decimal(0)) { sum, tx in
-            tx.statisticsType == .expense
-                ? sum + tx.statisticsAmount
-                : sum - tx.statisticsAmount
-        }
-
-        return HStack {
-            Text(df.string(from: date))
+    private func dateHeader(dateString: String, net: Decimal) -> some View {
+        HStack {
+            Text(dateString)
                 .font(.holoCaption)
                 .foregroundColor(.holoTextSecondary)
             Spacer()
@@ -296,6 +296,9 @@ struct BudgetCategoryDetailSheet: View {
         guard let current = BudgetRepository.shared.computeCategoryBudgetOverview(categoryId: categoryId, accountId: accountId) else {
             overview = nil
             transactions = []
+            cachedDayGroups = []
+            cachedRefundTotals = [:]
+            cachedTransferRecords = [:]
             return
         }
         overview = current
@@ -311,6 +314,23 @@ struct BudgetCategoryDetailSheet: View {
                 range: range, accountId: budgetAccountId, categoryId: categoryId
             )
         }
-        transactions = all.sorted { $0.date > $1.date }
+        let sorted = all.sorted { $0.date > $1.date }
+        transactions = sorted
+        let cal = Calendar.current
+        let grouped = Dictionary(grouping: sorted.renderable) { cal.startOfDay(for: $0.date) }
+        cachedDayGroups = grouped.keys.sorted(by: >).compactMap { date in
+            guard let dayTxns = grouped[date], !dayTxns.isEmpty else { return nil }
+            // 统计口径：退款笔按负支出冲减当日净额（与头部「已花」对齐，避免收入侧双倍减）
+            let net = dayTxns.reduce(Decimal(0)) { sum, tx in
+                tx.statisticsType == .expense
+                    ? sum + tx.statisticsAmount
+                    : sum - tx.statisticsAmount
+            }
+            return (date: date, label: Self.dayHeaderFormatter.string(from: date), net: net, items: dayTxns)
+        }
+        let expenseIDs = sorted.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
+        cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
+        let transferGroupIDs = sorted.compactMap(\.transferGroupId)
+        cachedTransferRecords = FinanceRepository.shared.fetchTransferRecordsByGroupId(transferGroupIDs)
     }
 }
