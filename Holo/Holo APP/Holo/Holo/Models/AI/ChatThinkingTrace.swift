@@ -202,18 +202,12 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
 
     // MARK: - 确定性状态机迁移（所有通道统一经此演进，禁止外部散乱修改字段）
 
-    mutating func markToolsStarted(_ startedSteps: [ChatAgentStepStartInfo]) {
-        for info in startedSteps {
-            if !steps.contains(where: { $0.id == info.id }) {
-                steps.append(
-                    ChatThinkingStep(
-                        id: info.id,
-                        title: info.title,
-                        detail: nil,
-                        state: .running,
-                        domainLabel: info.domainLabel
-                    )
-                )
+    mutating func markToolsStarted(_ startedSteps: [ChatThinkingStep]) {
+        for incoming in startedSteps {
+            if !steps.contains(where: { $0.id == incoming.id }) {
+                var runningStep = incoming
+                runningStep.state = .running
+                steps.append(runningStep)
             }
         }
         status = .running

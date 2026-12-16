@@ -855,7 +855,7 @@ final class ChatAgentContractTests: XCTestCase {
         var trace = ChatThinkingTrace(status: .running, startedAt: t0)
 
         // 1. 第 1 轮工具启动并完成
-        trace.markToolsStarted([ChatAgentStepStartInfo(id: "s1", title: "正在查看本周餐饮账单…", domainLabel: "账单")])
+        trace.markToolsStarted([ChatThinkingStep(id: "s1", title: "正在查看本周餐饮账单…", state: .running, domainLabel: "账单")])
         trace.markToolFinished(
             id: "s1",
             detail: "12 笔",
@@ -869,7 +869,7 @@ final class ChatAgentContractTests: XCTestCase {
         XCTAssertNotNil(trace.finishedAt)
 
         // 2. 第 2 轮工具重入：finishedAt 必须被清空且回到 running
-        trace.markToolsStarted([ChatAgentStepStartInfo(id: "s2", title: "正在翻看相关记忆…", domainLabel: "记忆")])
+        trace.markToolsStarted([ChatThinkingStep(id: "s2", title: "正在翻看相关记忆…", state: .running, domainLabel: "记忆")])
         XCTAssertEqual(trace.status, .running)
         XCTAssertNil(trace.finishedAt)
 
@@ -1093,6 +1093,42 @@ private struct StubLifeDataProvider: ChatAgentLifeDataProviding {
                 ]
             )
         )
+    }
+
+    func testManageTasksUpdateDoesNotOverwriteTitleWithTargetKeyword() {
+        let updateFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "update",
+            args: [
+                "target_keyword": "客户投诉报表",
+                "due_date": "2026-12-17 11:00",
+                "quadrant": "q1",
+                "notes": "重点跟进",
+            ]
+        )
+        XCTAssertEqual(updateFields["taskKeyword"], "客户投诉报表")
+        XCTAssertNil(updateFields["title"], "仅改期时绝不能把 target_keyword 覆盖写入 title")
+        XCTAssertEqual(updateFields["dueDate"], "2026-12-17 11:00")
+        XCTAssertEqual(updateFields["quadrant"], "doFirst")
+        XCTAssertEqual(updateFields["description"], "重点跟进")
+
+        let renameFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "update",
+            args: [
+                "target_keyword": "客户投诉报表",
+                "title": "客户投诉报表-数字人需求终稿",
+            ]
+        )
+        XCTAssertEqual(renameFields["taskKeyword"], "客户投诉报表")
+        XCTAssertEqual(renameFields["title"], "客户投诉报表-数字人需求终稿")
+
+        let createFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "create",
+            args: [
+                "target_keyword": "买牛奶",
+                "due_date": "2026-12-17 09:00",
+            ]
+        )
+        XCTAssertEqual(createFields["title"], "买牛奶")
     }
 
 }
