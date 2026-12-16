@@ -1029,12 +1029,13 @@ final class FinanceTagRepository {
         }
     }
 
-    /// 计算时间范围内所有有流水的标签统计（严格按净支出：退款自动负冲）
-    func tagStats(in range: ClosedRange<Date>? = nil) -> [FinanceTagStat] {
+    /// 计算时间范围内所有有流水的标签统计（严格按净支出：退款自动负冲，支持统计页全局筛选 scope）
+    func tagStats(in range: ClosedRange<Date>? = nil, scope: StatisticsScope = .all) -> [FinanceTagStat] {
         syncOrphanTagsFromTransactions()
         let txs = fetchActiveTransactions().filter { tx in
             guard !tx.isTransfer, !tx.isReconciliationAdjustment else { return false }
             guard tx.statisticsType == .expense else { return false }
+            guard scope.matches(accountId: tx.account?.id, projectId: tx.financeProjectId) else { return false }
             if let range {
                 return range.contains(tx.date)
             }

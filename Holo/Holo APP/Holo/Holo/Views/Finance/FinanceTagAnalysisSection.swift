@@ -9,6 +9,7 @@ import SwiftUI
 
 struct FinanceTagAnalysisSection: View {
     let dateRange: ClosedRange<Date>?
+    var scope: StatisticsScope = .all
     var onSelectTag: ((String) -> Void)? = nil
 
     @State private var stats: [FinanceTagStat] = []
@@ -48,6 +49,7 @@ struct FinanceTagAnalysisSection: View {
         .onAppear { reload() }
         .onChange(of: dateRange?.lowerBound) { _, _ in reload() }
         .onChange(of: dateRange?.upperBound) { _, _ in reload() }
+        .onChange(of: scope) { _, _ in reload() }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in reload() }
         .onReceive(NotificationCenter.default.publisher(for: .financeTagsDidChange)) { _ in reload() }
         .sheet(item: $merchantAdoptionPayload) { payload in
@@ -162,6 +164,6 @@ struct FinanceTagAnalysisSection: View {
     }
 
     private func reload() {
-        stats = FinanceTagRepository.shared.tagStats(in: dateRange)
+        stats = FinanceTagRepository.shared.tagStats(in: dateRange, scope: scope)
     }
 }

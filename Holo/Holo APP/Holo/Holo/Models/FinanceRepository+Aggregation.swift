@@ -10,16 +10,117 @@ import CoreData
 
 // MARK: - 统计维度筛选
 
-/// 统计维度筛选：账户/项目切片（统计分析页下钻用）。
-/// nil = 该维度不筛选取全部；两维度同时设置时取交集。
+/// 项目筛选模式（正向包含 / 反向排除）
+nonisolated enum ProjectFilterMode: String, Equatable, Hashable, Sendable, CaseIterable {
+    case include
+    case exclude
+}
+
+/// 项目维度筛选条件（支持多选 + 包含/排除）
+/// - `.include`：只包含 projectIds 内的交易（不含未挂项目的日常交易）
+/// - `.exclude`：排除 projectIds 内的交易（保留未挂项目的日常交易 + 其他未被排除的项目）
+/// - `projectIds` 为空时等价于不筛选
+nonisolated struct ProjectScopeFilter: Equatable, Hashable, Sendable {
+    var mode: ProjectFilterMode = .exclude
+    var projectIds: Set<UUID> = []
+
+    var isEmpty: Bool { projectIds.isEmpty }
+
+    /// 内存级判断（标签统计、项目列表过滤等共用同一口径）
+    func matches(projectId: UUID?) -> Bool {
+        guard !projectIds.isEmpty else { return true }
+        switch mode {
+        case .include:
+            guard let projectId else { return false }
+            return projectIds.contains(projectId)
+        case .exclude:
+            guard let projectId else { return true }
+            return !projectIds.contains(projectId)
+        }
+    }
+
+    /// CoreData 谓词：排除模式下必须显式放行 `financeProjectId == nil`，
+    /// 因为 SQLite 中 `NOT (col IN (...))` 对 NULL 求值为 UNKNOWN（会被误滤掉）。
+    var predicate: NSPredicate? {
+        guard !projectIds.isEmpty else { return nil }
+        let ids = Array(projectIds)
+        switch mode {
+        case .include:
+            return NSPredicate(format: "financeProjectId IN %@", ids)
+        case .exclude:
+            return NSPredicate(format: "financeProjectId == nil OR NOT (financeProjectId IN %@)", ids)
+        }
+    }
+}
+
+/// 统计页全局筛选条件容器（可扩展：后续新增账户/分类/金额区间等维度直接在此追加字段）
+nonisolated struct FinanceAnalysisFilter: Equatable, Hashable, Sendable {
+    var projectFilter: ProjectScopeFilter = ProjectScopeFilter(mode: .exclude, projectIds: [])
+
+    static let empty = FinanceAnalysisFilter()
+
+    var isActive: Bool {
+        !projectFilter.isEmpty
+    }
+
+    /// 当前生效的维度数量（用于右上角筛选按钮角标）
+    var activeConditionCount: Int {
+        var count = 0
+        if !projectFilter.isEmpty { count += 1 }
+        return count
+    }
+
+    /// 转为仓储层查询范围
+    var statisticsScope: StatisticsScope {
+        StatisticsScope(
+            accountId: nil,
+            projectFilter: projectFilter.isEmpty ? nil : projectFilter
+        )
+    }
+
+    mutating func reset() {
+        projectFilter.projectIds = []
+    }
+}
+
+/// 统计维度筛选：账户/项目切片（统计分析页全局筛选与下钻共用）。
+/// nil = 该维度不筛选取全部；多维度同时设置时取交集。
 /// 所有取数函数默认 .all，既有消费点（日历/看板/Widget/AI）行为不变。
-nonisolated struct StatisticsScope: Equatable, Sendable {
+nonisolated struct StatisticsScope: Equatable, Hashable, Sendable {
     var accountId: UUID?
-    var financeProjectId: UUID?
+    var projectFilter: ProjectScopeFilter?
 
     static let all = StatisticsScope()
 
-    var isUnfiltered: Bool { accountId == nil && financeProjectId == nil }
+    init(accountId: UUID? = nil, projectFilter: ProjectScopeFilter? = nil) {
+        self.accountId = accountId
+        self.projectFilter = (projectFilter?.isEmpty == true) ? nil : projectFilter
+    }
+
+    /// 兼容既有单项目切片调用形态
+    init(accountId: UUID?, financeProjectId: UUID?) {
+        self.accountId = accountId
+        if let financeProjectId {
+            self.projectFilter = ProjectScopeFilter(mode: .include, projectIds: [financeProjectId])
+        } else {
+            self.projectFilter = nil
+        }
+    }
+
+    var isUnfiltered: Bool {
+        accountId == nil && (projectFilter?.isEmpty ?? true)
+    }
+
+    /// 内存级判断（标签统计等非 CoreData 谓词路径共用同一口径）
+    func matches(accountId txAccountId: UUID?, projectId txProjectId: UUID?) -> Bool {
+        if let accountId, txAccountId != accountId {
+            return false
+        }
+        if let projectFilter, !projectFilter.matches(projectId: txProjectId) {
+            return false
+        }
+        return true
+    }
 
     /// 维度谓词：叠加在统一统计口径（已发生 + 排对账 + 排软删）之上
     var predicates: [NSPredicate] {
@@ -27,8 +128,8 @@ nonisolated struct StatisticsScope: Equatable, Sendable {
         if let accountId {
             result.append(NSPredicate(format: "account.id == %@", accountId as CVarArg))
         }
-        if let financeProjectId {
-            result.append(NSPredicate(format: "financeProjectId == %@", financeProjectId as CVarArg))
+        if let projectPredicate = projectFilter?.predicate {
+            result.append(projectPredicate)
         }
         return result
     }

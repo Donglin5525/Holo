@@ -203,12 +203,16 @@ private struct AccountInsightView: View {
     @State private var balance: Decimal = 0
 
     private var scope: StatisticsScope {
-        StatisticsScope(accountId: account.id, financeProjectId: nil)
+        let projectFilter = state.globalFilter.projectFilter
+        return StatisticsScope(
+            accountId: account.id,
+            projectFilter: projectFilter.isEmpty ? nil : projectFilter
+        )
     }
 
     private var reloadKey: String {
         let (start, end) = state.currentDateRange
-        return "\(account.id.uuidString)|\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)"
+        return "\(account.id.uuidString)|\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)|\(state.globalFilter.hashValue)"
     }
 
     var body: some View {

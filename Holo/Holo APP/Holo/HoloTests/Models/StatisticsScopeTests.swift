@@ -353,6 +353,81 @@ final class StatisticsScopeTests: XCTestCase {
         let project = try projectRepo.create(name: "空项目", icon: "🫙", color: "#64748B")
         XCTAssertNil(projectRepo.projectSpan(of: project))
     }
+
+    // MARK: - 全局筛选：多项目仅看 / 排除
+
+    func test_scope_multiProjectInclude_returnsOnlySelectedProjects() async throws {
+        let p1 = try projectRepo.create(name: "保险报销开支", icon: "🩺", color: "#D4622B")
+        let p2 = try projectRepo.create(name: "回家看爷爷", icon: "🚄", color: "#3E526A")
+        let p3 = try projectRepo.create(name: "东京旅行", icon: "🗾", color: "#CCA04A")
+
+        let t1 = try await addExpense(500, account: cashAccount, project: p1)
+        let t2 = try await addExpense(200, account: cashAccount, project: p2)
+        _ = try await addExpense(300, account: cashAccount, project: p3)
+        _ = try await addExpense(50, account: cashAccount, project: nil)
+
+        let filter = ProjectScopeFilter(mode: .include, projectIds: [p1.id, p2.id])
+        let ids = try await statisticsIds(scope: StatisticsScope(accountId: nil, projectFilter: filter))
+        XCTAssertEqual(Set(ids), [t1.id, t2.id], "仅看多个项目时应只返回所选项目的交易，不含未挂项目和其他项目")
+    }
+
+    func test_scope_multiProjectExclude_keepsUntaggedAndOtherProjects() async throws {
+        let p1 = try projectRepo.create(name: "保险报销开支", icon: "🩺", color: "#D4622B")
+        let p2 = try projectRepo.create(name: "回家看爷爷", icon: "🚄", color: "#3E526A")
+        let p3 = try projectRepo.create(name: "日常宠物", icon: "🐾", color: "#CCA04A")
+
+        _ = try await addExpense(500, account: cashAccount, project: p1)
+        _ = try await addExpense(200, account: cashAccount, project: p2)
+        let keptProjectTx = try await addExpense(120, account: cashAccount, project: p3)
+        let keptDailyTx = try await addExpense(50, account: cashAccount, project: nil)
+
+        let filter = ProjectScopeFilter(mode: .exclude, projectIds: [p1.id, p2.id])
+        let ids = try await statisticsIds(scope: StatisticsScope(accountId: nil, projectFilter: filter))
+        XCTAssertEqual(
+            Set(ids),
+            [keptProjectTx.id, keptDailyTx.id],
+            "排除多个项目时必须保留未挂项目的日常消费（financeProjectId == nil）以及其他未被排除的项目"
+        )
+    }
+
+    func test_scope_accountAndExcludeProjects_intersect() async throws {
+        let p1 = try projectRepo.create(name: "保险报销开支", icon: "🩺", color: "#D4622B")
+        _ = try await addExpense(500, account: cashAccount, project: p1)            // 同账户但项目被排除
+        let kept = try await addExpense(45, account: cashAccount, project: nil)      // 同账户且日常消费
+        _ = try await addExpense(60, account: wechatAccount, project: nil)           // 其他账户
+
+        let filter = ProjectScopeFilter(mode: .exclude, projectIds: [p1.id])
+        let ids = try await statisticsIds(scope: StatisticsScope(accountId: cashAccount.id, projectFilter: filter))
+        XCTAssertEqual(Set(ids), [kept.id], "账户维度与项目排除叠加应取交集")
+    }
+
+    func test_financeAnalysisFilter_stateAndMemoryMatching() {
+        let p1 = UUID()
+        let p2 = UUID()
+        let p3 = UUID()
+
+        var filter = FinanceAnalysisFilter.empty
+        XCTAssertFalse(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 0)
+        XCTAssertTrue(filter.statisticsScope.isUnfiltered)
+
+        filter.projectFilter = ProjectScopeFilter(mode: .exclude, projectIds: [p1, p2])
+        XCTAssertTrue(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 1)
+        XCTAssertFalse(filter.projectFilter.matches(projectId: p1))
+        XCTAssertFalse(filter.projectFilter.matches(projectId: p2))
+        XCTAssertTrue(filter.projectFilter.matches(projectId: p3))
+        XCTAssertTrue(filter.projectFilter.matches(projectId: nil))
+
+        filter.projectFilter.mode = .include
+        XCTAssertTrue(filter.projectFilter.matches(projectId: p1))
+        XCTAssertFalse(filter.projectFilter.matches(projectId: p3))
+        XCTAssertFalse(filter.projectFilter.matches(projectId: nil))
+
+        filter.reset()
+        XCTAssertFalse(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 0)
+    }
 }
 
 // MARK: - 退款净额口径（深度分析：支出 1000、退款 300 → 实际支出 700）
