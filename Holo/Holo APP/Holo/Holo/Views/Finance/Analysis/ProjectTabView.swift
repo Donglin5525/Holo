@@ -43,9 +43,19 @@ struct ProjectTabView: View {
             }
         }
         .background(Color.holoToolBackground)
+        .onChange(of: state.globalFilter) { _, newFilter in
+            if let current = selectedProject,
+               !newFilter.projectFilter.matches(projectId: current.id) {
+                selectedProject = nil
+            }
+        }
     }
 
     // MARK: - 列表层
+
+    private var visibleProjects: [FinanceProject] {
+        state.filteredFinanceProjects.renderable
+    }
 
     private var listView: some View {
         ScrollView(showsIndicators: false) {
@@ -69,16 +79,18 @@ struct ProjectTabView: View {
                         value: "\(spentProjectCount) 个",
                         // 主值已说「0 个」时副标题再报「共 0 个」是双零复读（11-05 挑刺专项E），
                         // 只在有项目可数时补基数
-                        subtitle: state.availableFinanceProjects.isEmpty
+                        subtitle: visibleProjects.isEmpty
                             ? nil
-                            : String(localized: "共 \(state.availableFinanceProjects.count) 个项目")
+                            : String(localized: "共 \(visibleProjects.count) 个项目")
                     )
                 }
 
-                if state.availableFinanceProjects.isEmpty {
+                if visibleProjects.isEmpty {
                     ScopeEmptyHintView(
                         systemIcon: "flag",
-                        text: String(localized: "还没有项目，记账时可以把交易挂到项目上（如旅行、装修）")
+                        text: state.globalFilter.isActive
+                            ? String(localized: "当前筛选条件下没有匹配的项目")
+                            : String(localized: "还没有项目，记账时可以把交易挂到项目上（如旅行、装修）")
                     )
                 } else {
                     VStack(alignment: .leading, spacing: HoloSpacing.md) {
@@ -96,7 +108,7 @@ struct ProjectTabView: View {
                             uniquingKeysWith: { $0 + $1 }
                         )
 
-                        ForEach(state.availableFinanceProjects, id: \.id) { project in
+                        ForEach(visibleProjects.renderable, id: \.id) { project in
                             projectRow(project, spent: spentById[project.id], income: incomeById[project.id])
                         }
                     }

@@ -15,6 +15,7 @@ struct FinanceAnalysisView: View {
     @ObservedObject var state: FinanceAnalysisState
     @Binding var selectedTab: AnalysisTab
     @State private var showCustomDateSheet: Bool = false
+    @State private var showGlobalFilterSheet: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 同层 push 页进出：右侧滑入滑出；减少动态效果时只淡入淡出
@@ -71,6 +72,12 @@ struct FinanceAnalysisView: View {
                 #if !os(macOS)
                 HoloHairlineDivider()
                 #endif
+
+                // 全局筛选生效防遗忘状态条（仅在有条件生效时出现）
+                FinanceAnalysisActiveFilterBar(state: state) {
+                    showGlobalFilterSheet = true
+                }
+                .holoDashboardColumn()
 
                 // 内容区：左右滑动切到相邻时段（与账本同一个滑动容器；头部日期胶囊留在原位跟着更新）。
                 // macOS 没有触摸滑动，鼠标拖拽不该触发切换，保持原样
@@ -131,6 +138,10 @@ struct FinanceAnalysisView: View {
             )
             .holoSheetWidth(.form)
         }
+        .sheet(isPresented: $showGlobalFilterSheet) {
+            FinanceAnalysisFilterSheet(state: state)
+                .holoSheetWidth(.form)
+        }
         // 节流合并：同步/导入风暴时 financeDataDidChange 连发，每条都全量重算图表会打爆主线程；
         // 首发立即刷（保持「记一笔立刻可见」），风暴窗口内只保留最新一条，终态与逐条刷新一致（体检 R0-11）
         .onReceive(
@@ -145,6 +156,12 @@ struct FinanceAnalysisView: View {
             // 每次出现都主动对齐一次，保证「记一笔 → 切到统计」看到的是新数据。
             state.refresh()
             applyExternalDeepLinkIfNeeded()
+        }
+        .onDisappear {
+            // 离开统计页自动恢复默认全部，防止隔几天再打开统计页误看旧筛选结果
+            if state.globalFilter.isActive {
+                state.clearGlobalFilter()
+            }
         }
         .onChange(of: externalDeepLink) { _, _ in
             applyExternalDeepLinkIfNeeded()
@@ -166,13 +183,18 @@ struct FinanceAnalysisView: View {
 
     private var headerView: some View {
         #if os(macOS)
-        // macOS：时间范围胶囊注入父级 HoloMacWorkspaceHeader 右侧
+        // macOS：时间范围胶囊 + 全局筛选按钮注入父级 HoloMacWorkspaceHeader 右侧
         Color.clear
             .frame(width: 0, height: 0)
             .holoMacHeaderTrailing(token: "finance.analysis") {
-                TimeRangeLabel(state: state, isCompactHeader: true) {
-                    withAnimation(HoloAnimation.standard) {
-                        showTimeFilterBlock.toggle()
+                HStack(spacing: HoloSpacing.xs) {
+                    TimeRangeLabel(state: state, isCompactHeader: true) {
+                        withAnimation(HoloAnimation.standard) {
+                            showTimeFilterBlock.toggle()
+                        }
+                    }
+                    FinanceAnalysisFilterButton(activeCount: state.globalFilter.activeConditionCount) {
+                        showGlobalFilterSheet = true
                     }
                 }
             }
@@ -193,8 +215,10 @@ struct FinanceAnalysisView: View {
 
             Spacer(minLength: 4)
 
-            // 占位保持日期胶囊严格居中
-            Color.clear.frame(width: 44, height: 44)
+            // 右上角全局筛选按钮（与左侧返回按钮严格对称，保证日期胶囊居中）
+            FinanceAnalysisFilterButton(activeCount: state.globalFilter.activeConditionCount) {
+                showGlobalFilterSheet = true
+            }
         }
         .padding(.horizontal, HoloSpacing.sm)
         .padding(.top, 4)
@@ -231,9 +255,8 @@ struct FinanceAnalysisView: View {
     private func tabButton(_ tab: AnalysisTab) -> some View {
         let isSelected = selectedTab == tab
         return Button {
-            withAnimation(HoloAnimation.standard) {
-                selectedTab = tab
-            }
+            // 切换页签会挂载/销毁含 Swift Charts 的子树，不包 withAnimation（开发规范 §11.6）
+            selectedTab = tab
         } label: {
             Text(tab.displayName)
                 .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
@@ -281,7 +304,10 @@ struct FinanceAnalysisView: View {
         case .tag:
             ScrollView {
                 let range = state.currentDateRange
-                FinanceTagAnalysisSection(dateRange: range.start...range.end)
+                FinanceTagAnalysisSection(
+                    dateRange: range.start...range.end,
+                    scope: state.globalFilter.statisticsScope
+                )
                     .padding(.horizontal, 20)
                     .padding(.top, 16)
                     .padding(.bottom, 100)
