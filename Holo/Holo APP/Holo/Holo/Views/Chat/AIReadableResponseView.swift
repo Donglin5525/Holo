@@ -52,12 +52,18 @@ struct AIReadableResponseView: View {
         AIResponseParsedContentCache.cache.object(forKey: text as NSString)?.content
     }
 
+    private struct ParseTaskKey: Hashable {
+        let text: String
+        let isStreaming: Bool
+        let isError: Bool
+    }
+
     var body: some View {
         Group {
             if isStreaming && text.isEmpty {
                 typingIndicator
             } else if isStreaming {
-                streamingText
+                streamingContent
             } else if isError {
                 errorContent
             } else {
@@ -65,11 +71,14 @@ struct AIReadableResponseView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // 非流式时异步解析文档 + 预填富文本缓存；流式分支不依赖 document。
-        .task(id: text) {
+        // 必须同时绑定 text + isStreaming + isError：
+        // 此前只绑 text，流式结束时 text 未变导致 .task 不重跑，原始 Markdown 永久卡在屏幕上。
+        .task(id: ParseTaskKey(text: text, isStreaming: isStreaming, isError: isError)) {
             guard !isStreaming, !isError, !text.isEmpty else {
-                document = nil
-                inlineCache.removeAll(keepingCapacity: true)
+                if isError || text.isEmpty {
+                    document = nil
+                    inlineCache.removeAll(keepingCapacity: true)
+                }
                 return
             }
             // 进程缓存命中（第二次及以后进屏）：直接复用，不再后台解析
@@ -129,35 +138,39 @@ struct AIReadableResponseView: View {
         .accessibilityLabel(String(localized: "Holo 正在回复"))
     }
 
-    private var streamingText: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            Text(text)
-                .font(.body)
-                .foregroundColor(.holoToolText)
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("│")
-                .font(.body.weight(.medium))
-                .foregroundColor(.holoPrimary)
-                .holoAmbientOpacity()
+    /// 流式阶段实时轻量结构化排版：与定稿复用同一套块解析与行内富文本样式，
+    /// 吐字全程不裸露 `###` / `* ` / `**`，且流式结束瞬间无高度跳变。
+    @ViewBuilder
+    private var streamingContent: some View {
+        let sanitized = MarkdownAttributedStringRenderer.sanitizeStreamingBlockTail(text)
+        let streamingDoc = AIReadableResponseParser.parse(sanitized)
+        if streamingDoc.blocks.isEmpty {
+            typingIndicator
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                blockList(streamingDoc.blocks, isStreamingContext: true)
+            }
         }
     }
 
     @ViewBuilder
     private var readableContent: some View {
-        // document 解析完成前先纯文本秒开，解析完成后自动升级为结构化富文本。
-        // 进程缓存命中（第二次进屏）时不走纯文本兜底，首帧即结构化，高度不跳变。
+        // document 解析完成前：若进程缓存命中直接结构化；否则同步轻量解析兜底，绝不退回裸露 Markdown 符号。
         if let document {
             structuredContent(document)
         } else if let cached = cachedContent {
             structuredContent(cached.document)
         } else {
-            Text(text)
-                .font(.body)
-                .foregroundColor(.holoToolText)
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
+            let fallbackDoc = AIReadableResponseParser.parse(text)
+            if fallbackDoc.blocks.isEmpty {
+                Text(inlineAttributedString(text))
+                    .font(.body)
+                    .foregroundColor(.holoToolText)
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                structuredContent(fallbackDoc)
+            }
         }
     }
 
@@ -227,34 +240,34 @@ struct AIReadableResponseView: View {
         }
     }
 
-    private func blockList(_ blocks: [AIReadableResponseBlock]) -> some View {
+    private func blockList(_ blocks: [AIReadableResponseBlock], isStreamingContext: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                blockView(block)
+                blockView(block, isStreamingContext: isStreamingContext)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private func blockView(_ block: AIReadableResponseBlock) -> some View {
+    private func blockView(_ block: AIReadableResponseBlock, isStreamingContext: Bool = false) -> some View {
         switch block {
         case .lead(let text):
-            Text(inlineAttributedString(text))
+            Text(inlineAttributedString(text, streaming: isStreamingContext))
                 .font(.body.weight(.semibold))
                 .foregroundColor(.holoToolText)
                 .lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .paragraph(let text):
-            Text(inlineAttributedString(text))
+            Text(inlineAttributedString(text, streaming: isStreamingContext))
                 .font(.body)
                 .foregroundColor(.holoToolText)
                 .lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .heading(let text):
-            Text(inlineAttributedString(text))
+            Text(inlineAttributedString(text, streaming: isStreamingContext))
                 .font(.headline)
                 .foregroundColor(.holoToolText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -267,7 +280,7 @@ struct AIReadableResponseView: View {
                         Circle()
                             .fill(Color.holoPrimary)
                             .frame(width: 5, height: 5)
-                        listText(item)
+                        listText(item, streaming: isStreamingContext)
                     }
                 }
             }
@@ -281,7 +294,7 @@ struct AIReadableResponseView: View {
                             .monospacedDigit()
                             .foregroundColor(.holoPrimary)
                             .frame(minWidth: 20, alignment: .trailing)
-                        listText(item)
+                        listText(item, streaming: isStreamingContext)
                     }
                 }
             }
@@ -382,27 +395,26 @@ struct AIReadableResponseView: View {
         }
     }
 
-    private func listText(_ text: String) -> some View {
-        Text(inlineAttributedString(text))
+    private func listText(_ text: String, streaming: Bool = false) -> some View {
+        Text(inlineAttributedString(text, streaming: streaming))
             .font(.body)
             .foregroundColor(.holoToolText)
             .lineSpacing(5)
             .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
     }
 
-    private func inlineAttributedString(_ text: String) -> AttributedString {
-        // 两级缓存：先读本单元格预填缓存，再读进程缓存（@State 被回收后的路径）；
-        // 都未命中（错误态等少量路径）才同步解析。
-        if let cached = inlineCache[text] {
-            return cached
+    private func inlineAttributedString(_ text: String, streaming: Bool = false) -> AttributedString {
+        // 两级缓存：非流式优先读预填缓存与进程缓存；流式直接按块缓存/轻量解析。
+        if !streaming {
+            if let cached = inlineCache[text] {
+                return cached
+            }
+            if let cached = cachedContent?.inline[text] {
+                return cached
+            }
         }
-        if let cached = cachedContent?.inline[text] {
-            return cached
-        }
-        let parsed = MarkdownAttributedStringRenderer.parseInlineSync(text) ?? AttributedString(text)
-        inlineCache[text] = parsed
-        return parsed
+        return MarkdownAttributedStringRenderer.parseInlineSync(text, streaming: streaming)
+            ?? AttributedString(text)
     }
 }
 
