@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import CoreData
 
 // MARK: - 弹层上下文
 
@@ -27,7 +28,8 @@ struct HabitRetroactiveSheetContext: Identifiable {
     let preselectedDay: Date?
     var mode: HabitRetroactiveMode = .sign
 
-    var id: UUID { habit.id }
+    var id: NSManagedObjectID { habit.objectID }
+    var isRenderable: Bool { habit.isRenderable }
 }
 
 // MARK: - 补签弹层

@@ -45,8 +45,9 @@ struct GoalManagementSheet: View {
                                 title: String(localized: "在「今天」置顶")
                             ) {
                                 Toggle("", isOn: Binding(
-                                    get: { focusGoalID == goal.id.uuidString },
+                                    get: { goal.isRenderable && focusGoalID == goal.id.uuidString },
                                     set: { enabled in
+                                        guard goal.isRenderable else { return }
                                         focusGoalID = enabled ? goal.id.uuidString : ""
                                         NotificationCenter.default.post(name: .goalDataDidChange, object: goal.id)
                                         HapticManager.light()
@@ -215,7 +216,6 @@ struct GoalManagementSheet: View {
                 .padding(.bottom, HoloSpacing.xl)
             }
         }
-        .presentationDetents([.height(580), .large])
         .holoBottomActionSheet(
             isPresented: $showDeleteConfirm,
             title: String(localized: "删除目标"),
@@ -248,6 +248,7 @@ struct GoalManagementSheet: View {
         } message: {
             Text(operationError ?? "")
         }
+        .presentationDetents([.height(580), .large])
         .sheet(isPresented: $showEarlyClosure) {
             GoalClosureSheet(goal: goal, isEarlyStop: true) { _ in
                 dismiss()
@@ -269,6 +270,7 @@ struct GoalManagementSheet: View {
                 Picker(selection: Binding(
                     get: { hintLevel },
                     set: { level in
+                        guard goal.isRenderable else { return }
                         hintLevel = level
                         GoalProgressHintLevel.set(level, for: goal.id)
                         HapticManager.light()
@@ -289,7 +291,7 @@ struct GoalManagementSheet: View {
             }
             .accessibilityIdentifier("goal-progress-hint-level")
         }
-        .onAppear { hintLevel = GoalProgressHintLevel.level(for: goal.id) }
+        .onAppear { if goal.isRenderable { hintLevel = GoalProgressHintLevel.level(for: goal.id) } }
     }
 
     private var rowDivider: some View {
@@ -306,6 +308,7 @@ struct GoalManagementSheet: View {
 
     /// 先收管理弹窗，转场落定后再执行删除（沿用原节拍，避免叠转场）
     private func confirmDelete(cascading: Bool) {
+        guard goal.isRenderable else { dismiss(); return }
         let id = goal.id
         dismiss()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {

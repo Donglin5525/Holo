@@ -104,7 +104,7 @@ struct TaskSplitSheet: View {
             await run()
         }
         .onDisappear {
-            TaskSplitService.shared.cancel(taskID: task.id)
+            if task.isRenderable { TaskSplitService.shared.cancel(taskID: task.id) }
         }
     }
 

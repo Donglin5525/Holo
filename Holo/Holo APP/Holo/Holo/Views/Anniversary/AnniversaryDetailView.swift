@@ -32,21 +32,23 @@ struct AnniversaryDetailView: View {
     init(anniversary: Anniversary, onBack: @escaping () -> Void) {
         _anniversary = ObservedObject(wrappedValue: anniversary)
         self.onBack = onBack
-        _showOpening = State(initialValue: anniversary.isToday && !AnniversaryOpeningLedger.hasPlayed(anniversary.id))
+        _showOpening = State(initialValue: anniversary.isRenderable && anniversary.isToday && !AnniversaryOpeningLedger.hasPlayed(anniversary.id))
     }
 
     var body: some View {
         ZStack {
             Color.holoToolBackground.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                topBar
-                ScrollView(showsIndicators: false) {
-                    page
-                        .padding(.horizontal, HoloSpacing.lg)
-                        .padding(.bottom, HoloSpacing.xl)
+            if anniversary.isRenderable {
+                VStack(spacing: 0) {
+                    topBar
+                    ScrollView(showsIndicators: false) {
+                        page
+                            .padding(.horizontal, HoloSpacing.lg)
+                            .padding(.bottom, HoloSpacing.xl)
+                    }
+                    footerArea
                 }
-                footerArea
             }
 
             if showOpening {

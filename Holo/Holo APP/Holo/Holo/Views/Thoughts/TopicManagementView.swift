@@ -142,7 +142,7 @@ struct TopicManagementView: View {
             title: String(localized: "合并到哪个主题？")
         ) {
             var list = topics.renderable
-                .filter { $0.id != mergeSource?.id }
+                .filter { $0.id != mergeSource.renderable?.id }
                 .map { target in
                     HoloBottomAction(target.title) { mergeTopic(into: target) }
                 }

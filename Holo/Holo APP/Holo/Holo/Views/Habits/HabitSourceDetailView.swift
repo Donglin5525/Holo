@@ -50,7 +50,7 @@ struct HabitSourceDetailView: View {
         NavigationStack {
             List {
                 Group {
-                if let habit, !habit.isDeleted, habit.deletedAt == nil {
+                if let habit = habit.renderable, habit.deletedAt == nil {
                     sourceHeader(habit)
                     if habit.isMeasureType {
                         recordActions(for: habit)

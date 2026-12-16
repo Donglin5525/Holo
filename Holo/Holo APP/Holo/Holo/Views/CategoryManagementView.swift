@@ -1137,10 +1137,10 @@ struct EditCategorySheet: View {
             }
             #endif
         }
-        .interactiveDismissDisabled((name != category.name || iconName != category.icon) || isSaving)
+        .interactiveDismissDisabled((category.isRenderable && (name != category.name || iconName != category.icon)) || isSaving)
         .sheetDismissGuard {
             guard !isSaving else { return }
-            if name != category.name || iconName != category.icon {
+            if category.isRenderable && (name != category.name || iconName != category.icon) {
                 showDismissAlert = true
             } else {
                 dismiss()

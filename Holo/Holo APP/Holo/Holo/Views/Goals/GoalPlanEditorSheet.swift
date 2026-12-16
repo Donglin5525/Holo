@@ -306,7 +306,7 @@ struct GoalPlanEditorSheet: View {
         changed = true
     }
     private func save() {
-        guard let payload, let baseID, !saving else { return }; saving = true
+        guard let payload, let baseID, !saving, goal.isRenderable else { return }; saving = true
         defer { saving = false }
         do {
             try GoalPlanEditService.save(goalID: goal.id, baseRevisionID: baseID, payload: payload, operationID: operationID, successChangeConfirmed: confirmed)

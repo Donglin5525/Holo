@@ -1261,6 +1261,7 @@ struct AccountDetailView: View {
     // MARK: - Helpers
 
     private func loadData() {
+        guard account.isRenderable else { return }
         canTransferBetweenAccounts = FinanceRepository.shared.getAccounts(includeArchived: false).count >= 2
         balance = FinanceRepository.shared.getAccountBalance(account)
         reconciliationStatus = FinanceRepository.shared.getReconciliationStatus(account)

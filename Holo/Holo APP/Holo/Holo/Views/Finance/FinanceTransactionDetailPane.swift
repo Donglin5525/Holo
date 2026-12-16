@@ -72,7 +72,7 @@ struct FinanceTransactionDetailPane: View {
 
     var body: some View {
         Group {
-            if let tx = transaction {
+            if let tx = transaction.renderable {
                 #if os(macOS)
                 macRecordDetail(tx)
                 #else
@@ -92,7 +92,7 @@ struct FinanceTransactionDetailPane: View {
         #else
         .background(Color.holoBackground)
         #endif
-        .task(id: transaction?.id) {
+        .task(id: transaction.renderable?.id) {
             await loadRefundSummary()
             #if os(macOS)
             await syncMacEditorContext()

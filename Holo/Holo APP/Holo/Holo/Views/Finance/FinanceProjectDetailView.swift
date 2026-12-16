@@ -149,7 +149,7 @@ struct FinanceProjectDetailView: View {
         }
         .onDisappear { performPendingDeletion() }
         .onAppear { loadData() }
-        .onChange(of: categoryFilter?.id) { _, _ in
+        .onChange(of: categoryFilter.renderable?.id) { _, _ in
             rebuildDayGroups()
         }
     }
@@ -582,6 +582,7 @@ struct FinanceProjectDetailView: View {
     // MARK: - 数据
 
     private func loadData() {
+        guard project.isRenderable else { return }
         totalExpense = projectRepo.totalExpense(forProject: project.id)
         totalIncome = projectRepo.totalIncome(forProject: project.id)
         expenseCount = projectRepo.fetchExpenseTransactions(forProject: project.id).count
@@ -592,9 +593,9 @@ struct FinanceProjectDetailView: View {
         cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
         let transferGroupIDs = fetched.compactMap(\.transferGroupId)
         cachedTransferRecords = FinanceRepository.shared.fetchTransferRecordsByGroupId(transferGroupIDs)
-        // 被过滤的分类可能已不在聚合里，兜底清空筛选
+        // 被过滤的分类可能已不在聚合里或已失效，兜底清空筛选
         if let filter = categoryFilter,
-           !categoryAggregations.contains(where: { $0.category.id == filter.id }) {
+           (!filter.isRenderable || !categoryAggregations.contains(where: { $0.category.id == filter.id })) {
             categoryFilter = nil
         }
         rebuildDayGroups()

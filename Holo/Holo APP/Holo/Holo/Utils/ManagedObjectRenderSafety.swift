@@ -28,3 +28,12 @@ extension Array where Element: NSManagedObject {
     /// ForEach 数据源过滤器：剔除已删除/已失效的托管对象
     var renderable: [Element] { filter(\.isRenderable) }
 }
+
+extension Optional where Wrapped: NSManagedObject {
+    /// 可选单托管对象安全取值：已删除或脱离 context 时返回 nil，
+    /// 防止详情页/弹层在退场或刷新瞬间读取死对象的非可选 @NSManaged 属性（如 .id）触发 SIGTRAP。
+    var renderable: Wrapped? {
+        guard let self, self.isRenderable else { return nil }
+        return self
+    }
+}

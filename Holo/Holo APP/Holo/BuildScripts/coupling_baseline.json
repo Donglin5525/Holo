@@ -53,7 +53,7 @@
   },
   "C": {
     "Views/AddTransaction": 12,
-    "Views/Chat": 61,
+    "Views/Chat": 60,
     "Views/DailyKanban": 31,
     "Views/Finance": 12,
     "Views/Goals": 25,
@@ -66,7 +66,7 @@
     "Views/Schedule": 1,
     "Views/Settings": 30,
     "Views/Subscription": 1,
-    "Views/Tasks": 30,
+    "Views/Tasks": 32,
     "Views/Thoughts": 44
   },
   "D": {

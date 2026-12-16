@@ -231,9 +231,8 @@ struct FinanceAnalysisView: View {
     private func tabButton(_ tab: AnalysisTab) -> some View {
         let isSelected = selectedTab == tab
         return Button {
-            withAnimation(HoloAnimation.standard) {
-                selectedTab = tab
-            }
+            // 切换页签会挂载/销毁含 Swift Charts 的子树，不包 withAnimation（开发规范 §11.6）
+            selectedTab = tab
         } label: {
             Text(tab.displayName)
                 .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))

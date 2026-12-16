@@ -330,8 +330,9 @@ struct BudgetSettingsSheet: View {
                     startDate: startDate
                 )
             } else {
+                guard account.isRenderable else { dismiss(); return }
                 if isCategoryMode {
-                    guard let category = selectedCategory else {
+                    guard let category = selectedCategory.renderable else {
                         errorMessage = String(localized: "请选择一个分类")
                         showError = true
                         return

@@ -103,9 +103,7 @@ struct HoloStackedAreaChart: View {
                 let isFocused = focusedSeriesID == item.id
                 let isDimmed = focusedSeriesID != nil && !isFocused
                 Button {
-                    withAnimation(HoloAnimation.quick) {
-                        focusedSeriesID = isFocused ? nil : item.id
-                    }
+                    focusedSeriesID = isFocused ? nil : item.id
                     #if canImport(UIKit)
                     haptic.selectionChanged()
                     #endif
@@ -185,6 +183,7 @@ struct HoloStackedAreaChart: View {
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
         }
+        .transaction { $0.animation = nil }
         .chartXScale(domain: -0.5...(Double(max(buckets.count - 1, 0)) + 0.5))
         .chartLegend(.hidden)
         .chartXAxis(.hidden)

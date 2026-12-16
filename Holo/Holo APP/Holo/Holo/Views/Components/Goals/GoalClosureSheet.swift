@@ -268,7 +268,7 @@ struct GoalClosureSheet: View {
             HapticManager.success()
             HoloToastCenter.shared.show(String(localized: "已转成「\(created.goal.title)」"), type: .success)
             dismiss()
-            onFinished?(created.goal.id)
+            if created.goal.isRenderable { onFinished?(created.goal.id) }
         } catch {
             Self.logger.error("转成保持目标失败: \(String(describing: error), privacy: .public)")
             isSaving = false

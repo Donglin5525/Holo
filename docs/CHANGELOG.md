@@ -503,6 +503,11 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS + iPadOS + macOS · 根治 1.2.2(67) 线上闪退上报并补齐全模块已删对象防线与图表动画隔离（2026-12-16；纯客户端，零 CoreData Schema 与后端改动）**：
+  - **1.2.2(67) 线上 4 条闪退全量符号化定谳**：均与旧根因 `NonisolatedNonsendingByDefault` 无关——① iOS 17.5.1 新手引导点选「目标」门卡死看门狗强杀（2 条，`HoloSheetScaffold` iOS 17 规避已在途）；② iOS 26.1.0 任务详情页读已删任务编号触发 SIGTRAP（1 条）；③ iOS 27.0.1 财务分析切换图表时 Swift Charts 动画插值触发 SIGTRAP（1 条，与识图额度被拒无关）。
+  - **全模块详情页/弹层单对象存活防线清零**：`ManagedObjectRenderSafety` 新增 `Optional<NSManagedObject>.renderable`；修复 `TaskDetailView` 并在财务、目标、习惯、任务、想法/主题、纪念日、事项、账单导入及 Mac 想法工作台全量补齐 25 处同族单对象存活守门；升级 `BuildScripts/foreach_managed_object_guard.py` 增设规则 2（扫描 143 个单对象高危视图，存量清零、零白名单），并完成三连自验（现状绿 → 注入违例必拦 → 复绿）。
+  - **Swift Charts 动画事务隔离与财务统计合规**：为全部系统图表组件底座（环形图、柱状/折线图、堆叠图、迷你趋势图）统一阻断外部动画事务透传并过滤非有限/非正权重；移除财务分析页切页签、切饼图/比例条、切收支/余额/现金流及点击扇区时的 `withAnimation` 包裹（对齐开发规范 §11.6）。
+  - **验证**：iOS 与 `HoloMac` 构建双绿；全套机器守门（View Weight / ForEach+单对象 / Banned API / Aesthetic / Coupling）0 违规；iOS 17.5 模拟器冷启动与优雅退出通过；iOS 26.3 `HoloChartRenderSmokeTests`（1/1）与 `HoloTaskCompletionCoordinatorTests`（7/7）全绿。
 - **iOS + iPadOS + macOS + 后端 · 统一修复 AI 对话排版符号裸露、流式吐字卡顿与历史查账编造问题（2026-12-16；后端已部署至 ECS `ac36e5e7` 并开启 `chatAgentV1` 开关）**：
   - **排版 Bug 根治与流式实时排版**：修复 `AIReadableResponseView` 仅监听 `text` 导致流式结束瞬间跳过 Markdown 解析、原始 `###` / `*` / `**` 符号永久滞留屏幕的缺陷；流式吐字阶段改为实时轻量结构化排版并自动隐藏未闭合 `*` / 末尾不完整 `#` 前缀，同时容错模型偶发带空格的加粗写法（如 `**标题 **`），结束瞬间零高度跳变。
   - **流式状态隔离与丝滑滚动**：新增独立流式文本容器 `ChatStreamingTextStore` 与叶子订阅视图 `LiveStreamingAssistantTextView`，切断高频吐字对整个聊天页和历史消息列表的全量重绘；补齐新对话通道 30fps 节流与滚动跟随 120ms 节流。

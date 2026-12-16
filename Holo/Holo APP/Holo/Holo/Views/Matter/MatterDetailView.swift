@@ -39,14 +39,14 @@ struct MatterDetailView: View {
         // （2026-09-20 东林真机+模拟器双复现）。弹窗根视图场景由调用方外部包栈
         // （HomeView / ChatView 的 sheet 已包），先例同 MatterListContent（§10.1）。
         ZStack(alignment: .bottom) {
-            if loadFailed || matter == nil {
+            if loadFailed || matter.renderable == nil {
                 missingView
-            } else if let matter {
+            } else if let matter = matter.renderable {
                 content(matter)
             }
         }
         .background(Color.holoToolBackground.ignoresSafeArea())
-        .navigationTitle(matter?.title ?? String(localized: "详情"))
+        .navigationTitle(matter.renderable?.title ?? String(localized: "详情"))
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif

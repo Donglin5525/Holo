@@ -209,15 +209,11 @@ struct CategoryTabView: View {
         HStack(spacing: 1) {
             compositionSegment(String(localized: "饼图"), active: compositionMode == .donut) {
                 if compositionMode == .donut { return }
-                withAnimation(HoloAnimation.quick) {
-                    compositionModeRaw = CategoryCompositionMode.donut.rawValue
-                }
+                compositionModeRaw = CategoryCompositionMode.donut.rawValue
             }
             compositionSegment(String(localized: "比例条"), active: compositionMode == .bar) {
                 if compositionMode == .bar { return }
-                withAnimation(HoloAnimation.quick) {
-                    compositionModeRaw = CategoryCompositionMode.bar.rawValue
-                }
+                compositionModeRaw = CategoryCompositionMode.bar.rawValue
             }
         }
         .padding(2.5)
@@ -263,9 +259,7 @@ struct CategoryTabView: View {
                     colors: chartColors,
                     centerIdleTitle: donutCenterIdleTitle,
                     onSelectCategory: { category in
-                        withAnimation(HoloAnimation.quick) {
-                            selectedCategory = category
-                        }
+                        selectedCategory = category
                     }
                 )
 
@@ -279,9 +273,7 @@ struct CategoryTabView: View {
                             .minimumScaleFactor(0.8)
                         Spacer(minLength: 4)
                         Button {
-                            withAnimation(HoloAnimation.quick) {
-                                selectedCategory = nil
-                            }
+                            selectedCategory = nil
                         } label: {
                             Text("查看全部")
                                 .font(.system(size: 11.5, weight: .medium))
@@ -441,17 +433,13 @@ struct CategoryTabView: View {
 
     private func handleCategoryTap(_ category: Category?) {
         guard let category = category else {
-            withAnimation(HoloAnimation.smooth) {
-                selectedCategory = nil
-            }
+            selectedCategory = nil
             return
         }
 
         // 如果已在下钻模式，展示该二级分类的交易明细
         if state.isDrillingDown {
-            withAnimation(HoloAnimation.smooth) {
-                selectedCategory = category
-            }
+            selectedCategory = category
             showTransactionDetail(for: category)
             return
         }
@@ -461,9 +449,7 @@ struct CategoryTabView: View {
             selectedCategory = nil
             state.drillDown(category: category)
         } else {
-            withAnimation(HoloAnimation.smooth) {
-                selectedCategory = category
-            }
+            selectedCategory = category
         }
     }
 
