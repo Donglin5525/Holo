@@ -180,6 +180,8 @@ nonisolated struct ChatAgentAnniversarySnapshot: Sendable, Equatable {
     let isLunar: Bool
     let note: String?
     let reminderEnabled: Bool
+    /// 按农历记的纪念日的农历月日文案（「八月初五」），其余为 nil；文案在主线程算好，序列化时直接取用
+    var lunarDateText: String? = nil
 }
 
 nonisolated struct ChatAgentFocusSnapshot: Sendable, Equatable {
@@ -274,6 +276,22 @@ nonisolated struct ChatAgentHealthSnapshot: Sendable, Equatable {
     }
 }
 
+nonisolated struct ChatAgentMatterOpenLoopSnapshot: Sendable, Equatable {
+    let id: UUID
+    let title: String
+    let stateLabel: String
+    let isLinkedToTask: Bool
+}
+
+nonisolated struct ChatAgentMatterSnapshot: Sendable, Equatable {
+    let id: UUID
+    let title: String
+    let lifecycleLabel: String
+    let targetDate: Date?
+    let typeLabel: String?
+    let activeOpenLoops: [ChatAgentMatterOpenLoopSnapshot]
+}
+
 // MARK: - 协议定义
 
 protocol ChatAgentLifeDataProviding: Sendable {
@@ -291,6 +309,11 @@ protocol ChatAgentLifeDataProviding: Sendable {
     func fetchFocusSessions(startDate: Date?, endDate: Date) async -> [ChatAgentFocusSnapshot]
     func fetchTodayPlan(now: Date, calendar: Calendar) async -> ChatAgentTodayPlanSnapshot
     func fetchHealth(startDate: Date, endDate: Date, now: Date) async -> ChatAgentHealthSnapshot
+    func fetchMatters() async -> [ChatAgentMatterSnapshot]
+}
+
+extension ChatAgentLifeDataProviding {
+    func fetchMatters() async -> [ChatAgentMatterSnapshot] { [] }
 }
 
 // MARK: - 真实本地数据提供者（连接全部 Holo Repository）
@@ -644,7 +667,8 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
                 repeatYearly: ann.repeatYearly,
                 isLunar: ann.isLunar,
                 note: ann.note,
-                reminderEnabled: ann.reminderEnabled
+                reminderEnabled: ann.reminderEnabled,
+                lunarDateText: ann.isLunar ? ChineseLunarCalendar.lunarDateText(of: ann.date) : nil
             )
         }
     }
@@ -980,6 +1004,45 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
         let ratio = min(1.0, max(0.0, totalSpent / totalLimit))
         let label = !lowerKw.isEmpty ? "「\(keyword!)」分类预算" : "总预算"
         return ChatAgentBudgetSnapshot(limit: totalLimit, remaining: remaining, progressRatio: ratio, label: label)
+    }
+
+    @MainActor
+    func fetchMatters() async -> [ChatAgentMatterSnapshot] {
+        let repo = HoloMatterRepository.shared
+        let items = repo.matters(lifecycles: [.active, .completed, .archived])
+        return items.map { matter in
+            let loops = repo.openLoops(matterID: matter.id, activeOnly: true).map { loop in
+                let stateLabel: String
+                switch loop.state {
+                case .open: stateLabel = "待处理"
+                case .waiting: stateLabel = "等待中"
+                case .resolved: stateLabel = "已解决"
+                case .dismissed: stateLabel = "已忽略"
+                }
+                return ChatAgentMatterOpenLoopSnapshot(
+                    id: loop.id,
+                    title: loop.title,
+                    stateLabel: stateLabel,
+                    isLinkedToTask: loop.linkedTaskID != nil
+                )
+            }
+            let lifecycleLabel: String
+            switch matter.lifecycle {
+            case .active: lifecycleLabel = "进行中"
+            case .completed: lifecycleLabel = "已完成"
+            case .archived: lifecycleLabel = "已归档"
+            case .candidate: lifecycleLabel = "待确认"
+            case .dismissed: lifecycleLabel = "已忽略"
+            }
+            return ChatAgentMatterSnapshot(
+                id: matter.id,
+                title: matter.title,
+                lifecycleLabel: lifecycleLabel,
+                targetDate: matter.targetDate,
+                typeLabel: matter.typeLabel,
+                activeOpenLoops: loops
+            )
+        }
     }
 
     private static func formatCleanNumber(_ value: Double) -> String {

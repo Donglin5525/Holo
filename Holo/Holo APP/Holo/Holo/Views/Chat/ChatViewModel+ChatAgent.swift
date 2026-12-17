@@ -16,6 +16,9 @@ private final class ChatAgentTurnUIState {
     var trace: ChatThinkingTrace
     var latestPaperCard: TaskQueryCardPayload?
     var writtenActions: [ChatAgentWrittenAction] = []
+    var latestFocusCard: ChatAgentFocusCardPayload?
+    var actionReceipts: [ChatAgentActionReceiptPayload] = []
+    var latestDangerConfirm: ChatAgentDangerConfirmPayload?
     var explicitDeepTrigger: ChatAgentDeepAnalysisTrigger?
     var deepSearchedMemories: [ChatThinkingMemoryRef] = []
     var rawStreamBuffer: String = ""
@@ -108,6 +111,15 @@ extension ChatViewModel {
 
                     case .writtenAction(let written):
                         turnState.writtenActions.append(written)
+
+                    case .focusCard(let focus):
+                        turnState.latestFocusCard = focus
+
+                    case .actionReceipt(let receipt):
+                        turnState.actionReceipts.append(receipt)
+
+                    case .dangerConfirm(let danger):
+                        turnState.latestDangerConfirm = danger
 
                     case .deepAnalysisTrigger(let trigger):
                         if trigger.explicitRequest {
@@ -236,6 +248,16 @@ extension ChatViewModel {
             if turnState.writtenActions.isEmpty {
                 resolvedIntent = AIIntent.queryTasks.rawValue
             }
+        }
+        if let focus = turnState.latestFocusCard, let focusJSON = focus.toJSONString() {
+            baseExtracted[ChatAgentInteractiveCardKeys.focusCard] = focusJSON
+        }
+        if !turnState.actionReceipts.isEmpty,
+           let receiptsJSON = ChatAgentActionReceiptPayload.encodeList(turnState.actionReceipts) {
+            baseExtracted[ChatAgentInteractiveCardKeys.actionReceipts] = receiptsJSON
+        }
+        if let danger = turnState.latestDangerConfirm, let dangerJSON = danger.toJSONString() {
+            baseExtracted[ChatAgentInteractiveCardKeys.dangerConfirm] = dangerJSON
         }
 
         let extractedJSON = ChatThinkingTrace.encodeMergedExtractedData(

@@ -46,6 +46,14 @@ struct TaskChatCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            if data.strongReminderEnabled || data.plannedTimeRangeText != nil || data.extraRemindersSummary != nil {
+                advancedScheduleChipsBlock
+            }
+
+            if data.strongReminderPermissionNeeded && !isDeleted {
+                strongReminderPermissionNotice
+            }
+
             if isModifyMode && (!data.addItems.isEmpty || !data.removeItems.isEmpty) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(data.addItems.prefix(6).enumerated()), id: \.offset) { _, item in
@@ -167,6 +175,76 @@ struct TaskChatCard: View {
             }
         }
         .accessibilityLabel(String(localized: "任务卡片：\(data.title)"))
+    }
+
+    // MARK: - 强提醒、计划时间段与闹钟权限提示
+
+    private var advancedScheduleChipsBlock: some View {
+        HStack(spacing: 6) {
+            if data.strongReminderEnabled {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(Color.holoToolAction)
+                        .frame(width: 6, height: 6)
+                    Text(String(localized: "强提醒"))
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.holoToolAction)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.holoToolAction.opacity(0.08), in: Capsule())
+            }
+            if let planned = data.plannedTimeRangeText, !planned.isEmpty {
+                Text(planned)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolInfo)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.holoToolInfo.opacity(0.08), in: Capsule())
+            }
+            if let extraRem = data.extraRemindersSummary, !extraRem.isEmpty {
+                Text(extraRem)
+                    .font(.system(size: 11.5, weight: .regular))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.holoToolInset, in: Capsule())
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var strongReminderPermissionNotice: some View {
+        HStack(spacing: 8) {
+            Text(String(localized: "尚未授权系统闹钟权限，强提醒暂不会响铃"))
+                .font(.system(size: 12.5, weight: .regular))
+                .foregroundStyle(Color.holoToolWarning)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button {
+                HapticManager.selection()
+                Task { @MainActor in
+                    let ok = await StrongReminderScheduler.shared.requestAuthorization()
+                    if !ok {
+                        #if canImport(UIKit)
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            await UIApplication.shared.open(url)
+                        }
+                        #endif
+                    }
+                }
+            } label: {
+                Text(String(localized: "去授权"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color.holoToolAction)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(Color.holoToolWarning.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: - 子条目区块

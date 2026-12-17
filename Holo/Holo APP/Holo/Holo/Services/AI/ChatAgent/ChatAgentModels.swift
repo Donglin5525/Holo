@@ -188,13 +188,14 @@ nonisolated struct ChatAgentCompletionRequest: Encodable, Sendable {
     }
 }
 
-// MARK: - 5 个原子工具定义（与 HoloBackend/src/prompts/chatAgentTools.js 逐项对齐）
+// MARK: - 6 个原子工具定义（与 HoloBackend/src/prompts/chatAgentTools.js 逐项对齐）
 
 nonisolated enum ChatAgentToolName: String, CaseIterable, Sendable {
     case queryLifeData = "query_life_data"
     case manageTasks = "manage_tasks"
     case manageFinance = "manage_finance"
     case manageLifeRecords = "manage_life_records"
+    case manageFocusAndContext = "manage_focus_and_context"
     case launchDeepAnalysis = "launch_deep_analysis"
 }
 
@@ -204,12 +205,13 @@ nonisolated enum ChatAgentToolCatalog {
         manageTasksTool,
         manageFinanceTool,
         manageLifeRecordsTool,
+        manageFocusAndContextTool,
         launchDeepAnalysisTool,
     ]
 
     private static let queryLifeDataTool = ChatAgentToolDefinition(
         name: ChatAgentToolName.queryLifeData.rawValue,
-        description: "查询用户本地全模块生活数据与长期记忆：任务日程（含备注/子步骤/清单/已完成历史）、账单与预算（含明细/备注/账户余额/项目/标签与对象）、习惯打卡（含备注/完成率/历史记录）、目标进度（含描述/关联项）、想法心情（含标签与主题）、纪念日（含备注/周年数）、专注记录、健康睡眠运动身体负荷、长期记忆与过往偏好（domain=\"memory\"）、今日重点安排，以及跨全模块关键词检索（domain=\"all\"）。仅在用户需要了解自己的真实数据或回溯过往记忆时调用；纯闲聊、情绪倾诉或通用知识问答不要调用。",
+        description: "查询用户本地全模块生活数据与长期记忆：任务日程（含备注/子步骤/清单/已完成历史）、账单与预算（含明细/备注/账户余额/项目/标签与对象）、习惯打卡（含备注/完成率/历史记录）、目标进度（含描述/关联项）、想法心情（含标签与主题）、纪念日（含备注/周年数）、专注记录、健康睡眠运动身体负荷、长期记忆与过往偏好（domain=\"memory\"）、长期事情与待解事项（domain=\"matters\"）、今日重点安排，以及跨全模块关键词检索（domain=\"all\"）。仅在用户需要了解自己的真实数据或回溯过往记忆时调用；纯闲聊、情绪倾诉或通用知识问答不要调用。",
         parameters: .object([
             "type": .string("object"),
             "properties": .object([
@@ -219,9 +221,9 @@ nonisolated enum ChatAgentToolCatalog {
                         .string("finance"), .string("tasks"), .string("habits"),
                         .string("anniversaries"), .string("thoughts"), .string("health"),
                         .string("goals"), .string("focus"), .string("memory"),
-                        .string("overview"), .string("all"),
+                        .string("matters"), .string("overview"), .string("all"),
                     ]),
-                    "description": .string("要查询的生活领域；回溯用户长期偏好、过往观点与记忆时填 memory；按人名/事件名/关键词跨模块检索或不确定归属模块时填 all；查看今日综合安排填 overview。"),
+                    "description": .string("要查询的生活领域；回溯用户长期偏好、过往观点与记忆时填 memory；查看跨天长期事情与待解事项填 matters；按人名/事件名/关键词跨模块检索或不确定归属模块时填 all；查看今日综合安排填 overview。"),
                 ]),
                 "time_scope": .object([
                     "type": .string("string"),
@@ -234,7 +236,7 @@ nonisolated enum ChatAgentToolCatalog {
                 ]),
                 "keyword": .object([
                     "type": .string("string"),
-                    "description": .string("可选筛选词，可匹配分类、商户、备注、财务项目、标签/对象、人名、事件名、任务/习惯/目标/想法/专注关键词。"),
+                    "description": .string("可选筛选词，可匹配分类、商户、备注、财务项目、标签/对象、人名、事件名、任务/习惯/目标/想法/专注/事情关键词。"),
                 ]),
                 "exclude_keyword": .object([
                     "type": .string("string"),
@@ -247,30 +249,49 @@ nonisolated enum ChatAgentToolCatalog {
 
     private static let manageTasksTool = ChatAgentToolDefinition(
         name: ChatAgentToolName.manageTasks.rawValue,
-        description: "操作用户的任务与日程：新建（含重复任务、子任务与清单）、修改（改时间/标题/象限/提醒）、增删已有清单条目、标记完成、删除，以及批量调整或批量删除。客户端会自动执行三档风险门控。",
+        description: "操作用户的任务与日程：新建（含强提醒、多条提前/绝对提醒、计划时间段、重复任务、子任务、标签与清单）、修改（改时间/时间段/标题/象限/提醒/强提醒/清单）、延期、标记完成或撤销完成、归档/取消归档、增删/勾选/等待子任务、管理清单、删除，以及批量调整或批量删除。客户端会自动执行三档风险门控。",
         parameters: .object([
             "type": .string("object"),
             "properties": .object([
                 "action": .object([
                     "type": .string("string"),
-                    "enum": .array([.string("create"), .string("update"), .string("complete"), .string("delete"), .string("modify_items"), .string("batch_update"), .string("batch_delete")]),
-                    "description": .string("操作类型。modify_items 用于给已有清单/待办增删子条目。"),
+                    "enum": .array([
+                        .string("create"), .string("update"), .string("complete"), .string("uncomplete"),
+                        .string("postpone"), .string("archive"), .string("unarchive"), .string("delete"),
+                        .string("modify_items"), .string("complete_item"), .string("wait_item"),
+                        .string("manage_list"), .string("batch_update"), .string("batch_delete"),
+                    ]),
+                    "description": .string("操作类型。modify_items 增删子条目；complete_item 勾选或取消勾选某条子任务；wait_item 把子任务设为「先等等」或恢复；manage_list 新建/重命名/归档清单。"),
                 ]),
                 "title": .object(["type": .string("string"), "description": .string("新建任务时的标题，或修改后的新标题。")]),
-                "target_keyword": .object(["type": .string("string"), "description": .string("修改/完成/删除/增删条目时用于定位已有任务的关键词。")]),
+                "target_keyword": .object(["type": .string("string"), "description": .string("定位已有任务的关键词。")]),
                 "target_time_scope": .object(["type": .string("string"), "description": .string("定位已有任务时的原时间范围（如 today、tomorrow、last_week、overdue）。")]),
                 "due_date": .object(["type": .string("string"), "description": .string("目标截止日期或时间。")]),
+                "planned_start": .object(["type": .string("string"), "description": .string("计划开始时间（时间块起点）。")]),
+                "planned_end": .object(["type": .string("string"), "description": .string("计划结束时间（时间块终点）。")]),
+                "postpone_days": .object(["type": .string("integer"), "description": .string("仅 postpone 时可选：顺延天数。")]),
                 "priority": .object(["type": .string("string"), "enum": .array([.string("low"), .string("medium"), .string("high"), .string("urgent")])]),
                 "quadrant": .object(["type": .string("string"), "enum": .array([.string("q1"), .string("q2"), .string("q3"), .string("q4")])]),
                 "enable_reminder": .object(["type": .string("boolean")]),
+                "strong_reminder": .object(["type": .string("boolean"), "description": .string("是否开启闹钟级强提醒（iOS 26+ 生效）。")]),
+                "reminder_offsets_minutes": .object(["type": .string("array"), "items": .object(["type": .string("integer")])]),
+                "reminder_times": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
                 "subtasks": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
                 "list_name": .object(["type": .string("string")]),
+                "list_action": .object(["type": .string("string"), "enum": .array([.string("create"), .string("rename"), .string("archive")])]),
+                "new_list_name": .object(["type": .string("string")]),
+                "tags": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
                 "repeat_type": .object(["type": .string("string"), "enum": .array([.string("daily"), .string("weekly"), .string("monthly"), .string("yearly"), .string("weekdays"), .string("custom")])]),
                 "repeat_interval": .object(["type": .string("integer")]),
                 "repeat_weekdays": .object(["type": .string("array"), "items": .object(["type": .string("integer")])]),
                 "repeat_month_day": .object(["type": .string("integer")]),
                 "add_items": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
                 "remove_items": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
+                "item_title": .object(["type": .string("string")]),
+                "item_completed": .object(["type": .string("boolean")]),
+                "wait_note": .object(["type": .string("string")]),
+                "wait_review_date": .object(["type": .string("string")]),
+                "wait_resume": .object(["type": .string("boolean")]),
                 "notes": .object(["type": .string("string")]),
             ]),
             "required": .array([.string("action")]),
@@ -279,27 +300,50 @@ nonisolated enum ChatAgentToolCatalog {
 
     private static let manageFinanceTool = ChatAgentToolDefinition(
         name: ChatAgentToolName.manageFinance.rawValue,
-        description: "操作用户的财务账单与预算：记支出、记收入、账户间转账、修改或删除已有账单、设置预算。支持挂靠财务项目与分期付款。",
+        description: "操作用户的财务账单、账户、预算与项目：记支出/收入（含标签、项目、分期）、账户间转账、记退款冲抵原支出、修改或删除已有账单、设置/删除预算（周/月/年）、账户余额对账校准、管理订阅/固定支出/大件持有与使用打卡、管理专项财务项目、管理账户与收支分类。",
         parameters: .object([
             "type": .string("object"),
             "properties": .object([
                 "action": .object([
                     "type": .string("string"),
-                    "enum": .array([.string("record_expense"), .string("record_income"), .string("record_transfer"), .string("update_transaction"), .string("delete_transaction"), .string("set_budget")]),
+                    "enum": .array([
+                        .string("record_expense"), .string("record_income"), .string("record_transfer"),
+                        .string("record_refund"), .string("update_transaction"), .string("delete_transaction"),
+                        .string("set_budget"), .string("delete_budget"), .string("reconcile_account"),
+                        .string("manage_spending_project"), .string("manage_finance_project"),
+                        .string("manage_account"), .string("manage_category"),
+                    ]),
                 ]),
                 "amount": .object(["type": .string("number"), "description": .string("金额（正数，默认人民币元）。")]),
                 "category": .object(["type": .string("string")]),
+                "parent_category": .object(["type": .string("string")]),
+                "category_type": .object(["type": .string("string"), "enum": .array([.string("expense"), .string("income")])]),
                 "note": .object(["type": .string("string")]),
                 "date": .object(["type": .string("string")]),
                 "account": .object(["type": .string("string")]),
                 "to_account": .object(["type": .string("string")]),
+                "transfer_fee": .object(["type": .string("number")]),
+                "tags": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
                 "target_keyword": .object(["type": .string("string")]),
                 "target_date": .object(["type": .string("string")]),
-                "budget_period": .object(["type": .string("string"), "enum": .array([.string("monthly"), .string("weekly")])]),
+                "confirmed": .object(["type": .string("boolean")]),
+                "budget_period": .object(["type": .string("string"), "enum": .array([.string("monthly"), .string("weekly"), .string("yearly")])]),
                 "project": .object(["type": .string("string")]),
                 "installment_periods": .object(["type": .string("integer")]),
                 "installment_fee_per_period": .object(["type": .string("number")]),
                 "installment_first_due_date": .object(["type": .string("string")]),
+                "sub_action": .object(["type": .string("string")]),
+                "name": .object(["type": .string("string")]),
+                "new_name": .object(["type": .string("string")]),
+                "spending_mode": .object(["type": .string("string"), "enum": .array([.string("subscription"), .string("installment"), .string("one_off")])]),
+                "frequency": .object(["type": .string("string"), "enum": .array([.string("weekly"), .string("monthly"), .string("quarterly"), .string("yearly")])]),
+                "auto_generate": .object(["type": .string("boolean")]),
+                "reminder_lead_days": .object(["type": .string("integer")]),
+                "lifespan_days": .object(["type": .string("integer")]),
+                "account_type": .object(["type": .string("string"), "enum": .array([.string("cash"), .string("digital_wallet"), .string("savings"), .string("debit"), .string("credit"), .string("other")])]),
+                "credit_limit": .object(["type": .string("number")]),
+                "billing_day": .object(["type": .string("integer")]),
+                "due_day": .object(["type": .string("integer")]),
             ]),
             "required": .array([.string("action")]),
         ])
@@ -307,32 +351,86 @@ nonisolated enum ChatAgentToolCatalog {
 
     private static let manageLifeRecordsTool = ChatAgentToolDefinition(
         name: ChatAgentToolName.manageLifeRecords.rawValue,
-        description: "记录用户的日常轻数据与管理目标：习惯打卡、记录心情、记录想法/笔记、记录体重、新建或修改纪念日、修改目标字段/状态、将任务或习惯关联到目标、记录目标或习惯的量化数值。",
+        description: "管理用户的习惯、目标、想法心情与纪念日：习惯（新建/编辑/强提醒/暂停恢复/归档删除/打卡/补卡/取消打卡）、目标（新建/修改/删/重新激活/关联与解绑任务或习惯/记录量化进度/开关AI可见与主动提醒）、想法心情（新建带心情和标签/编辑/归档/删除/从想法提任务）、记录体重、纪念日（新建/修改/提醒与自动准备任务/置顶/删除/写年轮记录）。",
         parameters: .object([
             "type": .string("object"),
             "properties": .object([
                 "action": .object([
                     "type": .string("string"),
                     "enum": .array([
-                        .string("check_in_habit"), .string("record_mood"), .string("create_note"),
+                        .string("check_in_habit"), .string("retroactive_check_in"), .string("cancel_check_in"),
+                        .string("create_habit"), .string("update_habit"), .string("pause_habit"),
+                        .string("resume_habit"), .string("archive_habit"), .string("delete_habit"),
+                        .string("record_mood"), .string("create_note"), .string("update_note"),
+                        .string("archive_note"), .string("delete_note"), .string("extract_tasks_from_note"),
                         .string("record_weight"), .string("create_anniversary"), .string("update_anniversary"),
-                        .string("update_goal"), .string("toggle_goal_visibility"), .string("link_task_to_goal"), .string("link_habit_to_goal"),
-                        .string("log_metric_value"),
+                        .string("delete_anniversary"), .string("add_anniversary_ring"),
+                        .string("create_goal"), .string("update_goal"), .string("delete_goal"),
+                        .string("toggle_goal_visibility"), .string("link_task_to_goal"),
+                        .string("link_habit_to_goal"), .string("unlink_from_goal"), .string("log_metric_value"),
                     ]),
                 ]),
                 "title": .object(["type": .string("string")]),
+                "target_keyword": .object(["type": .string("string")]),
                 "content": .object(["type": .string("string")]),
                 "value": .object(["type": .string("number")]),
                 "mood": .object(["type": .string("string"), "enum": .array([.string("great"), .string("good"), .string("okay"), .string("low"), .string("stressed"), .string("tired"), .string("anxious")])]),
                 "date": .object(["type": .string("string")]),
                 "tags": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
+                "frequency": .object(["type": .string("string"), "enum": .array([.string("daily"), .string("weekly"), .string("monthly")])]),
+                "target_count": .object(["type": .string("integer")]),
+                "unit": .object(["type": .string("string")]),
+                "target_value": .object(["type": .string("number")]),
+                "is_bad_habit": .object(["type": .string("boolean")]),
+                "reminder_time": .object(["type": .string("string")]),
+                "strong_reminder": .object(["type": .string("boolean")]),
+                "pause_until": .object(["type": .string("string")]),
                 "anniversary_type": .object(["type": .string("string")]),
                 "repeat_yearly": .object(["type": .string("boolean")]),
+                "reminder_days_before": .object(["type": .string("integer")]),
+                "generate_task": .object(["type": .string("boolean")]),
+                "is_pinned": .object(["type": .string("boolean")]),
                 "enable": .object(["type": .string("boolean")]),
                 "goal_title": .object(["type": .string("string")]),
-                "goal_field": .object(["type": .string("string"), "enum": .array([.string("title"), .string("deadline"), .string("summary"), .string("desiredOutcome"), .string("motivation"), .string("status")])]),
+                "goal_kind": .object(["type": .string("string"), "enum": .array([.string("process"), .string("cumulative"), .string("target"), .string("maintain")])]),
+                "goal_domain": .object(["type": .string("string"), "enum": .array([.string("study"), .string("health"), .string("career"), .string("finance"), .string("life"), .string("project"), .string("other")])]),
+                "deadline": .object(["type": .string("string")]),
+                "goal_field": .object(["type": .string("string"), "enum": .array([.string("title"), .string("deadline"), .string("summary"), .string("desiredOutcome"), .string("motivation"), .string("status"), .string("proactiveNudge")])]),
                 "goal_value": .object(["type": .string("string")]),
                 "target_title": .object(["type": .string("string")]),
+                "confirmed": .object(["type": .string("boolean")]),
+            ]),
+            "required": .array([.string("action")]),
+        ])
+    )
+
+    private static let manageFocusAndContextTool = ChatAgentToolDefinition(
+        name: ChatAgentToolName.manageFocusAndContext.rawValue,
+        description: "控制专注番茄钟（开始/暂停/继续/放弃/进入休息/结束/删除专注记录）、治理长期记忆（确认/纠偏改写/标为过时/标为不准确/停用/彻底遗忘/恢复），以及管理跨天长期「事情（Matter）」（新建/完成/归档/重开/把待解事项一键转成任务）。",
+        parameters: .object([
+            "type": .string("object"),
+            "properties": .object([
+                "action": .object([
+                    "type": .string("string"),
+                    "enum": .array([
+                        .string("start_focus"), .string("pause_focus"), .string("resume_focus"),
+                        .string("give_up_focus"), .string("begin_rest"), .string("finish_focus"),
+                        .string("delete_focus_session"),
+                        .string("confirm_memory"), .string("correct_memory"), .string("mark_memory_outdated"),
+                        .string("mark_memory_inaccurate"), .string("disable_memory"), .string("forget_memory"),
+                        .string("restore_memory"),
+                        .string("create_matter"), .string("complete_matter"), .string("archive_matter"),
+                        .string("reopen_matter"), .string("convert_open_loop_to_task"),
+                    ]),
+                ]),
+                "duration_minutes": .object(["type": .string("integer")]),
+                "rest_minutes": .object(["type": .string("integer")]),
+                "focus_theme": .object(["type": .string("string"), "enum": .array([.string("incense"), .string("moonPhase"), .string("inkWash"), .string("tide"), .string("growthRing")])]),
+                "binding_type": .object(["type": .string("string"), "enum": .array([.string("none"), .string("task"), .string("habit")])]),
+                "target_keyword": .object(["type": .string("string")]),
+                "title": .object(["type": .string("string")]),
+                "content": .object(["type": .string("string")]),
+                "confirmed": .object(["type": .string("boolean")]),
             ]),
             "required": .array([.string("action")]),
         ])

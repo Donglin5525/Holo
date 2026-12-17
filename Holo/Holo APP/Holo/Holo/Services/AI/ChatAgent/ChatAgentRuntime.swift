@@ -52,6 +52,12 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
     let paperCard: TaskQueryCardPayload?
     /// 可选：本地写操作成功落库后的实体与卡片渲染快照（供气泡渲染记账/任务/打卡卡片与正确意图标签）
     let writtenAction: ChatAgentWrittenAction?
+    /// 可选：方向 A 纸面专注控制卡
+    let focusCard: ChatAgentFocusCardPayload?
+    /// 可选：统一极简纸面回执条
+    let actionReceipt: ChatAgentActionReceiptPayload?
+    /// 可选：红灯高危删除 / 彻底遗忘确认卡
+    let dangerConfirm: ChatAgentDangerConfirmPayload?
     /// 可选：触发深度分析闸门请求（M2 仅当 explicitRequest == false 时弹确认卡，true 时直启）
     let deepAnalysisRequest: ChatAgentDeepAnalysisTrigger?
     /// 可选：思考胶囊单步命中摘要（如「12 笔」「4 项安排」「命中 2 条」）
@@ -67,6 +73,9 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
         modelResultJSON: String,
         paperCard: TaskQueryCardPayload? = nil,
         writtenAction: ChatAgentWrittenAction? = nil,
+        focusCard: ChatAgentFocusCardPayload? = nil,
+        actionReceipt: ChatAgentActionReceiptPayload? = nil,
+        dangerConfirm: ChatAgentDangerConfirmPayload? = nil,
         deepAnalysisRequest: ChatAgentDeepAnalysisTrigger? = nil,
         stepDetail: String? = nil,
         dataSource: ChatThinkingDataSource? = nil,
@@ -76,6 +85,9 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
         self.modelResultJSON = modelResultJSON
         self.paperCard = paperCard
         self.writtenAction = writtenAction
+        self.focusCard = focusCard
+        self.actionReceipt = actionReceipt
+        self.dangerConfirm = dangerConfirm
         self.deepAnalysisRequest = deepAnalysisRequest
         self.stepDetail = stepDetail
         self.dataSource = dataSource
@@ -130,6 +142,12 @@ nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
     case paperCard(TaskQueryCardPayload)
     /// 写工具成功落库后的实体卡片与意图快照（记账卡/任务卡/打卡卡等）
     case writtenAction(ChatAgentWrittenAction)
+    /// 方向 A 纸面专注控制卡
+    case focusCard(ChatAgentFocusCardPayload)
+    /// 统一极简纸面回执条
+    case actionReceipt(ChatAgentActionReceiptPayload)
+    /// 红灯高危删除 / 彻底遗忘确认卡
+    case dangerConfirm(ChatAgentDangerConfirmPayload)
     /// 深度分析触发信号（由 UI 按 explicitRequest 决定直启或弹确认卡）
     case deepAnalysisTrigger(ChatAgentDeepAnalysisTrigger)
     /// 云端流式自然人话增量
@@ -288,6 +306,15 @@ final class ChatAgentRuntime: Sendable {
                 if let written = output.writtenAction {
                     await onEvent(.writtenAction(written))
                 }
+                if let focus = output.focusCard {
+                    await onEvent(.focusCard(focus))
+                }
+                if let receipt = output.actionReceipt {
+                    await onEvent(.actionReceipt(receipt))
+                }
+                if let danger = output.dangerConfirm {
+                    await onEvent(.dangerConfirm(danger))
+                }
                 if let trigger = output.deepAnalysisRequest {
                     await onEvent(.deepAnalysisTrigger(trigger))
                 }
@@ -304,6 +331,7 @@ final class ChatAgentRuntime: Sendable {
         ChatAgentToolName.manageFinance.rawValue,
         ChatAgentToolName.manageTasks.rawValue,
         ChatAgentToolName.manageLifeRecords.rawValue,
+        ChatAgentToolName.manageFocusAndContext.rawValue,
     ]
 
     /// 检测「0 写工具调用却口头宣称已落库」的模型幻觉（如「已记录」「已帮你记下」「已创建」「已调整」）。
