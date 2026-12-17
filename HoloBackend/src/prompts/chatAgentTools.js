@@ -266,6 +266,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
               "create_anniversary",
               "update_anniversary",
               "update_goal",
+              "toggle_goal_visibility",
               "link_task_to_goal",
               "link_habit_to_goal",
               "log_metric_value",
@@ -282,7 +283,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
           },
           value: {
             type: "number",
-            description: "习惯数值、目标量化数值或体重数字（kg）。",
+            description: "习惯数值、目标量化数值或体重数字（单位 kg，用户说斤时自动除以 2 换算为 kg）。",
           },
           mood: {
             type: "string",
@@ -293,6 +294,23 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
             type: "string",
             description:
               "记录或纪念日日期（today 或 YYYY-MM-DD）。用户说的是农历日期（如「农历八月初五」「闰四月初一」）时原样填入，不要换算成公历。",
+          },
+          tags: {
+            type: "array",
+            items: { type: "string" },
+            description: "仅 create_note 时可选：想法标签列表。",
+          },
+          anniversary_type: {
+            type: "string",
+            description: "仅 create_anniversary 时可选：生日、纪念日或倒数日。",
+          },
+          repeat_yearly: {
+            type: "boolean",
+            description: "仅 create_anniversary 时可选：是否每年重复。",
+          },
+          enable: {
+            type: "boolean",
+            description: "仅 toggle_goal_visibility 时使用：true 允许 AI 参考该目标，false 隐藏/不参考。",
           },
           goal_title: {
             type: "string",
