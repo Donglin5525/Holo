@@ -100,10 +100,10 @@ nonisolated enum StaleTaskPicker {
 }
 
 /// 本机存储：任务起头缓存 + 积灰静默状态（按用户数据空间隔离）
-final class TaskStarterStore {
+nonisolated final class TaskStarterStore: @unchecked Sendable {
     static let shared = TaskStarterStore()
 
-    struct CachedEntry: Codable, Equatable {
+    nonisolated struct CachedEntry: Codable, Equatable {
         let taskID: UUID
         let fingerprint: String
         let sourceThoughtID: UUID?
@@ -111,7 +111,7 @@ final class TaskStarterStore {
         let updatedAt: Date
     }
 
-    private struct PersistedState: Codable {
+    private nonisolated struct PersistedState: Codable {
         var caches: [String: CachedEntry] = [:]
         var snoozedUntil: [String: Date] = [:]
     }
