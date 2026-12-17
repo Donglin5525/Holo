@@ -10,8 +10,8 @@ const PROMPT_VERSIONS = {
   deep_report_writer: 5,            // v5: 百分比/差额统一一位小数（11-21 东林实报模型自写 4 位小数）
   deep_report_checker: 4,
   system_prompt: 6,                 // v6: 明确近14天数据边界、严禁编造历史月份数字与猜测话术、禁多余emoji；v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止
-  chat_agent: 6,                    // v6: 20轮真实对抗QA发现qwen3.7-flash在关闭thinking下受开头「默认直接回复」诱导高频假装落库，重构将「记录/修改/打卡必先调工具」置顶为第一铁律；v5: 补全极简速记与改期规则；v4: YYYY-MM与exclude_keyword
-  intent_recognition: 37,           // v37: 新客户端协商数量原文契约
+  chat_agent: 7,                    // v7: 完整迁移老引擎全量写能力——重复任务、清单增删条目、记账挂项目与分期付款、目标修改/关联/记数值；v6: 第一铁律置顶消除假装落库；v5: 极简速记与改期
+  intent_recognition: 38,           // v38: 纪念日农历日期原样透传（客户端换算，不经模型）；v37: 新客户端协商数量原文契约
   memory_insight_generation: 11,    // v11: 健康域入回顾（health 卡片类型+健康语义口径：分期缺失不当 0 解读/就寝时刻分钟编码/环比差额表达/上期对比字段）；v10: 按日/周/月/季扩大内容深度，强化证据与情绪推断边界
   replay_digest_consolidation: 1,   // v1: 周期回放历史归纳器，每次回放后把本期并入累计摘要
   analysis_prompt: 6,               // v6: 阅读契约放开竖线表格（≤4 列）；v5: 温档（洞察方法论+few-shot），删重复边界块与输出格式段由 Preamble/契约接管
