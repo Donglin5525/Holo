@@ -19,6 +19,7 @@ extension AddTransactionSheet {
     /// 计算器 ✓、右上 ✓、下拉保存共用这一条反馈路径。
     func signalSaveBlocked(reason: String) {
         guard !isSaving else { return }
+        onboardingTrace?.record(.failed)
         HoloToastCenter.shared.show(reason, type: .warning)
         // 减少动态效果：不抖动，仅靠上面的 Toast 说明原因
         #if canImport(UIKit)
@@ -49,6 +50,7 @@ extension AddTransactionSheet {
     /// 保存交易
     func saveTransaction() {
         guard !isSaving else { return }
+        onboardingTrace?.record(.save)
         let motionOperationID = UUID()
         // 保存前先计算表达式（如果有）
         calculateExpression()
@@ -232,6 +234,7 @@ extension AddTransactionSheet {
                 }
 
             } catch {
+                onboardingTrace?.record(.failed)
                 logger.error("保存失败：\(error.localizedDescription)")
                 HoloToastCenter.shared.show(saveFailureMessage(for: error), type: .error)
             }
@@ -246,6 +249,7 @@ extension AddTransactionSheet {
     /// 异步保存交易（用于下拉刷新）
     func saveTransactionAsync() async {
         guard !isSaving else { return }
+        onboardingTrace?.record(.save)
         await MainActor.run { calculateExpression() }
         let motionOperationID = UUID()
         let absoluteAmountString = displayAmountString
@@ -431,6 +435,7 @@ extension AddTransactionSheet {
             }
 
         } catch {
+            onboardingTrace?.record(.failed)
             logger.error("保存失败：\(error.localizedDescription)")
             await MainActor.run {
                 HoloToastCenter.shared.show(saveFailureMessage(for: error), type: .error)
@@ -454,6 +459,7 @@ extension AddTransactionSheet {
             return
         }
         guard let original = repository.findTransaction(by: link.originalId) else {
+            onboardingTrace?.record(.failed)
             unlinkRefund()
             HoloToastCenter.shared.show(String(localized: "原支出已不存在，已取消关联"), type: .warning)
             return
@@ -495,6 +501,7 @@ extension AddTransactionSheet {
             onSave(saved)
             dismiss()
         } catch {
+            onboardingTrace?.record(.failed)
             logger.error("退款保存失败：\(error.localizedDescription)")
             HoloToastCenter.shared.show(saveFailureMessage(for: error), type: .error)
         }

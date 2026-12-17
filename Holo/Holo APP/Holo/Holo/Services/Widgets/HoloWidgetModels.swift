@@ -680,6 +680,10 @@ nonisolated struct HoloWidgetAnniversaryItem: Codable, Equatable, Identifiable {
     let subtitleText: String?
     /// 每年重复的本轮周期进度（0...1），非重复为 nil
     let cycleProgress: Double?
+    /// 「农历八月初五」（App 端已含前缀并已本地化）；仅农历条目，其余 nil
+    let lunarDateText: String?
+    /// 公历短日期「9.15」；所有条目都写，组件只在农历分支读
+    let shortDateText: String?
 
     init(
         id: UUID,
@@ -691,7 +695,9 @@ nonisolated struct HoloWidgetAnniversaryItem: Codable, Equatable, Identifiable {
         days: Int,
         themeColorHex: String? = nil,
         subtitleText: String? = nil,
-        cycleProgress: Double? = nil
+        cycleProgress: Double? = nil,
+        lunarDateText: String? = nil,
+        shortDateText: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -703,6 +709,8 @@ nonisolated struct HoloWidgetAnniversaryItem: Codable, Equatable, Identifiable {
         self.themeColorHex = themeColorHex
         self.subtitleText = subtitleText
         self.cycleProgress = cycleProgress
+        self.lunarDateText = lunarDateText
+        self.shortDateText = shortDateText
     }
 
     /// 旧版本快照缺新字段（themeColorHex 等）时按 nil 解码，不整包失败
@@ -718,6 +726,8 @@ nonisolated struct HoloWidgetAnniversaryItem: Codable, Equatable, Identifiable {
         themeColorHex = try? c.decodeIfPresent(String.self, forKey: .themeColorHex)
         subtitleText = try? c.decodeIfPresent(String.self, forKey: .subtitleText)
         cycleProgress = try? c.decodeIfPresent(Double.self, forKey: .cycleProgress)
+        lunarDateText = try? c.decodeIfPresent(String.self, forKey: .lunarDateText)
+        shortDateText = try? c.decodeIfPresent(String.self, forKey: .shortDateText)
     }
 
     var displayDays: Int { abs(days) }

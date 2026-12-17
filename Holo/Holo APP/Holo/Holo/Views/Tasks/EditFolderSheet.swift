@@ -80,13 +80,13 @@ struct EditFolderSheet: View {
         .onAppear {
             name = folder.name
         }
-        .presentationDetents([.height(200)])
-        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
+        .presentationDetents([.height(200)])
+        .presentationDragIndicator(.visible)
     }
 
     private func saveFolder() {

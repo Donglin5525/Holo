@@ -16,6 +16,8 @@ struct HoloAgentChatStatus: Equatable {
     let detail: String
     let keepsMessageStreaming: Bool
     let showsActivityIndicator: Bool
+    /// 可选结构化执行轨迹（2026-12-12 方案 A：有轨迹时渲染纸本编目脉络）
+    var executionTrace: HoloAgentExecutionTrace? = nil
 
     var messageContent: String {
         [title, detail]

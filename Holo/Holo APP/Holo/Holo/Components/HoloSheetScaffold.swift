@@ -82,7 +82,7 @@ struct HoloSheetScaffold<Content: View, PrimaryAccessory: View>: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        let base = VStack(spacing: 0) {
             sheetHeader
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -90,7 +90,19 @@ struct HoloSheetScaffold<Content: View, PrimaryAccessory: View>: View {
         .holoSheetShell()
         .background(Color.holoToolBackground.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) { primaryFooter }
-        .presentationDragIndicator(.visible)
+
+        #if os(iOS)
+        // iOS 17 SwiftUI 缺陷（2026-12-12 线上 iOS 17.5.1 实锤）：
+        // 外层调用方若在脚手架之后挂 `.unsavedChangesAlert` / `.holoBottomConfirm`（`.overlay`），
+        // 脚手架内层的 `.presentationDragIndicator` 会触发 UISheetPresentationController 布局死循环。
+        if #available(iOS 18.0, *) {
+            base.presentationDragIndicator(.visible)
+        } else {
+            base
+        }
+        #else
+        base.presentationDragIndicator(.visible)
+        #endif
     }
 
     // MARK: 头部（关闭 X 圆钮 / 标题 / 右上主操作）
@@ -185,7 +197,9 @@ struct HoloSheetScaffold<Content: View, PrimaryAccessory: View>: View {
             .padding(.top, HoloSpacing.sm)
             .padding(.bottom, HoloSpacing.sm)
             .frame(maxWidth: .infinity)
-            .background { footerBackdrop }
+            // 衬底铺到底部安全区：底栏本身落在安全区上方，衬底若只到栏底，
+            // 滚动内容会从安全区那一条透出来（2026-12-13 新建预算页 iOS 17 / 26 实锤）
+            .background { footerBackdrop.ignoresSafeArea(.container, edges: .bottom) }
         }
     }
 

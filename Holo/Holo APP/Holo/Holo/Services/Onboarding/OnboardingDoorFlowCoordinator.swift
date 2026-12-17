@@ -74,6 +74,7 @@ struct OnboardingDoorCompletion: Equatable {
 
 @MainActor
 final class OnboardingDoorFlowCoordinator: ObservableObject {
+    nonisolated deinit {}
 
     static let shared = OnboardingDoorFlowCoordinator()
 
@@ -123,11 +124,23 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         case applied = "v7_style_applied", skippedStyle = "v7_style_skipped"
         case scheduled = "v7_reminder_saved", failed = "v7_reminder_failed"
     }
+    private var journeyID = UUID()
+    private(set) var editorTrace: OnboardingEditorTrace?
+    private var journeyContext: [String: String] {
+        #if os(iOS)
+        let version = "7"
+        #else
+        let version = "6"
+        #endif
+        return ["journey": journeyID.uuidString, "version": version,
+                "entry": reopened ? "reopened" : "initial"]
+    }
+
     private var seenStages = Set<JourneyStage>()
     func measure(_ stage: JourneyStage) {
         guard HoloProductAnalytics.isOnboardingDoorUploadEnabled,
               seenStages.insert(stage).inserted else { return }
-        HoloProductAnalytics.shared.track(.onboardingDoor, ["stage": stage.rawValue, "door": "none"])
+        HoloProductAnalytics.shared.track(.onboardingDoor, journeyContext.merging(["stage": stage.rawValue, "door": "none"]) { _, new in new })
     }
 
     private(set) var reopened = false
@@ -197,6 +210,8 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
 
     private func presentDoors(reopened: Bool = false) {
         self.reopened = reopened
+        journeyID = UUID()
+        editorTrace = nil
         seenStages.removeAll()
         excerpt = ""
         createdTaskID = nil
@@ -209,7 +224,7 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         didSaveInFlightDoor = false
         step = .doors
         isPresented = true
-        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .shown, door: .none)
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .shown, door: .none, context: journeyContext)
     }
 
     // MARK: - 四扇门交互
@@ -221,7 +236,11 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         guard door != .none else { return }
         inFlightDoor = door
         didSaveInFlightDoor = false
-        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .selected, door: door)
+        var context = journeyContext
+        if door == .habit { context["prefill"] = readingExample ? "example" : "none" }
+        let trace = OnboardingEditorTrace(door: door, journey: context)
+        editorTrace = trace
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .selected, door: door, context: trace.context)
 
         switch door {
         case .thought:
@@ -242,12 +261,18 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     /// 真实新建页未保存即退出时调用（如点 × 或下拉关闭），上报 closed 并停留在首屏。
     func handleDoorPresentationDismissed(for door: HoloProductAnalytics.OnboardingDoorKind) {
         guard inFlightDoor == door else { return }
-        let wasSaved = didSaveInFlightDoor
         inFlightDoor = nil
-        didSaveInFlightDoor = false
-        if !wasSaved {
-            HoloProductAnalytics.shared.trackOnboardingDoor(stage: .closed, door: door)
-        }
+        guard !didSaveInFlightDoor else { return }
+        var fields = editorTrace?.context ?? journeyContext
+        fields["reason"] = editorTrace?.closeReason
+        editorTrace = nil
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .closed, door: door, context: fields)
+    }
+
+    // 在保存回调内同步结算，避免弹层先于异步权限检查消失，误记一次放弃。
+    func finishEditorSave() {
+        editorTrace?.record(.saved)
+        didSaveInFlightDoor = true
     }
 
     /// 真实新建页保存成功后调用：标记引导完成、决定是否展示通知说明并进入记好页。
@@ -257,6 +282,10 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     ) async {
         guard door != .none else { return }
         didSaveInFlightDoor = true
+        let fields = editorTrace?.context ?? journeyContext
+        editorTrace?.record(.saved)
+        editorTrace = nil
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .completed, door: door, context: fields)
         inFlightDoor = nil
 
         if door == .money {
@@ -273,7 +302,6 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         shouldShowNotificationPrimerOnDone = shouldShowPrimer
         step = .done(completion)
 
-        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .completed, door: door)
         #if !os(iOS)
         if shouldShowPrimer {
             notificationCoordinator.recordOnboardingPrimerShown(source: completion.notificationSource)
@@ -289,7 +317,7 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
         UserDisplayNameSettings(userDefaults: defaults).markOnboardingCompleted()
         LightweightOnboardingSettings.markCompleted(defaults: defaults)
         LightweightOnboardingSettings.setSkippedViaBrowse(true, defaults: defaults)
-        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .skipped, door: .none)
+        HoloProductAnalytics.shared.trackOnboardingDoor(stage: .skipped, door: .none, context: journeyContext)
         if showsNameStep {
             presentNameStepIfNeeded()
         } else {
@@ -382,6 +410,7 @@ final class OnboardingDoorFlowCoordinator: ObservableObject {
     }
 
     private func dismissOnboarding() {
+        editorTrace = nil
         excerpt = ""
         createdTaskID = nil
         activeDoorSheet = nil

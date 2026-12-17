@@ -92,8 +92,8 @@ struct BudgetDetailView: View {
                 }
                 compositionCard
                 statGrid
-                categoryBudgetSection
                 strictModeCard
+                categoryBudgetSection
                 if selectedAccountId != nil {
                     editBudgetButton
                 }

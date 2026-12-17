@@ -63,4 +63,9 @@ nonisolated enum HoloServerFeatureFlags {
         return value("understandingPromotionV1", localDefault: false)
         #endif
     }
+
+    /// 原生 Tool Calling 自由对话双轨开关（1.2.3+）：默认关，服务端下发 chatAgentV1 开闸或一键急停回落老 intent 轨道。
+    static var chatAgentV1: Bool {
+        value("chatAgentV1", localDefault: false)
+    }
 }

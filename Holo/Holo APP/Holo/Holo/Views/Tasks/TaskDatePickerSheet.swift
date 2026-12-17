@@ -34,6 +34,7 @@ struct TaskDatePickerSheet: View {
     @Binding var endConditionType: EndConditionType
     @Binding var repeatEndDate: Date?
     @Binding var repeatEndCount: Int
+    var strongReminderEnabled: Binding<Bool>?
 
     // MARK: - 草稿 State（弹窗内的一切改动只落这里）
 
@@ -41,6 +42,7 @@ struct TaskDatePickerSheet: View {
     @State private var draftIsAllDay: Bool
     @State private var draftHasDueDate: Bool
     @State private var draftReminders: Set<TaskReminder>
+    @State private var draftStrongReminder: Bool
     @State private var draftHasRepeat: Bool
     @State private var draftRepeatType: RepeatType
     @State private var draftSelectedWeekdays: Set<Weekday>
@@ -68,7 +70,8 @@ struct TaskDatePickerSheet: View {
         monthlyRepeatMode: Binding<MonthlyRepeatMode>,
         endConditionType: Binding<EndConditionType>,
         repeatEndDate: Binding<Date?>,
-        repeatEndCount: Binding<Int>
+        repeatEndCount: Binding<Int>,
+        strongReminderEnabled: Binding<Bool>? = nil
     ) {
         self._dueDate = dueDate
         self._isAllDay = isAllDay
@@ -84,11 +87,13 @@ struct TaskDatePickerSheet: View {
         self._endConditionType = endConditionType
         self._repeatEndDate = repeatEndDate
         self._repeatEndCount = repeatEndCount
+        self.strongReminderEnabled = strongReminderEnabled
 
         self._draftDueDate = State(initialValue: dueDate.wrappedValue)
         self._draftIsAllDay = State(initialValue: isAllDay.wrappedValue)
         self._draftHasDueDate = State(initialValue: hasDueDate.wrappedValue)
         self._draftReminders = State(initialValue: selectedReminders.wrappedValue)
+        self._draftStrongReminder = State(initialValue: strongReminderEnabled?.wrappedValue ?? false)
         self._draftHasRepeat = State(initialValue: hasRepeat.wrappedValue)
         self._draftRepeatType = State(initialValue: repeatType.wrappedValue)
         self._draftSelectedWeekdays = State(initialValue: selectedWeekdays.wrappedValue)
@@ -194,6 +199,7 @@ struct TaskDatePickerSheet: View {
         endConditionType = draftEndConditionType
         repeatEndDate = draftRepeatEndDate
         repeatEndCount = draftRepeatEndCount
+        strongReminderEnabled?.wrappedValue = draftReminders.isEmpty ? false : draftStrongReminder
         dismiss()
     }
 
@@ -283,11 +289,22 @@ struct TaskDatePickerSheet: View {
     /// 无截止日 → 绝对时刻自由添加。全天任务不给「提前15分钟」chips——全天没有截止时刻，
     /// 「提前15分钟」等于提醒在 00:00 前几分钟，语义不成立。
     private var reminderSection: some View {
-        TaskReminderEditor(
-            mode: (draftHasDueDate && !draftIsAllDay) ? .relative : .absolute,
-            anchorDate: (draftHasDueDate && draftIsAllDay) ? draftDueDate : nil,
-            reminders: $draftReminders
-        )
+        VStack(alignment: .leading, spacing: 10) {
+            TaskReminderEditor(
+                mode: (draftHasDueDate && !draftIsAllDay) ? .relative : .absolute,
+                anchorDate: (draftHasDueDate && draftIsAllDay) ? draftDueDate : nil,
+                reminders: $draftReminders
+            )
+
+            if StrongReminderScheduler.isPlatformSupported, strongReminderEnabled != nil {
+                HoloHairlineDivider()
+                StrongReminderToggleRow(
+                    isEnabled: $draftStrongReminder,
+                    isDisabled: draftReminders.isEmpty,
+                    showSummaryLink: true
+                )
+            }
+        }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(Color.holoCardBackground)

@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import UserNotifications
 @testable import Holo
 
 final class HoloProductAnalyticsTests: XCTestCase {
@@ -46,6 +47,99 @@ final class HoloProductAnalyticsTests: XCTestCase {
             buildChannel: "release",
             sessionId: sessionId
         )
+    }
+
+    // 真源 HoloBackend/src/app.js POST /v1/product/events。改任一端必须同步另一端和本文件，
+    // 禁止只改字面量迁就客户端。
+    func testProductEventsResponseContract() throws {
+        let decoder = JSONDecoder()
+        let accepted = try decoder.decode(HoloProductAnalytics.UploadResponse.self,
+            from: Data(#"{"ok":true,"accepted":3}"#.utf8))
+        XCTAssertEqual(accepted.accepted, 3)
+        XCTAssertTrue(accepted.ok)
+        let disabled = try decoder.decode(HoloProductAnalytics.UploadResponse.self,
+            from: Data(#"{"ok":true,"accepted":0,"disabled":true}"#.utf8))
+        XCTAssertEqual(disabled.disabled, true)
+        XCTAssertThrowsError(try decoder.decode(HoloProductAnalytics.UploadResponse.self,
+            from: Data(#"{"ok":true,"accepted":"3"}"#.utf8)))
+    }
+
+    func testLaunchClassificationAndOrder() throws {
+        let domain = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        func launch(_ build: String) -> [String: String] {
+            HoloProductAnalytics.launchFields(defaults: defaults, version: "1.2.3", build: build)
+        }
+        XCTAssertEqual(launch("68")["kind"], "first_observed")
+        XCTAssertEqual(launch("68")["kind"], "returning")
+        let upgrade = launch("69")
+        XCTAssertEqual(upgrade["kind"], "version_changed")
+        XCTAssertEqual(upgrade["previousBuild"], "68")
+        defaults.removePersistentDomain(forName: domain)
+        defaults.set(true, forKey: "holo.analytics.firstLaunchDone")
+        XCTAssertEqual(launch("69")["kind"], "existing_unknown")
+        let start = HoloProductAnalytics.makeEvent(.appLaunch, upgrade)
+        let root = HoloProductAnalytics.makeEvent(.appLaunch, ["stage": "root_visible"])
+        XCTAssertEqual(start.params?["launchId"], root.params?["launchId"])
+        XCTAssertNotEqual(start.id, root.id)
+        XCTAssertLessThan(try XCTUnwrap(Int(start.params?["seq"] ?? "")), try XCTUnwrap(Int(root.params?["seq"] ?? "")))
+    }
+
+    @MainActor func testOnboardingEditorTraceRetriesAndTerminalState() {
+        var entries = [[String: String]]()
+        let trace = OnboardingEditorTrace(door: .goal, journey: ["journey": "test"]) { entries.append($0) }
+        XCTAssertEqual(trace.closeReason, "before_ready")
+        trace.record(.ready)
+        trace.record(.ready)
+        XCTAssertEqual(trace.closeReason, "without_input")
+        trace.record(.input)
+        trace.record(.input)
+        XCTAssertEqual(trace.closeReason, "after_input")
+        trace.record(.save)
+        trace.record(.failed)
+        XCTAssertEqual(trace.closeReason, "after_save_attempt")
+        trace.record(.save)
+        trace.record(.saved)
+        trace.record(.background)
+        XCTAssertEqual(entries.compactMap { $0["stage"] }, ["ready", "input", "save", "failed", "save", "saved"])
+        XCTAssertEqual(entries.last?["attempt"], "2")
+        XCTAssertEqual(Set(entries.compactMap { $0["selection"] }).count, 1)
+        XCTAssertNotEqual(trace.context["selection"], OnboardingEditorTrace(door: .goal, journey: [:]).context["selection"])
+    }
+
+    @MainActor func testNotificationNoContentAndFollowupWindow() throws {
+        let content = UNMutableNotificationContent()
+        content.categoryIdentifier = TodoNotificationCategory.task
+        content.title = "不应上传"
+        let id = UUID().uuidString
+        let trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(year: 2027, month: 1, day: 1, hour: 10), repeats: false)
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        let fields = try XCTUnwrap(ReminderAnalytics.fields(request))
+        XCTAssertEqual(fields["kind"], "task")
+        XCTAssertFalse(fields.values.contains(content.title))
+        XCTAssertFalse(fields.values.contains(id))
+        let now = Date()
+        let item = ReminderFollowup(key: "test", kind: "task", openedAt: now)
+        XCTAssertFalse(item.matches(.billCreated, now: now))
+        XCTAssertFalse(item.matches(.taskCompleted, now: now.addingTimeInterval(601)))
+        ReminderFollowup.open(item)
+        XCTAssertNotNil(ReminderFollowup.consume(.taskCompleted, now: now))
+        XCTAssertNil(ReminderFollowup.consume(.taskCompleted, now: now))
+    }
+
+    func testRecoveryDedupAndLegacyBatchProtection() async {
+        let queue = makeQueue()
+        let event = makeEvent(name: "app_launch", id: "attempt")
+        await queue.append(event)
+        await queue.append(event)
+        await queue.append(makeEvent(name: "bill_created", id: "bill"))
+        let batch = await queue.prefix(10)
+        XCTAssertEqual(batch.count, 2)
+        XCTAssertEqual(HoloProductAnalytics.rejectedIDs(batch), ["attempt"])
+        let id = UUID()
+        XCTAssertNotEqual(HoloProductAnalytics.operationKey(id), id.uuidString)
+        XCTAssertEqual(HoloProductAnalytics.operationKey(id), HoloProductAnalytics.operationKey(id))
     }
 
     func testAppendPersistsAcrossQueueInstances() async {
@@ -138,6 +232,20 @@ final class HoloProductAnalyticsTests: XCTestCase {
             "notification_prompt",
             // v2.6（2026-12-05）：新手引导 V6 四扇门漏斗（后端白名单同步）
             "onboarding_door",
+            "app_launch",
+            "onboarding_editor",
+            "task_completed",
+            "task_reopened",
+            "goal_created",
+            "thought_revisited",
+            "thought_edited",
+            "health_detail_viewed",
+            "ai_action_result",
+            "notification_schedule",
+            "notification_followup",
+            "screenshot_capture",
+            // v2.8（2026-12-15）：月度积分撞线
+            "quota_exceeded",
         ]
         let actual = Set(HoloProductEventName.allCases.map(\.rawValue))
         XCTAssertEqual(actual, expected)

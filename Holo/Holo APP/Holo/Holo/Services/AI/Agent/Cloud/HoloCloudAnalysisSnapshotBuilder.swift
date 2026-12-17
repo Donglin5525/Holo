@@ -337,6 +337,126 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         return try encoder.encode(snapshot)
     }
 
+    /// 带真实读取数据清单的快照构建结果（2026-12-12 Agent 步骤外显用）。
+    struct BuildOutput: Sendable {
+        let data: Data
+        let dataSources: [HoloAgentReadDataSource]
+        let includesMemory: Bool
+        let windowLabel: String?
+    }
+
+    static func buildJSONWithSummary(
+        now: Date = Date(),
+        historyDays: Int = defaultHistoryDays,
+        maxRows: Int = maxRowsPerDataset,
+        scenario: AnalysisScenario? = nil,
+        userQuestion: String? = nil,
+        goalScope: HoloAgentGoalScope? = nil,
+        goalReview: GoalEvaluationSnapshot? = nil,
+        parentReportBrief: String? = nil
+    ) async throws -> BuildOutput {
+        let data = try await buildJSON(
+            now: now,
+            historyDays: historyDays,
+            maxRows: maxRows,
+            scenario: scenario,
+            userQuestion: userQuestion,
+            goalScope: goalScope,
+            goalReview: goalReview,
+            parentReportBrief: parentReportBrief
+        )
+        let summary = summarizeEncodedSnapshot(data, fallbackHistoryDays: historyDays, now: now)
+        return BuildOutput(
+            data: data,
+            dataSources: summary.sources,
+            includesMemory: summary.includesMemory,
+            windowLabel: summary.windowLabel
+        )
+    }
+
+    /// 从已编码的快照 JSON 提取真实可读数据清单（纯函数，便于单测）。
+    static func summarizeEncodedSnapshot(
+        _ data: Data,
+        fallbackHistoryDays: Int = defaultHistoryDays,
+        now: Date = Date()
+    ) -> (sources: [HoloAgentReadDataSource], includesMemory: Bool, windowLabel: String?) {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ([], false, nil)
+        }
+        let datasets = root["datasets"] as? [String: [String: Any]] ?? [:]
+        let profileBrief = (root["profileBrief"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let confirmedBrief = (root["confirmedKnowledgeBrief"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let includesMemory = !profileBrief.isEmpty || !confirmedBrief.isEmpty
+
+        let answerTask = root["answerTask"] as? [String: Any]
+        let timeRange = answerTask?["primaryTimeRange"] as? [String: Any]
+        let rawWindowLabel = (timeRange?["label"] as? String)?
+            .replacingOccurrences(of: "问句指定：", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let windowLabel: String?
+        if let rawWindowLabel, !rawWindowLabel.isEmpty {
+            windowLabel = rawWindowLabel
+        } else {
+            windowLabel = "近 \(fallbackHistoryDays) 天"
+        }
+
+        let catalogSpecs: [(key: String, name: String, unit: String, core: Bool)] = [
+            ("finance.transactions", String(localized: "消费与收支"), String(localized: "笔"), true),
+            ("habit.daily", String(localized: "习惯打卡"), String(localized: "条"), true),
+            ("health.daily", String(localized: "健康与睡眠摘要"), String(localized: "天日聚合"), true),
+            ("task.daily", String(localized: "任务与待办"), String(localized: "项"), false),
+            ("thought.entries", String(localized: "想法与记录"), String(localized: "条"), false),
+            ("goal.progress.daily", String(localized: "目标进度"), String(localized: "条"), false),
+            ("matter.items", String(localized: "事项进展"), String(localized: "项"), false),
+        ]
+
+        let endMonthDay = Self.shortMonthDay(now)
+        var sources: [HoloAgentReadDataSource] = []
+
+        for spec in catalogSpecs {
+            let ds = datasets[spec.key]
+            let rows = ds?["rows"] as? [[String: Any]] ?? []
+            let count = rows.count
+            if count > 0 {
+                var meta = "\(count) \(spec.unit)"
+                if let coveredFrom = ds?["coveredFrom"] as? String,
+                   let startMD = Self.shortMonthDay(fromISO: coveredFrom) {
+                    meta += " · \(startMD)–\(endMonthDay)"
+                }
+                sources.append(HoloAgentReadDataSource(
+                    key: spec.key,
+                    displayName: spec.name,
+                    metaText: meta,
+                    count: count,
+                    isMissing: false
+                ))
+            } else if spec.core {
+                sources.append(HoloAgentReadDataSource(
+                    key: spec.key,
+                    displayName: spec.name,
+                    metaText: String(localized: "暂无记录"),
+                    count: 0,
+                    isMissing: true
+                ))
+            }
+        }
+        return (sources, includesMemory, windowLabel)
+    }
+
+    private static func shortMonthDay(_ date: Date) -> String {
+        let cal = Calendar.current
+        let m = cal.component(.month, from: date)
+        let d = cal.component(.day, from: date)
+        return String(format: "%02d/%02d", m, d)
+    }
+
+    private static func shortMonthDay(fromISO iso: String) -> String? {
+        // ISO8601 前缀形如 "2026-11-12T..."
+        let parts = iso.prefix(10).split(separator: "-")
+        guard parts.count == 3 else { return nil }
+        return "\(parts[1])/\(parts[2])"
+    }
+
     // MARK: - 目标回顾（§3.3 / §6.4）
 
     /// 报告优先回答的五件事（随快照冻结进回答清单；模型逐项回答，缺证据明确说不能判断）

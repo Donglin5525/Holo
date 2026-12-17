@@ -203,22 +203,33 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         let ruleKey = Self.ruleKey(for: rule)
 
         lock.lock()
-        if let index = rulesCache.firstIndex(where: { Self.ruleKey(for: $0) == ruleKey }) {
-            rulesCache[index] = rule
-        } else {
-            rulesCache.append(rule)
+        // 同一 pattern + matchType + transactionType 只保留最新目标分类，避免冲突规则并存
+        rulesCache.removeAll {
+            $0.pattern == rule.pattern &&
+            $0.matchType == rule.matchType &&
+            $0.transactionType == rule.transactionType
         }
+        rulesCache.append(rule)
         lock.unlock()
 
         context.perform { [weak self] in
             guard let self else { return }
             let request = CategoryInductionRuleEntity.fetchRequest()
-            request.predicate = NSPredicate(format: "ruleKey == %@", ruleKey)
-            let existing = (try? self.context.fetch(request))?.first
+            request.predicate = NSPredicate(
+                format: "pattern == %@ AND matchType == %@ AND transactionType == %@",
+                rule.pattern, rule.matchType.rawValue, rule.transactionType
+            )
+            let existingRows = (try? self.context.fetch(request)) ?? []
+            let kept = existingRows.first
+            if existingRows.count > 1 {
+                for extra in existingRows.dropFirst() {
+                    self.context.delete(extra)
+                }
+            }
 
-            let row = existing ?? CategoryInductionRuleEntity(context: self.context)
-            if existing == nil {
-                row.ruleKey = ruleKey
+            let row = kept ?? CategoryInductionRuleEntity(context: self.context)
+            row.ruleKey = ruleKey
+            if kept == nil {
                 row.createdAt = rule.createdAt
             }
             row.pattern = rule.pattern
@@ -368,9 +379,9 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
 
     // MARK: - 从交易历史重建（恢复工具）
 
-    /// 扫描 AI 创建的交易（isAICreated + aiCandidate 随交易走 iCloud 恢复），
-    /// 以「AI 原始候选 → 用户最终分类」重放学习映射。
-    /// AI 猜对的不学（下次照样能猜对，学成映射只会虚胖表）。
+    /// 扫描历史交易重建学习映射：
+    /// 1. AI 创建的交易（优先取交易名称 note，其次取 aiCandidate）→ 用户最终分类；
+    /// 2. 手动交易中同一名称连续/重复归入同一分类 ≥ 2 次的稳定商户习惯。
     /// - Returns: 本次重建实际写入的映射条数（排除缓存中已有的）
     @discardableResult
     func rebuildFromTransactions() async -> Int {
@@ -386,29 +397,56 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
                 }
 
                 let request = Transaction.fetchRequest()
-                request.predicate = NSPredicate(
-                    format: "isAICreated == YES AND aiCandidate != nil AND deletedAt == nil"
-                )
+                request.predicate = NSPredicate(format: "deletedAt == nil")
+                request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: true)]
                 let transactions = (try? self.context.fetch(request)) ?? []
 
                 var entries: [String: String] = [:]
+                // 手动交易按 (type|normalizedNote) 统计目标分类出现频次
+                var manualCounts: [String: [String: Int]] = [:]
+
                 for tx in transactions {
-                    guard let candidate = tx.aiCandidate?
-                              .trimmingCharacters(in: .whitespaces), !candidate.isEmpty,
-                          let category = tx.category,
+                    guard let category = tx.category,
+                          ![FinancePendingCategory.currentName, FinancePendingCategory.legacyName].contains(category.name),
                           let names = self.resolveCategoryNames(in: self.context, category: category)
                     else { continue }
 
                     let subName = names.sub ?? names.primary
-                    let normalized = candidate.trimmingCharacters(in: .whitespaces).lowercased()
-                    guard normalized != category.name.lowercased(),
-                          normalized != subName.lowercased()
-                    else { continue }
+                    let value = "\(names.primary)|\(subName)"
+                    let trimmedNote = tx.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let trimmedCandidate = tx.aiCandidate?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-                    // primary 维度留空（重建拿不到 AI 当时的原始一级），运行时查找两级匹配可兜住
-                    let key = "\(tx.transactionType.rawValue)||\(normalized)"
-                    entries[key] = "\(names.primary)|\(subName)"
+                    if tx.isAICreated {
+                        // 优先用具体交易名称/商户名，其次回退 AI 原始候选词
+                        let anchor = !trimmedNote.isEmpty ? trimmedNote : trimmedCandidate
+                        let normalized = anchor.lowercased()
+                        guard !normalized.isEmpty,
+                              normalized != category.name.lowercased(),
+                              normalized != subName.lowercased()
+                        else { continue }
+
+                        let key = "\(tx.transactionType.rawValue)||\(normalized)"
+                        entries[key] = value
+                    } else if CategoryLearnedMapping.isEligibleManualAnchor(
+                        trimmedNote,
+                        categoryName: category.name,
+                        subName: subName
+                    ) {
+                        let key = "\(tx.transactionType.rawValue)||\(trimmedNote.lowercased())"
+                        manualCounts[key, default: [:]][value, default: 0] += 1
+                    }
                 }
+
+                // 手动交易中同一名称归入同一分类 ≥ 2 次且占主导的习惯，一并沉淀
+                for (key, targetCounts) in manualCounts where entries[key] == nil {
+                    guard let best = targetCounts.max(by: { $0.value < $1.value }),
+                          best.value >= CategoryLearnedMapping.manualRepeatThreshold else { continue }
+                    let total = targetCounts.values.reduce(0, +)
+                    if best.value * 2 >= total {
+                        entries[key] = best.key
+                    }
+                }
+
                 continuation.resume(returning: entries)
             }
         }

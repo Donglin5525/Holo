@@ -10,6 +10,18 @@
 import Foundation
 import os.log
 
+/// 云端任务生命周期接口（深度分析/追问/目标复盘/周期回放共用）。
+/// HoloCloudAnalysisService 只依赖这五个动作，测试注入假实现覆盖轮询、签收与取消分支。
+protocol HoloCloudAnalysisTaskAPI: AnyObject {
+    func start(question: String, taskType: String) async throws -> HoloCloudAnalysisClient.StartResponse
+    func uploadSnapshot(taskId: String, snapshotJSON: Data) async throws
+    func fetchStatus(taskId: String) async throws -> HoloCloudAnalysisClient.StatusResponse
+    func ackResult(taskId: String) async throws
+    func cancel(taskId: String) async throws
+}
+
+extension HoloCloudAnalysisClient: HoloCloudAnalysisTaskAPI {}
+
 @MainActor
 final class HoloCloudAnalysisClient {
 
@@ -20,11 +32,21 @@ final class HoloCloudAnalysisClient {
     }
 
     struct StatusResponse: Decodable {
+        struct StageTraceItem: Decodable, Equatable, Sendable {
+            let id: String
+            let status: String
+            let startedAt: Double?
+            let finishedAt: Double?
+            let detail: String?
+        }
+
         let status: String
         /// context_plan 阶段流（2026-09-09 方案 §5.3.6）：轮询兜底与 SSE 同一快照词表
         let stage: String?
         let stageRevision: Int?
         let stageUpdatedAt: Double?
+        /// Agent 步骤外显轨迹（2026-12-12）：后端真实步骤起止时间与非敏感计数摘要；旧后端缺失解码为 nil
+        var stageTrace: [StageTraceItem]? = nil
         let result: CloudResult?
         let failureReason: String?
 

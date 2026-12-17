@@ -199,6 +199,21 @@ struct HabitReminderDetailView: View {
                     .foregroundColor(.holoTextPrimary)
                     .lineLimit(1)
 
+                if StrongReminderScheduler.isPlatformSupported,
+                   row.habit.isRenderable,
+                   row.habit.habitReminderMode == .solo,
+                   StrongReminderStore.shared.isHabitEnabled(row.habit.id) {
+                    Text("强提醒")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.holoToolAction)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.holoToolAction.opacity(0.12))
+                        )
+                }
+
                 if let streakText = row.streakText {
                     Text("连续 \(streakText)")
                         .font(.holoCaption)
@@ -340,10 +355,15 @@ private struct HabitReminderEditSheet: View {
 
     @State private var mode: HabitReminderMode
     @State private var time: Date
+    @State private var isStrongReminder: Bool
 
     init(target: HabitReminderEditTarget) {
         self.target = target
         _mode = State(initialValue: target.habit.habitReminderMode)
+        _isStrongReminder = State(
+            initialValue: target.habit.habitReminderMode == .solo
+                && StrongReminderStore.shared.isHabitEnabled(target.habit.id)
+        )
 
         var comps = DateComponents()
         comps.hour = Int(target.habit.reminderHour)
@@ -360,6 +380,11 @@ private struct HabitReminderEditSheet: View {
                         .foregroundColor(.holoTextSecondary)
 
                     HabitReminderModePicker(mode: $mode, time: $time)
+
+                    if StrongReminderScheduler.isPlatformSupported, mode == .solo {
+                        StrongReminderToggleRow(isEnabled: $isStrongReminder)
+                            .padding(.top, HoloSpacing.sm)
+                    }
                 }
                 .padding(HoloSpacing.md)
             }
@@ -398,6 +423,10 @@ private struct HabitReminderEditSheet: View {
     }
 
     private func confirm() {
+        StrongReminderStore.shared.setHabitEnabled(
+            target.habit.id,
+            enabled: mode == .solo ? isStrongReminder : false
+        )
         let calendar = Calendar.current
         try? HabitRepository.shared.updateHabit(target.habit, updates: HabitUpdates(
             reminderMode: mode,

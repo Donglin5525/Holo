@@ -23,6 +23,7 @@ struct HoloApp: App {
     @ObservedObject private var receiptBookingPresenter = ReceiptBookingPagePresenter.shared
     /// 通知权限说明页（建完第一个习惯后）：协调器是唯一状态源，这里只负责置顶呈现
     @ObservedObject private var notificationPermission = NotificationPermissionCoordinator.shared
+    @ObservedObject private var strongReminderScheduler = StrongReminderScheduler.shared
     /// 统一即时 AI 数据处理授权弹层：首次发起 AI 功能时置顶询问，同意后自动续跑
     @ObservedObject private var aiConsentCoordinator = HoloAIConsentCoordinator.shared
 
@@ -63,6 +64,7 @@ struct HoloApp: App {
         #endif
 
         // 建模、指纹检查与升级备份在后台完成；业务页面由根部存储门等待成功后挂载。
+        HoloProductAnalytics.shared.trackLaunchAttempt(background: UIApplication.shared.applicationState == .background)
         CoreDataStack.shared.prepareIfNeeded()
 
         // 同步设置通知代理，确保冷启动时 didReceive 不被错过
@@ -258,6 +260,15 @@ struct HoloApp: App {
                         notificationPermission.updatePrimerReminderTime(hour: hour, minute: minute)
                     }
                 )
+            }
+            // iOS 26 强提醒点开后的直达闭环浮层
+            .holoTopSheet(
+                item: $strongReminderScheduler.pendingArrival,
+                onDismiss: { strongReminderScheduler.dismissArrival() }
+            ) { payload in
+                StrongReminderArrivalSheet(payload: payload) {
+                    strongReminderScheduler.dismissArrival()
+                }
             }
             // 统一即时 AI 授权弹层：任意模块发起 AI 功能未授权时置顶弹出，不与语音/工坊表单抢通道
             .holoTopSheet(
@@ -562,6 +573,7 @@ struct HoloApp: App {
             // 产品埋点：会话终点（与 .active 的 trackSessionStart 对称）+
             // 停前台定时上报 + 退后台兜底冲刷一次
             HoloProductAnalytics.shared.trackSessionEndIfNeeded()
+            OnboardingDoorFlowCoordinator.shared.editorTrace?.record(.background)
             HoloProductAnalytics.shared.endForegroundFlushLoop()
             Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
             // 2026-12-14 退役旧版后台 7 域观察调度，统一由全局画像合成在前台智能节流完成。
@@ -574,6 +586,7 @@ struct HoloApp: App {
             // 产品埋点：冷启动首激活记 cold 会话；inactive 抖动（拉下通知中心等）不重复记
             if isColdStart || lastScenePhase == .background {
                 HoloProductAnalytics.shared.trackSessionStart(cold: isColdStart)
+                HoloProductAnalytics.shared.trackRootVisible()
                 hasLoggedSession = true
             }
             HoloProductAnalytics.shared.beginForegroundFlushLoop()

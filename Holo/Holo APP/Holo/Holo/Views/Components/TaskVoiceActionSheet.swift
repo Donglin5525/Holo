@@ -217,9 +217,6 @@ struct HoloObjectVoiceSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.holoToolBackground.ignoresSafeArea())
-        .presentationBackground(Color.holoToolBackground)
-        .presentationDetents(phase == .preview ? [.medium, .large] : [.height(340), .medium])
-        .presentationDragIndicator(.visible)
         .holoBottomConfirm(
             isPresented: Binding(
                 get: { pendingConfirm != nil },
@@ -241,6 +238,9 @@ struct HoloObjectVoiceSheet: View {
                 }
             }
         }
+        .presentationBackground(Color.holoToolBackground)
+        .presentationDetents(phase == .preview ? [.medium, .large] : [.height(340), .medium])
+        .presentationDragIndicator(.visible)
         .task {
             await beginRecording()
         }
@@ -564,11 +564,8 @@ struct HoloObjectVoiceSheet: View {
     }
 
     private func requestMicPermission() async -> Bool {
-        #if os(iOS)
-        return await AVAudioApplication.requestRecordPermission()
-        #else
-        return true
-        #endif
+        // 统一走录音服务的权限入口（macOS 需显式请求麦克风授权）
+        await recordingService.requestPermission()
     }
 
     private func executeTranscript(_ text: String) {

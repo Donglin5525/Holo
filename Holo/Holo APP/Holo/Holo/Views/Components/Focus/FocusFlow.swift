@@ -14,6 +14,8 @@ struct FocusStartRequest: Identifiable {
     var binding: FocusBinding
     /// true = 不弹开始弹层，直接按上次的设置开始（习惯行 ▶ 的「智能按钮」）；false = 打开弹层可调整
     var startsImmediately = false
+    /// 可选预设分钟数（如任务破冰 5 分钟微动作）；nil 时沿用上次时长
+    var suggestedMinutes: Int? = nil
 }
 
 extension Notification.Name {
@@ -60,6 +62,11 @@ private struct FocusFlowModifier: ViewModifier {
                     engine.start(binding: binding)
                     presentSession = true
                 }
+                .onAppear {
+                    if let minutes = r.suggestedMinutes, minutes > 0 {
+                        engine.plannedMinutes = minutes
+                    }
+                }
             }
             // 「直接开始」请求不走弹层：消费掉请求，按上次设置开始并进入专注页；已有专注在进行则回到它
             .onChange(of: request?.id) { _, _ in
@@ -68,6 +75,9 @@ private struct FocusFlowModifier: ViewModifier {
                 if engine.isActive {
                     presentSession = true
                 } else {
+                    if let minutes = r.suggestedMinutes, minutes > 0 {
+                        engine.plannedMinutes = minutes
+                    }
                     engine.start(binding: r.binding)
                     presentSession = true
                 }

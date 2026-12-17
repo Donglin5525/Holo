@@ -548,7 +548,9 @@ final class HoloWidgetSnapshotService {
                 days: anniversary.daysFromToday(),
                 themeColorHex: anniversary.color,
                 subtitleText: subtitle,
-                cycleProgress: anniversary.yearlyCycleProgress
+                cycleProgress: anniversary.yearlyCycleProgress,
+                lunarDateText: anniversary.lunarPrimaryText,
+                shortDateText: Self.monthDayText(occurrence)
             )
         }
 

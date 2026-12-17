@@ -72,6 +72,15 @@ enum CategoryLearnedMapping {
     /// 手动记账同一名称归入同一分类达到此次数后自动沉淀进记忆
     static let manualRepeatThreshold = 2
 
+    /// 过于宽泛的品类/商户词，禁止作为自动包含（like）兜底，避免误伤同类其他商户
+    private static let genericLikeStopwords: Set<String> = [
+        "超市", "商店", "便利店", "小卖部", "商城", "购物", "日用", "日用品",
+        "餐厅", "饭店", "食堂", "外卖", "快餐", "餐饮", "美食", "小吃",
+        "水果", "买菜", "生鲜", "快递", "充值", "缴费", "转账", "红包",
+        "打车", "出行", "交通", "停车", "加油", "话费", "电费", "水费",
+        "医院", "药店", "理发", "电影", "酒店", "机票", "火车票"
+    ]
+
     /// 判断一段手动输入的交易名称是否适合作为自动学习锚点
     static func isEligibleManualAnchor(
         _ rawText: String,
@@ -90,9 +99,9 @@ enum CategoryLearnedMapping {
     }
 
     /// 查找学习映射
-    /// 两级匹配：精确匹配 → 归纳模式匹配
+    /// 三级匹配：精确匹配 → 包含/前缀/后缀规则（最长优先） → 具体商户名安全包含兜底（≥3字非泛词）
     /// - Parameters:
-    ///   - candidate: 待匹配的分类名称
+    ///   - candidate: 待匹配的商户名或分类候选
     ///   - type: 交易类型
     ///   - primaryCategory: 原始一级分类
     /// - Returns: (primaryCategory, subCategory) 或 nil
@@ -101,21 +110,66 @@ enum CategoryLearnedMapping {
         type: TransactionType,
         primaryCategory: String = ""
     ) -> (primary: String, sub: String)? {
+        let normalized = candidate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return nil }
+
         // 第一级：精确匹配
-        if let exact = exactLookup(candidate: candidate, type: type, primaryCategory: primaryCategory) {
+        if let exact = exactLookup(candidate: normalized, type: type, primaryCategory: primaryCategory) {
             return exact
         }
 
-        // 第二级：归纳模式匹配
-        let rules = CategoryLearningStore.shared.cachedRules().filter { $0.transactionType == type.rawValue }
-        let normalized = candidate.trimmingCharacters(in: .whitespaces).lowercased()
+        // 第二级：包含 / 开头 / 结尾规则（按关键词更长优先、手动规则优先、最新优先）
+        let rules = CategoryLearningStore.shared.cachedRules()
+            .filter { $0.transactionType == type.rawValue }
+            .sorted { lhs, rhs in
+                if lhs.pattern.count != rhs.pattern.count {
+                    return lhs.pattern.count > rhs.pattern.count
+                }
+                if lhs.isManual != rhs.isManual {
+                    return lhs.isManual
+                }
+                return lhs.createdAt > rhs.createdAt
+            }
         for rule in rules {
             if matchPattern(candidate: normalized, rule: rule) {
                 return (rule.targetPrimary, rule.targetSub)
             }
         }
 
+        // 第三级：精确映射的安全包含兜底（如已学「兴悦超市」，自动匹配「兴悦超市(高新店)」）
+        if let containsHit = safeContainsFallback(normalizedCandidate: normalized, type: type) {
+            return containsHit
+        }
+
         return nil
+    }
+
+    /// 安全包含兜底：仅对长度 ≥ 3 且不在泛词表中的具体商户/名称做「输入包含已学词」匹配，最长优先
+    private static func safeContainsFallback(
+        normalizedCandidate: String,
+        type: TransactionType
+    ) -> (primary: String, sub: String)? {
+        let all = loadAll()
+        var bestMatch: (length: Int, primary: String, sub: String)?
+
+        for (key, value) in all {
+            let keyParts = key.components(separatedBy: "|")
+            guard keyParts.count == 3, keyParts[0] == type.rawValue else { continue }
+            let mappedCandidate = keyParts[2]
+            guard mappedCandidate.count >= 3,
+                  !genericLikeStopwords.contains(mappedCandidate),
+                  normalizedCandidate.contains(mappedCandidate) else { continue }
+
+            let valueParts = value.components(separatedBy: "|")
+            guard valueParts.count == 2,
+                  !valueParts[0].isEmpty, !valueParts[1].isEmpty else { continue }
+
+            if bestMatch == nil || mappedCandidate.count > bestMatch!.length {
+                bestMatch = (mappedCandidate.count, valueParts[0], valueParts[1])
+            }
+        }
+
+        return bestMatch.map { ($0.primary, $0.sub) }
     }
 
     /// 精确匹配（原 lookup 逻辑）
@@ -302,15 +356,21 @@ enum CategoryLearnedMapping {
         let timestamp: Date
     }
 
-    /// 归纳规则（LLM 归纳出的模式）
-    struct InductionRule: Codable, Equatable {
-        let pattern: String           // 匹配模式（小写），如 "软件"
-        let matchType: MatchType      // 匹配方式
+    /// 归纳规则（LLM 归纳或用户手动创建的模式匹配规则）
+    struct InductionRule: Codable, Equatable, Identifiable {
+        let pattern: String           // 匹配模式（小写），如 "兴悦超市"
+        let matchType: MatchType      // 匹配方式（包含 / 开头 / 结尾）
         let targetPrimary: String     // 目标一级分类
         let targetSub: String         // 目标二级分类
         let transactionType: String   // 交易类型
-        let sampleCount: Int          // 基于多少样本归纳
+        let sampleCount: Int          // 0 = 用户手动创建；>=3 = AI 自动归纳
         let createdAt: Date
+
+        var id: String {
+            "\(transactionType)|\(matchType.rawValue)|\(pattern)"
+        }
+
+        var isManual: Bool { sampleCount == 0 }
 
         var transactionTypeEnum: TransactionType? {
             TransactionType(rawValue: transactionType)
@@ -531,6 +591,35 @@ enum CategoryLearnedMapping {
     }
 
     // MARK: 归纳规则管理
+
+    /// 添加或更新一条用户手动模式规则（包含 / 开头 / 结尾）
+    static func addPatternRule(
+        pattern: String,
+        matchType: MatchType,
+        type: TransactionType,
+        targetPrimary: String,
+        targetSub: String
+    ) {
+        let normalized = pattern.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty, !targetPrimary.isEmpty, !targetSub.isEmpty else { return }
+        let rule = InductionRule(
+            pattern: normalized,
+            matchType: matchType,
+            targetPrimary: targetPrimary,
+            targetSub: targetSub,
+            transactionType: type.rawValue,
+            sampleCount: 0,
+            createdAt: Date()
+        )
+        CategoryLearningStore.shared.upsertRule(rule)
+        logger.info("手动模式规则：\(matchType.rawValue) \"\(normalized)\" → \(targetPrimary)/\(targetSub)")
+    }
+
+    /// 删除指定模式规则
+    static func removePatternRule(_ rule: InductionRule) {
+        CategoryLearningStore.shared.removeRule(matching: rule)
+        logger.info("删除模式规则：\(rule.matchType.rawValue) \"\(rule.pattern)\"")
+    }
 
     /// 所有记忆规则总数（精确映射 + 包含/前后缀规则）
     static func totalRuleCount() -> Int {

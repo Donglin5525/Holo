@@ -16,6 +16,7 @@ struct SettingsPaperPage: View {
     @Environment(\.colorScheme) private var systemColorScheme
 
     let isPushed: Bool
+    var selectedRouteId: String? = nil
     let onClose: () -> Void
 
     // 行值快照（由宿主 SettingsView 异步读入后传入）
@@ -78,8 +79,10 @@ struct SettingsPaperPage: View {
                 sectionLabel("使用偏好", topPadding: 26)
                 HoloPropertyList {
                     HoloPropertyRow(title: String(localized: "外观"), value: appearanceValue, action: onOpenAppearance)
+                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "appearance"))
                         .accessibilityIdentifier("settings.appearance")
                     HoloPropertyRow(title: String(localized: "通知设置"), value: notificationValue, action: onOpenNotifications)
+                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "notifications"))
                         .accessibilityIdentifier("settings.notifications")
                     // macOS：Mac 版隐藏「我的贴纸」入口（数据与 iCloud 同步仍完整保留）
                     #if !os(macOS)
@@ -96,6 +99,7 @@ struct SettingsPaperPage: View {
                 sectionLabel("数据与同步")
                 HoloPropertyList {
                     HoloPropertyRow(title: String(localized: "iCloud 同步"), value: iCloudValue, action: onOpenICloudSync)
+                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "iCloudSync"))
                     HoloPropertyRow(
                         title: String(localized: "最近删除"),
                         value: String(localized: "30 天内"),
@@ -132,8 +136,10 @@ struct SettingsPaperPage: View {
                 sectionLabel("隐私与安全")
                 HoloPropertyList {
                     HoloPropertyRow(title: String(localized: "应用锁"), value: appLockValue, action: onOpenAppLock)
+                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "appLock"))
                         .accessibilityIdentifier("settings.appLock")
                     HoloPropertyRow(title: String(localized: "AI 数据授权"), value: aiConsentValue, action: onOpenAIConsent)
+                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "aiConsent"))
                     HoloPropertyRow(
                         title: String(localized: "不参与 AI 的想法"),
                         value: thoughtScopeValue ?? "",
@@ -160,6 +166,7 @@ struct SettingsPaperPage: View {
                 sectionLabel("AI 与记忆")
                 HoloPropertyList {
                     HoloPropertyRow(title: String(localized: "HoloAI 设置"), action: onOpenHoloAISettings)
+                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "holoAI"))
                         .accessibilityHint(Text("一个发现、记忆与周期回放"))
                     HoloPropertyRow(title: String(localized: "想法设置"), action: onOpenThoughtSettings)
                         .accessibilityHint(Text("主题、标签与智能整理"))
@@ -196,8 +203,10 @@ struct SettingsPaperPage: View {
                 sectionLabel("帮助与关于")
                 HoloPropertyList {
                     HoloPropertyRow(title: String(localized: "使用帮助"), action: onOpenHelp)
+                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "help"))
                     HoloPropertyRow(title: String(localized: "意见反馈"), action: onOpenFeedback)
                     HoloPropertyRow(title: String(localized: "关于 Holo"), value: versionValue, action: onOpenAbout)
+                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "about"))
                 }
 
                 #if DEBUG
@@ -301,5 +310,17 @@ struct SettingsPaperPage: View {
             }
         }
         .padding(.top, 20)
+    }
+}
+
+private struct SettingsSplitRowHighlight: ViewModifier {
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.holoMacSplitRowSelected(isSelected)
+        #else
+        content
+        #endif
     }
 }

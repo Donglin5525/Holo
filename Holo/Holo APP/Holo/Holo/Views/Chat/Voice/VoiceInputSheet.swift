@@ -93,9 +93,6 @@ struct VoiceInputSheet: View {
         .frame(minWidth: 420, idealWidth: 460, minHeight: 320)
         #endif
         .background((thoughtReview ? Color.holoToolBackground : Color.holoBackground).ignoresSafeArea())
-        // 内容会超出现在的高度：补全屏档，底部不再被切掉
-        .presentationDetents(thoughtReview && isTranscriptReady ? [.height(preferredSheetHeight), .large] : [.height(preferredSheetHeight), .medium, .large])
-        .presentationDragIndicator(thoughtReview && isTranscriptReady ? .visible : .hidden)
         .interactiveDismissDisabled(
             viewModel.state == .recording ||
             (isTranscriptReady && !viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -108,6 +105,9 @@ struct VoiceInputSheet: View {
             HapticManager.selection()
             viewModel.reRecord()
         }
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents(thoughtReview && isTranscriptReady ? [.height(preferredSheetHeight), .large] : [.height(preferredSheetHeight), .medium, .large])
+        .presentationDragIndicator(thoughtReview && isTranscriptReady ? .visible : .hidden)
         .task {
             #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = true

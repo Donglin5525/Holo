@@ -21,6 +21,8 @@ struct TaskDetailView: View {
     /// 新建入口传入的默认截止日期；仅用于区分自动填充和用户主动编辑。
     let defaultDueDate: Date?
     var onBack: (() -> Void)? = nil
+    /// 从「今天」积灰轻提示跳入时自动展开「帮我起个头」
+    var autoExpandStarter: Bool = false
 
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,6 +45,7 @@ struct TaskDetailView: View {
     @State private var plannedStart = Date()
     @State private var plannedEnd = Date()
     @State private var selectedReminders: Set<TaskReminder> = []
+    @State private var isStrongReminder: Bool = false
     @State private var selectedListId: UUID? = nil
 
     // ===== 弹层 =====
@@ -129,15 +132,16 @@ struct TaskDetailView: View {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "TaskDetailView")
     /// 仍存活可安全读取的现有任务（防删清单级联删/同步删后 body 读死对象非可选 UUID 触发 SIGTRAP）
-    private var liveTask: TodoTask? { existingTask.renderable }
+    private var liveTask: TodoTask? { existingTask.flatMap { $0.isRenderable ? $0 : nil } }
 
     // MARK: - Init
 
     /// 编辑/查看模式：列表卡片、搜索、看板、DeepLink 进入
-    init(task: TodoTask, repository: TodoRepository, onBack: (() -> Void)? = nil) {
+    init(task: TodoTask, repository: TodoRepository, autoExpandStarter: Bool = false, onBack: (() -> Void)? = nil) {
         self.repository = repository
         self.existingTask = task
         self.defaultDueDate = nil
+        self.autoExpandStarter = autoExpandStarter
         self.onBack = onBack
 
         _title = State(initialValue: task.title)
@@ -151,6 +155,7 @@ struct TaskDetailView: View {
             _plannedEnd = State(initialValue: task.plannedEnd ?? plannedStart.addingTimeInterval(3600))
         }
         _selectedReminders = State(initialValue: task.remindersSet)
+        _isStrongReminder = State(initialValue: StrongReminderStore.shared.isTaskEnabled(task.id))
         _selectedListId = State(initialValue: task.list?.id)
 
         if let rule = task.repeatRule {
@@ -256,6 +261,9 @@ struct TaskDetailView: View {
                                     }
                                 )
                             }
+
+                            // 帮我起个头（2026-12-13 个人小事与破拖延助理）：默认无卡行式入口
+                            taskStarterRow
 
                             // 专注（2026-12-04）：累计次数与时长、开始按钮；只对已创建的任务显示
                             if let task = liveTask {
@@ -403,8 +411,8 @@ struct TaskDetailView: View {
             .sheet(isPresented: $showVoiceActionSheet, onDismiss: {
                 syncDraftFromExistingTaskAfterVoiceEdit()
             }) {
-                if let existingTask {
-                    TaskVoiceActionSheet(taskID: existingTask.id)
+                if let task = liveTask {
+                    TaskVoiceActionSheet(taskID: task.id)
                 }
             }
             .taskVoiceUndoBanner()
@@ -435,7 +443,7 @@ struct TaskDetailView: View {
         .onChange(of: isCompletionPending) { _, pending in
             if pending {
                 taskStatus = .completed
-            } else if let task = existingTask {
+            } else if let task = liveTask {
                 if task.completed {
                     taskStatus = .completed
                 } else if task.taskStatus == .completed {
@@ -447,7 +455,7 @@ struct TaskDetailView: View {
         }
         // confirm 落库成功回执：命中当前详情任务且带计划时间段、未记录过时长 → 弹「实际用了多久」
         .onReceive(completionCoordinator.$lastConfirmed) { confirmed in
-            guard let confirmed, let task = existingTask else { return }
+            guard let confirmed, let task = liveTask else { return }
             // 只对详情页在场期间发生的确认反应（@Published 订阅会先发当前值，不吃页面打开前的旧回执）
             guard let appearedAt, confirmed.confirmedAt >= appearedAt else { return }
             guard confirmed.taskID == task.id else { return }
@@ -482,7 +490,7 @@ struct TaskDetailView: View {
             )
         }
         .sheet(isPresented: $showGoalPicker) {
-            GoalPickerSheet(currentGoalId: existingTask?.goal?.id) { goal in
+            GoalPickerSheet(currentGoalId: liveTask?.goal?.id) { goal in
                 applyGoalSelection(goal)
             }
         }
@@ -495,8 +503,8 @@ struct TaskDetailView: View {
                 plannedStart: $plannedStart,
                 plannedEnd: $plannedEnd,
                 defaultDay: hasDueDate ? dueDate : nil,
-                taskId: existingTask?.id,
-                taskTitle: title.isEmpty ? (existingTask?.title ?? "") : title,
+                taskId: liveTask?.id,
+                taskTitle: title.isEmpty ? (liveTask?.title ?? "") : title,
                 onPendingConflictMove: { move in
                     if let move { pendingConflictMove = move }
                 }
@@ -505,7 +513,7 @@ struct TaskDetailView: View {
         .sheet(isPresented: $showMoveToQuadrantSheet) {
             // 移动到象限（多视图 §6.3-10）：提交走统一动作协调器；
             // 关闭时重读两轴同步本页草稿显示
-            if let task = existingTask {
+            if let task = liveTask {
                 TaskQuadrantMoveSheet(
                     snapshot: TaskRecordSnapshot.make(from: task),
                     repository: repository,
@@ -516,13 +524,13 @@ struct TaskDetailView: View {
             }
         }
         .sheet(isPresented: $showActualDurationSheet) {
-            if let task = existingTask {
+            if let task = liveTask {
                 ActualDurationSheet(task: task, repository: repository)
             }
         }
         .sheet(isPresented: $showPostponeSheet) {
             // 面板入参用编辑态而非库值：时间弹窗里改过日期（未保存）也要立即反映
-            if let task = existingTask {
+            if let task = liveTask {
                 TaskPostponeSheet(
                     title: title.isEmpty ? task.title : title,
                     dueDate: hasDueDate ? dueDate : nil,
@@ -1240,6 +1248,12 @@ struct TaskDetailView: View {
                     // 标题被清空时不写空标题：回退原标题，其余改动照常保存
                     let finalTitle = trimmedTitle.isEmpty ? task.title : trimmedTitle
 
+                    // 强提醒开关先落本地库，随后的 updateTask → rescheduleReminders 会按新状态排期
+                    StrongReminderStore.shared.setTaskEnabled(
+                        task.id,
+                        enabled: !remindersToSave.isEmpty && isStrongReminder
+                    )
+
                     try repository.updateTask(
                         task,
                         title: finalTitle,
@@ -1272,6 +1286,10 @@ struct TaskDetailView: View {
                         plannedEnd: hasPlannedRange ? plannedEnd : nil,
                         timeWindow: editedTimeWindow ?? .unspecified
                     )
+                    if !remindersToSave.isEmpty && isStrongReminder {
+                        StrongReminderStore.shared.setTaskEnabled(newTask.id, enabled: true)
+                        repository.rescheduleRemindersIfNeeded(for: newTask)
+                    }
                     pendingConflictMove?.apply(using: repository)
 
                     // 记忆本次选择的清单，下次创建任务时默认使用
@@ -1354,7 +1372,8 @@ struct TaskDetailView: View {
             monthlyRepeatMode: $monthlyRepeatMode,
             endConditionType: $endConditionType,
             repeatEndDate: $repeatEndDate,
-            repeatEndCount: $repeatEndCount
+            repeatEndCount: $repeatEndCount,
+            strongReminderEnabled: $isStrongReminder
         )
     }
 
@@ -1750,6 +1769,37 @@ private extension TaskDetailView {
         let items = fresh.checkItems?.allObjects as? [CheckItem] ?? []
         checkItems = items.sorted { $0.order < $1.order }
         displayedChecklistProgress = checklistProgress
+    }
+
+    /// 任务详情「帮我起个头」区块（外提至 extension，减轻 body 类型推断压力）
+    @ViewBuilder
+    var taskStarterRow: some View {
+        if let task = existingTask, !task.completed {
+            TaskStarterSection(
+                task: task,
+                currentTitle: title,
+                currentNotes: description,
+                autoExpand: autoExpandStarter,
+                onQuickComplete: { toggleCompletion() },
+                onArchiveTask: { archiveTaskAndDismiss(task) }
+            )
+        }
+    }
+
+    /// 任务起头「其实不用办了」归档收起并退出详情
+    func archiveTaskAndDismiss(_ task: TodoTask) {
+        do {
+            try repository.archiveTask(task)
+            HapticManager.success()
+            if let onBack {
+                onBack()
+            } else {
+                dismiss()
+            }
+        } catch {
+            saveErrorMessage = "归档失败，请稍后重试。"
+            showSaveErrorAlert = true
+        }
     }
 }
 

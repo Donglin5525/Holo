@@ -736,10 +736,10 @@ struct HoloMemoryKnowledgeCorrectionSheet: View {
             .padding(.horizontal, HoloSpacing.page)
             .padding(.vertical, HoloSpacing.md)
         }
-        .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { requestClose() }
         .unsavedChangesAlert(isPresented: $showDiscardConfirm, onConfirmDismiss: onCancel)
+        .presentationDetents([.medium, .large])
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 isEditorFocused = true

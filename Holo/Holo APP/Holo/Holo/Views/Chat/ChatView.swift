@@ -384,8 +384,15 @@ struct ChatView: View {
             let onOpenSettings: () -> Void = {
                 activeSheet = .holoAIUserSettings
             }
+            let canShowPageTabs = consent.isGranted
+                && (viewModel.isConfigured || !viewModel.hasFinishedSetup || viewModel.didTimeoutLoadingConfig)
             ChatNavBar(
                 showsCloseButton: showsCloseButton,
+                showsPageTabs: canShowPageTabs,
+                selectedPageTab: $selectedPageTab,
+                showsReportDot: reportViewModel.hasUnreadReport,
+                onSelectReport: { switchToReportTab() },
+                onSelectChat: { reportViewModel.markHidden() },
                 onClose: {
                     viewModel.clearContinuationDraft()
                     close()
@@ -401,12 +408,14 @@ struct ChatView: View {
                 ChatUnconfiguredView(isGranted: false, onOpenConsent: { HoloAIConsentCoordinator.shared.present() })
             } else if viewModel.isConfigured || !viewModel.hasFinishedSetup || viewModel.didTimeoutLoadingConfig {
                 // 已连接、正在检查中、或检查超时：都允许先进入对话页面，避免首屏卡死
+                #if !os(macOS)
                 ChatPageTabBar(
                     selectedTab: $selectedPageTab,
                     showsReportDot: reportViewModel.hasUnreadReport,
                     onSelectReport: { switchToReportTab() },
                     onSelectChat: { reportViewModel.markHidden() }
                 )
+                #endif
                 ChatMemoryNoticeBar(
                     snapshot: memoryInboxSnapshot,
                     memoryNotice: viewModel.memoryNotice,
@@ -1354,6 +1363,11 @@ private enum ChatPageTab {
 /// 顶部导航栏：关闭 / 标题 / 设置入口（DEBUG）
 private struct ChatNavBar: View {
     var showsCloseButton: Bool = true
+    var showsPageTabs: Bool = false
+    @Binding var selectedPageTab: ChatPageTab
+    var showsReportDot: Bool = false
+    var onSelectReport: () -> Void = {}
+    var onSelectChat: () -> Void = {}
     let onClose: () -> Void
     let onOpenMemory: () -> Void
     let onOpenSettings: () -> Void
@@ -1362,7 +1376,28 @@ private struct ChatNavBar: View {
         #if os(macOS)
         if !showsCloseButton {
             HoloMacWorkspaceHeader {
-                HoloMacHeaderTitle(title: String(localized: "AI 对话"))
+                if showsPageTabs {
+                    HoloMacHeaderUnderlineTabs(
+                        items: [
+                            (ChatPageTab.chat, String(localized: "对话")),
+                            (ChatPageTab.report, showsReportDot ? String(localized: "报告 ·") : String(localized: "报告"))
+                        ],
+                        selection: Binding(
+                            get: { selectedPageTab },
+                            set: { next in
+                                selectedPageTab = next
+                                if next == .report {
+                                    onSelectReport()
+                                } else {
+                                    onSelectChat()
+                                }
+                            }
+                        ),
+                        accessibilityIdPrefix: "chat.pageTab"
+                    )
+                } else {
+                    HoloMacHeaderTitle(title: String(localized: "AI 对话"))
+                }
             } trailing: {
                 HStack(spacing: 4) {
                     HoloMacHeaderGhostButton(

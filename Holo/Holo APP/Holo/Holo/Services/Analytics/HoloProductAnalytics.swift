@@ -94,6 +94,19 @@ enum HoloProductEventName: String, CaseIterable {
     /// 引导阶段与门选择；stage=shown/selected/completed/skipped/closed，
     /// door=thought/task/money/habit/none
     case onboardingDoor = "onboarding_door"
+    // v2.7：留存分析，旧事件及其计数语义保持不变
+    case appLaunch = "app_launch"
+    case onboardingEditor = "onboarding_editor"
+    case taskCompleted = "task_completed"
+    case taskReopened = "task_reopened"
+    case goalCreated = "goal_created"
+    case thoughtRevisited = "thought_revisited"
+    case thoughtEdited = "thought_edited"
+    case healthDetailViewed = "health_detail_viewed"
+    case aiActionResult = "ai_action_result"
+    case notificationSchedule = "notification_schedule"
+    case notificationFollowup = "notification_followup"
+    case screenshotCapture = "screenshot_capture"
     // v2.8（2026-12-15）：月度积分撞线
     /// 后端因额度用尽拒绝了一次 AI 请求；quotaType=额度类型（credits/vision/asr…），
     /// tier=free/plus，period=额度周期，used/limit/remaining=后端下发的用量，
@@ -167,6 +180,7 @@ nonisolated actor HoloProductEventQueue {
 
     func append(_ event: HoloProductPendingEvent) {
         loadIfNeeded()
+        guard !events.contains(where: { $0.id == event.id }) else { return }
         events.append(event)
         if events.count > maxQueuedEvents {
             events.removeFirst(events.count - maxQueuedEvents)
@@ -429,6 +443,10 @@ nonisolated final class HoloProductAnalytics {
         self.apiClient = apiClient
         self.deviceIdProvider = deviceIdProvider
         self.queue = queue
+        NotificationCenter.default.addObserver(forName: .holoGoalCreated, object: nil, queue: nil) { [queue] note in
+            let manual = note.userInfo?["manual"] as? Bool == true
+            Self.enqueueEvent(.goalCreated, ["source": manual ? "manual" : "assisted"], into: queue)
+        }
         // 习惯打卡/新建事件总线：HabitRepository 被主 App 与小组件两 target 共享编译，
         // 仓库层只能发通知不能直接引用本类（见 HabitRepository 通知定义处注释）
         NotificationCenter.default.addObserver(
@@ -497,16 +515,59 @@ nonisolated final class HoloProductAnalytics {
         into queue: HoloProductEventQueue
     ) {
         guard Self.isCollecting else { return }
-        let event = HoloProductPendingEvent(
+        let event = makeEvent(name, params)
+        let followup = ReminderFollowup.consume(name).map {
+            makeEvent(.notificationFollowup, ["reminder": $0.key, "kind": $0.kind, "event": name.rawValue])
+        }
+        Task {
+            await queue.append(event)
+            if let followup { await queue.append(followup) }
+        }
+    }
+
+    static func makeEvent(_ name: HoloProductEventName, _ params: [String: String]) -> HoloProductPendingEvent {
+        var fields = params
+        fields["launchId"] = launchID
+        fields["seq"] = String(sequence.withLock { $0 += 1; return $0 })
+        return HoloProductPendingEvent(
             id: UUID().uuidString,
             name: name.rawValue,
             timestampMs: Int64(Date().timeIntervalSince1970 * 1000),
-            params: params.isEmpty ? nil : params,
+            params: fields,
             appVersion: Self.appVersion,
             buildChannel: Self.buildChannel,
             sessionId: HoloAnalyticsSession.currentId
         )
-        Task { await queue.append(event) }
+    }
+
+    static let launchID = UUID().uuidString
+    private static let sequence = OSAllocatedUnfairLock(initialState: 0)
+    @MainActor private var didStartLaunch = false
+    @MainActor private var didShowRoot = false
+
+    // 先留轻量启动凭据。若在队列写盘前异常退出，下次按原编号、原时间补报。
+    @MainActor func trackLaunchAttempt(background: Bool) {
+        guard Self.isCollecting, !didStartLaunch else { return }
+        didStartLaunch = true
+        let defaults = UserDefaults.standard
+        let key = "holo.analytics.launch.pending"
+        let prior = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(HoloProductPendingEvent.self, from: $0) }
+        var fields = Self.launchFields(defaults: defaults, version: Self.appVersion, build: Self.buildNumber)
+        fields["state"] = background ? "background" : "foreground_candidate"
+        let attempt = Self.makeEvent(.appLaunch, fields)
+        defaults.set(try? JSONEncoder().encode(attempt), forKey: key)
+        Task {
+            if let prior { await queue.append(prior) }
+            await queue.append(attempt)
+            defaults.removeObject(forKey: key)
+            await uploadIfNeeded()
+        }
+    }
+
+    @MainActor func trackRootVisible() {
+        guard didStartLaunch, !didShowRoot else { return }
+        didShowRoot = true
+        track(.appLaunch, ["stage": "root_visible"])
     }
 
     /// 首次启动事件（进程内每次冷启动检查一次 UserDefaults once 标记）
@@ -520,7 +581,9 @@ nonisolated final class HoloProductAnalytics {
     /// 每次会话同时开启新的分析会话 ID（前后端链路关联键，见 HoloAnalyticsSession）。
     func trackSessionStart(cold: Bool) {
         _ = HoloAnalyticsSession.beginNew()
-        track(.appSessionStart, ["trigger": cold ? "cold" : "foreground"])
+        track(.appSessionStart, ["trigger": cold ? "cold" : "foreground",
+                                 "osVersion": Self.diagnosticOSVersion, "build": Self.buildNumber,
+                                 "model": Self.diagnosticDeviceModel])
     }
 
     /// 会话终点（v2.4）：scenePhase 进后台时补记本次前台会话时长，与 trackSessionStart 对称。
@@ -530,6 +593,7 @@ nonisolated final class HoloProductAnalytics {
         guard let startedAt = HoloAnalyticsSession.consumeStartedAt() else { return }
         let duration = max(0, Int(Date().timeIntervalSince(startedAt)))
         track(.appSessionEnd, ["duration": String(duration)])
+        ReminderFollowup.open(nil)
     }
 
     // MARK: - 通知设置行开关（v2.4）
@@ -578,9 +642,9 @@ nonisolated final class HoloProductAnalytics {
     }
 
     /// 记录新手引导四扇门漏斗事件；受 `isOnboardingDoorUploadEnabled` 总开关保护。
-    func trackOnboardingDoor(stage: OnboardingDoorStage, door: OnboardingDoorKind) {
+    func trackOnboardingDoor(stage: OnboardingDoorStage, door: OnboardingDoorKind, context: [String: String] = [:]) {
         guard Self.isOnboardingDoorUploadEnabled else { return }
-        track(.onboardingDoor, ["stage": stage.rawValue, "door": door.rawValue])
+        track(.onboardingDoor, ["stage": stage.rawValue, "door": door.rawValue].merging(context) { old, _ in old })
     }
 
     // MARK: - 推送权限状态快照（v2.2）
@@ -660,9 +724,11 @@ nonisolated final class HoloProductAnalytics {
                 // 4xx（旧后端白名单拒收新事件名等）= 本批永久失败：丢弃防毒丸重试；
                 // 401/429/网络/5xx 保留，下次前台化续传
                 if Self.isPermanentClientError(error) {
-                    await queue.remove(ids: Set(batch.map(\.id)))
-                    logger.error("埋点上报被 4xx 拒绝，丢弃本批：\(error.errorDescription ?? "", privacy: .public)")
-                    await trackFlushFailureOnce(reason: "4xx", dropped: batch.count)
+                    let dropped = Self.rejectedIDs(batch)
+                    await queue.remove(ids: dropped)
+                    logger.error("埋点上报被 4xx 拒绝，丢弃 \(dropped.count) 条")
+                    await trackFlushFailureOnce(reason: "4xx", dropped: dropped.count)
+                    if dropped.count < batch.count { continue }
                 } else {
                     logger.error("埋点上报失败（下次前台化重试）：\(String(describing: error), privacy: .public)")
                     await trackFlushFailureOnce(reason: "network", dropped: 0)
@@ -699,6 +765,26 @@ nonisolated final class HoloProductAnalytics {
         ])
     }
 
+    // 灰度期间旧网关会整批拒绝未识别的名称。仅剔除新字典部分，保留旧漏斗重试。
+    static func rejectedIDs(_ batch: [HoloProductPendingEvent]) -> Set<String> {
+        let added: Set<String> = [
+            HoloProductEventName.appLaunch.rawValue,
+            HoloProductEventName.onboardingEditor.rawValue,
+            HoloProductEventName.taskCompleted.rawValue,
+            HoloProductEventName.taskReopened.rawValue,
+            HoloProductEventName.goalCreated.rawValue,
+            HoloProductEventName.thoughtRevisited.rawValue,
+            HoloProductEventName.thoughtEdited.rawValue,
+            HoloProductEventName.healthDetailViewed.rawValue,
+            HoloProductEventName.aiActionResult.rawValue,
+            HoloProductEventName.notificationSchedule.rawValue,
+            HoloProductEventName.notificationFollowup.rawValue,
+            HoloProductEventName.screenshotCapture.rawValue,
+        ]
+        let recent = batch.filter { added.contains($0.name) }
+        return Set((recent.isEmpty ? batch : recent).map(\.id))
+    }
+
     private static func isPermanentClientError(_ error: APIError) -> Bool {
         let statusCode: Int
         switch error {
@@ -717,7 +803,7 @@ nonisolated final class HoloProductAnalytics {
 
     // MARK: - 诊断报告上报（2026-12-10 闪退上报）
 
-    /// 机型标识（如 iPhone17,1）与系统版本：产品事件不带这两项，诊断报告必须带——
+    /// 启动与诊断使用相同机型标识（如 iPhone17,1）与系统版本。
     /// 「只有某机型 / 某系统版本崩」靠它们才能看出来。
     static var diagnosticDeviceModel: String {
         var systemInfo = utsname()
@@ -838,7 +924,7 @@ nonisolated final class HoloProductAnalytics {
         let disabled: Bool?
     }
 
-    private struct UploadResponse: Decodable {
+    struct UploadResponse: Decodable {
         let ok: Bool
         let accepted: Int?
         let disabled: Bool?

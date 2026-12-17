@@ -491,6 +491,7 @@ struct MacRichTextEditor: NSViewRepresentable {
         context.coordinator.refreshTypingAttributes(for: textView)
         context.coordinator.observeScrollViewClipView(scrollView)
         context.coordinator.observeDocumentHeight(of: textView)
+        context.coordinator.observeStorageGeneration(of: textView)
 
         if initialRichJSON != nil, canonicalMarkdown != text {
             let coordinator = context.coordinator
@@ -527,7 +528,11 @@ struct MacRichTextEditor: NSViewRepresentable {
         DispatchQueue.main.async { [weak textView] in
             guard let textView, textView.window != nil else { return }
             MainActor.assumeIsolated {
-                context.coordinator.onDocumentHeightChange?(Coordinator.documentHeight(of: textView))
+                // 只有展示区宽度变了才会重新换行；每次 updateNSView 都量一遍高度是纯浪费
+                let width = textView.bounds.width
+                guard width != context.coordinator.lastHeightProbeWidth else { return }
+                context.coordinator.lastHeightProbeWidth = width
+                context.coordinator.reportDocumentHeight(of: textView)
             }
         }
 
@@ -676,6 +681,14 @@ extension MacRichTextEditor {
 
         private var placeholderLabel: NSTextField?
         private var clipViewObserver: NSObjectProtocol?
+        /// 正文存储的编辑代数：任何字符/属性改动（含程序化改动）都会 +1，用于缓存整篇扫描结果
+        private var storageGeneration = 0
+        private var storageObserver: NSObjectProtocol?
+        private weak var liveStorage: NSTextStorage?
+        private var taskSpanCache: (generation: Int, spans: [TaskSourceSpan])?
+        /// 最近一次上报给宿主的正文高度（去重，避免每次按键都触发宿主状态写入）
+        private var lastReportedDocumentHeight: CGFloat = -1
+        var lastHeightProbeWidth: CGFloat = -1
         /// 正文文档高度（随内容增减 / 换行）变化的观察者
         private var documentHeightObserver: NSObjectProtocol?
 
@@ -701,6 +714,9 @@ extension MacRichTextEditor {
             }
             if let documentHeightObserver {
                 NotificationCenter.default.removeObserver(documentHeightObserver)
+            }
+            if let storageObserver {
+                NotificationCenter.default.removeObserver(storageObserver)
             }
         }
 
@@ -810,8 +826,9 @@ extension MacRichTextEditor {
             lastSelectionLocation = textView.selectedRange().location
             syncMarkdown(from: textView)
             updateTriggerState(textView)
+            reportCaretRect(textView)
             refreshTypingAttributes(for: textView)
-            onDocumentHeightChange?(Self.documentHeight(of: textView))
+            reportDocumentHeight(of: textView)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -903,7 +920,7 @@ extension MacRichTextEditor {
             }
             let handled = handleBlockSpaceTrigger(in: textView, insertLocation: selection.location, taskId: taskId)
             if handled {
-                onDocumentHeightChange?(Self.documentHeight(of: textView))
+                reportDocumentHeight(of: textView)
             }
             return handled
         }
@@ -919,7 +936,7 @@ extension MacRichTextEditor {
             }
             let handled = handleReturnKey(in: textView, affectedRange: selection, taskId: taskId)
             if handled {
-                onDocumentHeightChange?(Self.documentHeight(of: textView))
+                reportDocumentHeight(of: textView)
             }
             return handled
         }
@@ -928,7 +945,7 @@ extension MacRichTextEditor {
             guard !isProgrammaticChange, !textView.hasMarkedText() else { return false }
             let handled = handleBackspaceCommand(in: textView)
             if handled {
-                onDocumentHeightChange?(Self.documentHeight(of: textView))
+                reportDocumentHeight(of: textView)
             }
             return handled
         }
@@ -973,7 +990,7 @@ extension MacRichTextEditor {
             insertPlain(char, on: textView)
             syncMarkdown(from: textView)
             updateTriggerState(textView)
-            onDocumentHeightChange?(Self.documentHeight(of: textView))
+            reportDocumentHeight(of: textView)
             return true
         }
 
@@ -1090,6 +1107,26 @@ extension MacRichTextEditor {
             return used + inset * 2
         }
 
+        /// 去重上报：高度没变（绝大多数按键）就不打扰宿主，省掉一次 SwiftUI 状态写入
+        func reportDocumentHeight(of textView: NSTextView) {
+            let height = Self.documentHeight(of: textView)
+            guard abs(height - lastReportedDocumentHeight) > 0.5 else { return }
+            lastReportedDocumentHeight = height
+            onDocumentHeightChange?(height)
+        }
+
+        /// 监听存储编辑代数，给整篇扫描类结果（任务来源区间）做缓存失效
+        func observeStorageGeneration(of textView: NSTextView) {
+            liveStorage = textView.editorStorage
+            storageObserver = NotificationCenter.default.addObserver(
+                forName: NSTextStorage.didProcessEditingNotification,
+                object: textView.editorStorage,
+                queue: nil
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.storageGeneration += 1 }
+            }
+        }
+
         /// 正文高度变化即上报：frame 变化（内容增减 / 重新换行）与每次输入后各报一次
         func observeDocumentHeight(of textView: NSTextView) {
             textView.postsFrameChangedNotifications = true
@@ -1099,13 +1136,16 @@ extension MacRichTextEditor {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.onDocumentHeightChange?(Self.documentHeight(of: textView))
+                    self?.reportDocumentHeight(of: textView)
                 }
             }
-            onDocumentHeightChange?(Self.documentHeight(of: textView))
+            reportDocumentHeight(of: textView)
         }
 
         func reportCaretRect(_ textView: NSTextView) {
+            // caretRect 只用来给 #/@ 联想面板定位；面板没开时每个字符都做一次
+            // firstRect（强制排版）+ 写绑定（整页重算）纯属浪费
+            guard activeTrigger != nil else { return }
             caretRect = Self.rectInViewContainer(
                 NSRange(location: min(textView.selectedRange().location, textView.editorStorage.length), length: 0),
                 of: textView)
@@ -1454,7 +1494,26 @@ extension MacRichTextEditor {
         }
 
         private func taskSourceSpans(in attributedText: NSAttributedString) -> [TaskSourceSpan] {
-            MarkdownTextView.tokenRanges(in: attributedText).compactMap { markerRange in
+            // 每次按键会被调用 5~6 次且都是整篇扫描：对实时正文按编辑代数缓存
+            let isLiveStorage = (attributedText as? NSTextStorage).map { $0 === liveStorage } ?? false
+            if isLiveStorage, let cache = taskSpanCache, cache.generation == storageGeneration {
+                return cache.spans
+            }
+            let spans = computeTaskSourceSpans(in: attributedText)
+            if isLiveStorage { taskSpanCache = (storageGeneration, spans) }
+            return spans
+        }
+
+        private func computeTaskSourceSpans(in attributedText: NSAttributedString) -> [TaskSourceSpan] {
+            // 任务标记必带 holoTaskId；整篇都没有该属性（绝大多数想法）就不必逐 run 解析 Token
+            var hasTaskId = false
+            attributedText.enumerateAttribute(
+                .holoTaskId, in: NSRange(location: 0, length: attributedText.length), options: []
+            ) { value, _, stop in
+                if value != nil { hasTaskId = true; stop.pointee = true }
+            }
+            guard hasTaskId else { return [] }
+            return MarkdownTextView.tokenRanges(in: attributedText).compactMap { markerRange in
                 guard markerRange.location < attributedText.length,
                       attributedText.attribute(
                         .holoTokenType, at: markerRange.location, effectiveRange: nil
@@ -1539,8 +1598,12 @@ extension MacRichTextEditor {
             let adjusted = NSRange(
                 location: max(0, previousSelection.location - removedBeforeCaret),
                 length: previousSelection.length)
-            textView.setSelectedRange(MarkdownTextView.clampedRange(
-                adjusted, for: textView.editorStorage.length))
+            let clampedSelection = MarkdownTextView.clampedRange(
+                adjusted, for: textView.editorStorage.length)
+            // 绝大多数按键没有删任何空标记：重设同一选区只会白白多触发一轮选区回调
+            if clampedSelection != previousSelection {
+                textView.setSelectedRange(clampedSelection)
+            }
             lastSelectionLocation = textView.selectedRange().location
         }
 
@@ -2423,7 +2486,7 @@ extension MacRichTextEditor {
                 }
             }
 
-            formatState = TypingFormatState(
+            let newFormatState = TypingFormatState(
                 isBold: (typingAttributes[.holoBold] as? Bool) == true,
                 isItalic: (typingAttributes[.holoItalic] as? Bool) == true,
                 isUnderline: (typingAttributes[.holoUnderline] as? Bool) == true,
@@ -2434,6 +2497,10 @@ extension MacRichTextEditor {
                 activeListKind: activeListKind,
                 isBlockquote: isBlockquote
             )
+            // 光标在同一格式里连续打字时状态不变：不写绑定，免得每个字符都让宿主整页重算
+            if formatState != newFormatState {
+                formatState = newFormatState
+            }
         }
 
         // MARK: - 行内格式（修多 run 串味 + 粘滞修复）

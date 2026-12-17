@@ -336,3 +336,53 @@ struct HoloErrorState: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+// MARK: - 日期选项弹层
+
+/// 日期选项弹层（2026-12-13 页面风格统一样板间设立；T2 选项弹层的日期版）：
+/// 统一弹层头 + 右上「今天」+ 图形日历 + 贴底「完成」。与截图记账的
+/// `ReceiptReviewDatePickerSheet` 同构，新页面一律用这一个。
+struct HoloDateOptionSheet: View {
+    let title: String
+    @Binding var date: Date
+    @Environment(\.dismiss) private var dismiss
+    @State private var draftDate: Date
+
+    init(_ title: String, date: Binding<Date>) {
+        self.title = title
+        self._date = date
+        self._draftDate = State(initialValue: date.wrappedValue)
+    }
+
+    var body: some View {
+        HoloSheetScaffold(
+            title: title,
+            onClose: { dismiss() },
+            trailingTitle: String(localized: "今天"),
+            trailingAction: {
+                withAnimation(HoloAnimation.standard) {
+                    draftDate = Date()
+                }
+            },
+            primaryTitle: String(localized: "完成"),
+            primaryAction: {
+                date = draftDate
+                dismiss()
+            },
+            footerShowsDivider: false
+        ) {
+            ScrollView(showsIndicators: false) {
+                DatePicker("", selection: $draftDate, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.top, HoloSpacing.sm)
+                    .padding(.bottom, HoloSpacing.sm)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .presentationDetents([.height(520), .large])
+    }
+}

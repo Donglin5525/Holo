@@ -501,31 +501,37 @@ struct MacThoughtsWorkspaceView: View {
 
     private var streamHeader: some View {
         HoloMacWorkspaceHeader {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 if effectiveContentWidth >= 760 {
-                    HoloMacHeaderIconButton(
-                        systemName: "sidebar.leading",
-                        title: shouldShowScopeTree ? String(localized: "隐藏目录栏") : String(localized: "显示目录栏"),
-                        isActive: shouldShowScopeTree
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "目录"),
+                        systemName: "list.bullet.indent",
+                        foregroundColor: shouldShowScopeTree ? .holoToolText : .holoToolTextSecondary
                     ) {
                         withAnimation(HoloAnimation.snappy) {
                             isScopeTreeVisible.toggle()
                         }
                     }
+                    .help(shouldShowScopeTree ? String(localized: "隐藏想法目录") : String(localized: "显示想法目录"))
                 } else {
-                    HoloMacHeaderIconButton(
-                        systemName: "sidebar.leading",
-                        title: String(localized: "切换想法目录"),
-                        isActive: showNarrowScopePopover
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "目录"),
+                        systemName: "list.bullet.indent",
+                        foregroundColor: showNarrowScopePopover ? .holoToolText : .holoToolTextSecondary
                     ) {
                         showNarrowScopePopover.toggle()
                     }
+                    .help(String(localized: "切换想法目录"))
                     .popover(isPresented: $showNarrowScopePopover, arrowEdge: .bottom) {
                         MacThoughtsSidebar(model: model)
                             .frame(width: 240, height: 420)
                             .background(Color.holoToolBackground)
                     }
                 }
+
+                Rectangle()
+                    .fill(Color.holoToolBorder)
+                    .frame(width: 0.5, height: 14)
 
                 HoloMacHeaderTitle(
                     title: scopeTitle,
@@ -1358,40 +1364,42 @@ private struct MacThoughtFeedCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            cardHeader
-            tagAndTopicRow
-            bodyContent
-            photoGrid
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if thought.appearanceStyle == .plain {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.holoToolSurface)
-            } else {
-                ThoughtStationeryBackground(style: thought.appearanceStyle)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        if thought.isRenderable {
+            VStack(alignment: .leading, spacing: 10) {
+                cardHeader
+                tagAndTopicRow
+                bodyContent
+                photoGrid
             }
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(
-                    isHovering ? Color.holoToolText.opacity(0.18) : Color.holoToolBorder,
-                    lineWidth: 0.5
-                )
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture {
-            onBeginEdit()
-        }
-        .onHover { hovering in
-            isHovering = hovering
-        }
-        .contextMenu {
-            cardMenuItems
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if thought.appearanceStyle == .plain {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.holoToolSurface)
+                } else {
+                    ThoughtStationeryBackground(style: thought.appearanceStyle)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        isHovering ? Color.holoToolText.opacity(0.18) : Color.holoToolBorder,
+                        lineWidth: 0.5
+                    )
+            )
+            .contentShape(Rectangle())
+            .onTapGesture {
+                onBeginEdit()
+            }
+            .onHover { hovering in
+                isHovering = hovering
+            }
+            .contextMenu {
+                cardMenuItems
+            }
         }
     }
 

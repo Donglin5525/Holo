@@ -525,6 +525,7 @@ class TodoRepository: ObservableObject {
     @discardableResult
     func toggleTaskCompletion(_ task: TodoTask) throws -> Bool {
         let becameCompleted = try TodoCompletionCore.toggle(task, in: context, sourceSurface: "app.repository")
+        HoloProductAnalytics.shared.track(becameCompleted ? .taskCompleted : .taskReopened)
         loadActiveTasks()
         notifyDataChange()
 
@@ -539,7 +540,9 @@ class TodoRepository: ObservableObject {
 
     /// 完成任务
     func completeTask(_ task: TodoTask) throws {
+        let wasCompleted = task.completed
         try TodoCompletionCore.complete(task, in: context, sourceSurface: "app.repository")
+        if !wasCompleted { HoloProductAnalytics.shared.track(.taskCompleted) }
         loadActiveTasks()
         notifyDataChange()
         notifyTaskChange(.completed, taskId: task.id)
@@ -549,7 +552,9 @@ class TodoRepository: ObservableObject {
 
     /// 取消完成任务
     func uncompleteTask(_ task: TodoTask) throws {
+        let wasCompleted = task.completed
         try TodoCompletionCore.uncomplete(task, in: context)
+        if wasCompleted { HoloProductAnalytics.shared.track(.taskReopened) }
         loadActiveTasks()
         notifyDataChange()
 
@@ -574,7 +579,9 @@ class TodoRepository: ObservableObject {
     /// - Returns: 是否生成了下一个任务实例
     @discardableResult
     func completeRepeatingTask(_ task: TodoTask) throws -> Bool {
+        let wasCompleted = task.completed
         let nextTask = try TodoCompletionCore.completeRepeating(task, in: context)
+        if !wasCompleted { HoloProductAnalytics.shared.track(.taskCompleted) }
         loadActiveTasks()
         notifyDataChange()
 

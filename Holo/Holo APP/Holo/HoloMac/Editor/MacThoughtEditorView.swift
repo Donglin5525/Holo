@@ -173,6 +173,10 @@ struct MacThoughtEditorView: View {
     @State private var isUploadingPendingImages = false
     @State private var editingAttachments: [ThoughtAttachmentGridItem] = []
     @State private var showImagePicker = false
+    // 语音输入（与 iOS ThoughtEditorView 同一套 VoiceInputSheet 与智能总结开关）
+    @State private var showVoiceInput = false
+    @State private var pendingVoiceTranscriptToInsert: VoiceTranscriptSubmission? = nil
+    @AppStorage("com.holo.thought.voice.smartSummary.enabled") private var smartSummaryEnabled: Bool = true
     @State private var showAttachmentGallery = false
     @State private var galleryStartIndex = 0
 
@@ -203,7 +207,10 @@ struct MacThoughtEditorView: View {
 
     /// 是否有实质内容：文字非空或已有图片（纯图片想法同样合法）
     private var hasContent: Bool {
-        let hasText = !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // 找到第一个非空白字符即停，不再每次重绘都把整篇正文复制一遍去 trim
+        let hasText = content.unicodeScalars.contains {
+            !CharacterSet.whitespacesAndNewlines.contains($0)
+        }
         return hasText || !pendingImageItems.isEmpty || !editingAttachments.isEmpty
     }
 
@@ -289,7 +296,7 @@ struct MacThoughtEditorView: View {
                 Self.logger.error("选择图片失败：\(error.localizedDescription)")
             }
         }
-        .sheet(item: unifiedEditorSheetBinding) { sheet in
+        .sheet(item: unifiedEditorSheetBinding, onDismiss: insertPendingVoiceTranscript) { sheet in
             unifiedEditorSheetContent(sheet)
                 .buttonStyle(.plain)
         }
@@ -405,6 +412,7 @@ struct MacThoughtEditorView: View {
                 },
                 onOpenStyle: { showStylePicker = true },
                 onSelectMood: { mood in selectedMood = mood },
+                onVoiceInput: { showVoiceInput = true },
                 onCancel: { cancelCompactEdit() },
                 onSubmit: { submitCompactCard() }
             )
@@ -496,6 +504,7 @@ struct MacThoughtEditorView: View {
                 onAction: { action in
                     pendingEditorAction = action
                 },
+                onVoiceInput: { showVoiceInput = true },
                 onSaveOrDone: {
                     if isInlineWorkspace {
                         saveInlineNow()
@@ -1685,6 +1694,7 @@ private struct MacThoughtEditorHeader: View {
     let onOpenStyle: () -> Void
     let onPickImage: () -> Void
     let onAction: (MarkdownEditorAction) -> Void
+    let onVoiceInput: () -> Void
     let onSaveOrDone: () -> Void
     let onClose: (() -> Void)?
     let onArchive: () -> Void
@@ -1813,6 +1823,20 @@ private struct MacThoughtEditorHeader: View {
             .holoHover()
             .help(String(localized: "插入图片"))
 
+            // 语音输入
+            Button(action: onVoiceInput) {
+                Image(systemName: "mic")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .holoHover()
+            .help(String(localized: "语音输入"))
+            .accessibilityLabel(String(localized: "语音输入"))
+            .accessibilityIdentifier("mac.thoughtEditor.voiceButton")
+
             // Aa 格式工具条开关
             Button {
                 withAnimation(HoloAnimation.quick) {
@@ -1934,6 +1958,7 @@ private struct MacThoughtCompactFooterBar: View {
     let onPickImage: () -> Void
     let onOpenStyle: () -> Void
     let onSelectMood: (ThoughtMoodType?) -> Void
+    let onVoiceInput: () -> Void
     let onCancel: () -> Void
     let onSubmit: () -> Void
 
@@ -1945,6 +1970,10 @@ private struct MacThoughtCompactFooterBar: View {
             iconButton("photo", help: String(localized: "插入图片")) {
                 onPickImage()
             }
+            iconButton("mic", help: String(localized: "语音输入")) {
+                onVoiceInput()
+            }
+            .accessibilityIdentifier("mac.thoughtCompact.voiceButton")
             Button(action: onOpenStyle) {
                 HStack(spacing: 3) {
                     ThoughtStyleSignature(style: selectedStyle)
@@ -2121,12 +2150,14 @@ private extension MacThoughtEditorView {
     enum MacEditorUnifiedSheet: Identifiable {
         case stylePicker
         case attachmentGallery
+        case voiceInput
         case taskExtraction(MacTaskExtractionRequest)
 
         var id: String {
             switch self {
             case .stylePicker: return "stylePicker"
             case .attachmentGallery: return "attachmentGallery"
+            case .voiceInput: return "voiceInput"
             case .taskExtraction(let req): return "taskExtraction-\(req.id)"
             }
         }
@@ -2137,6 +2168,7 @@ private extension MacThoughtEditorView {
             get: {
                 if showStylePicker { return .stylePicker }
                 if showAttachmentGallery { return .attachmentGallery }
+                if showVoiceInput { return .voiceInput }
                 if let req = taskExtractionRequest { return .taskExtraction(req) }
                 return nil
             },
@@ -2144,9 +2176,51 @@ private extension MacThoughtEditorView {
                 guard newValue == nil else { return }
                 if showStylePicker { showStylePicker = false; return }
                 if showAttachmentGallery { showAttachmentGallery = false; return }
+                if showVoiceInput { showVoiceInput = false; return }
                 if taskExtractionRequest != nil { taskExtractionRequest = nil; return }
             }
         )
+    }
+
+    /// 与 iOS ThoughtEditorView 同口径：开启智能总结且想法未被排除出 AI 时走总结审阅，否则直接插入原文
+    @ViewBuilder
+    var voiceInputSheet: some View {
+        let aiExcluded = currentThoughtObject.map { ThoughtAIAudience.isExcluded($0) } ?? false
+        if smartSummaryEnabled && !aiExcluded {
+            VoiceInputSheet(
+                thoughtReview: true,
+                speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .thought),
+                postProcessor: ThoughtVoiceSummaryProcessor()
+            ) { draft in
+                pendingVoiceTranscriptToInsert = draft
+                showVoiceInput = false
+            }
+        } else {
+            VoiceInputSheet(
+                speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .thought),
+                readySubtitle: String(localized: "确认后插入到想法内容"),
+                submitButtonTitle: String(localized: "插入"),
+                transcriptFormatter: { transcript in
+                    ThoughtVoiceTranscriptInsertion.makeInsertionText(
+                        transcript: transcript,
+                        currentContent: content,
+                        selectedRange: NSRange(location: content.count, length: 0)
+                    )
+                }
+            ) { transcript in
+                pendingVoiceTranscriptToInsert = VoiceTranscriptSubmission(text: transcript, originalToRestore: nil)
+                showVoiceInput = false
+            }
+        }
+    }
+
+    /// sheet 完全收起后再把转写交给编辑器（与 iOS 一致：dismiss 与数据处理解耦）
+    func insertPendingVoiceTranscript() {
+        guard let draft = pendingVoiceTranscriptToInsert else { return }
+        pendingVoiceTranscriptToInsert = nil
+        DispatchQueue.main.async {
+            pendingEditorAction = .insertVoiceTranscript(draft)
+        }
     }
 
     @ViewBuilder
@@ -2175,6 +2249,8 @@ private extension MacThoughtEditorView {
                     startIndex: galleryStartIndex)
                     .frame(minWidth: 640, minHeight: 520)
             }
+        case .voiceInput:
+            voiceInputSheet
         case .taskExtraction(let request):
             ThoughtTaskExtractionSheet(
                 content: request.content,

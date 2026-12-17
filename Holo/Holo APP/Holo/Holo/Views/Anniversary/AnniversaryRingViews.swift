@@ -160,33 +160,40 @@ struct AnniversaryRingsSection: View {
         }
     }
 
+    /// 没有任何可显示的内容时整块不出现：日子还没到（没有哪一圈可写）、也没写过、也没有起点那一句
+    private var hasContent: Bool {
+        totalCycles >= 1 || !rows.isEmpty || startNote?.isEmpty == false
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(String(localized: "年 轮"))
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(2.2)
-                .foregroundColor(.holoToolTextSecondary)
+        if hasContent {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(String(localized: "年 轮"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(2.2)
+                    .foregroundColor(.holoToolTextSecondary)
 
-            if totalCycles >= 1 {
-                HStack {
-                    Spacer()
-                    AnniversaryRingsDiagram(
-                        totalCycles: totalCycles,
-                        writtenCycles: writtenCycles,
-                        currentCycle: currentCycle)
-                    Spacer()
+                if totalCycles >= 1 {
+                    HStack {
+                        Spacer()
+                        AnniversaryRingsDiagram(
+                            totalCycles: totalCycles,
+                            writtenCycles: writtenCycles,
+                            currentCycle: currentCycle)
+                        Spacer()
+                    }
+                    .padding(.vertical, HoloSpacing.lg)
                 }
-                .padding(.vertical, HoloSpacing.lg)
-            }
 
-            VStack(spacing: 0) {
-                ForEach(rows) { row in
-                    rowView(row)
-                    HoloHairlineDivider()
-                }
-                if let startNote, !startNote.isEmpty {
-                    startRow(startNote)
-                    HoloHairlineDivider()
+                VStack(spacing: 0) {
+                    ForEach(rows) { row in
+                        rowView(row)
+                        HoloHairlineDivider()
+                    }
+                    if let startNote, !startNote.isEmpty {
+                        startRow(startNote)
+                        HoloHairlineDivider()
+                    }
                 }
             }
         }

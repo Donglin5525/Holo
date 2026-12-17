@@ -5,6 +5,7 @@
 > 2026-09-23 第三次发作（语音按钮一点即崩，1.0.8 b29，工作区在途 +217 行内联代码把 ChatView 堆回 1993 行），随案增设 §6 ChatView 限重红线。
 > 2026-10-22 第四次发作（真机点 HoloAI 即崩，三连崩同签名；三修终绿后 0925/1007/1017 三轮视觉与文案改动累积 +107 行把 ChatView 推到 1946 行，且三轮交付均未跑真机门禁）。随案收口：①行数闸门自动化（Holo target 构建 phase「ChatView Weight Guard」，超线即构建失败，含东林本人 Xcode 直跑通道）；②ChatMessageListPane/ChatSheet 拆独立文件、pageTabContent 巨帧拆构造帧（makeListActions/reportPane 范本：只拆帧不加 View 层）。
 > 2026-10-24 第五次发作（真机点设置必崩三连，SettingsView 1740 行单 struct 内联，登录态 iCloud 区块深分支爆栈；与 10-19 未定位案并案）。随案推广：全库 View 闸门「View Weight Guard」上线（§6），高危存量拆分启动（任务详情页/任务列表页随案，想法编辑器/列表挂账待在途线收口）。
+> 2026-12-10 iOS 17 启动即崩事故（用户 iPhone 15 Pro Max / iOS 17.5.1 反馈下载后闪退；1.1.7 起每个发版都带病，iOS 17 用户一打开 0.3 秒 SIGSEGV，且崩溃版会留下半截空库文件、让升级到修复版的用户停在「存储打不开」）。根因=工程编译设置 `SWIFT_APPROACHABLE_CONCURRENCY` 里的 `NonisolatedNonsendingByDefault` 让 App 调用一个 iOS 17 运行库里不存在的函数；工程声明最低支持 iOS 17，但全部闸门只在 iOS 26 模拟器上跑过，「支持 iOS 17」从未被验证。随案增设 §10 最低支持系统冷启动红线 + §3 陷阱 11。
 > 2026-11-12 每周回顾带病上架事故（非闪退类生产事故：页面永久加载态+渲染伪影随 1.1.7(52) 上架，首个周四推送起用户点入即白屏；根因=发版前 43 分钟塞入 UI 结构改动，配的验证全是不会打开界面的测试，五大入口走查跑在改动之前）。随案增设：§8 归档窗口重跑红线 + View Weight Guard 规则 5「TupleView 劫持修饰链」构建闸门。
 
 ## 1. 交付前入口冒烟（硬闸门）
@@ -35,6 +36,7 @@
     a. **struct 边界不是免费的**：每经过一层 struct 边界，AttributeGraph 多下钻一层（约 12 帧 × 8KB ≈ 100KB 栈）。拆分只用于**叶子子件封顶单帧**；用嵌套容器 struct（ChatMainColumn→ChatPageTabContainer 方案）给链路「加层」会让原本能活的入口链直接爆栈。
     b. **方法帧同样叠加**：把巨型构造表达式挪进 ChatView 的方法（makeChatPane/makeMessagePaneActions 方案）不构成边界，崩溃帧原样落在方法上。
     c. **逃逸闭包捕获 View struct 的 self = outlined init with copy 整份复制该 struct**；应捕获浅值（先取 `$state` Binding 到局部变量再进闭包）。ChatView.internalLogAction 即此修法。
+11. **编译设置让 App 依赖「最低支持系统里不存在的系统函数」**（2026-12-10 iOS 17 启动即崩定谳：lldb 抓到 `EXC_BAD_ACCESS address=0x0`，返回地址落在 `type metadata accessor for nonisolated(nonsending) () async -> ()`、紧跟 `bl swift_getExtendedFunctionTypeMetadata`；`nm -m` 显示该符号是弱引用，老系统上解析为空、启动时无保护调用）。编译器的可用性检查只管**源码里写了的调用**，管不到它自己为语言特性生成的运行时调用——这类问题编译零警告、iOS 26 模拟器全绿。**规约：凡动 Swift 语言特性类开关（`SWIFT_APPROACHABLE_CONCURRENCY`、`SWIFT_DEFAULT_ACTOR_ISOLATION`、`SWIFT_UPCOMING_FEATURE_*`、`OTHER_SWIFT_FLAGS` 里的 `-enable-upcoming-feature`、`SWIFT_VERSION`）或升级 Xcode 工具链，必须：① `nm -m <产物>/Holo.app/Holo | grep "weak external"` 看有没有新增弱引用的系统函数；② 按 §10 在最低支持系统上冷启动。** 已知对照：`NonisolatedNonsendingByDefault` 单独就会引入该依赖，`SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` 与平易并发里其余四项不会；五项开着之后再 `-disable-upcoming-feature` 关不掉，必须关总开关再手工打开清白的四项（现状即此写法，勿改回）。
 
 ## 4. 装包唯一性与干净组装
 - 给设备装包前记录构建产物路径与时间戳；排查东林手机上的问题时**先核对包身份**（.ips 里的构建号 + 构建产物 UUID 匹配），防多会话 / 旧目录装错包（有前科）。
@@ -99,6 +101,32 @@
 
 **新增长守门规矩**：新守门脚本必须带 fail-closed（读不到文件/数量异常=失败）、存量用基线/白名单挂账制（不塞代码）、上线三连自验；守门自身 bug 也要修（holo_build 首版 summary 重复计数 bug 即上线当天被抓修——守门也需要被验证）。
 
+## 10. 最低支持系统冷启动红线（2026-12-10 随 iOS 17 启动即崩设立）
+
+**原则：工程里写的「最低支持 iOS 17」只是一个数字；它为真的唯一证据，是那个版本的系统上真的把 App 打开过。**
+
+- 事故实录：全部构建闸门、单测、界面走查、发版走查都只在本机唯一的 iOS 26 模拟器上跑；1.1.7 起的发版在 iOS 17 上启动 0.3 秒即崩，无人知晓（实跑复现的是 1.2.1；1.1.7–1.2.0 各发版分支带同一编译设置，按此推断同样受影响，未逐版实跑）。产品埋点对此完全失明——崩在启动的用户一条事件都传不上来，后台「近 8 天 73 次使用全部正常收场」与「iOS 17 用户 100% 打不开」同时为真（旁证是后台自始至终没有一台 iOS 17/18 设备连上来）。
+- **发版闸门（硬闸门）**：归档前，用**要归档的那份代码**出的包，在**最低支持系统**的模拟器上做一次全新安装冷启动——进程 30 秒后仍存活、首屏（新手引导或首页）真的出现。跑不过不许归档。当前最低支持：iOS/iPadOS 17.0、HoloMac macOS 14.0（以 `project.pbxproj` 的 `*_DEPLOYMENT_TARGET` 为准，调高最低系统时本闸门的靶子随之调高）。
+- **两条路都要测**：①全新安装；②**覆盖安装**——先装旧版打开一次，再覆盖装修复版。②不是可选项：本次修复版在全新安装下是好的，但崩溃版留下的半截空库文件会让覆盖安装停在「存储打不开」，只测①会把这种问题直接放上线。
+- **操作口径**（无头模拟器，全程不开窗口；专用机，不用共用的验证机）：
+
+```bash
+# 运行时只需装一次（约 7–9G）；版本号取最低支持系统，17.5 对应 iOS 17.5
+xcodebuild -downloadPlatform iOS -buildVersion 17.5
+xcrun simctl list runtimes | grep iOS   # 取运行时编号，如 com.apple.CoreSimulator.SimRuntime.iOS-17-5
+xcrun simctl create "Holo-iOS175-15ProMax" com.apple.CoreSimulator.SimDeviceType.iPhone-15-Pro-Max com.apple.CoreSimulator.SimRuntime.iOS-17-5
+xcrun simctl boot <UDID>     # 冷启动 20–30 秒
+cd "Holo/Holo APP/Holo" && python3 BuildScripts/holo_build.py build --config Release   # 走统一包装，不手跑 xcodebuild
+xcrun simctl install <UDID> /tmp/holo_dd/<目录>/Build/Products/Release-iphonesimulator/Holo.app
+xcrun simctl launch <UDID> com.holo.Holo && sleep 30 && ps -axo pid,etime,command | grep "Holo.app/Holo$" | grep -v grep
+xcrun simctl io <UDID> screenshot /tmp/holo-sim/min-os.png   # 截图后判读首屏
+```
+
+- **崩了怎么取证**：老系统模拟器不一定落 `.ips`。先看系统日志里的退出信号——`xcrun simctl spawn <UDID> log show --last 5m --predicate 'process == "runningboardd"' | grep -E "exited|termination reported"`；要调用栈则 `xcrun simctl launch --wait-for-debugger <UDID> com.holo.Holo`（完整参数名、放在 UDID 之前）后 `lldb -b -o "process attach --pid <PID>" -o continue -k "register read lr" -k "image lookup -a \$lr"`——跳空地址型崩溃打不出 `bt`，靠返回地址 `lr` 定位。日志含中文时 `log show` 会输出 `\M-x` 转义，别在转码上耗时间，直接回源码找提示文案。
+- **触发条件（比发版更频繁）**：动 §3 陷阱 11 列的编译/语言特性开关、升级 Xcode、调高或声称调低 `*_DEPLOYMENT_TARGET`、改 App 启动链与数据库装载（`CoreDataStack` / `HoloApp.init`）时，合入前就在最低支持系统上冷启动一次。
+- **范围边界**：本闸门只证明「最低系统能启动」，不替代 §1 五大入口走查、§8 归档窗口重跑与真机门禁；模拟器绿灯对真机问题仍无证明力（§3 陷阱 10）。iOS 17 与 26 之间还有 18、19、25 等版本，本闸门按「最低 + 常用」两点覆盖，不承诺逐版本。
+- **现状如实说明**：本闸门目前是**流程闸门**，靠发版清单执行，尚未做成 §9 那样的机器守门（机器化需要常驻最低系统运行时与专用机，待立项）。
+
 ---
 
-*最后更新：2026-12-05（§9 三个守门的扫描范围扩到 `HoloMac/`，并增「Mac 版附注」：Mac 目标单独构建与实跑、`--snapshot` 走查手段与离屏画面的局限，随 Mac 版整治设立；同日增「Mac 日用入口与日用库」：出包必须同步 `/Applications/HoloMac.app`、在途模型改动升级日用库后的挂账与禁点重拉、排查口令，由东林实报「Mac 又打不开」设立——入口是 10-30 旧包）；上一次：2026-12-04（§9 补 Aesthetic Guard 行并新增 R7 `toggleInkTint`：Toggle 禁刷翻转文字/墨色 tint，随深色模式开关撞色实报设立）；上一次：2026-11-26（§4 增「东林日用设备恒装最新开发包：排查先拿证据，禁拿『没装新包』当解释」，由记忆档入册）；更早：2026-11-24（技术优化一轮：§9 增 Coupling Guard 耦合只减不增、Test Mount 增「独立脚本式套件必须有测试类」规则、holo_build 增构建秩序、pbxproj_surgery 增 mount；历史：1116 删主题真机闪退根治随案：§3.3 renderable 防线 + §9 机器守门清单（ForEach Guard/TestMount/BannedAPI/pre-commit/holo_build/pbxproj 手术/后端 purpose/归档清单八件）；1112 §8 归档窗口重跑 + Weight Guard 规则 5；1024 §6 推广全库；1022 §6 ChatView；0925 §7；0923 §6）*
+*最后更新：2026-12-10（§10 最低支持系统冷启动红线 + §3 陷阱 11「编译设置引入对新系统函数的依赖」，随 iOS 17 启动即崩事故设立）；上一次：2026-12-05（§9 三个守门的扫描范围扩到 `HoloMac/`，并增「Mac 版附注」：Mac 目标单独构建与实跑、`--snapshot` 走查手段与离屏画面的局限，随 Mac 版整治设立；同日增「Mac 日用入口与日用库」：出包必须同步 `/Applications/HoloMac.app`、在途模型改动升级日用库后的挂账与禁点重拉、排查口令，由东林实报「Mac 又打不开」设立——入口是 10-30 旧包）；上一次：2026-12-04（§9 补 Aesthetic Guard 行并新增 R7 `toggleInkTint`：Toggle 禁刷翻转文字/墨色 tint，随深色模式开关撞色实报设立）；上一次：2026-11-26（§4 增「东林日用设备恒装最新开发包：排查先拿证据，禁拿『没装新包』当解释」，由记忆档入册）；更早：2026-11-24（技术优化一轮：§9 增 Coupling Guard 耦合只减不增、Test Mount 增「独立脚本式套件必须有测试类」规则、holo_build 增构建秩序、pbxproj_surgery 增 mount；历史：1116 删主题真机闪退根治随案：§3.3 renderable 防线 + §9 机器守门清单（ForEach Guard/TestMount/BannedAPI/pre-commit/holo_build/pbxproj 手术/后端 purpose/归档清单八件）；1112 §8 归档窗口重跑 + Weight Guard 规则 5；1024 §6 推广全库；1022 §6 ChatView；0925 §7；0923 §6）*

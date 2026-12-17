@@ -102,8 +102,16 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
             }
         }
         #else
-        // macOS：麦克风权限由系统 TCC 在首次录音时弹窗，无前置请求 API
-        return true
+        // macOS：沙盒下必须显式请求麦克风授权（需 NSMicrophoneUsageDescription +
+        // com.apple.security.device.audio-input）；不请求直接开录会拿到静音/零格式输入
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            return true
+        case .notDetermined:
+            return await AVCaptureDevice.requestAccess(for: .audio)
+        default:
+            return false
+        }
         #endif
     }
 
@@ -127,6 +135,14 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
         let inputFormat = inputNode.outputFormat(forBus: 0)
+        // 无可用输入设备 / 未授权时 inputNode 返回 0Hz 或 0 声道格式，
+        // 直接 installTap 会触发 AVFoundation 的 ObjC 断言异常（Swift 无法捕获，进程直接崩）
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+            try? outputFileHandle?.close()
+            outputFileHandle = nil
+            try? fileManager.removeItem(at: url)
+            throw VoiceRecordingError.noAudioInputDevice
+        }
         guard let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
             sampleRate: configuration.sampleRate,
@@ -356,11 +372,14 @@ private final class AudioConverterInputState: @unchecked Sendable {
 
 private enum VoiceRecordingError: LocalizedError {
     case failedToCreateAudioConverter
+    case noAudioInputDevice
 
     var errorDescription: String? {
         switch self {
         case .failedToCreateAudioConverter:
             return String(localized: "无法初始化录音转换器")
+        case .noAudioInputDevice:
+            return String(localized: "没有可用的麦克风，请检查输入设备或麦克风权限")
         }
     }
 }

@@ -17,6 +17,7 @@ struct HealthDetailView: View {
     @ObservedObject private var repository = HealthRepository.shared
     @State private var weeklyData: [DailyHealthData] = []
     @State private var isLoading = true
+    @State private var didTrackDetail = false
     /// 日/周加载共享代数（R10，2026-10-04 体检）：快速切天时过期请求不发布、不提前关加载态
     @State private var detailLoadGeneration = 0
     @State private var currentValue: Double = 0
@@ -732,6 +733,11 @@ struct HealthDetailView: View {
         guard generation == detailLoadGeneration else { return }
         weeklyData = data
         isLoading = false
+        // 仅记详情成功展示一次，不带健康类型、日期或数值。
+        if !Task.isCancelled, !didTrackDetail, currentAvailability == .available {
+            didTrackDetail = true
+            HoloProductAnalytics.shared.track(.healthDetailViewed)
+        }
     }
 
     /// 左右滑动切天：与看板页、日期胶囊共用同一条边界规则（不越过今天）

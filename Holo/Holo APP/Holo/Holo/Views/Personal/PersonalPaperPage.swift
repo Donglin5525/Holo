@@ -17,6 +17,7 @@ struct PersonalPaperPage: View {
 
     var memoryInboxSummary: String
     var activeGoalCount: Int
+    var selectedSplitPaneId: String? = nil
     let onClose: () -> Void
     let onOpenProfileEditor: () -> Void
     let onOpenUserProfileEditor: () -> Void
@@ -58,6 +59,7 @@ struct PersonalPaperPage: View {
                     value: PersonalPageSummary.goalsValue(activeCount: activeGoalCount),
                     action: onOpenGoalList
                 )
+                .modifier(PersonalSplitRowHighlight(isSelected: selectedSplitPaneId == "goals"))
                 .accessibilityIdentifier("personal.goals")
 
                 Group {
@@ -88,15 +90,18 @@ struct PersonalPaperPage: View {
                     }
                 }
                 .buttonStyle(HoloPressStyle())
+                .modifier(PersonalSplitRowHighlight(isSelected: selectedSplitPaneId == "memory"))
                 .accessibilityIdentifier("personal.memory")
 
                 Button(action: onOpenGrowth) {
                     growthRow
                 }
                 .buttonStyle(HoloPressStyle())
+                .modifier(PersonalSplitRowHighlight(isSelected: selectedSplitPaneId == "growth"))
                 .accessibilityIdentifier("personal.growth")
 
                 HoloPropertyRow(title: "每周回顾", action: onOpenWeeklyReview)
+                    .modifier(PersonalSplitRowHighlight(isSelected: selectedSplitPaneId == "weeklyReview"))
                     .accessibilityIdentifier("personal.weeklyReview")
             }
 
@@ -108,6 +113,7 @@ struct PersonalPaperPage: View {
                     value: PersonalPageSummary.profileValue(hasProfile: profileService.hasProfile),
                     action: onOpenProfileEditor
                 )
+                .modifier(PersonalSplitRowHighlight(isSelected: selectedSplitPaneId == "aiProfile"))
                 .accessibilityIdentifier("personal.aiProfile")
             }
 
@@ -190,5 +196,17 @@ struct PersonalPaperPage: View {
                 }
             }
         }
+    }
+}
+
+private struct PersonalSplitRowHighlight: ViewModifier {
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.holoMacSplitRowSelected(isSelected)
+        #else
+        content
+        #endif
     }
 }

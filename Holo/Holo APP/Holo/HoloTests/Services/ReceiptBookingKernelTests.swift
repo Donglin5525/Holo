@@ -1053,28 +1053,89 @@ final class ReceiptBookingKernelTests: XCTestCase {
         XCTAssertEqual(hit?.sub, "午餐")
     }
 
-    /// 锚点优先级：AI 候选词优先于商户名；候选词缺失时商户名作为锚点
+    /// 锚点优先级：商户名优先于 AI 泛品类词（如「兴悦超市」优先于「超市」）；商户名缺失时回退 AI 候选词
     func testReviewCategoryLearningAnchorPriority() {
         CategoryLearnedMapping.removeAll()
-        defer { CategoryLearnedMapping.removeAll() }
+        CategoryLearnedMapping.removeAllInductionRules()
+        defer {
+            CategoryLearnedMapping.removeAll()
+            CategoryLearnedMapping.removeAllInductionRules()
+        }
 
-        let merchant = "锚点优先测试商户-\(UUID().uuidString.prefix(6))"
+        let merchant = "兴悦超市测试-\(UUID().uuidString.prefix(6))"
 
-        // 候选词在 → 学到候选词键上
+        // 商户名与泛品类词同时存在 → 学到具体商户名上，不污染泛品类词
         XCTAssertTrue(ReceiptBookingCoordinator.recordCategoryLearningIfNeeded(
             userSelectedCategoryID: UUID(),
-            categoryCandidate: "奶茶", merchant: merchant,
-            typeIsIncome: false, targetPrimary: "餐饮", targetSub: "饮品"
+            categoryCandidate: "超市", merchant: merchant,
+            typeIsIncome: false, targetPrimary: "生活", targetSub: "烟酒"
         ))
-        // 候选词缺失 → 商户名兜底为锚点
+        let merchantHit = CategoryLearnedMapping.lookup(candidate: merchant, type: .expense)
+        XCTAssertEqual(merchantHit?.primary, "生活")
+        XCTAssertEqual(merchantHit?.sub, "烟酒")
+        XCTAssertNil(CategoryLearnedMapping.lookup(candidate: "超市", type: .expense))
+
+        // 商户名缺失 → 回退 AI 候选词作为锚点
+        let fallbackCandidate = "专用测试词-\(UUID().uuidString.prefix(6))"
         XCTAssertTrue(ReceiptBookingCoordinator.recordCategoryLearningIfNeeded(
             userSelectedCategoryID: UUID(),
-            categoryCandidate: nil, merchant: merchant,
+            categoryCandidate: fallbackCandidate, merchant: nil,
             typeIsIncome: false, targetPrimary: "餐饮", targetSub: "饮品"
         ))
-        let hit = CategoryLearnedMapping.lookup(candidate: merchant, type: .expense)
-        XCTAssertEqual(hit?.primary, "餐饮")
-        XCTAssertEqual(hit?.sub, "饮品")
+        let fallbackHit = CategoryLearnedMapping.lookup(candidate: fallbackCandidate, type: .expense)
+        XCTAssertEqual(fallbackHit?.primary, "餐饮")
+        XCTAssertEqual(fallbackHit?.sub, "饮品")
+    }
+
+    /// 包含（like）匹配、最长关键词优先与泛词防误伤
+    func testCategoryLearningLikeMatchLongestWinsAndStopwordGuard() {
+        CategoryLearnedMapping.removeAll()
+        CategoryLearnedMapping.removeAllInductionRules()
+        defer {
+            CategoryLearnedMapping.removeAll()
+            CategoryLearnedMapping.removeAllInductionRules()
+        }
+
+        // 1. 手动包含规则：最长关键词优先
+        CategoryLearnedMapping.addPatternRule(
+            pattern: "超市",
+            matchType: .contains,
+            type: .expense,
+            targetPrimary: "购物",
+            targetSub: "日用品"
+        )
+        CategoryLearnedMapping.addPatternRule(
+            pattern: "兴悦超市",
+            matchType: .contains,
+            type: .expense,
+            targetPrimary: "生活",
+            targetSub: "烟酒"
+        )
+
+        let branchHit = CategoryLearnedMapping.lookup(candidate: "兴悦超市(高新店)", type: .expense)
+        XCTAssertEqual(branchHit?.primary, "生活")
+        XCTAssertEqual(branchHit?.sub, "烟酒")
+
+        let otherHit = CategoryLearnedMapping.lookup(candidate: "山姆超市", type: .expense)
+        XCTAssertEqual(otherHit?.primary, "购物")
+        XCTAssertEqual(otherHit?.sub, "日用品")
+
+        // 2. 精确映射的安全包含兜底：≥3 字具体商户自动包含匹配，泛词「超市」不触发兜底误伤
+        CategoryLearnedMapping.removeAllInductionRules()
+        CategoryLearnedMapping.record(candidate: "兴悦超市", type: .expense, targetPrimary: "生活", targetSub: "烟酒")
+        CategoryLearnedMapping.record(candidate: "超市", type: .expense, targetPrimary: "购物", targetSub: "日用品")
+
+        let safeContainsHit = CategoryLearnedMapping.lookup(candidate: "美团-兴悦超市便利店", type: .expense)
+        XCTAssertEqual(safeContainsHit?.primary, "生活")
+        XCTAssertEqual(safeContainsHit?.sub, "烟酒")
+
+        XCTAssertNil(CategoryLearnedMapping.lookup(candidate: "山姆会员超市", type: .expense))
+
+        // 3. 手动记账锚点资格校验
+        XCTAssertTrue(CategoryLearnedMapping.isEligibleManualAnchor("兴悦超市", categoryName: "生活", subName: "烟酒"))
+        XCTAssertFalse(CategoryLearnedMapping.isEligibleManualAnchor("烟", categoryName: "生活", subName: "烟酒"))
+        XCTAssertFalse(CategoryLearnedMapping.isEligibleManualAnchor("123.45", categoryName: "生活", subName: "烟酒"))
+        XCTAssertFalse(CategoryLearnedMapping.isEligibleManualAnchor("烟酒", categoryName: "生活", subName: "烟酒"))
     }
 
     /// 失败分类（10-15 qwen 密钥失效事故）：后端故障必须归 failureServer 报

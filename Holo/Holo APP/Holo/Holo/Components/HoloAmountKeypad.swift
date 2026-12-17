@@ -271,3 +271,37 @@ enum AmountMath {
         return rounded.stringValue
     }
 }
+
+// MARK: - 运算符顶排条
+
+/// 计算键盘顶排的运算符 chip 行（36pt）：瘦身态键盘（`operatorsInTray: true`）的运算符由这一行输入，
+/// 输入规则与键身运算符一致（`HoloAmountKeypad.appendOperator` 单一来源）。
+/// 2026-12-13 页面风格统一样板间从「记一笔」的 `keypadOperatorChip` 样式提炼为公共件。
+struct HoloAmountOperatorRow: View {
+    @Binding var amountText: String
+
+    var body: some View {
+        HStack(spacing: HoloSpacing.sm) {
+            ForEach(HoloAmountKeypad.operatorRow, id: \.self) { op in
+                Button {
+                    HapticManager.light()
+                    amountText = HoloAmountKeypad.appendOperator(op, to: amountText)
+                } label: {
+                    // 逻辑键是半角 "-"（AmountMath 识别），显示用全角减号
+                    Text(verbatim: op == "-" ? "−" : op)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Color.holoToolText)
+                        .padding(.horizontal, 12)
+                        .frame(minWidth: 36)
+                        .frame(height: 28)
+                        .overlay(Capsule().stroke(Color.holoToolBorder, lineWidth: 0.5))
+                        .contentShape(Rectangle().inset(by: -8))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, HoloSpacing.md)
+        .frame(height: 36)
+        .overlay(alignment: .bottom) { HoloHairlineDivider() }
+    }
+}

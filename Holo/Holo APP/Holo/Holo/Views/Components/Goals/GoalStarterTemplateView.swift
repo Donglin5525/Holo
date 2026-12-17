@@ -65,6 +65,7 @@ struct GoalStarterTemplateGrid: View {
 }
 
 struct GoalStarterTemplateForm: View {
+    @Environment(\.onboardingTrace) var onboardingTrace
     let kind: GoalStarterTemplateKind
     let hasActiveLedgerAccounts: Bool
     let onBack: () -> Void
@@ -192,6 +193,9 @@ struct GoalStarterTemplateForm: View {
                 .padding(.vertical, HoloSpacing.md)
             }
             .scrollDismissesKeyboard(.interactively)
+        }
+        .onChange(of: targetText) { _, value in
+            if !value.isEmpty { onboardingTrace?.record(.input) }
         }
         .onAppear(perform: loadDefaults)
     }
@@ -420,6 +424,7 @@ struct GoalStarterTemplateForm: View {
 
     private func save() {
         guard let target = resolvedTarget else { return }
+        onboardingTrace?.record(.save)
         isSaving = true
         errorText = nil
         do {
@@ -434,6 +439,7 @@ struct GoalStarterTemplateForm: View {
             HapticManager.success()
             onSaved(result)
         } catch {
+            onboardingTrace?.record(.failed)
             Self.logger.error("常见目标一键创建失败: \(String(describing: error), privacy: .public)")
             isSaving = false
             errorText = String(localized: "没有创建成功，请稍后再试")

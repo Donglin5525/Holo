@@ -73,7 +73,13 @@ struct TrendChartView: View {
         }
     }
 
+    /// 趋势图整卡声明为时段滑动豁免区：图内横滑是「拖动查看数据点」，不触发外层（账本/统计页）切时段
     var body: some View {
+        chartBody
+            .daySwipeExcluded()
+    }
+
+    private var chartBody: some View {
         let content = Group {
             if dataPoints.allSatisfy({ !$0.hasTransactions }) {
                 emptyBody
@@ -81,19 +87,21 @@ struct TrendChartView: View {
                 activeBody
             }
         }
-        if isCardless {
-            content
-                .onChange(of: selectedDate) { _, date in syncSelection(with: date) }
-                .onChange(of: availableModes) { _, modes in
-                    if !modes.contains(activePane) { activePane = .flow }
-                }
-        } else {
+        return Group {
+            if isCardless {
+                content
+                    .onChange(of: selectedDate) { _, date in syncSelection(with: date) }
+                    .onChange(of: availableModes) { _, modes in
+                        if !modes.contains(activePane) { activePane = .flow }
+                    }
+            } else {
             HoloChartFrame(title: "", independent: true) {
                 content
             }
             .onChange(of: selectedDate) { _, date in syncSelection(with: date) }
-            .onChange(of: availableModes) { _, modes in
-                if !modes.contains(activePane) { activePane = .flow }
+                .onChange(of: availableModes) { _, modes in
+                    if !modes.contains(activePane) { activePane = .flow }
+                }
             }
         }
     }

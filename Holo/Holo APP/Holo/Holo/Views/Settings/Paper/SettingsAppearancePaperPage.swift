@@ -27,7 +27,16 @@ struct SettingsAppearancePaperPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            #if os(macOS)
+            HoloPageHeader(
+                title: String(localized: "外观"),
+                style: showsBackButton ? .compact : .large,
+                onBack: showsBackButton ? { dismiss() } : nil,
+                topInset: 8
+            )
+            #else
             HoloPageHeader(title: String(localized: "外观"), style: .compact, onBack: showsBackButton ? { dismiss() } : nil, topInset: 8)
+            #endif
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 12) {

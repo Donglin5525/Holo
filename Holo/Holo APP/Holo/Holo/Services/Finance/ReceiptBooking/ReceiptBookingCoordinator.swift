@@ -41,10 +41,11 @@ final class ReceiptBookingCoordinator {
     /// 拒识/防重提示的展示仍由聊天层既有文案渲染；本方法不写任何账。
     func prepareVisionExtraction(
         rawImageData: Data,
-        caption: String?
+        caption: String?,
+        operationID: UUID = UUID()
     ) async throws -> VisionPreparation {
         // 产品埋点：识图记账漏斗上游（聊天图片入口；成功侧由 bill_created source=ai 承接）
-        HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": ReceiptBookingSource.chat.rawValue])
+        HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": ReceiptBookingSource.chat.rawValue, "operation": HoloProductAnalytics.operationKey(operationID)])
         // 压缩+摘要先行（后台线程）：规范化 JPEG 同时作为上传与幂等基准，
         // 上传复用同一产物（聊天路径原来 extract 内部再压一遍，同图压两次全占主线程）
         let jpeg = await HoloVisionImagePipeline.compressedJPEGInBackground(from: rawImageData)
@@ -59,7 +60,7 @@ final class ReceiptBookingCoordinator {
         } catch {
             // 产品埋点：聊天入口识图漏斗终点（成功侧由 bill_created 承接）；
             // 取消（用户停止/任务被杀）与失败按既有错误分类器区分
-            Self.trackBookingOutcome(step: "extract", error: error)
+            Self.trackBookingOutcome(id: operationID, step: "extract", error: error)
             throw error
         }
 
@@ -94,21 +95,32 @@ final class ReceiptBookingCoordinator {
     /// 聊天入口固定 alwaysReview（铁律 10）。所有结果写本地结果存储（§22.1 第 5 步）。
     func book(_ request: ReceiptBookingRequest) async -> ReceiptBookingOutcome {
         // 产品埋点：识图记账漏斗上游（快捷指令/分享/锁屏相机入口，entry 取请求来源）
-        HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": request.source.rawValue])
+        HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": request.source.rawValue, "operation": HoloProductAnalytics.operationKey(request.invocationID)])
         // 压缩 + 摘要先行（后台线程：快捷指令跑完 App 被拉到前台的那一刻，
         // 原图解码+多轮 JPEG 编码占主线程会直接顶掉回前台转场动画帧）。
         // 幂等基准 = 实际上传的规范化 JPEG（同一原图同参数压缩结果确定一致）
         let jpeg = await HoloVisionImagePipeline.compressedJPEGInBackground(from: request.rawImageData)
         let sourceKey = jpeg.map { ReceiptBookingIdempotency.sourceKey(forNormalizedJPEG: $0) } ?? ""
         let outcome = await runBooking(request, jpeg: jpeg, sourceKey: sourceKey)
-        if case .failed(let failure) = outcome {
-            // 产品埋点：快捷指令/分享/锁屏相机入口的漏斗失败终点（成功侧由 bill_created 承接）。
-            // 复核页的放弃与失败在 ReceiptReviewDetailView 单独上报
-            let result = failure.reason == .failureCancelled ? "cancelled" : "failed"
-            HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "extract", "result": result])
-        } else if case .rejected(.rejectImageUnreadable) = outcome {
-            // 快捷指令未传入有效图片（如传了文本或空字节）：记 capture 阶段失败，避免漏斗黑盒
-            HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "capture", "result": "failed"])
+        let analytics = HoloProductAnalytics.shared
+        let id = request.invocationID
+        switch outcome {
+        case .failed(let failure):
+            analytics.receiptOutcome(id, step: "extract", result: failure.reason == .failureCancelled ? "cancelled" : "failed", reason: failure.reason.rawValue)
+        case .rejected(let reason):
+            analytics.receiptOutcome(id, step: reason == .rejectImageUnreadable ? "capture" : "extract",
+                                     result: reason == .rejectImageUnreadable ? "failed" : "rejected", reason: reason.rawValue)
+        case .needsReview(let snapshot):
+            analytics.track(.receiptBookingOutcome, [
+                "step": "extract", "result": "needs_review",
+                "operation": HoloProductAnalytics.operationKey(id),
+                "reviewOperation": HoloProductAnalytics.operationKey(snapshot.draftID),
+                "reason": snapshot.reasons.first?.rawValue ?? "policy"
+            ])
+        case .duplicate:
+            analytics.receiptOutcome(id, step: "book", result: "duplicate")
+        case .booked:
+            analytics.receiptOutcome(id, step: "book", result: "saved")
         }
         await persist(outcome, request: request, sourceKey: sourceKey, evidenceJPEG: jpeg)
         return outcome
@@ -116,9 +128,9 @@ final class ReceiptBookingCoordinator {
 
     /// 识图漏斗终点埋点的错误侧入口（聊天抽取阶段抛错时 track 后由调用方 rethrow）；
     /// 取消与失败按既有 ReceiptBookingFailureClassifier 分类
-    private static func trackBookingOutcome(step: String, error: Error) {
+    private static func trackBookingOutcome(id: UUID, step: String, error: Error) {
         let result = ReceiptBookingFailureClassifier.reason(for: error) == .failureCancelled ? "cancelled" : "failed"
-        HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": step, "result": result])
+        HoloProductAnalytics.shared.receiptOutcome(id, step: step, result: result, reason: ReceiptBookingFailureClassifier.reason(for: error).rawValue)
     }
 
     /// 结果落盘：booked/duplicate/review/rejected/failed 全记 results；
@@ -458,7 +470,7 @@ final class ReceiptBookingCoordinator {
             let result = try FinanceTransactionCommandService.shared.commit(draft: draft, postNotification: true)
             if result.created {
                 // 产品埋点：识图自动写入账成功（自动提交灰度常关，M3 开闸后生效；与复核确认页同口径）
-                HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt"])
+                HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt", "operation": HoloProductAnalytics.operationKey(request.invocationID)])
                 return .booked(Self.makeReceipt(
                     amountText: Self.formatAmount(draft.amount),
                     categoryPath: [names.primary, names.sub].compactMap { $0 }.joined(separator: "/"),

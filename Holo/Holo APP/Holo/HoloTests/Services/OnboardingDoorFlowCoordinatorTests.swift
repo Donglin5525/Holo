@@ -76,6 +76,25 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: LightweightOnboardingSettings.completedKey))
     }
 
+    func testTraceSwitchDoorAndDismissBeforeAsyncSuccess() async throws {
+        let coordinator = makeCoordinator()
+        coordinator.presentInitialIfNeeded(deepLinkPending: false)
+        coordinator.selectDoor(.goal)
+        let first = try XCTUnwrap(coordinator.editorTrace)
+        coordinator.handleDoorPresentationDismissed(for: .goal)
+        XCTAssertNil(coordinator.editorTrace)
+        coordinator.selectDoor(.task)
+        let second = try XCTUnwrap(coordinator.editorTrace)
+        XCTAssertEqual(first.context["journey"], second.context["journey"])
+        XCTAssertNotEqual(first.context["selection"], second.context["selection"])
+        coordinator.finishEditorSave()
+        coordinator.handleDoorPresentationDismissed(for: .task)
+        XCTAssertTrue(second.saved)
+        XCTAssertTrue(coordinator.editorTrace === second)
+        await coordinator.handleDoorSaved(door: .task)
+        XCTAssertNil(coordinator.editorTrace)
+    }
+
     func testSavedDoorMovesToDoneAndRecordAnotherDoesNotLockPrimerShownKey() async {
         let coordinator = makeCoordinator(primerAvailable: true)
         coordinator.presentInitialIfNeeded(deepLinkPending: false)
@@ -177,8 +196,10 @@ final class OnboardingDoorFlowCoordinatorTests: XCTestCase {
         coordinator.presentInitialIfNeeded(deepLinkPending: false)
         coordinator.selectDoor(.habit, readingExample: true)
         XCTAssertTrue(coordinator.readingExample)
+        XCTAssertEqual(coordinator.editorTrace?.context["prefill"], "example")
         coordinator.handleDoorPresentationDismissed(for: .habit)
         coordinator.selectDoor(.habit)
+        XCTAssertEqual(coordinator.editorTrace?.context["prefill"], "none")
         XCTAssertFalse(coordinator.readingExample)
     }
 

@@ -230,6 +230,18 @@ class TodoNotificationService: NSObject, ObservableObject {
 
     /// 为任务创建提醒
     func scheduleReminder(for task: TodoTask, reminders: [TaskReminder]) async throws {
+        // iOS 26+ 已开启强提醒的任务优先走 AlarmKit，避免同时收到重复的普通推送
+        if StrongReminderScheduler.isPlatformSupported,
+           StrongReminderScheduler.shared.store.isTaskEnabled(task.id) {
+            let handled = await StrongReminderScheduler.shared.scheduleTaskAlarms(
+                taskID: task.id,
+                title: task.title,
+                dueDate: task.dueDate,
+                reminders: reminders
+            )
+            if handled { return }
+        }
+
         guard isAuthorized else {
             throw TodoNotificationError.permissionDenied
         }
@@ -293,7 +305,13 @@ class TodoNotificationService: NSObject, ObservableObject {
             trigger: trigger
         )
 
-        try await UNUserNotificationCenter.current().add(request)
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            ReminderAnalytics.record(request, result: "scheduled")
+        } catch {
+            ReminderAnalytics.record(request, result: "failed")
+            throw error
+        }
         Self.logger.info("已创建提醒：\(task.title) - \(reminder.displayTitle)")
     }
 
@@ -385,6 +403,9 @@ class TodoNotificationService: NSObject, ObservableObject {
     /// 不能按第一个连字符切前缀——见 2026-10-31 审计 A1）
     func cancelReminders(taskIDs: [UUID]) async {
         guard !taskIDs.isEmpty else { return }
+        for taskID in taskIDs {
+            StrongReminderScheduler.shared.cancelTaskAlarms(taskID: taskID)
+        }
         let prefixes = taskIDs.map { "\($0.uuidString)-" }
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
 
@@ -395,6 +416,9 @@ class TodoNotificationService: NSObject, ObservableObject {
         UNUserNotificationCenter.current().removePendingNotificationRequests(
             withIdentifiers: taskRequestIds
         )
+        for request in requests where taskRequestIds.contains(request.identifier) {
+            ReminderAnalytics.record(request, result: "cancelled")
+        }
     }
 
     /// 删除任务时移除提醒
@@ -542,6 +566,8 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
 
         switch response.actionIdentifier {
         case TodoNotificationAction.complete.rawValue:
+            let fields = ReminderAnalytics.opened(response.notification.request, action: "complete", target: "task")
+            if !fields.isEmpty { HoloProductAnalytics.shared.track(.notificationOpened, fields) }
             // 点击"完成任务"按钮
             if let taskIdString = taskIdString, let taskId = UUID(uuidString: taskIdString) {
                 handleCompleteTask(taskId: taskId)
@@ -590,7 +616,10 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
             let category = response.notification.request.content.categoryIdentifier
             let target = Self.routeDefaultActionTap(category: category, userInfo: userInfo)
             let source = (userInfo["source"] as? String) ?? (category.isEmpty ? nil : category) ?? "system"
-            HoloProductAnalytics.shared.track(.notificationOpened, ["source": source, "target": target ?? "none"])
+            var fields = ReminderAnalytics.opened(response.notification.request, action: "tap", target: target)
+            fields["source"] = source
+            fields["target"] = target ?? "none"
+            HoloProductAnalytics.shared.track(.notificationOpened, fields)
 
         default:
             break

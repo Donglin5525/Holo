@@ -14,6 +14,7 @@ import Combine
 nonisolated extension Notification.Name {
     /// 目标数据变更通知（新增/编辑/删除/关联/状态切换时发送）
     static let goalDataDidChange = Notification.Name("goalDataDidChange")
+    static let holoGoalCreated = Notification.Name("holo.goal.created")
 }
 
 @MainActor
@@ -130,6 +131,7 @@ final class GoalRepository: ObservableObject {
         goal.source = source
         applyQuantitativeFields(from: draft, to: goal, now: Date())
         try context.save()
+        NotificationCenter.default.post(name: .holoGoalCreated, object: nil, userInfo: ["manual": source == "manual"])
         loadGoals()
         return goal
     }

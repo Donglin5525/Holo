@@ -13,6 +13,7 @@
 import SwiftUI
 
 struct TaskPaperCreationSheet: View {
+    @Environment(\.onboardingTrace) var onboardingTrace
     @ObservedObject var repository: TodoRepository
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,6 +22,7 @@ struct TaskPaperCreationSheet: View {
 
     // MARK: - 表单与折叠状态
     @State private var selectedReminders: Set<TaskReminder> = []
+    @State private var isStrongReminder: Bool = false
     @State private var hasRepeat = false
     @State private var repeatType: RepeatType = .daily
     @State private var selectedWeekdays: Set<Weekday> = []
@@ -114,6 +116,7 @@ struct TaskPaperCreationSheet: View {
             } message: {
                 Text(saveErrorMessage ?? String(localized: "请重试"))
             }
+            .presentationDetents([.height(360), .height(500), .large], selection: $selectedDetent)
     }
 
     private var sheetBase: some View {
@@ -146,10 +149,12 @@ struct TaskPaperCreationSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .presentationDetents([.height(360), .height(500), .large], selection: $selectedDetent)
-        .presentationBackground(Color.holoToolBackground)
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { handleCancel() }
+        .onChange(of: draft.title) { _, value in
+            if !value.isEmpty { onboardingTrace?.record(.input) }
+        }
+        .onAppear { onboardingTrace?.record(.ready) }
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 isTitleFocused = true
@@ -197,7 +202,8 @@ struct TaskPaperCreationSheet: View {
             monthlyRepeatMode: $monthlyRepeatMode,
             endConditionType: $endConditionType,
             repeatEndDate: $repeatEndDate,
-            repeatEndCount: $repeatEndCount
+            repeatEndCount: $repeatEndCount,
+            strongReminderEnabled: $isStrongReminder
         )
     }
 
@@ -883,6 +889,7 @@ struct TaskPaperCreationSheet: View {
 
     private func save() {
         guard let rawTitle = draft.submitTitle, draft.isPlannedRangeValid, !isSaving else { return }
+        onboardingTrace?.record(.save)
         isSaving = true
 
         // 若时间来自自然语言识别且用户未手动改过，则剥离时间词
@@ -919,6 +926,10 @@ struct TaskPaperCreationSheet: View {
                     existing: createdTask
                 )
                 createdTask = task
+                if !selectedReminders.isEmpty && isStrongReminder {
+                    StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
+                    repository.rescheduleRemindersIfNeeded(for: task)
+                }
                 HapticManager.success()
                 onCreatedTask?(task)
                 onSave?()
@@ -930,6 +941,7 @@ struct TaskPaperCreationSheet: View {
                     userInfo: ["id": task.id, "quadrant": quadrant]
                 )
             } catch {
+                onboardingTrace?.record(.failed)
                 isSaving = false
                 saveErrorMessage = String(localized: "没有保存成功，请重试")
             }

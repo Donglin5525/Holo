@@ -27,6 +27,11 @@ struct HoloWidgetsBundle: WidgetBundle {
             HoloBookkeepingControlWidget()
             HoloThoughtControlWidget()
         }
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *) {
+            HoloStrongReminderLiveActivity()
+        }
+        #endif
         #endif
     }
 }

@@ -331,4 +331,27 @@ struct HoloMacWorkspaceHeaderContainer<Leading: View, FallbackTrailing: View, Co
         }
     }
 }
+
+// MARK: - 双栏左列选中高亮（个人 / 设置等双栏纸本页统一复用）
+
+extension View {
+    /// macOS 双栏左列选中态：暖纸柔和底 + 左侧 2.5pt 朱砂竖条，与侧边栏选中语言一致
+    func holoMacSplitRowSelected(_ isSelected: Bool) -> some View {
+        self
+            .padding(.horizontal, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Color.holoToolInset : Color.clear)
+            )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 1.25)
+                        .fill(Color.holoToolAction)
+                        .frame(width: 2.5)
+                        .padding(.vertical, 8)
+                }
+            }
+            .padding(.horizontal, -8)
+    }
+}
 #endif

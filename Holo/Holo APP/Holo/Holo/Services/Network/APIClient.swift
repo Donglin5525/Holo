@@ -232,6 +232,90 @@ nonisolated final class APIClient {
         }
     }
 
+    /// 原始 SSE 行流（供原生 Tool Calling 新通道同时解析 `delta.content`、`delta.tool_calls` 与 `finish_reason`）。
+    /// 与 `sendStreaming` 共享同一套鉴权、重试与取消传导纪律，不改动既有文本流调用方。
+    func sendStreamingLines(
+        _ request: APIRequest,
+        onResponse: (@Sendable (HTTPURLResponse) -> Void)? = nil
+    ) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                var lastError: Error?
+
+                for attempt in 0...maxRetries {
+                    var didYieldLine = false
+                    do {
+                        var urlRequest = try request.toURLRequest()
+                        await HoloDeviceSessionManager.shared.attachAuthorization(to: &urlRequest)
+
+                        let (bytes, response) = try await urlSession.bytes(for: urlRequest)
+                        if let httpResponse = response as? HTTPURLResponse,
+                           !(200...299).contains(httpResponse.statusCode) {
+                            var errorData = Data()
+                            for try await byte in bytes {
+                                errorData.append(byte)
+                                if errorData.count >= 64 * 1024 { break }
+                            }
+                            try validateHTTPResponse(response, data: errorData)
+                        }
+                        try validateHTTPResponse(response, data: nil)
+                        if let httpResponse = response as? HTTPURLResponse {
+                            onResponse?(httpResponse)
+                        }
+
+                        for try await line in bytes.lines {
+                            try Task.checkCancellation()
+                            if !line.isEmpty {
+                                didYieldLine = true
+                                continuation.yield(line)
+                            }
+                        }
+
+                        continuation.finish()
+                        return
+                    } catch let error as APIError {
+                        lastError = error
+                        if !didYieldLine, error.isRetryable && attempt < maxRetries {
+                            let delay = pow(2.0, Double(attempt))
+                            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                            continue
+                        }
+                        continuation.finish(throwing: error)
+                        return
+                    } catch let error as HoloQuotaError {
+                        continuation.finish(throwing: error)
+                        return
+                    } catch is CancellationError {
+                        continuation.finish(throwing: CancellationError())
+                        return
+                    } catch let urlError as URLError {
+                        if urlError.code == .cancelled {
+                            continuation.finish(throwing: CancellationError())
+                            return
+                        }
+                        let apiError: APIError = urlError.code == .timedOut ? .timeout : .networkUnavailable
+                        lastError = apiError
+                        if !didYieldLine, attempt < maxRetries {
+                            let delay = pow(2.0, Double(attempt))
+                            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                            continue
+                        }
+                        continuation.finish(throwing: apiError)
+                        return
+                    } catch {
+                        continuation.finish(throwing: APIError.networkUnavailable)
+                        return
+                    }
+                }
+
+                continuation.finish(throwing: lastError ?? APIError.serverError(String(localized: "未知错误")))
+            }
+            continuation.onTermination = { @Sendable _ in
+                task.cancel()
+            }
+        }
+    }
+
     // MARK: - 设备会话注入（S01）
 
     // 注入逻辑统一收敛在 HoloDeviceSessionManager.attachAuthorization(to:)——

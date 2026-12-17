@@ -17,6 +17,7 @@ enum JourneyReminder {
         money ? String(localized: "今天还有哪笔开销没记？") : String(localized: "今天有什么想留住的瞬间？")
     }
 
+    @MainActor
     static func scheduleOnce(money: Bool, date: Date) async throws {
         let content = UNMutableNotificationContent()
         content.title = "Holo"
@@ -27,7 +28,13 @@ enum JourneyReminder {
         let components = Calendar.current.dateComponents([.year,.month,.day,.hour,.minute], from: date)
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
         let request = UNNotificationRequest(identifier: "holo.journey.once", content: content, trigger: trigger)
-        try await UNUserNotificationCenter.current().add(request)
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            ReminderAnalytics.record(request, result: "scheduled")
+        } catch {
+            ReminderAnalytics.record(request, result: "failed")
+            throw error
+        }
     }
 }
 

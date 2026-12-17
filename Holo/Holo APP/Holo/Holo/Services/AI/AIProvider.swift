@@ -107,6 +107,9 @@ protocol AIProvider {
     /// 任务分步推进提案（matter_execution_plan 契约输出；2026-09-25 实施规格 §6.3）。
     /// usageActionId 为拆解流程稳定额度动作 ID：同一次拆解（含澄清追问/修复重试）只扣一次额度。
     func generateExecutionPlan(prompt: String, context: UserContext, usageActionId: String?) async throws -> String
+
+    /// 任务「帮我起个头」（task_starter 契约输出；2026-12-13 个人小事与破拖延助理）。
+    func generateTaskStarter(prompt: String, usageActionId: String?) async throws -> String
 }
 
 /// 支持通用情境向量批量的 Provider 能力协议（可选能力）。
@@ -206,6 +209,10 @@ extension AIProvider {
 
     func generateExecutionPlan(prompt: String, context: UserContext, usageActionId: String?) async throws -> String {
         throw APIError.serverError("当前 Provider 不支持分步推进提案")
+    }
+
+    func generateTaskStarter(prompt: String, usageActionId: String?) async throws -> String {
+        throw APIError.serverError("当前 Provider 不支持任务起头助手")
     }
 
     /// 默认实现：不支持结构化执行解析

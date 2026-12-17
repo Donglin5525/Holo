@@ -414,6 +414,11 @@ struct SettingsPaperHost: View {
 
             NavigationStack {
                 routeDestinationView(for: selectedSplitRoute)
+                    #if os(macOS)
+                    .frame(maxWidth: 660, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    #endif
             }
             .id(selectedSplitRoute)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -425,6 +430,7 @@ struct SettingsPaperHost: View {
     private var settingsPaperPageView: some View {
         SettingsPaperPage(
             isPushed: isPushed,
+            selectedRouteId: isSplitLayout ? selectedSplitRouteId : nil,
             onClose: { dismiss() },
             appearanceValue: darkModeManager.currentSetting.displayName,
             notificationValue: notificationValue,
@@ -482,6 +488,19 @@ struct SettingsPaperHost: View {
             onSignOut: { showSignOutConfirmation = true },
             onDeleteAccount: { showDeleteConfirmation = true }
         )
+    }
+
+    private var selectedSplitRouteId: String {
+        switch selectedSplitRoute {
+        case .appearance: return "appearance"
+        case .notifications: return "notifications"
+        case .iCloudSync: return "iCloudSync"
+        case .appLock: return "appLock"
+        case .aiConsent: return "aiConsent"
+        case .holoAI: return "holoAI"
+        case .help: return "help"
+        case .about: return "about"
+        }
     }
 
     @ViewBuilder

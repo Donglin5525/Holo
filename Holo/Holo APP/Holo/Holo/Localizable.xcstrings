@@ -126707,7 +126707,340 @@
           }
         }
       }
-    }
+    },
+    "· %@ 条记录" : {},
+    "“今晚打车回家花了 28 元，\n明天下班提醒我走路回家。”" : {},
+    "%@ 个模块 · %@ 条记录" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ 个模块 · %2$@ 条记录"
+          }
+        }
+      }
+    },
+    "%@ 分钟微动作" : {},
+    "%@ 强提醒" : {},
+    "%@之后，Holo 会接着帮你看。" : {},
+    "%@会有下一件免费发现" : {},
+    "0.1%" : {},
+    "Holo AI　·　示例数据" : {},
+    "Holo 还注意到 %@ 件事，先帮你记着" : {},
+    "Holo 还注意到的事" : {},
+    "一句话记录　·　示例" : {},
+    "不办了" : {},
+    "交易名称只要包含对应关键词就会自动归类，点击可修改或切换匹配方式。" : {},
+    "仅本次用来生成起头草稿，不会扫描其他笔记。" : {},
+    "从一件小事开始。" : {},
+    "从历史补标" : {},
+    "从历史账单补标" : {},
+    "从旧账单整理常用标签" : {},
+    "以后也可以在「个人 → 外观」里更换" : {},
+    "会员状态还在同步，过几分钟再打开看看。" : {},
+    "你好，我是 Holo。" : {},
+    "你看过的发现都会按时间留在这里。" : {},
+    "保留的目标标签" : {},
+    "停在第 %@ 步" : {},
+    "停止本次深度分析" : {},
+    "允许通知后，其他已启用的提醒和回顾也会生效。可在「设置 → 通知」中调整。" : {},
+    "元旦、国庆这类日子" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Year & national holidays"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元旦、國慶這類日子"
+          }
+        }
+      }
+    },
+    "免费版最多 3 个分期，一次进行一个 · 已用 %@/3" : {},
+    "全部子分类" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Subcategories"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部子分類"
+          }
+        }
+      }
+    },
+    "关联账单" : {},
+    "农历年" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lunar year"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "農曆年"
+          }
+        }
+      }
+    },
+    "农历日" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lunar day"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "農曆日"
+          }
+        }
+      }
+    },
+    "农历月" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lunar month"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "農曆月"
+          }
+        }
+      }
+    },
+    "净支出" : {},
+    "删组" : {},
+    "到点全屏震动响铃，穿透静音" : {},
+    "勾选需要的转为标签，自动归入对应旧账单" : {},
+    "包含 / 模糊匹配规则" : {},
+    "匹配条件" : {},
+    "去整理" : {},
+    "只用于生成这一次的起头草稿，不修改原任务标题。" : {},
+    "合并标签" : {},
+    "合并重复标签" : {},
+    "和 Holo 说说今天发生的事。" : {},
+    "在具体任务或习惯的提醒设置里开启即可" : {},
+    "填个金额就能创建" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an amount to create"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填個金額就能建立"
+          }
+        }
+      }
+    },
+    "填个金额才能保存" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an amount to save"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填個金額才能儲存"
+          }
+        }
+      }
+    },
+    "对应公历 %@" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gregorian %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對應公曆 %@"
+          }
+        }
+      }
+    },
+    "已参考你的个人档案" : {},
+    "已复制到剪贴板。" : {},
+    "已开启强提醒的事项" : {},
+    "开启后按农历年年重复" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, repeats yearly by lunar calendar"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟後按農曆年年重複"
+          }
+        }
+      }
+    },
+    "开通 Plus，每周最多 %@ 件" : {},
+    "开通 Plus，让 Holo 帮我看" : {},
+    "强提醒" : {},
+    "归档标签" : {},
+    "当前方案" : {},
+    "总进度　·　习惯　·　任务" : {},
+    "所属分组" : {},
+    "把想法、开销和计划记在一起。\n日子久了，看见自己的变化。" : {},
+    "按习惯的打卡日提醒，已打卡就不再提醒。可在习惯设置中更改。" : {},
+    "按名称、金额或分类搜索交易" : {},
+    "按标题、描述、标签或清单搜索任务" : {},
+    "挑一件，让 Holo 先帮你细看" : {},
+    "挑一件此刻想记下的事。" : {},
+    "挑一条相关想法" : {},
+    "提示铃声" : {},
+    "提醒时间不能晚于待办截止时间。" : {},
+    "支持" : {},
+    "改天" : {},
+    "放一放" : {},
+    "放了 %@ 天" : {},
+    "整理常用标签" : {},
+    "暂无" : {},
+    "暂无分类记忆" : {},
+    "有些变化，\n隔一段时间才看得见。" : {},
+    "有的年份这个月没有三十，会按廿九过" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In years without a 30th, this day falls on the 29th"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有的年份這個月沒有三十，會按廿九過"
+          }
+        }
+      }
+    },
+    "未找到匹配的历史账单" : {},
+    "未找到匹配的规则" : {},
+    "本周还能看 %@ 件" : {},
+    "正在理一个最小切口…" : {},
+    "每列一天，亮点代表有记录" : {},
+    "没有新的常用名称" : {},
+    "沿用待办里设置的提醒，不会重复添加。" : {},
+    "生日、春节、中秋这类日子" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birthdays & traditional festivals"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "生日、春節、中秋這類日子"
+          }
+        }
+      }
+    },
+    "生活不用分开记。" : {},
+    "用于到点全屏持续震动与响铃，并穿透静音与专注模式。" : {},
+    "相关记忆已被移除" : {},
+    "看看已经记住的 ›" : {},
+    "示例数据 · 只比较有步数记录的步行日与打车日。任务按计划日期统计。" : {},
+    "管理分组与标签" : {},
+    "系统闹钟权限" : {},
+    "纠正 AI 分类或重复手动记账时会自动沉淀；\n也可以直接手动添加「包含关键词」规则。" : {},
+    "编辑标签" : {},
+    "腊月" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12th lunar month"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "臘月"
+          }
+        }
+      }
+    },
+    "自动识别词（顿号或逗号分隔）" : {},
+    "补充一句背景" : {},
+    "要合并进去的标签" : {},
+    "记录已保存，提醒没有设置成功。" : {},
+    "试试名称、金额或分类关键词" : {},
+    "该时段暂无记录" : {},
+    "读取的生活数据" : {},
+    "轮到你了" : {},
+    "还没有开启强提醒的事项" : {},
+    "这周的 %@ 件都看完了" : {},
+    "选一个喜欢的首页" : {},
+    "选择想法" : {},
+    "选择标签" : {},
+    "重新发起深度分析" : {},
+    "铃声与贪睡" : {},
+    "闰月不是年年有，以后按「%@」过" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leap months don't come every year — this day falls on regular “%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "閏月不是年年有，以後按「%@」過"
+          }
+        }
+      }
+    },
+    "需 iOS 26" : {},
+    "需要系统闹钟权限" : {},
+    "首页外观" : {},
+    "默认情况下，Apple Watch 在夜间睡眠期间采样最连续，白天每隔约 2～4 小时在手腕安静时自动测一次，因此时间轨上的空白代表未采样而非异常。算法会自动排除睡眠（含回笼觉/午睡）、运动恢复期及日常快走活动干扰，并结合同期心率交叉验证。" : {},
+    "默认稍后提醒间隔" : {}
   },
   "version" : "1.0"
 }

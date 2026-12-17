@@ -203,6 +203,10 @@ struct HoloMacApp: App {
         TodoListEphemeralMigration.runIfNeeded()
 
         _ = HoloPeriodReplayCoordinator.shared
+        // 冷启动恢复上次未领取的云端分析任务（与 iOS 启动链同口径；结果云端暂存 ≤7 天）
+        if HoloAIFeatureFlags.agentRuntimeEnabled {
+            HoloCloudAnalysisService.shared.recoverIfNeeded()
+        }
         GoalMilestoneAnnouncer.shared.startObserving()
         HoloReplayDigestObserver.startObserving()
         HoloReportUnderstandingCoordinator.startObserving()

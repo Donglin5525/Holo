@@ -324,7 +324,7 @@ struct AISettingsView: View {
 
                     Spacer()
 
-                    let count = CategoryLearnedMapping.listAll().count
+                    let count = CategoryLearnedMapping.totalRuleCount()
                     if count > 0 {
                         Text("\(count)")
                             .font(.system(size: 10, weight: .medium))

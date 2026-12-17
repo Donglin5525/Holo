@@ -26,6 +26,7 @@ enum NotificationDetailRoute: String, Codable, Hashable, Identifiable {
     case insight
     case bill
     case budget
+    case strongReminder
 
     var id: String { rawValue }
 }
@@ -137,6 +138,9 @@ struct NotificationSettingsView: View {
                         }
 
                         group(String(localized: "按条设置的提醒")) {
+                            if StrongReminderScheduler.isPlatformSupported {
+                                strongReminderRow
+                            }
                             taskEntryRow
                             anniversaryEntryRow
                         }
@@ -244,6 +248,8 @@ struct NotificationSettingsView: View {
             BillDueNotificationDetailView()
         case .budget:
             BudgetOverrunNotificationDetailView()
+        case .strongReminder:
+            StrongReminderSettingsView()
         }
     }
 
@@ -343,6 +349,21 @@ struct NotificationSettingsView: View {
         return scheduler.fallbackEnabled
             ? String(localized: "每日汇总 \(fallback) · \(soloHabitCount) 个单独")
             : String(localized: "\(soloHabitCount) 个单独")
+    }
+
+    private var strongReminderRow: some View {
+        let enabledCount = StrongReminderStore.shared.totalEnabledCount
+        let summary = enabledCount > 0
+            ? String(localized: "已开启 \(enabledCount) 项 · \(StrongReminderStore.shared.ringtone.displayName)")
+            : StrongReminderStore.shared.ringtone.displayName
+        return settingRow(
+            icon: "alarm",
+            title: String(localized: "强提醒"),
+            summary: summary,
+            action: { path.append(.strongReminder) }
+        ) {
+            EmptyView()
+        }
     }
 
     private var weeklyRow: some View {

@@ -78,6 +78,7 @@ struct DailyKanbanView: View {
     @State private var showCaptureSheet = false
     @State private var captureReceipt: String? = nil
     @State private var pendingCaptureNavigation: PendingCaptureNavigation? = nil
+    @State private var autoExpandStarterTaskID: UUID? = nil
     @FocusState private var isInputFocused: Bool
 
     /// 键盘高度：数值输入弹窗是手写 overlay（非系统 sheet），系统键盘避让管不到，
@@ -113,10 +114,7 @@ struct DailyKanbanView: View {
                     if useNewToday {
                         #if os(macOS)
                         HoloMacWorkspaceHeader {
-                            HoloMacHeaderTitle(
-                                title: String(localized: "今天"),
-                                subtitle: todayString
-                            )
+                            HoloMacHeaderTitle(title: String(localized: "今天"))
                         } trailing: {
                             HoloMacHeaderActionButton(
                                 title: String(localized: "记一句 / 问 Holo"),
@@ -216,11 +214,18 @@ struct DailyKanbanView: View {
                 ScheduleDetailSheet(item: item)
                     .holoSheetWidth(.form)
             }
-            .sheet(item: $dispatcher.taskDetailSelection, onDismiss: refreshToday) { taskID in
+            .sheet(item: $dispatcher.taskDetailSelection, onDismiss: {
+                autoExpandStarterTaskID = nil
+                refreshToday()
+            }) { taskID in
                 // TaskDetailView 全 App 统一弹窗呈现（TasksView/KanbanTaskSection 同款）；
                 // 不传 onBack，内部 dismiss 即关闭，sheet(item:) 自动置空 selection
                 if let task = TodoRepository.shared.findTask(by: taskID) {
-                    TaskDetailView(task: task, repository: TodoRepository.shared)
+                    TaskDetailView(
+                        task: task,
+                        repository: TodoRepository.shared,
+                        autoExpandStarter: autoExpandStarterTaskID == taskID
+                    )
                         .holoSheetWidth(.wide)
                 }
             }
@@ -328,7 +333,11 @@ struct DailyKanbanView: View {
                 .holoMacSheetContainer()
         case .taskDetail(let taskID):
             if let task = TodoRepository.shared.findTask(by: taskID) {
-                TaskDetailView(task: task, repository: TodoRepository.shared)
+                TaskDetailView(
+                    task: task,
+                    repository: TodoRepository.shared,
+                    autoExpandStarter: autoExpandStarterTaskID == taskID
+                )
                     .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
             }
         case .habitSource(let route):
@@ -500,6 +509,7 @@ struct DailyKanbanView: View {
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 20) {
                         judgmentSection(liveFacts: agenda.liveFacts)
+                        staleTaskStripSection
                         doSection(snapshot: snapshot, agenda: agenda)
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -537,6 +547,7 @@ struct DailyKanbanView: View {
                 let agenda = resolveAgenda(snapshot: snapshot)
                 VStack(alignment: .leading, spacing: 20) {
                     judgmentSection(liveFacts: agenda.liveFacts)
+                    staleTaskStripSection
                     doSection(snapshot: snapshot, agenda: agenda)
                     habitMatrixSection(snapshot: snapshot, isWide: isExpandedWidth)
                     pulseCardsSection(snapshot, isEmptyAbove: agenda.isEmptyAbove)
@@ -552,6 +563,18 @@ struct DailyKanbanView: View {
             }
         }
         .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: isTodaySnapshotReady)
+    }
+
+    private var staleTaskStripSection: some View {
+        TodayStaleTaskStrip(
+            onOpenStarter: { taskID in
+                autoExpandStarterTaskID = taskID
+                dispatcher.taskDetailSelection = taskID
+            },
+            onTasksMutated: {
+                refreshToday()
+            }
+        )
     }
 
     private func judgmentSection(liveFacts: HoloTodayBriefFactBook) -> some View {

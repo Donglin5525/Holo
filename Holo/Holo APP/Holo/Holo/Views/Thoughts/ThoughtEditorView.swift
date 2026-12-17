@@ -32,6 +32,7 @@ private enum ThoughtLog {
 
 /// 想法编辑器视图
 struct ThoughtEditorView: View {
+    @Environment(\.onboardingTrace) var onboardingTrace
 
     // MARK: - Properties
 
@@ -59,6 +60,8 @@ struct ThoughtEditorView: View {
 
     // MARK: - Form State
     @State private var content: String = ""
+    @State private var didTrackRevisit = false
+    @State private var didTrackEdit = false
 
     /// AI 归类标签（只读回显，不参与编辑保存；来自 fetchVisibleAIAssignments）
     @State private var aiAssignments: [ThoughtTagAssignment] = []
@@ -445,6 +448,7 @@ struct ThoughtEditorView: View {
                 }
             }
         }
+        .onAppear { onboardingTrace?.record(.ready) }
         .onAppear {
             // 预置欢迎笔记的送达回执：编辑器真正打开才算送达，清除 pending
             // （必达链路的 ack 端；HomeView 的跳转以此判断是否继续重试）
@@ -503,11 +507,13 @@ struct ThoughtEditorView: View {
         // 都在这里被挡住；真正的变化判断由 commit 层 no-op 跳过兜底。
         .onChange(of: content) { _, newValue in
             guard newValue != originalContent else { return }
+            if editingThoughtId == nil, !newValue.isEmpty { onboardingTrace?.record(.input) }
             scheduleAutoSave()
             scheduleRecoverySnapshot()
         }
         // 纯图片想法同样要落库：加图/删图与文字变化走同一套防抖自动保存
         .onChange(of: pendingImageItems) { _, _ in
+            if !pendingImageItems.isEmpty { onboardingTrace?.record(.input) }
             scheduleAutoSave()
             scheduleRecoverySnapshot()
         }
@@ -740,6 +746,7 @@ struct ThoughtEditorView: View {
             // G1：正文/富文本/行内标签/引用同一笔事务提交——行内差异只增删 inline 来源
             //（手动标签保护），引用完全一致时不重建，无变化时跳过写入（打开即退出
             // 不动 updatedAt）；中途失败不会出现「正文已存、引用丢了」的半提交状态。
+            if currentThoughtId == nil { onboardingTrace?.record(.save) }
             let receipt = try repository.commitEditorContent(
                 thoughtId: commitThoughtId,
                 content: content,
@@ -750,6 +757,10 @@ struct ThoughtEditorView: View {
                 createIfMissing: createIfMissing
             )
             persistedThoughtId = receipt.thoughtId
+            if receipt.committed, editingThoughtId != nil, !didTrackEdit {
+                didTrackEdit = true
+                HoloProductAnalytics.shared.track(.thoughtEdited)
+            }
             if currentThoughtId == nil {
                 draftThoughtId = receipt.thoughtId
                 didCreateThoughtInSession = true
@@ -778,6 +789,7 @@ struct ThoughtEditorView: View {
                 }
             }
         } catch {
+            onboardingTrace?.record(.failed)
             ThoughtLog.error("观点自动保存失败", error.localizedDescription)
             // 保存失败必须可见（flomo 改版批4）：静默失败会让用户以为已记录；
             // 继续编辑会再次触发防抖自动保存、退出还有 onDisappear 兜底，两者都是重试路径
@@ -2079,6 +2091,10 @@ struct ThoughtEditorView: View {
                 return
             }
 
+            if thoughtId != WelcomeNoteSeed.noteId, !didTrackRevisit {
+                didTrackRevisit = true
+                HoloProductAnalytics.shared.track(.thoughtRevisited)
+            }
             // 设置当前值
             content = thought.content
             initialRichJSON = thought.richContentJSON
