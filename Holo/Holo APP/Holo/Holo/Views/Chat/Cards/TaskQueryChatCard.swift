@@ -12,6 +12,8 @@ import SwiftUI
 
 struct TaskQueryChatCard: View {
     let payload: TaskQueryCardPayload
+    /// 是否在卡片顶部展示内置 leadCaption；当对话气泡上方已保留 Holo 的自然语言回复时传 false，避免上下引言重复。
+    var showLeadCaption: Bool = true
     var onToggleTask: (UUID) -> Void
     var onOpenTaskDetail: (UUID) -> Void
     var onVoiceEditTask: (UUID) -> Void
@@ -31,7 +33,7 @@ struct TaskQueryChatCard: View {
             emptyPaperCard
         } else {
             VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-                if !payload.leadCaption.isEmpty {
+                if showLeadCaption && !payload.leadCaption.isEmpty {
                     Text(payload.leadCaption)
                         .font(.system(size: 14))
                         .foregroundStyle(Color.holoToolTextSecondary)

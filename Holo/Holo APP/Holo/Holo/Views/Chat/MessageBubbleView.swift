@@ -92,6 +92,19 @@ struct MessageBubbleView: View {
         streamingText ?? message.content
     }
 
+    private var trimmedDisplayText: String {
+        displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 本条带卡片的 AI 消息是否具备自由对话自然语言正文（应保留在卡片上方）：
+    /// 自由对话通道（chatAgentV1）每条回复都会落库 thinkingTrace；
+    /// 纯本地极速秒记（如随手输「午饭 25」）无 thinkingTrace，保持单卡最简不硬凑文字。
+    private var hasConversationalLeadText: Bool {
+        guard !isUser else { return false }
+        guard !trimmedDisplayText.isEmpty else { return false }
+        return message.thinkingTrace != nil || activeThinkingTrace != nil
+    }
+
     /// 本条 AI 消息应展示的方案 A 思考与调用胶囊轨迹（实时态优先，历史消息读持久化快照）
     private var resolvedThinkingTrace: ChatThinkingTrace? {
         guard !isUser else { return nil }
@@ -460,11 +473,12 @@ struct MessageBubbleView: View {
                 }
             } else if hasAnalysisCards {
                 VStack(alignment: .leading, spacing: 12) {
+                    if !trimmedDisplayText.isEmpty {
+                        bubbleContent
+                    }
                     ForEach(Array(analysisCardsData.enumerated()), id: \.offset) { _, card in
                         cardView(for: card)
-                    }
-                    if !displayText.isEmpty {
-                        bubbleContent
+                            .transition(.opacity)
                     }
                 }
             } else if let flexibleQueryCard {
@@ -472,36 +486,72 @@ struct MessageBubbleView: View {
                     if let trace = message.agentExecutionTrace, trace.kind == .quickQuery {
                         AgentExecutionTrailView(trace: trace)
                     }
-                    cardView(for: flexibleQueryCard)
-                    if !displayText.isEmpty {
+                    if !trimmedDisplayText.isEmpty {
                         bubbleContent
                     }
+                    cardView(for: flexibleQueryCard)
+                        .transition(.opacity)
                 }
             } else if hasCards {
                 if cards.count + message.executionTextItems.count > 1 {
-                    multiCardView(cards: cards, textItems: message.executionTextItems)
+                    if hasConversationalLeadText {
+                        VStack(alignment: .leading, spacing: 10) {
+                            bubbleContent
+                            multiCardView(
+                                cards: cards,
+                                textItems: message.executionTextItems,
+                                showSummaryHeader: false
+                            )
+                            .transition(.opacity)
+                        }
+                    } else {
+                        multiCardView(
+                            cards: cards,
+                            textItems: message.executionTextItems,
+                            showSummaryHeader: true
+                        )
+                    }
+                } else if hasConversationalLeadText {
+                    VStack(alignment: .leading, spacing: 10) {
+                        bubbleContent
+                        cardView(for: cards[0])
+                            .transition(.opacity)
+                    }
                 } else {
                     cardView(for: cards[0])
                 }
             } else if let card = singleCard {
-                if case .taskQuery(let payload) = card {
-                    // 自由对话 + V2 纸面查询卡并存：方案 A 思考胶囊置顶，卡片与 AI 自然总结顺次展示
-                    let trimmedBody = displayText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let trimmedCaption = payload.leadCaption.trimmingCharacters(in: .whitespacesAndNewlines)
+                if case .taskQuery = card {
+                    // 自由对话 + V2 纸面查询卡并存：先说人话（顶部思考胶囊 + 自然总结），再递卡片，永不吞字/顶飞文字
                     VStack(alignment: .leading, spacing: 10) {
-                        if let trace = resolvedThinkingTrace {
-                            ChatThinkingCapsuleView(trace: trace)
+                        if !trimmedDisplayText.isEmpty {
+                            bubbleContent
+                            cardView(for: card, showTaskQueryLeadCaption: false)
+                                .transition(.opacity)
+                        } else {
+                            if let trace = resolvedThinkingTrace {
+                                ChatThinkingCapsuleView(trace: trace)
+                            }
+                            cardView(for: card, showTaskQueryLeadCaption: true)
+                                .transition(.opacity)
                         }
+                    }
+                } else if hasConversationalLeadText {
+                    VStack(alignment: .leading, spacing: 10) {
+                        bubbleContent
                         cardView(for: card)
-                        if !trimmedBody.isEmpty && trimmedBody != trimmedCaption {
-                            bubbleContentView(includeThinkingCapsule: false)
-                        }
+                            .transition(.opacity)
                     }
                 } else {
                     cardView(for: card)
                 }
             } else {
                 bubbleContent
+            }
+
+            // HoloAI 第 1、2 批全模块交互卡片（专注控制卡 / 极简纸面回执条 / 红灯高危确认卡）
+            if !isUser && !message.isStreaming {
+                chatAgentInteractiveCardsSection
             }
 
             // 意图标签只服务于可跳转结果；普通对话、未知意图和草案卡消息不增加视觉噪声。
@@ -520,11 +570,16 @@ struct MessageBubbleView: View {
         }
         // v2：AI 消息宽屏限宽（约 640pt），修复长段落一行拉满 720/通铺宽导致的阅读行长失控
         .frame(maxWidth: bubbleMaxWidth, alignment: isUser ? .trailing : .leading)
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.2),
+            value: hasCards || singleCard != nil || flexibleQueryCard != nil || hasAnalysisCards
+        )
     }
 
     /// 气泡最大宽度：用户气泡不设限（贴右）；AI 气泡手机保持原 .infinity 满行、
     /// 宽屏限 640pt 保护阅读行长
     @Environment(\.holoContentWidth) private var bubbleWindowWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var bubbleMaxWidth: CGFloat? {
         if isUser { return nil }
         return HoloAdaptiveLayout.isExpandedWidth(bubbleWindowWidth) ? 640 : .infinity
@@ -589,6 +644,34 @@ struct MessageBubbleView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(String(localized: "Holo，AI 生成"))
+    }
+
+    private var parsedFocusCardPayload: ChatAgentFocusCardPayload? {
+        ChatAgentFocusCardPayload.decode(from: message.extractedDataDictionary?[ChatAgentInteractiveCardKeys.focusCard])
+    }
+
+    private var parsedActionReceiptPayloads: [ChatAgentActionReceiptPayload] {
+        ChatAgentActionReceiptPayload.decodeList(from: message.extractedDataDictionary?[ChatAgentInteractiveCardKeys.actionReceipts])
+    }
+
+    private var parsedDangerConfirmPayload: ChatAgentDangerConfirmPayload? {
+        ChatAgentDangerConfirmPayload.decode(from: message.extractedDataDictionary?[ChatAgentInteractiveCardKeys.dangerConfirm])
+    }
+
+    @ViewBuilder
+    private var chatAgentInteractiveCardsSection: some View {
+        if let focusPayload = parsedFocusCardPayload {
+            FocusControlChatCard(payload: focusPayload)
+                .padding(.top, 4)
+        }
+        if !parsedActionReceiptPayloads.isEmpty {
+            ChatActionReceiptListView(receipts: parsedActionReceiptPayloads)
+                .padding(.top, 4)
+        }
+        if let dangerPayload = parsedDangerConfirmPayload {
+            ChatDangerConfirmCard(messageId: message.id, payload: dangerPayload)
+                .padding(.top, 4)
+        }
     }
 
     private var userAvatar: some View {
@@ -675,16 +758,22 @@ struct MessageBubbleView: View {
 
     // MARK: - Card View
 
-    /// 多卡片渲染（带汇总标题）
+    /// 多卡片渲染（自由对话上方已有自然回复时隐藏固定汇总头，纯本地/旧引擎批处理保留汇总头）
     @ViewBuilder
-    private func multiCardView(cards: [ChatCardData], textItems: [AIExecutionItem]) -> some View {
+    private func multiCardView(
+        cards: [ChatCardData],
+        textItems: [AIExecutionItem],
+        showSummaryHeader: Bool = true
+    ) -> some View {
         let pendingCards = cards.filter(\.isPendingConfirmation).count
         let pendingCount = pendingCards + textItems.filter { $0.status == .skipped }.count
         let handledCount = cards.count - pendingCards + textItems.filter(\.didExecute).count
         VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-            Text(summaryHeaderText(handledCount: handledCount, pendingCount: pendingCount))
-                .holoText(.metadata)
-                .foregroundStyle(Color.holoToolTextSecondary)
+            if showSummaryHeader {
+                Text(summaryHeaderText(handledCount: handledCount, pendingCount: pendingCount))
+                    .holoText(.metadata)
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            }
 
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
@@ -730,7 +819,7 @@ struct MessageBubbleView: View {
 
     /// 根据卡片数据渲染对应领域的卡片视图
     @ViewBuilder
-    private func cardView(for data: ChatCardData) -> some View {
+    private func cardView(for data: ChatCardData, showTaskQueryLeadCaption: Bool = true) -> some View {
         switch data {
         case .transaction(let txData):
             TransactionChatCard(data: txData, isDeleted: message.isEntityDeleted(for: .finance)) {
@@ -814,6 +903,7 @@ struct MessageBubbleView: View {
         case .taskQuery(let payload):
             TaskQueryChatCard(
                 payload: payload,
+                showLeadCaption: showTaskQueryLeadCaption,
                 onToggleTask: { taskID in
                     if let task = TodoRepository.shared.findTask(by: taskID) {
                         _ = try? TodoRepository.shared.toggleTaskCompletion(task)
