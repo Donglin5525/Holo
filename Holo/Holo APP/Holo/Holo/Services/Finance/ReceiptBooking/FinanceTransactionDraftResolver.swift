@@ -229,8 +229,12 @@ final class FinanceTransactionDraftResolver {
             hour: Calendar.current.component(.hour, from: Date())
         )
 
-        // 1. 用户学习映射最优先，尊重手动纠正过的分类
-        for candidate in candidates {
+        // 1. 用户学习映射最优先，尊重手动纠正过与沉淀的分类
+        // 交易名称/商户名（note）排在最前面，避免 AI 泛品类词（如「超市」）盖过具体商户（如「兴悦超市」）
+        let learnedCandidates = CategoryCandidateResolver.uniqueCategoryCandidates(
+            [note] + candidates.map { Optional($0) }
+        )
+        for candidate in learnedCandidates {
             if let learned = CategoryLearnedMapping.lookup(
                 candidate: candidate,
                 type: type,
@@ -321,12 +325,18 @@ final class FinanceTransactionDraftResolver {
                         return sub
                     }
                 } else {
-                    // 非餐饮类：用 normalizedCategoryCandidate 在该一级分类下找子类
+                    // 非餐饮类：用 normalizedCategoryCandidate 在该一级分类下找子类，找不到则兜底该一级分类下的「其他/日常」子类
                     if let normalized = normalizedCategoryCandidate?.trimmingCharacters(in: .whitespaces),
                        !normalized.isEmpty {
                         if let sub = Self.subCategory(namedLower: normalized, under: parent, in: categories) {
                             return sub
                         }
+                    }
+                    if let fallbackSub = categories.first(where: {
+                        $0.isSubCategory && $0.parentId == parent.id
+                            && ($0.name.contains("其他") || $0.name.contains("日常"))
+                    }) {
+                        return fallbackSub
                     }
                 }
             }

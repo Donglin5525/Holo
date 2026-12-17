@@ -183,7 +183,7 @@ final class ChatAgentContractTests: XCTestCase {
         XCTAssertTrue(missingOutput.modelResultJSON.contains("\"matched_count\":0"))
         XCTAssertNil(missingOutput.paperCard)
 
-        // 场景 B：账单删除绝不静默执行，强制红灯拦截
+        // 场景 B：账单删除绝不静默执行，先查库并带红灯标记（无匹配返回 not_found，有匹配返回 awaiting_user_confirmation）
         let deleteFinanceCall = ChatAgentToolCall(
             id: "del_2",
             name: "manage_finance",
@@ -194,7 +194,11 @@ final class ChatAgentContractTests: XCTestCase {
             args: ["action": "delete_transaction", "target_keyword": "咖啡"],
             toolCall: deleteFinanceCall
         )
-        XCTAssertTrue(finDeleteOutput.modelResultJSON.contains("awaiting_user_confirmation"))
+        XCTAssertTrue(
+            finDeleteOutput.modelResultJSON.contains("awaiting_user_confirmation")
+                || finDeleteOutput.modelResultJSON.contains("\"status\":\"not_found\"")
+        )
+        XCTAssertFalse(finDeleteOutput.modelResultJSON.contains("\"status\":\"applied\""))
         XCTAssertTrue(finDeleteOutput.modelResultJSON.contains("\"risk_tier\":\"red\""))
     }
 
@@ -898,6 +902,423 @@ final class ChatAgentContractTests: XCTestCase {
         XCTAssertEqual(restored.status, .stopped)
         XCTAssertEqual(restored.steps.count, 2)
     }
+
+    func testManageTasksUpdateDoesNotOverwriteTitleWithTargetKeyword() {
+        let updateFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "update",
+            args: [
+                "target_keyword": "客户投诉报表",
+                "due_date": "2026-12-17 11:00",
+                "quadrant": "q1",
+                "notes": "重点跟进",
+            ]
+        )
+        XCTAssertEqual(updateFields["taskKeyword"], "客户投诉报表")
+        XCTAssertNil(updateFields["title"], "仅改期时绝不能把 target_keyword 覆盖写入 title")
+        XCTAssertEqual(updateFields["dueDate"], "2026-12-17 11:00")
+        XCTAssertEqual(updateFields["quadrant"], "doFirst")
+        XCTAssertEqual(updateFields["description"], "重点跟进")
+
+        let renameFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "update",
+            args: [
+                "target_keyword": "客户投诉报表",
+                "title": "客户投诉报表-数字人需求终稿",
+            ]
+        )
+        XCTAssertEqual(renameFields["taskKeyword"], "客户投诉报表")
+        XCTAssertEqual(renameFields["title"], "客户投诉报表-数字人需求终稿")
+
+        let createFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "create",
+            args: [
+                "target_keyword": "买牛奶",
+                "due_date": "2026-12-17 09:00",
+            ]
+        )
+        XCTAssertEqual(createFields["title"], "买牛奶")
+    }
+
+    func testDispatcherPreservesWrittenActionAcrossTraceEnrichment() async {
+        let expected = ChatAgentWrittenAction(
+            intentRawValue: AIIntent.recordExpense.rawValue,
+            renderData: [
+                "amount": "28.54",
+                "note": "厨房地漏",
+                "entityType": "transaction",
+                "entityId": UUID().uuidString,
+            ]
+        )
+        let dispatcher = ChatAgentLocalToolDispatcher(
+            writeHandler: { _, _, _ in
+                ChatAgentToolExecutionOutput(
+                    modelResultJSON: #"{"status":"applied","action":"record_expense","summary":"已记录 ¥28.54"}"#,
+                    writtenAction: expected
+                )
+            }
+        )
+        let call = ChatAgentToolCall(
+            id: "call_fin_1",
+            name: ChatAgentToolName.manageFinance.rawValue,
+            arguments: #"{"action":"record_expense","amount":28.54,"note":"厨房地漏"}"#
+        )
+        let output = await dispatcher.execute(toolCall: call)
+        XCTAssertEqual(output.writtenAction, expected)
+    }
+
+    func testManageFinanceTasksAndLifeRecordsFieldsAlignment() {
+        let finFields = ChatAgentLocalWriteAdapter.buildManageFinanceFields(
+            action: "record_expense",
+            args: [
+                "amount": NSNumber(value: 28.54),
+                "category": "家居维修",
+                "note": "厨房地漏",
+                "account": "微信零钱",
+            ]
+        )
+        XCTAssertEqual(finFields["amount"], "28.54")
+        XCTAssertEqual(finFields["category"], "家居维修")
+        XCTAssertEqual(finFields["categoryCandidate"], "家居维修")
+        XCTAssertEqual(finFields["semanticCategoryHint"], "家居维修")
+        XCTAssertEqual(finFields["note"], "厨房地漏")
+        XCTAssertEqual(finFields["account"], "微信零钱")
+        XCTAssertEqual(finFields["accountName"], "微信零钱")
+        XCTAssertEqual(finFields["accountCandidate"], "微信零钱")
+
+        // 任务改期必须可构造为可点击任务卡片（带完整原标题 + 改后时间 + taskId）
+        let updatedTaskID = UUID()
+        let updateCard = ChatCardData.from(
+            intent: .updateTask,
+            data: [
+                "title": "客户投诉报表-数字人需求撰写",
+                "dueDate": "2026-12-18 11:00",
+                "taskId": updatedTaskID.uuidString,
+            ]
+        )
+        if case .task(let taskCard) = updateCard {
+            XCTAssertEqual(taskCard.title, "客户投诉报表-数字人需求撰写")
+            XCTAssertEqual(taskCard.dueDate, "2026-12-18 11:00")
+            XCTAssertEqual(taskCard.taskId, updatedTaskID)
+            XCTAssertFalse(taskCard.requiresConfirmation)
+        } else {
+            XCTFail("updateTask 应构造为可点击的 .task 卡片")
+        }
+
+        // 纯写操作（单笔或复合）完成后不硬推追问胶囊
+        let writeReply = ChatMessageViewData(
+            id: UUID(),
+            role: "assistant",
+            content: "已帮你记下 15 元鸡胸肉（餐饮），并把任务改到明天 11 点。",
+            timestamp: Date(),
+            intent: AIIntent.updateTask.rawValue,
+            extractedDataJSON: nil,
+            isStreaming: false,
+            parentMessageId: nil
+        )
+        XCTAssertTrue(ChatFollowUpSuggester.suggestions(for: writeReply).isEmpty)
+
+        // 2026-12-16（周三）基准下验证英文相对日期精确换算，防 NLDateParser 不识英文导致改期/补记静默失效
+        let wed = Self.makeDate(2026, 12, 16, 22, 0)
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("tomorrow 11:00", referenceDate: wed), "2026-12-17 11:00")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("yesterday", referenceDate: wed), "2026-12-15")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("this_friday 18:30", referenceDate: wed), "2026-12-18 18:30")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("next_monday", referenceDate: wed), "2026-12-21")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("2026-12-20 09:00", referenceDate: wed), "2026-12-20 09:00")
+
+        let anniFields = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "create_anniversary",
+            args: ["title": "结婚纪念日", "date": "2026-12-20"]
+        )
+        XCTAssertEqual(anniFields["anniversaryTitle"], "结婚纪念日")
+        XCTAssertEqual(anniFields["anniversaryDate"], "2026-12-20")
+
+        let updateAnniFields = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "update_anniversary",
+            args: ["title": "结婚纪念日", "date": "2026-12-21"]
+        )
+        XCTAssertEqual(updateAnniFields["anniversaryKeyword"], "结婚纪念日")
+        XCTAssertEqual(updateAnniFields["anniversaryDate"], "2026-12-21")
+
+        let noteFields = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "create_note",
+            args: ["content": "今天散步想到一个新的产品点子"]
+        )
+        XCTAssertEqual(noteFields["noteContent"], "今天散步想到一个新的产品点子")
+
+        let moodFields = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "record_mood",
+            args: ["mood": "tired"]
+        )
+        XCTAssertEqual(moodFields["mood"], "tired")
+        XCTAssertEqual(moodFields["content"], "有点累")
+
+        let taskFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "create",
+            args: [
+                "title": "日本旅行准备",
+                "due_date": "2026-12-17 11:00",
+                "enable_reminder": true,
+                "subtasks": ["办签证", "订机票", ""],
+            ]
+        )
+        XCTAssertEqual(taskFields["title"], "日本旅行准备")
+        XCTAssertEqual(taskFields["subtasks"], "办签证,订机票")
+        XCTAssertEqual(taskFields["reminderDate"], "2026-12-17 11:00")
+
+        let weightFields = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "record_weight",
+            args: ["value": NSNumber(value: 72.5)]
+        )
+        XCTAssertEqual(weightFields["weight"], "72.5")
+        XCTAssertEqual(weightFields["unit"], "kg")
+    }
+
+    func testRuntimeEmitsMultipleWrittenActionsForConcurrentWrites() async throws {
+        let action1 = ChatAgentWrittenAction(
+            intentRawValue: AIIntent.recordExpense.rawValue,
+            summaryText: "已记录支出 ¥28.54",
+            renderData: ["amount": "28.54", "note": "厨房地漏"],
+            linkedEntityType: "transaction",
+            linkedEntityId: UUID().uuidString
+        )
+        let action2 = ChatAgentWrittenAction(
+            intentRawValue: AIIntent.updateTask.rawValue,
+            summaryText: "已更新任务时间",
+            renderData: ["title": "客户投诉报表-数字人需求撰写"],
+            linkedEntityType: "task",
+            linkedEntityId: UUID().uuidString
+        )
+        let transport = StubChatAgentTransport(rounds: [
+            ChatAgentRoundOutcome(
+                textContent: "",
+                toolCalls: [
+                    ChatAgentToolCall(id: "w1", name: "manage_finance", arguments: #"{"action":"record_expense","amount":28.54,"note":"厨房地漏"}"#),
+                    ChatAgentToolCall(id: "w2", name: "manage_tasks", arguments: #"{"action":"update","target_keyword":"客户投诉报表","due_date":"2026-12-17 11:00"}"#),
+                ],
+                finishReason: "tool_calls"
+            ),
+            ChatAgentRoundOutcome(
+                textContent: "已记下厨房地漏支出，也把客户投诉报表任务调到了明天 11 点。",
+                toolCalls: [],
+                finishReason: "stop"
+            ),
+        ])
+        let dispatcher = ChatAgentLocalToolDispatcher(
+            writeHandler: { toolName, _, _ in
+                if toolName == .manageFinance {
+                    return ChatAgentToolExecutionOutput(
+                        modelResultJSON: #"{"status":"applied","action":"record_expense"}"#,
+                        writtenAction: action1
+                    )
+                }
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: #"{"status":"applied","action":"update"}"#,
+                    writtenAction: action2
+                )
+            }
+        )
+        let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher, maxToolRounds: 3)
+        let emitted = LockedBox<[ChatAgentWrittenAction]>([])
+        _ = try await runtime.runTurn(
+            historyMessages: [],
+            userInput: "厨房地漏 28.54，顺便把客户投诉报表任务排到明天11点",
+            usageActionId: "multi-write-1",
+            onEvent: { event in
+                if case .writtenAction(let written) = event {
+                    emitted.append(written)
+                }
+            }
+        )
+        XCTAssertEqual(emitted.snapshot(), [action1, action2])
+    }
+
+    func testRuntimeRecoversFromHallucinatedWriteClaimWithoutToolCall() async throws {
+        // 线上实锤回归（2026-12-16 23:34）：模型第 1 轮不调任何工具直接吐「已记录」，
+        // 运行时必须抓现行打回并强制纠偏，第 2 轮真调 manage_finance 落库并产出记账卡片。
+        let expectedAction = ChatAgentWrittenAction(
+            intentRawValue: AIIntent.recordExpense.rawValue,
+            summaryText: "已记录支出 ¥28",
+            renderData: ["amount": "28", "note": "厨房地漏"],
+            linkedEntityType: "transaction",
+            linkedEntityId: UUID().uuidString
+        )
+        let transport = StubChatAgentTransport(rounds: [
+            ChatAgentRoundOutcome(textContent: "已记录", toolCalls: [], finishReason: "stop"),
+            ChatAgentRoundOutcome(
+                textContent: "",
+                toolCalls: [
+                    ChatAgentToolCall(id: "fin_rec_1", name: "manage_finance", arguments: #"{"action":"record_expense","amount":28,"note":"厨房地漏"}"#),
+                ],
+                finishReason: "tool_calls"
+            ),
+            ChatAgentRoundOutcome(textContent: "已帮你记下 ¥28 的厨房地漏支出。", toolCalls: [], finishReason: "stop"),
+        ])
+        let dispatcher = ChatAgentLocalToolDispatcher(
+            writeHandler: { _, _, _ in
+                ChatAgentToolExecutionOutput(
+                    modelResultJSON: #"{"status":"applied","action":"record_expense","card_rendered":true}"#,
+                    writtenAction: expectedAction
+                )
+            }
+        )
+        let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher, maxToolRounds: 3)
+        let emitted = LockedBox<[ChatAgentWrittenAction]>([])
+        let finalText = try await runtime.runTurn(
+            historyMessages: [],
+            userInput: "厨房地漏 28",
+            usageActionId: "hallucination-guard-1",
+            onEvent: { event in
+                if case .writtenAction(let written) = event {
+                    emitted.append(written)
+                }
+            }
+        )
+        XCTAssertEqual(finalText, "已帮你记下 ¥28 的厨房地漏支出。")
+        XCTAssertEqual(emitted.snapshot(), [expectedAction])
+        // 整轮纠偏复用同一个 usageActionId，绝不重复扣积分
+        let actionIds = await transport.recordedUsageActionIds
+        XCTAssertEqual(actionIds, ["hallucination-guard-1", "hallucination-guard-1", "hallucination-guard-1"])
+    }
+
+    func testHallucinationGuardDoesNotFalseTriggerOnQuerySummaryOrEmpathyChat() async throws {
+        // 极端场景 1：调过 query_life_data 后回复含「已记录」三字，绝不可误判成假装写库
+        let transport = StubChatAgentTransport(rounds: [
+            ChatAgentRoundOutcome(
+                textContent: "",
+                toolCalls: [
+                    ChatAgentToolCall(id: "q1", name: "query_life_data", arguments: #"{"domain":"finance","time_scope":"today","query_mode":"summary"}"#),
+                ],
+                finishReason: "tool_calls"
+            ),
+            ChatAgentRoundOutcome(textContent: "你今天已记录 3 笔消费，共 ¥120。", toolCalls: [], finishReason: "stop"),
+        ])
+        let dispatcher = StubChatAgentDispatcher()
+        let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher, maxToolRounds: 3)
+        let reply = try await runtime.runTurn(
+            historyMessages: [],
+            userInput: "今天记了几笔账？",
+            usageActionId: "query-safe-1",
+            onEvent: { _ in }
+        )
+        XCTAssertEqual(reply, "你今天已记录 3 笔消费，共 ¥120。")
+        let rounds = await transport.recordedUsageActionIds
+        XCTAssertEqual(rounds.count, 2, "正常查询回答不应触发纠偏重试")
+
+        // 极端场景 2：纯情绪陪伴与否定提示不误伤；口语假装落库（「记下了」「排好了」）精准命中
+        XCTAssertFalse(ChatAgentRuntime.looksLikeHallucinatedWriteClaim("辛苦了，工作搞定了就早点休息吧"))
+        XCTAssertFalse(ChatAgentRuntime.looksLikeHallucinatedWriteClaim("暂未找到匹配的账单，无法删除"))
+        XCTAssertTrue(ChatAgentRuntime.looksLikeHallucinatedWriteClaim("记下了"))
+        XCTAssertTrue(ChatAgentRuntime.looksLikeHallucinatedWriteClaim("排好了"))
+    }
+
+    func testMigratedLegacyCapabilitiesRepeatInstallmentProjectGoalAndCompleteCard() {
+        // 1. 重复任务：工作日 / ISO 星期一三五 / 每月15号
+        let weekdayRepeat = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "create",
+            args: ["title": "晚间复盘", "repeat_type": "weekdays", "due_date": "2026-12-18 20:00"]
+        )
+        XCTAssertEqual(weekdayRepeat["repeatEnabled"], "true")
+        XCTAssertEqual(weekdayRepeat["repeatType"], "custom")
+        XCTAssertEqual(weekdayRepeat["repeatWeekdays"], "2,3,4,5,6")
+        XCTAssertEqual(weekdayRepeat["repeatSummary"], "每工作日")
+
+        let mwfRepeat = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "create",
+            args: ["title": "写周报", "repeat_type": "weekly", "repeat_weekdays": [1, 3, 5], "list_name": "工作"]
+        )
+        XCTAssertEqual(mwfRepeat["repeatType"], "custom")
+        XCTAssertEqual(mwfRepeat["repeatWeekdays"], "2,4,6")
+        XCTAssertEqual(mwfRepeat["listName"], "工作")
+        XCTAssertNotNil(mwfRepeat["repeatSummary"])
+
+        let monthlyRepeat = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "create",
+            args: ["title": "还房贷", "repeat_type": "monthly", "repeat_month_day": 15]
+        )
+        XCTAssertEqual(monthlyRepeat["repeatType"], "monthly")
+        XCTAssertEqual(monthlyRepeat["repeatMonthDay"], "15")
+        XCTAssertEqual(monthlyRepeat["repeatSummary"], "每月15日")
+
+        let toggleVis = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "toggle_goal_visibility",
+            args: ["goal_title": "减脂", "enable": false]
+        )
+        XCTAssertEqual(toggleVis["goalTitle"], "减脂")
+        XCTAssertEqual(toggleVis["enable"], "false")
+
+        let taggedNote = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "create_note",
+            args: ["content": "复盘方法论", "tags": ["产品", "复盘"]]
+        )
+        XCTAssertEqual(taggedNote["noteContent"], "复盘方法论")
+        XCTAssertEqual(taggedNote["tags"], "产品,复盘")
+
+        let yearlyAnni = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "create_anniversary",
+            args: ["title": "妈妈生日", "date": "农历八月初五", "anniversary_type": "生日", "repeat_yearly": true]
+        )
+        XCTAssertEqual(yearlyAnni["anniversaryTitle"], "妈妈生日")
+        XCTAssertEqual(yearlyAnni["typeCandidate"], "生日")
+        XCTAssertEqual(yearlyAnni["repeatYearly"], "true")
+
+        // 2. 清单增删条目
+        let modifyItems = ChatAgentLocalWriteAdapter.buildManageTasksFields(
+            action: "modify_items",
+            args: ["target_keyword": "去山姆购物", "add_items": ["买可乐"], "remove_items": ["买牛奶"]]
+        )
+        XCTAssertEqual(modifyItems["addItems"], "买可乐")
+        XCTAssertEqual(modifyItems["removeItems"], "买牛奶")
+
+        // 3. 财务项目 + 分期付款
+        let installmentFields = ChatAgentLocalWriteAdapter.buildManageFinanceFields(
+            action: "record_expense",
+            args: [
+                "amount": NSNumber(value: 6000),
+                "category": "数码",
+                "note": "买电脑",
+                "project": "居家升级",
+                "installment_periods": 6,
+                "installment_fee_per_period": NSNumber(value: 12.5),
+                "installment_first_due_date": "2026-12-20",
+            ]
+        )
+        XCTAssertEqual(installmentFields["projectCandidate"], "居家升级")
+        XCTAssertEqual(installmentFields["installmentEnabled"], "true")
+        XCTAssertEqual(installmentFields["installmentPeriods"], "6")
+        XCTAssertEqual(installmentFields["installmentFeePerPeriod"], "12.5")
+        XCTAssertEqual(installmentFields["installmentFirstDueDate"], "2026-12-20")
+
+        // 4. 目标修改 / 任务关联目标 / 习惯关联目标 / 记录数值
+        let goalUpdate = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "update_goal",
+            args: ["goal_title": "英语学习", "goal_field": "status", "goal_value": "completed"]
+        )
+        XCTAssertEqual(goalUpdate["goalTitle"], "英语学习")
+        XCTAssertEqual(goalUpdate["field"], "status")
+        XCTAssertEqual(goalUpdate["value"], "completed")
+
+        let linkTask = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "link_task_to_goal",
+            args: ["goal_title": "英语学习", "target_title": "背单词"]
+        )
+        XCTAssertEqual(linkTask["goalTitle"], "英语学习")
+        XCTAssertEqual(linkTask["taskTitle"], "背单词")
+
+        // 5. 完成任务展示为可点击任务卡片
+        let doneID = UUID()
+        let doneCard = ChatCardData.from(
+            intent: .completeTask,
+            data: ["title": "提交报销单", "taskId": doneID.uuidString]
+        )
+        if case .task(let card) = doneCard {
+            XCTAssertEqual(card.title, "提交报销单")
+            XCTAssertEqual(card.taskId, doneID)
+            XCTAssertFalse(card.requiresConfirmation)
+        } else {
+            XCTFail("completeTask 必须构造为可点击的 .task 卡片")
+        }
+    }
+
     // MARK: - Helpers
 
     private static func makeDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
@@ -1093,42 +1514,6 @@ private struct StubLifeDataProvider: ChatAgentLifeDataProviding {
                 ]
             )
         )
-    }
-
-    func testManageTasksUpdateDoesNotOverwriteTitleWithTargetKeyword() {
-        let updateFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
-            action: "update",
-            args: [
-                "target_keyword": "客户投诉报表",
-                "due_date": "2026-12-17 11:00",
-                "quadrant": "q1",
-                "notes": "重点跟进",
-            ]
-        )
-        XCTAssertEqual(updateFields["taskKeyword"], "客户投诉报表")
-        XCTAssertNil(updateFields["title"], "仅改期时绝不能把 target_keyword 覆盖写入 title")
-        XCTAssertEqual(updateFields["dueDate"], "2026-12-17 11:00")
-        XCTAssertEqual(updateFields["quadrant"], "doFirst")
-        XCTAssertEqual(updateFields["description"], "重点跟进")
-
-        let renameFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
-            action: "update",
-            args: [
-                "target_keyword": "客户投诉报表",
-                "title": "客户投诉报表-数字人需求终稿",
-            ]
-        )
-        XCTAssertEqual(renameFields["taskKeyword"], "客户投诉报表")
-        XCTAssertEqual(renameFields["title"], "客户投诉报表-数字人需求终稿")
-
-        let createFields = ChatAgentLocalWriteAdapter.buildManageTasksFields(
-            action: "create",
-            args: [
-                "target_keyword": "买牛奶",
-                "due_date": "2026-12-17 09:00",
-            ]
-        )
-        XCTAssertEqual(createFields["title"], "买牛奶")
     }
 
 }

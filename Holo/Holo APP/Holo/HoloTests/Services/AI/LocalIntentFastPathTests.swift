@@ -188,6 +188,46 @@ final class LocalIntentFastPathTests: XCTestCase {
         // 规划类问句不得误建任务
         let plan = await LocalIntentFastPath.match(text: "帮我规划一下明天的安排", snapshot: snapshot)
         XCTAssertNil(plan)
+
+        // 改期/排期类指令绝对不得被本地快通道误建为新任务（必须回退云端 AI 更新已有任务）
+        let rescheduleSnapshot = makeSnapshot(tasks: [
+            .init(title: "客户投诉报表-数字人需求撰写"),
+            .init(title: "提交报销单"),
+            .init(title: "周报整理")
+        ])
+        let rescheduleCases = [
+            "客户投诉报表任务排到明天11点",
+            "客户投诉报表的任务排到明天11点",
+            "客户投诉报表 明天11点",
+            "周报整理顺延到明天",
+            "提交报销单延到周五",
+            "把报销单提前到下午3点",
+            "提交报销单移到明早9点",
+            "客户投诉报表放到明天上午"
+        ]
+        for input in rescheduleCases {
+            let result = await LocalIntentFastPath.match(text: input, snapshot: rescheduleSnapshot)
+            XCTAssertNil(result, "改期或已有任务指代不应被本地快通道新建任务：\(input)")
+        }
+
+        // 过去式陈述 / 习惯模糊打卡 / 今日无钟点陈述绝对不得被本地快通道误建为新任务
+        let habitSnapshot = makeSnapshot(habits: [
+            .init(name: "猫咪换水", isNumericType: false, unitText: ""),
+            .init(name: "背单词", isNumericType: false, unitText: ""),
+            .init(name: "健身", isNumericType: false, unitText: "")
+        ])
+        let pastOrHabitCases = [
+            "今天给猫换水了",
+            "今天给猫换水",
+            "今天去健身房了",
+            "今天心情不错",
+            "今天背完单词了",
+            "明天要降温了"
+        ]
+        for input in pastOrHabitCases {
+            let result = await LocalIntentFastPath.match(text: input, snapshot: habitSnapshot)
+            XCTAssertNil(result, "过去式/习惯打卡/今日陈述不应被本地快通道误建任务：\(input)")
+        }
     }
 
     // MARK: - P1 完成任务

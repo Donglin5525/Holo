@@ -15,6 +15,7 @@ import Foundation
 private final class ChatAgentTurnUIState {
     var trace: ChatThinkingTrace
     var latestPaperCard: TaskQueryCardPayload?
+    var writtenActions: [ChatAgentWrittenAction] = []
     var explicitDeepTrigger: ChatAgentDeepAnalysisTrigger?
     var deepSearchedMemories: [ChatThinkingMemoryRef] = []
     var rawStreamBuffer: String = ""
@@ -40,7 +41,10 @@ extension ChatViewModel {
         chatRepo: ChatMessageRepository,
         transport: any ChatAgentTransport
     ) async throws {
-        let history = buildChatAgentHistory(excluding: [userMessageId, aiMessageId])
+        var history = buildChatAgentHistory(excluding: [userMessageId, aiMessageId])
+        if let catalogMsg = buildActiveEntityCatalogMessage() {
+            history.insert(catalogMsg, at: 0)
+        }
         let dispatcher = ChatAgentLocalToolDispatcher(writeHandler: ChatAgentLocalWriteAdapter.handle)
         let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
         let usageActionId = UUID().uuidString
@@ -102,6 +106,9 @@ extension ChatViewModel {
                             turnState.latestPaperCard = card
                         }
 
+                    case .writtenAction(let written):
+                        turnState.writtenActions.append(written)
+
                     case .deepAnalysisTrigger(let trigger):
                         if trigger.explicitRequest {
                             turnState.explicitDeepTrigger = trigger
@@ -134,15 +141,35 @@ extension ChatViewModel {
 
         try Task.checkCancellation()
 
-        // 明确点名深度分析/周报 → 无缝移交现有云端异步深度分析引擎（保持进度卡与推送闭环）
+        // 明确点名深度分析 / 周计划 / 周期回放 → 按 analysisType 精准移交对应专属引擎
         if let deepTrigger = turnState.explicitDeepTrigger {
+            let normalizedType = deepTrigger.analysisType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if normalizedType == "period_replay" {
+                let guideText = String(localized: "已为你打开周期回放选择，选好时间范围后我立即为你生成回放。")
+                chatRepo.finalizeMessage(
+                    aiMessageId,
+                    finalContent: guideText,
+                    intent: AIIntent.generateMemoryInsight.rawValue,
+                    extractedDataJSON: nil,
+                    parsedBatchJSON: nil,
+                    executionBatchJSON: nil,
+                    analysisContextJSON: nil,
+                    rawLogJSON: nil
+                )
+                concludeStreamingSession(aiMessageId: aiMessageId)
+                self.showPeriodReplayPicker = true
+                return
+            }
             let question = deepTrigger.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? text
                 : deepTrigger.question
+            let targetIntent = (normalizedType == "weekly_plan")
+                ? AIIntent.weeklyPlanning.rawValue
+                : AIIntent.queryAnalysis.rawValue
             let keepsActive = await runCloudOnlyAnalysis(
                 question: question,
                 aiMessageId: aiMessageId,
-                intent: AIIntent.queryAnalysis.rawValue
+                intent: targetIntent
             )
             concludeStreamingSession(aiMessageId: aiMessageId, keepsAgentActive: keepsActive)
             return
@@ -174,9 +201,41 @@ extension ChatViewModel {
 
         var baseExtracted: [String: String] = [:]
         var resolvedIntent: String? = AIIntent.query.rawValue
+        var executionBatchJSON: String? = nil
+
+        if !turnState.writtenActions.isEmpty {
+            let executionItems: [AIExecutionItem] = turnState.writtenActions.compactMap { written -> AIExecutionItem? in
+                guard let intent = AIIntent(rawValue: written.intentRawValue) else { return nil }
+                return AIExecutionItem(
+                    id: UUID().uuidString,
+                    parseItemId: UUID().uuidString,
+                    intent: intent,
+                    status: .success,
+                    summaryText: written.summaryText.isEmpty ? resolvedContent : written.summaryText,
+                    renderData: written.renderData,
+                    linkedEntityType: written.linkedEntityType,
+                    linkedEntityId: written.linkedEntityId,
+                    errorText: nil
+                )
+            }
+            if !executionItems.isEmpty {
+                let batch = AIExecutionBatch(
+                    mode: executionItems.count > 1 ? .multiAction : .singleAction,
+                    items: executionItems,
+                    finalText: resolvedContent
+                )
+                executionBatchJSON = Self.encodeExecutionBatch(batch)
+            }
+            if let primaryWritten = turnState.writtenActions.first {
+                baseExtracted.merge(primaryWritten.renderData) { _, new in new }
+                resolvedIntent = primaryWritten.intentRawValue
+            }
+        }
         if let card = turnState.latestPaperCard, let cardJSON = card.toJSONString() {
             baseExtracted["taskQueryPayload"] = cardJSON
-            resolvedIntent = AIIntent.queryTasks.rawValue
+            if turnState.writtenActions.isEmpty {
+                resolvedIntent = AIIntent.queryTasks.rawValue
+            }
         }
 
         let extractedJSON = ChatThinkingTrace.encodeMergedExtractedData(
@@ -191,26 +250,137 @@ extension ChatViewModel {
             intent: resolvedIntent,
             extractedDataJSON: extractedJSON,
             parsedBatchJSON: nil,
-            executionBatchJSON: nil,
+            executionBatchJSON: executionBatchJSON,
             analysisContextJSON: nil,
             rawLogJSON: nil
         )
         concludeStreamingSession(aiMessageId: aiMessageId)
     }
 
+    /// 构建自由对话历史上下文（彻底根治 Few-Shot 模仿中毒，同时 100% 保留多轮指代）：
+    /// - 历史上通过工具落库的写操作不再以「无 tool_calls 的 assistant 回执」形式留在对话流里
+    ///   （20 轮真实对抗 QA 实锤：qwen3.7-flash 会直接模仿历史 assistant 文本、0 工具调用假装落库），
+    ///   而是汇总为一条前置 `system` 参考备忘，让「刚才那笔写错了」「改成下午3点」等多轮指代依然精准不断链；
+    /// - 历史上无任何落库实体却口头回「已记录/已取消」的旧毒样本直接丢弃。
     private func buildChatAgentHistory(excluding excludedIDs: Set<UUID>) -> [ChatAgentMessageDTO] {
-        messages
+        let eligible = messages
             .filter { !excludedIDs.contains($0.id) && !$0.isStreaming }
             .suffix(12)
-            .compactMap { msg -> ChatAgentMessageDTO? in
-                let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { return nil }
-                if msg.role == "user" {
-                    return .user(trimmed)
-                } else if msg.role == "assistant" {
-                    return .assistant(trimmed)
+
+        let writeIntents: Set<String> = [
+            AIIntent.recordExpense.rawValue,
+            AIIntent.recordIncome.rawValue,
+            AIIntent.createTask.rawValue,
+            AIIntent.updateTask.rawValue,
+            AIIntent.completeTask.rawValue,
+            AIIntent.deleteTask.rawValue,
+            AIIntent.checkIn.rawValue,
+            AIIntent.recordMood.rawValue,
+            AIIntent.recordWeight.rawValue,
+            AIIntent.createNote.rawValue,
+            AIIntent.setBudget.rawValue,
+            AIIntent.createAnniversary.rawValue,
+            AIIntent.updateAnniversary.rawValue,
+        ]
+        let poisonedShortReceipts: Set<String> = [
+            "已记录", "已记录。", "已记下", "已记账", "已取消", "已取消。", "已创建", "已更新", "已修改", "已完成", "已打卡"
+        ]
+
+        var conversationMsgs: [ChatAgentMessageDTO] = []
+        var recentWriteSummaries: [String] = []
+
+        for msg in eligible {
+            let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if msg.role == "user" {
+                conversationMsgs.append(.user(trimmed))
+            } else if msg.role == "assistant" {
+                let hasRealWriteIntent = msg.intent.map { writeIntents.contains($0) } ?? false
+                let hasPersistedArtifact = hasRealWriteIntent || msg.executionBatch != nil
+
+                if hasPersistedArtifact {
+                    let pairedUserText: String?
+                    if conversationMsgs.last?.role == "user" {
+                        pairedUserText = conversationMsgs.removeLast().content
+                    } else {
+                        pairedUserText = nil
+                    }
+                    if let userText = pairedUserText, !userText.isEmpty {
+                        recentWriteSummaries.append("- 用户曾输入「\(userText)」→ 已由系统落库：\(trimmed)")
+                    } else {
+                        recentWriteSummaries.append("- 近期已由系统落库：\(trimmed)")
+                    }
+                    continue
                 }
-                return nil
+
+                // 无真实落库证据却口头宣称「已记录/已取消」的旧毒样本 → 连同触发句一起剔除
+                let isPoisonedHallucination = poisonedShortReceipts.contains(trimmed)
+                    || ChatAgentRuntime.looksLikeHallucinatedWriteClaim(trimmed)
+                if isPoisonedHallucination {
+                    if conversationMsgs.last?.role == "user" {
+                        conversationMsgs.removeLast()
+                    }
+                    continue
+                }
+
+                conversationMsgs.append(.assistant(trimmed))
             }
+        }
+
+        if recentWriteSummaries.isEmpty {
+            return conversationMsgs
+        }
+        let memo = """
+        【近期已落库的操作参考（仅用于理解「刚才那笔」「改成下午3点」等多轮指代；本轮任何新记录或修改仍必须调用工具，严禁直接口头回复已记录）】
+        \(recentWriteSummaries.suffix(4).joined(separator: "\n"))
+        """
+        return [.system(memo)] + conversationMsgs
+    }
+
+    /// 注入极轻量的用户当前活跃实体目录（习惯/目标/进行中项目/近期未完成任务），
+    /// 让自由对话引擎像老引擎一样一眼认出「今天给猫换水了 → 打卡『猫咪换水』」「日本旅行买机票 → 挂靠项目『日本旅行』」，
+    /// 彻底解决无上下文时的「睁眼瞎」误判（纯本地内存读取，零网络、零延迟）。
+    private func buildActiveEntityCatalogMessage() -> ChatAgentMessageDTO? {
+        HabitRepository.shared.setup()
+        let habits = HabitRepository.shared.activeHabits
+            .filter { !$0.isArchived }
+            .prefix(20)
+            .map { habit -> String in
+                let name = habit.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if habit.isNumericType, !habit.unitText.isEmpty {
+                    return "\(name)(\(habit.unitText))"
+                }
+                return name
+            }
+            .filter { !$0.isEmpty }
+
+        let goals = GoalRepository.shared.activeGoals()
+            .prefix(10)
+            .map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let projects = FinanceProjectRepository.shared.activeProjects()
+            .prefix(10)
+            .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let tasks = TodoRepository.shared.activeTasks
+            .filter { !$0.completed && !$0.deletedFlag }
+            .prefix(15)
+            .map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        var lines: [String] = []
+        if !habits.isEmpty { lines.append("- 活跃习惯（用户说做过其中某项时优先用原名调 check_in_habit 打卡，勿误建新任务）：\(habits.joined(separator: "、"))") }
+        if !goals.isEmpty { lines.append("- 活跃目标：\(goals.joined(separator: "、"))") }
+        if !projects.isEmpty { lines.append("- 进行中财务项目：\(projects.joined(separator: "、"))") }
+        if !tasks.isEmpty { lines.append("- 近期未完成任务（改期/完成/删改优先匹配原名）：\(tasks.joined(separator: "、"))") }
+
+        guard !lines.isEmpty else { return nil }
+        let content = """
+        【用户当前活跃实体目录（供精准匹配已有习惯、目标、财务项目与任务原名，严禁编造目录外条目）】
+        \(lines.joined(separator: "\n"))
+        """
+        return .system(content)
     }
 }

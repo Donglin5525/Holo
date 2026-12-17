@@ -83,6 +83,8 @@ final class IntentRouter {
         let savedQuantity: AIQuantityInput.SavedValue?
         let pendingQuantity: QuantityTarget?
         let taskQueryPayloadJSON: String?
+        let taskTitle: String?
+        let taskDueDateText: String?
 
         init(
             text: String,
@@ -98,7 +100,9 @@ final class IntentRouter {
             habitCheckIn: HabitCheckInReceipt? = nil,
             savedQuantity: AIQuantityInput.SavedValue? = nil,
             pendingQuantity: QuantityTarget? = nil,
-            taskQueryPayloadJSON: String? = nil
+            taskQueryPayloadJSON: String? = nil,
+            taskTitle: String? = nil,
+            taskDueDateText: String? = nil
         ) {
             self.text = text
             self.transactionId = transactionId
@@ -114,6 +118,8 @@ final class IntentRouter {
             self.savedQuantity = savedQuantity
             self.pendingQuantity = pendingQuantity
             self.taskQueryPayloadJSON = taskQueryPayloadJSON
+            self.taskTitle = taskTitle
+            self.taskDueDateText = taskDueDateText
         }
     }
 
@@ -1470,10 +1476,15 @@ final class IntentRouter {
         let task = matches[0]
         try todoRepo.completeTask(task)
         logger.info("任务已完成：\(task.title)")
+        let dueText: String? = task.dueDate.map {
+            TaskPendingDefaults.formatUserDueDate($0, hasTime: !task.isAllDay)
+        }
         return RouteResult(
             text: "已完成任务：\(task.title)",
             taskId: task.id,
-            linkedEntity: LinkedEntity(type: .task, id: task.id)
+            linkedEntity: LinkedEntity(type: .task, id: task.id),
+            taskTitle: task.title,
+            taskDueDateText: dueText
         )
     }
 
@@ -1559,6 +1570,9 @@ final class IntentRouter {
         )
 
         logger.info("任务已更新：\(task.title)")
+        let effectiveDueDateText: String? = (dueDate ?? task.dueDate).map {
+            TaskPendingDefaults.formatUserDueDate($0, hasTime: hasTime || !task.isAllDay)
+        }
         return RouteResult(
             text: AIResponseTextBuilder.taskUpdated(
                 title: newTitle ?? task.title,
@@ -1566,7 +1580,9 @@ final class IntentRouter {
                 hasTime: hasTime
             ),
             taskId: task.id,
-            linkedEntity: LinkedEntity(type: .task, id: task.id)
+            linkedEntity: LinkedEntity(type: .task, id: task.id),
+            taskTitle: newTitle ?? task.title,
+            taskDueDateText: effectiveDueDateText
         )
     }
 
@@ -1628,12 +1644,8 @@ final class IntentRouter {
         }
 
         let dateText = data["anniversaryDate"]
-        let date = parseDate(from: dateText)
-            ?? dateText.flatMap { parseFlexibleDate($0) }
-            ?? parseDate(from: originalInput)
-            ?? (originalInput.flatMap { parseFlexibleDate($0) })
-        guard let date else {
-            return RouteResult(text: "请告诉我具体日期，比如「10月3号是爸妈结婚纪念日」")
+        guard let resolution = resolveAnniversaryDate(dateText: dateText, originalInput: originalInput) else {
+            return RouteResult(text: "请告诉我具体日期，比如「10月3号是爸妈结婚纪念日」或「农历八月初五」")
         }
 
         let type = AnniversaryType(rawValue: data["typeCandidate"] ?? "") ?? .anniversary
@@ -1646,13 +1658,14 @@ final class IntentRouter {
 
         let item = try await AnniversaryRepository.shared.addAnniversary(
             title: title,
-            date: date,
+            date: resolution.date,
             type: type,
-            repeatYearly: repeatYearly
+            repeatYearly: repeatYearly,
+            isLunar: resolution.isLunar
         )
 
         return RouteResult(
-            text: "已创建\(type.displayName)「\(title)」（\(Self.anniversaryDisplayDate(date))）",
+            text: "已创建\(type.displayName)「\(title)」（\(Self.anniversaryDisplayDate(resolution))）",
             linkedEntity: LinkedEntity(type: .anniversary, id: item.id)
         )
     }
@@ -1681,19 +1694,53 @@ final class IntentRouter {
         }
 
         let newTitle = data["anniversaryTitle"]
-        let dateText = data["anniversaryDate"]
-        let newDate = parseDate(from: dateText) ?? dateText.flatMap { parseFlexibleDate($0) }
-        guard newTitle != nil || newDate != nil else {
+        let resolution = resolveAnniversaryDate(dateText: data["anniversaryDate"], originalInput: nil)
+        guard newTitle != nil || resolution != nil else {
             return RouteResult(text: "请说明要改成什么（新日期或新名称）")
         }
 
-        try await repo.updateAnniversary(item, title: newTitle, date: newDate)
+        try await repo.updateAnniversary(item, title: newTitle, date: resolution?.date, isLunar: resolution?.isLunar)
 
         var text = "已更新\(item.anniversaryType.displayName)「\(newTitle ?? item.title)」"
-        if let newDate {
-            text += "，日期改为 \(Self.anniversaryDisplayDate(newDate))"
+        if let resolution {
+            text += "，日期改为 \(Self.anniversaryDisplayDate(resolution))"
         }
         return RouteResult(text: text, linkedEntity: LinkedEntity(type: .anniversary, id: item.id))
+    }
+
+    /// 纪念日日期的解析结果：`lunarDate` 非空表示对话里说的是农历。
+    /// 农历只是日期的表达方式，是否年年重复由 repeatYearly 决定，两者相互独立。
+    private struct AnniversaryDateResolution {
+        let date: Date
+        let lunarDate: LunarDate?
+
+        var isLunar: Bool { lunarDate != nil }
+    }
+
+    /// 对话里的纪念日日期：先认农历写法（「农历八月初五」「闰四月初一」），认不出再按公历解析。
+    /// 带农历字样却认不出细节的文本不回落公历——「农历8月5日」否则会被 NLDateParser 当成公历 8 月 5 日。
+    private func resolveAnniversaryDate(dateText: String?, originalInput: String?) -> AnniversaryDateResolution? {
+        let now = Date()
+        for text in [dateText, originalInput].compactMap({ $0 }) {
+            if let lunar = ChineseLunarCalendar.lunarDate(fromText: text, reference: now),
+               let date = ChineseLunarCalendar.date(
+                    lunarYear: lunar.year, month: lunar.month, day: lunar.day, isLeapMonth: lunar.isLeapMonth) {
+                return AnniversaryDateResolution(date: date, lunarDate: lunar)
+            }
+            if ChineseLunarCalendar.isLunarNotation(text) { return nil }
+            if let date = parseDate(from: text) ?? parseFlexibleDate(text) {
+                return AnniversaryDateResolution(date: date, lunarDate: nil)
+            }
+        }
+        return nil
+    }
+
+    /// 纪念日日期展示：农历显示农历月日；公历同年省年份
+    private static func anniversaryDisplayDate(_ resolution: AnniversaryDateResolution) -> String {
+        if let lunar = resolution.lunarDate {
+            return "农历" + ChineseLunarCalendar.lunarDateText(lunar, style: .chinese)
+        }
+        return anniversaryDisplayDate(resolution.date)
     }
 
     /// 纪念日日期展示（同年省年份）
@@ -1829,11 +1876,25 @@ final class IntentRouter {
 
     // MARK: - Task Matching
 
-    /// 任务搜索：精确匹配 > 标题包含 > 备注包含，按匹配优先级排序
+    /// 任务搜索：精确匹配 > 标题包含 > 备注包含，按匹配优先级排序；
+    /// 若原词未命中，剥离口语尾部泛词（「的任务/任务/待办」）后再兜底匹配一次。
     private func searchTasks(keyword: String) -> [TodoTask] {
         let todoRepo = TodoRepository.shared
         let active = todoRepo.activeTasks.filter { !$0.completed && !$0.deletedFlag }
-        let lowerKeyword = keyword.lowercased()
+
+        let direct = matchTasks(active: active, keyword: keyword)
+        if !direct.isEmpty { return direct }
+
+        let stripped = Self.stripTaskReferenceSuffix(from: keyword)
+        if stripped != keyword, stripped.count >= 2 {
+            return matchTasks(active: active, keyword: stripped)
+        }
+        return []
+    }
+
+    private func matchTasks(active: [TodoTask], keyword: String) -> [TodoTask] {
+        let lowerKeyword = keyword.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !lowerKeyword.isEmpty else { return [] }
 
         // 三级匹配
         var exactMatches: [TodoTask] = []
@@ -1855,6 +1916,17 @@ final class IntentRouter {
         return exactMatches.sorted(by: sortByDate)
             + titleContains.sorted(by: sortByDate)
             + descContains.sorted(by: sortByDate)
+    }
+
+    private static func stripTaskReferenceSuffix(from keyword: String) -> String {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in ["的任务", "的待办", "的清单", "任务", "待办", "清单"] {
+            if trimmed.hasSuffix(suffix) {
+                let core = String(trimmed.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if core.count >= 2 { return core }
+            }
+        }
+        return trimmed
     }
 
     // MARK: - Date & Tag Utilities

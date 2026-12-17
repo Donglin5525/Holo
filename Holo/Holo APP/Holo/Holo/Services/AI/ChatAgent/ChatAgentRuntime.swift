@@ -23,11 +23,35 @@ protocol ChatAgentTransport: Sendable {
     ) async throws -> ChatAgentRoundOutcome
 }
 
+nonisolated struct ChatAgentWrittenAction: Equatable, Sendable {
+    let intentRawValue: String
+    let summaryText: String
+    let renderData: [String: String]
+    let linkedEntityType: String?
+    let linkedEntityId: String?
+
+    init(
+        intentRawValue: String,
+        summaryText: String = "",
+        renderData: [String: String],
+        linkedEntityType: String? = nil,
+        linkedEntityId: String? = nil
+    ) {
+        self.intentRawValue = intentRawValue
+        self.summaryText = summaryText
+        self.renderData = renderData
+        self.linkedEntityType = linkedEntityType
+        self.linkedEntityId = linkedEntityId
+    }
+}
+
 nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
     /// 回传给云端模型的精炼结构化 JSON 字符串（字数受控，明细留在本地纸面卡）
     let modelResultJSON: String
     /// 可选：本地生成的 V2 纸面查询卡（立即挂入对话消息流）
     let paperCard: TaskQueryCardPayload?
+    /// 可选：本地写操作成功落库后的实体与卡片渲染快照（供气泡渲染记账/任务/打卡卡片与正确意图标签）
+    let writtenAction: ChatAgentWrittenAction?
     /// 可选：触发深度分析闸门请求（M2 仅当 explicitRequest == false 时弹确认卡，true 时直启）
     let deepAnalysisRequest: ChatAgentDeepAnalysisTrigger?
     /// 可选：思考胶囊单步命中摘要（如「12 笔」「4 项安排」「命中 2 条」）
@@ -42,6 +66,7 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
     init(
         modelResultJSON: String,
         paperCard: TaskQueryCardPayload? = nil,
+        writtenAction: ChatAgentWrittenAction? = nil,
         deepAnalysisRequest: ChatAgentDeepAnalysisTrigger? = nil,
         stepDetail: String? = nil,
         dataSource: ChatThinkingDataSource? = nil,
@@ -50,6 +75,7 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
     ) {
         self.modelResultJSON = modelResultJSON
         self.paperCard = paperCard
+        self.writtenAction = writtenAction
         self.deepAnalysisRequest = deepAnalysisRequest
         self.stepDetail = stepDetail
         self.dataSource = dataSource
@@ -102,6 +128,8 @@ nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
     case resetTextForNextRound
     /// 工具产出的 V2 纸面查询卡（可立即渲染在气泡上方/内部）
     case paperCard(TaskQueryCardPayload)
+    /// 写工具成功落库后的实体卡片与意图快照（记账卡/任务卡/打卡卡等）
+    case writtenAction(ChatAgentWrittenAction)
     /// 深度分析触发信号（由 UI 按 explicitRequest 决定直启或弹确认卡）
     case deepAnalysisTrigger(ChatAgentDeepAnalysisTrigger)
     /// 云端流式自然人话增量
@@ -147,6 +175,8 @@ final class ChatAgentRuntime: Sendable {
         conversation.append(.user(userInput))
 
         var executedToolCallIDs = Set<String>()
+        var hasExecutedWriteTool = false
+        var hasAttemptedHallucinationRecovery = false
         var cachedOutputsByID: [String: ChatAgentToolExecutionOutput] = [:]
         var roundsUsed = 0
         var accumulatedFinalText = ""
@@ -167,8 +197,21 @@ final class ChatAgentRuntime: Sendable {
                 }
             )
 
-            // 无工具调用 → 对话自然结束（仅保留最终轮正文，不把过渡轮废话拼接进最终答案）
+            // 无工具调用 → 先过「反假装落库」硬守门，防止模型未调工具却口头回「已记录」
+            // 仅在整轮 0 次调用任何工具（executedToolCallIDs.isEmpty）时触发，避免误伤「查完数据后汇报已记录 3 笔」的正常查询回答。
             guard !roundOutcome.toolCalls.isEmpty, roundsUsed <= maxToolRounds else {
+                let candidateText = roundOutcome.textContent.trimmingCharacters(in: .whitespacesAndNewlines)
+                if executedToolCallIDs.isEmpty,
+                   !hasExecutedWriteTool,
+                   !hasAttemptedHallucinationRecovery,
+                   roundsUsed <= maxToolRounds,
+                   Self.looksLikeHallucinatedWriteClaim(candidateText) {
+                    hasAttemptedHallucinationRecovery = true
+                    await onEvent(.resetTextForNextRound)
+                    conversation.append(.assistant(candidateText))
+                    conversation.append(.user("【系统核验失败】你刚才没有发起任何工具调用，用户的数据并未写入数据库。请立即针对用户的上一条输入调用对应的写工具（manage_finance / manage_tasks / manage_life_records）完成实际落库，严禁仅口头回复已记录或已完成。"))
+                    continue
+                }
                 let finalText = roundOutcome.textContent.isEmpty ? accumulatedFinalText : roundOutcome.textContent
                 await onEvent(.completed(finalText: finalText, roundsUsed: roundsUsed))
                 return finalText
@@ -227,6 +270,9 @@ final class ChatAgentRuntime: Sendable {
             for (_, call, output) in indexedOutputs {
                 executedToolCallIDs.insert(call.id)
                 cachedOutputsByID[call.id] = output
+                if Self.writeToolNames.contains(call.function.name) {
+                    hasExecutedWriteTool = true
+                }
 
                 await onEvent(.toolCallFinished(
                     id: call.id,
@@ -239,6 +285,9 @@ final class ChatAgentRuntime: Sendable {
                 if let card = output.paperCard {
                     await onEvent(.paperCard(card))
                 }
+                if let written = output.writtenAction {
+                    await onEvent(.writtenAction(written))
+                }
                 if let trigger = output.deepAnalysisRequest {
                     await onEvent(.deepAnalysisTrigger(trigger))
                 }
@@ -249,6 +298,31 @@ final class ChatAgentRuntime: Sendable {
                 ))
             }
         }
+    }
+
+    private static let writeToolNames: Set<String> = [
+        ChatAgentToolName.manageFinance.rawValue,
+        ChatAgentToolName.manageTasks.rawValue,
+        ChatAgentToolName.manageLifeRecords.rawValue,
+    ]
+
+    /// 检测「0 写工具调用却口头宣称已落库」的模型幻觉（如「已记录」「已帮你记下」「已创建」「已调整」）。
+    static func looksLikeHallucinatedWriteClaim(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 120 else { return false }
+
+        let negationTokens = ["未", "没有", "无法", "不能", "失败", "没找到", "暂不支持", "需要确认", "请确认", "取消"]
+        if negationTokens.contains(where: { trimmed.contains($0) }) {
+            return false
+        }
+
+        let claimTokens = [
+            "已记录", "已记下", "已记账", "已入账", "已帮你记", "已为你记", "记下了", "记好了", "记上了",
+            "已创建", "已添加", "已新建", "已帮你建", "已为你建",
+            "已更新", "已修改", "已调整", "已改到", "已排到", "已顺延", "已推迟", "改好了", "排好了",
+            "已将", "已把", "已帮你把", "已为你把", "已打卡", "已完成打卡", "已保存"
+        ]
+        return claimTokens.contains(where: { trimmed.contains($0) })
     }
 
     /// 同轮去重：相同工具名 + 相同参数的重复调用只保留第一条

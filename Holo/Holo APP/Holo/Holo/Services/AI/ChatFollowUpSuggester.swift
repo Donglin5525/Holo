@@ -32,7 +32,19 @@ nonisolated enum ChatFollowUpSuggester {
 
         let intent = (message.intent ?? "").lowercased()
 
-        // 1. 财务 / 支出 / 预算
+        // 0.5 纯写操作落库后（记账/建任务/改任务/打卡/复合写操作）：任务已办完，不硬推不搭界的追问胶囊
+        let writeIntents: Set<String> = [
+            "record_expense", "record_income", "set_budget",
+            "create_task", "update_task", "complete_task", "delete_task", "modify_task_items",
+            "check_in", "record_mood", "record_weight", "create_note",
+            "create_anniversary", "update_anniversary",
+            "update_goal_field", "link_task_to_goal", "link_habit_to_goal", "log_metric_value"
+        ]
+        if message.executionBatch != nil || writeIntents.contains(intent) {
+            return []
+        }
+
+        // 1. 财务 / 支出 / 预算（仅查询/分析类回复才推荐）
         if intent.contains("expense") || intent.contains("income") || intent.contains("budget")
             || containsAny(content, keywords: ["支出", "花费", "消费", "预算", "餐饮", "¥", "元"]) {
             if content.contains("预算") {
@@ -42,9 +54,15 @@ nonisolated enum ChatFollowUpSuggester {
                     String(localized: "对比上月同期")
                 ]
             }
+            if containsAny(content, keywords: ["餐饮", "外卖", "午饭", "晚饭", "咖啡", "吃饭"]) {
+                return [
+                    String(localized: "设个餐饮周预算"),
+                    String(localized: "扩大到本月再查"),
+                    String(localized: "对比上月同期")
+                ]
+            }
             return [
-                String(localized: "设个餐饮周预算"),
-                String(localized: "扩大到本月再查"),
+                String(localized: "看看本月明细"),
                 String(localized: "对比上月同期")
             ]
         }
