@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Holo 输入舱升级 · 方向 A 纸面一体舱</title>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { min-height: 100%; width: 100%; -webkit-font-smoothing: antialiased; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+      background: #F6F2EA;
+      color: #26231F;
+    }
+    .serif {
+      font-family: "New York", "Songti SC", "Noto Serif SC", Georgia, serif;
+    }
+    .mono-num {
+      font-variant-numeric: tabular-nums;
+    }
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+    }
+    textarea, input {
+      font-family: inherit;
+    }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-thumb { background: rgba(128,128,128,0.22); border-radius: 4px; }
+    @keyframes wavePulse {
+      0%, 100% { transform: scaleY(0.32); }
+      50% { transform: scaleY(1); }
+    }
+    @keyframes blinkCaret {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+    .wave-bar {
+      transform-origin: center;
+      animation: wavePulse 0.9s ease-in-out infinite;
+    }
+    .streaming-dot {
+      animation: blinkCaret 1.1s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+    window.HOLO_THUMBS = {"receipt": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAC0ALQDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD0PfnGFGR3JobkjhQPrj+tQO6txu/lTDL1AbIHXABrxLnrWLBII7E+2T/M1GxBAJ+b/gIqEsSRjfgc8k0pLF+h/pUtjsSEYPJJ9h0qPbvPA6d85phk2g/Mg9yKja9EeAfn9MHANIobcIM8qNvvUIZIx8uMemaq6jezTxFLVYllLA5YD1561LEg4SRcsccDkZoY0TKT3H3qQFQwOCDUxUIvyqQewFN3sM7R9elSMTcMdceg4pjPnJBPHY0FyXPzJgD0BzTXYlgRj3C4pDI3JB55/Gojuzg4AJ/hwTSTMA3LLn0AOTUDkEDeoUdsA0mMS5txKpSQjpwSOlc/e2TRNyQU7E8V0DIr8oit9Sc0rQLLDtaFXXoelVGTiKUUzkGBXgsCfpUe3jqQe9aOo6cttlvLwueO/wDKsiQgnjP510KV9jBqxNsO7BXrQwIHK8E9qqtP5f8AED/vZ/xqncXk0iukTLvI428VQi+yngAA80rLtBDKc+1UrO3mti5AO1jkKxzip2csMuFHvmokUhwcjIyw+poqIyEdAD780UgPYPN2rgOoPYEn/wDXSCZ26HI9g1ME6jjH6Un2xg2FClegyOprPcu1iQrI3XeT/ukA/rUbIQPmVx77xg02W5lPHyD8ef0qLezAncFGPXkUAhTGByVHTnk1EIEcnavXrjtSMCcktk/mKhe4cYCnAbgYpLyKHyQBDnKA/XJFWYZ90YDsR9VyKgiXGc4H161IZWQjaAR/vGlcdi5vEgG1g3+6TUMoIByMD3TNRkhh86jJPaoHkktzneWj7butArDvmJJHlsf9kn0+tMcHOSjD/dAI/WnMyTAkjJ96jdJMARuygenIpXKsNOQR8mfU4/8Ar1EeQx/eLk/wqR/WntLLGdrSoX9MGhnfqxDD/PpRruGmxEHDZ2ytuPXINMZgPmdsp0GcipjKC2DGBx1wcUnmR44x+WKhsqxVlMe3bIVVT1G4msHUbAKXeBt464AJro5HQkcKPeoJJI8Yxv8AqKcZuLBxucNJHzkbiP8AZ6frSQx4bdswexbmtzUYW3N5cYHt0xWU5kyBjn6V0qd0YONiYSMFwUVgPTrVZ5VfgMAfRx/XrUmyQpyMfWonRiDu/Wi4rDW3jA+Q/wDAiKKpyrIjYXIH1oqhHtS+UTyxH4GniKHg7zTUuAxx8zH08vH9acZJAcDA7/dP+Nc5oRT28DZPnKP8+1RpAU+5MrD/AGucVYdnxyQf+2Z5qNcPkmNBz3UjP6UXY7EBim+YvHwOhQ9arvbxM4y0gI7HpV75evlg/wDA8Y/lVm1s7q54s7e5lzx+6Xdn6mhX6A/MyFRv+Wci7R/eFOCzdVeE++a62HwXq1wV8xY4lIyTKw4/AZrXs/h9CuDeXm71WGIL+p/wraOHqy6GbxFOPU87MMpUlpY1J9AP61G1uoO8yByB2Oa9jtPCWiWuD9jEzDvMxf8ATp+lUviDaxx+Drx7SJIvshW5CxIBkKfmGB/sk1r9SmottmaxkXJJI8nJKNhFYjGc4GPpTXNy20qpHtgdPrVh5I5Yw6O7BwCp4HFMRl5A/Mtn+tcNzsIooWi5O7ceNznJxn1pXUN9+TJpwb587FP4E/0p43yFEjQPIThUVTkn2FJybGkkVz5S4yw/BTSFogMjefopq3qDWGjR7vEWoxWT4yLZAJZj9QOF/E1zV58RPDFuSttpt7d/7U1wI8/goq1Rk9XoZutHpqapmDchTTTMhOShPtisa1+IPh+4kCz6TPAp7xXbZH51vWFzomtN5ej6oI5z0gveM/RxxQ6MugKtHroU5NkhLiF8rydq84rO1CJX+ZIyGPqMVr3trcafdeVdwyROemD94eoOSCKqMqhgXVxk56/4VCvEvSRzEwlUn92AfUmq825kIZwp/wBkCujvrGOeIyo3I7lulc5cARuVwze+7Oa2jJMylForeSG5IJJopW5P+r/Q0VpczPZiYwuFx7gAD+lAfdySB6dP/iaidGAIjQL6HGR/OnBcL8wDED1ArnNizpVmuo6pBaiRI2mbbvKhu3pgV3Vp4GsU5u7mec+i4jH6c1wul3K22p2c+ADHKp4+or195cZrvwdOE03JXZxYqpODVmVbTRNLs8eRZRZH8Tjef1zWhvVFwMBR2HAqjPdxwxtJLIkca8lnYKB9Sazr7XbGzyZ7lNwdI9q8newyi/Ujp616Kio7I4XJy3NBNVt3vWtssrqPvONqs2SNoJ6ngnjtVppcV58bfS7XxLf/AGeO4n1KzhkuobeWXdGzsAzbR1yOBz03cVLBrGv6jFKILT7MZIk8mRo8Krb8MxLZ42jIHv360xHcGWqt8iXlpPay8xzxtE2fRgQf51h6Xb6pFfy3F9dq8Miti3B3eUSwICtxkD5hyM4xz2Gtuz3oA8B8OSm2E+nzk+fbuyAZ6YOD+orYLq/RwcDvk/1rP8XwLpHxGv3IAjmkWdcDs45/XdWq5ygY4GOB05rwK8OWbR7lKXNFMLeJrm4jggi8yVztVRjLE/WsTxv4xi8KiTTNBkSXUiNtxerj5PVI/T3Peuk8TXy+FPBz3inGr3+YoT3iTHzEe5/+tXiei6c+r6iPM3OzNwO7H1J7D3rSEFTXM9zKUvaOy2M4W19rNwZZmdmc5yeSTXUaP4DaVQ12CgPcnLD8K9V8KeD4ba3WULGi45mdck/7oPb3rX1fS4o4ojZlpncnsM4A5PGKwnVm1eJrGME7M4G1+GcJsZLlRI8C/KSTy3bgVT1HwDFZSbVhuYHXB5bH6V7n4Vlhk0JPMKqsLHeTwMDkGuT8V6hbalqAdN7W6DapQfM/cn6VVSPJSjUUtX0/MmnNzqODjojlNCvpraBdN1r/AE3TG4WVv9ZAfXNRa5pcmmXgQkPDIN0Ui8B1/wAfWr8ior+dCxeI8MrDkfX/ABrdhsv7T0Ca0HMkS+bbNnkf7P8AT8aiFT2vuS36Fyj7L3o7dTgvnA+dgqAE525B/KorjS45YyyOrN7etWIszOFG7ceMdTnpgVYt/L8v5B3OD90HBxUXa2NXqjkZrGdJCBGxHsDRXXtGjnOVP/AqK19qZezOpDFT80mB7igynA8tg/qeQf0qGKaQ5LzP+JqKWSQ5AdsH/aqQsW98jKcxsCP0r0uzvBcafbTZ5eNSfrjn9a8hfzEBJdsjsWrvfBN0bnRgrnLQyMp+nUfzrtwMrTa7nLjIXgn2NrUbcXsSIZGjaORZUcKGwwzjIIII5PBrPttA0u2Xm3EpwFLTMWyAAACOmBjpjufWtFm5qre20N6irOpYLnAzgc+tesjzCpeJEs0jNqaQR5I2RBQ2zAAUnrx2+tOt7+OBPKtILqdWZpFZiB95iSMtjvUVtZXCSB/PgiGRlYYRlvYk81YXTbberuhkcHILsSc0AaEUrtEpkXY5HK5zg+maerkmsq51NIL5LXyZpJGGcqOBkHH8sVElxq1xCrW9nHBJk7lnJGBhSPr1YfhmkBwnxitRFqelahg4kRoGI9VO4foxp+juJfImlAaGOPzpAe6qucficD8a1/idYyXXgcSysslzZyRzMydCQdrH/wAezXOaAxTw9cOx3MYkjx7F+f0WvLxVO9VHpYef7p+Rg/Gi6eXWrG1kPFvbKzD/AGmGW/UmrXwr0ZJkjklGGmY/gg6/nVP4wwk+L55APvxIV+ldl8P1WGWKHGCsJUfXH/6658S/e5e5tQXucx2spkRCY4wLdE+Y+g5xj8qrWxNpd2TX0iurZUnbgJvAwPpnitNQ1xZeTHg54YdyMdvyqCAwalpU1pcAG5gUhh3BHQj2NUoXas9d129DLmsnf5jptH+1XFxaoxhsjJ5sm3uccKPxya5+RLG21d2tivlxJ5SORu3tySffHSt2PTb7UoU8+7kt7QKB5cfDS4HJY/0rP1KOMsum2SeaIj5km3AAAHTP5/pU14Ll5lG39bJFUp68rd/63Zz+tQxtDHqFsoCOdkqqMA+9W/CJ8q4CFsqrbRnup6VPrEMcGm6miKEiDKyqOi9OKq+EVaS5I5JOM+3NcLTjNW3OtNSpvscR4lVLXxXqOngbdsm9UPAZW549etJsQbRlmbPIJ4/Cs/4y3Jg8fylCVCBV3YPBx60aPrCXNso81jOPvDb+vSu+vS5XdGFCo5RSZqMvT7o+rYNFNN6R6j8SaK5bHRdlq11VJYgSRux6VM11Ncp5cURJ65HQ1zkU/kN8oY9sYOK6GznWUK2zDd+P/r1tJW1M4u46ykkijCThmUAklx0rrvAdyovLm3DDDoJAPcHH8jXMtJkgNjHvkVc8N3iW2u2mCmHfyzj/AGuPT1xVUJctRMmtHmg0dzeahJHcmGK0mkYfxY+X86Wze6cu93FHFHgbfm6euakmhaS5VGuZo96llSMAZxjPzYPqOKz7iSGO48m3057y6DspMhLhcY5JOcZByK91Hisv/brcHbHJ5rf3YVMh/wDHc08S3L8xWjKPWZwn6DJqezExsw95Etqcn5N3AGeOaktpI7lGa1lSVVbYSpyAeO/4imIq+TdyY33KRe0Mf9Wz/KqM00Iu5bV7ee4mTcFaaQspbblcqOgPPOO3vXRpEE5Jyao3VvetfiSC6WK0wjOpHUqeR24IPXPYUAUvsUuq6HfWd3ai2E0bxpGF25DLwcfWvKfDcjS+GrtH4kjChl9Cr4P869m0exjs5ZGjnaZ3GDgHaMEkHknscda8emEejePte0yXiC4mLKM8BZRuBx7Ej8q4sWrcsjrwzvzRE8f239o6RpOrLz+7FtN7EcD+X61Pod29pcRSqMFDkg1c0UxtBe6Rqg/0eb/xxvX/AD6VDLp0tq3lzjM0XHA4kXswrz8bB6SR2YOa1gzv7e4xGl3afPC3JA6ipLlIbi4h1K0/4+EbEirwXGOhriNH1W50+QtbnzIf44iOR+H9a67T9Rsrq3ku4nW0z8j7ugPXippVVJcr/rzQVaTg7r+vJk5sdUuU3X+qCGJusMK4wPTPWmbLSyRktgSxG3r19fzqlc3tgmWm1NHHs2TWNfa/EqsuloWbvK/b6ClOrFa9fW7CFOUtOnpZC+Jr0RxpaZDOzebN/Qfia2fAtjtt3u5sLzuyfQcn9a5nRNMn1W6DSfdLZZ2GSferPxh8WQeDPCP9m2jAaheJ5aIDzGndj/nrU4am6tTmeyNMRNUoci3Zyuh6kmu+O9RuH2SQTXJUBgCCo4/pW74ysdAsYzcppsMNx2a3Hl/mBwfyrwLSPEP2Z1e2SSKUYYNGxVgfwrYufFOo6hKqXMs00X/TTAx+I616snFqzPPjGSd0ditxE6K4UkMM/dorF0jUVNmBNKFZSRgt2orzJRaeiPTjJWNhvKEZKpJj3B/xp9veRxD7rAfTimiVJMFJgPT1qC5lTO0yKe3QGr3M9jo7C/jniHzOhPHcGtCI7JFmDMzKQw4BxjniuNtZzG6mJ1B9q37GcTAbpEPHQ4z/ADrOUbaouMr7ntJ3XEdpcW4Qo5V23DnYw5wex5FRXtrPJKSt81vEVAwGIIIz26cnBz14xVLw/ebvCUEiqZWgjZCqtgnaemfpiiPULyc5sNLKoACZJwV9c8nHt39fw96EuaKl3PEnHlk0OTQrNs+e93eZGDuYhT0+noO9atvAIFK28EUCk5IznJ/D/Gsqzv57e5V9Wv7QRtGdscfOctjJI4wOn51uWsi3MaSJnaSevUYOCPzFWSAiduS7kf7I2/8A16rX6TxRI1jCjzGQKS4LYB4z17HFaTthfYVQ1FIb6zltmlwXxgoNxUg5Bx9RQBSFxcRzWsl5fRQuQhe3DhlbqrEADPUjvgGvLfjRa/2d4y0vUchRe25t3J6bkOP5MPyr1M6dY28aGeLIUFVe5kCcHkjj6elcT8dLZb7wRBqVuySm0uElV0O5Sj/ISD6ZK/lWNePNTaNqEuWomc3pd4t4QzOrXcYCy/7Xv+P866UzeTAn2yKSeyXkSRjMsH4d1rzS1muHtYbyMFX25yq556HNdd4Z8WwyslvfjyJegLdD9P8AOfrXnUqikuSZ21aTi+eB0H9kW9/Gt3aypPH1WWA5B+oHINOvtMe4s0hQKGTkkk4c+vr0qnrWnMLSbUfD0jW9+o3lrdtolHcEDgn6iuK/4Wrr+nHZe2tpeY7vHtb8xWcsHGV+VjjipK1zrE0K7Py+SPrvJrY0zwu7Ya5JYDsOlebT/HLUFTEGi2SOO5JNcj4h+KHinW0aOW9+y254KW42DH160oYBJ+8y5YyT2R7b4w8eaJ4Ks3t7Vo7zVsfJBGchD6sa+Z9c1y91vxKb3V5jPNcEhs9FHUKB6VnXV1tBcszO3O7qWP8AX61k+dIbhZXGNp4XngV3wjGCtE5G3J3ZtS2rW9y6hhydwJHUGrsGSBuSM4/2iKjuY3udPikjOZk4+tV7WSfA4NZTi0awlc20Zio+RvwkFFVEkmxwufxFFZ2NLnrjDegywx7VFJsTowYg96bFJEDtXPPQLGoH8qnfCLnbtB5G6Q/0rnua2KEqx5yWAz6023lWKQbQQfXFSTSYycj/AL6Y4qLzN5GDx3O5hTuCR678L79JbC7gJbKSK+CefmGD/Kt+PT3ZyJdTuJkCFPKUFhyCMknOT3+teYfDfUDDrrQbiRPCwzuzypyP0zXc3ia1NPcC11RYLSUjDyMqmIbeQvy9j3znkc8EH1cK70kebiVaozdtdNto40jW2DBN2POfIG773y89avwwmKNUVhGg6LGuAPzzWBoStaXF3cXGoyalPcYyIYmYIASQA3oNxHJrY8+7kP7u1WMf3ppB/Jc/zroOcstFGSCw3n1c5rH1q31Oa8i+wXLW9qYHVyHCKkgOVJ7nJABx2zVm5Z4lZ72/ESKMkRqEAH1OT/Kq0M2lT3McaMlzM2cFyZCMDPO7pQBljSYpomt7zUXulFw0yfZkZ5FDDDDdk4yM57c8VY1TQ4ZvAt/otvFMsbWskcQmILZwWU8dPmxXQbwq4yAoHToBULT5O4fdHSk1cadj5t8HTGexdJSoKYYA5yM9f1qxqtrFdEoGVsjaU6DpWfcWzaP8QtS04blgF06qAcfK3zL39xXTSsMBVLk4/ibNeDWhyzPcpS5onnc/iLxL4LuQtvem6sz/AKsyktj/AGcjnisPVfG02pXMks9okTScsq4YZ9RXpl/p8N9C8VyuUPbb/LmvOte8JTWztJab5YfZDuX6it6NZbS3MKtHqjAm1nfysZz/ALoFUpLuaU9k9yc1M9lJGTkMPfFQlGU4LH8v/rV08yZz8lhFQcliCT1Jbmh1Ax3/AFqZPqPr/kU4jcDyvHY4qbsqxtaLKktsiO6o0bc7iAcdjSkj7TJ5SkpuOCB2rFtj82CR+h/rWnG3QbFP1WiUrqwRjZ3NBD8vVx9QRRUCnjmAZ9lb/CiszQ9Ea6j6rK2fYAf0oj1EL97APqeT+dVGimbnZ5a88E5/kaq3VqjA/IGI/WsEkakmqa4luCRF5jHnk4AHrVSx1w3AfzVERTn72QR36046Mt2oVuCACDnofxpDoP2SNlBLO4xuPJP+H1q1yWsLW5v+FtTWDxHp9wJFCLMFY9Mgnaf517YY4RP5rRRtKONzKCRj6189wWbIodCVx09sV7pZ3wutPtrgf8tY1f8AEjn9a7sFJWcTjxcdVI6e1vQ4CselRahZNdziSO9uIPlAxGx9+2cc5H5Vz/2vyzkHmsPxBJrF7dgWV08dn5YLDzdgB79OT0/Wuxo4zsI7TTNMJkvLovK0Zid7mXl1PXI79qp3HifRbFh9kUSO7MuYYgOR1yTiuJtNLe8dTM07sTuLiPaMlQp+ZuewPSr9po628ytPFblBJ5hEjNIScAHHQDgCpGdnpesR6vpkF3GrRrKCdjHJUgkEH8qnkuVHfgVy82qW1lFsTyoY1zhVworGu/FCsD5G9x6opP69KmUlHdlRg5bI4/4sqlr46tLxMj7XChyP7yNtP6bauRvDhm8yZQOOTSa4ya3LYzTRkNbOXG4glgQOOOnIBpTODlWCAdeSK8fFSjKfunrYaLUPeElMRUgTTY9AcVWKpk/O3PqelTFImCkRoT2Pp+tQywRsxOxQRxkYzXJc6TMvtFsL1v3wRWJ++PlzXKa34a+zxia2kLxfxAgZWu3ljQD5WKkDOTyKrzZljYFwCOMEHDD0rSE2upEoJnlzWrq2A2T67acsD8hthP8AukV0et6O1u5lhQ+UTnAOSn/1qx9jp1cg+ldid1c5WrOxVS2IOfLQn14q3HGqAEw4J68U9CxOT/OrC/N2OPxouFiLMfeKQf8AADRVpUAHCfoaKV0Ox3LZOVXI9j1qGa1ZmDpjI65FRJiL5Uu2Kj/np8386n3kL8txFn6A/wBawNCRBKq42xfU8U4RSsf3kqqvcKP61U3llGbgA/7MdOWJsZ8yd1HXA4/lTsFy3KYkjAACqox6Cus8JaksuhrHv5gdk/DqP51w7KgIPkyO3bec/wA6sIbpYmSCQxBvmbacZ/IVtQqqlK7M61P2kbI7u5v1iyXcKB3Y4rHu/E1pAC3n78f88xu/+tXISRsxzcSk89/8SaiAgD5U72+ma6ZY1/ZRzxwi6s6u38aTTsEtbUn0aZ8Z/Ac/rU632o3Cf6TchSevlAJn+Z/WuO84q2USUke2K1tP1GU4UoB/vEmuSrXqy2Z0U6FOO6NYWy7txBdj/E/zH8yTSSQ7hzyB7mp0aWUBlKqCPSgxvt+eRj9D/wDXribbd2zrSSVkUX8iJfmkP4AmonuLRMjzcN1+4T/Sp7hJgMxyg5/vgn+VCbihE5iPH90cUcw7FYz26ICsyYz75PtUYmR8+TG7kdSU2/zq2Ft485HB5+Xv+AqQSwhAI1Y49Rj+dF0GpmL5jsfuIPRVOfxpn2eRiN8hbnPTKn34rQaYlvugAdDUMpJC4bH97oKfN5BbuQukEYKsU5HJK5wK5fVtGSMtcWxLxnkjHT/61dZJIgXDyc+xqBhG4JEe765/rVqo0Q4Jnn77VB5UD3pplVR8q7z7cfzrptU0teXtUAbqV6flWG8ciHDxYI9WreM0zCUWituJ/wCWL/kKKmwx5AX+dFVcR2xkVcj7THj/AGippvmLj/XgewA/wqMzSKerj3IA/wDZai3OfmLv7c//AFqxNCz5iAH/AEh1Ptj/AApwCv1uZmB9O35CqommwQrMR7N0p+XfJJx6jf0/WmInGxeAZ2z35prRqScW7t9ef51EQCMucHqcv0/WmlQQCpVsdiDg/ic0BclJVAP9HVfxUGo/OOM4iX/eeoSrHBYgHPTCnj8qSd8A7HAb1IFVYVx8kpwcSQZ/3iaiWYhsmZR/uxk09EIUN5xfP+zx/OkZGPUOR7CmBp6dqG1grzSsOwEeK2o543XIEh78tiuPQMHPBAHTIx/StOxvHjOMgj2zxWU4dUaRkbFxErZbBwfWWofL4HCA8Y4zVmBklz5fpyc01oOMgrzxxisGaoqyecpI81NvbAAx/OowH4YyFj/vf0Aq00TeX/Fyf4en8qYLeTqd/wCNK4yEozAED6MR2pSqpyE5PfcKnMTAHcSfypmQvVx+JFO4iNiXYEjC+1RMNwbaefc8VMVDnqAPUd6HRcnaWz2xx/Ki4ysN6rgbD+NQS2n2gHzliI6/d5q0Yzn5t2PrTvKY5wTincTRiyaPb7z+9lX2AFFaUzFX2iJzgfwgY/nRVc8u5PKhPscW3uc1XkijRiVXoDxk0UVqZEUZBJJHb+8f8aVwBk4J5A5JoopiHKFZkRkBVyc5J7VYgiR0Usi9M/dFFFADmQDJ9O1RsimMnnP1NFFUhGbBcukjjAIBOMkn+tSTXDMMlU64+7miiqe5KGJIzE/dH0UVPDuDE72z68UUUijodJVs8yyHj1rWeBWQOzyMcdC3FFFc1Tc2hsVJwPORcZB45NQGFPMA25560UVkaA77MhVUYJwcelKPmbkDgDsKKKAEZFEecc560x1wgbLHjuaKKBlc4aRlKjABPekXqeBxRRTEOdVz90H6iiiigR//2Q==", "lunch": "data:image/jpeg;base64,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"};
+  </script>
+  <script type="text/babel">
+/**
+ * IosFrame — iPhone设备边框
+ *
+ * 参考iPhone 15 Pro（393×852 logical pixels）
+ * 含：灵动岛 + 状态栏（时间/信号/电池）+ Home Indicator + 圆角
+ *
+ * 用法：
+ *   <IosFrame time="9:41" battery={85}>
+ *     <YourAppContent />
+ *   </IosFrame>
+ *
+ * 自定义：
+ *   <IosFrame width={390} height={844} darkMode showKeyboard>
+ *     ...
+ *   </IosFrame>
+ */
+
+const iosFrameStyles = {
+  wrapper: {
+    display: 'inline-block',
+    padding: 12,
+    background: '#000',
+    borderRadius: 60,
+    boxShadow: '0 0 0 2px #1f2937, 0 20px 60px rgba(0,0,0,0.3)',
+    position: 'relative',
+  },
+  screen: {
+    position: 'relative',
+    borderRadius: 48,
+    overflow: 'hidden',
+    background: '#fff',
+  },
+  statusBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 54,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '0 32px 0 32px',
+    fontSize: 16,
+    fontWeight: 600,
+    fontFamily: '-apple-system, "SF Pro Text", sans-serif',
+    zIndex: 20,
+    pointerEvents: 'none',
+  },
+  dynamicIsland: {
+    position: 'absolute',
+    top: 12,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 124,
+    height: 36,
+    background: '#000',
+    borderRadius: 999,
+    zIndex: 30,
+  },
+  statusIcons: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+  },
+  signalIcon: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 2,
+    height: 12,
+  },
+  signalBar: {
+    width: 3,
+    background: 'currentColor',
+    borderRadius: 1,
+  },
+  wifiIcon: {
+    width: 16,
+    height: 12,
+    position: 'relative',
+  },
+  batteryIcon: {
+    width: 26,
+    height: 12,
+    border: '1.5px solid currentColor',
+    borderRadius: 3,
+    padding: 1,
+    position: 'relative',
+    opacity: 0.8,
+  },
+  batteryCap: {
+    position: 'absolute',
+    top: 3,
+    right: -3,
+    width: 2,
+    height: 6,
+    background: 'currentColor',
+    borderRadius: '0 1px 1px 0',
+  },
+  content: {
+    position: 'absolute',
+    top: 54,
+    left: 0,
+    right: 0,
+    bottom: 34,
+    overflow: 'auto',
+  },
+  homeIndicator: {
+    position: 'absolute',
+    bottom: 10,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    width: 140,
+    height: 5,
+    background: 'rgba(0,0,0,0.3)',
+    borderRadius: 999,
+    zIndex: 10,
+  },
+  homeIndicatorDark: {
+    background: 'rgba(255,255,255,0.5)',
+  },
+};
+
+function IosFrame({
+  children,
+  width = 393,
+  height = 852,
+  time = '9:41',
+  battery = 100,
+  darkMode = false,
+  showStatusBar = true,
+  showDynamicIsland = true,
+  showHomeIndicator = true,
+}) {
+  const textColor = darkMode ? '#fff' : '#000';
+
+  return (
+    <div style={iosFrameStyles.wrapper}>
+      <div style={{
+        ...iosFrameStyles.screen,
+        width,
+        height,
+        background: darkMode ? '#000' : '#fff',
+      }}>
+        {showStatusBar && (
+          <div style={{ ...iosFrameStyles.statusBar, color: textColor }}>
+            <span>{time}</span>
+            <div style={iosFrameStyles.statusIcons}>
+              <div style={iosFrameStyles.signalIcon}>
+                <div style={{ ...iosFrameStyles.signalBar, height: 4 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 6 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 9 }} />
+                <div style={{ ...iosFrameStyles.signalBar, height: 11 }} />
+              </div>
+              <svg width="16" height="12" viewBox="0 0 16 12" fill="none" style={{ color: textColor }}>
+                <path d="M8 11.5a1 1 0 100-2 1 1 0 000 2z" fill="currentColor" />
+                <path d="M3 7.5a7 7 0 0110 0" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+                <path d="M1 4.5a11 11 0 0114 0" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" opacity="0.7" />
+              </svg>
+              <div style={iosFrameStyles.batteryIcon}>
+                <div style={{
+                  width: `${battery}%`,
+                  height: '100%',
+                  background: 'currentColor',
+                  borderRadius: 1,
+                  opacity: 0.9,
+                }} />
+                <div style={iosFrameStyles.batteryCap} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showDynamicIsland && <div style={iosFrameStyles.dynamicIsland} />}
+
+        <div style={iosFrameStyles.content}>
+          {children}
+        </div>
+
+        {showHomeIndicator && (
+          <div style={{
+            ...iosFrameStyles.homeIndicator,
+            ...(darkMode ? iosFrameStyles.homeIndicatorDark : {}),
+          }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+if (typeof window !== 'undefined') {
+  window.IosFrame = IosFrame;
+}
+
+  </script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // 精简线性图标（严格遵循 Holo 审美红线：零 sparkles、零圆体、线性克制）
+    const Icon = {
+      Photo: ({ size = 20, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="4.5" width="18" height="15" rx="3" />
+          <circle cx="8.5" cy="9.5" r="1.4" />
+          <path d="M21 15.5l-4.8-4.5a1.6 1.6 0 0 0-2.2 0L6.5 19.5" />
+        </svg>
+      ),
+      Mic: ({ size = 20, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0" />
+          <path d="M12 18v3" />
+          <path d="M9 21h6" />
+        </svg>
+      ),
+      ArrowUp: ({ size = 17, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 19V5" />
+          <path d="M6 11l6-6 6 6" />
+        </svg>
+      ),
+      Stop: ({ size = 11, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 12 12" fill={color}>
+          <rect x="1" y="1" width="10" height="10" rx="2.2" />
+        </svg>
+      ),
+      Queue: ({ size = 16, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 7h10" />
+          <path d="M4 12h10" />
+          <path d="M4 17h6" />
+          <path d="M18 11v8" />
+          <path d="M15 14l3-3 3 3" />
+        </svg>
+      ),
+      Close: ({ size = 11, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      ),
+      Interrupt: ({ size = 13, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 12h13" />
+          <path d="M13 6l6 6-6 6" />
+        </svg>
+      ),
+      Expand: ({ size = 14, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M15 4h5v5" />
+          <path d="M9 20H4v-5" />
+          <path d="M20 4l-6 6" />
+          <path d="M4 20l6-6" />
+        </svg>
+      ),
+      Retry: ({ size = 13, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+        </svg>
+      ),
+      Edit: ({ size = 14, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+        </svg>
+      ),
+      Copy: ({ size = 14, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="9" y="9" width="11" height="11" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      ),
+      Back: ({ size = 18, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M15 18l-6-6 6-6" />
+        </svg>
+      ),
+      Menu: ({ size = 18, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round">
+          <path d="M4 7h16M4 12h12M4 17h16" />
+        </svg>
+      ),
+      Plus: ({ size = 18, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      ),
+      TextMode: ({ size = 16, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 7V5h16v2" />
+          <path d="M12 5v14" />
+          <path d="M9 19h6" />
+        </svg>
+      ),
+      Trash: ({ size = 15, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 6h18" />
+          <path d="M8 6V4h8v2" />
+          <path d="M6 6l1 14h10l1-14" />
+        </svg>
+      ),
+      Clip: ({ size = 13, color = 'currentColor' }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="8" y="3" width="8" height="4" rx="1" />
+          <path d="M16 5h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2" />
+        </svg>
+      ),
+    };
+
+    const MENTION_OBJECTS = [
+      { id: 'task-1', type: '任务', name: '周五产品评审', meta: '明天 15:00 · 未完成', colorLight: '#EA580C', colorDark: '#FF8A5C' },
+      { id: 'goal-1', type: '目标', name: '半年减脂 5kg', meta: '已完成 42% · 本周打卡 3/4', colorLight: '#3A6E4D', colorDark: '#7DBF92' },
+      { id: 'budget-1', type: '预算', name: '餐饮预算', meta: '本月剩余 ¥840 / ¥2,400', colorLight: '#40546B', colorDark: '#8FA8C4' },
+      { id: 'thought-1', type: '想法', name: '周末断网实验', meta: '2 天前记录 · 3 段笔记', colorLight: '#5B6488', colorDark: '#9CA4C4' },
+      { id: 'task-2', type: '任务', name: '提交团建报销单', meta: '本周五截止 · 财务', colorLight: '#EA580C', colorDark: '#FF8A5C' },
+    ];
+
+    const FOLLOW_UP_CHIPS = [
+      '设个餐饮周预算',
+      '扩大到本月再查',
+      '对比上月同期',
+    ];
+
+    const TOKENS_LIGHT = {
+      bg: '#FDFCF8',
+      surface: '#FFFFFF',
+      inset: '#F7F1EA',
+      text: '#333333',
+      textSec: '#6E6E6E',
+      placeholder: '#9CA3AF',
+      border: '#E9E4DA',
+      action: '#EA580C',
+      primary: '#F46D38',
+      onAction: '#FFFFFF',
+      error: '#B84A3E',
+      errorBg: '#F5E3DF',
+      success: '#3A6E4D',
+      successBg: '#E4EEE7',
+      info: '#40546B',
+      ai: '#5B6488',
+      userBubbleBg: '#F4EDE4',
+      userBubbleText: '#2A2723',
+      shadowFloating: '0 8px 24px rgba(51, 44, 34, 0.06), 0 1px 2px rgba(51, 44, 34, 0.04)',
+    };
+
+    const TOKENS_DARK = {
+      bg: '#0E0E10',
+      surface: '#18181B',
+      inset: '#222226',
+      text: '#F5F5F5',
+      textSec: '#A8A8A8',
+      placeholder: '#6B7280',
+      border: '#2C2C30',
+      action: '#FF8A5C',
+      primary: '#FF8A5C',
+      onAction: '#1C1C1E',
+      error: '#E57A6E',
+      errorBg: '#3A2522',
+      success: '#86C399',
+      successBg: '#23332A',
+      info: '#A5B9CF',
+      ai: '#AFB6CF',
+      userBubbleBg: '#242327',
+      userBubbleText: '#F5F5F5',
+      shadowFloating: '0 10px 28px rgba(0, 0, 0, 0.45)',
+    };
+
+    Object.assign(window, { Icon, MENTION_OBJECTS, FOLLOW_UP_CHIPS, TOKENS_LIGHT, TOKENS_DARK });
+  </script>
+
+  <script type="text/babel">
+    const { useState } = React;
+    const dockStyles = {
+      canvas: {
+        minHeight: '100vh',
+        padding: '44px 40px 72px',
+        maxWidth: 1620,
+        margin: '0 auto',
+      },
+      header: {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'flex-end',
+        paddingBottom: 28,
+        marginBottom: 40,
+        borderBottom: '1px solid #DDD6C8',
+        gap: 24,
+        flexWrap: 'wrap',
+      },
+      titleBlock: { maxWidth: 740 },
+      kicker: {
+        fontSize: 12.5,
+        color: '#C84608',
+        fontWeight: 600,
+        marginBottom: 8,
+        letterSpacing: '0.02em',
+      },
+      h1: {
+        fontSize: 32,
+        fontWeight: 600,
+        color: '#221F1B',
+        lineHeight: 1.2,
+        marginBottom: 10,
+      },
+      subtitle: {
+        fontSize: 15,
+        color: '#524D45',
+        lineHeight: 1.6,
+      },
+      legendBox: {
+        display: 'flex',
+        gap: 20,
+        fontSize: 13,
+        color: '#524D45',
+        flexWrap: 'wrap',
+      },
+      legendItem: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+      },
+      spotlightGrid: {
+        display: 'grid',
+        gridTemplateColumns: 'minmax(350px, 1fr) minmax(410px, 1.12fr) minmax(350px, 1fr)',
+        gap: 32,
+        alignItems: 'start',
+      },
+      sideColumn: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 44,
+        paddingTop: 24,
+      },
+      centerColumn: {
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 44,
+      },
+      phoneSlot: {
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+      },
+      slotCaption: {
+        width: '100%',
+        maxWidth: 376,
+        marginBottom: 12,
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: 10,
+      },
+      slotTitle: {
+        fontSize: 15,
+        fontWeight: 600,
+        color: '#221F1B',
+      },
+      slotTag: {
+        fontSize: 12,
+        color: '#5A544C',
+        flexShrink: 0,
+      },
+      slotNote: {
+        width: '100%',
+        maxWidth: 376,
+        marginTop: 14,
+        fontSize: 13,
+        color: '#524D45',
+        lineHeight: 1.55,
+      },
+    };
+
+    function HoloChatTopBar({ T, title = '与 Holo 对话', rightLabel }) {
+      return (
+        <div style={{
+          height: 46,
+          padding: '0 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderBottom: `0.5px solid ${T.border}`,
+          background: T.bg,
+          flexShrink: 0,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Icon.Menu size={18} color={T.text} />
+            <span style={{ fontSize: 15, fontWeight: 600, color: T.text }}>{title}</span>
+          </div>
+          {rightLabel ? (
+            <span style={{ fontSize: 12, color: T.textSec }}>{rightLabel}</span>
+          ) : (
+            <Icon.Plus size={18} color={T.text} />
+          )}
+        </div>
+      );
+    }
+
+    function EditorialDockPhone({ scenario = 'interactive', frameWidth = 342, frameHeight = 716 }) {
+      const T = TOKENS_LIGHT;
+      const [input, setInput] = useState(
+        scenario === 'extreme'
+          ? '这是昨天部门团建我先垫付的拉面和咖啡小票，总共 468 元，帮我分别记入餐饮支出，然后顺便关联一下周五提交报销的任务，提醒我周四下午把电子发票发给财务林姐，如果本月餐饮预算已经超了八成请告诉我一下。'
+          : scenario === 'mention'
+          ? '把明天的议程同步一下 @'
+          : scenario === 'attachments'
+          ? '这是昨天团建垫付的，帮我记账并建周五报销任务'
+          : ''
+      );
+      const [voiceMode, setVoiceMode] = useState(scenario === 'voice' ? 'recording' : 'idle'); // idle | recording | cancel | toText
+      const [voiceText, setVoiceText] = useState('午饭花了 35，顺便记一下明天下午三点开产品评审');
+      const [isStreaming, setIsStreaming] = useState(scenario === 'queue');
+      const [queueItem, setQueueItem] = useState(
+        scenario === 'queue'
+          ? '顺便帮我查下本月餐饮预算还剩多少'
+          : scenario === 'extreme'
+          ? '顺便把上周三打车 42 元也一起放进报销清单'
+          : null
+      );
+      const [mentions, setMentions] = useState(
+        scenario === 'extreme'
+          ? [MENTION_OBJECTS[0], MENTION_OBJECTS[2]]
+          : scenario === 'interactive'
+          ? []
+          : []
+      );
+      const [showMentionMenu, setShowMentionMenu] = useState(scenario === 'mention');
+      const [attachments, setAttachments] = useState(
+        scenario === 'attachments'
+          ? [
+              { id: 'img-1', src: window.HOLO_THUMBS.receipt, label: '咖啡小票' },
+              { id: 'img-2', src: window.HOLO_THUMBS.lunch, label: '团建聚餐' },
+            ]
+          : scenario === 'extreme'
+          ? [
+              { id: 'img-1', src: window.HOLO_THUMBS.receipt, label: '小票 1' },
+              { id: 'img-2', src: window.HOLO_THUMBS.lunch, label: '聚餐' },
+              { id: 'img-3', src: window.HOLO_THUMBS.receipt, label: '发票' },
+            ]
+          : []
+      );
+      const [clipboardHint, setClipboardHint] = useState(scenario === 'attachments');
+      const [showFollowUps, setShowFollowUps] = useState(scenario === 'interactive');
+      const [editingMsgId, setEditingMsgId] = useState(null);
+      const [actionSheetMsg, setActionSheetMsg] = useState(scenario === 'bubbleEdit' ? 'u1' : null);
+      const [fullscreenEdit, setFullscreenEdit] = useState(false);
+      const [messages, setMessages] = useState(() => {
+        if (scenario === 'bubbleEdit') {
+          return [
+            { id: 'u1', role: 'user', text: '帮我记一笔午饭 350，不对是 35' },
+            { id: 'a1', role: 'ai', text: '已为你记录支出 ¥350.00（餐饮）。', status: 'normal' },
+            { id: 'u2', role: 'user', text: '帮我对比一下这周和上周的咖啡开销' },
+            { id: 'a2', role: 'ai', text: '正在调取近 14 天消费记录…', status: 'stopped' },
+          ];
+        }
+        if (scenario === 'queue') {
+          return [
+            { id: 'u1', role: 'user', text: '汇总一下我这周的支出和完成习惯，看看哪里花超了' },
+            { id: 'a1', role: 'ai', text: '本周累计支出 ¥1,246，其中餐饮占比 48%（¥598）。习惯打卡完成率 78%，晨间拉伸已连续 6 天，晚间阅读漏了周三一天。正在比对上月同期走势', status: 'streaming' },
+          ];
+        }
+        return [
+          { id: 'u1', role: 'user', text: '这周餐饮花了多少？' },
+          { id: 'a1', role: 'ai', text: '本周餐饮共 9 笔，合计 ¥412.50，日均 ¥58.9，比上周少花 ¥76。其中午间简餐占了六成。', status: 'normal' },
+        ];
+      });
+
+      const canSend = input.trim().length > 0 || attachments.length > 0;
+      const isLongText = input.length > 52;
+
+      const handleInputChange = (val) => {
+        setInput(val);
+        if (val.trim().length > 0) setShowFollowUps(false);
+        if (val.endsWith('@')) setShowMentionMenu(true);
+        else if (!val.includes('@')) setShowMentionMenu(false);
+      };
+
+      const handlePickMention = (obj) => {
+        if (!mentions.find(m => m.id === obj.id)) {
+          setMentions([...mentions, obj]);
+        }
+        setInput(prev => prev.replace(/@$/, ''));
+        setShowMentionMenu(false);
+      };
+
+      const handleSend = (overrideText) => {
+        const textToSend = (overrideText !== undefined ? overrideText : input).trim();
+        if (!textToSend && attachments.length === 0) return;
+
+        if (isStreaming) {
+          setQueueItem(textToSend);
+          setInput('');
+          return;
+        }
+
+        const prefix = mentions.length > 0 ? mentions.map(m => `@${m.name}`).join(' ') + ' · ' : '';
+        const newUser = {
+          id: 'u-' + Date.now(),
+          role: 'user',
+          text: prefix + (textToSend || `已附 ${attachments.length} 张图片`),
+          thumbs: attachments.map(a => a.src),
+        };
+        const newAi = {
+          id: 'a-' + (Date.now() + 1),
+          role: 'ai',
+          text: editingMsgId
+            ? '已按修改后的内容重新记录：支出 ¥35.00（餐饮），原记录已更新。'
+            : '已收到并记妥：餐饮支出与关联事项已同步，本月餐饮预算剩余 ¥805。',
+          status: 'normal',
+        };
+        setMessages(prev => [...prev, newUser, newAi]);
+        setInput('');
+        setMentions([]);
+        setAttachments([]);
+        setEditingMsgId(null);
+        setShowFollowUps(true);
+      };
+
+      const handleInterrupt = () => {
+        if (!queueItem) return;
+        const q = queueItem;
+        setQueueItem(null);
+        setIsStreaming(false);
+        setMessages(prev => [
+          ...prev.map(m => m.status === 'streaming' ? { ...m, status: 'stopped' } : m),
+          { id: 'u-' + Date.now(), role: 'user', text: q },
+          { id: 'a-' + (Date.now() + 1), role: 'ai', text: '本月餐饮预算 ¥2,400，目前已用 ¥1,560，还剩 ¥840（可用 18 天，日均 ¥46.7）。', status: 'normal' },
+        ]);
+        setShowFollowUps(true);
+      };
+
+      const handleRetry = (msgId) => {
+        setMessages(prev => prev.map(m => m.id === msgId ? {
+          ...m,
+          status: 'normal',
+          text: '本周咖啡消费 4 笔共 ¥118，比上周（¥164）减少 28%，主要集中在周二与周四上午。',
+        } : m));
+      };
+
+      const handleVoiceFinish = () => {
+        if (voiceMode === 'recording') {
+          setVoiceMode('idle');
+          handleSend(voiceText);
+        } else if (voiceMode === 'toText') {
+          setVoiceMode('idle');
+          setInput(voiceText);
+        } else {
+          setVoiceMode('idle');
+        }
+      };
+
+      return (
+        <div>
+          <IosFrame width={frameWidth} height={frameHeight} time="9:41" battery={92}>
+            <div style={{
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              background: T.bg,
+              position: 'relative',
+            }}>
+              <HoloChatTopBar
+                T={T}
+                title="Holo"
+                rightLabel={scenario === 'interactive' ? (isStreaming ? '生成中' : '可交互') : null}
+              />
+
+              {/* 对话消息流 */}
+              <div style={{
+                flex: 1,
+                overflowY: 'auto',
+                padding: '16px 16px 12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}>
+                {messages.map(msg => (
+                  <div key={msg.id} style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
+                  }}>
+                    {msg.role === 'user' ? (
+                      <div
+                        onClick={() => setActionSheetMsg(msg.id)}
+                        title="点击模拟长按菜单"
+                        style={{
+                          maxWidth: '82%',
+                          background: T.userBubbleBg,
+                          color: T.userBubbleText,
+                          padding: '10px 14px',
+                          borderRadius: '18px 18px 4px 18px',
+                          fontSize: 15,
+                          lineHeight: 1.5,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {msg.thumbs && msg.thumbs.length > 0 && (
+                          <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+                            {msg.thumbs.map((src, idx) => (
+                              <img key={idx} src={src} alt="附件" style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover' }} />
+                            ))}
+                          </div>
+                        )}
+                        {msg.text}
+                      </div>
+                    ) : (
+                      <div style={{
+                        maxWidth: '92%',
+                        color: T.text,
+                        fontSize: 15,
+                        lineHeight: 1.65,
+                        padding: '2px 2px',
+                      }}>
+                        <span>{msg.text}</span>
+                        {msg.status === 'streaming' && (
+                          <span className="streaming-dot" style={{
+                            display: 'inline-block',
+                            width: 6,
+                            height: 15,
+                            background: T.action,
+                            marginLeft: 4,
+                            verticalAlign: 'text-bottom',
+                            borderRadius: 1,
+                          }} />
+                        )}
+                        {msg.status === 'stopped' && (
+                          <div style={{
+                            marginTop: 8,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            fontSize: 13,
+                            color: T.textSec,
+                          }}>
+                            <span>已停止生成</span>
+                            <button
+                              onClick={() => handleRetry(msg.id)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                fontSize: 13,
+                                fontWeight: 500,
+                                color: T.text,
+                                borderBottom: `1px solid ${T.border}`,
+                                paddingBottom: 1,
+                              }}
+                            >
+                              <Icon.Retry size={12} color={T.text} />
+                              重试
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {scenario === 'interactive' && (
+                  <div style={{
+                    marginTop: 'auto',
+                    paddingTop: 10,
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                  }}>
+                    <button
+                      onClick={() => setIsStreaming(!isStreaming)}
+                      style={{
+                        fontSize: 11.5,
+                        padding: '4px 9px',
+                        borderRadius: 8,
+                        background: isStreaming ? '#F5E3DF' : T.inset,
+                        color: isStreaming ? T.error : T.textSec,
+                      }}
+                    >
+                      {isStreaming ? '结束流式模拟' : '模拟 AI 思考中'}
+                    </button>
+                    <button
+                      onClick={() => setShowMentionMenu(!showMentionMenu)}
+                      style={{ fontSize: 11.5, padding: '4px 9px', borderRadius: 8, background: T.inset, color: T.textSec }}
+                    >
+                      触发 @ 对象
+                    </button>
+                    <button
+                      onClick={() => setClipboardHint(!clipboardHint)}
+                      style={{ fontSize: 11.5, padding: '4px 9px', borderRadius: 8, background: T.inset, color: T.textSec }}
+                    >
+                      模拟刚截屏
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* 底部输入区 */}
+              <div style={{ padding: '6px 14px 10px', background: T.bg, position: 'relative' }}>
+                {/* 动态追问轻胶囊（独立在舱外上方，打字自动收起） */}
+                {showFollowUps && !showMentionMenu && voiceMode === 'idle' && (
+                  <div style={{
+                    display: 'flex',
+                    gap: 6,
+                    overflowX: 'auto',
+                    paddingBottom: 8,
+                    scrollbarWidth: 'none',
+                  }}>
+                    {FOLLOW_UP_CHIPS.map(chip => (
+                      <button
+                        key={chip}
+                        onClick={() => handleSend(chip)}
+                        style={{
+                          flexShrink: 0,
+                          fontSize: 12.5,
+                          color: T.text,
+                          background: T.bg,
+                          border: `0.5px solid ${T.border}`,
+                          borderRadius: 999,
+                          padding: '5px 11px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* @ 引用真实生活对象：无卡纸面轻选单 */}
+                {showMentionMenu && (
+                  <div style={{
+                    marginBottom: 8,
+                    background: T.surface,
+                    border: `0.5px solid ${T.border}`,
+                    borderRadius: 16,
+                    boxShadow: T.shadowFloating,
+                    overflow: 'hidden',
+                  }}>
+                    <div style={{
+                      padding: '8px 14px 6px',
+                      fontSize: 11.5,
+                      color: T.textSec,
+                      borderBottom: `0.5px solid ${T.border}`,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                    }}>
+                      <span>引用我的生活记录</span>
+                      <button onClick={() => setShowMentionMenu(false)} style={{ fontSize: 11.5, color: T.textSec }}>关闭</button>
+                    </div>
+                    {MENTION_OBJECTS.map((obj, idx) => (
+                      <button
+                        key={obj.id}
+                        onClick={() => handlePickMention(obj)}
+                        style={{
+                          width: '100%',
+                          padding: '9px 14px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          textAlign: 'left',
+                          borderBottom: idx < MENTION_OBJECTS.length - 1 ? `0.5px solid ${T.border}` : 'none',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <span style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: 99,
+                            background: obj.colorLight,
+                            flexShrink: 0,
+                          }} />
+                          <span style={{ fontSize: 13.5, fontWeight: 500, color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {obj.name}
+                          </span>
+                        </div>
+                        <span style={{ fontSize: 11.5, color: T.textSec, flexShrink: 0, marginLeft: 10 }}>
+                          {obj.type} · {obj.meta.split(' · ')[0]}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* 剪贴板截屏轻提示 */}
+                {clipboardHint && voiceMode === 'idle' && (
+                  <div style={{
+                    marginBottom: 8,
+                    padding: '6px 10px',
+                    borderRadius: 12,
+                    background: T.inset,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <img src={window.HOLO_THUMBS.receipt} alt="剪贴板截屏" style={{ width: 26, height: 26, borderRadius: 6, objectFit: 'cover' }} />
+                      <span style={{ fontSize: 12.5, color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        检测到刚截的屏
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                      <button
+                        onClick={() => {
+                          if (attachments.length < 3) {
+                            setAttachments([...attachments, { id: 'clip-' + Date.now(), src: window.HOLO_THUMBS.receipt, label: '截屏' }]);
+                          }
+                          setClipboardHint(false);
+                        }}
+                        style={{ fontSize: 12.5, fontWeight: 600, color: T.action }}
+                      >
+                        贴入
+                      </button>
+                      <button onClick={() => setClipboardHint(false)} style={{ padding: 2 }}>
+                        <Icon.Close size={10} color={T.textSec} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 纸面一体舱容器 */}
+                <div style={{
+                  background: voiceMode === 'cancel' ? T.errorBg : T.surface,
+                  border: `0.5px solid ${voiceMode === 'cancel' ? T.error : T.border}`,
+                  borderRadius: 24,
+                  boxShadow: T.shadowFloating,
+                  padding: '6px 10px 8px 14px',
+                  transition: 'background 0.18s ease, border-color 0.18s ease',
+                }}>
+                  {/* 舱内顶部：排队轻胶囊 */}
+                  {queueItem && (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '5px 2px 8px',
+                      marginBottom: 4,
+                      borderBottom: `0.5px solid ${T.border}`,
+                    }}>
+                      <span style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: T.ai,
+                        background: '#EFF0F5',
+                        padding: '2px 6px',
+                        borderRadius: 6,
+                        flexShrink: 0,
+                      }}>待发送</span>
+                      <span style={{
+                        fontSize: 12.5,
+                        color: T.textSec,
+                        flex: 1,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}>
+                        {queueItem}
+                      </span>
+                      <button
+                        onClick={handleInterrupt}
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          color: T.action,
+                          flexShrink: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 2,
+                        }}
+                      >
+                        立即插话
+                      </button>
+                      <button onClick={() => setQueueItem(null)} style={{ padding: 3, flexShrink: 0 }}>
+                        <Icon.Close size={10} color={T.textSec} />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 舱内顶部：正在编辑上一条提示 */}
+                  {editingMsgId && (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '4px 2px 7px',
+                      marginBottom: 4,
+                      borderBottom: `0.5px solid ${T.border}`,
+                      fontSize: 12,
+                      color: T.action,
+                    }}>
+                      <span>正在重新编辑上一条消息</span>
+                      <button onClick={() => { setEditingMsgId(null); setInput(''); }} style={{ padding: 2 }}>
+                        <Icon.Close size={10} color={T.textSec} />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 舱内顶部：@ 对象锚点 + 图片缩略图区 */}
+                  {(mentions.length > 0 || attachments.length > 0) && voiceMode === 'idle' && (
+                    <div style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      padding: '6px 2px 8px',
+                      marginBottom: 2,
+                      borderBottom: `0.5px solid ${T.border}`,
+                    }}>
+                      {mentions.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {mentions.map(m => (
+                            <span key={m.id} style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              padding: '3px 8px',
+                              borderRadius: 8,
+                              background: T.inset,
+                              fontSize: 12,
+                              color: T.text,
+                            }}>
+                              <span style={{ width: 5, height: 5, borderRadius: 99, background: m.colorLight }} />
+                              <span>@{m.name}</span>
+                              <button onClick={() => setMentions(mentions.filter(x => x.id !== m.id))} style={{ display: 'inline-flex' }}>
+                                <Icon.Close size={9} color={T.textSec} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {attachments.length > 0 && (
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          {attachments.map(att => (
+                            <div key={att.id} style={{ position: 'relative', width: 48, height: 48, flexShrink: 0 }}>
+                              <img
+                                src={att.src}
+                                alt={att.label}
+                                style={{
+                                  width: 48,
+                                  height: 48,
+                                  borderRadius: 10,
+                                  objectFit: 'cover',
+                                  border: `0.5px solid ${T.border}`,
+                                }}
+                              />
+                              <button
+                                onClick={() => setAttachments(attachments.filter(x => x.id !== att.id))}
+                                style={{
+                                  position: 'absolute',
+                                  top: -5,
+                                  right: -5,
+                                  width: 18,
+                                  height: 18,
+                                  borderRadius: 99,
+                                  background: 'rgba(38,35,31,0.82)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <Icon.Close size={8} color="#fff" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 主内容区：常态输入框 vs 舱内暖纸声纹态 */}
+                  {voiceMode === 'idle' ? (
+                    <div style={{ position: 'relative' }}>
+                      <textarea
+                        rows={isLongText ? 4 : input.length > 18 ? 2 : 1}
+                        value={input}
+                        onChange={e => handleInputChange(e.target.value)}
+                        placeholder={isStreaming ? '继续输入，将自动排队发送…' : '告诉 Holo 发生了什么…（输 @ 引用记录）'}
+                        style={{
+                          width: '100%',
+                          resize: 'none',
+                          border: 'none',
+                          outline: 'none',
+                          background: 'transparent',
+                          fontSize: 15.5,
+                          lineHeight: 1.48,
+                          color: T.text,
+                          padding: '8px 26px 8px 0',
+                          maxHeight: 112,
+                        }}
+                      />
+                      {isLongText && (
+                        <button
+                          onClick={() => setFullscreenEdit(true)}
+                          title="展开全屏编辑"
+                          style={{
+                            position: 'absolute',
+                            top: 6,
+                            right: 2,
+                            width: 26,
+                            height: 26,
+                            borderRadius: 8,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: T.inset,
+                          }}
+                        >
+                          <Icon.Expand size={13} color={T.textSec} />
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div style={{ padding: '8px 4px 10px' }}>
+                      <div style={{
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: voiceMode === 'cancel' ? T.error : voiceMode === 'toText' ? T.info : T.action,
+                        marginBottom: 6,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                      }}>
+                        <span>
+                          {voiceMode === 'cancel'
+                            ? '松手取消录音'
+                            : voiceMode === 'toText'
+                            ? '松手保留文字到输入框'
+                            : '正在听… 松手直接发送'}
+                        </span>
+                        <span className="mono-num" style={{ color: T.textSec, fontWeight: 500 }}>0:04</span>
+                      </div>
+                      <div style={{
+                        fontSize: 15,
+                        lineHeight: 1.45,
+                        color: voiceMode === 'cancel' ? T.error : T.text,
+                        opacity: voiceMode === 'cancel' ? 0.65 : 1,
+                        marginBottom: 12,
+                      }}>
+                        {voiceText}
+                      </div>
+                      {/* 舱内声纹 + 模拟手势切换 */}
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        paddingTop: 6,
+                        borderTop: `0.5px solid ${T.border}`,
+                      }}>
+                        <button
+                          onClick={() => setVoiceMode(voiceMode === 'toText' ? 'recording' : 'toText')}
+                          style={{
+                            fontSize: 12,
+                            padding: '5px 10px',
+                            borderRadius: 99,
+                            background: voiceMode === 'toText' ? '#E8EEF4' : T.inset,
+                            color: voiceMode === 'toText' ? T.info : T.textSec,
+                            fontWeight: voiceMode === 'toText' ? 600 : 400,
+                          }}
+                        >
+                          ← 左滑转文字
+                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 3, height: 22 }}>
+                          {[0.4, 0.85, 0.6, 1, 0.7, 0.9, 0.5, 0.8, 0.45].map((h, i) => (
+                            <span
+                              key={i}
+                              className="wave-bar"
+                              style={{
+                                width: 3,
+                                height: 20 * h,
+                                borderRadius: 2,
+                                background: voiceMode === 'cancel' ? T.error : T.action,
+                                animationDelay: `${i * 0.08}s`,
+                              }}
+                            />
+                          ))}
+                        </div>
+                        <button
+                          onClick={() => setVoiceMode(voiceMode === 'cancel' ? 'recording' : 'cancel')}
+                          style={{
+                            fontSize: 12,
+                            padding: '5px 10px',
+                            borderRadius: 99,
+                            background: voiceMode === 'cancel' ? T.error : T.inset,
+                            color: voiceMode === 'cancel' ? '#fff' : T.textSec,
+                            fontWeight: voiceMode === 'cancel' ? 600 : 400,
+                          }}
+                        >
+                          ↑ 上滑取消
+                        </button>
+                      </div>
+                      <button
+                        onClick={handleVoiceFinish}
+                        style={{
+                          marginTop: 10,
+                          width: '100%',
+                          padding: '7px 0',
+                          borderRadius: 12,
+                          background: voiceMode === 'cancel' ? T.error : T.action,
+                          color: '#fff',
+                          fontSize: 13,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {voiceMode === 'cancel' ? '松手丢弃' : voiceMode === 'toText' ? '松手转入编辑' : '松手立即发送'}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 底部 3 键工具行（严格守恒：图 / 语 / 发·停） */}
+                  {voiceMode === 'idle' && (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingTop: 2,
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                        <button
+                          onClick={() => {
+                            if (attachments.length < 3) {
+                              setAttachments([...attachments, {
+                                id: 'p-' + Date.now(),
+                                src: attachments.length % 2 === 0 ? window.HOLO_THUMBS.receipt : window.HOLO_THUMBS.lunch,
+                                label: '图片',
+                              }]);
+                            }
+                          }}
+                          title="挂入图片预览"
+                          style={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 12 }}
+                        >
+                          <Icon.Photo size={20} color={T.textSec} />
+                        </button>
+                        <button
+                          onClick={() => setVoiceMode('recording')}
+                          title="按住说话（点击模拟长按）"
+                          style={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 12 }}
+                        >
+                          <Icon.Mic size={20} color={T.textSec} />
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {isStreaming && (
+                          <button
+                            onClick={() => setIsStreaming(false)}
+                            title="停止生成"
+                            style={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: 99,
+                              background: 'rgba(234, 88, 12, 0.09)',
+                              border: '1px solid rgba(234, 88, 12, 0.28)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Icon.Stop size={10} color={T.action} />
+                          </button>
+                        )}
+                        {(!isStreaming || canSend) && (
+                          <button
+                            onClick={() => handleSend()}
+                            disabled={!canSend}
+                            title={isStreaming ? '加入排队' : '发送'}
+                            style={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: 99,
+                              background: canSend ? (isStreaming ? T.ai : T.primary) : T.inset,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {isStreaming ? (
+                              <Icon.Queue size={15} color={canSend ? '#fff' : '#B5AFA4'} />
+                            ) : (
+                              <Icon.ArrowUp size={16} color={canSend ? '#fff' : '#B5AFA4'} />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 底锚定气泡长按菜单（严禁浮空 confirmationDialog） */}
+              {actionSheetMsg && (
+                <div
+                  onClick={() => setActionSheetMsg(null)}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'rgba(24, 21, 18, 0.28)',
+                    display: 'flex',
+                    alignItems: 'flex-end',
+                    zIndex: 40,
+                  }}
+                >
+                  <div
+                    onClick={e => e.stopPropagation()}
+                    style={{
+                      width: '100%',
+                      background: T.bg,
+                      borderTopLeftRadius: 22,
+                      borderTopRightRadius: 22,
+                      padding: '14px 18px 20px',
+                      borderTop: `0.5px solid ${T.border}`,
+                    }}
+                  >
+                    <div style={{ fontSize: 12, color: T.textSec, marginBottom: 12 }}>这条消息</div>
+                    <button
+                      onClick={() => {
+                        const target = messages.find(m => m.id === actionSheetMsg);
+                        if (target) {
+                          setInput(target.text);
+                          setEditingMsgId(target.id);
+                        }
+                        setActionSheetMsg(null);
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '13px 4px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        fontSize: 15,
+                        fontWeight: 500,
+                        color: T.text,
+                        borderBottom: `0.5px solid ${T.border}`,
+                      }}
+                    >
+                      <Icon.Edit size={16} color={T.action} />
+                      重新编辑并重发
+                    </button>
+                    <button
+                      onClick={() => setActionSheetMsg(null)}
+                      style={{
+                        width: '100%',
+                        padding: '13px 4px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        fontSize: 15,
+                        color: T.text,
+                      }}
+                    >
+                      <Icon.Copy size={16} color={T.textSec} />
+                      复制原文
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* P2 长文本全屏编辑抽屉 */}
+              {fullscreenEdit && (
+                <div style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background: T.bg,
+                  zIndex: 50,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  padding: '14px 16px 16px',
+                }}>
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    paddingBottom: 12,
+                    borderBottom: `0.5px solid ${T.border}`,
+                  }}>
+                    <button onClick={() => setFullscreenEdit(false)} style={{ fontSize: 14, color: T.textSec }}>收起</button>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: T.text }}>编辑消息</span>
+                    <button onClick={() => { setFullscreenEdit(false); handleSend(); }} style={{ fontSize: 14, fontWeight: 600, color: T.action }}>发送</button>
+                  </div>
+                  <textarea
+                    value={input}
+                    onChange={e => setInput(e.target.value)}
+                    style={{
+                      flex: 1,
+                      width: '100%',
+                      border: 'none',
+                      outline: 'none',
+                      background: 'transparent',
+                      fontSize: 16,
+                      lineHeight: 1.65,
+                      color: T.text,
+                      paddingTop: 14,
+                      resize: 'none',
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          </IosFrame>
+        </div>
+      );
+    }
+
+    function App() {
+      return (
+        <div style={dockStyles.canvas}>
+          <header style={dockStyles.header}>
+            <div style={dockStyles.titleBlock}>
+              <div style={dockStyles.kicker}>方向 A · 纸面一体舱（Editorial Dock）</div>
+              <h1 className="serif" style={dockStyles.h1}>像纸页一样在原舱内自然长出</h1>
+              <p style={dockStyles.subtitle}>
+                延续现有白纸一体舱的克制边界，底栏坚守「图片 · 语音 · 发送」三主位。所有新状态——声纹录音、排队胶囊、@ 对象锚点、图片缩略图——都在同一张纸面内以 0.5pt 细线分层生长，视觉跳变最小。
+              </p>
+            </div>
+            <div style={dockStyles.legendBox}>
+              <span style={dockStyles.legendItem}><strong style={{ color: '#26231F' }}>构图</strong> 主次聚光（中屏全交互）</span>
+              <span style={dockStyles.legendItem}><strong style={{ color: '#26231F' }}>色板</strong> Holo 浅色暖纸 #FDFCF8</span>
+            </div>
+          </header>
+
+          <div style={dockStyles.spotlightGrid}>
+            {/* 左列 */}
+            <div style={dockStyles.sideColumn}>
+              <div style={dockStyles.phoneSlot}>
+                <div style={dockStyles.slotCaption}>
+                  <span style={dockStyles.slotTitle}>长按语音 · 舱内声纹三态</span>
+                  <span style={dockStyles.slotTag}>P0-1 · 点击可切手势态</span>
+                </div>
+                <EditorialDockPhone scenario="voice" frameWidth={336} frameHeight={704} />
+                <p style={dockStyles.slotNote}>
+                  按住语音键后一体舱原地转为暖纸声纹态并实时出字；松手直发、左滑转文字、上滑变印泥红取消。
+                </p>
+              </div>
+
+              <div style={dockStyles.phoneSlot}>
+                <div style={dockStyles.slotCaption}>
+                  <span style={dockStyles.slotTitle}>气泡编辑重发 & 失败重试</span>
+                  <span style={dockStyles.slotTag}>P0-3 · 底锚定浮层</span>
+                </div>
+                <EditorialDockPhone scenario="bubbleEdit" frameWidth={336} frameHeight={704} />
+                <p style={dockStyles.slotNote}>
+                  点击用户气泡唤起底锚定浮层「重新编辑」；已停止的 AI 回复下方露克制文字链「重试」。
+                </p>
+              </div>
+            </div>
+
+            {/* 中央主屏 */}
+            <div style={dockStyles.centerColumn}>
+              <div style={dockStyles.phoneSlot}>
+                <div style={dockStyles.slotCaption}>
+                  <span style={dockStyles.slotTitle}>常态主交互屏 · 动态轻追问</span>
+                  <span style={dockStyles.slotTag}>P1-6 · 全部手势可实操</span>
+                </div>
+                <EditorialDockPhone scenario="interactive" frameWidth={380} frameHeight={780} />
+                <p style={dockStyles.slotNote}>
+                  可直接打字、敲 @ 唤起生活对象、点下方按钮模拟「AI 思考中排队」或「刚截完屏贴入」，体验完整闭环。
+                </p>
+              </div>
+
+              <div style={dockStyles.phoneSlot}>
+                <div style={dockStyles.slotCaption}>
+                  <span style={dockStyles.slotTitle}>极端满载态（6行长文 + 3图 + 2对象）</span>
+                  <span style={dockStyles.slotTag}>可展开全屏</span>
+                </div>
+                <EditorialDockPhone scenario="extreme" frameWidth={352} frameHeight={732} />
+                <p style={dockStyles.slotNote}>
+                  检验最惨组合状态：所有锚点与缩略图收在舱内上方，正文限高滚动不顶爆屏幕，右上角露出全屏展开入口。
+                </p>
+              </div>
+            </div>
+
+            {/* 右列 */}
+            <div style={dockStyles.sideColumn}>
+              <div style={dockStyles.phoneSlot}>
+                <div style={dockStyles.slotCaption}>
+                  <span style={dockStyles.slotTitle}>生成中不锁死 · 排队 + 立即插话</span>
+                  <span style={dockStyles.slotTag}>P0-2 · 可点「立即插话」</span>
+                </div>
+                <EditorialDockPhone scenario="queue" frameWidth={336} frameHeight={704} />
+                <p style={dockStyles.slotNote}>
+                  AI 输出中仍可打字排队，舱顶单行胶囊显示待发内容；停止键与排队发送键并列互不冲突。
+                </p>
+              </div>
+
+              <div style={dockStyles.phoneSlot}>
+                <div style={dockStyles.slotCaption}>
+                  <span style={dockStyles.slotTitle}>@ 引用生活对象 & 缩略图预览</span>
+                  <span style={dockStyles.slotTag}>P1-4 / P1-5 · 可直接点选</span>
+                </div>
+                <EditorialDockPhone scenario="attachments" frameWidth={336} frameHeight={704} />
+                <p style={dockStyles.slotNote}>
+                  选图与刚截的屏先以 48×48 缩略图挂进舱顶，支持配一句复合指令同发；敲 @ 弹出无卡纸面选单。
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>

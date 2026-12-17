@@ -701,7 +701,10 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
             return "cloudAnalysisReport"
         case ReceiptBookingNotificationService.categoryIdentifier:
             Self.logger.info("图片自动记账通知 Deep Link")
-            if let draftIDString = userInfo["draftID"] as? String,
+            if userInfo["action"] as? String == "openQuotaPaywall" {
+                _ = ScreenshotQuotaPaywallSurfacer.openFromNotification()
+                return "receiptQuotaPaywall"
+            } else if let draftIDString = userInfo["draftID"] as? String,
                let draftID = UUID(uuidString: draftIDString) {
                 // 统一走 Presenter：导航同时落「已自动弹过」标记，关掉后回前台兜底不再重复弹
                 ReceiptBookingForegroundPresenter.present(draftID: draftID)
@@ -718,7 +721,10 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
             return nil
         case ScreenshotCaptureNotificationService.categoryIdentifier:
             Self.logger.info("全能截图捕捉通知 Deep Link")
-            if let draftIDString = userInfo["draftID"] as? String,
+            if userInfo["action"] as? String == "openQuotaPaywall" {
+                _ = ScreenshotQuotaPaywallSurfacer.openFromNotification()
+                return "screenshotQuotaPaywall"
+            } else if let draftIDString = userInfo["draftID"] as? String,
                let draftID = UUID(uuidString: draftIDString) {
                 ScreenshotCaptureForegroundPresenter.present(draftID: draftID)
                 return "screenshotCaptureDraft"

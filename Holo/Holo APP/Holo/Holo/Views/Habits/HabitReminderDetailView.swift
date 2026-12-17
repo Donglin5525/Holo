@@ -9,13 +9,14 @@
 //
 
 import SwiftUI
+import CoreData
 
 // MARK: - 习惯打卡提醒详情页
 
 /// sheet(item:) 弹层目标：点击打卡型习惯行时携带该习惯
 private struct HabitReminderEditTarget: Identifiable {
     let habit: Habit
-    var id: UUID { habit.id }
+    var id: NSManagedObjectID { habit.objectID }
 }
 
 /// 习惯打卡提醒详情页：①兜底卡片 ②按习惯设置列表 ③规则说明
@@ -26,7 +27,7 @@ struct HabitReminderDetailView: View {
         let habit: Habit
         /// 连续打卡文案（如 "3天"，无展示价值时为 nil）
         let streakText: String?
-        var id: UUID { habit.id }
+        var id: NSManagedObjectID { habit.objectID }
     }
 
     // MARK: - State

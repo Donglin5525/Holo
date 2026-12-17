@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AA3FC552FB33DB627F599B36 /* ChatInputUpgradeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 195DCF0E40A857197E685E0D /* ChatInputUpgradeTests.swift */; };
 		BB14E2129FA689CCE7F8B00C /* FinanceTagTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87244E46B3A104969D847A01 /* FinanceTagTests.swift */; };
 		0009867F6020999D115D66EB /* HoloLegacyMemoryStoreRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E45E5C115F57CB16E57702 /* HoloLegacyMemoryStoreRegressionTests.swift */; };
 		007279FB79A9BDA313BEACF5 /* Services/VisionCaptureContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61EF85EA0E5B251D3746A73 /* Services/VisionCaptureContractTests.swift */; };
@@ -674,6 +675,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		195DCF0E40A857197E685E0D /* ChatInputUpgradeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatInputUpgradeTests.swift; sourceTree = "<group>"; };
 		87244E46B3A104969D847A01 /* FinanceTagTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FinanceTagTests.swift; sourceTree = "<group>"; };
 		01D12F979B323B1B7D656B4D /* HoloMemoryConsumerPolicyIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryConsumerPolicyIntegrationTests.swift; sourceTree = "<group>"; };
 		01D1CD88D4AF51CCA9C5425C /* HoloConversationToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloConversationToolTests.swift; sourceTree = "<group>"; };
@@ -1906,6 +1908,7 @@
 			isa = PBXGroup;
 			children = (
 				C5A9A29DAAD15F38911D279D /* Models/InstallmentAccessPolicyTests.swift */,
+				195DCF0E40A857197E685E0D /* ChatInputUpgradeTests.swift */,
 				87244E46B3A104969D847A01 /* FinanceTagTests.swift */,
 				43C2EEC9D3908F3275B37912 /* TaskQueryAndVoiceActionTests.swift */,
 				5DD0F496EBC3E87539707A74 /* Models/HomeMoonPhaseCoachSettingsTests.swift */,
@@ -2603,6 +2606,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				635821AC376FDF9EF993340A /* Models/InstallmentAccessPolicyTests.swift in Sources */,
+				AA3FC552FB33DB627F599B36 /* ChatInputUpgradeTests.swift in Sources */,
 				BB14E2129FA689CCE7F8B00C /* FinanceTagTests.swift in Sources */,
 				24D6B794F71129B62A7CF918 /* TaskQueryAndVoiceActionTests.swift in Sources */,
 				610A13E341E9733A980AB6FC /* Models/HomeMoonPhaseCoachSettingsTests.swift in Sources */,

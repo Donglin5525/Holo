@@ -1104,6 +1104,34 @@ final class ReceiptBookingKernelTests: XCTestCase {
         XCTAssertEqual(ReceiptBookingFailureClassifier.reason(for: APIError.cancelled), .failureCancelled)
         XCTAssertEqual(ReceiptBookingFailureClassifier.reason(for: CancellationError()), .failureCancelled)
 
+        // 额度用尽（后端 QUOTA_EXCEEDED → HoloQuotaError）→ 独立 failureQuotaExceeded，不得落到兜底也不得与限流混用
+        let quotaJSON = #"{"error":{"code":"QUOTA_EXCEEDED","message":"本月免费 AI 积分额度已用完","quotaType":"credits","tier":"free","limit":60,"used":60,"remaining":0,"period":"month","upgradeAvailable":true}}"#
+        let quotaError = HoloQuotaError.decode(from: Data(quotaJSON.utf8))
+        XCTAssertNotNil(quotaError)
+        XCTAssertEqual(ReceiptBookingFailureClassifier.reason(for: quotaError!), .failureQuotaExceeded)
+
+        let freeQuotaText = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
+            reason: .failureQuotaExceeded, retryable: false, userMessage: quotaError!.userMessage, upgradeAvailable: true
+        )))
+        XCTAssertTrue(freeQuotaText.contains("高于免费版10倍用量"), "免费用户积分用尽应提示升级：\(freeQuotaText)")
+        XCTAssertFalse(freeQuotaText.contains("稍后再试"), "积分用尽不得诱导用户稍后重试：\(freeQuotaText)")
+
+        let plusQuotaJSON = #"{"error":{"code":"QUOTA_EXCEEDED","message":"本月的 AI 积分额度已用完","quotaType":"credits","tier":"plus","limit":1000,"used":1000,"remaining":0,"period":"month","upgradeAvailable":false}}"#
+        let plusQuotaError = HoloQuotaError.decode(from: Data(plusQuotaJSON.utf8))
+        XCTAssertNotNil(plusQuotaError)
+        let plusQuotaText = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
+            reason: .failureQuotaExceeded, retryable: false, userMessage: plusQuotaError!.userMessage, upgradeAvailable: false
+        )))
+        XCTAssertFalse(plusQuotaText.contains("升级"), "Plus 用户积分用尽不得出现升级字样：\(plusQuotaText)")
+        XCTAssertFalse(plusQuotaText.contains("免费"), "Plus 用户积分用尽不得出现免费字样：\(plusQuotaText)")
+        XCTAssertFalse(plusQuotaText.contains("稍后再试"), "Plus 用户积分用尽不得诱导稍后重试：\(plusQuotaText)")
+
+        let rateLimitText = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
+            reason: .failureRateLimited, retryable: true, userMessage: ""
+        )))
+        XCTAssertTrue(rateLimitText.contains("稍后再试"), "请求过频应提示稍后再试：\(rateLimitText)")
+        XCTAssertFalse(rateLimitText.contains("积分"), "请求过频不得与积分混在一起：\(rateLimitText)")
+
         // 展示层口径：服务类失败不得出现「网络不可用」文案
         let serverFailure = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
             reason: .failureServer, retryable: true, userMessage: "")))

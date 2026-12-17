@@ -57,6 +57,7 @@ struct HoloMiniTrendChart: View {
                                 .frame(width: 10, height: 10)
                         }
                 }
+                .transaction { $0.animation = nil }
                 .chartXScale(domain: -1...1)
                 .chartYScale(domain: (only.value - 1)...(only.value + 1))
                 .chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden)
@@ -113,6 +114,7 @@ struct HoloMiniTrendChart: View {
                     }
             }
         }
+        .transaction { $0.animation = nil }
         // 两端各留 3% 余量：末点白圈不被图缘裁切
         .chartXScale(domain: (0 - span * 0.03)...(span * 1.03))
         .chartYScale(domain: yDomain, range: .plotDimension(startPadding: 4, endPadding: 4))

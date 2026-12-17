@@ -39,16 +39,17 @@ struct HoloDonutChart: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var inspectedID: String?
     private var focused: String? { selectedID ?? inspectedID }
-    private var total: Double { segments.reduce(0) { $0 + $1.weight } }
+    private var validSegments: [HoloDonutSegment] { segments.filter { $0.weight.isFinite && $0.weight > 0 } }
+    private var total: Double { validSegments.reduce(0) { $0 + $1.weight } }
     private var focusedSegment: HoloDonutSegment? {
         guard let focused else { return nil }
-        return segments.first { $0.id == focused }
+        return validSegments.first { $0.id == focused }
     }
 
     var body: some View {
         let dimmedSectorOpacity: Double = colorScheme == .dark ? 0.38 : 0.30
         VStack(spacing: 12) {
-            Chart(segments) { segment in
+            Chart(validSegments) { segment in
                 let isDimmed = dimsUnfocused && focused != nil && focused != segment.id
                 SectorMark(angle: .value("占比", segment.weight), innerRadius: .ratio(0.68), angularInset: 1.5)
                     .cornerRadius(3)
@@ -63,6 +64,7 @@ struct HoloDonutChart: View {
                     .accessibilityLabel(segment.name)
                     .accessibilityValue("\(segment.valueText)，\(percentage(segment))")
             }
+            .transaction { $0.animation = nil }
             .chartLegend(.hidden)
             .chartPlotStyle { plot in
                 // 引导线模式压缩圆径、上下留出折线空间。
@@ -101,7 +103,7 @@ struct HoloDonutChart: View {
                         let frame = geometry[anchor]
                         ZStack {
                             if showsLeaderLabels {
-                                DonutLeaderLabelCanvas(segments: segments, focused: focused,
+                                DonutLeaderLabelCanvas(segments: validSegments, focused: focused,
                                                        outerLabelsOnly: outerLabelsOnly,
                                                        dimsUnfocused: dimsUnfocused,
                                                        plotFrame: frame, canvasSize: geometry.size)
@@ -168,7 +170,7 @@ struct HoloDonutChart: View {
         if angle < 0 { angle += .pi * 2 }
         let weight = angle / (.pi * 2) * total
         var cumulative = 0.0
-        for segment in segments {
+        for segment in validSegments {
             cumulative += segment.weight
             if weight <= cumulative { apply(segment.id, toggleIfSame: allowToggleClear); return }
         }
@@ -181,16 +183,13 @@ struct HoloDonutChart: View {
             }
             return
         }
-        withAnimation(HoloAnimation.quick) {
-            inspectedID = id
-        }
+        // 不在 UIKit 手势回调里包 withAnimation（开发规范 §11.6：避免驱动 Charts 内部 Mark 插值触发 SIGTRAP）
+        inspectedID = id
         onSelect?(id)
     }
 
     private func clearSelection() {
-        withAnimation(HoloAnimation.quick) {
-            inspectedID = nil
-        }
+        inspectedID = nil
         onSelect?(nil)
     }
 }

@@ -84,13 +84,29 @@ final class ReceiptBookingResultSurfacerTests: XCTestCase {
         XCTAssertNil(ReceiptBookingResultSurfacer.message(for: result))
     }
 
-    func testFailedRateLimitedUsesQuotaText() {
+    func testFailedQuotaExceededUsesUnifiedMessage() {
+        let freeMessage = HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: false)
+        let result = makeResult(
+            kind: .failed,
+            reasonCode: ReceiptBookingReason.failureQuotaExceeded.rawValue,
+            summaryText: freeMessage
+        )
+
+        let toast = ReceiptBookingResultSurfacer.message(for: result)
+
+        XCTAssertEqual(toast?.type, .warning)
+        XCTAssertEqual(toast?.text, freeMessage)
+        XCTAssertFalse(toast?.text.contains("稍后再试") == true)
+    }
+
+    func testFailedRateLimitedUsesRateLimitText() {
         let result = makeResult(kind: .failed, reasonCode: ReceiptBookingReason.failureRateLimited.rawValue)
 
         let toast = ReceiptBookingResultSurfacer.message(for: result)
 
         XCTAssertEqual(toast?.type, .error)
-        XCTAssertTrue(toast?.text.contains("本月 AI 积分已用完") == true)
+        XCTAssertTrue(toast?.text.contains("请求过于频繁") == true)
+        XCTAssertFalse(toast?.text.contains("积分") == true)
     }
 
     func testFailedGenericUsesRetryText() {
@@ -223,5 +239,127 @@ final class ReceiptBookingResultSurfacerTests: XCTestCase {
             ScreenshotCaptureResultSurfacer.shouldSurface(latest: result, lastSurfacedID: stored, now: Date()),
             "全能截图捕捉复核页已当场播报并 acknowledge 后，回前台兜底不得重复补弹"
         )
+    }
+
+    // MARK: - 积分用尽通知与回前台每月一次付费墙补弹
+
+    func testQuotaPaywallSurfacerRespectsWindowMonthCapAndPlusStatus() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let dec16 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 11, minute: 12))!
+        let pending31MinAgo = dec16.addingTimeInterval(-31 * 60)
+
+        // 免费用户 24 小时内被拒且本月未弹过 → 允许自动补弹
+        XCTAssertTrue(
+            ScreenshotQuotaPaywallSurfacer.shouldAutoPresent(
+                pendingAt: pending31MinAgo,
+                lastAutoPresentedMonth: nil,
+                isPlusActive: false,
+                now: dec16,
+                calendar: calendar
+            )
+        )
+
+        // 同一自然月已弹过 1 次 → 不再打扰
+        XCTAssertFalse(
+            ScreenshotQuotaPaywallSurfacer.shouldAutoPresent(
+                pendingAt: pending31MinAgo,
+                lastAutoPresentedMonth: "2026-12",
+                isPlusActive: false,
+                now: dec16,
+                calendar: calendar
+            )
+        )
+
+        // 跨到下个自然月 → 重新允许弹 1 次
+        let jan02 = calendar.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 10, minute: 0))!
+        XCTAssertTrue(
+            ScreenshotQuotaPaywallSurfacer.shouldAutoPresent(
+                pendingAt: jan02.addingTimeInterval(-60 * 60),
+                lastAutoPresentedMonth: "2026-12",
+                isPlusActive: false,
+                now: jan02,
+                calendar: calendar
+            )
+        )
+
+        // 超过 24 小时窗口 → 不翻旧账
+        XCTAssertFalse(
+            ScreenshotQuotaPaywallSurfacer.shouldAutoPresent(
+                pendingAt: dec16.addingTimeInterval(-25 * 3600),
+                lastAutoPresentedMonth: nil,
+                isPlusActive: false,
+                now: dec16,
+                calendar: calendar
+            )
+        )
+
+        // Plus 用户 → 绝不弹付费墙
+        XCTAssertFalse(
+            ScreenshotQuotaPaywallSurfacer.shouldAutoPresent(
+                pendingAt: pending31MinAgo,
+                lastAutoPresentedMonth: nil,
+                isPlusActive: true,
+                now: dec16,
+                calendar: calendar
+            )
+        )
+    }
+
+    func testQuotaNotificationsAttachPaywallActionOnlyForUpgradeableUsers() {
+        let freeMsg = HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: false)
+        let plusMsg = HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: true)
+
+        // 快捷指令识图记账：免费用户带 openQuotaPaywall，Plus 不带
+        let freeReceiptReq = ReceiptBookingNotificationService.makeRequest(
+            for: .failed(ReceiptBookingFailure(
+                reason: .failureQuotaExceeded,
+                retryable: false,
+                userMessage: freeMsg,
+                upgradeAvailable: true
+            )),
+            deferredReviewReminder: false
+        )
+        XCTAssertEqual(freeReceiptReq?.content.title, String(localized: "本月 AI 积分已用完"))
+        XCTAssertEqual(freeReceiptReq?.content.body, freeMsg)
+        XCTAssertEqual(freeReceiptReq?.content.userInfo["action"] as? String, "openQuotaPaywall")
+
+        let plusReceiptReq = ReceiptBookingNotificationService.makeRequest(
+            for: .failed(ReceiptBookingFailure(
+                reason: .failureQuotaExceeded,
+                retryable: false,
+                userMessage: plusMsg,
+                upgradeAvailable: false
+            )),
+            deferredReviewReminder: false
+        )
+        XCTAssertEqual(plusReceiptReq?.content.title, String(localized: "本月 AI 积分已用完"))
+        XCTAssertEqual(plusReceiptReq?.content.body, plusMsg)
+        XCTAssertNil(plusReceiptReq?.content.userInfo["action"])
+
+        // 全能截图捕捉：免费用户带 openQuotaPaywall，Plus 不带
+        let freeCaptureReq = ScreenshotCaptureNotificationService.makeRequest(
+            for: .failed(ScreenshotCaptureFailure(
+                reason: .failureQuotaExceeded,
+                retryable: false,
+                userMessage: freeMsg,
+                upgradeAvailable: true
+            ))
+        )
+        XCTAssertEqual(freeCaptureReq?.content.title, String(localized: "本月 AI 积分已用完"))
+        XCTAssertEqual(freeCaptureReq?.content.body, freeMsg)
+        XCTAssertEqual(freeCaptureReq?.content.userInfo["action"] as? String, "openQuotaPaywall")
+
+        let plusCaptureReq = ScreenshotCaptureNotificationService.makeRequest(
+            for: .failed(ScreenshotCaptureFailure(
+                reason: .failureQuotaExceeded,
+                retryable: false,
+                userMessage: plusMsg,
+                upgradeAvailable: false
+            ))
+        )
+        XCTAssertEqual(plusCaptureReq?.content.title, String(localized: "本月 AI 积分已用完"))
+        XCTAssertEqual(plusCaptureReq?.content.body, plusMsg)
+        XCTAssertNil(plusCaptureReq?.content.userInfo["action"])
     }
 }

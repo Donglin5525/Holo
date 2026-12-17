@@ -1227,7 +1227,9 @@ class FinanceRepository {
         ])
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
         request.fetchLimit = limit
+        // 总账本口径：一笔转账只展示转出腿，避免搜索结果里同一笔转账重复出现两行
         return DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
+            .filter { !$0.isTransferIn }
     }
 
     // MARK: - 票根（交易照片附件）

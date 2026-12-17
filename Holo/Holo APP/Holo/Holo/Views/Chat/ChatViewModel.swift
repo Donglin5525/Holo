@@ -88,7 +88,7 @@ final class ChatViewModel: ObservableObject {
     @Published var pendingQueue: [String] = []
     /// 当前正在重新编辑的用户消息 ID（P0-3：长按用户气泡「重新编辑并重发」）
     @Published var editingMessageId: UUID?
-    /// 主动请求输入框落焦的递增信号（重新编辑 / 语音左滑转文字）
+    /// 主动请求输入框落焦的递增信号（重新编辑 / 语音右滑转文字）
     @Published var inputFocusRequestNonce: Int = 0
     /// P1-4：已选中的 @ 生活对象锚点（最多 3 个，发送后清空）
     @Published var selectedMentions: [ChatMentionCandidate] = []
@@ -2332,7 +2332,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         guard !isStreaming else { return }
         guard let userMessage = resolveUserMessageForRetry(of: errorMessage) else { return }
 
-        // 删除旧的错误/已停止消息
+        // 删除旧的错误或已停止消息
         chatRepo?.deleteMessage(errorMessage.id)
 
         // 若原始用户消息附带截图（如识图记账被积分拒绝后升级 Holo Plus 自动续接），

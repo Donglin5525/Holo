@@ -74,7 +74,8 @@ enum ScreenshotCaptureResultSurfacer {
             return (result.summaryText ?? String(localized: "没有保存捕捉内容"), .warning)
         case .failed:
             guard result.reasonCode != ScreenshotCaptureReason.failureCancelled.rawValue else { return nil }
-            return (result.summaryText ?? String(localized: "截图识别没有成功"), .error)
+            let toastType: ToastType = result.reasonCode == ScreenshotCaptureReason.failureQuotaExceeded.rawValue ? .warning : .error
+            return (result.summaryText ?? String(localized: "截图识别没有成功"), toastType)
         case .undone:
             return nil
         }

@@ -126627,6 +126627,86 @@
     },
     "鼓掌" : {
 
+    },
+    "本月免费 AI 积分额度已用完，下月 1 日重置；升级 Holo Plus 可享高于免费版10倍用量。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ve used all your free AI credits for this month. They reset on the 1st of next month, or upgrade to Holo Plus for over 10x the free allowance."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月免費 AI 積分額度已用完，下月 1 日重置；升級 Holo Plus 可享高於免費版10倍用量。"
+          }
+        }
+      }
+    },
+    "本月的 AI 积分额度已用完，将在下月 1 日自动重置。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ve used all your AI credits for this month. They will automatically reset on the 1st of next month."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月的 AI 積分額度已用完，將在下月 1 日自動重置。"
+          }
+        }
+      }
+    },
+    "本月 AI 积分已用完" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monthly AI Credits Used Up"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本月 AI 積分已用完"
+          }
+        }
+      }
+    },
+    "识别请求过于频繁，请稍后再试。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many recognition requests. Please try again later."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "辨識請求過於頻繁，請稍後再試。"
+          }
+        }
+      }
+    },
+    "请求过于频繁，请稍后再试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many requests, please try again later"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請求過於頻繁，請稍後再試"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

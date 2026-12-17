@@ -156,7 +156,13 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
         // 一并省去，避免 toast+横幅双响。后台完成则通知仍是主通道，回前台的
         // scenePhase 钩子再由 toast 兜底（拉起/手动打开 Holo 都命中）。
         if appInForeground {
-            ReceiptBookingResultSurfacer.surfaceIfNeeded()
+            if ScreenshotQuotaPaywallSurfacer.presentPaywallIfNeeded() {
+                if let latest = ReceiptBookingResultStore.shared.loadResults().first {
+                    ReceiptBookingResultSurfacer.acknowledge(resultID: latest.id)
+                }
+            } else {
+                ReceiptBookingResultSurfacer.surfaceIfNeeded()
+            }
         } else {
             await ReceiptBookingNotificationService.shared.notifyIfNeeded(for: outcome)
         }
@@ -254,8 +260,12 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
         switch failure.reason {
         case .failureNetwork:
             return String(localized: "网络不可用，未入账。截图仍在照片里，可稍后重试。")
+        case .failureQuotaExceeded:
+            return failure.userMessage.isEmpty
+                ? HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: false)
+                : failure.userMessage
         case .failureRateLimited:
-            return String(localized: "本月 AI 积分已用完或请求过于频繁，请稍后再试。")
+            return String(localized: "识别请求过于频繁，请稍后再试。")
         case .failureServer:
             return String(localized: "服务暂时不可用，未入账。截图仍在照片里，可稍后重试。")
         case .failureCancelled:

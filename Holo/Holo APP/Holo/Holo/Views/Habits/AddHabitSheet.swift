@@ -25,6 +25,7 @@ struct HabitPrefillDraft: Identifiable {
 
 /// 新建 / 编辑习惯表单
 struct AddHabitSheet: View {
+    @Environment(\.onboardingTrace) var onboardingTrace
 
     private let logger = Logger(subsystem: "com.holo.app", category: "AddHabitSheet")
 
@@ -205,6 +206,11 @@ struct AddHabitSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+        .onChange(of: name) { _, value in
+            // 自动填入阅读示例不代表用户输入，直接保存仍按成功记录。
+            if !value.isEmpty, value != prefill?.name { onboardingTrace?.record(.input) }
+        }
+        .onAppear { onboardingTrace?.record(.ready) }
         .onAppear {
             loadEditingData()
             reloadFolders()
@@ -213,17 +219,15 @@ struct AddHabitSheet: View {
             reloadFolders()
         }
         .sheet(isPresented: $showIconPicker) {
-            UnifiedIconPickerSheet(currentIcon: selectedIcon, onSelect: { selectedIcon = $0 }) {
+            UnifiedIconPickerSheet(currentIcon: selectedIcon, tint: Color(hex: selectedColor), onSelect: { selectedIcon = $0 }) {
                 HabitIconColorFooter(selectedColor: $selectedColor)
             }
         }
         .sheet(isPresented: $showGoalPicker) {
-            GoalPickerSheet(currentGoalId: goalSelection?.id) { goal in
+            GoalPickerSheet(currentGoalId: goalSelection.renderable?.id) { goal in
                 goalSelection = goal
             }
         }
-        .presentationDetents([.height(360), .height(500), .large], selection: $selectedDetent)
-        .presentationBackground(Color.holoToolBackground)
         .swipeBackToDismiss {
             if hasUnsavedChanges {
                 showDismissAlert = true
@@ -242,6 +246,7 @@ struct AddHabitSheet: View {
                 dismiss()
             }
         }
+        .presentationDetents([.height(360), .height(500), .large], selection: $selectedDetent)
     }
 
     // MARK: - 1. 纸笺题头（图标圆章 + 大号无框名字）
@@ -1024,7 +1029,7 @@ struct AddHabitSheet: View {
             let originalTargetExists = habit.targetValueDouble != nil || habit.targetCountValue != nil
             changed = changed
                 || targetEnabled != originalTargetExists
-                || goalSelection?.id != habit.goal?.id
+                || goalSelection.renderable?.id != habit.goal.renderable?.id
             if targetEnabled, originalTargetExists {
                 changed = changed
                     || (Int(targetCount) ?? habit.targetCountValue ?? -1) != (habit.targetCountValue ?? -1)
@@ -1107,6 +1112,7 @@ struct AddHabitSheet: View {
 
     private func saveHabit() {
         guard canSave else { return }
+        onboardingTrace?.record(.save)
         isSaving = true
         saveErrorMessage = nil
 
@@ -1161,7 +1167,7 @@ struct AddHabitSheet: View {
                 payload.prefersQuantityInput = .set(prefersQuantityInput)
             }
             payload.habitDescription = Habit.normalizedDescription(habitDescription).map { .set($0) } ?? .clear
-            switch (initialGoalId, goalSelection?.id) {
+            switch (initialGoalId, goalSelection.renderable?.id) {
             case (.none, .none): payload.goalId = .keep
             case (.some(let origin), .some(let now)) where origin == now: payload.goalId = .keep
             case (_, .some(let now)): payload.goalId = .set(now)
@@ -1229,6 +1235,7 @@ struct AddHabitSheet: View {
                 habitId: createdHabitId
             )
         } catch {
+            onboardingTrace?.record(.failed)
             logger.error("新增保存失败: \(error)")
             saveErrorMessage = pendingGoalLinkHabitId != nil
                 ? String(localized: "习惯已创建，但目标关联没有成功；再点保存只补关联")

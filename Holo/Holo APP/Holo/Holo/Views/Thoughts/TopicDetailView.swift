@@ -108,7 +108,7 @@ struct TopicDetailView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: ThoughtLayout.cardGap) {
-                    if let topic {
+                    if let topic = topic.renderable {
                         topicContentSections(topic)
                     } else {
                         missingTopicView
@@ -119,7 +119,7 @@ struct TopicDetailView: View {
                 .padding(.top, HoloSpacing.sm)
             }
             .background(Color.holoBackground)
-            .navigationTitle(topic?.title ?? String(localized: "主题"))
+            .navigationTitle(topic.renderable?.title ?? String(localized: "主题"))
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif

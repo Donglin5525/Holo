@@ -128,6 +128,8 @@ struct TaskDetailView: View {
     @State private var editedTimeWindow: TaskTimeWindow? = nil
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "TaskDetailView")
+    /// 仍存活可安全读取的现有任务（防删清单级联删/同步删后 body 读死对象非可选 UUID 触发 SIGTRAP）
+    private var liveTask: TodoTask? { existingTask.renderable }
 
     // MARK: - Init
 
@@ -225,7 +227,7 @@ struct TaskDetailView: View {
                     ScrollView {
                         VStack(spacing: HoloSpacing.lg) {
                             TaskDetailTitleSection(
-                                existingTask: existingTask,
+                                existingTask: liveTask,
                                 title: $title,
                                 description: $description,
                                 showTaskVoiceInput: $showTaskVoiceInput,
@@ -239,11 +241,12 @@ struct TaskDetailView: View {
 
                             // 来源想法紧跟标题：想法转来的任务标题常被改写，
                             // 原话是高频查看项，不能压在属性设置之后
-                            if let thought = existingTask?.sourceThought {
+                            if let thought = liveTask?.sourceThought, thought.isRenderable {
                                 TaskDetailSourceThoughtRow(
                                     thought: thought,
-                                    sourceTextSnippet: existingTask?.sourceTextSnippet,
+                                    sourceTextSnippet: liveTask?.sourceTextSnippet,
                                     onTap: {
+                                        guard thought.isRenderable else { return }
                                         let thoughtId = thought.id
                                         HapticManager.selection()
                                         dismiss()
@@ -255,13 +258,13 @@ struct TaskDetailView: View {
                             }
 
                             // 专注（2026-12-04）：累计次数与时长、开始按钮；只对已创建的任务显示
-                            if let task = existingTask {
+                            if let task = liveTask {
                                 TaskFocusSection(taskID: task.id, taskTitle: task.title, isCompleted: task.completed)
                             }
 
                             TaskDetailChecklistSection(
                                 repository: repository,
-                                existingTask: existingTask,
+                                existingTask: liveTask,
                                 checkItems: $checkItems,
                                 pendingCheckItems: $pendingCheckItems,
                                 displayedChecklistProgress: $displayedChecklistProgress,
@@ -280,7 +283,7 @@ struct TaskDetailView: View {
 
                             TaskDetailAttachmentSection(
                                 repository: repository,
-                                existingTask: existingTask,
+                                existingTask: liveTask,
                                 pendingImages: $pendingImages,
                                 showAttachmentGallery: $showAttachmentGallery,
                                 galleryStartIndex: $galleryStartIndex,
@@ -290,7 +293,7 @@ struct TaskDetailView: View {
                             )
 
                             TaskDetailPropertiesSection(
-                                existingTask: existingTask,
+                                existingTask: liveTask,
                                 isCompletionPending: isCompletionPending,
                                 selectedListName: selectedListName,
                                 taskStatus: $taskStatus,
@@ -312,10 +315,10 @@ struct TaskDetailView: View {
                                 plannedEnd: $plannedEnd,
                                 classificationImportance: $classificationImportance,
                                 classificationUrgencyMode: $classificationUrgencyMode,
-                                conflictCandidateId: existingTask?.id ?? conflictCandidateId,
-                                conflictTitle: title.isEmpty ? (existingTask?.title ?? "") : title,
+                                conflictCandidateId: liveTask?.id ?? conflictCandidateId,
+                                conflictTitle: title.isEmpty ? (liveTask?.title ?? "") : title,
                                 conflictTimeWindow: editedTimeWindow ?? .unspecified,
-                                conflictCheckEnabled: existingTask == nil || currentTimingSignature != initialTimingSignature,
+                                conflictCheckEnabled: liveTask == nil || currentTimingSignature != initialTimingSignature,
                                 pendingConflictMove: $pendingConflictMove,
                                 onMoveSelfConflict: applySelfConflictSuggestion
                             )
@@ -826,7 +829,7 @@ struct TaskDetailView: View {
 
     /// 当前详情任务是否处于完成撤回窗口内
     private var isCompletionPending: Bool {
-        guard let task = existingTask else { return false }
+        guard let task = liveTask else { return false }
         return completionCoordinator.pending?.taskID == task.id
     }
 
@@ -837,7 +840,7 @@ struct TaskDetailView: View {
 
     /// - Parameter trigger: 由「子任务全勾」联动触发时带出触发子任务快照，撤回时恢复其原勾选状态
     private func toggleCompletion(trigger: (checkItemID: UUID, wasChecked: Bool)? = nil) {
-        guard let task = existingTask else { return }
+        guard let task = liveTask else { return }
         if task.completed {
             // 已完成 → 取消完成（立即落库，无撤回语义）
             do {
@@ -1174,10 +1177,12 @@ struct TaskDetailView: View {
         }
     }
 
+    private func closeView() { if let onBack { onBack() } else { dismiss() } }
+
     // MARK: - 删除任务
 
     private func deleteTask() {
-        guard let task = existingTask else { return }
+        guard let task = liveTask else { closeView(); return }
         do {
             try repository.deleteTask(task)
             HapticManager.medium()
@@ -1199,6 +1204,7 @@ struct TaskDetailView: View {
         guard !isSaving else { return }
 
         if existingTask != nil {
+            guard liveTask != nil else { closeView(); return }
             saveAndDismiss()
         } else if canSave {
             saveAndDismiss()
@@ -1229,7 +1235,8 @@ struct TaskDetailView: View {
 
         Task { @MainActor in
             do {
-                if let task = existingTask {
+                if existingTask != nil {
+                    guard let task = liveTask else { closeView(); return }
                     // 标题被清空时不写空标题：回退原标题，其余改动照常保存
                     let finalTitle = trimmedTitle.isEmpty ? task.title : trimmedTitle
 

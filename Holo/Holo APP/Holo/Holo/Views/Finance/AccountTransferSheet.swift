@@ -479,10 +479,10 @@ struct AccountTransferSheet: View {
     private func adjustedBaseBalance(for account: Account) -> Decimal {
         var base = balancesByAccountId[account.id] ?? 0
         if let editing = request.editingRecord {
-            if editing.fromAccount?.id == account.id {
+            if editing.fromAccount.renderable?.id == account.id {
                 base += (editing.amount + editing.fee)
             }
-            if editing.toAccount?.id == account.id {
+            if editing.toAccount.renderable?.id == account.id {
                 base -= editing.amount
             }
         }
@@ -945,8 +945,8 @@ struct AccountTransferSheet: View {
         balancesByAccountId = map
 
         if let editing = request.editingRecord {
-            fromAccountId = editing.fromAccount?.id ?? fetched.first?.id
-            toAccountId = editing.toAccount?.id ?? fetched.dropFirst().first?.id
+            fromAccountId = editing.fromAccount.renderable?.id ?? fetched.first?.id
+            toAccountId = editing.toAccount.renderable?.id ?? fetched.dropFirst().first?.id
             amountText = formatPlainDecimal(editing.amount)
             feeText = editing.fee > 0 ? formatPlainDecimal(editing.fee) : ""
             date = editing.date

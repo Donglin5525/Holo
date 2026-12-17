@@ -172,7 +172,8 @@ final class ReceiptBookingCoordinator {
         case .failed(let failure):
             await store.append(result: .init(
                 id: UUID(), createdAt: Date(), kind: .failed, reasonCode: failure.reason.rawValue,
-                summaryText: nil, transactionID: nil,
+                summaryText: failure.reason == .failureQuotaExceeded && !failure.userMessage.isEmpty ? failure.userMessage : nil,
+                transactionID: nil,
                 draftID: nil, undoToken: nil, usedDefaultAccount: false, undoneAt: nil
             ))
         }
@@ -323,10 +324,22 @@ final class ReceiptBookingCoordinator {
                 retryable: false,
                 userMessage: error.userMessage
             ))
-        } catch {
+        } catch let quotaError as HoloQuotaError {
+            if quotaError.upgradeAvailable {
+                ScreenshotQuotaPaywallSurfacer.recordQuotaExhausted()
+            }
+            Task { await HoloSubscriptionService.shared.refreshStatus() }
             return .failed(ReceiptBookingFailure(
-                reason: ReceiptBookingFailureClassifier.reason(for: error),
-                retryable: true,
+                reason: .failureQuotaExceeded,
+                retryable: false,
+                userMessage: quotaError.userMessage,
+                upgradeAvailable: quotaError.upgradeAvailable
+            ))
+        } catch {
+            let reason = ReceiptBookingFailureClassifier.reason(for: error)
+            return .failed(ReceiptBookingFailure(
+                reason: reason,
+                retryable: reason != .failureCancelled && reason != .failureNotConfigured,
                 userMessage: HoloAIUserErrorMapper.message(for: error)
             ))
         }

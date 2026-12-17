@@ -145,18 +145,20 @@ struct GoalDetailView: View {
                 workshopEnabled = HoloAIFeatureFlags.goalWorkshopEnabled
                 closedLoopEnabled = HoloAIFeatureFlags.goalClosedLoopEnabled
             }
-            .task(id: goal.id) {
+            .task(id: goal.isRenderable ? goal.id : nil) {
+                guard goal.isRenderable else { return }
                 if goal.metricSourceEnum == .healthKit {
                     await GoalHealthKitCache.shared.refreshIfNeeded(for: goal)
                 }
                 checkAchievementCelebrationIfNeeded()
             }
             .onReceive(NotificationCenter.default.publisher(for: .goalDataDidChange)) { _ in
+                guard goal.isRenderable else { return }
                 checkAchievementCelebrationIfNeeded()
                 Task { await GoalHealthKitCache.shared.refreshIfNeeded(for: goal) }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active {
+                if phase == .active, goal.isRenderable {
                     Task { await GoalHealthKitCache.shared.refreshIfNeeded(for: goal, force: true) }
                 }
             }

@@ -624,14 +624,16 @@ struct FinanceLedgerView: View {
         return calendarState.liveDayTransactions.first { $0.id == id }
     }
 
-    /// 搜索页回调：轻点结果行保持原行为（打开编辑）；「跳当日」与长按「记退款」由此页承接。
+    /// 搜索页回调：轻点结果行直接跳当日并高亮；长按「编辑」与「记退款」由此页承接。
     /// 搜索页关掉后按 ID 重取对象（跨页只传纯值，不传托管对象）
     private func handleSearchAction(_ action: FinanceSearchResultAction) {
         let repository = FinanceRepository.shared
         switch action {
         case .edit(let transactionID):
             guard let transaction = repository.findTransaction(by: transactionID) else { return }
-            if transaction.isRefund {
+            if let gid = transaction.transferGroupId {
+                viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+            } else if transaction.isRefund {
                 refundEditing = transaction
             } else {
                 editingTransaction = transaction

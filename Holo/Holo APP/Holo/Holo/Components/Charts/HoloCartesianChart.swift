@@ -254,6 +254,7 @@ private struct HoloHorizontalBarChart: View {
                     }
                 }
             }
+            .transaction { $0.animation = nil }
             .chartLegend(.hidden)
             .chartYScale(domain: Array(buckets.map(\.id).reversed()))
             .chartYAxis {
@@ -617,6 +618,7 @@ private struct HoloCartesianChart: View {
                 }
             }
         }
+        .transaction { $0.animation = nil }
         .chartXScale(domain: xDomain)
         .chartYScale(domain: plotDomain, range: .plotDimension(startPadding: 6, endPadding: 6))
         .chartXAxis(.hidden)

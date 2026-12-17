@@ -14,6 +14,7 @@ import GameController
 
 /// 添加/编辑交易 Sheet
 struct AddTransactionSheet: View {
+    @Environment(\.onboardingTrace) var onboardingTrace
     
     // MARK: - Properties
 
@@ -226,7 +227,7 @@ struct AddTransactionSheet: View {
                 || note != (InstallmentNoteSanitizer.clean(transaction.note) ?? "")
                 || remark != (transaction.remark ?? "")
                 || !Calendar.current.isDate(selectedDate, inSameDayAs: transaction.date)
-                || selectedProject?.id != transaction.financeProjectId
+                || selectedProject.renderable?.id != transaction.financeProjectId
                 || selectedTags != (transaction.tags ?? [])
         } else {
             return hasEnteredNewAmount
@@ -410,6 +411,10 @@ struct AddTransactionSheet: View {
                 }
             }
         }
+        .onChange(of: amountString) { _, value in
+            if value != "0" && !value.isEmpty { onboardingTrace?.record(.input) }
+        }
+        .onAppear { onboardingTrace?.record(.ready) }
         .onAppear {
             if let transaction = editingTransaction {
                 populateFromTransaction(transaction)
@@ -1230,7 +1235,7 @@ struct RefundEntrySheet: View {
         let refunds = (try? await repository.getRefunds(for: original)) ?? []
         if let editingRefund {
             otherRefunded = refunds
-                .filter { $0.id != editingRefund.id }
+                .filter { !editingRefund.isRenderable || $0.id != editingRefund.id }
                 .reduce(Decimal(0)) { $0 + $1.amountAsDecimal }
             amountText = editingRefund.amount.stringValue
             refundDate = editingRefund.date

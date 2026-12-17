@@ -1207,10 +1207,8 @@ private struct ChatContentColumn: View {
                     onVoiceInputTap()
                 },
                 onImagePicked: { data in
-                    // 截图识别记账：附言取当前输入框文字（方案 §3.2 随图文字优先）
-                    let caption = viewModel.inputText
-                    viewModel.inputText = ""
-                    Task { await viewModel.sendVisionMessage(rawImageData: data, caption: caption) }
+                    // P1-5：先挂 48×48 缩略图预览（最多 3 张），支持配话同发或直接点发送
+                    viewModel.attachImageData(data)
                 },
                 onImagePickFailed: { message in
                     viewModel.errorMessage = message

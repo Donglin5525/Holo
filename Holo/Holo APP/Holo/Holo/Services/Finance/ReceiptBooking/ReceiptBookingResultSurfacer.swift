@@ -87,9 +87,14 @@ enum ReceiptBookingResultSurfacer {
                   let reason = ReceiptBookingReason(rawValue: code) else { return nil }
             return (String(localized: "这笔没有入账") + "：" + reason.rejectionUserText, .warning)
         case .failed:
+            if result.reasonCode == ReceiptBookingReason.failureQuotaExceeded.rawValue {
+                let text = (result.summaryText?.isEmpty == false ? result.summaryText! : nil)
+                    ?? HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: false)
+                return (text, .warning)
+            }
             let detail: String
             if result.reasonCode == ReceiptBookingReason.failureRateLimited.rawValue {
-                detail = String(localized: "本月 AI 积分已用完或请求过于频繁，请稍后再试。")
+                detail = String(localized: "识别请求过于频繁，请稍后再试。")
             } else {
                 detail = String(localized: "截图仍在照片里，可稍后重试。")
             }

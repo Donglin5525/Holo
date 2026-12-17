@@ -584,7 +584,7 @@ final class SubscriptionCreditsContractTests: XCTestCase {
         let plusError = try XCTUnwrap(HoloQuotaError.decode(from: Data(plusJson.utf8)))
 
         XCTAssertTrue(freeError.upgradeAvailable)
-        XCTAssertTrue(freeError.userMessage.contains("1,000"))
+        XCTAssertTrue(freeError.userMessage.contains("高于免费版10倍用量"))
         XCTAssertFalse(freeError.userMessage.contains("/次"))
 
         XCTAssertFalse(plusError.upgradeAvailable)

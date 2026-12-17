@@ -590,7 +590,14 @@ struct HoloApp: App {
             // 拒识/失败等结果改由悬浮 toast 交代「这笔没入账」，不再只依赖通知权限。
             if !ReceiptBookingForegroundPresenter.presentIfNeeded()
                 && !ScreenshotCaptureForegroundPresenter.presentIfNeeded() {
-                if !ReceiptBookingResultSurfacer.surfaceIfNeeded() {
+                if ScreenshotQuotaPaywallSurfacer.presentPaywallIfNeeded() {
+                    if let latest = ReceiptBookingResultStore.shared.loadResults().first {
+                        ReceiptBookingResultSurfacer.acknowledge(resultID: latest.id)
+                    }
+                    if let latest = ScreenshotCaptureResultStore.shared.loadResultsSync().first {
+                        ScreenshotCaptureResultSurfacer.acknowledge(resultID: latest.id)
+                    }
+                } else if !ReceiptBookingResultSurfacer.surfaceIfNeeded() {
                     ScreenshotCaptureResultSurfacer.surfaceIfNeeded()
                 }
             }

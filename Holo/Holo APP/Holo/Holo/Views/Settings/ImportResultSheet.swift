@@ -44,7 +44,8 @@ struct ImportResultSheet: View {
         /// 首个不连续点的行号（展示用）
         let firstDiscontinuityRow: Int?
 
-        var id: UUID { account.id }
+        var id: NSManagedObjectID { account.objectID }
+        var isRenderable: Bool { account.isRenderable }
     }
 
     init(result: BatchImportResult, onUndo: (() -> Void)? = nil) {

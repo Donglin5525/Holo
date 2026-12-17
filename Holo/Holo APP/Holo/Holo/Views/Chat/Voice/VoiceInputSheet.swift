@@ -338,9 +338,18 @@ struct VoiceInputSheet: View {
                         .strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
                 )
 
-            Button(submitButtonTitle, action: submit)
-                .buttonStyle(VoicePrimaryButtonStyle())
-                .disabled(viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            HStack(spacing: 12) {
+                Button("取消") {
+                    HapticManager.light()
+                    viewModel.cancel()
+                    dismiss()
+                }
+                .buttonStyle(VoiceSecondaryButtonStyle())
+
+                Button(submitButtonTitle, action: submit)
+                    .buttonStyle(VoicePrimaryButtonStyle())
+                    .disabled(viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
 
             plusUpgradeHint
         }
@@ -381,12 +390,22 @@ struct VoiceInputSheet: View {
                 .tint(.holoPrimary)
                 .scaleEffect(1.2)
 
-            Button("重录") {
-                HapticManager.selection()
-                viewModel.cancelSummary()
-                viewModel.reRecord()
+            HStack(spacing: 12) {
+                Button("取消") {
+                    HapticManager.light()
+                    viewModel.cancelSummary()
+                    viewModel.cancel()
+                    dismiss()
+                }
+                .buttonStyle(VoiceSecondaryButtonStyle())
+
+                Button("重录") {
+                    HapticManager.selection()
+                    viewModel.cancelSummary()
+                    viewModel.reRecord()
+                }
+                .buttonStyle(VoiceSecondaryButtonStyle())
             }
-            .buttonStyle(VoiceSecondaryButtonStyle())
         }
     }
 

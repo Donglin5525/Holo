@@ -94,6 +94,12 @@ enum HoloProductEventName: String, CaseIterable {
     /// 引导阶段与门选择；stage=shown/selected/completed/skipped/closed，
     /// door=thought/task/money/habit/none
     case onboardingDoor = "onboarding_door"
+    // v2.8（2026-12-15）：月度积分撞线
+    /// 后端因额度用尽拒绝了一次 AI 请求；quotaType=额度类型（credits/vision/asr…），
+    /// tier=free/plus，period=额度周期，used/limit/remaining=后端下发的用量，
+    /// upgradeAvailable=是否可升级。识图入口同时会有一条 receipt_booking_outcome
+    /// reason=failure.quotaExceeded；之后看付费墙/购买走 paywall_viewed/paywall_purchase_completed
+    case quotaExceeded = "quota_exceeded"
 }
 
 /// 待上报事件（字段与后端 normalizeProductEvent 一一对应）

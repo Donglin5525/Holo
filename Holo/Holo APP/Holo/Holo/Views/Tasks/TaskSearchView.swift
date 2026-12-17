@@ -54,10 +54,10 @@ struct TaskSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HoloPageHeader(title: String(localized: "搜索"), style: .compact, onBack: { dismiss() })
+
             // 搜索栏
             searchBar
-
-            Divider()
 
             // 内容区域
             ScrollView {
@@ -74,7 +74,7 @@ struct TaskSearchView: View {
             .frame(maxHeight: .infinity)
         }
         .background(Color.holoBackground)
-        .swipeBackToDismiss { dismiss() }
+        .holoEdgeSwipeBack { dismiss() }
         .onAppear {
             isSearchFocused = true
         }
@@ -97,16 +97,6 @@ struct TaskSearchView: View {
 
     private var searchBar: some View {
         HStack(spacing: HoloSpacing.sm) {
-            // 返回按钮
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.holoTextPrimary)
-                    .frame(width: 36, height: 36)
-            }
-
             // 搜索输入框
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
@@ -131,12 +121,11 @@ struct TaskSearchView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color.holoBackground)
+            .background(Color.holoToolInset)
             .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
         }
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.vertical, HoloSpacing.sm)
-        .background(Color.holoCardBackground)
     }
 
     // MARK: - Recent Search
@@ -180,17 +169,12 @@ struct TaskSearchView: View {
                     .buttonStyle(PlainButtonStyle())
                 }
             } else {
-                // 首次使用且无最近搜索：给一句引导，避免整页空白
-                VStack(spacing: HoloSpacing.sm) {
-                    Image(systemName: "text.magnifyingglass")
-                        .font(.system(size: 40, weight: .light))
-                        .foregroundColor(.holoTextSecondary.opacity(0.35))
-                    Text("输入关键词，按名称或描述搜索任务")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary.opacity(0.7))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 80)
+                // 首次使用且无最近搜索：给一句克制引导，避免整页空白
+                Text("按标题、描述、标签或清单搜索任务")
+                    .font(.holoCaption)
+                    .foregroundColor(.holoTextSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 72)
             }
         }
         .padding(.horizontal, HoloSpacing.lg)
@@ -214,21 +198,17 @@ struct TaskSearchView: View {
     // MARK: - Empty Result
 
     private var emptyResultView: some View {
-        VStack(spacing: HoloSpacing.md) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 48, weight: .light))
-                .foregroundColor(.holoTextSecondary.opacity(0.3))
-
+        VStack(spacing: HoloSpacing.xs) {
             Text("未找到相关任务")
                 .font(.holoBody)
                 .foregroundColor(.holoTextSecondary)
 
             Text("试试其他关键词")
                 .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary.opacity(0.7))
+                .foregroundColor(.holoTextSecondary.opacity(0.75))
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 60)
+        .padding(.top, 72)
     }
 
     // MARK: - Search Result List

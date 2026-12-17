@@ -87,7 +87,7 @@ struct PieChartView: View {
 
     private var merged: [PieChartSegment] {
         var result: [PieChartSegment] = []
-        for segment in segments where segment.weight > 0 {
+        for segment in segments where segment.weight.isFinite && segment.weight > 0 {
             if let index = result.firstIndex(where: { $0.id == segment.id }) {
                 let existing = result[index]
                 result[index] = PieChartSegment(id: existing.id, name: existing.name,
