@@ -41,8 +41,8 @@ function makeTestConfig(overrides = {}) {
   };
 }
 
-test("CHAT_AGENT_TOOLS 真源包含 5 个合法扁平工具定义", () => {
-  assert.equal(CHAT_AGENT_TOOLS.length, 5);
+test("CHAT_AGENT_TOOLS 真源包含 6 个合法扁平工具定义与全模块扩展动作", () => {
+  assert.equal(CHAT_AGENT_TOOLS.length, 6);
   assert.deepEqual(
     CHAT_AGENT_TOOLS.map((t) => t.function.name),
     CHAT_AGENT_TOOL_NAMES,
@@ -63,9 +63,27 @@ test("CHAT_AGENT_TOOLS 真源包含 5 个合法扁平工具定义", () => {
     "goals",
     "focus",
     "memory",
+    "matters",
     "overview",
     "all",
   ]);
+  const taskTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "manage_tasks");
+  assert.ok(taskTool.function.parameters.properties.strong_reminder);
+  assert.ok(taskTool.function.parameters.properties.planned_start);
+  assert.ok(taskTool.function.parameters.properties.action.enum.includes("postpone"));
+  assert.ok(taskTool.function.parameters.properties.action.enum.includes("complete_item"));
+  const finTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "manage_finance");
+  assert.ok(finTool.function.parameters.properties.action.enum.includes("record_refund"));
+  assert.ok(finTool.function.parameters.properties.action.enum.includes("reconcile_account"));
+  assert.ok(finTool.function.parameters.properties.action.enum.includes("manage_spending_project"));
+  const lifeTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "manage_life_records");
+  assert.ok(lifeTool.function.parameters.properties.strong_reminder);
+  assert.ok(lifeTool.function.parameters.properties.action.enum.includes("create_habit"));
+  assert.ok(lifeTool.function.parameters.properties.action.enum.includes("create_goal"));
+  const focusTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "manage_focus_and_context");
+  assert.ok(focusTool.function.parameters.properties.action.enum.includes("start_focus"));
+  assert.ok(focusTool.function.parameters.properties.action.enum.includes("correct_memory"));
+  assert.ok(focusTool.function.parameters.properties.action.enum.includes("create_matter"));
 });
 
 test("双轨隔离：老 chat 通道拒绝 tools 字段，新 chat_agent 通道放行并透传工具与多轮消息", async () => {
@@ -167,7 +185,7 @@ test("双轨隔离：老 chat 通道拒绝 tools 字段，新 chat_agent 通道�
   assert.equal(round1Json.choices[0].message.tool_calls[0].function.name, "query_life_data");
 
   // 验证透传参数与服务端 system/profileBrief 注入
-  assert.equal(capturedRequests[0].tools.length, 5);
+  assert.equal(capturedRequests[0].tools.length, 6);
   assert.equal(capturedRequests[0].toolChoice, "auto");
   assert.equal(capturedRequests[0].parallelToolCalls, true);
   assert.ok(capturedRequests[0].messages[0].content.includes("自由对话模式"));
@@ -252,7 +270,7 @@ test("openAICompatibleProvider.completeViaStream 正确汇聚并发 delta.tool_c
       parallelToolCalls: true,
     });
 
-    assert.equal(capturedBody.tools.length, 5);
+    assert.equal(capturedBody.tools.length, 6);
     assert.equal(capturedBody.tool_choice, "auto");
     assert.equal(capturedBody.parallel_tool_calls, true);
     assert.equal(result.choices[0].finish_reason, "tool_calls");
