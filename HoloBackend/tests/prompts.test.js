@@ -129,7 +129,10 @@ test("intent_recognition 默认 Prompt 已瘦身并固定个人状态路由（v2
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 37);
+  // v38：纪念日农历日期原样透传（由客户端换算，不经模型）
+  assert.equal(prompt.version, 38);
+  assert.match(prompt.content, /anniversaryDate：公历日期填 YYYY-MM-DD；用户说的是农历日期/);
+  assert.match(prompt.content, /原样填入用户说的农历日期，不要换算成公历/);
 
   // 缓存前缀治理（v29）：时间语境必须落在提示词最末尾，不允许回到开头/中部
   const timeIdx = prompt.content.indexOf("当前时间：");
@@ -155,7 +158,9 @@ test("intent_recognition 默认 Prompt 已瘦身并固定个人状态路由（v2
   // 红线 9500（2026-11-02 v35 遵从强化：硬性列举规则句+「微信支付」结尾式示例后 ~9368，真机两测一中实报驱动）：
   // qwen 对新槽位遵从弱，规则句与示例句都是命中率关键，不裁。
   // v36 实测体重补混合记录示例和非写入边界，保留既有意图例句。
-  assert.ok(prompt.content.length < 9800, `prompt 长度 ${prompt.content.length} 超过 9800`);
+  // 红线 10100（2026-12-17 v38 纪念日农历日期原样透传：create/update 说明与一条农历例句后 ~10069，按先例重划）：
+  // 农历日期必须由模型原样转交、客户端换算（改前模型自算的公历日期三次给出两个结果），例句是小模型遵从的关键，不裁。
+  assert.ok(prompt.content.length < 10100, `prompt 长度 ${prompt.content.length} 超过 10100`);
   assert.match(prompt.content, /\[HOLO_INTENT_WEIGHT_RECORD_V36\]/);
   assert.match(prompt.content, /multi_action，items 为 record_weight.*check_in.*check_in/);
 

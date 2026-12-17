@@ -75,7 +75,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
     function: {
       name: "manage_tasks",
       description:
-        "操作用户的任务与日程：新建、修改（改时间/标题/象限/提醒/子任务）、标记完成、删除，以及批量调整或批量删除。客户端会自动执行三档风险门控（单条轻改绿灯+撤销，批量/歧义出勾选预览，删除出红灯确认）。",
+        "操作用户的任务与日程：新建（含重复任务、子任务与清单）、修改（改时间/标题/象限/提醒）、增删已有清单条目、标记完成、删除，以及批量调整或批量删除。客户端会自动执行三档风险门控（单条轻改绿灯+撤销，批量/歧义出勾选预览，删除出红灯确认）。",
       parameters: {
         type: "object",
         properties: {
@@ -86,10 +86,11 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
               "update",
               "complete",
               "delete",
+              "modify_items",
               "batch_update",
               "batch_delete",
             ],
-            description: "操作类型。",
+            description: "操作类型。modify_items 用于给已有清单/待办增删子条目。",
           },
           title: {
             type: "string",
@@ -97,7 +98,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
           },
           target_keyword: {
             type: "string",
-            description: "修改/完成/删除时用于定位已有任务的关键词（如会议名、事项名）。",
+            description: "修改/完成/删除/增删条目时用于定位已有任务的关键词（如会议名、清单名）。",
           },
           target_time_scope: {
             type: "string",
@@ -125,6 +126,38 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
             type: "array",
             items: { type: "string" },
             description: "可选子任务列表。",
+          },
+          list_name: {
+            type: "string",
+            description: "可选清单名称（如「日本旅行」「工作」）。",
+          },
+          repeat_type: {
+            type: "string",
+            enum: ["daily", "weekly", "monthly", "yearly", "weekdays", "custom"],
+            description: "重复周期：daily(每天)、weekly(每周)、monthly(每月)、yearly(每年)、weekdays(工作日)、custom(自定义星期几)。非重复任务不填。",
+          },
+          repeat_interval: {
+            type: "integer",
+            description: "重复间隔（默认 1，如每 2 天填 2）。",
+          },
+          repeat_weekdays: {
+            type: "array",
+            items: { type: "integer" },
+            description: "每周或自定义重复的星期几数组，1=周一、2=周二…7=周日（如每周一三五填 [1,3,5]）。",
+          },
+          repeat_month_day: {
+            type: "integer",
+            description: "每月重复的日期（1~31，如每月15号填 15）。",
+          },
+          add_items: {
+            type: "array",
+            items: { type: "string" },
+            description: "仅 modify_items 时使用：要新增的子条目列表。",
+          },
+          remove_items: {
+            type: "array",
+            items: { type: "string" },
+            description: "仅 modify_items 时使用：要删除的子条目列表。",
           },
           notes: {
             type: "string",
@@ -193,6 +226,22 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
             enum: ["monthly", "weekly"],
             description: "仅 set_budget 时使用，预算周期。",
           },
+          project: {
+            type: "string",
+            description: "可选财务项目名称（用户明确提到项目时填写，如「日本旅行」「装修」）。",
+          },
+          installment_periods: {
+            type: "integer",
+            description: "分期付款期数（大于 1 时自动启用分期记账，如分 6 期填 6、分 12 期填 12）。",
+          },
+          installment_fee_per_period: {
+            type: "number",
+            description: "可选，分期每期手续费（元）。",
+          },
+          installment_first_due_date: {
+            type: "string",
+            description: "可选，分期首期还款日期（today 或 YYYY-MM-DD）。",
+          },
         },
         required: ["action"],
       },
@@ -203,7 +252,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
     function: {
       name: "manage_life_records",
       description:
-        "记录用户的日常轻数据：习惯打卡、记录心情、记录想法/笔记、记录体重、新建或修改纪念日。",
+        "记录用户的日常轻数据与管理目标：习惯打卡、记录心情、记录想法/笔记、记录体重、新建或修改纪念日、修改目标字段/状态、将任务或习惯关联到目标、记录目标或习惯的量化数值。",
       parameters: {
         type: "object",
         properties: {
@@ -216,8 +265,12 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
               "record_weight",
               "create_anniversary",
               "update_anniversary",
+              "update_goal",
+              "link_task_to_goal",
+              "link_habit_to_goal",
+              "log_metric_value",
             ],
-            description: "记录动作类型。",
+            description: "记录或管理动作类型。",
           },
           title: {
             type: "string",
@@ -229,7 +282,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
           },
           value: {
             type: "number",
-            description: "习惯数值或体重数字（kg）。",
+            description: "习惯数值、目标量化数值或体重数字（kg）。",
           },
           mood: {
             type: "string",
@@ -238,7 +291,25 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
           },
           date: {
             type: "string",
-            description: "记录或纪念日日期（today 或 YYYY-MM-DD）。",
+            description:
+              "记录或纪念日日期（today 或 YYYY-MM-DD）。用户说的是农历日期（如「农历八月初五」「闰四月初一」）时原样填入，不要换算成公历。",
+          },
+          goal_title: {
+            type: "string",
+            description: "目标名称关键词（update_goal / link_task_to_goal / link_habit_to_goal / log_metric_value 使用）。",
+          },
+          goal_field: {
+            type: "string",
+            enum: ["title", "deadline", "summary", "desiredOutcome", "motivation", "status"],
+            description: "仅 update_goal 时使用：要修改的目标字段。",
+          },
+          goal_value: {
+            type: "string",
+            description: "仅 update_goal 时使用：修改后的新值（status 时填 completed 或 paused）。",
+          },
+          target_title: {
+            type: "string",
+            description: "关联目标或记录数值时的对象名（任务标题或习惯名称）。",
           },
         },
         required: ["action"],
