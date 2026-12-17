@@ -1822,6 +1822,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             "is_lunar": ann.isLunar,
             "reminder_enabled": ann.reminderEnabled,
         ]
+        if let lunar = ann.lunarDateText { dict["lunar_date_text"] = lunar }
         if let note = Self.clip(ann.note, max: 140) { dict["note"] = note }
         return dict
     }
@@ -2029,6 +2030,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         return ChatAgentToolExecutionOutput(
             modelResultJSON: output.modelResultJSON,
             paperCard: output.paperCard,
+            writtenAction: output.writtenAction,
             deepAnalysisRequest: output.deepAnalysisRequest,
             stepDetail: detail,
             dataSource: dataSource,

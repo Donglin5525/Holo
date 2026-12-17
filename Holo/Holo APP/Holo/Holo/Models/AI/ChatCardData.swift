@@ -259,7 +259,26 @@ nonisolated enum ChatCardData: Equatable {
             }
             return .taskQuery(payload)
 
-        case .completeTask, .updateTask, .createNote, .queryHabits, .query, .queryAnalysis, .flexibleDataQuery, .generateMemoryInsight, .unknown, .toggleGoalVisibility, .updateAnniversary:
+        case .updateTask, .completeTask:
+            let title = data["title"] ?? data["taskKeyword"] ?? ""
+            guard !title.isEmpty else { return nil }
+            let (effectiveDue, effectiveHasTime) = TaskPendingDefaults.effectiveDueDate(
+                data: data, originalInput: data["originalInput"]
+            )
+            var card = TaskCardData(
+                title: title,
+                dueDate: intent == .completeTask ? (data["dueDate"] ?? String(localized: "已完成")) : data["dueDate"],
+                priority: data["priority"],
+                description: data["description"],
+                requiresConfirmation: false,
+                hasTime: effectiveHasTime,
+                taskId: data["taskId"].flatMap(UUID.init(uuidString:)),
+                itemID: itemID
+            )
+            card.effectiveDueDate = effectiveHasTime ? effectiveDue : nil
+            return .task(card)
+
+        case .createNote, .queryHabits, .query, .queryAnalysis, .flexibleDataQuery, .generateMemoryInsight, .unknown, .toggleGoalVisibility, .updateAnniversary:
             return nil
         }
     }
@@ -559,11 +578,15 @@ nonisolated struct AnniversaryChatCardData: Equatable {
     /// 类型默认 emoji 图标
     var icon: String { type.defaultEmoji }
 
-    /// 友好日期文本：解析成功展示「M月d日（周几）」，解析失败原样展示。
+    /// 友好日期文本：解析成功展示「yyyy年M月d日」，解析失败原样展示。
+    /// 农历日期（「农历八月初五」「农历8月5日」）统一展示成「农历八月初五」——后者若走公历解析会错成 8 月 5 日。
     /// 输出格式化器静态缓存：本属性在卡片渲染期逐次求值（正文与无障碍标签各一次），
     /// 历史上每次现建 DateFormatter 是首屏多卡时的隐性主线程开销。
     var displayDate: String? {
         guard let raw = dateText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        if let lunar = ChineseLunarCalendar.lunarDate(fromText: raw, reference: Date()) {
+            return "农历" + ChineseLunarCalendar.lunarDateText(lunar, style: .chinese)
+        }
         guard let date = NLDateParser.parse(raw) else { return raw }
         return Self.friendlyDateFormatter.string(from: date)
     }

@@ -1357,6 +1357,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     }
                 } else if HoloServerFeatureFlags.chatAgentV1,
                           activePlanningRunID == nil,
+                          !Self.isExplicitTodayReliefRequest(text),
                           await LocalIntentFastPath.matchLive(text: text) == nil,
                           let agentTransport = self.provider as? any ChatAgentTransport {
                     // 原生 Tool Calling 自由对话双轨新通道（1.2.3+，受服务端 chatAgentV1 开关管控；
@@ -4011,7 +4012,13 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     }
 
     /// 将 AIExecutionBatch 编码为 JSON 字符串
-    private static func encodeExecutionBatch(_ batch: AIExecutionBatch?) -> String? {
+    static func isExplicitTodayReliefRequest(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return trimmed.contains("减负") || (trimmed.contains("今天") && trimmed.contains("帮我减"))
+    }
+
+    static func encodeExecutionBatch(_ batch: AIExecutionBatch?) -> String? {
         guard let batch = batch else { return nil }
         do {
             let encoded = try JSONEncoder().encode(batch)
