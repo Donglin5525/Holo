@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HoloAI 全模块交互卡片原型 · 2026-12-17</title>
+<style>
+  :root {
+    --bg: #FDFCF8;
+    --surface: #FFFFFF;
+    --inset: #F7F1EA;
+    --text: #333333;
+    --text-2: #6E6E6E;
+    --text-3: #9A958C;
+    --border: #E9E4DA;
+    --accent: #EA580C;
+    --accent-soft: rgba(234, 88, 12, 0.08);
+    --on-accent: #FFFFFF;
+    --warning: #93450A;
+    --warning-soft: rgba(147, 69, 10, 0.08);
+    --success: #3A6E4D;
+    --success-soft: rgba(58, 110, 77, 0.09);
+    --error: #A8432F;
+    --error-soft: rgba(168, 67, 47, 0.08);
+    --info: #40546B;
+    --ai: #5A6386;
+    --ai-soft: rgba(90, 99, 134, 0.09);
+    --phone-frame: #1D1C1A;
+    --canvas: #EFECE5;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    --serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0E0E10;
+    --surface: #18181B;
+    --inset: #222226;
+    --text: #F5F5F5;
+    --text-2: #A8A8A8;
+    --text-3: #76767D;
+    --border: #2C2C30;
+    --accent: #FF8A5C;
+    --accent-soft: rgba(255, 138, 92, 0.14);
+    --on-accent: #1C1C1E;
+    --warning: #FFBE6A;
+    --warning-soft: rgba(255, 190, 106, 0.12);
+    --success: #86C399;
+    --success-soft: rgba(134, 195, 153, 0.12);
+    --error: #EDA49B;
+    --error-soft: rgba(237, 164, 155, 0.13);
+    --info: #A5B9CF;
+    --ai: #AFB6CF;
+    --ai-soft: rgba(175, 182, 207, 0.14);
+    --phone-frame: #050506;
+    --canvas: #161618;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--canvas);
+    color: var(--text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  /* Top Bar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand-title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .brand-title h1 {
+    font-family: var(--serif);
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .brand-title span {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  .tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-2);
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tab-btn:hover { color: var(--text); border-color: var(--text-3); }
+  .tab-btn.active {
+    background: var(--text);
+    color: var(--bg);
+    border-color: var(--text);
+  }
+
+  .theme-toggle {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 7px 13px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  /* Layout */
+  .stage {
+    max-width: 1260px;
+    margin: 0 auto;
+    padding: 28px 24px 64px;
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .section-intro {
+    margin-bottom: 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .section-intro h2 {
+    font-family: var(--serif);
+    font-size: 22px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .section-intro p {
+    font-size: 14px;
+    color: var(--text-2);
+    max-width: 720px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(310px, 1fr));
+    gap: 24px;
+    align-items: start;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(340px, 1fr));
+    gap: 28px;
+    align-items: start;
+  }
+  @media (max-width: 1080px) {
+    .grid-3 { grid-template-columns: 1fr; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+
+  /* Option Column Wrapper */
+  .option-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .option-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px;
+  }
+  .option-title {
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rec-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .option-desc {
+    font-size: 13px;
+    color: var(--text-2);
+    padding: 0 4px;
+    min-height: 40px;
+  }
+
+  /* iPhone Frame */
+  .phone {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 34px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .phone-status {
+    padding: 12px 22px 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .phone-nav {
+    padding: 6px 20px 12px;
+    border-bottom: 0.5px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .phone-nav-title {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .phone-nav-sub {
+    font-size: 11px;
+    color: var(--text-3);
+  }
+
+  .chat-stream {
+    padding: 18px 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 460px;
+  }
+
+  /* User & AI Messages */
+  .msg-user {
+    align-self: flex-end;
+    max-width: 82%;
+    background: var(--inset);
+    color: var(--text);
+    padding: 10px 14px;
+    border-radius: 18px 18px 6px 18px;
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+  .msg-ai-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-start;
+    width: 100%;
+  }
+  .msg-ai-text {
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--text);
+    padding: 0 2px;
+  }
+
+  /* Holo Paper Card Base (0.5px border, no raw shadow) */
+  .paper-card {
+    width: 100%;
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .paper-card.clickable { cursor: pointer; transition: border-color 0.15s; }
+  .paper-card.clickable:hover { border-color: var(--text-3); }
+
+  /* Cardless Receipt Row (ChatRecordReceiptRow) */
+  .receipt-row {
+    width: 100%;
+    padding: 10px 2px;
+    border-top: 0.5px solid var(--border);
+    border-bottom: 0.5px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  .receipt-row:hover { opacity: 0.72; }
+  .receipt-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .receipt-kicker {
+    font-size: 11px;
+    color: var(--text-2);
+    letter-spacing: 0.02em;
+  }
+  .receipt-title {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .receipt-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .receipt-val {
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .receipt-val.muted {
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .receipt-val.accent { color: var(--accent); }
+  .receipt-val.success { color: var(--success); }
+  .chevron {
+    color: var(--text-3);
+    font-size: 13px;
+  }
+
+  /* Hairline divider & progress */
+  .hairline { height: 0.5px; background: var(--border); width: 100%; }
+  .progress-track {
+    width: 100%;
+    height: 2px;
+    background: var(--border);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.4s linear;
+  }
+  .progress-fill.paused { background: var(--text-3); }
+  .progress-fill.done { background: var(--success); }
+
+  /* Focus Card Specifics */
+  .focus-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .focus-meta-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .status-dot.paused { background: var(--warning); }
+  .status-dot.rest { background: var(--success); }
+  .status-dot.done { background: var(--text-3); }
+
+  .focus-timer-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .focus-clock {
+    font-family: var(--mono);
+    font-size: 32px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    line-height: 1.1;
+  }
+  .focus-binding {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .focus-sub {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  /* Buttons (HoloPrimary / HoloSecondary / Destructive / Ghost) */
+  .btn-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+    transition: opacity 0.15s, transform 0.1s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  .btn-secondary {
+    background: transparent;
+    color: var(--text);
+    border: 0.75px solid var(--border);
+  }
+  .btn-danger {
+    background: var(--error);
+    color: #FFFFFF;
+    font-weight: 600;
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--text-2);
+    padding: 0 8px;
+  }
+  .btn-ghost:hover { color: var(--text); }
+  .btn-spacer { flex: 1; }
+
+  /* State Switcher Bar under Phone */
+  .state-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 0 4px;
+  }
+  .state-chip {
+    font-size: 11.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 0.75px solid var(--border);
+    background: var(--surface);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .state-chip.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /* Task & Reminder Badges */
+  .task-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .task-title {
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .tag-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .tag-strong {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .tag-time {
+    color: var(--info);
+    background: rgba(64, 84, 107, 0.08);
+    font-variant-numeric: tabular-nums;
+  }
+  .tag-neutral {
+    color: var(--text-2);
+    background: var(--inset);
+  }
+  .tag-warn {
+    color: var(--warning);
+    background: var(--warning-soft);
+  }
+  .tag-danger {
+    color: var(--error);
+    background: var(--error-soft);
+  }
+  .tag-success {
+    color: var(--success);
+    background: var(--success-soft);
+  }
+
+  .meta-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .inline-notice {
+    font-size: 12.5px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: var(--warning-soft);
+    color: var(--warning);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .inline-notice button {
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Subtask items */
+  .subtask-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .subtask-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13.5px;
+    color: var(--text);
+  }
+  .subtask-item.done {
+    color: var(--text-3);
+    text-decoration: line-through;
+  }
+  .check-circle {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 1.25px solid var(--text-3);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+  .check-circle.done {
+    background: var(--success);
+    border-color: var(--success);
+    color: #fff;
+  }
+
+  /* Ticket Focus Card (Option C) */
+  .ticket-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .ticket-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ticket-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Danger Confirm Card */
+  .danger-card {
+    border-color: rgba(168, 67, 47, 0.35);
+  }
+  .danger-kicker {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--error);
+    letter-spacing: 0.03em;
+  }
+  .danger-item-box {
+    background: var(--inset);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .danger-note {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: var(--text);
+    color: var(--bg);
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.2s ease;
+    z-index: 99;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Input Bar Mock */
+  .chat-input-bar {
+    margin-top: auto;
+    padding: 10px 16px 14px;
+    border-top: 0.5px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-3);
+    font-size: 13.5px;
+    background: var(--bg);
+  }
+  .chat-input-pill {
+    flex: 1;
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 999px;
+    padding: 8px 14px;
+  }
+
+  .callout-box {
+    margin-top: 22px;
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 18px;
+    font-size: 13px;
+    color: var(--text-2);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .callout-box strong { color: var(--text); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand-title">
+    <h1>HoloAI 全模块交互卡片原型</h1>
+    <span>2026-12-17 · 纸本编辑部体系 · 可点击体验</span>
+  </div>
+  <nav class="tabs" id="mainTabs">
+    <button class="tab-btn active" data-tab="focus">1. 番茄钟（三方向比选）</button>
+    <button class="tab-btn" data-tab="reminder">2. 任务/习惯强提醒与时间块</button>
+    <button class="tab-btn" data-tab="receipts">3. 财务/记忆/事情轻回执</button>
+    <button class="tab-btn" data-tab="confirm">4. 红灯高危删除确认卡</button>
+  </nav>
+  <button class="theme-toggle" id="themeBtn">深色预览</button>
+</header>
+
+<main class="stage">
+
+  <!-- ==================== TAB 1: FOCUS THREE DIRECTIONS ==================== -->
+  <section class="panel active" id="panel-focus">
+    <div class="section-intro">
+      <div>
+        <h2>番茄钟在 HoloAI 对话里的 3 种交互方向</h2>
+        <p>遵循「先一句自然文字，下方挂结构化卡片」的聊天排版。三台手机里的计时器均可直接点击「暂停 / 继续 / 结束 / 切状态」体验，请挑你最顺眼的方向。</p>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <!-- Direction A -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">方向 A · 纸面内嵌控制卡 <span class="rec-tag">推荐</span></div>
+        </div>
+        <div class="option-desc">直接在聊天页看到实时倒计时与极细进度线，不打断当前对话；支持就地暂停/结束，点右上角或标题进全屏专注页。</div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">线香主题 · 灵动岛已同步</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">帮我开一个 25 分钟专注，写季度复盘，用线香主题</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">好，已经帮你开始计时，安心写吧。</div>
+              <div class="paper-card" id="focusCardA">
+                <div class="focus-top">
+                  <div class="focus-meta-left">
+                    <span class="status-dot" id="dotA"></span>
+                    <span id="stateLabelA">专注中 · 线香</span>
+                  </div>
+                  <button class="btn btn-ghost" style="min-height:24px;font-size:12px;" onclick="showToast('已打开全屏专注页（线香动效）')">全屏专注 ›</button>
+                </div>
+                <div class="focus-timer-row">
+                  <div class="focus-clock" id="clockA">24:58</div>
+                  <div style="text-align:right;min-width:0;">
+                    <div class="focus-binding">写季度复盘</div>
+                    <div class="focus-sub" id="subA">绑定任务 · 25 分钟</div>
+                  </div>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" id="progA" style="width: 8%;"></div>
+                </div>
+                <div class="btn-row" id="actionsA">
+                  <button class="btn btn-primary" id="toggleBtnA" onclick="toggleFocusA()">暂停</button>
+                  <button class="btn btn-secondary" onclick="setFocusStateA('rest')">去休息</button>
+                  <span class="btn-spacer"></span>
+                  <button class="btn btn-ghost" onclick="setFocusStateA('done')">结束</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+        <div class="state-bar">
+          <button class="state-chip active" onclick="setFocusStateA('running', this)">运行中</button>
+          <button class="state-chip" onclick="setFocusStateA('paused', this)">已暂停</button>
+          <button class="state-chip" onclick="setFocusStateA('rest', this)">休息 5 分钟</button>
+          <button class="state-chip" onclick="setFocusStateA('done', this)">已完成</button>
+        </div>
+      </div>
+
+      <!-- Direction B -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">方向 B · 极简回执 + 自动进全屏</div>
+        </div>
+        <div class="option-desc">说「开始专注」后立即弹出全屏专注页进入沉浸态；退回聊天后，对话流里只留一行极简纸面回执条，页面最轻。</div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">自动拉起全屏专注</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">帮我开一个 25 分钟专注，写季度复盘，用线香主题</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已为你开启专注并切入线香计时页。</div>
+              <div class="receipt-row" onclick="showToast('已切回全屏专注页（剩余 24:58）')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">专注计时 · 线香</span>
+                  <span class="receipt-title">写季度复盘（25 分钟）</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val accent" id="clockB">24:58</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg-user">先暂停一下</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已暂停计时，随时告诉我继续。</div>
+              <div class="receipt-row" onclick="showToast('已切回专注页')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">专注已暂停</span>
+                  <span class="receipt-title">写季度复盘</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val muted">剩余 24:12</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+        <div class="state-bar">
+          <span style="font-size:12px;color:var(--text-2);">点击上方回执条模拟切回全屏专注</span>
+        </div>
+      </div>
+
+      <!-- Direction C -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">方向 C · 紧凑时间票据条</div>
+        </div>
+        <div class="option-desc">介于 A 和 B 之间：不做整块大卡，用单行票据把倒计时与「暂停」主钮收在同一行，适合想留在聊天页又怕卡片占屏的情况。</div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">紧凑控制态</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">帮我开一个 25 分钟专注，写季度复盘</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">计时已经开始了。</div>
+              <div class="paper-card" style="padding:12px 14px;gap:8px;">
+                <div class="ticket-row">
+                  <div class="ticket-left">
+                    <span style="font-size:12px;color:var(--text-2);">写季度复盘 · 线香</span>
+                    <span class="focus-clock" style="font-size:24px;" id="clockC">24:58</span>
+                  </div>
+                  <div class="ticket-right">
+                    <button class="btn btn-primary" style="min-height:34px;padding:0 13px;" id="toggleBtnC" onclick="toggleFocusC()">暂停</button>
+                    <button class="btn btn-secondary" style="min-height:34px;padding:0 11px;" onclick="showToast('已打开全屏专注页')">全屏</button>
+                  </div>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" id="progC" style="width: 8%;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg-user">自由专注 15 分钟</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已开启 15 分钟自由专注（未绑定任务时的稀疏态）。</div>
+              <div class="paper-card" style="padding:12px 14px;gap:8px;">
+                <div class="ticket-row">
+                  <div class="ticket-left">
+                    <span style="font-size:12px;color:var(--text-2);">自由专注 · 月相</span>
+                    <span class="focus-clock" style="font-size:24px;">14:59</span>
+                  </div>
+                  <div class="ticket-right">
+                    <button class="btn btn-secondary" style="min-height:34px;padding:0 13px;" onclick="showToast('已暂停自由专注')">暂停</button>
+                  </div>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width: 2%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: STRONG REMINDER & TIME BLOCK ==================== -->
+  <section class="panel" id="panel-reminder">
+    <div class="section-intro">
+      <div>
+        <h2>任务强提醒、计划时间段、子任务与习惯强提醒</h2>
+        <p>不新造冗余大卡，而是在现有任务卡与习惯回执上精准补出「闹钟级强提醒」微标、计划时间块、多条提醒摘要、子任务等待态，以及系统未授权时的真实降级提示。</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Left: Task Strong Reminder + Time Block + Subtasks -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">任务卡补强（正常态 + 权限降级态）</div>
+        </div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">任务与强提醒</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">明天下午 2 点到 4 点写方案，提前 15 分钟和准时提醒，开强提醒</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已安排好明天下午的时间段，并开启了闹钟级强提醒。</div>
+              <div class="paper-card clickable" onclick="showToast('已打开任务详情：写方案')">
+                <div class="task-head">
+                  <div class="task-title">写方案</div>
+                  <span class="tag-pill tag-strong">● 强提醒</span>
+                </div>
+                <div class="meta-line">
+                  <span class="tag-pill tag-time">明天 14:00–16:00</span>
+                  <span class="tag-pill tag-neutral">提醒：准时、提前 15 分钟</span>
+                </div>
+                <div id="permNoticeBox" style="display:none;">
+                  <div class="inline-notice">
+                    <span>尚未授权系统闹钟权限，强提醒暂不会响铃</span>
+                    <button onclick="event.stopPropagation(); showToast('已跳转系统闹钟权限设置')">去授权</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg-user">把「季度复盘」里的「核对财务数据」先勾掉，「约设计评审」标成先等等，等下周一回复</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">这两条子任务的状态都更新好了。</div>
+              <div class="paper-card clickable" onclick="showToast('已打开任务详情：季度复盘')">
+                <div class="task-head">
+                  <div class="task-title">季度复盘</div>
+                  <span class="tag-pill tag-neutral">2/4 已完成</span>
+                </div>
+                <div class="hairline"></div>
+                <div class="subtask-list">
+                  <div class="subtask-item done">
+                    <span style="display:flex;align-items:center;gap:8px;"><span class="check-circle done">✓</span>核对财务数据</span>
+                    <span style="font-size:11.5px;color:var(--success);text-decoration:none;">刚完成</span>
+                  </div>
+                  <div class="subtask-item">
+                    <span style="display:flex;align-items:center;gap:8px;"><span class="check-circle"></span>约设计评审</span>
+                    <span class="tag-pill tag-warn">先等等 · 下周一</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+        <div class="state-bar">
+          <button class="state-chip active" onclick="togglePermNotice(false, this)">已授权闹钟（正常）</button>
+          <button class="state-chip" onclick="togglePermNotice(true, this)">未授权闹钟（降级提示）</button>
+        </div>
+      </div>
+
+      <!-- Right: Habit Create / Strong Reminder / Pause / Retroactive -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">习惯新建、强提醒、暂停与补卡</div>
+        </div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">习惯闭环</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">新建一个每天喝水 2000ml 的习惯，每天上午 10 点强提醒</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已帮你建好喝水习惯，每天 10:00 会用强提醒叫你。</div>
+              <div class="paper-card clickable" onclick="showToast('已打开习惯详情：喝水')">
+                <div class="task-head">
+                  <div class="task-title">喝水</div>
+                  <span class="tag-pill tag-strong">● 强提醒 10:00</span>
+                </div>
+                <div class="meta-line">
+                  <span class="tag-pill tag-neutral">每日数值型 · 目标 2000 ml</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg-user">这周出差，把跑步习惯暂停到下周一；顺便补一下昨天早睡的卡</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">跑步已冻结连击并暂停到下周一，昨天的早睡也补签上了。</div>
+              <div class="receipt-row" onclick="showToast('已打开习惯详情：跑步')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">习惯暂停 · 连击已保护</span>
+                  <span class="receipt-title">跑步</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val muted">至 12月21日</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+              <div class="receipt-row" style="border-top:none;margin-top:-10px;" onclick="showToast('已打开习惯详情：早睡')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">历史补卡 · 昨日</span>
+                  <span class="receipt-title">早睡</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val success">连续 14 天</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: UNIFIED LIGHT RECEIPTS ==================== -->
+  <section class="panel" id="panel-receipts">
+    <div class="section-intro">
+      <div>
+        <h2>财务闭环、记忆纠偏与「事情」：统一极简纸面回执条</h2>
+        <p>遵循设计规范「默认无卡（Cardless by Default）」——把转账、退款、对账、订阅打卡、记忆纠偏、事情转化统一收敛为 0.5pt 细线分隔的纸面回执条，点击直达对应详情页，不把聊天页堆成满屏白盒子。</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Finance Receipts -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">财务新增动作回执（转账 / 退款 / 对账 / 订阅大件）</div>
+        </div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">财务闭环</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">从招行转 2000 到微信零钱</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已记入转账，不计入本月收支统计。</div>
+              <div class="receipt-row" onclick="showToast('已打开转账明细')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">账户转账</span>
+                  <span class="receipt-title">招商银行 → 微信零钱</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val">¥2,000.00</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg-user">昨天买的外套退了 189 元；另外微信余额实际是 3280，帮我平个账</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">退款已冲减服饰分类支出，微信余额也校准好了。</div>
+              <div class="receipt-row" onclick="showToast('已打开退款记录（关联原支出）')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">退款冲抵 · 关联「外套」</span>
+                  <span class="receipt-title">服饰支出冲减</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val success">-¥189.00</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+              <div class="receipt-row" style="border-top:none;margin-top:-10px;" onclick="showToast('已打开账户：微信零钱')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">余额对账校准</span>
+                  <span class="receipt-title">微信零钱</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val">¥3,280.00</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg-user">今天骑了一次公路车，帮我打个使用卡</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已记录一次使用，单次持有成本又摊薄了些。</div>
+              <div class="receipt-row" onclick="showToast('已打开大件持有：公路车')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">大件使用打卡</span>
+                  <span class="receipt-title">公路车</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val muted">累计 28 次</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+      </div>
+
+      <!-- Memory & Matter & Long Text Stress Test -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">长期记忆纠偏、「事情」转化与超长文案适配</div>
+        </div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">记忆与事情</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">你记错了，我现在已经搬去深圳了，不在上海</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已把记忆中心里的常住城市更新为深圳。</div>
+              <div class="receipt-row" onclick="showToast('已打开记忆中心该条记录')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">记忆已更正 · 个人档案</span>
+                  <span class="receipt-title">目前常住深圳</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val muted">已确认</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg-user">把「年终搬家」里「确认搬家公司报价」转成任务</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已经转成待办任务并挂在「年终搬家」名下了。</div>
+              <div class="receipt-row" onclick="showToast('已打开任务：确认搬家公司报价')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">事情转任务 · 年终搬家</span>
+                  <span class="receipt-title">确认搬家公司报价</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val muted">待办</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg-user">建一个目标：今年底前完成个人作品集重构与全部移动端适配上线</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">已为你建好这个目标（演示长标题自动省略不撑破版面）。</div>
+              <div class="receipt-row" onclick="showToast('已打开目标详情')">
+                <div class="receipt-left">
+                  <span class="receipt-kicker">新建目标 · 截止 12月31日</span>
+                  <span class="receipt-title">完成个人作品集重构与全部移动端适配上线</span>
+                </div>
+                <div class="receipt-right">
+                  <span class="receipt-val muted">进行中</span>
+                  <span class="chevron">›</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 4: RED DANGER CONFIRMATION CARD ==================== -->
+  <section class="panel" id="panel-confirm">
+    <div class="section-intro">
+      <div>
+        <h2>高危删除 / 彻底遗忘：纸面红灯确认卡</h2>
+        <p>替代「纯文字来回问两轮」：首次请求删除账单、习惯、目标、纪念日或彻底遗忘记忆时，直接挂出带「取消 / 确认删除」按钮的纸面确认卡（不用浮空系统弹窗），点按钮即可完成或反悔。</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Finance Delete Card -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">可恢复软删除（账单 / 习惯 / 纪念日 / 想法）</div>
+        </div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">红灯拦截</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">把今天那笔瑞幸咖啡删掉</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">查到这笔账单，确认要删除吗？</div>
+              <div class="paper-card danger-card" id="delCard1">
+                <div class="danger-kicker">删除确认 · 账单</div>
+                <div class="danger-item-box">
+                  <span>瑞幸咖啡 · 微信零钱 · 今天</span>
+                  <strong style="font-variant-numeric:tabular-nums;">¥19.90</strong>
+                </div>
+                <div class="danger-note">删除后 30 天内可在「设置 → 回收站」恢复。</div>
+                <div class="btn-row" id="delActions1">
+                  <button class="btn btn-secondary" onclick="resolveDanger(1, 'cancel')">取消</button>
+                  <span class="btn-spacer"></span>
+                  <button class="btn btn-danger" onclick="resolveDanger(1, 'confirm')">确认删除</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+        <div class="state-bar">
+          <button class="state-chip" onclick="resetDanger(1)">重置为待确认</button>
+        </div>
+      </div>
+
+      <!-- Irreversible Memory Forget Card -->
+      <div class="option-col">
+        <div class="option-head">
+          <div class="option-title">不可撤销操作（彻底遗忘长期记忆）</div>
+        </div>
+        <div class="phone">
+          <div class="phone-status"><span>23:14</span><span>5G</span></div>
+          <div class="phone-nav">
+            <span class="phone-nav-title">Holo</span>
+            <span class="phone-nav-sub">红灯拦截</span>
+          </div>
+          <div class="chat-stream">
+            <div class="msg-user">把关于我以前经常喝美式的记忆彻底忘掉</div>
+            <div class="msg-ai-group">
+              <div class="msg-ai-text">找到这条记忆，彻底遗忘后无法恢复，请确认一下。</div>
+              <div class="paper-card danger-card" id="delCard2">
+                <div class="danger-kicker">彻底遗忘确认 · 不可撤销</div>
+                <div class="danger-item-box">
+                  <span>习惯下午喝一杯冰美式提神</span>
+                </div>
+                <div class="danger-note">如只是暂时不想被参考，可改为「停用」以便日后恢复。</div>
+                <div class="btn-row" id="delActions2">
+                  <button class="btn btn-secondary" onclick="resolveDanger(2, 'cancel')">取消</button>
+                  <button class="btn btn-secondary" onclick="resolveDanger(2, 'disable')">改为停用</button>
+                  <span class="btn-spacer"></span>
+                  <button class="btn btn-danger" onclick="resolveDanger(2, 'confirm')">彻底遗忘</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="chat-input-bar"><div class="chat-input-pill">和 Holo 说点什么…</div></div>
+        </div>
+        <div class="state-bar">
+          <button class="state-chip" onclick="resetDanger(2)">重置为待确认</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout-box">
+      <strong>实现契约说明（拍板后 1:1 落代码）：</strong>
+      <span>1. 全部卡片与回执条严格复用 Holo 现有纸本 Token（无裸阴影、无圆体、无 sparkles、一页一橙），浅色与深色模式自动适配。</span>
+      <span>2. 确认按钮直接在卡片内完成操作并切为终态（已删除 / 已取消），无需再额外弹系统确认弹窗。</span>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // Tab switching
+  document.querySelectorAll('#mainTabs .tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#mainTabs .tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // Theme switching
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'light' : 'dark');
+    themeBtn.textContent = isDark ? '深色预览' : '浅色预览';
+  });
+
+  // Toast
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  // Focus Live Clock Simulation
+  let secA = 24 * 60 + 58;
+  let stateA = 'running';
+  let secC = 24 * 60 + 58;
+  let runningC = true;
+
+  function fmt(s) {
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+  }
+
+  setInterval(() => {
+    if (stateA === 'running' && secA > 0) {
+      secA--;
+      document.getElementById('clockA').textContent = fmt(secA);
+      document.getElementById('clockB').textContent = fmt(secA);
+      const pct = Math.min(100, Math.round(((1500 - secA) / 1500) * 100));
+      document.getElementById('progA').style.width = Math.max(4, pct) + '%';
+    } else if (stateA === 'rest' && secA > 0) {
+      secA--;
+      document.getElementById('clockA').textContent = fmt(secA);
+    }
+    if (runningC && secC > 0) {
+      secC--;
+      document.getElementById('clockC').textContent = fmt(secC);
+      const pctC = Math.min(100, Math.round(((1500 - secC) / 1500) * 100));
+      document.getElementById('progC').style.width = Math.max(4, pctC) + '%';
+    }
+  }, 1000);
+
+  function toggleFocusA() {
+    if (stateA === 'running') setFocusStateA('paused');
+    else if (stateA === 'paused') setFocusStateA('running');
+  }
+
+  function setFocusStateA(next, chipEl) {
+    stateA = next;
+    if (chipEl) {
+      chipEl.parentElement.querySelectorAll('.state-chip').forEach(c => c.classList.remove('active'));
+      chipEl.classList.add('active');
+    }
+    const dot = document.getElementById('dotA');
+    const label = document.getElementById('stateLabelA');
+    const clock = document.getElementById('clockA');
+    const prog = document.getElementById('progA');
+    const actions = document.getElementById('actionsA');
+
+    dot.className = 'status-dot';
+    prog.className = 'progress-fill';
+
+    if (next === 'running') {
+      if (secA === 0 || secA > 1500) secA = 24 * 60 + 58;
+      label.textContent = '专注中 · 线香';
+      clock.textContent = fmt(secA);
+      actions.innerHTML = `
+        <button class="btn btn-primary" onclick="toggleFocusA()">暂停</button>
+        <button class="btn btn-secondary" onclick="setFocusStateA('rest')">去休息</button>
+        <span class="btn-spacer"></span>
+        <button class="btn btn-ghost" onclick="setFocusStateA('done')">结束</button>`;
+    } else if (next === 'paused') {
+      dot.classList.add('paused');
+      prog.classList.add('paused');
+      label.textContent = '已暂停 · 线香';
+      actions.innerHTML = `
+        <button class="btn btn-primary" onclick="toggleFocusA()">继续专注</button>
+        <span class="btn-spacer"></span>
+        <button class="btn btn-ghost" onclick="setFocusStateA('done')">结束</button>`;
+    } else if (next === 'rest') {
+      secA = 5 * 60;
+      dot.classList.add('rest');
+      label.textContent = '休息中 · 5 分钟';
+      clock.textContent = fmt(secA);
+      prog.style.width = '100%';
+      prog.classList.add('done');
+      actions.innerHTML = `
+        <button class="btn btn-secondary" onclick="setFocusStateA('running')">跳过休息，继续下一轮</button>
+        <span class="btn-spacer"></span>
+        <button class="btn btn-ghost" onclick="setFocusStateA('done')">结束</button>`;
+    } else if (next === 'done') {
+      dot.classList.add('done');
+      prog.classList.add('done');
+      prog.style.width = '100%';
+      label.textContent = '本次专注已结束';
+      clock.textContent = '25:00';
+      actions.innerHTML = `
+        <span style="font-size:12.5px;color:var(--success);">✓ 已计入今日专注时长</span>
+        <span class="btn-spacer"></span>
+        <button class="btn btn-secondary" onclick="setFocusStateA('running')">再来一轮</button>`;
+    }
+  }
+
+  function toggleFocusC() {
+    runningC = !runningC;
+    const btn = document.getElementById('toggleBtnC');
+    const prog = document.getElementById('progC');
+    btn.textContent = runningC ? '暂停' : '继续';
+    prog.classList.toggle('paused', !runningC);
+  }
+
+  // Permission notice toggle
+  function togglePermNotice(show, chipEl) {
+    chipEl.parentElement.querySelectorAll('.state-chip').forEach(c => c.classList.remove('active'));
+    chipEl.classList.add('active');
+    document.getElementById('permNoticeBox').style.display = show ? 'block' : 'none';
+  }
+
+  // Danger confirm cards
+  const origDanger1 = document.getElementById('delActions1').innerHTML;
+  const origDanger2 = document.getElementById('delActions2').innerHTML;
+
+  function resolveDanger(idx, mode) {
+    const box = document.getElementById('delActions' + idx);
+    const card = document.getElementById('delCard' + idx);
+    if (mode === 'cancel') {
+      card.style.borderColor = 'var(--border)';
+      box.innerHTML = `<span style="font-size:13px;color:var(--text-2);">已取消，未做任何改动</span>`;
+    } else if (mode === 'disable') {
+      card.style.borderColor = 'var(--border)';
+      box.innerHTML = `<span style="font-size:13px;color:var(--text-2);">已改为停用，后续回答不再参考</span>`;
+    } else {
+      card.style.borderColor = 'var(--border)';
+      box.innerHTML = idx === 1
+        ? `<span style="font-size:13px;color:var(--error);">✓ 已删除（30 天内可在回收站恢复）</span>`
+        : `<span style="font-size:13px;color:var(--error);">✓ 已彻底遗忘这条记忆</span>`;
+    }
+  }
+
+  function resetDanger(idx) {
+    const box = document.getElementById('delActions' + idx);
+    const card = document.getElementById('delCard' + idx);
+    card.style.borderColor = 'rgba(168, 67, 47, 0.35)';
+    box.innerHTML = idx === 1 ? origDanger1 : origDanger2;
+  }
+</script>
+</body>
+</html>

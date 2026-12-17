@@ -183,6 +183,10 @@ nonisolated enum ChatCardData: Equatable {
             card.timeWindowRaw = TaskPendingDefaults.effectiveTimeWindow(data: data).rawValue
             card.conflictDismissed = data[TaskPendingDefaults.conflictDismissedKey] == "1"
             card.pendingConflictMoveLabel = TaskPendingDefaults.pendingConflictMove(data: data)?.label
+            card.strongReminderEnabled = data["strongReminderEnabled"] == "true"
+            card.strongReminderPermissionNeeded = data["strongReminderPermissionNeeded"] == "true"
+            card.plannedTimeRangeText = data["plannedTimeRangeText"]
+            card.extraRemindersSummary = data["extraRemindersSummary"]
             return .task(card)
 
         case .modifyTaskItems:
@@ -742,6 +746,11 @@ nonisolated struct TaskCardData: Equatable {
     var timeWindowRaw: Int16 = 0
     var conflictDismissed: Bool = false
     var pendingConflictMoveLabel: String? = nil
+    /// 强提醒与计划时间段扩展展示（2026-12-17）
+    var strongReminderEnabled: Bool = false
+    var strongReminderPermissionNeeded: Bool = false
+    var plannedTimeRangeText: String? = nil
+    var extraRemindersSummary: String? = nil
 
     init(
         title: String,

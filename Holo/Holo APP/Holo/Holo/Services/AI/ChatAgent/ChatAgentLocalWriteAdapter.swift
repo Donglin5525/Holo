@@ -4,15 +4,20 @@
 //
 //  Holo 1.2.3+ 原生 Tool Calling 写操作本地适配器（iOS + Mac 共享核心）。
 //  严格执行「三档风险门控」：
-//  - 绿灯（明确单条记账 / 习惯打卡 / 记心情 / 记笔记 / 记体重 / 建任务 / 建纪念日 / 完成任务）：
-//    直接复用 IntentRouter 落库并返回精准回执（支持撤销与原样展示）。
-//  - 黄灯（批量修改 / 目标有歧义的账单或任务修改）：
-//    不静默盲改，返回 awaiting_user_confirmation + 候选清单供短回执收口。
-//  - 红灯（任何删除操作：delete / batch_delete / delete_transaction）：
-//    绝对禁止静默删库，强制拦截返回 awaiting_user_confirmation（risk_tier: "red"）。
+//  - 绿灯（明确单条记录/修改/打卡/开关/专注控制）：直接落库并返回精准回执（支持撤销与原样展示）。
+//  - 黄灯（批量修改 / 目标有歧义）：不静默盲改，返回 awaiting_user_confirmation + 候选清单。
+//  - 红灯（任何删除/彻底遗忘操作）：首次调用绝对禁止静默删库，强制拦截返回 awaiting_user_confirmation（risk_tier: "red"）；
+//    仅当用户明确二次确认（confirmed == true）后才执行可恢复软删/遗忘。
+//
+//  分域扩展：
+//  - 本文件：统一路由、任务与日程（manage_tasks）、共享日期/数值/落库辅助
+//  - ChatAgentLocalWriteAdapter+Finance.swift：财务全模块（manage_finance）
+//  - ChatAgentLocalWriteAdapter+LifeRecords.swift：习惯/目标/想法/纪念日（manage_life_records）
+//  - ChatAgentLocalWriteAdapter+FocusAndContext.swift：专注/长期记忆治理/事情（manage_focus_and_context）
 //
 
 import Foundation
+import CoreData
 
 enum ChatAgentLocalWriteAdapter {
 
@@ -29,6 +34,8 @@ enum ChatAgentLocalWriteAdapter {
             return await handleManageFinance(args: args)
         case .manageLifeRecords:
             return await handleManageLifeRecords(args: args)
+        case .manageFocusAndContext:
+            return await handleManageFocusAndContext(args: args)
         case .queryLifeData, .launchDeepAnalysis:
             return ChatAgentToolExecutionOutput(
                 modelResultJSON: encodeJSON(["status": "error", "message": "非写操作工具"])
@@ -42,7 +49,7 @@ enum ChatAgentLocalWriteAdapter {
     private static func handleManageTasks(args: [String: Any]) async -> ChatAgentToolExecutionOutput {
         let action = ((args["action"] as? String) ?? "").lowercased()
 
-        // 红灯门控（删除）与黄灯门控（批量修改）：先查本地真实命中条目，绝不对不存在的任务弹确认！
+        // 1. 红灯门控（删除）与黄灯门控（批量修改）：先查本地真实命中条目，绝不对不存在的任务弹确认！
         if action == "delete" || action == "batch_delete" || action == "batch_update" {
             let isRed = (action == "delete" || action == "batch_delete")
             let keyword = (args["target_keyword"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -105,7 +112,27 @@ enum ChatAgentLocalWriteAdapter {
             )
         }
 
-        // 绿灯：单条新建 / 更新 / 完成 / 清单增删条目 → 复用 IntentRouter
+        // 2. 新增扩展任务动作（延期 / 取消完成 / 归档 / 取消归档 / 子任务勾选 / 子任务等待 / 清单管理）
+        switch action {
+        case "uncomplete":
+            return handleUncompleteTask(args: args)
+        case "postpone":
+            return handlePostponeTask(args: args)
+        case "archive":
+            return handleArchiveTask(args: args, archive: true)
+        case "unarchive":
+            return handleArchiveTask(args: args, archive: false)
+        case "complete_item":
+            return handleCompleteSubtask(args: args)
+        case "wait_item":
+            return handleWaitSubtask(args: args)
+        case "manage_list":
+            return handleManageTaskList(args: args)
+        default:
+            break
+        }
+
+        // 3. 绿灯核心动作：单条新建 / 更新 / 完成 / 清单增删条目 → 复用 IntentRouter + 补齐进阶属性（强提醒/多提醒/时间块/标签/移动清单）
         let intent: AIIntent
         switch action {
         case "create": intent = .createTask
@@ -128,27 +155,12 @@ enum ChatAgentLocalWriteAdapter {
                     modelResultJSON: encodeJSON(["status": "needs_clarification", "action": action, "message": "请告诉我要修改哪个清单或任务的条目。"])
                 )
             }
-            TodoRepository.shared.loadActiveTasks()
-            let lowerKw = kw.lowercased()
-            let active = TodoRepository.shared.activeTasks.filter { !$0.completed && !$0.deletedFlag }
-            let exact = active.filter { $0.title.lowercased() == lowerKw }
-            var matches = exact.isEmpty ? active.filter { $0.title.lowercased().contains(lowerKw) } : exact
-            if matches.isEmpty {
-                for suffix in ["的清单", "的任务", "的待办", "清单", "任务", "待办"] where lowerKw.hasSuffix(suffix) {
-                    let core = String(lowerKw.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if core.count >= 2 {
-                        matches = active.filter { $0.title.lowercased().contains(core) }
-                        if !matches.isEmpty { break }
-                    }
-                }
-            }
-            if matches.isEmpty {
+            switch matchSingleTask(keyword: kw, includeCompleted: false, includeArchived: false) {
+            case .notFound:
                 return ChatAgentToolExecutionOutput(
                     modelResultJSON: encodeJSON(["status": "not_found", "action": action, "message": "未找到匹配「\(kw)」的未完成任务或清单。"])
                 )
-            }
-            if matches.count > 1 {
-                let titles = matches.prefix(5).map(\.title)
+            case .ambiguous(let titles):
                 return ChatAgentToolExecutionOutput(
                     modelResultJSON: encodeJSON([
                         "status": "needs_clarification",
@@ -157,12 +169,464 @@ enum ChatAgentLocalWriteAdapter {
                         "message": "找到多个匹配的任务：\(titles.joined(separator: "、"))，请向用户确认要修改哪一个。",
                     ])
                 )
+            case .matched(let task):
+                fields["taskId"] = task.id.uuidString
+                fields["targetTaskTitle"] = task.title
             }
-            fields["taskId"] = matches[0].id.uuidString
-            fields["targetTaskTitle"] = matches[0].title
         }
 
-        return await routeThroughIntentRouter(intent: intent, fields: fields, action: action)
+        let baseOutput = await routeThroughIntentRouter(intent: intent, fields: fields, action: action)
+
+        // 若新建或更新任务成功，按需应用进阶属性：计划时间段、多条/绝对提醒、移动清单、标签、强提醒（AlarmKit）
+        if (action == "create" || action == "update"),
+           let taskIdStr = baseOutput.writtenAction?.linkedEntityId,
+           let taskId = UUID(uuidString: taskIdStr),
+           let task = TodoRepository.shared.findTask(by: taskId) {
+            let extras = await applyTaskAdvancedAttributes(task: task, action: action, args: args)
+            if !extras.notes.isEmpty || !extras.cardRenderPatch.isEmpty {
+                let mergedSummary = (baseOutput.writtenAction?.summaryText ?? "") + (extras.notes.isEmpty ? "" : "（" + extras.notes.joined(separator: "，") + "）")
+                var resultDict: [String: Any] = [
+                    "status": "applied",
+                    "risk_tier": "green",
+                    "action": action,
+                    "card_rendered": baseOutput.writtenAction != nil,
+                    "summary": mergedSummary,
+                ]
+                for (k, v) in extras.metadata { resultDict[k] = v }
+
+                let patchedWritten: ChatAgentWrittenAction?
+                if let existing = baseOutput.writtenAction {
+                    var nextRender = existing.renderData
+                    for (k, v) in extras.cardRenderPatch { nextRender[k] = v }
+                    patchedWritten = ChatAgentWrittenAction(
+                        intentRawValue: existing.intentRawValue,
+                        summaryText: mergedSummary,
+                        renderData: nextRender,
+                        linkedEntityType: existing.linkedEntityType,
+                        linkedEntityId: existing.linkedEntityId
+                    )
+                } else {
+                    patchedWritten = nil
+                }
+
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: encodeJSON(resultDict),
+                    paperCard: baseOutput.paperCard,
+                    writtenAction: patchedWritten
+                )
+            }
+        }
+
+        return baseOutput
+    }
+
+    /// 对新建或更新后的任务补充应用：计划时间段、多条/自定义提醒、移动清单、标签、强提醒
+    @MainActor
+    private static func applyTaskAdvancedAttributes(
+        task: TodoTask,
+        action: String,
+        args: [String: Any]
+    ) async -> (notes: [String], metadata: [String: Any], cardRenderPatch: [String: String]) {
+        let todoRepo = TodoRepository.shared
+        var notes: [String] = []
+        var metadata: [String: Any] = [:]
+        var cardRenderPatch: [String: String] = [:]
+
+        // 1. 计划时间段（planned_start + planned_end）
+        if let startRaw = args["planned_start"] as? String,
+           let endRaw = args["planned_end"] as? String,
+           let startDate = parseDateTimeString(startRaw),
+           let endDate = parseDateTimeString(endRaw),
+           endDate > startDate {
+            do {
+                try todoRepo.updateTask(task, plannedTime: .set(start: startDate, end: endDate))
+                let tf = DateFormatter()
+                tf.locale = Locale(identifier: "zh_CN")
+                tf.dateFormat = "HH:mm"
+                let rangeText = "\(tf.string(from: startDate))–\(tf.string(from: endDate))"
+                notes.append("已设置计划时间段 \(rangeText)")
+                metadata["planned_time_set"] = true
+                cardRenderPatch["plannedTimeRangeText"] = rangeText
+            } catch {
+                notes.append("计划时间段设置失败：\(error.localizedDescription)")
+            }
+        }
+
+        // 2. 更新时移动清单（create 已由 IntentRouter 处理 listName）
+        if action == "update",
+           let listName = (args["list_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !listName.isEmpty {
+            if let outcome = try? todoRepo.matchOrCreateList(named: listName) {
+                try? todoRepo.updateTask(task, list: .set(outcome.list))
+                notes.append("已移至清单「\(outcome.list.name)」")
+                metadata["list_name"] = outcome.list.name
+            }
+        }
+
+        // 3. 多条相对提醒 & 自定义绝对提醒时刻
+        let offsets = parseIntArray(args["reminder_offsets_minutes"])
+        let absTimes = (args["reminder_times"] as? [String] ?? []).compactMap { parseDateTimeString($0) }
+        if !offsets.isEmpty || !absTimes.isEmpty {
+            var reminderSet = Set<TaskReminder>()
+            for m in offsets where m >= 0 {
+                reminderSet.insert(TaskReminder(offsetMinutes: m))
+            }
+            for dt in absTimes {
+                reminderSet.insert(TaskReminder(triggerDate: dt))
+            }
+            if !reminderSet.isEmpty {
+                try? todoRepo.updateTask(task, reminders: reminderSet)
+                let labels = reminderSet.map(\.displayTitle).sorted()
+                notes.append("已设置 \(reminderSet.count) 条提醒")
+                metadata["reminders_count"] = reminderSet.count
+                cardRenderPatch["extraRemindersSummary"] = "提醒：" + labels.prefix(2).joined(separator: "、")
+            }
+        }
+
+        // 4. 任务标签
+        if let rawTags = args["tags"] as? [String] {
+            let cleaned = rawTags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            if !cleaned.isEmpty, let ctx = task.managedObjectContext {
+                attachTaskTags(cleaned, to: task, in: ctx)
+                notes.append("已添加标签：\(cleaned.joined(separator: "、"))")
+                metadata["tags"] = cleaned
+            }
+        }
+
+        // 5. 强提醒（AlarmKit，iOS 26+）
+        if let strong = args["strong_reminder"] as? Bool {
+            if strong {
+                if !StrongReminderScheduler.isPlatformSupported {
+                    notes.append("强提醒仅支持 iOS 26 及以上系统")
+                    metadata["strong_reminder_supported"] = false
+                } else {
+                    if task.remindersArray.isEmpty {
+                        let fallback: TaskReminder
+                        if task.dueDate != nil {
+                            fallback = TaskReminder(offsetMinutes: 0)
+                        } else {
+                            fallback = TaskReminder(triggerDate: Date().addingTimeInterval(3600))
+                        }
+                        try? todoRepo.updateTask(task, reminders: [fallback])
+                    }
+                    StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
+                    let scheduled = await StrongReminderScheduler.shared.scheduleTaskAlarms(
+                        taskID: task.id,
+                        title: task.title,
+                        dueDate: task.dueDate,
+                        reminders: task.remindersArray
+                    )
+                    metadata["strong_reminder_enabled"] = true
+                    metadata["strong_reminder_scheduled"] = scheduled
+                    cardRenderPatch["strongReminderEnabled"] = "true"
+                    if scheduled {
+                        notes.append("已开启强提醒")
+                    } else if !StrongReminderScheduler.shared.isAuthorized {
+                        notes.append("已开启强提醒开关，需在系统设置中授权闹钟权限后生效")
+                        cardRenderPatch["strongReminderPermissionNeeded"] = "true"
+                    } else {
+                        notes.append("已开启强提醒开关（请确保提醒时间在未来）")
+                    }
+                }
+            } else {
+                StrongReminderScheduler.shared.disableTaskStrongReminder(taskID: task.id)
+                metadata["strong_reminder_enabled"] = false
+                cardRenderPatch["strongReminderEnabled"] = "false"
+                notes.append("已关闭强提醒")
+            }
+        }
+
+        return (notes, metadata, cardRenderPatch)
+    }
+
+    @MainActor
+    private static func attachTaskTags(_ names: [String], to task: TodoTask, in context: NSManagedObjectContext) {
+        let req: NSFetchRequest<TodoTag> = NSFetchRequest(entityName: "TodoTag")
+        let existing = (try? context.fetch(req)) ?? []
+        var byLower: [String: TodoTag] = [:]
+        for tag in existing {
+            byLower[tag.name.lowercased()] = tag
+        }
+        for name in names {
+            let key = name.lowercased()
+            let tag: TodoTag
+            if let found = byLower[key] {
+                tag = found
+            } else {
+                let created = TodoTag.create(in: context, name: name, color: "#6B7280")
+                byLower[key] = created
+                tag = created
+            }
+            task.addToTags(tag)
+        }
+        try? context.save()
+    }
+
+    // MARK: - 任务扩展动作（撤销完成 / 延期 / 归档 / 子任务勾选与等待 / 清单管理）
+
+    @MainActor
+    private static func handleUncompleteTask(args: [String: Any]) -> ChatAgentToolExecutionOutput {
+        let kw = ((args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else {
+            return needsClarification(action: "uncomplete", message: "请告诉我要取消完成哪个任务。")
+        }
+        switch matchSingleTask(keyword: kw, includeCompleted: true, includeArchived: false, completedOnly: true) {
+        case .notFound:
+            return notFound(action: "uncomplete", message: "未找到匹配「\(kw)」的已完成任务。")
+        case .ambiguous(let titles):
+            return needsClarification(action: "uncomplete", message: "找到多个已完成任务：\(titles.joined(separator: "、"))，请确认要恢复哪一个。", matchedTitles: titles)
+        case .matched(let task):
+            do {
+                try TodoRepository.shared.uncompleteTask(task)
+                return applied(action: "uncomplete", summary: "已将「\(task.title)」恢复为未完成")
+            } catch {
+                return errorOutput(action: "uncomplete", message: error.localizedDescription)
+            }
+        }
+    }
+
+    @MainActor
+    private static func handlePostponeTask(args: [String: Any]) -> ChatAgentToolExecutionOutput {
+        let kw = ((args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else {
+            return needsClarification(action: "postpone", message: "请告诉我要延期哪个任务。")
+        }
+        switch matchSingleTask(keyword: kw, includeCompleted: false, includeArchived: false) {
+        case .notFound:
+            return notFound(action: "postpone", message: "未找到匹配「\(kw)」的未完成任务。")
+        case .ambiguous(let titles):
+            return needsClarification(action: "postpone", message: "找到多个匹配任务：\(titles.joined(separator: "、"))，请确认要延期哪一个。", matchedTitles: titles)
+        case .matched(let task):
+            let calendar = Calendar.current
+            let targetDate: Date
+            let isAllDay: Bool
+            if let dueRaw = args["due_date"] as? String,
+               let parsed = parseDateTimeString(dueRaw) {
+                targetDate = parsed
+                isAllDay = !dueRaw.contains(":")
+            } else {
+                let days = parseInt(args["postpone_days"]) ?? 1
+                let base = task.dueDate ?? Date()
+                targetDate = calendar.date(byAdding: .day, value: max(1, days), to: base) ?? base
+                isAllDay = task.dueDate == nil ? true : task.isAllDay
+            }
+            do {
+                _ = try TodoRepository.shared.postpone(task: task, toDate: targetDate, isAllDay: isAllDay)
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "zh_CN")
+                formatter.dateFormat = isAllDay ? "M月d日" : "M月d日 HH:mm"
+                return applied(action: "postpone", summary: "已将「\(task.title)」延期至 \(formatter.string(from: targetDate))")
+            } catch {
+                return errorOutput(action: "postpone", message: error.localizedDescription)
+            }
+        }
+    }
+
+    @MainActor
+    private static func handleArchiveTask(args: [String: Any], archive: Bool) -> ChatAgentToolExecutionOutput {
+        let action = archive ? "archive" : "unarchive"
+        let kw = ((args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kw.isEmpty else {
+            return needsClarification(action: action, message: "请告诉我要\(archive ? "归档" : "取消归档")哪个任务。")
+        }
+        let match = archive
+            ? matchSingleTask(keyword: kw, includeCompleted: true, includeArchived: false)
+            : matchSingleTask(keyword: kw, includeCompleted: true, includeArchived: true, archivedOnly: true)
+        switch match {
+        case .notFound:
+            return notFound(action: action, message: "未找到匹配「\(kw)」的\(archive ? "" : "已归档")任务。")
+        case .ambiguous(let titles):
+            return needsClarification(action: action, message: "找到多个匹配任务：\(titles.joined(separator: "、"))，请确认要操作哪一个。", matchedTitles: titles)
+        case .matched(let task):
+            do {
+                if archive {
+                    try TodoRepository.shared.archiveTask(task)
+                } else {
+                    try TodoRepository.shared.unarchiveTask(task)
+                }
+                return applied(action: action, summary: "已\(archive ? "归档" : "取消归档")任务「\(task.title)」")
+            } catch {
+                return errorOutput(action: action, message: error.localizedDescription)
+            }
+        }
+    }
+
+    @MainActor
+    private static func handleCompleteSubtask(args: [String: Any]) -> ChatAgentToolExecutionOutput {
+        let taskKw = ((args["target_keyword"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let itemKw = ((args["item_title"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !itemKw.isEmpty else {
+            return needsClarification(action: "complete_item", message: "请告诉我要勾选哪一条子任务。")
+        }
+        let targetCompleted = (args["item_completed"] as? Bool) ?? true
+
+        guard let (task, item) = locateCheckItem(taskKeyword: taskKw, itemKeyword: itemKw) else {
+            return notFound(action: "complete_item", message: "未找到匹配「\(itemKw)」的子任务。")
+        }
+        do {
+            if item.isChecked != targetCompleted {
+                try TodoRepository.shared.toggleCheckItem(item)
+            }
+            return applied(
+                action: "complete_item",
+                summary: "已\(targetCompleted ? "勾选完成" : "取消完成")「\(task.title)」中的子任务「\(item.title)」"
+            )
+        } catch {
+            return errorOutput(action: "complete_item", message: error.localizedDescription)
+        }
+    }
+
+    @MainActor
+    private static func handleWaitSubtask(args: [String: Any]) -> ChatAgentToolExecutionOutput {
+        let taskKw = ((args["target_keyword"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let itemKw = ((args["item_title"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !itemKw.isEmpty else {
+            return needsClarification(action: "wait_item", message: "请告诉我要设为等待或恢复的子任务名称。")
+        }
+        guard let (task, item) = locateCheckItem(taskKeyword: taskKw, itemKeyword: itemKw) else {
+            return notFound(action: "wait_item", message: "未找到匹配「\(itemKw)」的子任务。")
+        }
+        let resume = (args["wait_resume"] as? Bool) ?? false
+        do {
+            if resume {
+                try TodoRepository.shared.resumeCheckItem(item)
+                return applied(action: "wait_item", summary: "已恢复「\(task.title)」中的子任务「\(item.title)」")
+            } else {
+                let note = ((args["wait_note"] as? String) ?? (args["notes"] as? String) ?? "先等等")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let remindAt = (args["wait_review_date"] as? String).flatMap { parseDateTimeString($0) }
+                try TodoRepository.shared.setCheckItemWaiting(item, note: note.isEmpty ? "先等等" : note, remindAt: remindAt)
+                return applied(action: "wait_item", summary: "已将「\(task.title)」中的子任务「\(item.title)」标记为先等等")
+            }
+        } catch {
+            return errorOutput(action: "wait_item", message: error.localizedDescription)
+        }
+    }
+
+    @MainActor
+    private static func handleManageTaskList(args: [String: Any]) -> ChatAgentToolExecutionOutput {
+        let sub = ((args["list_action"] as? String) ?? "create").lowercased()
+        let name = ((args["list_name"] as? String) ?? (args["title"] as? String) ?? (args["target_keyword"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            return needsClarification(action: "manage_list", message: "请告诉我要操作的清单名称。")
+        }
+        let repo = TodoRepository.shared
+        do {
+            switch sub {
+            case "create":
+                let list = try repo.createList(name: name)
+                return applied(action: "manage_list", summary: "已创建清单「\(list.name)」")
+            case "rename":
+                let newName = ((args["new_list_name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !newName.isEmpty else {
+                    return needsClarification(action: "manage_list", message: "请告诉我要把清单「\(name)」改成什么名字。")
+                }
+                guard let target = findTaskList(named: name) else {
+                    return notFound(action: "manage_list", message: "未找到清单「\(name)」。")
+                }
+                try repo.updateList(target, name: newName)
+                return applied(action: "manage_list", summary: "已将清单「\(name)」重命名为「\(newName)」")
+            case "archive":
+                guard let target = findTaskList(named: name) else {
+                    return notFound(action: "manage_list", message: "未找到清单「\(name)」。")
+                }
+                try repo.archiveList(target)
+                return applied(action: "manage_list", summary: "已归档清单「\(target.name)」")
+            default:
+                return errorOutput(action: "manage_list", message: "不支持的清单操作：\(sub)")
+            }
+        } catch {
+            return errorOutput(action: "manage_list", message: error.localizedDescription)
+        }
+    }
+
+    // MARK: - 任务定位辅助
+
+    private enum TaskMatchResult {
+        case matched(TodoTask)
+        case ambiguous([String])
+        case notFound
+    }
+
+    @MainActor
+    private static func matchSingleTask(
+        keyword: String,
+        includeCompleted: Bool,
+        includeArchived: Bool,
+        completedOnly: Bool = false,
+        archivedOnly: Bool = false
+    ) -> TaskMatchResult {
+        let repo = TodoRepository.shared
+        repo.loadActiveTasks()
+        var pool: [TodoTask] = archivedOnly ? repo.loadArchivedTasks() : repo.activeTasks
+        if includeArchived && !archivedOnly {
+            pool += repo.loadArchivedTasks()
+        }
+        pool = pool.filter { !$0.deletedFlag }
+        if completedOnly {
+            pool = pool.filter { $0.completed }
+        } else if !includeCompleted {
+            pool = pool.filter { !$0.completed }
+        }
+
+        let lowerKw = keyword.lowercased()
+        let exact = pool.filter { $0.title.lowercased() == lowerKw }
+        var matches = exact.isEmpty ? pool.filter { $0.title.lowercased().contains(lowerKw) } : exact
+        if matches.isEmpty {
+            for suffix in ["的清单", "的任务", "的待办", "清单", "任务", "待办"] where lowerKw.hasSuffix(suffix) {
+                let core = String(lowerKw.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if core.count >= 2 {
+                    matches = pool.filter { $0.title.lowercased().contains(core) }
+                    if !matches.isEmpty { break }
+                }
+            }
+        }
+        if matches.isEmpty { return .notFound }
+        if matches.count == 1 { return .matched(matches[0]) }
+        return .ambiguous(Array(matches.prefix(5).map(\.title)))
+    }
+
+    @MainActor
+    private static func locateCheckItem(taskKeyword: String, itemKeyword: String) -> (TodoTask, CheckItem)? {
+        let repo = TodoRepository.shared
+        repo.loadActiveTasks()
+        let active = repo.activeTasks.filter { !$0.deletedFlag && !$0.completed }
+        let candidateTasks: [TodoTask]
+        if !taskKeyword.isEmpty {
+            let lowerTask = taskKeyword.lowercased()
+            let filtered = active.filter { $0.title.lowercased().contains(lowerTask) }
+            candidateTasks = filtered.isEmpty ? active : filtered
+        } else {
+            candidateTasks = active
+        }
+        let lowerItem = itemKeyword.lowercased()
+        for task in candidateTasks {
+            let items = (task.checkItems as? Set<CheckItem>) ?? []
+            if let exact = items.first(where: { $0.title.lowercased() == lowerItem }) {
+                return (task, exact)
+            }
+        }
+        for task in candidateTasks {
+            let items = (task.checkItems as? Set<CheckItem>) ?? []
+            if let fuzzy = items.first(where: { $0.title.lowercased().contains(lowerItem) || lowerItem.contains($0.title.lowercased()) }) {
+                return (task, fuzzy)
+            }
+        }
+        return nil
+    }
+
+    @MainActor
+    private static func findTaskList(named name: String) -> TodoList? {
+        let lists = TodoRepository.shared.allActiveLists()
+        let lower = name.lowercased()
+        return lists.first(where: { $0.name.lowercased() == lower })
+            ?? lists.first(where: { $0.name.lowercased().contains(lower) })
     }
 
     /// 将 `manage_tasks` 工具参数映射为 `IntentRouter` 字段。
@@ -209,11 +673,7 @@ enum ChatAgentLocalWriteAdapter {
         // 重复任务规则映射（ISO 1=周一..7=周日 → CoreData Weekday 1=周日,2=周一..7=周六）
         if let repeatRaw = (args["repeat_type"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
            !repeatRaw.isEmpty {
-            let rawWeekdays: [Int] = {
-                if let ints = args["repeat_weekdays"] as? [Int] { return ints }
-                if let nums = args["repeat_weekdays"] as? [NSNumber] { return nums.map(\.intValue) }
-                return []
-            }()
+            let rawWeekdays = parseIntArray(args["repeat_weekdays"])
             let mappedWeekdays: [Int] = rawWeekdays.compactMap { isoDay -> Int? in
                 guard (1...7).contains(isoDay) else { return nil }
                 return isoDay == 7 ? 1 : (isoDay + 1)
@@ -266,260 +726,8 @@ enum ChatAgentLocalWriteAdapter {
         return fields
     }
 
-    // MARK: - 财务账单与预算（manage_finance）
+    // MARK: - 共享日期、数值、响应辅助（供分域扩展复用）
 
-    @MainActor
-    private static func handleManageFinance(args: [String: Any]) async -> ChatAgentToolExecutionOutput {
-        let action = ((args["action"] as? String) ?? "").lowercased()
-
-        // 红灯门控（删除账单）与黄灯门控（修改已有账单 / 账户转账）：
-        // 先查本地真实匹配账单，不编造不存在的确认卡片，如实告知命中情况并引导去财务页操作。
-        if action == "delete_transaction" || action == "update_transaction" {
-            let kw = ((args["target_keyword"] as? String) ?? (args["note"] as? String) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let lowerKw = kw.lowercased()
-            let calendar = Calendar.current
-            let now = Date()
-            let start = calendar.date(byAdding: .day, value: -90, to: now) ?? now
-            let recent = (try? await FinanceRepository.shared.getTransactions(from: start, to: now)) ?? []
-            let matched = recent.filter { tx in
-                guard !lowerKw.isEmpty else { return true }
-                let noteHit = (tx.note ?? "").lowercased().contains(lowerKw)
-                let catHit = (tx.category?.name ?? "").lowercased().contains(lowerKw)
-                return noteHit || catHit
-            }
-            if matched.isEmpty {
-                let targetDesc = kw.isEmpty ? "指定账单" : "「\(kw)」"
-                let isDelete = (action == "delete_transaction")
-                return ChatAgentToolExecutionOutput(
-                    modelResultJSON: encodeJSON([
-                        "status": "not_found",
-                        "risk_tier": isDelete ? "red" : "yellow",
-                        "action": action,
-                        "matched_count": 0,
-                        "message": "近 90 天内未找到匹配\(targetDesc)的账单记录。请如实告知用户未找到，并可询问是否换个关键词或时间范围。",
-                    ])
-                )
-            }
-            let sampleSummaries = matched.prefix(5).map { tx -> String in
-                let amt = tx.amount.doubleValue
-                let note = (tx.note?.isEmpty == false) ? tx.note! : (tx.category?.name ?? "账单")
-                return "\(note) ¥\(String(format: "%.2f", amt))"
-            }
-            let isDelete = (action == "delete_transaction")
-            return ChatAgentToolExecutionOutput(
-                modelResultJSON: encodeJSON([
-                    "status": "awaiting_user_confirmation",
-                    "risk_tier": isDelete ? "red" : "yellow",
-                    "action": action,
-                    "matched_count": matched.count,
-                    "matched_samples": sampleSummaries,
-                    "card_rendered": false,
-                    "message": isDelete
-                        ? "已查到 \(matched.count) 笔相关账单。删除账单属于高风险操作，当前对话页不会直接删除，请如实列出匹配到的账单并引导用户在「财务」明细中删除，切勿声称已删除或提及不存在的确认卡片。"
-                        : "已查到 \(matched.count) 笔相关账单。当前对话页暂不直接覆写已有账单，请如实列出匹配到的账单并引导用户在「财务」明细中修改，切勿声称已修改或提及不存在的确认卡片。",
-                ])
-            )
-        }
-
-        if action == "record_transfer" {
-            return ChatAgentToolExecutionOutput(
-                modelResultJSON: encodeJSON([
-                    "status": "awaiting_user_confirmation",
-                    "risk_tier": "yellow",
-                    "action": action,
-                    "card_rendered": false,
-                    "message": "账户间转账涉及双向余额变动，请引导用户在「财务」页的记一笔中切换到「转账」完成核对与保存，切勿声称已入账或提及不存在的确认卡片。",
-                ])
-            )
-        }
-
-        // 绿灯：单笔支出 / 收入 / 设预算 → 复用 IntentRouter
-        let intent: AIIntent
-        switch action {
-        case "record_expense": intent = .recordExpense
-        case "record_income": intent = .recordIncome
-        case "set_budget": intent = .setBudget
-        default:
-            return ChatAgentToolExecutionOutput(
-                modelResultJSON: encodeJSON(["status": "error", "message": "不支持的财务操作类型：\(action)"])
-            )
-        }
-
-        let fields = buildManageFinanceFields(action: action, args: args)
-        return await routeThroughIntentRouter(intent: intent, fields: fields, action: action)
-    }
-
-    /// 将 `manage_finance` 工具参数映射为 `IntentRouter` 字段。
-    /// 关键对齐：`category` 同步写入 `categoryCandidate`，确保触发四级智能分类匹配而非直接落待分类。
-    nonisolated static func buildManageFinanceFields(action: String, args: [String: Any]) -> [String: String] {
-        var fields: [String: String] = [:]
-        if let amountStr = formattedNumericString(args["amount"]) {
-            fields["amount"] = amountStr
-        }
-        if let cat = args["category"] as? String, !cat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let trimmed = cat.trimmingCharacters(in: .whitespacesAndNewlines)
-            fields["category"] = trimmed
-            fields["categoryCandidate"] = trimmed
-            fields["semanticCategoryHint"] = trimmed
-        }
-        if let note = args["note"] as? String, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            fields["note"] = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let date = args["date"] as? String, !date.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let normalized = normalizeRelativeDateToken(date)
-            fields["date"] = normalized
-            fields["transactionDate"] = normalized
-        }
-        if let account = args["account"] as? String, !account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let trimmed = account.trimmingCharacters(in: .whitespacesAndNewlines)
-            fields["account"] = trimmed
-            fields["accountName"] = trimmed
-            fields["accountCandidate"] = trimmed
-        }
-        if let period = args["budget_period"] as? String, !period.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            fields["period"] = period.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let project = args["project"] as? String, !project.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            fields["projectCandidate"] = project.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let periodsStr = formattedNumericString(args["installment_periods"]),
-           let periods = Int(periodsStr), periods > 1 {
-            fields["installmentEnabled"] = "true"
-            fields["installmentPeriods"] = String(periods)
-            if let feeStr = formattedNumericString(args["installment_fee_per_period"]) {
-                fields["installmentFeePerPeriod"] = feeStr
-            }
-            if let firstDue = args["installment_first_due_date"] as? String,
-               !firstDue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                fields["installmentFirstDueDate"] = normalizeRelativeDateToken(firstDue)
-            }
-        }
-        _ = action
-        return fields
-    }
-
-    // MARK: - 生活轻记录（manage_life_records）
-
-    @MainActor
-    private static func handleManageLifeRecords(args: [String: Any]) async -> ChatAgentToolExecutionOutput {
-        let action = ((args["action"] as? String) ?? "").lowercased()
-        let intent: AIIntent
-        switch action {
-        case "check_in_habit": intent = .checkIn
-        case "record_mood": intent = .recordMood
-        case "create_note": intent = .createNote
-        case "record_weight": intent = .recordWeight
-        case "create_anniversary": intent = .createAnniversary
-        case "update_anniversary": intent = .updateAnniversary
-        case "update_goal": intent = .updateGoalField
-        case "toggle_goal_visibility": intent = .toggleGoalVisibility
-        case "link_task_to_goal": intent = .linkTaskToGoal
-        case "link_habit_to_goal": intent = .linkHabitToGoal
-        case "log_metric_value": intent = .logMetricValue
-        default:
-            return ChatAgentToolExecutionOutput(
-                modelResultJSON: encodeJSON(["status": "error", "message": "不支持的生活记录操作：\(action)"])
-            )
-        }
-
-        let fields = buildManageLifeRecordsFields(action: action, args: args)
-        return await routeThroughIntentRouter(intent: intent, fields: fields, action: action)
-    }
-
-    nonisolated static func buildManageLifeRecordsFields(action: String, args: [String: Any]) -> [String: String] {
-        var fields: [String: String] = [:]
-        if let title = args["title"] as? String, !title.isEmpty {
-            fields["title"] = title
-            fields["habitName"] = title
-        }
-        if let content = args["content"] as? String, !content.isEmpty {
-            fields["content"] = content
-            fields["note"] = content
-            if action == "create_note" {
-                fields["noteContent"] = content
-            }
-        } else if action == "create_note", let title = fields["title"], !title.isEmpty {
-            fields["noteContent"] = title
-        }
-        if let numStr = formattedNumericString(args["value"]) {
-            fields["weight"] = numStr
-            fields["habitValue"] = numStr
-            fields["value"] = numStr
-            if action == "record_weight" {
-                fields["unit"] = "kg"
-            }
-        }
-        if let mood = args["mood"] as? String, !mood.isEmpty {
-            fields["mood"] = mood
-            if action == "record_mood", fields["content"] == nil {
-                fields["content"] = localizedMoodFallback(mood)
-            }
-        }
-        if let date = args["date"] as? String, !date.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let normalized = normalizeRelativeDateToken(date)
-            fields["date"] = normalized
-            if action == "create_anniversary" || action == "update_anniversary" {
-                fields["anniversaryDate"] = normalized
-            }
-        }
-        if (action == "create_anniversary" || action == "update_anniversary"),
-           let title = fields["title"] {
-            fields["anniversaryTitle"] = title
-            if action == "update_anniversary" {
-                fields["anniversaryKeyword"] = title
-            }
-        }
-        if let goalTitle = args["goal_title"] as? String, !goalTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            fields["goalTitle"] = goalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let goalField = args["goal_field"] as? String, !goalField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            fields["field"] = goalField.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let goalValue = args["goal_value"] as? String, !goalValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let trimmed = goalValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            fields["value"] = (fields["field"] == "deadline") ? normalizeRelativeDateToken(trimmed) : trimmed
-        }
-        if let targetTitle = args["target_title"] as? String, !targetTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let trimmed = targetTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            fields["taskTitle"] = trimmed
-            fields["habitName"] = trimmed
-            fields["targetHint"] = trimmed
-        }
-        if let tags = args["tags"] as? [String] {
-            let cleaned = tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-            if !cleaned.isEmpty { fields["tags"] = cleaned.joined(separator: ",") }
-        } else if let tagsStr = args["tags"] as? String, !tagsStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            fields["tags"] = tagsStr.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let anniType = args["anniversary_type"] as? String, !anniType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            fields["typeCandidate"] = anniType.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let repeatYearly = args["repeat_yearly"] as? Bool {
-            fields["repeatYearly"] = repeatYearly ? "true" : "false"
-        }
-        if let enable = args["enable"] as? Bool {
-            fields["enable"] = enable ? "true" : "false"
-        }
-        return fields
-    }
-
-    nonisolated private static func localizedMoodFallback(_ mood: String) -> String {
-        switch mood.lowercased() {
-        case "great": return "很开心"
-        case "good": return "心情不错"
-        case "okay": return "心情平静"
-        case "low": return "有点低落"
-        case "stressed": return "压力有点大"
-        case "tired": return "有点累"
-        case "anxious": return "有点焦虑"
-        default: return mood
-        }
-    }
-
-    /// 将工具 schema 允许的英文相对日期（如 `tomorrow 11:00`、`yesterday`、`this_friday`、`next_monday 09:30`）
-    /// 规范化为 `YYYY-MM-DD` / `YYYY-MM-DD HH:mm`，防止 `NLDateParser` 不识英文导致改期或补记失效。
-    /// 中文或 ISO 日期原样透传。
     nonisolated static func normalizeRelativeDateToken(_ raw: String, referenceDate: Date = Date()) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return trimmed }
@@ -530,7 +738,7 @@ enum ChatAgentLocalWriteAdapter {
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone.current
-        calendar.firstWeekday = 2 // 周一为一周起点
+        calendar.firstWeekday = 2
         let todayStart = calendar.startOfDay(for: referenceDate)
 
         let resolvedDay: Date?
@@ -562,6 +770,21 @@ enum ChatAgentLocalWriteAdapter {
         return dayString
     }
 
+    nonisolated static func parseDateTimeString(_ raw: String, referenceDate: Date = Date()) -> Date? {
+        let normalized = normalizeRelativeDateToken(raw, referenceDate: referenceDate)
+        let formats = ["yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd"]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        for fmt in formats {
+            formatter.dateFormat = fmt
+            if let d = formatter.date(from: normalized) {
+                return d
+            }
+        }
+        return nil
+    }
+
     nonisolated private static func resolveEnglishWeekdayToken(
         _ token: String,
         todayStart: Date,
@@ -579,7 +802,6 @@ enum ChatAgentLocalWriteAdapter {
             return nil
         }
 
-        // 周一=0 .. 周日=6
         let targetIndex: Int
         switch dayName {
         case "monday", "mon": targetIndex = 0
@@ -592,15 +814,13 @@ enum ChatAgentLocalWriteAdapter {
         default: return nil
         }
 
-        // Calendar.weekday: Sunday=1, Monday=2, ..., Saturday=7 → 转为 Monday=0..Sunday=6
         let currentWeekday = calendar.component(.weekday, from: todayStart)
         let currentIndex = (currentWeekday + 5) % 7
         let deltaDays = weekOffset + (targetIndex - currentIndex)
         return calendar.date(byAdding: .day, value: deltaDays, to: todayStart)
     }
 
-    /// 避免 JSON Double 直接 `String(double)` 产生浮点尾数（如 `28.540000000000003`）。
-    nonisolated private static func formattedNumericString(_ raw: Any?) -> String? {
+    nonisolated static func formattedNumericString(_ raw: Any?) -> String? {
         if let intVal = raw as? Int {
             return String(intVal)
         }
@@ -618,10 +838,185 @@ enum ChatAgentLocalWriteAdapter {
         return nil
     }
 
+    nonisolated static func parseDouble(_ raw: Any?) -> Double? {
+        if let d = raw as? Double { return d }
+        if let i = raw as? Int { return Double(i) }
+        if let n = raw as? NSNumber { return n.doubleValue }
+        if let s = raw as? String { return Double(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return nil
+    }
+
+    nonisolated static func parseDecimal(_ raw: Any?) -> Decimal? {
+        guard let str = formattedNumericString(raw) else { return nil }
+        return Decimal(string: str)
+    }
+
+    nonisolated static func parseInt(_ raw: Any?) -> Int? {
+        if let i = raw as? Int { return i }
+        if let n = raw as? NSNumber { return n.intValue }
+        if let s = raw as? String { return Int(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return nil
+    }
+
+    nonisolated static func parseIntArray(_ raw: Any?) -> [Int] {
+        if let ints = raw as? [Int] { return ints }
+        if let nums = raw as? [NSNumber] { return nums.map(\.intValue) }
+        if let strs = raw as? [String] { return strs.compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+        return []
+    }
+
+    nonisolated static func parseStringArray(_ raw: Any?) -> [String] {
+        if let arr = raw as? [String] {
+            return arr.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        }
+        if let str = raw as? String {
+            return str.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        }
+        return []
+    }
+
+    nonisolated static func applied(
+        action: String,
+        summary: String,
+        extra: [String: Any] = [:],
+        focusCard: ChatAgentFocusCardPayload? = nil,
+        actionReceipt: ChatAgentActionReceiptPayload? = nil
+    ) -> ChatAgentToolExecutionOutput {
+        var dict: [String: Any] = [
+            "status": "applied",
+            "risk_tier": "green",
+            "action": action,
+            "card_rendered": focusCard != nil || actionReceipt != nil,
+            "summary": summary,
+        ]
+        for (k, v) in extra { dict[k] = v }
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: encodeJSON(dict),
+            focusCard: focusCard,
+            actionReceipt: actionReceipt
+        )
+    }
+
+    nonisolated static func notFound(action: String, message: String, riskTier: String? = nil) -> ChatAgentToolExecutionOutput {
+        var dict: [String: Any] = [
+            "status": "not_found",
+            "action": action,
+            "matched_count": 0,
+            "message": message,
+        ]
+        if let riskTier { dict["risk_tier"] = riskTier }
+        return ChatAgentToolExecutionOutput(modelResultJSON: encodeJSON(dict))
+    }
+
+    nonisolated static func needsClarification(action: String, message: String, matchedTitles: [String]? = nil) -> ChatAgentToolExecutionOutput {
+        var dict: [String: Any] = [
+            "status": "needs_clarification",
+            "action": action,
+            "message": message,
+        ]
+        if let matchedTitles { dict["matched_titles"] = matchedTitles }
+        return ChatAgentToolExecutionOutput(modelResultJSON: encodeJSON(dict))
+    }
+
+    nonisolated static func errorOutput(action: String, message: String) -> ChatAgentToolExecutionOutput {
+        ChatAgentToolExecutionOutput(
+            modelResultJSON: encodeJSON([
+                "status": "error",
+                "action": action,
+                "message": message,
+            ])
+        )
+    }
+
+    // MARK: - 红灯确认卡本地执行器（供 ChatDangerConfirmCard 调用，保持 View 层零 CoreData 依赖）
+
+    @MainActor
+    static func executeConfirmedDangerAction(
+        action: ChatAgentDangerConfirmPayload.ActionKind,
+        entityId: String
+    ) async throws {
+        switch action {
+        case .deleteTransaction:
+            if let uuid = UUID(uuidString: entityId),
+               let tx = FinanceRepository.shared.findTransaction(by: uuid) {
+                try await FinanceRepository.shared.deleteTransaction(tx)
+            }
+        case .deleteSpendingProject:
+            if let proj = SpendingProjectRepository.shared.allProjects()
+                .first(where: { $0.objectID.uriRepresentation().absoluteString == entityId }) {
+                try SpendingProjectRepository.shared.deleteProject(id: proj.objectID)
+            }
+        case .deleteFinanceProject:
+            if let uuid = UUID(uuidString: entityId),
+               let proj = FinanceProjectRepository.shared.findProject(by: uuid) {
+                try FinanceProjectRepository.shared.deleteProject(proj)
+            }
+        case .deleteHabit:
+            if let uuid = UUID(uuidString: entityId) {
+                try HabitRepository.shared.deleteHabitById(uuid)
+            }
+        case .deleteGoal:
+            if let uuid = UUID(uuidString: entityId),
+               let goal = GoalRepository.shared.findGoal(by: uuid) {
+                try GoalRepository.shared.deleteGoal(goal)
+            }
+        case .deleteNote:
+            if let uuid = UUID(uuidString: entityId) {
+                try ThoughtRepository().delete(uuid)
+            }
+        case .deleteAnniversary:
+            if let uuid = UUID(uuidString: entityId),
+               let item = AnniversaryRepository.shared.anniversary(by: uuid) {
+                try await AnniversaryRepository.shared.softDeleteAnniversary(item)
+            }
+        case .deleteFocusSession:
+            if let uuid = UUID(uuidString: entityId) {
+                try FocusSessionRepository.shared.delete(id: uuid)
+            }
+        case .forgetMemory:
+            let repo = try await HoloMemoryRuntime.shared.repository()
+            let controller = try await HoloMemoryRuntime.shared.persistenceController()
+            let service = HoloMemoryUserControlService(
+                repository: repo,
+                eventStore: HoloMemoryControlEventStore(controller: controller)
+            )
+            if let record = try await repo.fetch(id: entityId) {
+                let req = HoloMemoryUserControlRequest(
+                    operationID: UUID().uuidString,
+                    recordID: record.id,
+                    expectedContentVersion: record.recordVersion,
+                    action: .forget,
+                    issuedAt: Date()
+                )
+                _ = try await service.apply(req, projection: nil)
+            }
+        }
+    }
+
+    @MainActor
+    static func executeDisableMemoryFromDangerCard(entityId: String) async throws {
+        let repo = try await HoloMemoryRuntime.shared.repository()
+        let controller = try await HoloMemoryRuntime.shared.persistenceController()
+        let service = HoloMemoryUserControlService(
+            repository: repo,
+            eventStore: HoloMemoryControlEventStore(controller: controller)
+        )
+        if let record = try await repo.fetch(id: entityId) {
+            let req = HoloMemoryUserControlRequest(
+                operationID: UUID().uuidString,
+                recordID: record.id,
+                expectedContentVersion: record.recordVersion,
+                action: .disable,
+                issuedAt: Date()
+            )
+            _ = try await service.apply(req, projection: nil)
+        }
+    }
+
     // MARK: - 统一落库桥接
 
     @MainActor
-    private static func routeThroughIntentRouter(
+    static func routeThroughIntentRouter(
         intent: AIIntent,
         fields: [String: String],
         action: String
@@ -689,7 +1084,7 @@ enum ChatAgentLocalWriteAdapter {
         }
     }
 
-    private static func encodeJSON(_ dict: [String: Any]) -> String {
+    nonisolated static func encodeJSON(_ dict: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]),
               let str = String(data: data, encoding: .utf8) else {
             return "{\"status\":\"ok\"}"

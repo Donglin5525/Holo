@@ -43,13 +43,14 @@ final class ChatAgentContractTests: XCTestCase {
         XCTAssertEqual(json["profileBrief"] as? String, "叫我林同学")
 
         let tools = try XCTUnwrap(json["tools"] as? [[String: Any]])
-        XCTAssertEqual(tools.count, 5)
+        XCTAssertEqual(tools.count, 6)
         let toolNames = tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
         XCTAssertEqual(toolNames, [
             "query_life_data",
             "manage_tasks",
             "manage_finance",
             "manage_life_records",
+            "manage_focus_and_context",
             "launch_deep_analysis",
         ])
 
@@ -162,7 +163,7 @@ final class ChatAgentContractTests: XCTestCase {
 
         XCTAssertEqual(text, "基于已查到的数据先为你总结如下。")
         let toolCounts = await transport.recordedToolCounts
-        XCTAssertEqual(toolCounts, [5, 5, 0], "超出 maxToolRounds 后的收口轮必须清空 tools 强制模型收敛")
+        XCTAssertEqual(toolCounts, [6, 6, 0], "超出 maxToolRounds 后的收口轮必须清空 tools 强制模型收敛")
     }
 
     // MARK: - 4. 三档风险门控红线：先查后拦（无匹配诚实返回 not_found），删除绝不静默执行
@@ -280,7 +281,7 @@ final class ChatAgentContractTests: XCTestCase {
         let domains = try XCTUnwrap(domainProp["enum"] as? [String])
         XCTAssertEqual(domains, [
             "finance", "tasks", "habits", "anniversaries", "thoughts",
-            "health", "goals", "focus", "memory", "overview", "all",
+            "health", "goals", "focus", "memory", "matters", "overview", "all",
         ])
     }
 
@@ -1319,6 +1320,158 @@ final class ChatAgentContractTests: XCTestCase {
         }
     }
 
+    // MARK: - 7. 第 1、2 批全模块扩展契约对齐（强提醒 / 财务闭环 / 习惯目标 / 专注 / 记忆治理 / 事情）
+
+    func testExpandedSixToolSchemasMatchBackendContract() throws {
+        let data = try JSONEncoder().encode(ChatAgentToolCatalog.allTools)
+        let tools = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(tools.count, 6)
+
+        func props(of toolName: String) throws -> [String: Any] {
+            let tool = try XCTUnwrap(tools.first { ($0["function"] as? [String: Any])?["name"] as? String == toolName })
+            let params = try XCTUnwrap((tool["function"] as? [String: Any])?["parameters"] as? [String: Any])
+            return try XCTUnwrap(params["properties"] as? [String: Any])
+        }
+        func actions(of toolName: String) throws -> [String] {
+            let p = try props(of: toolName)
+            let act = try XCTUnwrap(p["action"] as? [String: Any])
+            return try XCTUnwrap(act["enum"] as? [String])
+        }
+
+        let taskProps = try props(of: "manage_tasks")
+        XCTAssertNotNil(taskProps["strong_reminder"])
+        XCTAssertNotNil(taskProps["planned_start"])
+        XCTAssertNotNil(taskProps["planned_end"])
+        XCTAssertNotNil(taskProps["reminder_offsets_minutes"])
+        XCTAssertNotNil(taskProps["reminder_times"])
+        let taskActions = try actions(of: "manage_tasks")
+        XCTAssertTrue(taskActions.contains("postpone"))
+        XCTAssertTrue(taskActions.contains("uncomplete"))
+        XCTAssertTrue(taskActions.contains("complete_item"))
+        XCTAssertTrue(taskActions.contains("wait_item"))
+        XCTAssertTrue(taskActions.contains("manage_list"))
+
+        let finActions = try actions(of: "manage_finance")
+        XCTAssertTrue(finActions.contains("record_refund"))
+        XCTAssertTrue(finActions.contains("reconcile_account"))
+        XCTAssertTrue(finActions.contains("delete_budget"))
+        XCTAssertTrue(finActions.contains("manage_spending_project"))
+        XCTAssertTrue(finActions.contains("manage_finance_project"))
+        XCTAssertTrue(finActions.contains("manage_account"))
+        XCTAssertTrue(finActions.contains("manage_category"))
+
+        let lifeProps = try props(of: "manage_life_records")
+        XCTAssertNotNil(lifeProps["strong_reminder"])
+        let lifeActions = try actions(of: "manage_life_records")
+        XCTAssertTrue(lifeActions.contains("create_habit"))
+        XCTAssertTrue(lifeActions.contains("update_habit"))
+        XCTAssertTrue(lifeActions.contains("pause_habit"))
+        XCTAssertTrue(lifeActions.contains("retroactive_check_in"))
+        XCTAssertTrue(lifeActions.contains("create_goal"))
+        XCTAssertTrue(lifeActions.contains("unlink_from_goal"))
+        XCTAssertTrue(lifeActions.contains("update_note"))
+        XCTAssertTrue(lifeActions.contains("add_anniversary_ring"))
+
+        let focusActions = try actions(of: "manage_focus_and_context")
+        XCTAssertTrue(focusActions.contains("start_focus"))
+        XCTAssertTrue(focusActions.contains("pause_focus"))
+        XCTAssertTrue(focusActions.contains("correct_memory"))
+        XCTAssertTrue(focusActions.contains("forget_memory"))
+        XCTAssertTrue(focusActions.contains("create_matter"))
+        XCTAssertTrue(focusActions.contains("convert_open_loop_to_task"))
+    }
+
+    func testQueryLifeDataMattersDomainReturnsStructuredMatters() async throws {
+        let fixedNow = Self.makeDate(2026, 12, 17, 10, 0)
+        var provider = StubLifeDataProvider.richSample(now: fixedNow)
+        provider.matters = [
+            ChatAgentMatterSnapshot(
+                id: UUID(),
+                title: "年终搬家安排",
+                lifecycleLabel: "进行中",
+                targetDate: Self.makeDate(2026, 12, 30, 0, 0),
+                typeLabel: "搬家",
+                activeOpenLoops: [
+                    ChatAgentMatterOpenLoopSnapshot(id: UUID(), title: "确认搬家公司报价", stateLabel: "待处理", isLinkedToTask: false),
+                ]
+            ),
+        ]
+        let dispatcher = ChatAgentLocalToolDispatcher(dataProvider: provider, nowProvider: { fixedNow })
+        let call = ChatAgentToolCall(
+            id: "matter_q1",
+            name: "query_life_data",
+            arguments: #"{"domain":"matters","time_scope":"all","query_mode":"list","keyword":"搬家"}"#
+        )
+        let out = await dispatcher.execute(toolCall: call)
+        let json = try Self.parseJSON(out.modelResultJSON)
+        XCTAssertEqual(json["domain"] as? String, "matters")
+        XCTAssertEqual(json["count"] as? Int, 1)
+        let matters = try XCTUnwrap(json["matters"] as? [[String: Any]])
+        XCTAssertEqual(matters.first?["title"] as? String, "年终搬家安排")
+        XCTAssertEqual(matters.first?["open_loops_count"] as? Int, 1)
+    }
+
+    func testFocusAndContextDispatcherStepLabelsAndValidation() async throws {
+        let dispatcher = ChatAgentLocalToolDispatcher(writeHandler: ChatAgentLocalWriteAdapter.handle)
+        let focusCall = ChatAgentToolCall(
+            id: "fc_1",
+            name: "manage_focus_and_context",
+            arguments: #"{"action":"pause_focus"}"#
+        )
+        XCTAssertEqual(dispatcher.stepDomainLabel(for: focusCall), "专注与记忆")
+        XCTAssertEqual(dispatcher.statusHint(for: focusCall), "正在处理专注与上下文…")
+    }
+
+    func testInteractiveCardPayloadsRoundTripEncodingAndDecoding() throws {
+        let focus = ChatAgentFocusCardPayload(
+            sessionToken: "sess-001",
+            bindingKind: "task",
+            bindingId: UUID().uuidString,
+            bindingTitle: "写季度复盘",
+            plannedMinutes: 25,
+            restMinutes: 5,
+            themeRaw: "incense",
+            startedAt: Date(timeIntervalSince1970: 1_765_980_000)
+        )
+        let decodedFocus = ChatAgentFocusCardPayload.decode(from: focus.toJSONString())
+        XCTAssertEqual(decodedFocus?.sessionToken, "sess-001")
+        XCTAssertEqual(decodedFocus?.displayBindingTitle, "写季度复盘")
+        XCTAssertEqual(decodedFocus?.themeDisplayName, "线香")
+
+        let receipts = [
+            ChatAgentActionReceiptPayload(
+                kicker: "账户转账",
+                title: "招商银行 → 微信零钱",
+                valueText: "¥2000",
+                valueStyle: .normal,
+                targetDomain: .finance
+            ),
+            ChatAgentActionReceiptPayload(
+                kicker: "新建习惯",
+                title: "喝水",
+                valueText: "强提醒 10:00",
+                valueStyle: .accent,
+                targetDomain: .habit
+            ),
+        ]
+        let decodedReceipts = ChatAgentActionReceiptPayload.decodeList(from: ChatAgentActionReceiptPayload.encodeList(receipts))
+        XCTAssertEqual(decodedReceipts.count, 2)
+        XCTAssertEqual(decodedReceipts[1].valueStyle, .accent)
+
+        var danger = ChatAgentDangerConfirmPayload(
+            actionKind: .forgetMemory,
+            kicker: "彻底遗忘确认 · 不可撤销",
+            itemTitle: "习惯下午喝冰美式",
+            consequenceNote: "可改为停用",
+            entityId: "mem-123",
+            allowDisableInstead: true
+        )
+        danger.resolvedState = .disabled
+        let decodedDanger = ChatAgentDangerConfirmPayload.decode(from: danger.toJSONString())
+        XCTAssertEqual(decodedDanger?.resolvedState, .disabled)
+        XCTAssertEqual(decodedDanger?.allowDisableInstead, true)
+    }
+
     // MARK: - Helpers
 
     private static func makeDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
@@ -1341,6 +1494,7 @@ private struct StubLifeDataProvider: ChatAgentLifeDataProviding {
     var focusSessions: [ChatAgentFocusSnapshot]
     var todayPlan: ChatAgentTodayPlanSnapshot
     var health: ChatAgentHealthSnapshot
+    var matters: [ChatAgentMatterSnapshot] = []
 
     func fetchTasks(includeArchived: Bool, now: Date) async -> [ChatAgentTaskSnapshot] { tasks }
     func fetchHabits(windowStart: Date, windowEnd: Date, now: Date) async -> [ChatAgentHabitSnapshot] { habits }
@@ -1351,6 +1505,7 @@ private struct StubLifeDataProvider: ChatAgentLifeDataProviding {
     func fetchFocusSessions(startDate: Date?, endDate: Date) async -> [ChatAgentFocusSnapshot] { focusSessions }
     func fetchTodayPlan(now: Date, calendar: Calendar) async -> ChatAgentTodayPlanSnapshot { todayPlan }
     func fetchHealth(startDate: Date, endDate: Date, now: Date) async -> ChatAgentHealthSnapshot { health }
+    func fetchMatters() async -> [ChatAgentMatterSnapshot] { matters }
 
     static func richSample(now: Date) -> StubLifeDataProvider {
         let calendar = Calendar.current

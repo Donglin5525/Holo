@@ -56,6 +56,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             case "health": return "正在查看健康与睡眠数据…"
             case "focus": return "正在查看专注记录…"
             case "memory": return "正在翻看相关记忆…"
+            case "matters": return "正在查看长期事情与待解事项…"
             case "all": return "正在全模块检索相关记录…"
             default: return "正在查看今日生活概览…"
             }
@@ -65,6 +66,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             return "正在处理账单记录…"
         case .manageLifeRecords:
             return "正在记录生活数据…"
+        case .manageFocusAndContext:
+            return "正在处理专注与上下文…"
         case .launchDeepAnalysis:
             return "正在准备深度分析…"
         }
@@ -86,12 +89,14 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             case "health": return "健康"
             case "focus": return "专注"
             case "memory": return "记忆"
+            case "matters": return "事情"
             case "all": return "全模块"
             default: return "生活概览"
             }
         case .manageTasks: return "日程"
         case .manageFinance: return "账单"
         case .manageLifeRecords: return "生活记录"
+        case .manageFocusAndContext: return "专注与记忆"
         case .launchDeepAnalysis: return "深度分析"
         }
     }
@@ -125,7 +130,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             rawOutput = await executeQueryLifeData(args: args)
         case .launchDeepAnalysis:
             rawOutput = executeLaunchDeepAnalysis(args: args)
-        case .manageTasks, .manageFinance, .manageLifeRecords:
+        case .manageTasks, .manageFinance, .manageLifeRecords, .manageFocusAndContext:
             if let writeHandler {
                 rawOutput = await writeHandler(toolName, args, toolCall)
             } else {
@@ -175,6 +180,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             return await queryFocus(timeScope: timeScope, keyword: keyword)
         case "memory":
             return await queryMemories(keyword: keyword)
+        case "matters":
+            return await queryMatters(keyword: keyword)
         case "overview":
             return await queryOverview(timeScope: timeScope, queryMode: queryMode, keyword: keyword)
         case "all":
@@ -1932,6 +1939,44 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
 
     // MARK: - 1.10 长期记忆按需深查（domain = "memory"）
 
+    private func queryMatters(keyword: String?) async -> ChatAgentToolExecutionOutput {
+        let allMatters = await dataProvider.fetchMatters()
+        let lowerKw = keyword?.lowercased()
+        let filtered = allMatters.filter { matter in
+            guard let lowerKw, !lowerKw.isEmpty else { return true }
+            if matter.title.lowercased().contains(lowerKw) { return true }
+            if matter.typeLabel?.lowercased().contains(lowerKw) == true { return true }
+            return matter.activeOpenLoops.contains { $0.title.lowercased().contains(lowerKw) }
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let serialized: [[String: Any]] = filtered.prefix(20).map { m in
+            var dict: [String: Any] = [
+                "title": m.title,
+                "status": m.lifecycleLabel,
+                "open_loops_count": m.activeOpenLoops.count,
+                "open_loops": m.activeOpenLoops.prefix(8).map { loop -> [String: Any] in
+                    [
+                        "title": loop.title,
+                        "state": loop.stateLabel,
+                        "linked_to_task": loop.isLinkedToTask,
+                    ]
+                },
+            ]
+            if let typeLabel = m.typeLabel, !typeLabel.isEmpty { dict["type"] = typeLabel }
+            if let targetDate = m.targetDate { dict["target_date"] = formatter.string(from: targetDate) }
+            return dict
+        }
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: Self.encodeJSON([
+                "domain": "matters",
+                "count": filtered.count,
+                "matters": serialized,
+            ])
+        )
+    }
+
     private func queryMemories(keyword: String?) async -> ChatAgentToolExecutionOutput {
         let query = keyword?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let refs = await memorySearchHandler(query, 6)
@@ -2031,6 +2076,9 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             modelResultJSON: output.modelResultJSON,
             paperCard: output.paperCard,
             writtenAction: output.writtenAction,
+            focusCard: output.focusCard,
+            actionReceipt: output.actionReceipt,
+            dangerConfirm: output.dangerConfirm,
             deepAnalysisRequest: output.deepAnalysisRequest,
             stepDetail: detail,
             dataSource: dataSource,
