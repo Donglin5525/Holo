@@ -262,6 +262,44 @@ final class HoloCloudAnalysisService {
 
         var startedTaskId: String?
         do {
+            // 先发起任务并由云端轻量 AI 确定本次需要读取的领域范围（单域/定向跨域/全域），
+            // 再按需从本机打包上传，避免无关领域被读取、上传或展示。
+            let started = try await client.start(
+                question: question,
+                taskType: "deep_analysis",
+                scenarioId: scenario?.rawValue,
+                parentReportBrief: parentReportBrief,
+                hasGoalScope: goalScope != nil
+            )
+            startedTaskId = started.taskId
+            try Task.checkCancellation()
+
+            let resolvedScope = goalScope == nil ? started.domainScope : nil
+            let scopePresentation = Self.describeDomainScope(resolvedScope, hasGoalScope: goalScope != nil)
+            trace.markScopePlanned(
+                at: now(),
+                detail: scopePresentation.detail,
+                singleDomainLabel: scopePresentation.singleDomainLabel
+            )
+            var context = TaskContext(
+                messageID: sourceMessageID,
+                question: question,
+                taskType: "deep_analysis",
+                scenarioID: scenario?.rawValue,
+                goalScope: goalScope,
+                executionTrace: trace
+            )
+            // start 成功即登记（提前于快照上传）：上传中途被杀，冷启动也能恢复轮询
+            // 领取，对账兜底也能据此识别「云端在途」、不按「无 job 超 90s」误判中断
+            activeTasks[started.taskId] = context
+            repository.updateAgentMessageProgress(sourceMessageID, status: HoloAgentChatStatus(
+                title: trace.activeHeadline,
+                detail: "数据仅用于这一次分析，结束即从云端删除；结果只保存在这台设备。",
+                keepsMessageStreaming: true,
+                showsActivityIndicator: true,
+                executionTrace: trace
+            ))
+
             // 目标回顾：快照窗口 = 观察窗的两倍（含必要比较窗），不默认装载 180 天全量
             let historyDays: Int
             if let goalScope {
@@ -276,14 +314,18 @@ final class HoloCloudAnalysisService {
                 userQuestion: question,
                 goalScope: goalScope,
                 goalReview: goalReview,
-                parentReportBrief: parentReportBrief
+                parentReportBrief: parentReportBrief,
+                domainScope: resolvedScope
             )
-            // 快照打包完成即先更新本机数据清单，让用户立刻看到读了哪些数据
-            if let label = built.windowLabel, !trace.steps.isEmpty {
-                trace.steps[0].title = String(localized: "同步\(label)数据")
+            // 快照打包完成即先更新本机数据清单，让用户立刻看到真实读取了哪些数据
+            if let label = built.windowLabel,
+               let syncIdx = trace.steps.firstIndex(where: { $0.id == "sync_data" }) {
+                trace.steps[syncIdx].title = String(localized: "同步\(label)数据")
             }
             trace.dataSources = built.dataSources
             trace.includesMemory = built.includesMemory
+            context.executionTrace = trace
+            activeTasks[started.taskId] = context
             repository.updateAgentMessageProgress(sourceMessageID, status: HoloAgentChatStatus(
                 title: trace.activeHeadline,
                 detail: "数据仅用于这一次分析，结束即从云端删除；结果只保存在这台设备。",
@@ -292,20 +334,6 @@ final class HoloCloudAnalysisService {
                 executionTrace: trace
             ))
 
-            let started = try await client.start(question: question, taskType: "deep_analysis")
-            startedTaskId = started.taskId
-            try Task.checkCancellation()
-            var context = TaskContext(
-                messageID: sourceMessageID,
-                question: question,
-                taskType: "deep_analysis",
-                scenarioID: scenario?.rawValue,
-                goalScope: goalScope,
-                executionTrace: trace
-            )
-            // start 成功即登记（提前于快照上传）：上传中途被杀，冷启动也能恢复轮询
-            // 领取，对账兜底也能据此识别「云端在途」、不按「无 job 超 90s」误判中断
-            activeTasks[started.taskId] = context
             try await uploadSnapshotConfirmingDelivery(taskId: started.taskId, snapshotJSON: built.data)
             trace.markSyncUploaded(
                 at: now(),
@@ -1178,5 +1206,37 @@ extension HoloCloudAnalysisService {
             conclusionItems: conclusionItems,
             disclosureNotes: (structure.disclosureNotes ?? []).filter { !$0.isEmpty }
         )
+    }
+
+    /// 把云端返回的领域范围转为面向用户的简明中文说明与单域标签（供执行步骤面板动态展示）。
+    static func describeDomainScope(
+        _ scope: HoloCloudAnalysisClient.StartResponse.DomainScope?,
+        hasGoalScope: Bool
+    ) -> (detail: String, singleDomainLabel: String?) {
+        if hasGoalScope {
+            return (String(localized: "已锁定该目标及关联记录"), String(localized: "目标"))
+        }
+        guard let scope else {
+            return (String(localized: "已确定范围：全生活记录综合分析"), nil)
+        }
+        let domainDisplay: [String: (full: String, short: String)] = [
+            "finance": (String(localized: "消费与收支"), String(localized: "财务")),
+            "habit": (String(localized: "习惯打卡"), String(localized: "习惯")),
+            "health": (String(localized: "健康与睡眠"), String(localized: "健康")),
+            "task": (String(localized: "任务与待办"), String(localized: "任务")),
+            "thought": (String(localized: "想法与记录"), String(localized: "想法")),
+            "goal": (String(localized: "目标进度"), String(localized: "目标")),
+        ]
+        if scope.mode == "single", let only = scope.domains.first?.lowercased() {
+            let names = domainDisplay[only] ?? (only, only)
+            return (String(localized: "已确定范围：仅读取\(names.full)"), names.short)
+        }
+        if scope.mode == "multi", !scope.domains.isEmpty {
+            let joined = scope.domains
+                .map { domainDisplay[$0.lowercased()]?.full ?? $0 }
+                .joined(separator: "、")
+            return (String(localized: "已确定范围：\(joined)（跨域分析）"), nil)
+        }
+        return (String(localized: "已确定范围：全生活记录综合分析"), nil)
     }
 }

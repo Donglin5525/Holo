@@ -14,10 +14,29 @@ import os.log
 /// HoloCloudAnalysisService 只依赖这五个动作，测试注入假实现覆盖轮询、签收与取消分支。
 protocol HoloCloudAnalysisTaskAPI: AnyObject {
     func start(question: String, taskType: String) async throws -> HoloCloudAnalysisClient.StartResponse
+    func start(
+        question: String,
+        taskType: String,
+        scenarioId: String?,
+        parentReportBrief: String?,
+        hasGoalScope: Bool
+    ) async throws -> HoloCloudAnalysisClient.StartResponse
     func uploadSnapshot(taskId: String, snapshotJSON: Data) async throws
     func fetchStatus(taskId: String) async throws -> HoloCloudAnalysisClient.StatusResponse
     func ackResult(taskId: String) async throws
     func cancel(taskId: String) async throws
+}
+
+extension HoloCloudAnalysisTaskAPI {
+    func start(
+        question: String,
+        taskType: String,
+        scenarioId: String?,
+        parentReportBrief: String?,
+        hasGoalScope: Bool
+    ) async throws -> HoloCloudAnalysisClient.StartResponse {
+        try await start(question: question, taskType: taskType)
+    }
 }
 
 extension HoloCloudAnalysisClient: HoloCloudAnalysisTaskAPI {}
@@ -26,9 +45,19 @@ extension HoloCloudAnalysisClient: HoloCloudAnalysisTaskAPI {}
 final class HoloCloudAnalysisClient {
 
     struct StartResponse: Decodable {
+        /// 2026-12-18 智能定域结果（真源：HoloBackend/src/app.js POST /v1/ai/agent/cloud/start）
+        struct DomainScope: Decodable, Equatable, Sendable {
+            let mode: String
+            let domains: [String]
+            let includeCrossDomain: Bool
+            let source: String
+            let reason: String?
+        }
+
         let taskId: String
         let status: String
         let expiresAt: Double
+        var domainScope: DomainScope? = nil
     }
 
     struct StatusResponse: Decodable {
@@ -280,12 +309,34 @@ final class HoloCloudAnalysisClient {
     }
 
     func start(question: String, taskType: String = "deep_analysis") async throws -> StartResponse {
+        try await start(
+            question: question,
+            taskType: taskType,
+            scenarioId: nil,
+            parentReportBrief: nil,
+            hasGoalScope: false
+        )
+    }
+
+    func start(
+        question: String,
+        taskType: String = "deep_analysis",
+        scenarioId: String? = nil,
+        parentReportBrief: String? = nil,
+        hasGoalScope: Bool = false
+    ) async throws -> StartResponse {
         let request = APIRequest(
             baseURL: baseURL,
             path: "/v1/ai/agent/cloud/start",
             method: .post,
             headers: ["X-Holo-Device-Id": deviceIdProvider()],
-            body: StartBody(question: question, taskType: taskType)
+            body: StartBody(
+                question: question,
+                taskType: taskType,
+                scenarioId: scenarioId,
+                parentReportBrief: parentReportBrief.map { String($0.prefix(1000)) },
+                hasGoalScope: hasGoalScope ? true : nil
+            )
         )
         do {
             return try await apiClient.send(request)
@@ -371,6 +422,9 @@ final class HoloCloudAnalysisClient {
     private struct StartBody: Encodable {
         let question: String
         let taskType: String
+        let scenarioId: String?
+        let parentReportBrief: String?
+        let hasGoalScope: Bool?
     }
 
     private struct TokenBody: Encodable {

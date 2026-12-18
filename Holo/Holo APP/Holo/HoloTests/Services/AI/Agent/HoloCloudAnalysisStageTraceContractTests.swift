@@ -109,7 +109,7 @@ final class HoloCloudAnalysisStageTraceContractTests: XCTestCase {
         trace.markCompleted(at: start.addingTimeInterval(38))
         XCTAssertEqual(trace.outcome, .completed)
         XCTAssertTrue(trace.steps.allSatisfy { $0.state == .done })
-        XCTAssertEqual(trace.collapsedSummaryText(asOf: start.addingTimeInterval(38)), "已完成 6 步 · 查阅 2 类数据与记忆 · 38秒")
+        XCTAssertEqual(trace.collapsedSummaryText(asOf: start.addingTimeInterval(38)), "已完成 7 步 · 查阅 2 类数据与记忆 · 38秒")
     }
 
     func testExecutionTraceMarksFailedStepNumberAccurately() {
@@ -123,7 +123,7 @@ final class HoloCloudAnalysisStageTraceContractTests: XCTestCase {
         trace.markFailed(reason: "连接超时", at: start.addingTimeInterval(5))
 
         XCTAssertEqual(trace.outcome, .failed)
-        XCTAssertEqual(trace.failedStepNumber, 3)
+        XCTAssertEqual(trace.failedStepNumber, 4)
     }
 
     func testSnapshotSummaryExtractsRealCountsAndMarksMissingCoreDomains() throws {
@@ -161,5 +161,105 @@ final class HoloCloudAnalysisStageTraceContractTests: XCTestCase {
         let habit = summary.sources.first(where: { $0.key == "habit.daily" })
         XCTAssertEqual(habit?.isMissing, true)
         XCTAssertEqual(habit?.metaText, "暂无记录")
+    }
+
+    // 真源：HoloBackend/src/app.js POST /v1/ai/agent/cloud/start (L2346-L2417)
+    func testDecodeStartResponseWithDomainScopeFromBackendContract() throws {
+        let backendJSON = """
+        {
+          "taskId": "task-finance-001",
+          "status": "uploading",
+          "expiresAt": 1766120000000,
+          "domainScope": {
+            "mode": "single",
+            "domains": ["finance"],
+            "includeCrossDomain": false,
+            "source": "llm",
+            "reason": "仅询问消费结构与大额小额分布"
+          }
+        }
+        """
+
+        let response = try JSONDecoder().decode(
+            HoloCloudAnalysisClient.StartResponse.self,
+            from: Data(backendJSON.utf8)
+        )
+
+        XCTAssertEqual(response.taskId, "task-finance-001")
+        XCTAssertEqual(response.status, "uploading")
+        XCTAssertEqual(response.domainScope?.mode, "single")
+        XCTAssertEqual(response.domainScope?.domains, ["finance"])
+        XCTAssertEqual(response.domainScope?.includeCrossDomain, false)
+        XCTAssertEqual(response.domainScope?.source, "llm")
+    }
+
+    // 兼容未发版的旧后端：start 响应不含 domainScope 时应正常解码为 nil
+    func testDecodeLegacyStartResponseWithoutDomainScope() throws {
+        let legacyJSON = """
+        {
+          "taskId": "task-legacy-001",
+          "status": "uploading",
+          "expiresAt": 1766120000000
+        }
+        """
+
+        let response = try JSONDecoder().decode(
+            HoloCloudAnalysisClient.StartResponse.self,
+            from: Data(legacyJSON.utf8)
+        )
+
+        XCTAssertEqual(response.taskId, "task-legacy-001")
+        XCTAssertNil(response.domainScope)
+    }
+
+    func testSingleDomainFinanceSnapshotHidesUnselectedDomainsAndFiltersDatasets() throws {
+        let financeOnlyScope = HoloCloudAnalysisClient.StartResponse.DomainScope(
+            mode: "single",
+            domains: ["finance"],
+            includeCrossDomain: false,
+            source: "llm",
+            reason: "聚焦消费与收支分析"
+        )
+
+        XCTAssertTrue(HoloCloudAnalysisSnapshotBuilder.datasetAllowed("finance.transactions", for: financeOnlyScope))
+        XCTAssertTrue(HoloCloudAnalysisSnapshotBuilder.datasetAllowed("project.items", for: financeOnlyScope))
+        XCTAssertFalse(HoloCloudAnalysisSnapshotBuilder.datasetAllowed("habit.daily", for: financeOnlyScope))
+        XCTAssertFalse(HoloCloudAnalysisSnapshotBuilder.datasetAllowed("health.sleep", for: financeOnlyScope))
+        XCTAssertFalse(HoloCloudAnalysisSnapshotBuilder.datasetAllowed("task.daily", for: financeOnlyScope))
+        XCTAssertFalse(HoloCloudAnalysisSnapshotBuilder.datasetAllowed("thought.entries", for: financeOnlyScope))
+
+        let snapshotJSON = """
+        {
+          "version": 1,
+          "generatedAt": "2026-12-18T10:00:00+08:00",
+          "historyDays": 180,
+          "profileBrief": "请称呼我为东林",
+          "answerTask": {
+            "scenarioID": "finance",
+            "userQuestion": "最近钱花哪了？",
+            "questionKind": "diagnosis",
+            "requestedDomains": ["finance"],
+            "includeCrossDomain": false
+          },
+          "datasets": {
+            "finance.transactions": {
+              "coveredFrom": "2026-11-18T08:00:00+08:00",
+              "rows": [{ "amount": 58 }, { "amount": 120 }]
+            }
+          }
+        }
+        """
+        let now = ISO8601DateFormatter().date(from: "2026-12-18T10:00:00+08:00") ?? Date()
+        let summary = HoloCloudAnalysisSnapshotBuilder.summarizeEncodedSnapshot(
+            Data(snapshotJSON.utf8),
+            fallbackHistoryDays: 180,
+            now: now,
+            domainScope: financeOnlyScope
+        )
+
+        XCTAssertTrue(summary.includesMemory, "个人档案必须无条件保留")
+        XCTAssertEqual(summary.sources.count, 1, "单域财务应只展示消费与收支，隐藏未选中的习惯/健康等领域")
+        XCTAssertEqual(summary.sources.first?.key, "finance.transactions")
+        XCTAssertEqual(summary.sources.first?.count, 2)
     }
 }

@@ -189,10 +189,11 @@ nonisolated struct HoloAgentExecutionTrace: Codable, Equatable, Sendable {
             kind: .deepAnalysis,
             outcome: .running,
             startedAt: startedAt,
-            activeHeadline: String(localized: "正在整理并加密上传数据"),
+            activeHeadline: String(localized: "正在理解问题并确定数据范围"),
             dataSources: dataSources,
             steps: [
-                HoloAgentTraceStep(id: "sync_data", title: syncTitle, state: .active, startedAt: startedAt),
+                HoloAgentTraceStep(id: "plan_scope", title: String(localized: "理解问题并确定数据范围"), state: .active, startedAt: startedAt),
+                HoloAgentTraceStep(id: "sync_data", title: syncTitle, state: .pending),
                 HoloAgentTraceStep(id: "read_memory", title: String(localized: "读取个人档案与记忆"), state: .pending),
                 HoloAgentTraceStep(id: "compute_facts", title: String(localized: "计算指标与同变关系"), state: .pending),
                 HoloAgentTraceStep(id: "deep_analysis", title: String(localized: "深度分析与撰写结论"), state: .pending),
@@ -203,6 +204,31 @@ nonisolated struct HoloAgentExecutionTrace: Codable, Equatable, Sendable {
         )
     }
 
+    /// 标记第 0 步（理解问题与定域）完成，并按范围动态调整后续步骤文案。
+    mutating func markScopePlanned(
+        at now: Date = Date(),
+        detail: String?,
+        singleDomainLabel: String? = nil
+    ) {
+        if let idx = steps.firstIndex(where: { $0.id == "plan_scope" }) {
+            steps[idx].state = .done
+            steps[idx].finishedAt = now
+            if let detail, !detail.isEmpty {
+                steps[idx].detail = detail
+            }
+        }
+        if let syncIdx = steps.firstIndex(where: { $0.id == "sync_data" }),
+           steps[syncIdx].state == .pending {
+            steps[syncIdx].state = .active
+            steps[syncIdx].startedAt = now
+        }
+        if let singleDomainLabel, !singleDomainLabel.isEmpty,
+           let computeIdx = steps.firstIndex(where: { $0.id == "compute_facts" }) {
+            steps[computeIdx].title = String(localized: "计算\(singleDomainLabel)指标")
+        }
+        activeHeadline = String(localized: "正在按需整理并加密上传数据")
+    }
+
     /// 标记第 1 步（本机同步与加密上传）完成，等待云端接管。
     mutating func markSyncUploaded(
         at now: Date = Date(),
@@ -211,6 +237,11 @@ nonisolated struct HoloAgentExecutionTrace: Codable, Equatable, Sendable {
     ) {
         self.dataSources = dataSources
         self.includesMemory = includesMemory
+        if let planIdx = steps.firstIndex(where: { $0.id == "plan_scope" }),
+           steps[planIdx].state != .done {
+            steps[planIdx].state = .done
+            steps[planIdx].finishedAt = steps[planIdx].finishedAt ?? now
+        }
         if let idx = steps.firstIndex(where: { $0.id == "sync_data" }) {
             steps[idx].state = .done
             steps[idx].finishedAt = now
@@ -235,10 +266,12 @@ nonisolated struct HoloAgentExecutionTrace: Codable, Equatable, Sendable {
     /// 用服务端真实 `stageTrace` 刷新云端各步状态、真实起止时间与计数说明。
     /// 若服务端未返回 `stageTrace`（旧后端兼容），保留本机同步完成态并推进到深度分析进行中。
     mutating func applyCloudStageTrace(_ cloudSteps: [CloudStepUpdate]?, asOf now: Date = Date()) {
-        // 确保本机同步步已完成
-        if let syncIdx = steps.firstIndex(where: { $0.id == "sync_data" }), steps[syncIdx].state != .done {
-            steps[syncIdx].state = .done
-            steps[syncIdx].finishedAt = steps[syncIdx].finishedAt ?? now
+        // 确保前置本机步骤已完成
+        for localID in ["plan_scope", "sync_data"] {
+            if let idx = steps.firstIndex(where: { $0.id == localID }), steps[idx].state != .done {
+                steps[idx].state = .done
+                steps[idx].finishedAt = steps[idx].finishedAt ?? now
+            }
         }
 
         guard let cloudSteps, !cloudSteps.isEmpty else {
@@ -332,6 +365,7 @@ nonisolated struct HoloAgentExecutionTrace: Codable, Equatable, Sendable {
 
     private static func activeHeadline(for stepID: String) -> String {
         switch stepID {
+        case "plan_scope": return String(localized: "正在理解问题并确定数据范围")
         case "sync_data": return String(localized: "正在整理并加密上传数据")
         case "read_memory": return String(localized: "正在读取你的个人档案与记忆")
         case "compute_facts": return String(localized: "正在进行数据统计与指标计算")
