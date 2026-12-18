@@ -110,16 +110,24 @@ export function windowDays(w, cap = 56) {
   return Math.max(0, Math.min(cap, Math.round((end - w.startMs) / DAY_MS)));
 }
 
-/** 通用报告组件（非目标）：习惯条 / 任务与想法按月柱 / 测量型习惯周均趋势 */
-export function computeGenericComponents(snapshot, w) {
+/** 通用报告组件（非目标）：财务概览与分类/月度趋势 / 习惯条 / 任务与想法按月柱 / 测量型习惯周均趋势 */
+export function computeGenericComponents(snapshot, w, { selectedDomains = null } = {}) {
   const components = [];
   const factLines = [];
   const endMs = Math.min(w.endMs, w.genMs ?? w.endMs);
   const days = windowDays(w);
-  const byHabit = habitRowsByName(snapshot);
+  const allow = (domain) => !selectedDomains || selectedDomains.size === 0 || selectedDomains.has(domain);
+
+  // 0) 财务组件（2026-12-18 补齐）：总览对比/关键数字卡 + 支出分类柱状图 + 按月支出趋势折线图
+  if (allow("finance")) {
+    const finComp = computeFinanceComponents(snapshot, w, endMs);
+    components.push(...finComp.components);
+    factLines.push(...finComp.factLines);
+  }
 
   // 1) 习惯条：打卡型 + 正向计数型（戒断类上限语义相反，不画「完成」格）
-  if (days >= 7) {
+  const byHabit = allow("habit") ? habitRowsByName(snapshot) : new Map();
+  if (allow("habit") && days >= 7) {
     const candidates = [];
     for (const [name, rows] of byHabit) {
       const h = rows[0];
@@ -147,22 +155,29 @@ export function computeGenericComponents(snapshot, w) {
   }
 
   // 2) 测量型习惯（体重等）周均趋势：≥4 个周均点
-  for (const [name, rows] of byHabit) {
-    if (rows[0].type !== "measure") continue;
-    const points = weeklyAverages(rows, endMs, Math.min(12, Math.max(1, Math.round(days / 7))));
-    if (points.length < 4) continue;
-    factLines.push(`${name}每周平均值（近 ${points.length} 周）：${points.map((p) => `${p.label} 那周 ${p.value}`).join("、")}。`);
-    components.push({
-      kind: "trendLine",
-      keywords: [name],
-      payload: { title: `${name}每周平均`, unit: rows[0].unit || null, points, caption: null },
-    });
-    break; // 一份通用报告最多一张趋势图，图多了又变回堆砌
+  if (allow("habit")) {
+    for (const [name, rows] of byHabit) {
+      if (rows[0].type !== "measure") continue;
+      const points = weeklyAverages(rows, endMs, Math.min(12, Math.max(1, Math.round(days / 7))));
+      if (points.length < 4) continue;
+      factLines.push(`${name}每周平均值（近 ${points.length} 周）：${points.map((p) => `${p.label} 那周 ${p.value}`).join("、")}。`);
+      components.push({
+        kind: "trendLine",
+        keywords: [name],
+        payload: { title: `${name}每周平均`, unit: rows[0].unit || null, points, caption: null },
+      });
+      break; // 一份通用报告最多一张趋势图，图多了又变回堆砌
+    }
   }
 
   // 3) 任务 / 想法按月柱：窗口 ≥60 天、≥3 个月、非全零（只画数量，月份序列不再写进正文）
   if ((w.endMs - w.startMs) / DAY_MS >= 60) {
-    for (const [dataset, title, unit, keyword] of [["task.daily", "每月完成任务", "个", "任务"], ["thought.daily", "每月想法记录", "条", "想法"]]) {
+    const counterSpecs = [
+      ["task", "task.daily", "每月完成任务", "个", "任务"],
+      ["thought", "thought.daily", "每月想法记录", "条", "想法"],
+    ];
+    for (const [domain, dataset, title, unit, keyword] of counterSpecs) {
+      if (!allow(domain)) continue;
       const rows = snapshot?.datasets?.[dataset]?.rows ?? [];
       if (!rows.length) continue;
       const bars = monthlyBars(rows, w.startMs, endMs);
@@ -175,6 +190,129 @@ export function computeGenericComponents(snapshot, w) {
       });
     }
   }
+  return { components, factLines };
+}
+
+function fmtMoney(n) {
+  const rounded = Math.round(n);
+  if (Math.abs(n - rounded) < 0.05) return `${rounded} 元`;
+  return `${round1(n)} 元`;
+}
+
+function computeFinanceComponents(snapshot, w, endMs) {
+  const components = [];
+  const factLines = [];
+  const rows = (snapshot?.datasets?.["finance.transactions"]?.rows ?? [])
+    .filter((r) => typeof r?.occurredAt === "string" && r.type === "expense")
+    .map((r) => ({ ...r, t: Date.parse(r.occurredAt), amount: Number(r.amount) || 0 }))
+    .filter((r) => Number.isFinite(r.t) && r.amount > 0);
+  if (!rows.length) return { components, factLines };
+
+  const cur = rows.filter((r) => r.t >= w.startMs && r.t <= endMs);
+  if (!cur.length) return { components, factLines };
+
+  const prev = w.hasPrev && Number.isFinite(w.prevStartMs)
+    ? rows.filter((r) => r.t >= w.prevStartMs && r.t < w.startMs)
+    : [];
+  const curSum = sum(cur.map((r) => r.amount));
+  const prevSum = sum(prev.map((r) => r.amount));
+  const isProjectRow = (r) => Boolean(r.project) && r.fixed !== true;
+  const hasProj = [...cur, ...prev].some(isProjectRow);
+  const dailyCur = hasProj ? cur.filter((r) => !isProjectRow(r)) : cur;
+  const dailyPrev = hasProj ? prev.filter((r) => !isProjectRow(r)) : prev;
+
+  // 1) 顶部概览卡：有上期记录出「前后对比卡」，无上期记录出「关键数字卡」
+  if (prev.length > 0) {
+    const diff = curSum - prevSum;
+    const pct = prevSum > 0 ? `${diff >= 0 ? "+" : "-"}${round1(Math.abs((diff / prevSum) * 100))}%` : null;
+    const leftRows = [
+      { label: "总支出", value: fmtMoney(prevSum) },
+      { label: "消费笔数", value: `${prev.length} 笔` },
+    ];
+    const rightRows = [
+      { label: "总支出", value: fmtMoney(curSum) },
+      { label: "消费笔数", value: `${cur.length} 笔` },
+    ];
+    if (hasProj) {
+      leftRows.push({ label: "日常支出", value: fmtMoney(sum(dailyPrev.map((r) => r.amount))) });
+      rightRows.push({ label: "日常支出", value: fmtMoney(sum(dailyCur.map((r) => r.amount))) });
+    }
+    components.push({
+      kind: "periodCompare",
+      anchorTitle: null,
+      payload: {
+        left: { label: "上期", rows: leftRows },
+        right: { label: "本期", rows: rightRows },
+        caption: pct ? `总支出较上期${diff >= 0 ? "增加" : "减少"} ${fmtMoney(Math.abs(diff))}（${pct}）` : null,
+      },
+    });
+  } else {
+    const winDays = Math.max(1, Math.round((endMs - w.startMs) / DAY_MS));
+    const tiles = [
+      { label: "本期总支出", value: String(round1(curSum)), unit: "元", delta: `${cur.length} 笔`, tone: "neutral" },
+      { label: "日均支出", value: String(round1(curSum / winDays)), unit: "元/天", delta: null, tone: "neutral" },
+    ];
+    if (hasProj) {
+      tiles.push({ label: "日常支出", value: String(round1(sum(dailyCur.map((r) => r.amount)))), unit: "元", delta: "不含项目", tone: "neutral" });
+    }
+    components.push({
+      kind: "kpiTiles",
+      anchorTitle: null,
+      payload: { tiles },
+    });
+  }
+
+  // 2) 支出分类柱状图：Top 5 分类金额（至少 2 个分类才画）
+  const catSums = new Map();
+  for (const r of dailyCur) {
+    const cat = r.category || "未分类";
+    catSums.set(cat, (catSums.get(cat) ?? 0) + r.amount);
+  }
+  const topCats = [...catSums.entries()]
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+  if (topCats.length >= 2) {
+    components.push({
+      kind: "barSeries",
+      keywords: ["分类", "花在", "大头", "支出", ...topCats.map(([c]) => c)],
+      payload: {
+        title: hasProj ? "日常支出主要分类" : "本期支出主要分类",
+        unit: "元",
+        bars: topCats.map(([label, val]) => ({ label, value: round1(val) })),
+        caption: null,
+      },
+    });
+  }
+
+  // 3) 按月支出趋势折线图：历史快照跨 ≥3 个自然月且有支出时自动绘制
+  const monthBuckets = new Map();
+  for (const r of rows) {
+    const d = new Date(r.t + TZ_OFFSET_MS);
+    const key = d.getUTCFullYear() * 100 + d.getUTCMonth();
+    monthBuckets.set(key, (monthBuckets.get(key) ?? 0) + r.amount);
+  }
+  const sortedMonths = [...monthBuckets.keys()].sort((a, b) => a - b).slice(-6);
+  if (sortedMonths.length >= 3) {
+    const endDate = new Date(endMs + TZ_OFFSET_MS);
+    const endKey = endDate.getUTCFullYear() * 100 + endDate.getUTCMonth();
+    const points = sortedMonths.map((key) => ({
+      label: `${(key % 100) + 1}月`,
+      value: round1(monthBuckets.get(key)),
+    }));
+    const lastKey = sortedMonths[sortedMonths.length - 1];
+    components.push({
+      kind: "trendLine",
+      keywords: ["趋势", "按月", "每月", "上期", "变化", "支出"],
+      payload: {
+        title: "近几个月总支出趋势",
+        unit: "元",
+        points,
+        caption: lastKey === endKey ? `${(endKey % 100) + 1}月还没过完` : null,
+      },
+    });
+  }
+
   return { components, factLines };
 }
 

@@ -55,6 +55,7 @@ import { createProductEventStore } from "./product/productEventStore.js";
 import { createCrashReportStore } from "./product/crashReportStore.js";
 import { createCloudAnalysisTaskStore } from "./agent/cloudAnalysisTaskStore.js";
 import { createCloudAnalysisExecutor } from "./agent/cloudAnalysisExecutor.js";
+import { classifyDomainScope } from "./agent/deepReport/domainRouter.js";
 import { normalizeGoalScope, MAX_GOAL_REVIEW_BYTES } from "./agent/goalScopeContract.js";
 import { createDeviceTokenStore } from "./push/deviceTokenStore.js";
 import { createApnsSender } from "./push/apnsSender.js";
@@ -2343,9 +2344,77 @@ export function createApp(overrides = {}) {
       }
 
       const routedTaskType = resolveRoutedTaskType(config, deviceId, taskType);
+      const scenarioId = typeof request.scenarioId === "string" && request.scenarioId.trim()
+        ? request.scenarioId.trim().slice(0, 64)
+        : null;
+      const parentReportBrief = typeof request.parentReportBrief === "string" && request.parentReportBrief.trim()
+        ? request.parentReportBrief.trim().slice(0, 1000)
+        : null;
+      const hasGoalScope = request.hasGoalScope === true;
+
+      let domainScope = null;
+      if (taskType === "deep_analysis" && !hasGoalScope) {
+        const routerRoute = config.routes.deep_report_checker ?? config.routes.intent ?? config.routes.chat ?? null;
+        const routerProvider = routerRoute ? providers.get(routerRoute.provider) : null;
+        const useModelRouter = Boolean(routerRoute && routerProvider && routerRoute.provider !== "mock");
+        domainScope = await classifyDomainScope({
+          question,
+          scenarioId,
+          parentReportBrief,
+          timeoutMs: 3500,
+          callModel: useModelRouter
+            ? async (messages, { timeoutMs }) => {
+                const logId = captureAiCallLogs
+                  ? adminLogStore.startAiCall({
+                      requestId: context.get("requestId") ?? randomUUID(),
+                      deviceId,
+                      purpose: "cloud_deep_report_domain_router",
+                      provider: routerRoute.provider,
+                      model: routerRoute.model,
+                      stream: false,
+                      messages: null,
+                    })
+                  : null;
+                try {
+                  const response = await routerProvider.complete({
+                    model: routerRoute.model,
+                    messages,
+                    temperature: 0,
+                    maxTokens: 300,
+                    reasoningEffort: "none",
+                    timeoutMs,
+                    responseFormat: { type: "json_object" },
+                  });
+                  if (logId) {
+                    adminLogStore.finishAiCall(logId, { status: "success", response: null, usage: response?.usage ?? null });
+                  }
+                  const content = response?.choices?.[0]?.message?.content;
+                  if (typeof content !== "string" || !content.trim()) throw new Error("EMPTY_MODEL_OUTPUT");
+                  return content;
+                } catch (error) {
+                  if (logId) {
+                    adminLogStore.finishAiCall(logId, {
+                      status: "error",
+                      response: null,
+                      error: { code: error?.code ?? "UPSTREAM_ERROR", message: String(error?.message ?? error) },
+                    });
+                  }
+                  throw error;
+                }
+              }
+            : null,
+          log: (msg) => console.log(`[domain-router] ${msg}`),
+        });
+      }
+
       const task = store.create({ deviceId, question, taskType: routedTaskType });
       context.header("Cache-Control", "no-store");
-      return context.json({ taskId: task.id, status: "uploading", expiresAt: task.expiresAt });
+      return context.json({
+        taskId: task.id,
+        status: "uploading",
+        expiresAt: task.expiresAt,
+        ...(domainScope ? { domainScope } : {}),
+      });
     } catch (error) {
       return createErrorResponse(context, error);
     }

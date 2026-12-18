@@ -45,8 +45,9 @@ export class ProfileCompiler {
     }
   }
 
-  /** writer 用的档案块（指令为主，原文附后防转写失真） */
+  /** writer 用的档案块（指令为主，原文附后防转写失真；空档案返回空字符串） */
   static writerBlock({ directives, source }, rawBrief) {
+    if (!Array.isArray(directives) || directives.length === 0) return "";
     const lines = directives.map((d, i) => `${i + 1}. ${d}`).join("\n");
     const original = source === "compiled" && typeof rawBrief === "string" && rawBrief.trim()
       ? `\n【档案原文（与上面指令一致，以指令为准）】\n${rawBrief.trim()}`

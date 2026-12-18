@@ -8,6 +8,36 @@
 import { extractStats, extractCountedStats } from "./numberCheck.js";
 import { computeGenericComponents } from "./componentComputator.js";
 import { computeGoalComponents } from "./goalComponents.js";
+import { ALL_ANALYSIS_DOMAINS } from "./domainRouter.js";
+
+const VALID_DOMAIN_SET = new Set(ALL_ANALYSIS_DOMAINS);
+
+/** 解析本次事实计算的领域范围：无 requestedDomains 或包含全部 6 域时按全域处理（兼容旧客户端） */
+export function resolveSelectedDomains(snapshot) {
+  const raw = snapshot?.answerTask?.requestedDomains;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return {
+      domains: new Set(ALL_ANALYSIS_DOMAINS),
+      isAll: true,
+      includeCrossDomain: true,
+    };
+  }
+  const picked = raw
+    .filter((d) => typeof d === "string")
+    .map((d) => d.trim().toLowerCase())
+    .filter((d) => VALID_DOMAIN_SET.has(d));
+  if (picked.length === 0 || picked.length >= ALL_ANALYSIS_DOMAINS.length) {
+    return {
+      domains: new Set(ALL_ANALYSIS_DOMAINS),
+      isAll: true,
+      includeCrossDomain: true,
+    };
+  }
+  const domains = new Set(picked);
+  const explicitCross = snapshot?.answerTask?.includeCrossDomain;
+  const includeCrossDomain = domains.size >= 2 && explicitCross !== false;
+  return { domains, isAll: false, includeCrossDomain };
+}
 
 const TZ_OFFSET_MS = 8 * 3600 * 1000;
 const WD = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -569,9 +599,14 @@ function quitJuxtapose(S, name, cur, tw, rows, w, h) {
   S.add(`${name}与相关消费并列（分类或备注含「${kw}」，只并列不推算）：本期记录累计 ${g(tw)} ${h.unit || ""}；同期相关消费 ${related.length} 笔，合计 ${fmt2(total(related))} 元（${related.length > 8 ? "最近 8 笔：" : ""}${shown.map((r) => `${md(r.t)} ${fmt2(r.amount)} 元（${r.category}${r.text ? `，「${r.text}」` : ""}）`).join("、")}）。每笔买了多少，账单里没有记。`);
 }
 
-function counterSection(S, snapshot, w) {
+function counterSection(S, snapshot, w, selectedDomains = null) {
   const spans = monthSpans(snapshot);
-  for (const [dataset, title, unit, isTask] of [["task.daily", "任务", "个", true], ["thought.daily", "想法记录", "条", false]]) {
+  const specs = [
+    ["task", "task.daily", "任务", "个", true],
+    ["thought", "thought.daily", "想法记录", "条", false],
+  ];
+  for (const [domain, dataset, title, unit, isTask] of specs) {
+    if (selectedDomains && !selectedDomains.has(domain)) continue;
     const rows = (snapshot?.datasets?.[dataset]?.rows ?? [])
       .map((r) => ({ ...r, t: Date.parse(r.occurredAt) }))
       .filter((r) => Number.isFinite(r.t));
@@ -771,34 +806,49 @@ function priorityCalibrationSection(S, summary, snapshot) {
   };
 }
 
-function contextSection(S, snapshot, rows) {
-  S.section("其他背景与口径");
+function contextSection(S, snapshot, rows, scope) {
   const datasets = snapshot?.datasets ?? {};
-  if (!Object.keys(datasets).some((k) => k.startsWith("health."))) {
-    S.add("睡眠、步数等健康数据：本次快照没有记录，不能判断。");
+  const allow = (d) => !scope || scope.domains.has(d);
+  const isAll = !scope || scope.isAll;
+  const lines = [];
+  const notes = [];
+
+  if (allow("health") && !Object.keys(datasets).some((k) => k.startsWith("health."))) {
+    lines.push("睡眠、步数等健康数据：本次快照没有记录，不能判断。");
   }
-  const hasGoalFacts = Boolean(snapshot?.goalReview) || Boolean(snapshot?.priorityCalibrationSummary?.activeGoals?.length);
-  if (!hasGoalFacts) {
-    S.add("目标进度：快照里没有目标进度记录，不能判断。");
-  }
-  S.add("预算：快照里没有预算数据，不能说超预算或达成预算。");
-  const midnightManual = rows.filter((r) => !isFixed(r) && r.occurredAt.slice(11, 16) === "00:00").length;
-  const fixedRows = rows.filter(isFixed);
-  if (rows.length) {
-    const manualShare = Math.round((midnightManual / rows.length) * 100);
-    if (manualShare >= 5) S.add(`账单里 ${manualShare}% 的记录时刻是 00:00 整（手动补记的默认时刻），不能据此判断几点花的钱。`);
-    if (fixedRows.length) {
-      const fixedShare = Math.round((fixedRows.length / rows.length) * 100);
-      S.add(`另有 ${fixedShare}% 的账单是固定支出的自动记账（房租、订阅这类周期扣款），不是你手动补记的，时段分析已把它们单独排除。`);
+  if (allow("goal")) {
+    const hasGoalFacts = Boolean(snapshot?.goalReview) || Boolean(snapshot?.priorityCalibrationSummary?.activeGoals?.length);
+    if (!hasGoalFacts) {
+      lines.push("目标进度：快照里没有目标进度记录，不能判断。");
     }
   }
-  for (const r of (datasets["anniversary.events"]?.rows ?? []).slice(0, 3)) {
-    if (r.title) S.add(`纪念日：${r.title} 还有 ${r.daysUntil} 天（${String(r.occurredAt).slice(0, 10)}）。`);
+  if (allow("finance")) {
+    lines.push("预算：快照里没有预算数据，不能说超预算或达成预算。");
+    const midnightManual = rows.filter((r) => !isFixed(r) && r.occurredAt.slice(11, 16) === "00:00").length;
+    const fixedRows = rows.filter(isFixed);
+    if (rows.length) {
+      const manualShare = Math.round((midnightManual / rows.length) * 100);
+      if (manualShare >= 5) lines.push(`账单里 ${manualShare}% 的记录时刻是 00:00 整（手动补记的默认时刻），不能据此判断几点花的钱。`);
+      if (fixedRows.length) {
+        const fixedShare = Math.round((fixedRows.length / rows.length) * 100);
+        lines.push(`另有 ${fixedShare}% 的账单是固定支出的自动记账（房租、订阅这类周期扣款），不是你手动补记的，时段分析已把它们单独排除。`);
+      }
+    }
   }
-  const insights = (datasets["insight.records"]?.rows ?? []).slice(0, 6);
-  if (insights.length) {
-    S.note(`Holo 近期写过的回放标题（背景，不含新数字）：${insights.map((r) => `${String(r.occurredAt).slice(5, 10)}「${r.title}」`).join("；")}`);
+  if (isAll) {
+    for (const r of (datasets["anniversary.events"]?.rows ?? []).slice(0, 3)) {
+      if (r.title) lines.push(`纪念日：${r.title} 还有 ${r.daysUntil} 天（${String(r.occurredAt).slice(0, 10)}）。`);
+    }
+    const insights = (datasets["insight.records"]?.rows ?? []).slice(0, 6);
+    if (insights.length) {
+      notes.push(`Holo 近期写过的回放标题（背景，不含新数字）：${insights.map((r) => `${String(r.occurredAt).slice(5, 10)}「${r.title}」`).join("；")}`);
+    }
   }
+
+  if (!lines.length && !notes.length) return;
+  S.section("其他背景与口径");
+  for (const line of lines) S.add(line);
+  for (const note of notes) S.note(note);
 }
 
 /** 目标复盘：habit.daily 只保留目标关联的习惯（快照按数据集装载，会带进无关习惯） */
@@ -819,35 +869,57 @@ export function computeFactSheet(rawSnapshot) {
   // 2026-11-20 报告改版：组件与事实同一次计算（目标复盘走目标组件，其余走通用组件）
   const goal = rawSnapshot?.goalReview ? computeGoalComponents(rawSnapshot, w) : null;
   const snapshot = goal ? scopeSnapshotToGoal(rawSnapshot, goal.relatedHabitNames) : rawSnapshot;
+  const scope = goal
+    ? { domains: new Set(ALL_ANALYSIS_DOMAINS), isAll: false, includeCrossDomain: false }
+    : resolveSelectedDomains(snapshot);
   const S = new Sheet();
-  const today = localDate(w.genMs);
   S.header(`分析范围：${ymd(w.startMs)} ${localDate(w.startMs).toISOString().slice(11, 16)} 至 ${ymd(w.endMs)} ${localDate(w.endMs).toISOString().slice(11, 16)}（${w.label}，约 ${Math.round((w.endMs - w.startMs) / 86400_000)} 天）。${w.hasPrev ? `「上期」= 紧挨着的前一段同样长度：${ymd(w.prevStartMs)} 至 ${ymd(w.startMs - 1)}。` : "本题没有指定时间，范围是快照全部数据，不做上期对比。"}今天是 ${ymd(w.genMs)}（${weekday(w.genMs)}）。`);
-  const rows = financeRows(snapshot);
+  const rows = scope.domains.has("finance") ? financeRows(snapshot) : [];
   const firstFinMs = rows.length ? Math.min(...rows.map((r) => r.t)) : NaN;
   const noPrevRecords = w.hasPrev && rows.length > 0 && firstFinMs >= w.startMs;
   const wFin = { ...w, firstFinMs, noPrevRecords, hasPrev: w.hasPrev && !noPrevRecords };
-  financeSection(S, snapshot, rows, wFin);
-  projectSection(S, snapshot, rows);
-  historySection(S, snapshot, rows, wFin);
+
+  if (scope.domains.has("finance")) {
+    financeSection(S, snapshot, rows, wFin);
+    projectSection(S, snapshot, rows);
+    historySection(S, snapshot, rows, wFin);
+  }
   // 快照自带的 crossDomainCheckup/financeEvidenceLedger 台账刻意不进清单：
   // 台账按 29 天窗、清单按问句冻结窗，两套数字同页会让模型混用口径（评测实锤）；
   // 习惯的每周目标语义因此退化为按天折算，与实验验证配置一致。台账仍随快照留存。
-  habitSection(S, snapshot, w, rows, false);
-  counterSection(S, snapshot, w);
-  comovementSection(S, snapshot, w);
-  healthSection(S, snapshot, w);
-  const priorityCalibration = priorityCalibrationSection(S, snapshot?.priorityCalibrationSummary, snapshot);
-  contextSection(S, snapshot, rows);
-  const comp = goal ?? computeGenericComponents(snapshot, w);
+  if (scope.domains.has("habit")) {
+    habitSection(S, snapshot, w, rows, false);
+  }
+  if (scope.domains.has("task") || scope.domains.has("thought")) {
+    counterSection(S, snapshot, w, scope.domains);
+  }
+  if (scope.includeCrossDomain && scope.domains.size >= 2) {
+    comovementSection(S, snapshot, w);
+  }
+  if (scope.domains.has("health")) {
+    healthSection(S, snapshot, w);
+  }
+  const priorityCalibration = (scope.isAll || scope.domains.has("goal"))
+    ? priorityCalibrationSection(S, snapshot?.priorityCalibrationSummary, snapshot)
+    : null;
+  contextSection(S, snapshot, rows, scope);
+  const comp = goal ?? computeGenericComponents(snapshot, wFin, { selectedDomains: scope.domains });
   if (comp.factLines.length) {
     S.section(goal ? "目标复盘（程序计算；报告会把这些数字画成组件，正文与组件同源）" : "图表数据（程序计算；报告会把这些数字画成组件，正文与组件同源）");
     for (const line of comp.factLines) S.add(line);
   }
+  const domainList = [...scope.domains];
   return {
     ...S.build(),
     window: w,
     components: comp.components,
     goal: goal ? { title: goal.goalTitle, skeleton: goal.skeleton } : null,
     priorityCalibration,
+    scope: {
+      domains: domainList,
+      isAll: scope.isAll,
+      isSingleDomain: !goal && domainList.length === 1,
+      includeCrossDomain: scope.includeCrossDomain,
+    },
   };
 }
