@@ -73,6 +73,57 @@ final class HoloChartRenderSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testRenderReportChartComponentsWithNonFiniteValuesToPNG() throws {
+        let trendNormal = ReportTrendLineView(trend: .init(
+            title: "近 4 月支出",
+            unit: "元",
+            points: [
+                .init(label: "9月", value: 3200),
+                .init(label: "10月", value: 2850),
+                .init(label: "11月", value: 4100),
+                .init(label: "12月", value: 3600)
+            ],
+            planStart: 3000,
+            planEnd: 3500,
+            highlightFrom: 2,
+            highlightLabel: "近两月",
+            caption: "较上月回落"
+        ))
+        try render(trendNormal, size: CGSize(width: 390, height: 240), to: "/tmp/holo-report-trend.png", minBytes: 5_000)
+
+        let trendNonFinite = ReportTrendLineView(trend: .init(
+            title: "含异常值趋势",
+            unit: "元",
+            points: [
+                .init(label: "9月", value: 1200),
+                .init(label: "10月", value: .nan),
+                .init(label: "11月", value: .infinity),
+                .init(label: "12月", value: 1800)
+            ],
+            planStart: .nan,
+            planEnd: nil,
+            highlightFrom: 2,
+            highlightLabel: nil,
+            caption: "异常点应被过滤"
+        ))
+        try render(trendNonFinite, size: CGSize(width: 390, height: 240), to: "/tmp/holo-report-trend-nonfinite.png", minBytes: 4_000)
+
+        let barSeries = ReportBarSeriesView(series: .init(
+            title: "主要支出分类",
+            unit: "元",
+            bars: [
+                .init(label: "餐饮", value: 1450),
+                .init(label: "交通", value: .nan),
+                .init(label: "居住", value: 3200),
+                .init(label: "购物", value: 890)
+            ],
+            highlightFrom: 2,
+            caption: "居住占比最高"
+        ))
+        try render(barSeries, size: CGSize(width: 390, height: 230), to: "/tmp/holo-report-bar.png", minBytes: 5_000)
+    }
+
+    @MainActor
     private func render<V: View>(_ view: V, size: CGSize, to path: String, minBytes: Int = 10_000) throws {
         // 显式浅色环境 + 垫白底：ImageRenderer 默认透明底（PNG 透明被读成黑底/灰字发糊）
         let renderer = ImageRenderer(content:

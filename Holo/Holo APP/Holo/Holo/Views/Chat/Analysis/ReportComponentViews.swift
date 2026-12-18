@@ -261,14 +261,14 @@ struct ReportTrendLineView: View {
     var body: some View {
         ReportComponentStyle.card {
             VStack(alignment: .leading, spacing: 8) {
-                ReportFigureHeader(title: trend.title, unit: trend.unit, showsPlanLegend: trend.planStart != nil)
+                ReportFigureHeader(title: trend.title, unit: trend.unit, showsPlanLegend: trend.planStart?.isFinite == true)
                 Chart {
                     if let from = trend.highlightFrom, from < trend.points.count {
                         RectangleMark(xStart: .value("起", Double(from) - 0.5),
                                       xEnd: .value("止", Double(trend.points.count) - 0.5))
                             .foregroundStyle(ReportComponentStyle.amber.opacity(0.10))
                     }
-                    if let planStart = trend.planStart, let planEnd = trend.planEnd, trend.points.count > 1 {
+                    if let planStart = trend.planStart, planStart.isFinite, let planEnd = trend.planEnd, planEnd.isFinite, trend.points.count > 1 {
                         LineMark(x: .value("序", 0.0), y: .value("计划", planStart), series: .value("线", "plan"))
                             .foregroundStyle(Color.holoTextSecondary.opacity(0.6))
                             .lineStyle(StrokeStyle(lineWidth: 1.3, dash: [4, 4]))
@@ -277,14 +277,17 @@ struct ReportTrendLineView: View {
                             .lineStyle(StrokeStyle(lineWidth: 1.3, dash: [4, 4]))
                     }
                     ForEach(Array(trend.points.enumerated()), id: \.offset) { index, point in
-                        LineMark(x: .value("序", Double(index)), y: .value("值", point.value), series: .value("线", "actual"))
-                            .foregroundStyle(Color.holoPrimary)
-                            .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                        PointMark(x: .value("序", Double(index)), y: .value("值", point.value))
-                            .foregroundStyle(Color.holoPrimary)
-                            .symbolSize(index == trend.points.count - 1 ? 46 : 22)
+                        if point.value.isFinite {
+                            LineMark(x: .value("序", Double(index)), y: .value("值", point.value), series: .value("线", "actual"))
+                                .foregroundStyle(Color.holoPrimary)
+                                .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                            PointMark(x: .value("序", Double(index)), y: .value("值", point.value))
+                                .foregroundStyle(Color.holoPrimary)
+                                .symbolSize(index == trend.points.count - 1 ? 46 : 22)
+                        }
                     }
                 }
+                .transaction { $0.animation = nil }
                 .chartYScale(domain: yDomain)
                 .chartXScale(domain: -0.5...(Double(max(trend.points.count, 1)) - 0.5))
                 .chartXAxis {
@@ -318,7 +321,7 @@ struct ReportTrendLineView: View {
     }
 
     private var yDomain: ClosedRange<Double> {
-        let values = trend.points.map(\.value) + [trend.planStart, trend.planEnd].compactMap { $0 }
+        let values = (trend.points.map(\.value) + [trend.planStart, trend.planEnd].compactMap { $0 }).filter(\.isFinite)
         guard let low = values.min(), let high = values.max() else { return 0...1 }
         let pad = max((high - low) * 0.15, 0.5)
         return (low - pad)...(high + pad)
@@ -334,16 +337,19 @@ struct ReportBarSeriesView: View {
                 ReportFigureHeader(title: series.title, unit: series.unit, showsPlanLegend: false)
                 Chart {
                     ForEach(Array(series.bars.enumerated()), id: \.offset) { index, bar in
-                        BarMark(x: .value("期", bar.label), y: .value("值", bar.value), width: .ratio(0.55))
-                            .foregroundStyle(isHighlighted(index) ? ReportComponentStyle.amber : Color.holoPrimary.opacity(0.85))
-                            .cornerRadius(4)
-                            .annotation(position: .top, spacing: 3) {
-                                Text(ReportProgressView.format(bar.value))
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(.holoTextSecondary)
-                            }
+                        if bar.value.isFinite {
+                            BarMark(x: .value("期", bar.label), y: .value("值", bar.value), width: .ratio(0.55))
+                                .foregroundStyle(isHighlighted(index) ? ReportComponentStyle.amber : Color.holoPrimary.opacity(0.85))
+                                .cornerRadius(4)
+                                .annotation(position: .top, spacing: 3) {
+                                    Text(ReportProgressView.format(bar.value))
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundColor(.holoTextSecondary)
+                                }
+                        }
                     }
                 }
+                .transaction { $0.animation = nil }
                 .chartYAxis(.hidden)
                 .frame(height: 140)
                 ReportFigureCaption(text: series.caption)
