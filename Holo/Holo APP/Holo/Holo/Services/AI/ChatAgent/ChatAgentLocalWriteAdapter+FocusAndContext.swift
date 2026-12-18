@@ -39,9 +39,15 @@ extension ChatAgentLocalWriteAdapter {
             FocusEngine.shared.giveUp()
             return applied(action: action, summary: "已结束本次专注计时")
         case "begin_rest":
+            guard case .focusFinished = FocusEngine.shared.stage else {
+                return notFound(action: action, message: "当前没有刚结束可进入休息的专注计时。")
+            }
             FocusEngine.shared.beginRest()
             return applied(action: action, summary: "已进入休息倒计时")
         case "finish_focus":
+            if case .idle = FocusEngine.shared.stage {
+                return notFound(action: action, message: "当前没有进行中或待结算的专注计时。")
+            }
             FocusEngine.shared.finishAll()
             return applied(action: action, summary: "已结束本轮专注与休息")
         case "delete_focus_session":

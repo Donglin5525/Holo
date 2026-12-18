@@ -135,7 +135,13 @@ struct ChatThinkingCapsuleView: View {
         case .running:
             HoloThinkingDotMatrix(animate: !reduceMotion && scenePhase == .active)
         case .completed:
-            statusCircle(bg: Color.holoSuccessLight, fg: Color.holoToolSuccess, symbol: "checkmark")
+            if trace.steps.contains(where: { $0.state == .failed }) {
+                statusCircle(bg: Color.holoErrorLight, fg: Color.holoToolError, symbol: "exclamationmark")
+            } else if !trace.steps.isEmpty && trace.steps.allSatisfy({ $0.detail == "等待确认" || $0.detail == "已有进行中专注" }) {
+                statusCircle(bg: Color.holoToolInset, fg: Color.holoToolTextSecondary, symbol: "ellipsis")
+            } else {
+                statusCircle(bg: Color.holoSuccessLight, fg: Color.holoToolSuccess, symbol: "checkmark")
+            }
         case .stopped, .failed:
             statusCircle(bg: Color.holoErrorLight, fg: Color.holoToolError, symbol: "xmark")
         }

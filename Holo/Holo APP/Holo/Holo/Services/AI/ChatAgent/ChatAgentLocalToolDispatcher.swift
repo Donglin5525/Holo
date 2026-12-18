@@ -2033,10 +2033,23 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         }
 
         let status = (json["status"] as? String)?.lowercased() ?? "ok"
+        let isWriteTool = toolCall.function.name != ChatAgentToolName.queryLifeData.rawValue
+            && toolCall.function.name != ChatAgentToolName.launchDeepAnalysis.rawValue
         let failed = (status == "error")
+            || (isWriteTool && (status == "needs_clarification" || status == "not_found"))
 
         var detail: String?
-        if domainLabel == "账单",
+        if status == "needs_clarification" {
+            detail = "需补充信息"
+        } else if isWriteTool && status == "not_found" {
+            detail = "未找到"
+        } else if status == "awaiting_user_confirmation" || status == "pending_confirmation" {
+            detail = "等待确认"
+        } else if status == "already_running" {
+            detail = "已有进行中专注"
+        } else if status == "error" {
+            detail = "未完成"
+        } else if domainLabel == "账单",
            let txCount = (json["transactions_total_count"] as? Int) ?? (json["expense_count"] as? Int) {
             let excludedCount = (json["excluded_count"] as? Int) ?? 0
             if txCount == 0 && excludedCount == 0 {
@@ -2065,7 +2078,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         }
 
         var dataSource: ChatThinkingDataSource?
-        if let domainLabel, domainLabel != "记忆", domainLabel != "深度分析", !failed {
+        if !isWriteTool, let domainLabel, domainLabel != "记忆", domainLabel != "深度分析", !failed {
             let scopeText = readableScopeLabel(from: toolCall)
             let summaryParts = [scopeText, detail].compactMap { $0 }.filter { !$0.isEmpty }
             let summary = summaryParts.isEmpty ? "已查询" : summaryParts.joined(separator: " · ")
@@ -2083,7 +2096,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             stepDetail: detail,
             dataSource: dataSource,
             recalledMemories: output.recalledMemories,
-            isError: failed
+            isError: failed,
+            didApplyWrite: output.didApplyWrite || (isWriteTool && status == "applied")
         )
     }
 

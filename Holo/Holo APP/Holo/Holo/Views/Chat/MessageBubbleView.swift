@@ -564,7 +564,8 @@ struct MessageBubbleView: View {
                singleCard == nil,
                flexibleQueryCard == nil,
                !hasAnalysisCards,
-               !message.isQueryAnalysis {
+               !message.isQueryAnalysis,
+               (message.executionBatch?.items.contains(where: \.didExecute) ?? true) {
                 intentTag(intent)
             }
         }

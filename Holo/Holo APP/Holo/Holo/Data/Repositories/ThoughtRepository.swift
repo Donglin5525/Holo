@@ -436,7 +436,7 @@ class ThoughtRepository {
     /// 与模块清空共用同一套展示/恢复/过期清理链路。
     /// - Parameter id: 想法 ID
     func delete(_ id: UUID) throws {
-        guard let thought = try fetchById(id) else {
+        guard let thought = try fetchByIdInternal(id), thought.deletedAt == nil, !thought.isSoftDeleted else {
             throw ThoughtError.notFound
         }
 

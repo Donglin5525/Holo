@@ -68,6 +68,8 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
     let recalledMemories: [ChatThinkingMemoryRef]
     /// 本步工具是否执行失败
     let isError: Bool
+    /// 写操作工具是否实际完成了持久化写入
+    let didApplyWrite: Bool
 
     init(
         modelResultJSON: String,
@@ -80,7 +82,8 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
         stepDetail: String? = nil,
         dataSource: ChatThinkingDataSource? = nil,
         recalledMemories: [ChatThinkingMemoryRef] = [],
-        isError: Bool = false
+        isError: Bool = false,
+        didApplyWrite: Bool = false
     ) {
         self.modelResultJSON = modelResultJSON
         self.paperCard = paperCard
@@ -93,6 +96,7 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
         self.dataSource = dataSource
         self.recalledMemories = recalledMemories
         self.isError = isError
+        self.didApplyWrite = didApplyWrite
     }
 }
 
@@ -150,6 +154,8 @@ nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
     case dangerConfirm(ChatAgentDangerConfirmPayload)
     /// 深度分析触发信号（由 UI 按 explicitRequest 决定直启或弹确认卡）
     case deepAnalysisTrigger(ChatAgentDeepAnalysisTrigger)
+    /// 写工具执行结果反馈（区分是否真实持久化）
+    case writeToolResolved(applied: Bool)
     /// 云端流式自然人话增量
     case textDelta(String)
     /// 整轮对话正常收口
@@ -230,6 +236,21 @@ final class ChatAgentRuntime: Sendable {
                     conversation.append(.user("【系统核验失败】你刚才没有发起任何工具调用，用户的数据并未写入数据库。请立即针对用户的上一条输入调用对应的写工具（manage_finance / manage_tasks / manage_life_records）完成实际落库，严禁仅口头回复已记录或已完成。"))
                     continue
                 }
+                if executedToolCallIDs.isEmpty,
+                   !hasExecutedWriteTool,
+                   !hasAttemptedHallucinationRecovery,
+                   roundsUsed <= maxToolRounds,
+                   Self.looksLikeRepeatedQuestionAfterConfirmation(
+                    userInput: userInput,
+                    candidateText: candidateText,
+                    conversation: conversation
+                   ) {
+                    hasAttemptedHallucinationRecovery = true
+                    await onEvent(.resetTextForNextRound)
+                    conversation.append(.assistant(candidateText))
+                    conversation.append(.user("【系统核验提示】用户刚刚回复了确认，但你没有调用任何工具。请直接结合上下文调用对应工具完成操作，不要在未调用工具的情况下重复提问。"))
+                    continue
+                }
                 let finalText = roundOutcome.textContent.isEmpty ? accumulatedFinalText : roundOutcome.textContent
                 await onEvent(.completed(finalText: finalText, roundsUsed: roundsUsed))
                 return finalText
@@ -290,6 +311,7 @@ final class ChatAgentRuntime: Sendable {
                 cachedOutputsByID[call.id] = output
                 if Self.writeToolNames.contains(call.function.name) {
                     hasExecutedWriteTool = true
+                    await onEvent(.writeToolResolved(applied: output.didApplyWrite || output.writtenAction != nil))
                 }
 
                 await onEvent(.toolCallFinished(
@@ -351,6 +373,44 @@ final class ChatAgentRuntime: Sendable {
             "已将", "已把", "已帮你把", "已为你把", "已打卡", "已完成打卡", "已保存"
         ]
         return claimTokens.contains(where: { trimmed.contains($0) })
+    }
+
+    /// 检测「用户回复确认词后，模型 0 工具调用并重复反问」的死循环。
+    static func looksLikeRepeatedQuestionAfterConfirmation(
+        userInput: String,
+        candidateText: String,
+        conversation: [ChatAgentMessageDTO]
+    ) -> Bool {
+        let userTrimmed = userInput.trimmingCharacters(in: CharacterSet(charactersIn: "。！!.,，？? \t\n"))
+        guard !userTrimmed.isEmpty, userTrimmed.count <= 12 else { return false }
+        let confirmPrefixes = ["是的", "对的", "好", "好的", "确认", "没错", "嗯", "行", "可以", "记上", "对"]
+        let isConfirm = confirmPrefixes.contains(where: {
+            userTrimmed == $0
+                || userTrimmed.hasPrefix("\($0)，")
+                || userTrimmed.hasPrefix("\($0),")
+                || userTrimmed.hasPrefix("\($0) ")
+        })
+        guard isConfirm else { return false }
+
+        let candidateTrimmed = candidateText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !candidateTrimmed.isEmpty, candidateTrimmed.count <= 120,
+              candidateTrimmed.contains("？") || candidateTrimmed.contains("?") else {
+            return false
+        }
+
+        guard let lastAssistant = conversation.dropLast().last(where: { $0.role == "assistant" })?.content?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              lastAssistant.hasSuffix("？") || lastAssistant.hasSuffix("?") || lastAssistant.contains("？") else {
+            return false
+        }
+        let actionTokens = [
+            "记录", "记上", "记下", "记账", "记到", "帮你记", "为你记",
+            "删除", "删掉", "修改", "改成", "创建", "新建",
+            "打卡", "补卡", "补记", "转账", "退款", "开启",
+            "设置", "更新", "暂停", "恢复", "归档", "取消",
+            "遗忘", "停用", "更正", "延期", "完成",
+        ]
+        return actionTokens.contains(where: { lastAssistant.contains($0) })
     }
 
     /// 同轮去重：相同工具名 + 相同参数的重复调用只保留第一条

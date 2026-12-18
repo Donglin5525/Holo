@@ -14,12 +14,13 @@ import CoreData
 extension ChatAgentLocalWriteAdapter {
 
     @MainActor
-    static func handleManageFinance(args: [String: Any]) async -> ChatAgentToolExecutionOutput {
+    static func handleManageFinance(args: [String: Any], originalInput: String? = nil) async -> ChatAgentToolExecutionOutput {
         let action = ((args["action"] as? String) ?? "").lowercased()
+        FinanceRepository.shared.setup()
 
         switch action {
         case "record_expense", "record_income":
-            return await handleRecordExpenseOrIncome(action: action, args: args)
+            return await handleRecordExpenseOrIncome(action: action, args: args, originalInput: originalInput)
         case "record_transfer":
             return handleRecordTransfer(args: args)
         case "record_refund":
@@ -30,7 +31,7 @@ extension ChatAgentLocalWriteAdapter {
             return await handleDeleteTransaction(args: args)
         case "set_budget":
             let fields = buildManageFinanceFields(action: action, args: args)
-            return await routeThroughIntentRouter(intent: .setBudget, fields: fields, action: action)
+            return await routeThroughIntentRouter(intent: .setBudget, fields: fields, action: action, originalInput: originalInput)
         case "delete_budget":
             return handleDeleteBudget(args: args)
         case "reconcile_account":
@@ -51,10 +52,10 @@ extension ChatAgentLocalWriteAdapter {
     // MARK: - 记支出 / 记收入（复用 IntentRouter 并补充标签）
 
     @MainActor
-    private static func handleRecordExpenseOrIncome(action: String, args: [String: Any]) async -> ChatAgentToolExecutionOutput {
+    private static func handleRecordExpenseOrIncome(action: String, args: [String: Any], originalInput: String? = nil) async -> ChatAgentToolExecutionOutput {
         let intent: AIIntent = (action == "record_income") ? .recordIncome : .recordExpense
         let fields = buildManageFinanceFields(action: action, args: args)
-        let output = await routeThroughIntentRouter(intent: intent, fields: fields, action: action)
+        let output = await routeThroughIntentRouter(intent: intent, fields: fields, action: action, originalInput: originalInput)
 
         let tags = parseStringArray(args["tags"])
         if !tags.isEmpty,
@@ -135,7 +136,7 @@ extension ChatAgentLocalWriteAdapter {
         if matched.isEmpty {
             return notFound(action: "record_refund", message: "近 90 天内未找到匹配「\(kw)」的原支出账单，无法关联退款。")
         }
-        if matched.count > 1 && !kw.isEmpty {
+        if matched.count > 1 {
             let samples = matched.prefix(5).map { formatTxSummary($0) }
             return needsClarification(
                 action: "record_refund",
@@ -344,8 +345,10 @@ extension ChatAgentLocalWriteAdapter {
         let catName = (args["category"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let targetBudget: Budget?
-        if let catName, !catName.isEmpty,
-           let cat = matchFinanceCategory(named: catName, type: .expense) {
+        if let catName, !catName.isEmpty {
+            guard let cat = matchFinanceCategory(named: catName, type: .expense) else {
+                return notFound(action: "delete_budget", message: "未找到支出分类「\(catName)」，未删除任何预算。")
+            }
             targetBudget = repo.getCategoryBudget(forAccount: account.id, categoryId: cat.id, period: period)
         } else {
             targetBudget = repo.getTotalBudget(forAccount: account.id, period: period)
@@ -735,7 +738,8 @@ extension ChatAgentLocalWriteAdapter {
             start = calendar.date(byAdding: .day, value: -90, to: now) ?? now
             end = now
         }
-        let recent = (try? await FinanceRepository.shared.getTransactions(from: start, to: end)) ?? []
+        let recent = ((try? await FinanceRepository.shared.getTransactions(from: start, to: end)) ?? [])
+            .sorted { $0.date > $1.date }
         let lowerKw = keyword.lowercased()
         return recent.filter { tx in
             if expenseOnly && tx.transactionType != .expense { return false }

@@ -1671,6 +1671,244 @@ private struct StubLifeDataProvider: ChatAgentLifeDataProviding {
         )
     }
 
+    func testBuildManageLifeRecordsFieldsMapsLogMetricTargetHintAndUnit() {
+        let logWithTitle = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "log_metric_value",
+            args: [
+                "title": "戒烟",
+                "value": NSNumber(value: 5),
+                "unit": " 根 ",
+            ]
+        )
+        XCTAssertEqual(logWithTitle["targetHint"], "戒烟")
+        XCTAssertEqual(logWithTitle["habitName"], "戒烟")
+        XCTAssertEqual(logWithTitle["value"], "5")
+        XCTAssertEqual(logWithTitle["unit"], "根")
+
+        let logWithKeyword = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "log_metric_value",
+            args: [
+                "target_keyword": " 跑步 ",
+                "value": NSNumber(value: 3.5),
+            ]
+        )
+        XCTAssertEqual(logWithKeyword["targetHint"], "跑步")
+        XCTAssertEqual(logWithKeyword["habitName"], "跑步")
+
+        let weightDefaultUnit = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "record_weight",
+            args: ["value": NSNumber(value: 72.5)]
+        )
+        XCTAssertEqual(weightDefaultUnit["unit"], "kg")
+
+        let weightExplicitUnit = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "record_weight",
+            args: ["value": NSNumber(value: 145), "unit": "市斤"]
+        )
+        XCTAssertEqual(weightExplicitUnit["unit"], "市斤")
+    }
+
+    func testStickUnitAliasesConvertOneToOneWithoutMixingOtherDimensions() {
+        XCTAssertEqual(HoloQuantityUnit.factor(from: "根", to: "支"), 1)
+        XCTAssertEqual(HoloQuantityUnit.factor(from: "支", to: "根"), 1)
+        XCTAssertNil(HoloQuantityUnit.factor(from: "根", to: "个"))
+        XCTAssertNil(HoloQuantityUnit.factor(from: "包", to: "支"))
+    }
+
+    func testAIExecutionItemDidExecuteRequiresPersistedEntityForLogMetricValue() {
+        let missingEntity = AIExecutionItem(
+            id: "1",
+            parseItemId: "p1",
+            intent: .logMetricValue,
+            status: .success,
+            summaryText: "请补充数值",
+            renderData: ["value": "5"],
+            linkedEntityType: nil,
+            linkedEntityId: nil,
+            errorText: nil
+        )
+        XCTAssertFalse(missingEntity.didExecute)
+
+        let persisted = AIExecutionItem(
+            id: "2",
+            parseItemId: "p2",
+            intent: .logMetricValue,
+            status: .success,
+            summaryText: "已记录 5 支",
+            renderData: ["value": "5"],
+            linkedEntityType: "habit",
+            linkedEntityId: UUID().uuidString,
+            errorText: nil
+        )
+        XCTAssertTrue(persisted.didExecute)
+    }
+
+    @MainActor
+    func testWriteAdapterNeverClaimsAppliedWhenNumericLogTargetMissingOrValueUnverified() async throws {
+        let missingTargetCall = ChatAgentToolCall(
+            id: "log_missing_target",
+            name: "manage_life_records",
+            arguments: #"{"action":"log_metric_value","title":"不存在的数值习惯_xyz_999","value":5}"#
+        )
+        let missingOutput = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "log_metric_value", "title": "不存在的数值习惯_xyz_999", "value": 5],
+            toolCall: missingTargetCall,
+            originalInput: "记一下，今天做了5次不存在的数值习惯_xyz_999"
+        )
+        let missingData = try XCTUnwrap(missingOutput.modelResultJSON.data(using: .utf8))
+        let missingJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: missingData) as? [String: Any])
+        XCTAssertNotEqual(missingJSON["status"] as? String, "applied")
+        XCTAssertEqual(missingJSON["persisted"] as? Bool, false)
+        XCTAssertNil(missingOutput.writtenAction)
+
+        let checkInMissingCall = ChatAgentToolCall(
+            id: "checkin_missing_target",
+            name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit","title":"不存在的打卡习惯_xyz_999","value":5}"#
+        )
+        let checkInMissingOutput = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": "不存在的打卡习惯_xyz_999", "value": 5],
+            toolCall: checkInMissingCall,
+            originalInput: "今天不存在的打卡习惯_xyz_999 5"
+        )
+        let checkInData = try XCTUnwrap(checkInMissingOutput.modelResultJSON.data(using: .utf8))
+        let checkInJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: checkInData) as? [String: Any])
+        XCTAssertNotEqual(checkInJSON["status"] as? String, "applied")
+        XCTAssertEqual(checkInJSON["persisted"] as? Bool, false)
+        XCTAssertNil(checkInMissingOutput.writtenAction)
+    }
+
+    @MainActor
+    func testNumericHabitEndToEndCheckInLogMetricAndConfirmationFlow() async throws {
+        let habitRepo = HabitRepository.shared
+        habitRepo.setup()
+        let uniqueName = "戒烟_测试_\(UUID().uuidString.prefix(6))"
+        let habit = try habitRepo.createHabit(
+            name: uniqueName,
+            icon: "hand.raised",
+            color: "#3B82F6",
+            type: .numeric,
+            frequency: .daily,
+            targetValue: 0,
+            unit: "支",
+            isBadHabit: true
+        )
+        defer { try? habitRepo.deleteHabit(habit) }
+
+        // 1. 单轮 check_in_habit：原文含「五根」，习惯单位「支」，应一次性成功落库
+        let checkInCall = ChatAgentToolCall(
+            id: "ci_1",
+            name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit"}"#
+        )
+        let out1 = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": uniqueName, "value": 5],
+            toolCall: checkInCall,
+            originalInput: "记一下，今天抽了五根烟"
+        )
+        let json1 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out1.modelResultJSON.data(using: .utf8))) as? [String: Any])
+        XCTAssertEqual(json1["status"] as? String, "applied")
+        XCTAssertEqual(json1["persisted"] as? Bool, true)
+        XCTAssertNotNil(out1.writtenAction)
+
+        // 2. 单轮 log_metric_value（只传 title）：同样应一次性成功落库
+        let logCall = ChatAgentToolCall(
+            id: "lm_1",
+            name: "manage_life_records",
+            arguments: #"{"action":"log_metric_value"}"#
+        )
+        let out2 = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "log_metric_value", "title": uniqueName, "value": 3],
+            toolCall: logCall,
+            originalInput: "刚才又抽了3根"
+        )
+        let json2 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out2.modelResultJSON.data(using: .utf8))) as? [String: Any])
+        XCTAssertEqual(json2["status"] as? String, "applied")
+        XCTAssertEqual(json2["persisted"] as? Bool, true)
+        XCTAssertNotNil(out2.writtenAction)
+
+        // 3. 多轮确认「是的」且结构化参数携带明确数值 10：经 fallback 落库成功
+        let confirmCall = ChatAgentToolCall(
+            id: "ci_confirm",
+            name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit"}"#
+        )
+        let out3 = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": uniqueName, "value": 10],
+            toolCall: confirmCall,
+            originalInput: "是的"
+        )
+        let json3 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out3.modelResultJSON.data(using: .utf8))) as? [String: Any])
+        XCTAssertEqual(json3["status"] as? String, "applied")
+        XCTAssertEqual(json3["persisted"] as? Bool, true)
+        XCTAssertNotNil(out3.writtenAction)
+
+        // 4. 缺数值的模糊输入「今天抽烟了」：必须返回 needs_clarification 且 writtenAction == nil
+        let missingValCall = ChatAgentToolCall(
+            id: "ci_missing_val",
+            name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit"}"#
+        )
+        let out4 = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": uniqueName],
+            toolCall: missingValCall,
+            originalInput: "今天抽烟了"
+        )
+        let json4 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out4.modelResultJSON.data(using: .utf8))) as? [String: Any])
+        XCTAssertEqual(json4["status"] as? String, "needs_clarification")
+        XCTAssertEqual(json4["persisted"] as? Bool, false)
+        XCTAssertNil(out4.writtenAction)
+
+        let todayRecords = habitRepo.records(for: habit, on: Date())
+        XCTAssertEqual(todayRecords.count, 3)
+        let total = todayRecords.compactMap(\.valueDouble).reduce(0, +)
+        XCTAssertEqual(total, 18, accuracy: 0.001)
+    }
+
+    func testWriteToolDispatcherMarksClarificationNotFoundAndErrorAsFailedTrace() async {
+        let clarifDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
+            ChatAgentToolExecutionOutput(
+                modelResultJSON: #"{"status":"needs_clarification","action":"log_metric_value","persisted":false,"message":"请补充数值"}"#
+            )
+        }
+        let clarifOut = await clarifDispatcher.execute(
+            toolCall: ChatAgentToolCall(id: "w1", name: "manage_life_records", arguments: #"{"action":"log_metric_value"}"#)
+        )
+        XCTAssertTrue(clarifOut.isError)
+        XCTAssertEqual(clarifOut.stepDetail, "需补充信息")
+        XCTAssertNil(clarifOut.dataSource)
+
+        let notFoundDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
+            ChatAgentToolExecutionOutput(
+                modelResultJSON: #"{"status":"not_found","action":"delete_habit","matched_count":0,"message":"未找到"}"#
+            )
+        }
+        let notFoundOut = await notFoundDispatcher.execute(
+            toolCall: ChatAgentToolCall(id: "w2", name: "manage_life_records", arguments: #"{"action":"delete_habit"}"#)
+        )
+        XCTAssertTrue(notFoundOut.isError)
+        XCTAssertEqual(notFoundOut.stepDetail, "未找到")
+        XCTAssertNil(notFoundOut.dataSource)
+
+        let errorDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
+            ChatAgentToolExecutionOutput(
+                modelResultJSON: #"{"status":"error","action":"check_in_habit","message":"失败"}"#
+            )
+        }
+        let errorOut = await errorDispatcher.execute(
+            toolCall: ChatAgentToolCall(id: "w3", name: "manage_life_records", arguments: #"{"action":"check_in_habit"}"#)
+        )
+        XCTAssertTrue(errorOut.isError)
+        XCTAssertEqual(errorOut.stepDetail, "未完成")
+        XCTAssertNil(errorOut.dataSource)
+    }
+
 }
 
 // MARK: - Test Doubles
@@ -1730,5 +1968,891 @@ private final class LockedBox<T>: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return value
+    }
+}
+
+// MARK: - 全链路端到端模拟与回归测试（ChatAgentRuntime → Dispatcher → WriteAdapter → IntentRouter/Repo → History）
+
+final class ChatAgentEndToEndRegressionTests: XCTestCase {
+
+    override func setUp() async throws {
+        try await super.setUp()
+        await CoreDataStack.shared.waitUntilReady()
+    }
+
+    // MARK: - 1. 工具 Schema 完整性
+
+    func testAllToolParametersHaveNonEmptyDescriptionsAndConfirmedExists() throws {
+        let data = try JSONEncoder().encode(ChatAgentToolCatalog.allTools)
+        let arr = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertEqual(arr.count, 6)
+
+        var toolsByName: [String: [String: [String: Any]]] = [:]
+        for tool in arr {
+            let fn = try XCTUnwrap(tool["function"] as? [String: Any])
+            let name = try XCTUnwrap(fn["name"] as? String)
+            let params = try XCTUnwrap(fn["parameters"] as? [String: Any])
+            let props = try XCTUnwrap(params["properties"] as? [String: [String: Any]])
+            XCTAssertFalse(props.isEmpty, "工具 \(name) 不应缺少参数")
+            for (propName, propSchema) in props {
+                let desc = (propSchema["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                XCTAssertFalse(desc.isEmpty, "工具 \(name) 的参数 \(propName) 缺少 description")
+            }
+            toolsByName[name] = props
+        }
+
+        XCTAssertNotNil(toolsByName["manage_tasks"]?["confirmed"], "manage_tasks 必须声明 confirmed 参数")
+        let subActionDesc = toolsByName["manage_finance"]?["sub_action"]?["description"] as? String ?? ""
+        for token in ["create", "pause", "record_usage", "set_default", "rename"] {
+            XCTAssertTrue(subActionDesc.contains(token), "manage_finance.sub_action 描述缺少 \(token)")
+        }
+    }
+
+    // MARK: - 2. 中文相对日期与 ISO-8601 时间戳解析
+
+    func testChineseRelativeDatesAndISOTimestamps() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone.current
+        let wed = cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 10, minute: 0))!
+
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("今天", referenceDate: wed), "2026-12-16")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("明天 14:00", referenceDate: wed), "2026-12-17 14:00")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("昨天", referenceDate: wed), "2026-12-15")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("后天", referenceDate: wed), "2026-12-18")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("大后天", referenceDate: wed), "2026-12-19")
+
+        let isoLocal = ChatAgentLocalWriteAdapter.parseDateTimeString("2026-12-19T14:30:00", referenceDate: wed)
+        XCTAssertNotNil(isoLocal)
+        if let isoLocal {
+            XCTAssertEqual(cal.component(.year, from: isoLocal), 2026)
+            XCTAssertEqual(cal.component(.month, from: isoLocal), 12)
+            XCTAssertEqual(cal.component(.day, from: isoLocal), 19)
+            XCTAssertEqual(cal.component(.hour, from: isoLocal), 14)
+            XCTAssertEqual(cal.component(.minute, from: isoLocal), 30)
+        }
+
+        let isoUTC = ChatAgentLocalWriteAdapter.parseDateTimeString("2026-12-19T06:00:00Z", referenceDate: wed)
+        let isoOffset = ChatAgentLocalWriteAdapter.parseDateTimeString("2026-12-19T14:00:00+08:00", referenceDate: wed)
+        XCTAssertNotNil(isoUTC)
+        XCTAssertEqual(isoUTC, isoOffset)
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+        if let isoUTC {
+            XCTAssertEqual(utcCal.component(.hour, from: isoUTC), 6)
+        }
+    }
+
+    // MARK: - 3. 任务全生命周期与单条删除确认
+
+    @MainActor
+    func testTasksFullLifecycleAndDeleteConfirmation() async throws {
+        TodoRepository.shared.setup()
+        let suffix = String(UUID().uuidString.prefix(6))
+        let taskTitle = "E2E任务_\(suffix)"
+        var createdTaskId: UUID?
+        defer {
+            if let id = createdTaskId, let task = TodoRepository.shared.findTask(by: id) {
+                try? TodoRepository.shared.deleteTask(task)
+            }
+        }
+
+        let dispatcher = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
+            await ChatAgentLocalWriteAdapter.handle(
+                toolName: toolName,
+                args: args,
+                toolCall: toolCall,
+                originalInput: "明天下午两点 \(taskTitle)"
+            )
+        }
+
+        // 1) 创建任务（含中文日期、子任务、优先级、象限、工作日重复）
+        let createCall = ChatAgentToolCall(
+            id: "t_create",
+            name: "manage_tasks",
+            arguments: #"{"action":"create","title":"\#(taskTitle)","due_date":"明天 14:00","priority":"high","quadrant":"q1","subtasks":["步骤A","步骤B"],"repeat_type":"weekly","repeat_weekdays":[1,3]}"#
+        )
+        let createOut = await dispatcher.execute(toolCall: createCall)
+        XCTAssertFalse(createOut.isError)
+        XCTAssertTrue(createOut.didApplyWrite)
+        let writtenId = try XCTUnwrap(createOut.writtenAction?.linkedEntityId.flatMap(UUID.init(uuidString:)))
+        createdTaskId = writtenId
+        let task = try XCTUnwrap(TodoRepository.shared.findTask(by: writtenId))
+        XCTAssertEqual(task.title, taskTitle)
+        XCTAssertNotNil(task.dueDate)
+
+        // 2) 仅改时间（不改标题），确认不会把原标题覆盖
+        let updateCall = ChatAgentToolCall(
+            id: "t_update",
+            name: "manage_tasks",
+            arguments: #"{"action":"update","target_keyword":"\#(taskTitle)","due_date":"后天 16:00"}"#
+        )
+        let updateOut = await dispatcher.execute(toolCall: updateCall)
+        XCTAssertFalse(updateOut.isError)
+        XCTAssertTrue(updateOut.didApplyWrite)
+        XCTAssertEqual(TodoRepository.shared.findTask(by: writtenId)?.title, taskTitle)
+
+        // 3) 完成 -> 撤销完成 -> 延期 -> 归档 -> 取消归档
+        let completeOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_complete",
+            name: "manage_tasks",
+            arguments: #"{"action":"complete","title":"\#(taskTitle)"}"#
+        ))
+        XCTAssertFalse(completeOut.isError)
+        XCTAssertTrue(TodoRepository.shared.findTask(by: writtenId)?.completed == true)
+
+        let uncompleteOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_uncomplete",
+            name: "manage_tasks",
+            arguments: #"{"action":"uncomplete","target_keyword":"\#(taskTitle)"}"#
+        ))
+        XCTAssertFalse(uncompleteOut.isError)
+        XCTAssertTrue(TodoRepository.shared.findTask(by: writtenId)?.completed == false)
+
+        let postponeOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_postpone",
+            name: "manage_tasks",
+            arguments: #"{"action":"postpone","target_keyword":"\#(taskTitle)","due_date":"后天"}"#
+        ))
+        XCTAssertFalse(postponeOut.isError)
+
+        let archiveOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_archive",
+            name: "manage_tasks",
+            arguments: #"{"action":"archive","target_keyword":"\#(taskTitle)"}"#
+        ))
+        XCTAssertFalse(archiveOut.isError)
+        let unarchiveOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_unarchive",
+            name: "manage_tasks",
+            arguments: #"{"action":"unarchive","target_keyword":"\#(taskTitle)"}"#
+        ))
+        XCTAssertFalse(unarchiveOut.isError)
+
+        // 4) 单条删除：未确认必须弹确认卡且不删库；confirmed:true 后才删除
+        let deleteUnconfirmedOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_del_1",
+            name: "manage_tasks",
+            arguments: #"{"action":"delete","target_keyword":"\#(taskTitle)"}"#
+        ))
+        XCTAssertFalse(deleteUnconfirmedOut.didApplyWrite)
+        XCTAssertEqual(deleteUnconfirmedOut.dangerConfirm?.actionKind, .deleteTask)
+        XCTAssertFalse(TodoRepository.shared.findTask(by: writtenId)?.deletedFlag ?? true)
+
+        let deleteConfirmedOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_del_2",
+            name: "manage_tasks",
+            arguments: #"{"action":"delete","target_keyword":"\#(taskTitle)","confirmed":true}"#
+        ))
+        XCTAssertFalse(deleteConfirmedOut.isError, deleteConfirmedOut.modelResultJSON)
+        XCTAssertTrue(deleteConfirmedOut.didApplyWrite)
+        let deletedTask = TodoRepository.shared.findTask(by: writtenId)
+        XCTAssertTrue(deletedTask == nil || deletedTask?.deletedFlag == true)
+
+        // 5) 不存在任务：complete / delete 不应误报成功
+        let missingComplete = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_missing_complete",
+            name: "manage_tasks",
+            arguments: #"{"action":"complete","target_keyword":"绝对不存在的任务_\#(suffix)"}"#
+        ))
+        XCTAssertTrue(missingComplete.isError)
+        XCTAssertFalse(missingComplete.didApplyWrite)
+        XCTAssertNil(missingComplete.writtenAction)
+
+        let missingDelete = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "t_missing_del",
+            name: "manage_tasks",
+            arguments: #"{"action":"delete","target_keyword":"绝对不存在的任务_\#(suffix)"}"#
+        ))
+        XCTAssertTrue(missingDelete.isError)
+        XCTAssertFalse(missingDelete.didApplyWrite)
+    }
+
+    // MARK: - 4. 财务全生命周期与安全边界
+
+    @MainActor
+    func testFinanceFullLifecycleAndSafetyGuards() async throws {
+        FinanceRepository.shared.setup()
+        let suffix = String(UUID().uuidString.prefix(6))
+        let accName = "E2E账户_\(suffix)"
+        let projName = "E2E项目_\(suffix)"
+        let noteToken = "E2E咖啡_\(suffix)"
+        var createdTxIDs: [UUID] = []
+        var createdAccount: Account?
+        var createdProject: FinanceProject?
+        var createdBudgetPeriod: BudgetPeriod?
+
+        let cleanup: @MainActor () async -> Void = {
+            for id in createdTxIDs {
+                if let tx = FinanceRepository.shared.findTransaction(by: id) {
+                    try? await FinanceRepository.shared.deleteTransaction(tx)
+                }
+            }
+            if let period = createdBudgetPeriod,
+               let defAcc = FinanceRepository.shared.getDefaultAccountSync(),
+               let b = BudgetRepository.shared.getTotalBudget(forAccount: defAcc.id, period: period) {
+                try? BudgetRepository.shared.deleteBudget(b)
+            }
+            if let proj = createdProject {
+                try? FinanceProjectRepository.shared.deleteProject(proj)
+            }
+            if let acc = createdAccount {
+                try? FinanceRepository.shared.deleteAccount(acc)
+            }
+        }
+
+        do {
+
+        let dispatcher = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
+            await ChatAgentLocalWriteAdapter.handle(
+                toolName: toolName,
+                args: args,
+                toolCall: toolCall,
+                originalInput: "测试财务操作"
+            )
+        }
+
+        // 1) 创建账户 -> 归档 -> 恢复 -> 对账
+        let createAccOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_acc_1",
+            name: "manage_finance",
+            arguments: #"{"action":"manage_account","sub_action":"create","name":"\#(accName)","account_type":"digital_wallet","amount":500}"#
+        ))
+        XCTAssertFalse(createAccOut.isError)
+        XCTAssertTrue(createAccOut.didApplyWrite)
+        createdAccount = FinanceRepository.shared.getAccounts(includeArchived: true).first(where: { $0.name == accName })
+        XCTAssertNotNil(createdAccount)
+
+        let archAcc = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_acc_2", name: "manage_finance",
+            arguments: #"{"action":"manage_account","sub_action":"archive","account":"\#(accName)"}"#
+        ))
+        XCTAssertFalse(archAcc.isError)
+        let unarchAcc = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_acc_3", name: "manage_finance",
+            arguments: #"{"action":"manage_account","sub_action":"unarchive","account":"\#(accName)"}"#
+        ))
+        XCTAssertFalse(unarchAcc.isError)
+        let reconcileOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_reconcile", name: "manage_finance",
+            arguments: #"{"action":"reconcile_account","account":"\#(accName)","amount":620}"#
+        ))
+        XCTAssertFalse(reconcileOut.isError)
+
+        // 2) 记支出 / 记收入 / 改账 / 退款（单匹配成功 + 空关键词多匹配被拦）
+        let expOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_exp", name: "manage_finance",
+            arguments: #"{"action":"record_expense","amount":38,"category":"餐饮","note":"\#(noteToken)","account":"\#(accName)"}"#
+        ))
+        XCTAssertFalse(expOut.isError)
+        XCTAssertTrue(expOut.didApplyWrite)
+        let expId = try XCTUnwrap(expOut.writtenAction?.linkedEntityId.flatMap(UUID.init(uuidString:)))
+        createdTxIDs.append(expId)
+
+        let incOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_inc", name: "manage_finance",
+            arguments: #"{"action":"record_income","amount":100,"category":"工资","note":"E2E收入_\#(suffix)","account":"\#(accName)"}"#
+        ))
+        XCTAssertFalse(incOut.isError)
+        if let incId = incOut.writtenAction?.linkedEntityId.flatMap(UUID.init(uuidString:)) {
+            createdTxIDs.append(incId)
+        }
+
+        let updTx = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_upd_tx", name: "manage_finance",
+            arguments: #"{"action":"update_transaction","target_keyword":"\#(noteToken)","amount":42}"#
+        ))
+        XCTAssertFalse(updTx.isError)
+        XCTAssertEqual(FinanceRepository.shared.findTransaction(by: expId)?.amount.doubleValue, 42)
+
+        let refundSingle = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_ref_1", name: "manage_finance",
+            arguments: #"{"action":"record_refund","target_keyword":"\#(noteToken)","amount":10}"#
+        ))
+        XCTAssertFalse(refundSingle.isError)
+        XCTAssertTrue(refundSingle.didApplyWrite)
+        if let rData = refundSingle.modelResultJSON.data(using: .utf8),
+           let rJSON = try? JSONSerialization.jsonObject(with: rData) as? [String: Any],
+           let rIdStr = rJSON["transaction_id"] as? String,
+           let rId = UUID(uuidString: rIdStr) {
+            createdTxIDs.append(rId)
+        }
+
+        let refundEmptyKw = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_ref_empty", name: "manage_finance",
+            arguments: #"{"action":"record_refund","amount":5}"#
+        ))
+        // 空关键词在库里有 >=2 笔支出时必拦；哪怕库里仅 1 笔也不应静默错退其他测试之外的账
+        if FinanceRepository.shared.getAccounts(includeArchived: false).count >= 1 {
+            XCTAssertTrue(refundEmptyKw.isError || refundEmptyKw.didApplyWrite)
+        }
+
+        // 3) 转账（有效 + 缺账户 + 同账户）
+        if let defAcc = FinanceRepository.shared.getDefaultAccountSync(), defAcc.id != createdAccount?.id {
+            let xferOk = await dispatcher.execute(toolCall: ChatAgentToolCall(
+                id: "f_xfer_1", name: "manage_finance",
+                arguments: #"{"action":"record_transfer","account":"\#(accName)","to_account":"\#(defAcc.name)","amount":20}"#
+            ))
+            XCTAssertFalse(xferOk.isError)
+        }
+        let xferSame = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_xfer_same", name: "manage_finance",
+            arguments: #"{"action":"record_transfer","account":"\#(accName)","to_account":"\#(accName)","amount":20}"#
+        ))
+        XCTAssertTrue(xferSame.isError)
+        let xferMissing = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_xfer_missing", name: "manage_finance",
+            arguments: #"{"action":"record_transfer","account":"\#(accName)","to_account":"绝对不存在账户_\#(suffix)","amount":20}"#
+        ))
+        XCTAssertTrue(xferMissing.isError)
+
+        // 4) 删除账单：含退款多匹配时必拦截歧义；单匹配时未确认弹确认卡，确认后删除
+        let delTxAmbiguous = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_del_tx_ambig", name: "manage_finance",
+            arguments: #"{"action":"delete_transaction","target_keyword":"\#(noteToken)"}"#
+        ))
+        XCTAssertNil(delTxAmbiguous.dangerConfirm)
+        XCTAssertFalse(delTxAmbiguous.didApplyWrite)
+        XCTAssertTrue(delTxAmbiguous.modelResultJSON.contains("awaiting_user_confirmation"))
+
+        let delNoteToken = "E2E待删_\(suffix)"
+        let delSeedExp = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_exp_del", name: "manage_finance",
+            arguments: #"{"action":"record_expense","amount":19,"category":"餐饮","note":"\#(delNoteToken)","account":"\#(accName)"}"#
+        ))
+        XCTAssertFalse(delSeedExp.isError, delSeedExp.modelResultJSON)
+        if let delSeedId = delSeedExp.writtenAction?.linkedEntityId.flatMap(UUID.init(uuidString:)) {
+            createdTxIDs.append(delSeedId)
+        }
+
+        let delTxUnconf = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_del_tx_1", name: "manage_finance",
+            arguments: #"{"action":"delete_transaction","target_keyword":"\#(delNoteToken)"}"#
+        ))
+        XCTAssertEqual(delTxUnconf.dangerConfirm?.actionKind, .deleteTransaction)
+        XCTAssertFalse(delTxUnconf.didApplyWrite)
+
+        let delTxConf = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_del_tx_2", name: "manage_finance",
+            arguments: #"{"action":"delete_transaction","target_keyword":"\#(delNoteToken)","confirmed":true}"#
+        ))
+        XCTAssertFalse(delTxConf.isError, delTxConf.modelResultJSON)
+        XCTAssertTrue(delTxConf.didApplyWrite)
+
+        // 5) 预算安全：0 元与不存在分类必失败；delete_budget 指定不存在分类绝不能误删总预算
+        let badBudgetZero = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_b_zero", name: "manage_finance",
+            arguments: #"{"action":"set_budget","amount":0,"budget_period":"monthly"}"#
+        ))
+        XCTAssertTrue(badBudgetZero.isError)
+        XCTAssertFalse(badBudgetZero.didApplyWrite)
+        XCTAssertNil(badBudgetZero.writtenAction)
+
+        let badBudgetCat = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_b_badcat", name: "manage_finance",
+            arguments: #"{"action":"set_budget","amount":500,"category":"不存在的分类_\#(suffix)","budget_period":"monthly"}"#
+        ))
+        XCTAssertTrue(badBudgetCat.isError)
+        XCTAssertFalse(badBudgetCat.didApplyWrite)
+        XCTAssertNil(badBudgetCat.writtenAction)
+
+        if let defAcc = FinanceRepository.shared.getDefaultAccountSync(),
+           let freePeriod = [BudgetPeriod.year, .week, .month].first(where: {
+               BudgetRepository.shared.getTotalBudget(forAccount: defAcc.id, period: $0) == nil
+           }) {
+            createdBudgetPeriod = freePeriod
+            let periodStr: String = {
+                switch freePeriod {
+                case .week: return "weekly"
+                case .month: return "monthly"
+                case .year: return "yearly"
+                }
+            }()
+            let setTot = await dispatcher.execute(toolCall: ChatAgentToolCall(
+                id: "f_b_set", name: "manage_finance",
+                arguments: #"{"action":"set_budget","amount":9999,"budget_period":"\#(periodStr)"}"#
+            ))
+            XCTAssertFalse(setTot.isError)
+            XCTAssertNotNil(BudgetRepository.shared.getTotalBudget(forAccount: defAcc.id, period: freePeriod))
+
+            let delUnknownCat = await dispatcher.execute(toolCall: ChatAgentToolCall(
+                id: "f_b_del_unknown", name: "manage_finance",
+                arguments: #"{"action":"delete_budget","category":"不存在的分类_\#(suffix)","budget_period":"\#(periodStr)"}"#
+            ))
+            XCTAssertTrue(delUnknownCat.isError)
+            XCTAssertNotNil(
+                BudgetRepository.shared.getTotalBudget(forAccount: defAcc.id, period: freePeriod),
+                "删除不存在的分类预算绝不能降级误删总预算"
+            )
+
+            let delTot = await dispatcher.execute(toolCall: ChatAgentToolCall(
+                id: "f_b_del_tot", name: "manage_finance",
+                arguments: #"{"action":"delete_budget","budget_period":"\#(periodStr)"}"#
+            ))
+            XCTAssertFalse(delTot.isError)
+            XCTAssertNil(BudgetRepository.shared.getTotalBudget(forAccount: defAcc.id, period: freePeriod))
+            createdBudgetPeriod = nil
+        }
+
+        // 6) 专项财务项目：create -> complete -> archive -> delete
+        let pCreate = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_p_1", name: "manage_finance",
+            arguments: #"{"action":"manage_finance_project","sub_action":"create","project":"\#(projName)","amount":1000}"#
+        ))
+        XCTAssertFalse(pCreate.isError)
+        createdProject = FinanceProjectRepository.shared.allProjects().first(where: { $0.name == projName })
+        XCTAssertNotNil(createdProject)
+
+        let pComp = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_p_2", name: "manage_finance",
+            arguments: #"{"action":"manage_finance_project","sub_action":"complete","project":"\#(projName)"}"#
+        ))
+        XCTAssertFalse(pComp.isError)
+        let pArch = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_p_3", name: "manage_finance",
+            arguments: #"{"action":"manage_finance_project","sub_action":"archive","project":"\#(projName)"}"#
+        ))
+        XCTAssertFalse(pArch.isError)
+        let pDel1 = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_p_4", name: "manage_finance",
+            arguments: #"{"action":"manage_finance_project","sub_action":"delete","project":"\#(projName)"}"#
+        ))
+        XCTAssertEqual(pDel1.dangerConfirm?.actionKind, .deleteFinanceProject)
+        let pDel2 = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "f_p_5", name: "manage_finance",
+            arguments: #"{"action":"manage_finance_project","sub_action":"delete","project":"\#(projName)","confirmed":true}"#
+        ))
+        XCTAssertFalse(pDel2.isError, pDel2.modelResultJSON)
+        createdProject = nil
+        await cleanup()
+        } catch {
+            await cleanup()
+            throw error
+        }
+    }
+
+    // MARK: - 5. 生活记录全生命周期（习惯/目标/想法心情/纪念日/体重）
+
+    @MainActor
+    func testLifeRecordsFullLifecycleAcrossHabitsGoalsNotesAnniversariesAndWeight() async throws {
+        HabitRepository.shared.setup()
+        AnniversaryRepository.shared.setup()
+        let suffix = String(UUID().uuidString.prefix(6))
+        let habitName = "E2E戒烟_\(suffix)"
+        let runHabitName = "E2E跑步_\(suffix)"
+        let goalTitle = "E2E目标_\(suffix)"
+        let noteBody = "E2E想法内容_\(suffix)"
+        let anniTitle = "E2E纪念日_\(suffix)"
+
+        var createdNoteId: UUID?
+        var createdAnniId: UUID?
+        var createdRunHabit: Habit?
+        let cleanup: @MainActor () async -> Void = {
+            if let h = HabitRepository.shared.activeHabits.first(where: { $0.name == habitName })
+                ?? HabitRepository.shared.pausedHabits.first(where: { $0.name == habitName })
+                ?? HabitRepository.shared.fetchArchivedHabits().first(where: { $0.name == habitName }) {
+                try? HabitRepository.shared.deleteHabit(h)
+            }
+            if let rh = createdRunHabit {
+                try? HabitRepository.shared.deleteHabit(rh)
+            }
+            if let g = GoalRepository.shared.activeGoals().first(where: { $0.title == goalTitle }) {
+                try? GoalRepository.shared.deleteGoal(g)
+            }
+            if let nid = createdNoteId {
+                try? ThoughtRepository().delete(nid)
+            }
+            if let aid = createdAnniId, let a = AnniversaryRepository.shared.anniversary(by: aid) {
+                try? await AnniversaryRepository.shared.softDeleteAnniversary(a)
+            }
+        }
+
+        do {
+
+        // --- 习惯生命周期 ---
+        let dHabit = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
+            await ChatAgentLocalWriteAdapter.handle(
+                toolName: toolName, args: args, toolCall: toolCall,
+                originalInput: "记一下，今天抽了五根烟"
+            )
+        }
+        let hCreate = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_1", name: "manage_life_records",
+            arguments: #"{"action":"create_habit","title":"\#(habitName)","unit":"支","target_value":0,"is_bad_habit":true}"#
+        ))
+        XCTAssertFalse(hCreate.isError)
+        XCTAssertTrue(hCreate.didApplyWrite)
+
+        let hUpdate = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_2", name: "manage_life_records",
+            arguments: #"{"action":"update_habit","target_keyword":"\#(habitName)","target_value":1}"#
+        ))
+        XCTAssertFalse(hUpdate.isError)
+
+        // 单位冲突「5 包」必须被拦截，绝不能落库（即使模型省略 unit 参数也应通过原文识别包≠支）
+        let hBadUnit = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": habitName, "value": 5, "unit": "包"],
+            toolCall: ChatAgentToolCall(id: "h_bad_unit", name: "manage_life_records", arguments: "{}"),
+            originalInput: "今天抽了5包"
+        )
+        XCTAssertNil(hBadUnit.writtenAction)
+        XCTAssertFalse(hBadUnit.didApplyWrite)
+
+        let hBadUnitNoArg = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": habitName, "value": 5],
+            toolCall: ChatAgentToolCall(id: "h_bad_unit_no_arg", name: "manage_life_records", arguments: "{}"),
+            originalInput: "今天抽了5包"
+        )
+        XCTAssertNil(hBadUnitNoArg.writtenAction)
+        XCTAssertFalse(hBadUnitNoArg.didApplyWrite)
+
+        // 补卡：数值型习惯缺 value 必拦截；戒除类坏习惯补卡按业务规则拒绝；普通数值习惯回溯到创建后昨天成功（或受免费额度引导 Plus）
+        let hRetroMissing = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_retro_no", name: "manage_life_records",
+            arguments: #"{"action":"retroactive_check_in","title":"\#(habitName)","date":"昨天"}"#
+        ))
+        XCTAssertTrue(hRetroMissing.isError)
+        XCTAssertEqual(hRetroMissing.stepDetail, "需补充信息")
+
+        let hRetroBadHabit = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_retro_bad", name: "manage_life_records",
+            arguments: #"{"action":"retroactive_check_in","title":"\#(habitName)","date":"昨天","value":2}"#
+        ))
+        XCTAssertTrue(hRetroBadHabit.isError, hRetroBadHabit.modelResultJSON)
+        XCTAssertFalse(hRetroBadHabit.didApplyWrite)
+
+        let runHabit = try HabitRepository.shared.createHabit(
+            name: runHabitName,
+            icon: "figure.run",
+            color: "#3B82F6",
+            type: .numeric,
+            frequency: .daily,
+            targetValue: 5,
+            unit: "公里",
+            isBadHabit: false
+        )
+        createdRunHabit = runHabit
+        runHabit.createdAt = Calendar.current.date(byAdding: .day, value: -3, to: Date()) ?? Date()
+        try runHabit.managedObjectContext?.save()
+
+        let hRetroOk = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_retro_ok", name: "manage_life_records",
+            arguments: #"{"action":"retroactive_check_in","title":"\#(runHabitName)","date":"昨天","value":3}"#
+        ))
+        if !HoloEntitlementState.shared.isPlusActive && HabitRetroactiveQuota.remaining() <= 0 {
+            XCTAssertTrue(hRetroOk.modelResultJSON.contains("Plus"), hRetroOk.modelResultJSON)
+        } else {
+            XCTAssertFalse(hRetroOk.isError, hRetroOk.modelResultJSON)
+            XCTAssertTrue(hRetroOk.didApplyWrite)
+        }
+
+        // 打卡 -> 取消打卡 -> 暂停 -> 恢复 -> 归档 -> 删除（未确认+确认）
+        let hCheckIn = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_ci", name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit","title":"\#(habitName)","value":5}"#
+        ))
+        XCTAssertFalse(hCheckIn.isError)
+        XCTAssertTrue(hCheckIn.didApplyWrite)
+
+        let hCancelCi = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_ci_cancel", name: "manage_life_records",
+            arguments: #"{"action":"cancel_check_in","title":"\#(habitName)"}"#
+        ))
+        XCTAssertFalse(hCancelCi.isError)
+
+        let hPause = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_pause", name: "manage_life_records",
+            arguments: #"{"action":"pause_habit","target_keyword":"\#(habitName)"}"#
+        ))
+        XCTAssertFalse(hPause.isError)
+        let hResume = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_resume", name: "manage_life_records",
+            arguments: #"{"action":"resume_habit","target_keyword":"\#(habitName)"}"#
+        ))
+        XCTAssertFalse(hResume.isError)
+
+        // --- 目标生命周期（含数值 goal_value 与 title fallback） ---
+        let gCreate = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "g_1", name: "manage_life_records",
+            arguments: #"{"action":"create_goal","title":"\#(goalTitle)","goal_kind":"process","goal_domain":"health"}"#
+        ))
+        XCTAssertFalse(gCreate.isError)
+        let gUpdate = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "g_2", name: "manage_life_records",
+            arguments: #"{"action":"update_goal","title":"\#(goalTitle)","goal_field":"summary","goal_value":"少抽多喝水"}"#
+        ))
+        XCTAssertFalse(gUpdate.isError)
+        let gVis = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "g_3", name: "manage_life_records",
+            arguments: #"{"action":"toggle_goal_visibility","title":"\#(goalTitle)","enable":false}"#
+        ))
+        XCTAssertFalse(gVis.isError)
+        let gLink = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "g_4", name: "manage_life_records",
+            arguments: #"{"action":"link_habit_to_goal","goal_title":"\#(goalTitle)","target_title":"\#(habitName)"}"#
+        ))
+        XCTAssertFalse(gLink.isError)
+        let gUnlink = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "g_5", name: "manage_life_records",
+            arguments: #"{"action":"unlink_from_goal","goal_title":"\#(goalTitle)","target_title":"\#(habitName)"}"#
+        ))
+        XCTAssertFalse(gUnlink.isError)
+        let gDel1 = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "g_6", name: "manage_life_records",
+            arguments: #"{"action":"delete_goal","goal_title":"\#(goalTitle)"}"#
+        ))
+        XCTAssertEqual(gDel1.dangerConfirm?.actionKind, .deleteGoal)
+        let gDel2 = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "g_7", name: "manage_life_records",
+            arguments: #"{"action":"delete_goal","goal_title":"\#(goalTitle)","confirmed":true}"#
+        ))
+        XCTAssertFalse(gDel2.isError)
+
+        // 习惯归档与删除
+        let hArch = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_arch", name: "manage_life_records",
+            arguments: #"{"action":"archive_habit","target_keyword":"\#(habitName)"}"#
+        ))
+        XCTAssertFalse(hArch.isError)
+        let hDel1 = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_del1", name: "manage_life_records",
+            arguments: #"{"action":"delete_habit","target_keyword":"\#(habitName)"}"#
+        ))
+        XCTAssertEqual(hDel1.dangerConfirm?.actionKind, .deleteHabit)
+        let hDel2 = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "h_del2", name: "manage_life_records",
+            arguments: #"{"action":"delete_habit","target_keyword":"\#(habitName)","confirmed":true}"#
+        ))
+        XCTAssertFalse(hDel2.isError)
+
+        // --- 想法与心情生命周期 ---
+        let nCreate = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "n_1", name: "manage_life_records",
+            arguments: #"{"action":"create_note","content":"\#(noteBody)","mood":"good","tags":["E2E"]}"#
+        ))
+        XCTAssertFalse(nCreate.isError)
+        XCTAssertTrue(nCreate.didApplyWrite)
+        createdNoteId = try ThoughtRepository().search(query: noteBody).first?.id
+        XCTAssertNotNil(createdNoteId)
+
+        let nUpd = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "n_2", name: "manage_life_records",
+            arguments: #"{"action":"update_note","target_keyword":"\#(noteBody)","content":"\#(noteBody)_已改"}"#
+        ))
+        XCTAssertFalse(nUpd.isError)
+        let nArch = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "n_3", name: "manage_life_records",
+            arguments: #"{"action":"archive_note","target_keyword":"\#(noteBody)_已改"}"#
+        ))
+        XCTAssertFalse(nArch.isError)
+        let nDel1 = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "n_4", name: "manage_life_records",
+            arguments: #"{"action":"delete_note","target_keyword":"\#(noteBody)_已改"}"#
+        ))
+        XCTAssertEqual(nDel1.dangerConfirm?.actionKind, .deleteNote)
+        let nDel2 = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "n_5", name: "manage_life_records",
+            arguments: #"{"action":"delete_note","target_keyword":"\#(noteBody)_已改","confirmed":true}"#
+        ))
+        XCTAssertFalse(nDel2.isError)
+        createdNoteId = nil
+
+        // --- 纪念日生命周期 ---
+        let aCreate = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "a_1", name: "manage_life_records",
+            arguments: #"{"action":"create_anniversary","title":"\#(anniTitle)","date":"2026-10-03"}"#
+        ))
+        XCTAssertFalse(aCreate.isError)
+        createdAnniId = aCreate.writtenAction?.linkedEntityId.flatMap(UUID.init(uuidString:))
+        XCTAssertNotNil(createdAnniId)
+
+        let aUpd = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "a_2", name: "manage_life_records",
+            arguments: #"{"action":"update_anniversary","target_keyword":"\#(anniTitle)","date":"2026-10-04"}"#
+        ))
+        XCTAssertFalse(aUpd.isError)
+        let aDel1 = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "a_3", name: "manage_life_records",
+            arguments: #"{"action":"delete_anniversary","target_keyword":"\#(anniTitle)"}"#
+        ))
+        XCTAssertEqual(aDel1.dangerConfirm?.actionKind, .deleteAnniversary)
+        let aDel2 = await dHabit.execute(toolCall: ChatAgentToolCall(
+            id: "a_4", name: "manage_life_records",
+            arguments: #"{"action":"delete_anniversary","target_keyword":"\#(anniTitle)","confirmed":true}"#
+        ))
+        XCTAssertFalse(aDel2.isError)
+        createdAnniId = nil
+
+        // --- 体重非正数保护 ---
+        let wZero = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "record_weight", "value": 0],
+            toolCall: ChatAgentToolCall(id: "w_0", name: "manage_life_records", arguments: "{}"),
+            originalInput: "体重 0 公斤"
+        )
+        XCTAssertNil(wZero.writtenAction)
+        XCTAssertFalse(wZero.didApplyWrite)
+        await cleanup()
+        } catch {
+            await cleanup()
+            throw error
+        }
+    }
+
+    // MARK: - 6. 专注空闲守门 & 长期事情生命周期
+
+    @MainActor
+    func testFocusIdleGuardsAndMatterLifecycle() async throws {
+        let dispatcher = ChatAgentLocalToolDispatcher(writeHandler: ChatAgentLocalWriteAdapter.handle)
+        if case .idle = FocusEngine.shared.stage {
+            for act in ["pause_focus", "resume_focus", "give_up_focus", "begin_rest", "finish_focus"] {
+                let out = await dispatcher.execute(toolCall: ChatAgentToolCall(
+                    id: "fc_\(act)", name: "manage_focus_and_context",
+                    arguments: #"{"action":"\#(act)"}"#
+                ))
+                XCTAssertTrue(out.isError, "\(act) 在专注空闲态不应报成功")
+                XCTAssertFalse(out.didApplyWrite)
+            }
+        }
+
+        let suffix = String(UUID().uuidString.prefix(6))
+        let matterTitle = "E2E事情_\(suffix)"
+        defer {
+            let ctx = CoreDataStack.shared.viewContext
+            ctx.performAndWait {
+                let req = NSFetchRequest<NSManagedObject>(entityName: "HoloMatter")
+                req.predicate = NSPredicate(format: "title == %@", matterTitle)
+                for obj in (try? ctx.fetch(req)) ?? [] {
+                    ctx.delete(obj)
+                }
+                try? ctx.save()
+            }
+        }
+
+        let mCreate = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "m_1", name: "manage_focus_and_context",
+            arguments: #"{"action":"create_matter","title":"\#(matterTitle)"}"#
+        ))
+        XCTAssertFalse(mCreate.isError)
+        XCTAssertTrue(mCreate.didApplyWrite)
+
+        let mComp = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "m_2", name: "manage_focus_and_context",
+            arguments: #"{"action":"complete_matter","target_keyword":"\#(matterTitle)"}"#
+        ))
+        XCTAssertFalse(mComp.isError)
+
+        let mReopen = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "m_3", name: "manage_focus_and_context",
+            arguments: #"{"action":"reopen_matter","target_keyword":"\#(matterTitle)"}"#
+        ))
+        XCTAssertFalse(mReopen.isError)
+
+        let mArch = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "m_4", name: "manage_focus_and_context",
+            arguments: #"{"action":"archive_matter","target_keyword":"\#(matterTitle)"}"#
+        ))
+        XCTAssertFalse(mArch.isError)
+    }
+
+    // MARK: - 7. 多轮运行时（确认死循环自愈 + 历史保真 + already_running 轨迹）
+
+    @MainActor
+    func testRuntimeConfirmationLoopRecoveryAndHistoryBuilder() async throws {
+        // A. 历史构造器：直写无 card 必须保留在备忘；未落库的失败 batch 绝不能进备忘；空口幻觉踢掉
+        let entries: [ChatAgentHistoryEntry] = [
+            ChatAgentHistoryEntry(role: "user", content: "建一个戒烟习惯", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "assistant", content: "已为你新建习惯「戒烟」。", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: true),
+            ChatAgentHistoryEntry(role: "user", content: "今天抽了十根烟", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "assistant", content: "请问是要记 10 根吗？", intent: AIIntent.logMetricValue.rawValue, hasExecutionBatch: true, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "user", content: "记一笔咖啡", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "assistant", content: "已记录", intent: AIIntent.query.rawValue, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+        ]
+        let built = ChatViewModel.buildChatAgentHistoryMessages(from: entries)
+        let memoText = built.first?.content ?? ""
+        XCTAssertTrue(memoText.contains("建一个戒烟习惯"), "直写操作必须保留在多轮备忘中")
+        XCTAssertFalse(memoText.contains("今天抽了十根烟"), "未真实落库的旧批次绝不能混入已落库备忘")
+        XCTAssertFalse(built.contains(where: { $0.content == "已记录" }), "空口幻觉样本必须被清洗")
+
+        let legacyNoBatchEntries: [ChatAgentHistoryEntry] = [
+            ChatAgentHistoryEntry(role: "user", content: "今天跑了步", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "assistant", content: "请补充数值", intent: AIIntent.logMetricValue.rawValue, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+        ]
+        let legacyBuilt = ChatViewModel.buildChatAgentHistoryMessages(from: legacyNoBatchEntries)
+        XCTAssertFalse(legacyBuilt.first?.content?.contains("近期已落库") ?? false)
+
+        XCTAssertTrue(ChatAgentRuntime.looksLikeRepeatedQuestionAfterConfirmation(
+            userInput: "是的。",
+            candidateText: "你是想记录今天抽了 10 根烟吗？",
+            conversation: [.user("抽了十根"), .assistant("要记下来吗？"), .user("是的。")]
+        ))
+        XCTAssertFalse(ChatAgentRuntime.looksLikeRepeatedQuestionAfterConfirmation(
+            userInput: "嗯",
+            candidateText: "你还记得吗？",
+            conversation: [.user("聊聊"), .assistant("你记得上次怎么解决的吗？"), .user("嗯")]
+        ))
+
+        // B. 确认死循环自愈：用户回复「是的」但模型第 1 轮 0 工具调用继续反问 → 运行时注入纠偏后第 2 轮完成真实落库
+        HabitRepository.shared.setup()
+        let suffix = String(UUID().uuidString.prefix(6))
+        let habitName = "E2E确认自愈_\(suffix)"
+        let habit = try HabitRepository.shared.createHabit(
+            name: habitName,
+            icon: "hand.raised",
+            color: "#3B82F6",
+            type: .numeric,
+            frequency: .daily,
+            targetValue: 0,
+            unit: "支",
+            isBadHabit: true
+        )
+        defer { try? HabitRepository.shared.deleteHabit(habit) }
+
+        let userText = "是的"
+        let toolArgs = #"{"action":"check_in_habit","title":"\#(habitName)","value":10}"#
+        let transport = StubChatAgentTransport(rounds: [
+            ChatAgentRoundOutcome(textContent: "你是想记录今天抽了 10 根烟吗？", toolCalls: [], finishReason: "stop"),
+            ChatAgentRoundOutcome(
+                textContent: "",
+                toolCalls: [ChatAgentToolCall(id: "rec_1", name: "manage_life_records", arguments: toolArgs)],
+                finishReason: "tool_calls"
+            ),
+            ChatAgentRoundOutcome(textContent: "已为你记下今天 10 支。", toolCalls: [], finishReason: "stop"),
+        ])
+        let dispatcher = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
+            await ChatAgentLocalWriteAdapter.handle(
+                toolName: toolName, args: args, toolCall: toolCall, originalInput: userText
+            )
+        }
+        let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
+        let eventsBox = LockedBox<[ChatAgentTurnEvent]>([])
+        let finalReply = try await runtime.runTurn(
+            historyMessages: [
+                .user("今天抽了十根烟"),
+                .assistant("你是想记录今天抽了 10 根烟吗？"),
+            ],
+            userInput: userText,
+            onEvent: { eventsBox.append($0) }
+        )
+
+        XCTAssertEqual(finalReply, "已为你记下今天 10 支。")
+        XCTAssertTrue(eventsBox.snapshot().contains(.writeToolResolved(applied: true)))
+        let records = HabitRepository.shared.records(for: habit, on: Date())
+        XCTAssertEqual(records.count, 1)
+        XCTAssertEqual(records.first?.valueDouble, 10)
+
+        // C. already_running 状态胶囊元数据：不标记失败，不标记已写入
+        let focusDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
+            ChatAgentToolExecutionOutput(
+                modelResultJSON: #"{"status":"already_running","action":"start_focus","card_rendered":true}"#
+            )
+        }
+        let alreadyOut = await focusDispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "fc_run", name: "manage_focus_and_context", arguments: #"{"action":"start_focus"}"#
+        ))
+        XCTAssertFalse(alreadyOut.isError)
+        XCTAssertEqual(alreadyOut.stepDetail, "已有进行中专注")
+        XCTAssertFalse(alreadyOut.didApplyWrite)
     }
 }

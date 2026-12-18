@@ -82,6 +82,7 @@ final class IntentRouter {
         let habitCheckIn: HabitCheckInReceipt?
         let savedQuantity: AIQuantityInput.SavedValue?
         let pendingQuantity: QuantityTarget?
+        let quantityIssue: AIQuantityInput.Issue?
         let taskQueryPayloadJSON: String?
         let taskTitle: String?
         let taskDueDateText: String?
@@ -102,7 +103,8 @@ final class IntentRouter {
             pendingQuantity: QuantityTarget? = nil,
             taskQueryPayloadJSON: String? = nil,
             taskTitle: String? = nil,
-            taskDueDateText: String? = nil
+            taskDueDateText: String? = nil,
+            quantityIssue: AIQuantityInput.Issue? = nil
         ) {
             self.text = text
             self.transactionId = transactionId
@@ -117,6 +119,7 @@ final class IntentRouter {
             self.habitCheckIn = habitCheckIn
             self.savedQuantity = savedQuantity
             self.pendingQuantity = pendingQuantity
+            self.quantityIssue = quantityIssue
             self.taskQueryPayloadJSON = taskQueryPayloadJSON
             self.taskTitle = taskTitle
             self.taskDueDateText = taskDueDateText
@@ -534,15 +537,15 @@ final class IntentRouter {
         guard let data = result.extractedData,
               let amountStr = data["amount"],
               let amount = Decimal(string: amountStr) else {
-            return RouteResult(text: result.responseText ?? "请告诉我预算金额")
+            return RouteResult(text: result.responseText ?? "请告诉我预算金额", status: .failed)
         }
         guard amount > 0 else {
-            return RouteResult(text: "预算金额需要大于 0")
+            return RouteResult(text: "预算金额需要大于 0", status: .failed)
         }
 
         // 预算挂在默认账户（与预算设置页一致）
         guard let account = FinanceRepository.shared.getDefaultAccountSync() else {
-            return RouteResult(text: "还没有账户，请先在账本的账户管理里创建一个")
+            return RouteResult(text: "还没有账户，请先在账本的账户管理里创建一个", status: .failed)
         }
         let period = Self.parseBudgetPeriod(data["period"])
         let periodLabel = period.displayName
@@ -561,7 +564,8 @@ final class IntentRouter {
             guard let category else {
                 return RouteResult(
                     text: "没找到「\(candidate)」对应的支出分类，可以在账本的分类管理里确认分类名后再试",
-                    categoryUnmatched: true
+                    categoryUnmatched: true,
+                    status: .failed
                 )
             }
             let repo = BudgetRepository.shared
@@ -1355,13 +1359,19 @@ final class IntentRouter {
         if case .success(let quantity) = result, intent != .recordWeight || quantity.value > 0 {
             return try save(quantity)
         }
+        let issue: AIQuantityInput.Issue?
+        if case .failure(let err) = result {
+            issue = err
+        } else {
+            issue = .unverified
+        }
         let text: String
         if let unit = target.storageUnit, case .failure(.incompatibleUnit) = result {
             text = String(localized: "「\(target.title)」按\(unit)记录。请补充这一项的数值和单位。")
         } else {
             text = String(localized: "请补充「\(target.title)」这一项的数值和单位。")
         }
-        return RouteResult(text: text, status: .skipped, pendingQuantity: target)
+        return RouteResult(text: text, status: .skipped, pendingQuantity: target, quantityIssue: issue)
     }
 
     /// 补充输入直接交给上次已经确定的来源，沿用该动作身份。
@@ -1678,6 +1688,7 @@ final class IntentRouter {
 
         // 唯一匹配才执行（同 update_task 模式）：精确 > 包含；无命中/多命中走文本追问
         let repo = AnniversaryRepository.shared
+        repo.setup()
         let candidates = repo.activeAnniversaries
         let matched: Anniversary?
         if let exact = candidates.first(where: { $0.title == keyword }) {

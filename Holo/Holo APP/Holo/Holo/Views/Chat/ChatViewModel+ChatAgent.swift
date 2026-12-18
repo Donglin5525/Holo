@@ -23,10 +23,22 @@ private final class ChatAgentTurnUIState {
     var deepSearchedMemories: [ChatThinkingMemoryRef] = []
     var rawStreamBuffer: String = ""
     var lastStreamFlush: ContinuousClock.Instant?
+    var hadWriteToolAttempt = false
+    var hadAppliedWrite = false
 
     init(startedAt: Date = Date()) {
         self.trace = ChatThinkingTrace(status: .running, startedAt: startedAt)
     }
+}
+
+/// 纯历史条目结构，供自由对话历史上下文构造与单测复用
+nonisolated struct ChatAgentHistoryEntry: Sendable {
+    let role: String
+    let content: String
+    let intent: String?
+    let hasExecutionBatch: Bool
+    let hasExecutedBatch: Bool
+    let hasAppliedWriteFlag: Bool
 }
 
 extension ChatViewModel {
@@ -48,7 +60,14 @@ extension ChatViewModel {
         if let catalogMsg = buildActiveEntityCatalogMessage() {
             history.insert(catalogMsg, at: 0)
         }
-        let dispatcher = ChatAgentLocalToolDispatcher(writeHandler: ChatAgentLocalWriteAdapter.handle)
+        let dispatcher = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
+            await ChatAgentLocalWriteAdapter.handle(
+                toolName: toolName,
+                args: args,
+                toolCall: toolCall,
+                originalInput: text
+            )
+        }
         let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
         let usageActionId = UUID().uuidString
 
@@ -124,6 +143,12 @@ extension ChatViewModel {
                     case .deepAnalysisTrigger(let trigger):
                         if trigger.explicitRequest {
                             turnState.explicitDeepTrigger = trigger
+                        }
+
+                    case .writeToolResolved(let applied):
+                        turnState.hadWriteToolAttempt = true
+                        if applied {
+                            turnState.hadAppliedWrite = true
                         }
 
                     case .textDelta(let delta):
@@ -259,6 +284,16 @@ extension ChatViewModel {
         if let danger = turnState.latestDangerConfirm, let dangerJSON = danger.toJSONString() {
             baseExtracted[ChatAgentInteractiveCardKeys.dangerConfirm] = dangerJSON
         }
+        if turnState.hadAppliedWrite || !turnState.writtenActions.isEmpty || !turnState.actionReceipts.isEmpty {
+            baseExtracted["chatAgentWriteApplied"] = "true"
+        }
+        if turnState.writtenActions.isEmpty && turnState.latestPaperCard == nil,
+           turnState.hadWriteToolAttempt || turnState.hadAppliedWrite
+            || !turnState.actionReceipts.isEmpty
+            || turnState.latestFocusCard != nil
+            || turnState.latestDangerConfirm != nil {
+            resolvedIntent = nil
+        }
 
         let extractedJSON = ChatThinkingTrace.encodeMergedExtractedData(
             base: baseExtracted.isEmpty ? nil : baseExtracted,
@@ -285,10 +320,25 @@ extension ChatViewModel {
     ///   而是汇总为一条前置 `system` 参考备忘，让「刚才那笔写错了」「改成下午3点」等多轮指代依然精准不断链；
     /// - 历史上无任何落库实体却口头回「已记录/已取消」的旧毒样本直接丢弃。
     private func buildChatAgentHistory(excluding excludedIDs: Set<UUID>) -> [ChatAgentMessageDTO] {
-        let eligible = messages
+        let entries = messages
             .filter { !excludedIDs.contains($0.id) && !$0.isStreaming }
             .suffix(12)
+            .map { msg in
+                let extracted = msg.extractedDataDictionary
+                return ChatAgentHistoryEntry(
+                    role: msg.role,
+                    content: msg.content,
+                    intent: msg.intent,
+                    hasExecutionBatch: msg.executionBatch != nil,
+                    hasExecutedBatch: msg.executionBatch?.items.contains(where: \.didExecute) == true,
+                    hasAppliedWriteFlag: extracted?["chatAgentWriteApplied"] == "true"
+                        || extracted?[ChatAgentInteractiveCardKeys.actionReceipts] != nil
+                )
+            }
+        return Self.buildChatAgentHistoryMessages(from: entries)
+    }
 
+    nonisolated static func buildChatAgentHistoryMessages(from entries: [ChatAgentHistoryEntry]) -> [ChatAgentMessageDTO] {
         let writeIntents: Set<String> = [
             AIIntent.recordExpense.rawValue,
             AIIntent.recordIncome.rawValue,
@@ -311,14 +361,16 @@ extension ChatViewModel {
         var conversationMsgs: [ChatAgentMessageDTO] = []
         var recentWriteSummaries: [String] = []
 
-        for msg in eligible {
-            let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        for entry in entries {
+            let trimmed = entry.content.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
-            if msg.role == "user" {
+            if entry.role == "user" {
                 conversationMsgs.append(.user(trimmed))
-            } else if msg.role == "assistant" {
-                let hasRealWriteIntent = msg.intent.map { writeIntents.contains($0) } ?? false
-                let hasPersistedArtifact = hasRealWriteIntent || msg.executionBatch != nil
+            } else if entry.role == "assistant" {
+                let hasRealWriteIntent = entry.intent.map { writeIntents.contains($0) } ?? false
+                let hasPersistedArtifact = entry.hasExecutedBatch
+                    || entry.hasAppliedWriteFlag
+                    || (!entry.hasExecutionBatch && hasRealWriteIntent)
 
                 if hasPersistedArtifact {
                     let pairedUserText: String?
@@ -359,11 +411,13 @@ extension ChatViewModel {
         return [.system(memo)] + conversationMsgs
     }
 
-    /// 注入极轻量的用户当前活跃实体目录（习惯/目标/进行中项目/近期未完成任务），
+    /// 注入极轻量的用户当前活跃实体目录（习惯/目标/进行中项目/财务账户/近期未完成任务），
     /// 让自由对话引擎像老引擎一样一眼认出「今天给猫换水了 → 打卡『猫咪换水』」「日本旅行买机票 → 挂靠项目『日本旅行』」，
     /// 彻底解决无上下文时的「睁眼瞎」误判（纯本地内存读取，零网络、零延迟）。
     private func buildActiveEntityCatalogMessage() -> ChatAgentMessageDTO? {
         HabitRepository.shared.setup()
+        TodoRepository.shared.setup()
+        FinanceRepository.shared.setup()
         let habits = HabitRepository.shared.activeHabits
             .filter { !$0.isArchived }
             .prefix(20)
@@ -386,6 +440,11 @@ extension ChatViewModel {
             .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
+        let accounts = FinanceRepository.shared.getAccounts(includeArchived: false)
+            .prefix(10)
+            .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
         let tasks = TodoRepository.shared.activeTasks
             .filter { !$0.completed && !$0.deletedFlag }
             .prefix(15)
@@ -396,6 +455,7 @@ extension ChatViewModel {
         if !habits.isEmpty { lines.append("- 活跃习惯（用户说做过其中某项时优先用原名调 check_in_habit 打卡，勿误建新任务）：\(habits.joined(separator: "、"))") }
         if !goals.isEmpty { lines.append("- 活跃目标：\(goals.joined(separator: "、"))") }
         if !projects.isEmpty { lines.append("- 进行中财务项目：\(projects.joined(separator: "、"))") }
+        if !accounts.isEmpty { lines.append("- 活跃财务账户：\(accounts.joined(separator: "、"))") }
         if !tasks.isEmpty { lines.append("- 近期未完成任务（改期/完成/删改优先匹配原名）：\(tasks.joined(separator: "、"))") }
 
         guard !lines.isEmpty else { return nil }

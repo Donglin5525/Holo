@@ -27,13 +27,23 @@ enum ChatAgentLocalWriteAdapter {
         args: [String: Any],
         toolCall: ChatAgentToolCall
     ) async -> ChatAgentToolExecutionOutput {
+        await handle(toolName: toolName, args: args, toolCall: toolCall, originalInput: nil)
+    }
+
+    @Sendable
+    static func handle(
+        toolName: ChatAgentToolName,
+        args: [String: Any],
+        toolCall: ChatAgentToolCall,
+        originalInput: String?
+    ) async -> ChatAgentToolExecutionOutput {
         switch toolName {
         case .manageTasks:
-            return await handleManageTasks(args: args)
+            return await handleManageTasks(args: args, originalInput: originalInput)
         case .manageFinance:
-            return await handleManageFinance(args: args)
+            return await handleManageFinance(args: args, originalInput: originalInput)
         case .manageLifeRecords:
-            return await handleManageLifeRecords(args: args)
+            return await handleManageLifeRecords(args: args, originalInput: originalInput)
         case .manageFocusAndContext:
             return await handleManageFocusAndContext(args: args)
         case .queryLifeData, .launchDeepAnalysis:
@@ -46,13 +56,15 @@ enum ChatAgentLocalWriteAdapter {
     // MARK: - 任务与日程（manage_tasks）
 
     @MainActor
-    private static func handleManageTasks(args: [String: Any]) async -> ChatAgentToolExecutionOutput {
+    private static func handleManageTasks(args: [String: Any], originalInput: String? = nil) async -> ChatAgentToolExecutionOutput {
         let action = ((args["action"] as? String) ?? "").lowercased()
+        TodoRepository.shared.setup()
 
         // 1. 红灯门控（删除）与黄灯门控（批量修改）：先查本地真实命中条目，绝不对不存在的任务弹确认！
         if action == "delete" || action == "batch_delete" || action == "batch_update" {
             let isRed = (action == "delete" || action == "batch_delete")
-            let keyword = (args["target_keyword"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let keyword = ((args["target_keyword"] as? String) ?? (args["title"] as? String))?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             let timeScope = ((args["target_time_scope"] as? String) ?? "all").lowercased()
 
             TodoRepository.shared.loadActiveTasks()
@@ -88,11 +100,52 @@ enum ChatAgentLocalWriteAdapter {
                     modelResultJSON: encodeJSON([
                         "status": "not_found",
                         "action": action,
+                        "persisted": false,
                         "matched_count": 0,
                         "target": targetDesc,
                         "message": "本地未找到匹配\(targetDesc)的未完成任务，无需删除或修改。请如实告知用户未查到相关待办，并可询问是否换个关键词或时间范围查找。",
                     ])
                 )
+            }
+
+            if action == "delete", matchedItems.count == 1,
+               let entityId = matchedItems[0].entityID,
+               let id = UUID(uuidString: entityId),
+               let task = TodoRepository.shared.findTask(by: id) {
+                let confirmed = (args["confirmed"] as? Bool) ?? false
+                if !confirmed {
+                    let danger = ChatAgentDangerConfirmPayload(
+                        actionKind: .deleteTask,
+                        kicker: "删除确认 · 任务",
+                        itemTitle: task.title,
+                        consequenceNote: "删除后 30 天内可在「设置 → 回收站」恢复。",
+                        entityId: task.id.uuidString
+                    )
+                    return ChatAgentToolExecutionOutput(
+                        modelResultJSON: encodeJSON([
+                            "status": "awaiting_user_confirmation",
+                            "risk_tier": "red",
+                            "action": "delete",
+                            "persisted": false,
+                            "card_rendered": true,
+                            "message": "已在下方展示任务删除确认卡，请简短引导用户在卡片上确认或取消，切勿声称已删除。",
+                        ]),
+                        dangerConfirm: danger
+                    )
+                }
+                if keyword?.isEmpty ?? true {
+                    return needsClarification(action: "delete", message: "请明确说明要删除哪一条任务，再进行确认。")
+                }
+                let deletedTitle = task.title
+                do {
+                    try TodoRepository.shared.deleteTask(task)
+                    return applied(
+                        action: "delete",
+                        summary: "已删除任务「\(deletedTitle)」（30 天内可在回收站恢复）"
+                    )
+                } catch {
+                    return errorOutput(action: "delete", message: error.localizedDescription)
+                }
             }
 
             let sampleTitles = matchedItems.prefix(8).map(\.title)
@@ -101,6 +154,7 @@ enum ChatAgentLocalWriteAdapter {
                     "status": "awaiting_user_confirmation",
                     "risk_tier": isRed ? "red" : "yellow",
                     "action": action,
+                    "persisted": false,
                     "matched_count": matchedItems.count,
                     "matched_titles": sampleTitles,
                     "card_rendered": true,
@@ -175,7 +229,12 @@ enum ChatAgentLocalWriteAdapter {
             }
         }
 
-        let baseOutput = await routeThroughIntentRouter(intent: intent, fields: fields, action: action)
+        let baseOutput = await routeThroughIntentRouter(
+            intent: intent,
+            fields: fields,
+            action: action,
+            originalInput: originalInput
+        )
 
         // 若新建或更新任务成功，按需应用进阶属性：计划时间段、多条/绝对提醒、移动清单、标签、强提醒（AlarmKit）
         if (action == "create" || action == "update"),
@@ -189,6 +248,7 @@ enum ChatAgentLocalWriteAdapter {
                     "status": "applied",
                     "risk_tier": "green",
                     "action": action,
+                    "persisted": true,
                     "card_rendered": baseOutput.writtenAction != nil,
                     "summary": mergedSummary,
                 ]
@@ -212,7 +272,8 @@ enum ChatAgentLocalWriteAdapter {
                 return ChatAgentToolExecutionOutput(
                     modelResultJSON: encodeJSON(resultDict),
                     paperCard: baseOutput.paperCard,
-                    writtenAction: patchedWritten
+                    writtenAction: patchedWritten,
+                    didApplyWrite: baseOutput.didApplyWrite
                 )
             }
         }
@@ -637,6 +698,8 @@ enum ChatAgentLocalWriteAdapter {
         if let kw = args["target_keyword"] as? String, !kw.isEmpty {
             fields["taskKeyword"] = kw
             if action == "create", fields["title"] == nil { fields["title"] = kw }
+        } else if (action == "complete" || action == "modify_items"), let title = fields["title"] {
+            fields["taskKeyword"] = title
         }
         if let due = args["due_date"] as? String, !due.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             fields["dueDate"] = normalizeRelativeDateToken(due)
@@ -743,14 +806,16 @@ enum ChatAgentLocalWriteAdapter {
 
         let resolvedDay: Date?
         switch dateToken {
-        case "today":
+        case "today", "今天":
             resolvedDay = todayStart
-        case "tomorrow":
+        case "tomorrow", "明天":
             resolvedDay = calendar.date(byAdding: .day, value: 1, to: todayStart)
-        case "yesterday":
+        case "yesterday", "昨天":
             resolvedDay = calendar.date(byAdding: .day, value: -1, to: todayStart)
-        case "day_after_tomorrow":
+        case "day_after_tomorrow", "后天":
             resolvedDay = calendar.date(byAdding: .day, value: 2, to: todayStart)
+        case "大后天":
+            resolvedDay = calendar.date(byAdding: .day, value: 3, to: todayStart)
         default:
             resolvedDay = resolveEnglishWeekdayToken(dateToken, todayStart: todayStart, calendar: calendar)
         }
@@ -771,7 +836,30 @@ enum ChatAgentLocalWriteAdapter {
     }
 
     nonisolated static func parseDateTimeString(_ raw: String, referenceDate: Date = Date()) -> Date? {
-        let normalized = normalizeRelativeDateToken(raw, referenceDate: referenceDate)
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.contains("T"),
+           trimmed.hasSuffix("Z")
+            || trimmed.hasSuffix("z")
+            || trimmed.range(of: #"[+-]\d{2}:?\d{2}$"#, options: .regularExpression) != nil {
+            let isoFrac = ISO8601DateFormatter()
+            isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let d = isoFrac.date(from: trimmed) { return d }
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime]
+            if let d = iso.date(from: trimmed) { return d }
+        }
+        var normalized = normalizeRelativeDateToken(trimmed, referenceDate: referenceDate)
+        if let tIdx = normalized.firstIndex(of: "T"),
+           normalized[..<tIdx].count == 10,
+           normalized[..<tIdx].contains("-") {
+            let datePart = String(normalized[..<tIdx])
+            var timePart = String(normalized[normalized.index(after: tIdx)...])
+            if let dotIdx = timePart.firstIndex(of: ".") {
+                timePart = String(timePart[..<dotIdx])
+            }
+            normalized = "\(datePart) \(timePart)"
+        }
         let formats = ["yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd"]
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -886,6 +974,7 @@ enum ChatAgentLocalWriteAdapter {
             "status": "applied",
             "risk_tier": "green",
             "action": action,
+            "persisted": true,
             "card_rendered": focusCard != nil || actionReceipt != nil,
             "summary": summary,
         ]
@@ -893,7 +982,8 @@ enum ChatAgentLocalWriteAdapter {
         return ChatAgentToolExecutionOutput(
             modelResultJSON: encodeJSON(dict),
             focusCard: focusCard,
-            actionReceipt: actionReceipt
+            actionReceipt: actionReceipt,
+            didApplyWrite: true
         )
     }
 
@@ -901,6 +991,7 @@ enum ChatAgentLocalWriteAdapter {
         var dict: [String: Any] = [
             "status": "not_found",
             "action": action,
+            "persisted": false,
             "matched_count": 0,
             "message": message,
         ]
@@ -912,6 +1003,7 @@ enum ChatAgentLocalWriteAdapter {
         var dict: [String: Any] = [
             "status": "needs_clarification",
             "action": action,
+            "persisted": false,
             "message": message,
         ]
         if let matchedTitles { dict["matched_titles"] = matchedTitles }
@@ -923,6 +1015,7 @@ enum ChatAgentLocalWriteAdapter {
             modelResultJSON: encodeJSON([
                 "status": "error",
                 "action": action,
+                "persisted": false,
                 "message": message,
             ])
         )
@@ -937,6 +1030,7 @@ enum ChatAgentLocalWriteAdapter {
     ) async throws {
         switch action {
         case .deleteTransaction:
+            FinanceRepository.shared.setup()
             if let uuid = UUID(uuidString: entityId),
                let tx = FinanceRepository.shared.findTransaction(by: uuid) {
                 try await FinanceRepository.shared.deleteTransaction(tx)
@@ -951,7 +1045,14 @@ enum ChatAgentLocalWriteAdapter {
                let proj = FinanceProjectRepository.shared.findProject(by: uuid) {
                 try FinanceProjectRepository.shared.deleteProject(proj)
             }
+        case .deleteTask:
+            TodoRepository.shared.setup()
+            if let uuid = UUID(uuidString: entityId),
+               let task = TodoRepository.shared.findTask(by: uuid) {
+                try TodoRepository.shared.deleteTask(task)
+            }
         case .deleteHabit:
+            HabitRepository.shared.setup()
             if let uuid = UUID(uuidString: entityId) {
                 try HabitRepository.shared.deleteHabitById(uuid)
             }
@@ -965,6 +1066,7 @@ enum ChatAgentLocalWriteAdapter {
                 try ThoughtRepository().delete(uuid)
             }
         case .deleteAnniversary:
+            AnniversaryRepository.shared.setup()
             if let uuid = UUID(uuidString: entityId),
                let item = AnniversaryRepository.shared.anniversary(by: uuid) {
                 try await AnniversaryRepository.shared.softDeleteAnniversary(item)
@@ -1019,7 +1121,10 @@ enum ChatAgentLocalWriteAdapter {
     static func routeThroughIntentRouter(
         intent: AIIntent,
         fields: [String: String],
-        action: String
+        action: String,
+        originalInput: String? = nil,
+        explicitNumericValue: String? = nil,
+        explicitUnit: String? = nil
     ) async -> ChatAgentToolExecutionOutput {
         let parsed = ParsedResult(
             intent: intent,
@@ -1030,10 +1135,33 @@ enum ChatAgentLocalWriteAdapter {
             responseText: nil
         )
         do {
-            let routeResult = try await IntentRouter.shared.route(parsed)
+            var routeResult = try await IntentRouter.shared.route(parsed, originalInput: originalInput)
+            if let pending = routeResult.pendingQuantity,
+               routeResult.status == .skipped,
+               routeResult.quantityIssue != .incompatibleUnit,
+               AIQuantityInput.accepts(intent),
+               let numStr = explicitNumericValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !numStr.isEmpty {
+                let unitStr = HoloQuantityUnit.label(explicitUnit)
+                let replyText = unitStr.map { "\(numStr) \($0)" } ?? numStr
+                if let resumed = try IntentRouter.shared.resumeQuantity(
+                    replyText,
+                    intent: intent,
+                    target: pending,
+                    recordID: UUID(),
+                    habitRepo: .shared,
+                    goalRepo: .shared
+                ) {
+                    routeResult = resumed
+                }
+            }
             let expectsPersistedEntity: Bool = {
                 switch intent {
-                case .recordExpense, .recordIncome, .createTask, .updateTask, .completeTask, .deleteTask, .checkIn, .createNote:
+                case .recordExpense, .recordIncome,
+                     .createTask, .updateTask, .completeTask, .modifyTaskItems, .deleteTask,
+                     .checkIn, .recordMood, .recordWeight, .createNote,
+                     .createAnniversary, .updateAnniversary,
+                     .updateGoalField, .linkTaskToGoal, .linkHabitToGoal, .logMetricValue, .toggleGoalVisibility:
                     return true
                 default:
                     return false
@@ -1044,9 +1172,21 @@ enum ChatAgentLocalWriteAdapter {
                 || routeResult.taskId != nil
                 || routeResult.habitId != nil
                 || routeResult.thoughtId != nil
-            let status = (expectsPersistedEntity && !hasPersistedEntity) ? "needs_clarification" : "applied"
+            let didPersist = routeResult.status == .success
+                && routeResult.pendingQuantity == nil
+                && (!expectsPersistedEntity || hasPersistedEntity)
+            let status: String
+            if didPersist {
+                status = "applied"
+            } else if routeResult.pendingQuantity != nil || routeResult.status == .skipped {
+                status = "needs_clarification"
+            } else if routeResult.status == .failed {
+                status = "error"
+            } else {
+                status = "needs_clarification"
+            }
             let writtenAction: ChatAgentWrittenAction?
-            if status == "applied",
+            if didPersist,
                let renderData = ConversationCoordinator.buildRenderData(
                 intent: intent,
                 parsedData: fields,
@@ -1063,15 +1203,21 @@ enum ChatAgentLocalWriteAdapter {
             } else {
                 writtenAction = nil
             }
+            var payload: [String: Any] = [
+                "status": status,
+                "risk_tier": "green",
+                "action": action,
+                "persisted": didPersist,
+                "card_rendered": writtenAction != nil,
+                "summary": routeResult.text,
+            ]
+            if !didPersist {
+                payload["message"] = routeResult.text
+            }
             return ChatAgentToolExecutionOutput(
-                modelResultJSON: encodeJSON([
-                    "status": status,
-                    "risk_tier": "green",
-                    "action": action,
-                    "card_rendered": writtenAction != nil,
-                    "summary": routeResult.text,
-                ]),
-                writtenAction: writtenAction
+                modelResultJSON: encodeJSON(payload),
+                writtenAction: writtenAction,
+                didApplyWrite: didPersist
             )
         } catch {
             return ChatAgentToolExecutionOutput(

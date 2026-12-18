@@ -147,6 +147,9 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
                 if let detail = onlyStep.detail, !detail.isEmpty {
                     return "\(cleanTitle)（\(detail)）"
                 }
+                if onlyStep.state == .failed {
+                    return "\(cleanTitle)（未完成）"
+                }
                 return cleanTitle
             }
 

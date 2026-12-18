@@ -234,6 +234,10 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
             type: "string",
             description: "可选任务备注。",
           },
+          confirmed: {
+            type: "boolean",
+            description: "仅删除单条任务二次确认后传 true，首次删除勿传 true。",
+          },
         },
         required: ["action"],
       },

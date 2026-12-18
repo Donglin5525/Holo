@@ -14,7 +14,7 @@ import Foundation
 extension ChatAgentLocalWriteAdapter {
 
     @MainActor
-    static func handleManageLifeRecords(args: [String: Any]) async -> ChatAgentToolExecutionOutput {
+    static func handleManageLifeRecords(args: [String: Any], originalInput: String? = nil) async -> ChatAgentToolExecutionOutput {
         let action = ((args["action"] as? String) ?? "").lowercased()
 
         // 1. 新增与增强动作直接落地 Repository
@@ -99,7 +99,14 @@ extension ChatAgentLocalWriteAdapter {
         }
 
         let fields = buildManageLifeRecordsFields(action: action, args: args)
-        let baseOutput = await routeThroughIntentRouter(intent: intent, fields: fields, action: action)
+        let baseOutput = await routeThroughIntentRouter(
+            intent: intent,
+            fields: fields,
+            action: action,
+            originalInput: originalInput,
+            explicitNumericValue: formattedNumericString(args["value"]),
+            explicitUnit: fields["unit"]
+        )
 
         // 对新建/更新后的纪念日补充应用进阶属性：提醒天数、自动生成准备任务、置顶、备注、里程碑类型
         if (action == "create_anniversary" || action == "update_anniversary"),
@@ -114,11 +121,13 @@ extension ChatAgentLocalWriteAdapter {
                         "status": "applied",
                         "risk_tier": "green",
                         "action": action,
+                        "persisted": true,
                         "card_rendered": baseOutput.writtenAction != nil,
                         "summary": merged,
                     ]),
                     paperCard: baseOutput.paperCard,
-                    writtenAction: baseOutput.writtenAction
+                    writtenAction: baseOutput.writtenAction,
+                    didApplyWrite: baseOutput.didApplyWrite
                 )
             }
         }
@@ -345,7 +354,7 @@ extension ChatAgentLocalWriteAdapter {
         guard !kw.isEmpty else {
             return needsClarification(action: "resume_habit", message: "请告诉我要恢复哪个习惯。")
         }
-        guard let habit = matchHabit(keyword: kw) else {
+        guard let habit = matchHabit(keyword: kw, includePaused: true) else {
             return notFound(action: "resume_habit", message: "未找到习惯「\(kw)」。")
         }
         do {
@@ -363,7 +372,7 @@ extension ChatAgentLocalWriteAdapter {
         guard !kw.isEmpty else {
             return needsClarification(action: "archive_habit", message: "请告诉我要归档哪个习惯。")
         }
-        guard let habit = matchHabit(keyword: kw) else {
+        guard let habit = matchHabit(keyword: kw, includePaused: true) else {
             return notFound(action: "archive_habit", message: "未找到习惯「\(kw)」。")
         }
         do {
@@ -381,7 +390,7 @@ extension ChatAgentLocalWriteAdapter {
         guard !kw.isEmpty else {
             return needsClarification(action: "delete_habit", message: "请告诉我要删除哪个习惯。")
         }
-        guard let habit = matchHabit(keyword: kw) else {
+        guard let habit = matchHabit(keyword: kw, includePaused: true, includeArchived: true) else {
             return notFound(action: "delete_habit", message: "未找到习惯「\(kw)」。", riskTier: "red")
         }
         let confirmed = (args["confirmed"] as? Bool) ?? false
@@ -428,6 +437,12 @@ extension ChatAgentLocalWriteAdapter {
             return needsClarification(action: "retroactive_check_in", message: "请告诉我具体要补哪一天的卡。")
         }
         let value = parseDouble(args["value"])
+        if habit.isNumericType && value == nil {
+            return needsClarification(
+                action: "retroactive_check_in",
+                message: "「\(habit.name)」是数值型习惯，请告诉我要补记的具体数值。"
+            )
+        }
         let note = (args["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let res = try HabitRepository.shared.retroactiveCheckIn(for: habit, on: day, value: value, note: note)
@@ -445,7 +460,7 @@ extension ChatAgentLocalWriteAdapter {
             case .alreadyCompleted:
                 return applied(action: "retroactive_check_in", summary: "「\(habit.name)」那天已经打过卡了")
             case .invalidDate:
-                return errorOutput(action: "retroactive_check_in", message: "补卡日期不合法（只能补过去的日期）。")
+                return errorOutput(action: "retroactive_check_in", message: "补卡失败（仅支持为非戒除类习惯补记创建之后的过去日期，且需在补卡窗口内）。")
             case .requiresPlus:
                 return errorOutput(action: "retroactive_check_in", message: "本月免费补卡次数已用完或日期超出范围，升级 Holo Plus 后支持全历史补卡。")
             }
@@ -627,7 +642,10 @@ extension ChatAgentLocalWriteAdapter {
     @MainActor
     private static func handleExtendedGoalUpdateIfNeeded(args: [String: Any]) -> ChatAgentToolExecutionOutput? {
         let field = ((args["goal_field"] as? String) ?? "").lowercased()
-        let val = ((args["goal_value"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rawVal: String = (args["goal_value"] as? String)
+            ?? (args["goal_value"] as? Bool).map { $0 ? "true" : "false" }
+            ?? ""
+        let val = rawVal.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let isProactive = (field == "proactivenudge")
         let isReactivate = (field == "status" && (val == "active" || val == "进行中" || val == "恢复"))
         guard isProactive || isReactivate else { return nil }
@@ -728,7 +746,7 @@ extension ChatAgentLocalWriteAdapter {
         guard !kw.isEmpty else {
             return needsClarification(action: "delete_note", message: "请告诉我要删除哪一条想法。")
         }
-        guard let thought = matchThought(keyword: kw) else {
+        guard let thought = matchThought(keyword: kw, includeArchived: true) else {
             return notFound(action: "delete_note", message: "未找到包含「\(kw)」的想法。", riskTier: "red")
         }
         let confirmed = (args["confirmed"] as? Bool) ?? false
@@ -826,6 +844,7 @@ extension ChatAgentLocalWriteAdapter {
             return needsClarification(action: "delete_anniversary", message: "请告诉我要删除哪个纪念日。")
         }
         let repo = AnniversaryRepository.shared
+        repo.setup()
         let all = repo.allAnniversaries()
         let lower = kw.lowercased()
         guard let target = all.first(where: { $0.title.lowercased() == lower })
@@ -872,6 +891,7 @@ extension ChatAgentLocalWriteAdapter {
         guard !text.isEmpty else {
             return needsClarification(action: "add_anniversary_ring", message: "请告诉我今年想留下的年轮文字内容。")
         }
+        AnniversaryRepository.shared.setup()
         let all = AnniversaryRepository.shared.allAnniversaries()
         let lower = kw.lowercased()
         guard let target = all.first(where: { $0.title.lowercased() == lower })
@@ -895,11 +915,13 @@ extension ChatAgentLocalWriteAdapter {
     // MARK: - 查找与字段映射辅助
 
     @MainActor
-    private static func matchHabit(keyword: String) -> Habit? {
+    private static func matchHabit(keyword: String, includePaused: Bool = false, includeArchived: Bool = false) -> Habit? {
         let repo = HabitRepository.shared
         repo.setup()
         let lower = keyword.lowercased()
-        let pool = repo.activeHabits
+        var pool = repo.activeHabits
+        if includePaused { pool += repo.pausedHabits }
+        if includeArchived { pool += repo.fetchArchivedHabits() }
         return pool.first(where: { $0.name.lowercased() == lower })
             ?? pool.first(where: { $0.name.lowercased().contains(lower) || lower.contains($0.name.lowercased()) })
     }
@@ -913,13 +935,20 @@ extension ChatAgentLocalWriteAdapter {
     }
 
     @MainActor
-    private static func matchThought(keyword: String) -> Thought? {
+    private static func matchThought(keyword: String, includeArchived: Bool = false) -> Thought? {
         let repo = ThoughtRepository()
         let hits = (try? repo.search(query: keyword)) ?? []
         if let first = hits.first { return first }
         let recent = (try? repo.fetchAll(limit: 50)) ?? []
         let lower = keyword.lowercased()
-        return recent.first(where: { $0.content.lowercased().contains(lower) })
+        if let match = recent.first(where: { $0.content.lowercased().contains(lower) }) {
+            return match
+        }
+        if includeArchived {
+            let archived = (try? repo.fetchArchived()) ?? []
+            return archived.first(where: { $0.content.lowercased().contains(lower) })
+        }
+        return nil
     }
 
     nonisolated private static func parseHourMinute(_ raw: String?) -> (hour: Int, minute: Int)? {
@@ -938,6 +967,19 @@ extension ChatAgentLocalWriteAdapter {
         if let title = args["title"] as? String, !title.isEmpty {
             fields["title"] = title
             fields["habitName"] = title
+            if action == "log_metric_value", fields["targetHint"] == nil {
+                fields["targetHint"] = title
+            }
+        }
+        if let kw = (args["target_keyword"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !kw.isEmpty {
+            if fields["habitName"] == nil,
+               action == "check_in_habit" || action == "log_metric_value" {
+                fields["habitName"] = kw
+            }
+            if fields["targetHint"] == nil, action == "log_metric_value" {
+                fields["targetHint"] = kw
+            }
         }
         if let content = args["content"] as? String, !content.isEmpty {
             fields["content"] = content
@@ -948,11 +990,14 @@ extension ChatAgentLocalWriteAdapter {
         } else if action == "create_note", let title = fields["title"], !title.isEmpty {
             fields["noteContent"] = title
         }
+        if let unit = (args["unit"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !unit.isEmpty {
+            fields["unit"] = unit
+        }
         if let numStr = formattedNumericString(args["value"]) {
             fields["weight"] = numStr
             fields["habitValue"] = numStr
             fields["value"] = numStr
-            if action == "record_weight" {
+            if action == "record_weight", fields["unit"] == nil {
                 fields["unit"] = "kg"
             }
         }
@@ -979,12 +1024,16 @@ extension ChatAgentLocalWriteAdapter {
         }
         if let goalTitle = args["goal_title"] as? String, !goalTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             fields["goalTitle"] = goalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if (action == "update_goal" || action == "toggle_goal_visibility"),
+                  let fallbackGoal = ((args["title"] as? String) ?? (args["target_keyword"] as? String))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                  !fallbackGoal.isEmpty {
+            fields["goalTitle"] = fallbackGoal
         }
         if let goalField = args["goal_field"] as? String, !goalField.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             fields["field"] = goalField.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        if let goalValue = args["goal_value"] as? String, !goalValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let trimmed = goalValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmed = formattedNumericString(args["goal_value"]) {
             fields["value"] = (fields["field"] == "deadline") ? normalizeRelativeDateToken(trimmed) : trimmed
         }
         if let targetTitle = args["target_title"] as? String, !targetTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -992,6 +1041,11 @@ extension ChatAgentLocalWriteAdapter {
             fields["taskTitle"] = trimmed
             fields["habitName"] = trimmed
             fields["targetHint"] = trimmed
+        } else if action == "link_task_to_goal",
+                  let fallbackTask = ((args["title"] as? String) ?? (args["target_keyword"] as? String))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                  !fallbackTask.isEmpty {
+            fields["taskTitle"] = fallbackTask
         }
         let tags = parseStringArray(args["tags"])
         if !tags.isEmpty {

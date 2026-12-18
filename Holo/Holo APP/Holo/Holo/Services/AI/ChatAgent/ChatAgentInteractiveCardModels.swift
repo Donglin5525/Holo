@@ -127,6 +127,7 @@ nonisolated struct ChatAgentDangerConfirmPayload: Codable, Equatable, Sendable {
         case deleteTransaction = "delete_transaction"
         case deleteSpendingProject = "delete_spending_project"
         case deleteFinanceProject = "delete_finance_project"
+        case deleteTask = "delete_task"
         case deleteHabit = "delete_habit"
         case deleteGoal = "delete_goal"
         case deleteNote = "delete_note"

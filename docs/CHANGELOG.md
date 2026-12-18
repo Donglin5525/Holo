@@ -537,6 +537,12 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS / iPadOS / macOS · 系统性修复 Holo AI 自由对话写入校验、工具描述、多轮历史与状态误标（2026-12-19；零 CoreData Schema 改动；无需后端发版，仅同步 `chatAgentTools.js` 契约镜像）**：
+  - **落库结果与界面状态严格对齐**：写操作适配器统一显式返回 `persisted` 与 `didApplyWrite`，仅在确认落库后才生成写入回执；预算设置 4 处失败路径补齐 `status: .failed`；思考胶囊在写操作需补充信息/未找到/失败时标记红色感叹号，等待确认或已有进行中专注时显示中性图标，不再在未落库时亮绿勾或输出数据源；历史消息气泡未真正执行时隐藏残留意图徽标，写/专注/确认轮次无卡片且无写入时不再误标「查询」。
+  - **计量单位、数值续接与确认循环兜底**：新增「支/根」1:1 计量维度，并将「包/盒/袋」加入容器量词集合，避免模型省略单位时把不兼容量词误当成兼容单位；打通 `resumeQuantity` 结构化数值续接并在 `quantityIssue == .incompatibleUnit` 时阻断误写；运行态新增单次确认后重复追问兜底（自动剥离末尾标点并使用明确双字动作词防误触发）；数值型习惯补卡缺值时阻断执行并明确无效日期提示。
+  - **工具参数描述、日期解析与高危护栏**：补齐其余 5 个工具全部参数的中文描述，明确 `manage_finance.sub_action` 取值；支持中文相对日期（今天/明天/昨天/后天/大后天），修复带时区后缀（`Z`/`±HH:mm`）的 ISO 时间解析产生 8 小时偏移的问题；单条任务删除未确认时改为弹出 `delete_task` 危险确认卡并拦截空关键词 `confirmed: true`；退款多笔命中均要求澄清、删除预算分类未命中时不再回退删总预算、近期账单按时间倒序；`begin_rest` / `finish_focus` 在空闲态直接拦截；各写操作入口及确认执行路径补齐 Repository `setup()`；活跃实体目录补充已启用财务账户。
+  - **暂停/归档对象操作与多轮历史准确性**：习惯匹配支持按操作包含已暂停/已归档习惯（复用既有 `fetchArchivedHabits()`）；想法删除支持归档想法并同步 `ThoughtRepository.delete(_:)` 对已软删状态检查；目标扩展更新兼容 JSON 布尔 `goal_value`；多轮历史构造（`buildChatAgentHistoryMessages`）保留直写标记并排除未执行的 `executionBatch`（保持旧版无 batch `log_metric_value` 兼容）。
+  - **验证**：iOS `ChatAgentEndToEndRegressionTests`（新增 7 条全链路回归，7/7）、`ChatAgentContractTests`（31/31）、`PromptManagerIntentRecognitionTests`（4/4）、`GoalEvaluationSnapshotBuilderTests`（40/40）、`ChatCardDataTests`（46/46）、`LocalIntentFastPathTests`（10/10）、`IntentRouterHabitRecordNoteTests`（5/5）全绿；`HoloBackend` `chat-agent-tool-calling.test.js` 5/5 通过；`aesthetic_guard.py` / `swipe_back_guard.py` / `view_weight_guard.py` 0 新增违例。
 - **iOS / iPadOS / macOS · AI 深度报告两处独立图表补齐动画隔离与异常值过滤（2026-12-18；纯客户端）**：为深度报告的趋势线图与柱状图补上外部动画事务隔离并过滤非有限数值，与 1.2.3 的通用图表底座防线对齐，避免外部动画或异常数值触发系统图表闪退（含正常与异常值渲染冒烟验证 2/2 及 Mac 编译通过）。
 - **iOS / iPadOS / macOS · 纪念日详情页「年轮」区块在无内容时不再留空标题（2026-12-17；纯客户端）**：日子的起点还没到（没有哪一圈可写）、也没写过、也没有起点那一句时，整块不显示；此前只剩一个光秃秃的「年轮」标题（东林 12-17 真机实报，一条日期在未来的生日）。无头模拟器实测：15 天后的纪念日详情页不再出现该区块，有年轮内容的详情页照常显示。
 - **iOS + iPadOS + macOS · 根治 1.2.2(67) 线上闪退上报并补齐全模块已删对象防线与图表动画隔离（2026-12-16；纯客户端，零 CoreData Schema 与后端改动）**：
