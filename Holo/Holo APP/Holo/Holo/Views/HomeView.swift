@@ -1883,9 +1883,9 @@ struct DirectGoalDetailSheet: View {
                     .accessibilityLabel("关闭目标详情")
                 }
             }
-        }
-        .swipeBackToDismiss {
-            onClose()
+            .swipeBackToDismiss {
+                onClose()
+            }
         }
     }
 }

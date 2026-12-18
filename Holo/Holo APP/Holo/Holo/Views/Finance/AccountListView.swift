@@ -151,6 +151,7 @@ struct AccountListView: View {
             #if canImport(UIKit)
             .toolbar(.hidden, for: .navigationBar)
             #endif
+            .swipeBackToDismiss(isResidentScreenRoot: true) { onBack() }
             .navigationDestination(isPresented: $showDetail) {
                 if let account = detailAccount {
                     AccountDetailView(account: account)

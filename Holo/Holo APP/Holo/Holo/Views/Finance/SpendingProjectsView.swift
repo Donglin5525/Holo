@@ -101,6 +101,7 @@ struct SpendingProjectsView: View {
             #if canImport(UIKit)
             .toolbar(.hidden, for: .navigationBar)
             #endif
+            .swipeBackToDismiss(isResidentScreenRoot: true) { onBack() }
             .sheet(isPresented: $showAdd) {
                 AddSpendingProjectSheet(
                     initialMode: selectedSegment == .asset ? .asset : .subscription

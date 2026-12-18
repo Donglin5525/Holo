@@ -157,6 +157,29 @@ struct SwipeBackModifier: ViewModifier {
     }
 }
 
+// MARK: - 导航栈让位判定
+
+/// 判定内层手势是否应当让位给上层已推入的 NavigationStack 页面。
+enum SwipeBackNavigationYield {
+    static func shouldYield(for view: UIView, ignoreNavigationStack: Bool) -> Bool {
+        var responder: UIResponder? = view
+        while let next = responder?.next ?? (responder as? UIViewController)?.parent {
+            if let navController = next as? UINavigationController {
+                guard navController.viewControllers.count > 1 else { return false }
+                guard ignoreNavigationStack else { return true }
+                // ignoreNavigationStack 仅表示「本页自身是隐藏系统导航栏的推入页，
+                // 允许接管本页自己的返回」；一旦本页之上又推入更深一层页面，必须让位给栈顶页。
+                if let topView = navController.topViewController?.viewIfLoaded {
+                    return !view.isDescendant(of: topView)
+                }
+                return false
+            }
+            responder = next
+        }
+        return false
+    }
+}
+
 // MARK: - Edge Gesture Overlay
 
 /// 基于 UIScreenEdgePanGestureRecognizer 的手势覆盖层
@@ -276,10 +299,9 @@ private class EdgeGestureHostView: UIView {
         else { return nil }
 
         // 当 NavigationStack 有推送内容时，不拦截手势
-        // 让 NavigationStack 的内置返回手势优先处理（只 pop 一层，不关闭整个页面）
-        // 但 ignoreNavigationStack=true 时强制接管 —— 用于隐藏了系统导航栏的 push 详情页，
-        // 此时系统 pop 手势因导航栏隐藏而失效，必须由本手势接管，否则用户无法返回
-        if !ignoreNavigationStack, hasActiveNavigationStack() {
+        // 让 NavigationStack 的内置返回手势优先处理（只 pop 一层，不关闭整个页面）；
+        // ignoreNavigationStack=true 时仅当本视图位于栈顶控制器内才接管，若上方又推入更深页面仍让位。
+        if SwipeBackNavigationYield.shouldYield(for: self, ignoreNavigationStack: ignoreNavigationStack) {
             return nil
         }
 
@@ -313,42 +335,6 @@ private class EdgeGestureHostView: UIView {
         }
         return false
     }
-
-    /// 检查「包含本视图的」导航栈是否有推送内容。
-    /// NavigationStack 底层使用 UINavigationController，viewControllers.count > 1 表示有推送的视图。
-    /// 优先沿响应链向上找自己的导航栈（手势挂在栈内部根内容时命中此路径）；
-    /// 手势挂在栈外（模块根 ZStack，栈在子内容里）时，overlay 与导航控制器是兄弟层级，
-    /// 响应链永远找不到——降级扫描本视图父容器子树内的 UINavigationController。
-    /// 扫描范围限于本模块内容树：sheet / fullScreenCover 是独立 presentation 层不进本子树，
-    /// HomeView 其他常驻模块在更外层也不进本子树——与 2026-09-01 财务搜索页事故的
-    /// 「扫整个窗口」范围不同。子树内栈 count > 1 = 有 push 子页，让位给系统 pop
-    /// （财务账户/项目详情、今天看板 Matter 路由等手势挂栈外根的模块靠此路径让位）。
-    private func hasActiveNavigationStack() -> Bool {
-        var responder: UIResponder? = self
-        while let next = responder?.next {
-            if let navController = next as? UINavigationController {
-                return navController.viewControllers.count > 1
-            }
-            responder = next
-        }
-        if let container = superview {
-            return containsPushedNavigationStack(in: container)
-        }
-        return false
-    }
-
-    private func containsPushedNavigationStack(in view: UIView) -> Bool {
-        // UINavigationController 不是 UIView 子类，不能直接转换视图本身；
-        // 导航控制器的根视图其 next 响应者即导航控制器（与上方响应链路径同口径）
-        if let navController = view.next as? UINavigationController,
-           navController.viewControllers.count > 1 {
-            return true
-        }
-        for subview in view.subviews where containsPushedNavigationStack(in: subview) {
-            return true
-        }
-        return false
-    }
 }
 
 #else
@@ -377,13 +363,14 @@ extension View {
     /// - Returns: 应用了手势的视图
     ///
     /// ⚠️ 挂载位置决定「让位判断」是否有效：「NavigationStack 有 push 内容时让位」
-    /// 靠沿响应链向上找 UINavigationController 判断；若把手势挂在整个 NavigationStack
-    /// 外面，overlay 与导航控制器的视图是兄弟层级，响应链向上永远找不到栈，
-    /// 让位判断恒失效——push 子页面后右滑会把整页连同子页一起滑出
-    /// （2026-09-16 健康页睡眠详情黑屏事故）。两种合法用法二选一：
+    /// 靠沿响应链向上找 UINavigationController 判断；SwiftUI 会把 `UIViewRepresentable`
+    /// 裹在单子视图 `PlatformViewHost` 内，外层子视图扫描（原 `containsPushedNavigationStack`）
+    /// 永远看不到兄弟分支里的栈，且 iOS 17 上外层 `PlatformViewHost` 仍会拦截左缘触摸，因此已移除该扫描。
+    /// 两种合法用法二选一：
     /// 1. 挂在 NavigationStack 内部的根内容上：让位判断正常工作，覆盖一切 push 方式；
     /// 2. 挂在栈外：必须用 isEnabled 按 push 状态显式门控（如健康页
     ///    `isEnabled: selectedMetric == nil && !showVitals`），禁用态为整层失效、触摸穿透。
+    /// 另外，`ignoreNavigationStack: true` 在本页上方又推入更深一层页面时仍会自动让位给栈顶页。
     func swipeBackToDismiss(
         isEnabled: Bool = true,
         ignoreNavigationStack: Bool = false,

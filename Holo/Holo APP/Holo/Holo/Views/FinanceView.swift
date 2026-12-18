@@ -125,6 +125,7 @@ struct FinanceView: View {
                 onBack: { close() },
                 externalDeepLink: $analysisDeepLink
             )
+            .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
         case .ledger:
             FinanceLedgerView(
                 calendarState: calendarState,
@@ -132,6 +133,7 @@ struct FinanceView: View {
                 showAddTransaction: $showAddTransaction,
                 searchTrigger: searchTrigger
             )
+            .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
         case .spending:
             SpendingProjectsView(onBack: { close() })
         case .settings:
@@ -167,6 +169,7 @@ struct FinanceView: View {
                                 self.evidenceReviewDeepLink = nil
                             }
                         )
+                        .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
                     } else {
                         #if os(macOS)
                         HoloMacWorkspaceHeaderContainer(
@@ -189,7 +192,6 @@ struct FinanceView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
-        .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
         .task {
             FinanceRepository.shared.setup()
         }

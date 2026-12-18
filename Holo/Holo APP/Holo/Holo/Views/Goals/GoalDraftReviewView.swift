@@ -139,11 +139,11 @@ struct GoalDraftReviewView: View {
             .safeAreaInset(edge: .bottom) {
                 bottomActions
             }
+            .swipeBackToDismiss(isEnabled: !isSaving, onDismiss: requestCancel)
         }
         .holoSheetShell()
         .interactiveDismissDisabled(true)
         .sheetDismissGuard(onAttempt: requestCancel)
-        .swipeBackToDismiss(isEnabled: !isSaving, onDismiss: requestCancel)
         .onAppear {
             if workshopSession == nil {
                 localCandidates = GoalWorkshopCandidateBuilder.build()

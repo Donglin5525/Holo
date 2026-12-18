@@ -426,6 +426,10 @@ struct TaskDetailView: View {
             )
             .onExitCommand { handleBack() }
             #endif
+            // 挂在 NavigationStack 内部根内容上：无推入页时右滑关闭，未来推入子页时自动让位。
+            .swipeBackToDismiss {
+                handleBack()
+            }
         }
         // 撤回窗口 banner（与任务列表同一样式；confirm 落库前可撤回）。
         // 只展示本页发起的完成：pending 是跨页共享的单一状态，
@@ -637,12 +641,6 @@ struct TaskDetailView: View {
             })
         }
         #endif
-        // ignoreNavigationStack: true —— 本页是 NavigationStack 根视图，
-        // 系统 pop 无内容可 pop；不传则 SwipeBackModifier 会因窗口内任意 push
-        // 的 NavigationStack 而让位，导致右滑失效（与 HealthDetailView 一致）。
-        .swipeBackToDismiss(ignoreNavigationStack: true) {
-            handleBack()
-        }
         .unsavedChangesAlert(isPresented: $showDismissAlert, message: String(localized: "还没填任务名称，退出后这次填写的内容不会被保存。")) {
             dismiss()
         }

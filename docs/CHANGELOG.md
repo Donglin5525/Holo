@@ -537,6 +537,11 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS / iPadOS / macOS · 根治多级页左缘右滑越级直跳首页并设立永久机器守门（2026-12-19；纯客户端，零 CoreData Schema 与后端改动）**：
+  - **共用让位底座收敛**：`SwipeBackModifier` 移除失效的外层 `superview`（单子视图 `PlatformViewHost`）子视图扫描，改由 `SwipeBackNavigationYield` 沿真实响应链与控制器 `parent` 链判定；`ignoreNavigationStack: true` 仅在当前视图位于 `topViewController` 内时才接管，上方再推入更深页面时自动让位给栈顶页，且不跨模态或常驻模块误杀。
+  - **全链路手势挂载与门控收口**：移除 `SettingsView` 外层重复手势并将旧版设置及 `DailyKanbanView`（新版「今天」）关闭手势移入 `NavigationStack` 内部；将 `FinanceView` 根部手势拆入各页签内部（`AccountListView` / `SpendingProjectsView` / `FinanceSettingsView` 移入各自 `NavigationStack` 根部，`FinanceLedgerView` / `FinanceAnalysisView` / `FinanceEvidenceReviewView` 保持独立挂载）；补齐 `HoloAIUserSettingsPaperContent`（`&& destination == nil`）与 `GoalListView`（`&& showsBackButton`）门控，并将 `SettingsPaperHost` 手势收窄至非双栏分支；为隐藏系统导航栏的 `HoloMemoryCenterView` / `HoloMemoryBucketListViews` / `HoloMemoryCenterDetailView` 补齐右滑返回；同步将剩余 6 处弹层/编辑器（`HomeView` 直达目标详情、`ImportPreviewSheet`、`AddAnniversarySheet`、`GoalDraftReviewView`、`ThoughtEditorView`、`TaskDetailView`）的关闭手势移入各自 `NavigationStack` 内部。
+  - **永久机器守门与红线入册**：新增 `BuildScripts/swipe_back_guard.py`（R1 禁在 `NavigationStack` 外挂返回手势、R2 禁在外层容器包裹自带导航栈子视图时挂返回手势、R3 隐藏导航栏推入页必挂返回手势、R4 接管型推入页再推子页必显式门控 `isEnabled:`，含 fail-closed 失败闭环；存量白名单仅保留 `HealthView.swift` 1 处显式门控），接入 `run_build_guards.py`（构建相位）与 `pre_commit_guard.py`（提交前钩子），并登记入 `docs/standards/quality-redlines.md` §9 与 `AGENTS.md`。
+  - **验证**：`swipe_back_guard.py` 三连自验通过（现状扫描 687 文件 / 66 处手势 / 76 处推入目标 0 违规 → 注入 R1–R4 及空目录全部拦截 → 复绿）；全套构建守门与耦合守门通过；iOS 与 `HoloMac` 双端编译通过；新增 `SwipeBackNavigationYieldTests` 5/5、`PersonalEdgeSwipeUITests` 5/5（含「设置 → 外观」「个人 → Holo 记忆」新增回归）、`SwipeCloseResidentBlackScreenUITests` 1/1 均真绿。
 - **iOS / iPadOS / macOS · 系统性修复 Holo AI 自由对话写入校验、工具描述、多轮历史与状态误标（2026-12-19；零 CoreData Schema 改动；无需后端发版，仅同步 `chatAgentTools.js` 契约镜像）**：
   - **落库结果与界面状态严格对齐**：写操作适配器统一显式返回 `persisted` 与 `didApplyWrite`，仅在确认落库后才生成写入回执；预算设置 4 处失败路径补齐 `status: .failed`；思考胶囊在写操作需补充信息/未找到/失败时标记红色感叹号，等待确认或已有进行中专注时显示中性图标，不再在未落库时亮绿勾或输出数据源；历史消息气泡未真正执行时隐藏残留意图徽标，写/专注/确认轮次无卡片且无写入时不再误标「查询」。
   - **计量单位、数值续接与确认循环兜底**：新增「支/根」1:1 计量维度，并将「包/盒/袋」加入容器量词集合，避免模型省略单位时把不兼容量词误当成兼容单位；打通 `resumeQuantity` 结构化数值续接并在 `quantityIssue == .incompatibleUnit` 时阻断误写；运行态新增单次确认后重复追问兜底（自动剥离末尾标点并使用明确双字动作词防误触发）；数值型习惯补卡缺值时阻断执行并明确无效日期提示。

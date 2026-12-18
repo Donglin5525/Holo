@@ -195,6 +195,7 @@ struct DailyKanbanView: View {
             #if canImport(UIKit)
             .toolbar(.hidden, for: .navigationBar)
             #endif
+            .swipeBackToDismiss { dismiss() }
             .navigationDestination(for: HoloTodayRoute.self) { route in
                 // 目的地直挂栈内容（不经 .background 隐藏挂载）；真正的闪退根因是
                 // MatterDetailView 自带内嵌 NavigationStack（栈中栈，iOS 26 卡死转场 +
@@ -265,7 +266,6 @@ struct DailyKanbanView: View {
             }
             #endif
         }
-        .swipeBackToDismiss { dismiss() }
         .task {
             await todayViewModel?.loadIfNeeded()
             await todayViewModel?.loadDailyBriefIfNeeded()

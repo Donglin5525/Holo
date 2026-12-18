@@ -83,6 +83,7 @@ struct FinanceSettingsView: View {
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        .swipeBackToDismiss(isResidentScreenRoot: true) { onBack() }
         }
     }
 }

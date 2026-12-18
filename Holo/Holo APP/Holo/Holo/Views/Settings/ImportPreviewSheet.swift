@@ -93,13 +93,13 @@ struct ImportPreviewSheet: View {
             #if canImport(UIKit)
             .navigationBarHidden(true)
             #endif
+            .swipeBackToDismiss { dismiss() }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onAppear {
             viewModel.performScan()
         }
-        .swipeBackToDismiss { dismiss() }
         .sheet(isPresented: $viewModel.showFieldMappingEditor) {
             if let summary = viewModel.scanSummary {
                 FieldMappingEditor(

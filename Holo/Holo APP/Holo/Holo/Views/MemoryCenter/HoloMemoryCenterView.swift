@@ -60,6 +60,12 @@ struct HoloMemoryCenterView: View {
         .toolbar(.hidden, for: .navigationBar)
         #endif
         #endif
+        .swipeBackToDismiss(
+            isEnabled: showsBackButton && !showPastList && !showStoppedList && !showMemorySettings,
+            ignoreNavigationStack: true
+        ) {
+            (onBack ?? { dismiss() })()
+        }
         .navigationDestination(isPresented: $showPastList) {
             HoloMemoryBucketListView(bucket: .history)
         }

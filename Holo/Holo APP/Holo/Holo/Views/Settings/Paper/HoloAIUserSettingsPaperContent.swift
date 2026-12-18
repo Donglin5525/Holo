@@ -156,7 +156,7 @@ struct HoloAIUserSettingsPaperContent: View {
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: isPushed) { dismiss() }
+        .swipeBackToDismiss(isEnabled: showsBackButton && destination == nil, ignoreNavigationStack: isPushed) { dismiss() }
         // 本页也会由设置通过绑定推入。子页沿用绑定式导航，避免在已推入的视图上追加路径值。
         .navigationDestination(item: $destination) { destination in
             switch destination {

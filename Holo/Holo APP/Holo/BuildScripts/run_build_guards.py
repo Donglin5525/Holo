@@ -26,6 +26,7 @@ GUARD_SCRIPTS = [
     "test_mount_guard.py",
     "banned_api_guard.py",
     "aesthetic_guard.py",
+    "swipe_back_guard.py",
     "mac_privacy_keys_guard.py",
 ]
 

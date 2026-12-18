@@ -328,11 +328,11 @@ struct ThoughtEditorView: View {
                     }
                 }
             }
-        }
-        // 右滑退出：自动保存由 onDisappear 兜底，不再弹窗确认。
-        // 宽屏右栏内联形态没有「退出」语义，停用边缘手势。
-        .swipeBackToDismiss(isEnabled: onRequestClose == nil) {
-            dismiss()
+            // 右滑退出：自动保存由 onDisappear 兜底，不再弹窗确认。
+            // 宽屏右栏内联形态没有「退出」语义，停用边缘手势；挂在 NavigationStack 内以让位未来子页。
+            .swipeBackToDismiss(isEnabled: onRequestClose == nil) {
+                dismiss()
+            }
         }
         .sheet(isPresented: $showHeroMaker) {
             heroMakerSheet

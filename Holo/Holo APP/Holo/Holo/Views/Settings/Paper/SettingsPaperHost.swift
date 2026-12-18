@@ -147,15 +147,15 @@ struct SettingsPaperHost: View {
                     .navigationDestination(item: $activeRoute) { route in
                         routeDestinationView(for: route)
                     }
+                    .swipeBackToDismiss(isEnabled: !hasPushedSubpage, ignoreNavigationStack: isPushed) {
+                        closeSettings()
+                    }
             }
         }
         .background(Color.holoToolBackground.ignoresSafeArea())
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .swipeBackToDismiss(isEnabled: !isSplitLayout && !hasPushedSubpage, ignoreNavigationStack: isPushed) {
-            closeSettings()
-        }
         .task {
             await authService.refreshCredentialState()
             await iCloudSyncStatus.refreshAccountStatus()

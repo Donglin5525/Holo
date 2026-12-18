@@ -179,7 +179,6 @@ struct SettingsView: View {
                 paperHostContent
             } else {
                 NavigationStack { paperHostContent }
-                    .swipeBackToDismiss { close() }
             }
         }
     }
@@ -221,8 +220,10 @@ struct SettingsView: View {
             if isPushed {
                 settingsRoot
             } else {
-                NavigationStack { settingsRoot }
-                    .swipeBackToDismiss { close() }
+                NavigationStack {
+                    settingsRoot
+                        .swipeBackToDismiss { close() }
+                }
             }
         }
         .task {

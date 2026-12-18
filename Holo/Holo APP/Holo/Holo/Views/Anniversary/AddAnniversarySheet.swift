@@ -119,14 +119,13 @@ struct AddAnniversarySheet: View {
                         .foregroundColor(.holoTextSecondary)
                 }
             }
+            // 右滑返回与其他表单 sheet（AddTaskSheet/AddHabitSheet）保持一致；
+            // 挂在 NavigationStack 内部以保证将来推入子页时自动让位。
+            .swipeBackToDismiss {
+                requestDismiss()
+            }
         }
         .onAppear { populateIfEditing() }
-        // 右滑返回与其他表单 sheet（AddTaskSheet/AddHabitSheet）保持一致；
-        // ignoreNavigationStack：本 sheet 无 push 层级，避免被窗口内其他 push 的
-        // NavigationStack 让位导致手势失效（同 AddTaskSheet）
-        .swipeBackToDismiss(ignoreNavigationStack: true) {
-            requestDismiss()
-        }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }

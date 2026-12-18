@@ -145,6 +145,15 @@ def main():
                     print(r.stderr.strip(), file=sys.stderr)
                 sys.exit(1)
 
+        swipe_guard = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swipe_back_guard.py")
+        if os.path.exists(swipe_guard):
+            r = subprocess.run([sys.executable, swipe_guard], capture_output=True, text=True)
+            if r.returncode != 0:
+                print("Pre-Commit Guard 拦截（多级页右滑返回铁律闸门未通过）：", file=sys.stderr)
+                if r.stderr:
+                    print(r.stderr.strip(), file=sys.stderr)
+                sys.exit(1)
+
     # R5 CoreData 实体模型变更守门（2026-11-26：防止给实体加字段漏登记/漏跑模型绊线）
     current_staged = staged_files()
     schema_files = [

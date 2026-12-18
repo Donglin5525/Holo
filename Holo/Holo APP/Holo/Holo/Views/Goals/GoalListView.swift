@@ -162,7 +162,7 @@ struct GoalListView: View {
                 }
             }
         }
-        .swipeBackToDismiss(isEnabled: usesPaper && selectedGoalRoute == nil, ignoreNavigationStack: true) {
+        .swipeBackToDismiss(isEnabled: usesPaper && showsBackButton && selectedGoalRoute == nil, ignoreNavigationStack: true) {
             dismiss()
         }
         #if os(macOS)
