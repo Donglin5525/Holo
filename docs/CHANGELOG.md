@@ -537,6 +537,11 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS / iPadOS / macOS + 后端 · 跨设备会员绑定修复与想法后台整理重试治理（2026-12-19；后端优化专项 B1/B3 客户端；后端已部署至 ECS `17e9aeffd`）**：
+  - **Apple 登录与跨设备会员**：新增绑定状态机 `AppleDeviceLinkCoordinator`。恢复登录不再重提钥匙串里的旧凭证；新登录遇 Apple 公钥服务抖动（服务端 503）后按 1/5/30 分钟补发；被拒凭证指纹与已绑定指纹落盘，重启后仍生效；切换账号后旧账号的迟到结果不写入新账号，本机直购不因绑定失败被撤销；Apple 侧撤销授权时立即解绑。服务端同步把「设备会话问题」与「Apple 身份问题」拆成可区分的原因码。
+  - **想法后台整理**：三个入口的请求在客户端按后端同一把尺子（UTF-16 单位）收口并清洗控制字符，emoji/组合字符不再切断；新增失败记忆闸门 `ThoughtMaintenanceGate`——同一主题的相同无效输入最多外发 1 次，不阻塞后续合法主题，修改证据或规则升版后放行；结构化 429 按服务端 `resetAt` 恢复，分钟限频/日预算/月预算/证据冷却各自区分，「日额度」不再被说成「月积分」；心跳与手动入口单飞，不重复领取同一任务；请求在途时用户写了定义或撤销授权，旧结果不落库。
+  - **验证**：后端全量 1202/1202 通过并部署（`verify:prod` 通过，迁移 #34–#37 自动完成）；iOS 14 个套件 101 条真绿（含 10 个新增契约/行为测试，夹具取自后端真实路由导出）；Mac 目标构建通过。**真机未验证**：跨设备会员共享（iPhone + Mac 同账号）、想法整理真实节拍与 Mac 休眠唤醒后的行为，需装包后验收。
+  - **已知未做**：「需要重新验证 Apple 账号」的状态已暴露但未接入任何界面；历史 12 次绑定 401 的确切原因旧日志无法还原，以部署后的原因码分布为准。
 - **iOS / iPadOS / macOS · 根治多级页左缘右滑越级直跳首页并设立永久机器守门（2026-12-19；纯客户端，零 CoreData Schema 与后端改动）**：
   - **共用让位底座收敛**：`SwipeBackModifier` 移除失效的外层 `superview`（单子视图 `PlatformViewHost`）子视图扫描，改由 `SwipeBackNavigationYield` 沿真实响应链与控制器 `parent` 链判定；`ignoreNavigationStack: true` 仅在当前视图位于 `topViewController` 内时才接管，上方再推入更深页面时自动让位给栈顶页，且不跨模态或常驻模块误杀。
   - **全链路手势挂载与门控收口**：移除 `SettingsView` 外层重复手势并将旧版设置及 `DailyKanbanView`（新版「今天」）关闭手势移入 `NavigationStack` 内部；将 `FinanceView` 根部手势拆入各页签内部（`AccountListView` / `SpendingProjectsView` / `FinanceSettingsView` 移入各自 `NavigationStack` 根部，`FinanceLedgerView` / `FinanceAnalysisView` / `FinanceEvidenceReviewView` 保持独立挂载）；补齐 `HoloAIUserSettingsPaperContent`（`&& destination == nil`）与 `GoalListView`（`&& showsBackButton`）门控，并将 `SettingsPaperHost` 手势收窄至非双栏分支；为隐藏系统导航栏的 `HoloMemoryCenterView` / `HoloMemoryBucketListViews` / `HoloMemoryCenterDetailView` 补齐右滑返回；同步将剩余 6 处弹层/编辑器（`HomeView` 直达目标详情、`ImportPreviewSheet`、`AddAnniversarySheet`、`GoalDraftReviewView`、`ThoughtEditorView`、`TaskDetailView`）的关闭手势移入各自 `NavigationStack` 内部。
