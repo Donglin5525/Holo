@@ -56,6 +56,7 @@ const DEFAULT_CONFIG = {
     // 截图识别记账 & 全能截图捕捉：单张图片上限与反馈对齐；
     // 商业额度由统一月度积分池把关，此处防刷限流放宽到 150/天避免误杀高频 Plus 用户。
     visionMaxImageBytes: Number(process.env.HOLO_VISION_MAX_IMAGE_BYTES ?? 1536 * 1024),
+    visionMaxImages: Number(process.env.HOLO_VISION_MAX_IMAGES ?? 4),
     visionRequestsPerMinute: Number(process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 10),
     visionRequestsPerDay: Number(process.env.HOLO_VISION_REQUESTS_PER_DAY ?? 150),
     // Agent 遥测批量上报：低频（前台化/冷却时 diff 上报），单批 ≤100 条由路由校验。
@@ -621,9 +622,8 @@ const DEFAULT_CONFIG = {
       provider: process.env.HOLO_VISION_EXTRACTION_PROVIDER ?? "deepseek-vision",
       model: process.env.HOLO_VISION_EXTRACTION_MODEL ?? "deepseek-flash",
       temperature: Number(process.env.HOLO_VISION_EXTRACTION_TEMPERATURE ?? 0),
-      // 4000：该通道是推理模型（评测实测会先思考再出 JSON），
-      // 1500 时推理偶发吃满上限导致 content 空回复（f01 空回复实锤），放宽保输出。
-      maxTokens: Number(process.env.HOLO_VISION_EXTRACTION_MAX_TOKENS ?? 4000),
+      // 6000：为多商品购物小账 JSON（最长 60 条明细）留足输出余量，同时保持 deepseek-flash + reasoningEffort=none。
+      maxTokens: Number(process.env.HOLO_VISION_EXTRACTION_MAX_TOKENS ?? 6000),
       // 思考档位 none：单步感知任务不需要多步推理（同 intent §reasoning-off 先例，
       // 实测关思考快 2-3 倍质量不掉）。与生产 env 对齐，env 仍可调档。
       reasoningEffort: process.env.HOLO_VISION_EXTRACTION_REASONING_EFFORT ?? "none",
@@ -638,7 +638,7 @@ const DEFAULT_CONFIG = {
       provider: process.env.HOLO_VISION_CAPTURE_PROVIDER ?? process.env.HOLO_VISION_EXTRACTION_PROVIDER ?? "deepseek-vision",
       model: process.env.HOLO_VISION_CAPTURE_MODEL ?? process.env.HOLO_VISION_EXTRACTION_MODEL ?? "deepseek-flash",
       temperature: Number(process.env.HOLO_VISION_CAPTURE_TEMPERATURE ?? 0),
-      maxTokens: Number(process.env.HOLO_VISION_CAPTURE_MAX_TOKENS ?? 4000),
+      maxTokens: Number(process.env.HOLO_VISION_CAPTURE_MAX_TOKENS ?? 6000),
       reasoningEffort: process.env.HOLO_VISION_CAPTURE_REASONING_EFFORT ?? "none",
       requestLimits: {
         perMinute: Number(process.env.HOLO_VISION_CAPTURE_REQUESTS_PER_MINUTE ?? process.env.HOLO_VISION_REQUESTS_PER_MINUTE ?? 10),

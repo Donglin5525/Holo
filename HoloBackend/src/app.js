@@ -97,7 +97,13 @@ import { FOLLOWUP_LIMITS, organizationCapabilities } from "./thoughts/followupSc
 import { ORGANIZE_LIMITS } from "./thoughts/organizeSchema.js";
 import { extractJsonContent, normalizeUnderstanding, resolveVisionCapabilities } from "./vision/understandingContract.js";
 import { normalizeCapture, resolveCaptureEnabledDomains } from "./vision/captureContract.js";
-import { VISION_CLOSING_REMINDER, visionCaptionLine, visionCustomCategoriesLine } from "./vision/visionPromptParts.js";
+import {
+  VISION_CLOSING_REMINDER,
+  visionCaptionLine,
+  visionCustomCategoriesLine,
+  visionLineItemsInstruction,
+  visionMultiImageInstruction,
+} from "./vision/visionPromptParts.js";
 
 const CLIENT_ROUTING_FIELDS = ["baseURL", "baseUrl", "apiKey", "provider", "model"];
 // 仅对显式声明支持原生 Tool Calling 的新通道开放 tools / tool_calls / tool_call_id 协议；
@@ -2075,15 +2081,29 @@ export function createApp(overrides = {}) {
       const request = await readJson(context);
       const caption = typeof request.text === "string" ? request.text.trim().slice(0, 500) : "";
 
-      if (typeof request.image !== "string" || request.image.length === 0) {
-        throw new GatewayError("INVALID_REQUEST", "image (base64 JPEG) is required", 400);
+      const rawImages = Array.isArray(request.images)
+        ? request.images
+        : (typeof request.image === "string" && request.image.length > 0 ? [request.image] : []);
+      if (rawImages.length === 0) {
+        throw new GatewayError("INVALID_REQUEST", "image (base64 JPEG) or images array is required", 400);
       }
-      const imageBuffer = Buffer.from(request.image, "base64");
-      if (imageBuffer.length < 4 || imageBuffer[0] !== 0xff || imageBuffer[1] !== 0xd8) {
-        throw new GatewayError("INVALID_REQUEST", "image must be JPEG data", 400);
+      const maxVisionImages = config.limits.visionMaxImages ?? 4;
+      if (rawImages.length > maxVisionImages) {
+        throw new GatewayError("INVALID_REQUEST", `at most ${maxVisionImages} images are allowed`, 400);
       }
-      if (imageBuffer.length > config.limits.visionMaxImageBytes) {
-        throw new GatewayError("IMAGE_TOO_LARGE", "image exceeds size limit", 413);
+      const normalizedImages = [];
+      for (const item of rawImages) {
+        if (typeof item !== "string" || item.length === 0) {
+          throw new GatewayError("INVALID_REQUEST", "each image must be base64 JPEG data", 400);
+        }
+        const imageBuffer = Buffer.from(item, "base64");
+        if (imageBuffer.length < 4 || imageBuffer[0] !== 0xff || imageBuffer[1] !== 0xd8) {
+          throw new GatewayError("INVALID_REQUEST", "image must be JPEG data", 400);
+        }
+        if (imageBuffer.length > config.limits.visionMaxImageBytes) {
+          throw new GatewayError("IMAGE_TOO_LARGE", "image exceeds size limit", 413);
+        }
+        normalizedImages.push(item);
       }
 
       const requestLimits = resolveChatRequestLimits(config, route);
@@ -2125,7 +2145,7 @@ export function createApp(overrides = {}) {
         context.header("X-Holo-Quota-Type", QUOTA_TYPES.vision);
       }
 
-      const serverPrompt = buildPromptMessages({ request, caption });
+      const serverPrompt = buildPromptMessages({ request, caption, images: normalizedImages });
       logId = captureAiCallLogs
         ? adminLogStore.startAiCall({
             deviceId,
@@ -2171,6 +2191,7 @@ export function createApp(overrides = {}) {
         content,
         request,
         result,
+        imageCount: normalizedImages.length,
         finishLog,
         commitVisionQuota: () => commitQuota(quotaActionLedgerStore, quotaReservation),
         releaseVisionQuota: () => releaseQuota(quotaActionLedgerStore, quotaReservation),
@@ -2185,25 +2206,33 @@ export function createApp(overrides = {}) {
   app.post("/v1/ai/vision/extract", (context) =>
     handleVisionRoute(context, {
       purpose: "vision_extraction",
-      buildPromptMessages: ({ request, caption }) => {
+      buildPromptMessages: ({ request, caption, images }) => {
         const captionLine = visionCaptionLine(caption);
         const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
+        const { allowReceiptLineItems } = resolveVisionCapabilities(request, {
+          personalTransferEnabled: config.visionPersonalTransfer.enabled,
+        });
+        const lineItemsLine = visionLineItemsInstruction(allowReceiptLineItems);
+        const multiImageLine = visionMultiImageInstruction(images.length);
         const serverPrompt = buildVisionExtractionMessages([
           { type: "text", text: VISION_CLOSING_REMINDER },
-          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${request.image}` } },
+          ...images.map((base64) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } })),
         ]);
-        serverPrompt.messages[0].content[0].text += captionLine + customCategoriesLine;
+        serverPrompt.messages[0].content[0].text += captionLine + customCategoriesLine + lineItemsLine + multiImageLine;
         return serverPrompt;
       },
-      handleOutput: ({ content, request, result, finishLog, commitVisionQuota, releaseVisionQuota }) => {
-        // v4 个人转账/红包：客户端声明能力 + 服务端总闸，两者都满足才放行（老客户端恒降级）
-        const { allowPersonalTransfer } = resolveVisionCapabilities(request, {
+      handleOutput: ({ content, request, result, imageCount, finishLog, commitVisionQuota, releaseVisionQuota }) => {
+        // v4 个人转账/红包 + 一期小账明细：客户端声明能力 + 服务端总闸（老客户端恒降级）
+        const { allowPersonalTransfer, allowReceiptLineItems } = resolveVisionCapabilities(request, {
           personalTransferEnabled: config.visionPersonalTransfer.enabled,
         });
         let understanding;
         let guards;
         try {
-          ({ understanding, guards } = normalizeUnderstanding(extractJsonContent(content), { allowPersonalTransfer }));
+          ({ understanding, guards } = normalizeUnderstanding(extractJsonContent(content), {
+            allowPersonalTransfer,
+            allowReceiptLineItems,
+          }));
         } catch (error) {
           finishLog({ status: "error", error: serializeError(error) });
           throw new GatewayError(
@@ -2224,6 +2253,7 @@ export function createApp(overrides = {}) {
             stage: "vision_extraction",
             outcome: understanding.imageType,
             imageType: understanding.imageType,
+            imageCount,
             confidence: understanding.confidence,
             paymentStatus: understanding.paymentStatus,
             transactionCount: understanding.transactions.length,
@@ -2250,20 +2280,25 @@ export function createApp(overrides = {}) {
   app.post("/v1/ai/vision/capture", (context) =>
     handleVisionRoute(context, {
       purpose: "vision_capture",
-      buildPromptMessages: ({ request, caption }) => {
+      buildPromptMessages: ({ request, caption, images }) => {
         const captionLine = visionCaptionLine(caption);
         const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
         const enabledDomains = resolveCaptureEnabledDomains(request);
         const domainLine = `\n\n本次启用识别范围：${enabledDomains.join("、")}。`;
+        const { allowReceiptLineItems } = resolveVisionCapabilities(request, {
+          personalTransferEnabled: config.visionPersonalTransfer.enabled,
+        });
+        const lineItemsLine = visionLineItemsInstruction(allowReceiptLineItems);
+        const multiImageLine = visionMultiImageInstruction(images.length);
         const serverPrompt = buildVisionCaptureMessages([
           { type: "text", text: VISION_CLOSING_REMINDER },
-          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${request.image}` } },
+          ...images.map((base64) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } })),
         ]);
-        serverPrompt.messages[0].content[0].text += domainLine + captionLine + customCategoriesLine;
+        serverPrompt.messages[0].content[0].text += domainLine + captionLine + customCategoriesLine + lineItemsLine + multiImageLine;
         return serverPrompt;
       },
-      handleOutput: ({ content, request, result, finishLog, commitVisionQuota, releaseVisionQuota }) => {
-        const { allowPersonalTransfer } = resolveVisionCapabilities(request, {
+      handleOutput: ({ content, request, result, imageCount, finishLog, commitVisionQuota, releaseVisionQuota }) => {
+        const { allowPersonalTransfer, allowReceiptLineItems } = resolveVisionCapabilities(request, {
           personalTransferEnabled: config.visionPersonalTransfer.enabled,
         });
         const enabledDomains = resolveCaptureEnabledDomains(request);
@@ -2272,6 +2307,7 @@ export function createApp(overrides = {}) {
         try {
           ({ capture, guards } = normalizeCapture(extractJsonContent(content), {
             allowPersonalTransfer,
+            allowReceiptLineItems,
             enabledDomains,
           }));
         } catch (error) {
@@ -2295,6 +2331,7 @@ export function createApp(overrides = {}) {
             outcome: capture.captureIntent,
             captureIntent: capture.captureIntent,
             imageType: capture.imageType,
+            imageCount,
             confidence: capture.confidence,
             transactionCount: capture.billing.transactions.length,
             taskCount: capture.tasks.length,
@@ -2598,7 +2635,7 @@ export function createApp(overrides = {}) {
         // 领取不删（R1）：删除权交给客户端落地后的 ack——响应在网络回程丢失时
         // 结果不丢，冷启动恢复轮询可再次领取；未 ack 由 7 天过期兜底。
         body.result = JSON.parse(task.result);
-        // 取件不等于送达：客户端持久化后的回执另记 acknowledged
+        // 取件不等于送达：回执只证明已处置，落库另记 persisted
         businessEvents.record({ kind: "cloud_task", name: "fetched", taskId: task.id, taskType: task.task_type ?? null });
       } else if (task.status === "failed" && task.failureReason) {
         body.failureReason = task.failureReason;
@@ -2609,7 +2646,7 @@ export function createApp(overrides = {}) {
     }
   });
 
-  // 结果领取确认（R1）：客户端已落地本地后回执，服务端销毁结果密文。
+  // 结果领取确认（R1）：客户端已处置后销毁密文。旧客户端只有回执，落库状态未知。
   app.post("/v1/ai/agent/cloud/:id/ack", async (context) => {
     try {
       const store = requireCloudAnalysisStore();
@@ -2618,8 +2655,15 @@ export function createApp(overrides = {}) {
       if (!task || task.device_id !== deviceId) {
         throw new GatewayError("NOT_FOUND", "Task not found", 404);
       }
-      store.consumeResult(task.id);
-      businessEvents.record({ kind: "cloud_task", name: "acknowledged", taskId: task.id, taskType: task.task_type ?? null });
+      // 只接受首次实际销毁时的受控枚举，重放回执不能改变结论。
+      if (store.consumeResult(task.id)) {
+        const event = { kind: "cloud_task", taskId: task.id, taskType: task.task_type ?? null };
+        businessEvents.record({ ...event, name: "acknowledged" });
+        const outcome = context.req.header("x-holo-result-outcome");
+        if (outcome === "persisted" || outcome === "discarded") {
+          businessEvents.record({ ...event, name: outcome });
+        }
+      }
       return context.json({ ok: true });
     } catch (error) {
       return createErrorResponse(context, error);

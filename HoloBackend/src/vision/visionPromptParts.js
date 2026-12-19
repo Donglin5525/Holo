@@ -23,3 +23,18 @@ export function visionCustomCategoriesLine(hint) {
     : trimmed;
   return `\n\n用户自定义记账分类（若图中消费/收入语义符合下列自建分类，优先将 normalizedCategoryCandidate / semanticCategoryHint 对齐到对应分类原文）：\n${bounded}`;
 }
+
+/**
+ * 购物小账明细提取指令（仅在客户端声明 receipt_line_items 能力时追加；
+ * 老客户端返回空字符串，提示词逐字零变化）。
+ */
+export function visionLineItemsInstruction(enabled) {
+  if (!enabled) return "";
+  return `\n\n【购物小账明细提取（附加字段，不影响主账单）】\n- 若是单品消费（如一杯咖啡、一单打车）或无商品清单的纯支付截图，transactions 该笔的 "receiptDetail" 填 null。\n- 若是包含 2 件及以上商品的购物小票、超市/会员店订单、外卖多菜订单或电商结算单，在该笔交易里填 "receiptDetail"：{"merchant":"门店名","shippingFee":0,"discountTotal":0,"lineItems":[{"rawName":"商品原文","normalizedName":"去促销词的标准名","brand":"品牌或null","specText":"规格原文如2L/400g×2/30枚，看不清填null","quantity":1,"listAmount":标价数字,"paidAmount":实付数字或标价数字,"categoryCandidate":"品类词","normalizedCategoryCandidate":"归一化品类词","semanticCategoryHint":"语义大类","attributeTags":["从白名单选最多5个"],"needsReview":false,"reviewHint":null}]}\n- attributeTags 白名单：fresh_produce, fresh_meat_seafood, fresh_dairy, egg_tofu, staple_grain, snack_sweet, snack_savory, sugary_drink, unsweetened_drink, alcohol, coffee_tea, high_sodium_processed, high_saturated_fat, daily_household, personal_care, pet_supply, other。\n- 严格禁止心算满减分摊（如实抄写标价、shippingFee、discountTotal 与主账单实付金额，服务端会精确分摊）；严禁编造看不清的规格，看不清则 specText 填 null 并标 needsReview:true。`;
+}
+
+/** 多图合单提示（仅当本次上传 ≥2 张连续小票或长图切片时追加；单图返回空字符串）。 */
+export function visionMultiImageInstruction(imageCount) {
+  if (!Number.isInteger(imageCount) || imageCount < 2) return "";
+  return `\n\n【多图合单】以下共 ${imageCount} 张图片属于同一笔采购的长图分段或连续小票，请按顺序去重合并为同一笔消费并汇总全部商品明细，禁止重复记账。`;
+}

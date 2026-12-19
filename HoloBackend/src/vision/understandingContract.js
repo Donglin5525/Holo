@@ -4,6 +4,13 @@
 // 不可信（评测实证：美元小票被整体归一化成 ¥），货币判定以逐字抄录的
 // amountOriginalText 为准，命中外币符号一律强制拒识。
 
+import {
+  VISION_CAPABILITY_RECEIPT_LINE_ITEMS,
+  normalizeReceiptDetail,
+} from "./receiptLineItemsContract.js";
+
+export { VISION_CAPABILITY_RECEIPT_LINE_ITEMS };
+
 // 「JP¥」里 ¥ 不是字母 Y，旧模式 JPY 匹配不到它；中文货币名（日元/美元等）同理
 // 是金额原文里可能逐字出现的外币信号，一并收录。
 export const FOREIGN_MONEY_PATTERN = /[$€£]|JP¥|USD|EUR|GBP|JPY|HKD|NT\$|美元|日元|欧元|英镑|港元|港币/i;
@@ -75,7 +82,7 @@ const TRANSFER_NOT_COMPLETED_STATUSES = new Set(["refunded", "failed", "cancelle
 
 /**
  * 识图请求的能力解析。capabilities 非数组、元素非字符串、空数组一律视为未声明（安全侧降级）。
- * @returns {{ allowPersonalTransfer: boolean }}
+ * @returns {{ allowPersonalTransfer: boolean, allowReceiptLineItems: boolean }}
  */
 export function resolveVisionCapabilities(body, { personalTransferEnabled }) {
   const declared = Array.isArray(body?.capabilities)
@@ -84,6 +91,7 @@ export function resolveVisionCapabilities(body, { personalTransferEnabled }) {
   return {
     allowPersonalTransfer: personalTransferEnabled === true
       && declared.includes(VISION_CAPABILITY_PERSONAL_TRANSFER),
+    allowReceiptLineItems: declared.includes(VISION_CAPABILITY_RECEIPT_LINE_ITEMS),
   };
 }
 
@@ -159,7 +167,7 @@ export function extractJsonContent(text) {
  * allowPersonalTransfer：调用方用 resolveVisionCapabilities 按「客户端声明 + 服务端总闸」算出；
  * 缺省 false = 老口径（personal_transfer 降级为 transfer_screenshot 并清空交易）。
  */
-export function normalizeUnderstanding(raw, { allowPersonalTransfer = false } = {}) {
+export function normalizeUnderstanding(raw, { allowPersonalTransfer = false, allowReceiptLineItems = false } = {}) {
   const guards = [];
   const source = raw && typeof raw === "object" ? raw : {};
 
@@ -215,8 +223,31 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false } = 
       continue;
     }
 
+    const txType = isPartialRefund ? "expense" : (transaction?.type === "income" ? "income" : "expense");
+    const transferInfo = isPersonalTransfer
+      ? normalizeTransferInfo(transaction?.transfer)
+      : (keepPaymentTransfer ? normalizeTransferInfo(transaction.transfer) : null);
+    const rawDetailSource = transaction?.receiptDetail && typeof transaction.receiptDetail === "object"
+      ? transaction.receiptDetail
+      : (rawTransactions.length === 1 && (source.receiptDetail || Array.isArray(source.lineItems))
+        ? {
+          lineItems: source.receiptDetail?.lineItems ?? source.lineItems,
+          shippingFee: source.receiptDetail?.shippingFee ?? source.shippingFee,
+          discountTotal: source.receiptDetail?.discountTotal ?? source.discountTotal,
+          merchant: source.receiptDetail?.merchant ?? source.merchant,
+        }
+        : null);
+    const receiptDetail = allowReceiptLineItems && transferInfo === null
+      ? normalizeReceiptDetail(rawDetailSource, {
+        transactionAmount: amount,
+        transactionType: txType,
+        isTransfer: false,
+        merchantFallback: clampString(source.merchant, 120),
+      })
+      : null;
+
     transactions.push({
-      type: isPartialRefund ? "expense" : (transaction?.type === "income" ? "income" : "expense"),
+      type: txType,
       amount,
       originalAmount: isPartialRefund ? originalAmount : null,
       refundedAmount: isPartialRefund ? refundedAmount : null,
@@ -234,9 +265,9 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false } = 
       // v4/v5 逐笔新增：personal_transfer 恒带 transfer；payment_screenshot 混合账单列表
       // （如微信零钱明细）里若模型为个人转账/红包/收款笔附了 transfer 且能力已开，同样保留；
       // 小票(receipt)等其余图型恒为 null（键恒在）。
-      transfer: isPersonalTransfer
-        ? normalizeTransferInfo(transaction?.transfer)
-        : (keepPaymentTransfer ? normalizeTransferInfo(transaction.transfer) : null),
+      transfer: transferInfo,
+      // 一期 M1（2026-12-20）：购物小账明细，仅向声明 receipt_line_items 且有效商品 ≥2 的非转账消费下发
+      receiptDetail,
     });
   }
   if (invalidDroppedCount > 0) {

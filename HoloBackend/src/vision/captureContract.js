@@ -164,6 +164,10 @@ function buildBillingSource(source, topImageType) {
     currency: rawBilling.currency ?? source.currency,
     amountOriginalText: rawBilling.amountOriginalText ?? source.amountOriginalText,
     items: rawBilling.items ?? source.items ?? [],
+    lineItems: rawBilling.lineItems ?? source.lineItems,
+    receiptDetail: rawBilling.receiptDetail ?? source.receiptDetail,
+    shippingFee: rawBilling.shippingFee ?? source.shippingFee,
+    discountTotal: rawBilling.discountTotal ?? source.discountTotal,
     transactions: rawBilling.transactions ?? source.transactions ?? [],
     rejectReason: rawBilling.rejectReason ?? source.rejectReason,
   };
@@ -174,7 +178,7 @@ function buildBillingSource(source, topImageType) {
  */
 export function normalizeCapture(
   raw,
-  { allowPersonalTransfer = true, enabledDomains = CAPTURE_DOMAINS } = {},
+  { allowPersonalTransfer = true, allowReceiptLineItems = false, enabledDomains = CAPTURE_DOMAINS } = {},
 ) {
   const guards = [];
   const source = raw && typeof raw === "object" ? raw : {};
@@ -192,7 +196,10 @@ export function normalizeCapture(
 
   // 1. 账单域：直接委托给经过五轮评测的 understandingContract 护栏
   const billingSource = buildBillingSource(source, imageType);
-  const billingResult = normalizeUnderstanding(billingSource, { allowPersonalTransfer });
+  const billingResult = normalizeUnderstanding(billingSource, {
+    allowPersonalTransfer,
+    allowReceiptLineItems,
+  });
   if (BILL_UNDERSTANDING_TYPES.has(imageType) || billingSource.transactions.length > 0) {
     for (const g of billingResult.guards) {
       guards.push({ ...g, domain: "bill" });
