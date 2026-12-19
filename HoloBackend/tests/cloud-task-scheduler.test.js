@@ -259,6 +259,10 @@ test("D1-03 五个位置真实进程崩溃后重启：结果与台账一致，�
         clock: makeClock(Date.now() + LEASE_MS + 60_000),
         extras: { scheduling: { leaseMs: LEASE_MS } },
       });
+      if (scenario.point === "reserve") {
+        assert.equal(ledgerRows(task.id)[0]?.status, "reserved");
+        assert.ok(taskRow(task.id).quota_identity_ciphertext);
+      }
       executor.resume();
       await executor.quiesce();
 
@@ -642,4 +646,140 @@ test("旧库带在途任务升级：迁移前留下的在途与排队任务照�
   assert.equal(ledgerRows(legacyDone.id).length, 0, "旧程序完成但未扣费的任务，升级后不会被补扣");
   assert.equal(events.filter((event) => event.name === "queued").length, 1, "只有那条在途的旧任务被重排");
   database.close();
+}));
+
+test("上传快照时固定积分模式，领取前重启不回落默认池", async () => withTempDir(async (dir) => {
+  const database = openDb(dir, "waiting");
+  const { store } = makeExecutor(database, { vendors: { qwen: goodVendor() } });
+  for (const mode of ["credits", "legacy"]) {
+    const { id } = store.create({ deviceId: mode, taskType: "period_replay", question: "回放" });
+    store.attachSnapshot({ id, snapshot: '{"periodType":"weekly"}', quotaMode: mode });
+    const opposite = mode === "credits" ? "legacy" : "credits";
+    assert.equal(store.get(id).quota_mode, mode);
+    assert.equal(store.setQuotaMode(id, opposite), false);
+    const recovered = makeExecutor(database, { vendors: { qwen: goodVendor() }, extras: { defaultQuotaMode: opposite } });
+    recovered.executor.resume();
+    await recovered.executor.quiesce();
+    assert.deepEqual(recovered.ledgerRows(id).map(r => r.quota_type), [mode === "credits" ? "credits" : "memoryInsight"]);
+  }
+}));
+
+test("预留跨月被清理，补结算保留原周期和费用，终态销毁身份", async () => withTempDir(async (dir) => {
+  const database = openDb(dir, "lost-period");
+  const clock = makeClock(Date.parse("2026-12-31T23:59:00+08:00"));
+  const vendor = hangingVendor();
+  const { executor, store, ledger, ledgerRows } = makeExecutor(database, { vendors: { qwen: vendor }, clock });
+  const { id } = store.create({ deviceId: "old-period", taskType: "period_replay", question: "回放", now: clock.now() });
+  store.attachSnapshot({ id, snapshot: '{"periodType":"weekly"}', quotaMode: "credits" });
+  const run = executor.run(id);
+  await until(() => vendor.calls.length === 1);
+  assert.equal(store.quotaIdentity(store.get(id)).periodKey, "month:2026-12");
+  clock.advance(19 * 60_000);
+  ledger.reserve({ subjectId: "other", quotaType: "chat", actionId: "other", mode: "credits" });
+  assert.equal(ledgerRows(id).length, 0);
+  vendor.release();
+  assert.equal(await run, "completed");
+  assert.deepEqual(ledgerRows(id).map(r => [r.period_key, r.cost]), [["month:2026-12", 2]]);
+  assert.equal(store.get(id).quota_identity_ciphertext, null);
+}));
+
+test("结算异常或额度不足，回滚结果、释放预留、不发成功推送", async () => withTempDir(async (dir) => {
+  for (const fault of ["exception", "denied"]) {
+    const db = openDb(dir, fault);
+    const { ledger, store, executor, pushes, ledgerRows } = makeExecutor(db, { vendors: { qwen: goodVendor() } });
+    ledger.commitChecked = () => {
+      if (fault === "exception") throw new Error("模拟提交失败");
+      return { committed: false };
+    };
+    ledger.settleMissing = () => ({ settled: false });
+    const { id } = seedReplay(store, fault);
+    assert.equal(await executor.run(id), "failed");
+    assert.equal(store.hasResult(id), false);
+    assert.deepEqual(ledgerRows(id), []);
+    assert.equal(pushes.length, 0);
+  }
+}));
+
+test("过期任务原子终结，旧版无快照行只恢复一次，不再重复空转", async () => withTempDir(async (dir) => {
+  const db = openDb(dir, "no-spin");
+  const { store, clock, executor, events } = makeExecutor(db, { vendors: { qwen: goodVendor() } });
+  const { id } = seedReplay(store, "expires");
+  store.claim(id, { now: clock.now(), leaseMs: 1 });
+  assert.equal(store.abandon(id, { generation: 0, now: clock.now() }), false);
+  db.db.prepare("UPDATE agent_cloud_analysis_tasks SET snapshot_ciphertext = NULL WHERE id = ?").run(id);
+  clock.advance(2);
+  executor.resume();
+  executor.resume();
+  await executor.quiesce();
+  assert.equal(store.get(id).status, "expired");
+  assert.equal(store.get(id).lease_until_ms, null);
+  assert.equal(store.nextWakeTime({ now: clock.now() }), null);
+  assert.equal(events.filter(e => e.name === "expired").length, 1);
+}));
+
+test("执行中或租约恢复前换号，不扣新账号、不保留旧预留、不推送", async () => withTempDir(async (dir) => {
+  for (const restart of [false, true]) {
+    const database = openDb(dir, "switch-" + restart);
+    let owner = "purchase:old";
+    const extras = { scheduling: { leaseMs: LEASE_MS },
+      entitlementResolver: { resolve: () => ({ usageSubjectId: owner, tier: "plus" }) } };
+    const vendor = hangingVendor();
+    const first = makeExecutor(database, { vendors: { qwen: vendor }, extras });
+    const { id } = seedReplay(first.store, "switch");
+    const run = first.executor.run(id, { quotaMode: "credits" });
+    await until(() => vendor.calls.length === 1);
+    owner = "purchase:new";
+    if (restart) {
+      const next = goodVendor();
+      const second = makeExecutor(database, { vendors: { qwen: next }, extras,
+        clock: makeClock(first.clock.now() + LEASE_MS + 1) });
+      second.executor.resume();
+      await second.executor.quiesce();
+      assert.equal(next.calls.length, 0);
+      assert.equal(second.pushes.length, 0);
+    }
+    vendor.release();
+    await run;
+    assert.equal(first.store.get(id).status, "failed");
+    assert.deepEqual(first.ledgerRows(id), []);
+    assert.equal(first.pushes.length, 0);
+  }
+}));
+
+test("并发名额占满时，直接提交的任务也立即持久化模式", async () => withTempDir(async (dir) => {
+  const database = openDb(dir, "blocked");
+  const vendor = hangingVendor();
+  const { executor, store } = makeExecutor(database, { vendors: { qwen: vendor }, extras: { scheduling: { maxConcurrent: 1 } } });
+  const first = executor.run(seedReplay(store, "first").id);
+  await until(() => vendor.calls.length === 1);
+  const { id } = seedReplay(store, "second");
+  const second = executor.run(id, { quotaMode: "credits" });
+  assert.equal(store.get(id).status, "queued");
+  assert.equal(store.get(id).quota_mode, "credits");
+  vendor.release();
+  assert.deepEqual(await Promise.all([first, second]), ["completed", "completed"]);
+}));
+
+test("执行中跨过 TTL 立即销毁输入和租约，恢复不再唤醒", async () => withTempDir(async (dir) => {
+  const database = openDb(dir, "ttl-running");
+  const vendor = hangingVendor();
+  const { executor, clock, store, events, pushes, ledgerRows } = makeExecutor(database, { vendors: { qwen: vendor } });
+  const { id } = store.create({ deviceId: "ttl", question: "回放", taskType: "period_replay", now: clock.now(), ttlMs: 500 });
+  store.attachSnapshot({ id, snapshot: '{"periodType":"weekly"}', quotaMode: "credits" });
+  const run = executor.run(id);
+  await until(() => vendor.calls.length === 1);
+  clock.advance(501);
+  vendor.release();
+  assert.equal(await run, "expired");
+  executor.resume();
+  await executor.quiesce();
+  const row = store.get(id);
+  assert.equal(row.status, "expired");
+  for (const field of ["lease_until_ms", "snapshot_ciphertext", "question_ciphertext", "quota_identity_ciphertext"]) {
+    assert.equal(row[field], null);
+  }
+  assert.equal(store.nextWakeTime({ now: clock.now() }), null);
+  assert.equal(events.filter(e => e.name === "expired").length, 1);
+  assert.deepEqual(ledgerRows(id), []);
+  assert.deepEqual(pushes, []);
 }));

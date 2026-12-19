@@ -1177,24 +1177,47 @@ export function createCloudAnalysisExecutor({
   function reserveUserQuota(ctx, denialText) {
     if (!quotaLedger || !entitlementResolver) return;
     const { quotaType, actionId } = quotaIdentityFor(ctx.task.task_type, ctx.taskId);
-    const entitlement = entitlementResolver.resolve(ctx.task.device_id);
-    const attempt = quotaLedger.reserve({
-      subjectId: entitlement.usageSubjectId,
-      tier: entitlement.tier,
-      quotaType,
-      actionId,
-      mode: ctx.quotaMode,
+    ctx.reservation = taskStore.transaction(() => {
+      const entitlement = entitlementResolver.resolve(ctx.task.device_id, ctx.task.sharing_generation);
+      ctx.quotaSubjectAtReserve = entitlement.usageSubjectId;
+      const row = ensureLive(ctx.taskId, ctx.signal);
+      if (ctx.generation != null && row.claim_generation !== ctx.generation) throw new TaskStopped("not_running");
+      const saved = taskStore.quotaIdentity?.(row);
+      const evidence = quotaLedger.findByAction?.({ actionId, quotaType }) ?? [];
+      const prior = evidence[0];
+      if (evidence.length > 1 || prior?.status === "committed") {
+        throw new CloudTaskError("QUOTA_STATE_REVIEW", "此任务的额度状态需要核对，暂未执行");
+      }
+      // 兼容旧版只有台账的任务，先还原原主体、周期与金额，再尝试预留。
+      const original = saved ?? (prior && {
+        subjectId: prior.subject_id, tier: prior.tier, quotaType, actionId,
+        mode: prior.quota_type === QUOTA_TYPES.credits ? "credits" : "legacy",
+        periodKey: prior.period_key, cost: prior.cost,
+      });
+      // 已存在的预留由本代次接管。身份不符时，失败收尾应释放旧预留，不能扣新账号。
+      if (prior && original) ctx.reservation = original;
+      if (original && (original.subjectId !== entitlement.usageSubjectId || original.mode !== ctx.quotaMode ||
+          (prior && (original.periodKey !== prior.period_key || original.subjectId !== prior.subject_id)))) {
+        throw new CloudTaskError("QUOTA_STATE_REVIEW", "会员归属已变化，请重新发起任务");
+      }
+      const attempt = quotaLedger.reserve(original ?? {
+        subjectId: entitlement.usageSubjectId, tier: entitlement.tier, quotaType, actionId, mode: ctx.quotaMode,
+      }, { originalPeriod: original?.periodKey });
+      if (!attempt.allowed) {
+        throw new CloudTaskError("QUOTA_EXCEEDED", attempt.userMessage ?? denialText);
+      }
+      if (!saved && attempt.periodKey) taskStore.rememberQuotaIdentity?.(ctx.taskId, ctx.generation, attempt);
+      return attempt;
     });
-    if (!attempt.allowed) {
-      throw new CloudTaskError("QUOTA_EXCEEDED", attempt.userMessage ?? denialText);
-    }
-    ctx.reservation = attempt;
     ctx.billing = "reserved";
   }
 
   /** 额度释放不得影响任务终态落库：释放失败只记日志，绝不向上抛 */
   function releaseReservation(ctx) {
     if (!ctx.reservation) return;
+    // 迟到的旧执行者不得释放接管者共用的预留。
+    const current = taskStore.get(ctx.taskId);
+    if (current && ctx.generation != null && current.claim_generation !== ctx.generation) return;
     const reservation = ctx.reservation;
     ctx.reservation = null;
     ctx.billing = "released";
@@ -1213,11 +1236,17 @@ export function createCloudAnalysisExecutor({
   function commitResult(ctx, result, { push = null, afterPersist = null } = {}) {
     ensureLive(ctx.taskId, ctx.signal);
     taskStore.transaction(() => {
+      if (ctx.reservation && entitlementResolver.resolve(ctx.task.device_id, ctx.task.sharing_generation)
+          .usageSubjectId !== ctx.quotaSubjectAtReserve) {
+        throw new CloudTaskError("QUOTA_STATE_REVIEW", "会员归属已变化，请重新发起任务");
+      }
       if (!taskStore.complete({ id: ctx.taskId, result, now: clock.now(), generation: ctx.generation ?? null })) {
         throw new TaskStopped(taskState(ctx.taskId));
       }
       settleReservation(ctx);
     });
+    // 整个事务提交后才丢弃预留；任一步失败均交给失败路径释放。
+    ctx.reservation = null;
     // 事务已提交：之后的收尾（阶段推进、事件、推送）失败都不改变「已完成」的事实
     try {
       afterPersist?.();
@@ -1238,12 +1267,11 @@ export function createCloudAnalysisExecutor({
   /**
    * 会员额度提交并核对是否真的提交了（D1）。预留可能在执行途中被当作过期清理
    * （预留保留期 15 分钟）：先按原预留提交；更新 0 行就按原身份补结算，
-   * 额度不够则如实记为未结算（结果照常交付、记事件），不悄悄换池。
+   * 额度不够则回滚结果，禁止推送成功。
    */
   function settleReservation(ctx) {
     const reservation = ctx.reservation;
     if (!reservation) return "none";
-    ctx.reservation = null;
     let status;
     if (typeof quotaLedger.commitChecked !== "function") {
       // 台账实现未提供带核对的提交（测试替身）：沿用直接提交
@@ -1252,15 +1280,12 @@ export function createCloudAnalysisExecutor({
     } else if (quotaLedger.commitChecked(reservation).committed) {
       status = "committed";
     } else {
-      const recovered = quotaLedger.settleMissing({
-        subjectId: reservation.subjectId,
-        tier: reservation.tier,
-        quotaType: reservation.quotaType,
-        actionId: reservation.actionId,
-        mode: reservation.mode,
-      });
-      status = recovered.settled ? "re_settled" : "unsettled";
-      log(`额度补结算 taskId=${ctx.taskId} reason=${recovered.settled ? "reservation_lost" : "quota_exceeded"} status=${status}`);
+      const recovered = quotaLedger.settleMissing(reservation);
+      if (!recovered.settled) {
+        throw new CloudTaskError("QUOTA_UNSETTLED", "额度未能完成结算，请稍后重试");
+      }
+      status = "re_settled";
+      log(`额度补结算 taskId=${ctx.taskId} reason=reservation_lost status=${status}`);
     }
     ctx.billing = status;
     return status;
@@ -1287,7 +1312,9 @@ export function createCloudAnalysisExecutor({
     releaseReservation(ctx);
     if (error instanceof TaskStopped) {
       try {
-        if (error.state === "expired") taskStore.abandon(ctx.taskId);
+        if (error.state === "expired" && !taskStore.abandon(ctx.taskId, { generation: ctx.generation, now: clock.now() })) {
+          return taskStore.get(ctx.taskId)?.status ?? "missing";
+        }
       } catch (storeError) {
         log(`任务中止处理失败 taskId=${ctx.taskId} state=${error.state} ${describeError(storeError)}`);
       }

@@ -57,11 +57,6 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
   const getStmt = db.prepare(`
     SELECT * FROM agent_cloud_analysis_tasks WHERE id = ?
   `);
-  const attachSnapshotStmt = db.prepare(`
-    UPDATE agent_cloud_analysis_tasks
-    SET snapshot_ciphertext = ?, snapshot_size_bytes = ?, uploaded_at_ms = ?, status = 'queued'
-    WHERE id = ? AND status = 'uploading'
-  `);
   const transitionStmt = db.prepare(`
     UPDATE agent_cloud_analysis_tasks
     SET status = ?, started_at_ms = CASE WHEN ? = 'running' THEN ? ELSE started_at_ms END,
@@ -83,6 +78,19 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
   const hasSchedulingColumns = ["claim_generation", "lease_until_ms", "attempt_count", "next_run_at_ms"]
     .every((name) => taskColumns.has(name));
   const hasQuotaModeColumn = taskColumns.has("quota_mode");
+  const hasSharingGeneration = taskColumns.has("sharing_generation");
+  const hasQuotaIdentity = taskColumns.has("quota_identity_ciphertext");
+  const rememberIdentity = hasQuotaIdentity ? db.prepare(`
+    UPDATE agent_cloud_analysis_tasks SET quota_identity_ciphertext = ?
+    WHERE id = ? AND status = 'running' AND claim_generation = ? AND quota_identity_ciphertext IS NULL
+  `) : null;
+  const attachSnapshotStmt = db.prepare(`
+    UPDATE agent_cloud_analysis_tasks
+    SET snapshot_ciphertext = ?, snapshot_size_bytes = ?, uploaded_at_ms = ?, status = 'queued'
+        ${hasQuotaModeColumn ? ", quota_mode = ?" : ""}
+        ${hasSharingGeneration ? ", sharing_generation = ?" : ""}
+    WHERE id = ? AND status = 'uploading'
+  `);
   // 领取即写租约：代次 +1、尝试次数 +1；到了下次运行时间才可领取
   const claimWithLeaseStmt = hasSchedulingColumns ? db.prepare(`
     UPDATE agent_cloud_analysis_tasks
@@ -141,7 +149,7 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
     WHERE status = 'running' AND (lease_until_ms IS NULL OR lease_until_ms <= ?) AND attempt_count >= ?
   `) : null;
   const setQuotaModeStmt = hasQuotaModeColumn ? db.prepare(`
-    UPDATE agent_cloud_analysis_tasks SET quota_mode = ? WHERE id = ?
+    UPDATE agent_cloud_analysis_tasks SET quota_mode = ? WHERE id = ? AND status = 'queued' AND quota_mode IS NULL
   `) : null;
   // 阶段推进（context_plan 阶段流）：stage 用客户端同词表（uploadingContext/
   // cloudPlanning/draftReady/failed），revision 服务端单调递增；只存计数器不存正文。
@@ -171,8 +179,22 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
   const destroyDataStmt = db.prepare(`
     UPDATE agent_cloud_analysis_tasks
     SET question_ciphertext = NULL, snapshot_ciphertext = NULL, snapshot_size_bytes = NULL
+        ${hasQuotaIdentity ? ", quota_identity_ciphertext = NULL" : ""}
     WHERE id = ?
   `);
+  const expireStmt = db.prepare(`
+    UPDATE agent_cloud_analysis_tasks SET status = 'expired', completed_at_ms = ?,
+        question_ciphertext = NULL, snapshot_ciphertext = NULL, snapshot_size_bytes = NULL
+        ${hasQuotaIdentity ? ", quota_identity_ciphertext = NULL" : ""}
+        ${hasSchedulingColumns ? ", lease_until_ms = NULL, next_run_at_ms = NULL" : ""}
+    WHERE id = ? AND status = 'running'
+        ${hasSchedulingColumns ? "AND claim_generation = ?" : ""}
+  `);
+  const unrecoverableStmt = hasSchedulingColumns ? db.prepare(`
+    SELECT id, claim_generation FROM agent_cloud_analysis_tasks
+    WHERE status = 'running' AND (lease_until_ms IS NULL OR lease_until_ms <= ?)
+      AND (snapshot_ciphertext IS NULL OR expires_at_ms <= ?)
+  `) : null;
   const destroyResultStmt = db.prepare(`
     UPDATE agent_cloud_analysis_tasks
     SET result_ciphertext = NULL
@@ -253,11 +275,13 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
     },
 
     /** 上传快照（uploading 态一次性整包；幂等：同任务重复 PUT 覆盖） */
-    attachSnapshot({ id, snapshot, now = Date.now() }) {
+    attachSnapshot({ id, snapshot, quotaMode = null, sharingGeneration = null, now = Date.now() }) {
       const result = attachSnapshotStmt.run(
         encryptField(key, snapshot, id),
         Buffer.byteLength(snapshot, "utf8"),
         now,
+        ...(hasQuotaModeColumn ? [quotaMode] : []),
+        ...(hasSharingGeneration ? [sharingGeneration] : []),
         id,
       );
       return result.changes === 1;
@@ -280,9 +304,9 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
       return claimStmt.run(now, now, id, now).changes === 1;
     },
 
-    /** 执行中发现任务已过期：立即销毁输入密文，行本身交给 7 天过期清理（不新增对外状态） */
-    abandon(id) {
-      destroyDataStmt.run(id);
+    /** 仅当前领取者可以终结任务，销毁材料与移除唤醒源必须同步。 */
+    abandon(id, { generation, now = Date.now() } = {}) {
+      return expireStmt.run(now, id, ...(hasSchedulingColumns ? [generation] : [])).changes === 1;
     },
 
     /** 领取代次是否启用（迁移已落地）。未启用时下方的租约方法都是空操作 */
@@ -330,16 +354,35 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
         requeueOrphanRunning(now);
         return { requeued: ids, exhausted: [] };
       }
+      // 旧版可能在销毁输入后仍为 running。只处理租约已到期的孤儿，原子终结。
+      const expired = unrecoverableStmt.all(now, now)
+        .filter((row) => this.abandon(row.id, { generation: row.claim_generation, now }))
+        .map((row) => row.id);
       const exhausted = listExhaustedStmt.all(now, maxAttempts).map((row) => row.id);
       // 带 RETURNING 的更新要用 all() 才拿得到返回的行（run() 只返回影响行数）
       const requeued = recoverExpiredStmt.all(now + retryDelayMs, now, maxAttempts).map((row) => row.id);
-      return { requeued, exhausted };
+      return { requeued, exhausted, expired };
     },
 
     /** 入队时记下按当时规则解析出的额度模式：重启恢复沿用同一模式，不随进程默认值漂移 */
     setQuotaMode(id, mode) {
       if (!setQuotaModeStmt || (mode !== "legacy" && mode !== "credits")) return false;
       return setQuotaModeStmt.run(mode, id).changes === 1;
+    },
+
+    // 额度身份与首次预留同事务保存；单独的 AAD 防止和其他密文混用。
+    rememberQuotaIdentity(id, generation, reservation) {
+      if (!rememberIdentity) return;
+      const { subjectId, tier, quotaType, mode, actionId, periodKey, cost } = reservation;
+      const raw = JSON.stringify({ subjectId, tier, quotaType, mode, actionId, periodKey, cost });
+      if (rememberIdentity.run(encryptField(key, raw, `quota:${id}`), id, generation).changes !== 1) {
+        throw new Error("QUOTA_IDENTITY_CONFLICT");
+      }
+    },
+
+    quotaIdentity(row) {
+      if (!row.quota_identity_ciphertext) return null;
+      return JSON.parse(decryptField(row.quota_identity_ciphertext, `quota:${row.id}`));
     },
 
     /** 与其他存储共享同一连接的短事务（结果落库与额度提交放在同一笔里） */

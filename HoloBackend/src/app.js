@@ -281,12 +281,10 @@ export function createApp(overrides = {}) {
     }
   }
   // 云端分析任务 7 天过期兜底清理（复用同一清理节拍；store 未启用时无操作）
-  if (cloudAnalysisTaskStore) {
-    startAgentStepCleanupTimer(
-      { purgeExpired: (now) => cloudAnalysisTaskStore.purgeExpired(now) },
-      config.agentStepIdempotencyCleanupIntervalMs,
-    );
-  }
+  const cloudTaskCleanup = cloudAnalysisTaskStore ? startAgentStepCleanupTimer(
+    { purgeExpired: (now) => cloudAnalysisTaskStore.purgeExpired(now) },
+    config.agentStepIdempotencyCleanupIntervalMs,
+  ) : null;
   const backgroundCostGuard = createBackgroundCostGuard(database.db, config.backgroundCost, Date.now, {
     isDevSubject: config.backgroundCost.devPoolEnabled
       ? createDevSubjectResolver({ db: database.db, entitlementStore })
@@ -567,6 +565,7 @@ export function createApp(overrides = {}) {
     shutdownDone = true;
     logRetention.stop();
     agentStepCleanup.stop();
+    cloudTaskCleanup?.stop();
     requestLogger.shutdown();
     businessEvents.flush();
   };
@@ -769,7 +768,10 @@ export function createApp(overrides = {}) {
       }
       // 携带有效设备会话时顺手关联该设备与 Apple 账号（支持跨端权益同步）。
       // 缺少设备会话时跳过附带绑定，不阻断合法的撤销凭证登记（B1：linkIncidental 永不抛错）。
-      await appleDeviceLinkService.linkIncidental(context, identity);
+      // 新客户端只由显式、带代次的绑定写入；迟到的撤销登记不可改绑设备。
+      if (context.req.header("x-holo-sharing-generation") == null) {
+        await appleDeviceLinkService.linkIncidental(context, identity);
+      }
       if (!appleRevokeService.isConfigured() || !appleTokenStore.configured) {
         throw new GatewayError("APPLE_REVOKE_NOT_CONFIGURED", "Apple credential revocation is not configured", 503);
       }
@@ -1002,8 +1004,18 @@ export function createApp(overrides = {}) {
     }
   });
 
-  const subscriptionStatusFor = (deviceId, quotaMode = config.quotaModeDefault) => {
-    const entitlement = entitlementResolver.resolve(deviceId);
+  function sharingGeneration(context) {
+    const raw = context.req.header("x-holo-sharing-generation");
+    if (raw == null) return null;
+    return /^[1-9][0-9]*$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : 0;
+  }
+
+  const subscriptionStatusFor = (context, deviceId, quotaMode = config.quotaModeDefault) => {
+    const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
+    // 仅传来源类别，绝不回传购买者标识。旧 App 忽略该头。
+    if (entitlement.source === "backend" && entitlement.isPlusActive) {
+      context.header("x-holo-plus-origin", entitlement.usageSubjectId === `purchase:${deviceId}` ? "direct" : "shared");
+    }
     const status = buildSubscriptionStatus(entitlement, quotaActionLedgerStore, { quotaMode });
     // 服务端可控行为开关（admin 改完即生效，客户端下次刷新订阅状态时应用）
     status.featureFlags = featureFlagStore.getAll();
@@ -1014,7 +1026,7 @@ export function createApp(overrides = {}) {
     try {
       const deviceId = await getDeviceId(context, config);
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(deviceId, resolveQuotaMode(context, config)));
+      return context.json(subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -1047,7 +1059,7 @@ export function createApp(overrides = {}) {
       }
       entitlementStore.upsertVerified(deviceId, verified);
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(deviceId, resolveQuotaMode(context, config)));
+      return context.json(subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -1066,7 +1078,7 @@ export function createApp(overrides = {}) {
         throw new GatewayError("INVALID_ACCEPTANCE_MODE", "Unsupported acceptance mode", 400);
       }
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(deviceId, resolveQuotaMode(context, config)));
+      return context.json(subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -1076,7 +1088,7 @@ export function createApp(overrides = {}) {
     try {
       await requireInternalDiagnostics(context, holoSessionService);
       const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       if (entitlement.source !== "acceptance") {
         throw new GatewayError(
           "ACCEPTANCE_MODE_REQUIRED",
@@ -1086,7 +1098,7 @@ export function createApp(overrides = {}) {
       }
       quotaActionLedgerStore.reset(entitlement.usageSubjectId);
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(deviceId, resolveQuotaMode(context, config)));
+      return context.json(subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -1112,7 +1124,7 @@ export function createApp(overrides = {}) {
       }
 
       const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const quotaType = quotaTypeForPurpose(purpose);
       const quotaActionId = resolveQuotaActionId(request, purpose);
       const requestLimits = resolveChatRequestLimits(config, route);
@@ -1565,7 +1577,7 @@ export function createApp(overrides = {}) {
       }
 
       const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const usage = usageStore.consume({
         deviceId,
         purpose: "thought_organize",
@@ -1614,7 +1626,7 @@ export function createApp(overrides = {}) {
         throw new GatewayError("THOUGHT_SCOPE_RULES_DISABLED", "Thought scope rules are disabled", 503);
       }
       const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const admitted = admitThoughtRequest({
         kind: "semantic_relate",
         deviceId,
@@ -1627,7 +1639,7 @@ export function createApp(overrides = {}) {
       const result = await thoughtSemanticRelateService.relate({
         deviceId,
         subjectId: entitlement.usageSubjectId,
-        replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, accountHint: context.req.header("x-holo-account-hint") }),
+        replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, sharingGeneration: sharingGeneration(context), accountHint: context.req.header("x-holo-account-hint") }),
         body,
         parsed: admitted.parsed,
         clientSignal: context.req.raw.signal,
@@ -1659,7 +1671,7 @@ export function createApp(overrides = {}) {
       // B2：同 semantic-relate——路由上限取请求体 → 鉴权 → 守卫；类别定义的业务桶独立于语义关联
       const body = await readThoughtRequestBody(context, THOUGHT_REQUEST_KINDS.category_brief.maxBytes);
       const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const admitted = admitThoughtRequest({
         kind: "category_brief",
         deviceId,
@@ -1674,7 +1686,7 @@ export function createApp(overrides = {}) {
         subjectId: entitlement.usageSubjectId,
         body,
         parsed: admitted.parsed,
-        replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, accountHint: context.req.header("x-holo-account-hint") }),
+        replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, sharingGeneration: sharingGeneration(context), accountHint: context.req.header("x-holo-account-hint") }),
         clientSignal: context.req.raw.signal,
         onReplay: (source) => context.header("X-Holo-Replay", source),
       });
@@ -1719,7 +1731,7 @@ export function createApp(overrides = {}) {
         // B2：路由上限取请求体 → 鉴权 → 守卫；主题命名 / 摘要各用独立的入口与业务桶
         const body = await readThoughtRequestBody(context, THOUGHT_REQUEST_KINDS[spec.kind].maxBytes);
         const deviceId = await getDeviceId(context, config);
-        const entitlement = entitlementResolver.resolve(deviceId);
+        const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
         const admitted = admitThoughtRequest({
           kind: spec.kind,
           deviceId,
@@ -1732,7 +1744,7 @@ export function createApp(overrides = {}) {
         const result = await spec.run(thoughtTopicInsightService, {
           deviceId,
           subjectId: entitlement.usageSubjectId,
-          replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, accountHint: context.req.header("x-holo-account-hint") }),
+          replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, sharingGeneration: sharingGeneration(context), accountHint: context.req.header("x-holo-account-hint") }),
           body,
           parsed: admitted.parsed,
           clientSignal: context.req.raw.signal,
@@ -1802,7 +1814,7 @@ export function createApp(overrides = {}) {
         throw new GatewayError("INVALID_JSON", "Request body must be valid JSON", 400);
       }
 
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const usage = usageStore.consume({
         deviceId,
         purpose: "thought_followup",
@@ -1855,7 +1867,7 @@ export function createApp(overrides = {}) {
       }
 
       const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const usage = usageStore.consume({
         deviceId,
         purpose: "thought_insight",
@@ -1895,7 +1907,7 @@ export function createApp(overrides = {}) {
       }
 
       const audioBuffer = await audio.arrayBuffer();
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const durationSeconds = resolveAudioDurationSeconds(
         formData.get("durationSeconds")?.toString(),
         audioBuffer,
@@ -2059,7 +2071,7 @@ export function createApp(overrides = {}) {
       }
 
       const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId);
+      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const request = await readJson(context);
       const caption = typeof request.text === "string" ? request.text.trim().slice(0, 500) : "";
 
@@ -2537,13 +2549,13 @@ export function createApp(overrides = {}) {
           }
         }
       }
-      const attached = store.attachSnapshot({ id: task.id, snapshot: raw });
+      const quotaMode = resolveQuotaMode(context, config);
+      const attached = store.attachSnapshot({ id: task.id, snapshot: raw, quotaMode, sharingGeneration: sharingGeneration(context) });
       if (!attached) {
         throw new GatewayError("INVALID_STATE", "Snapshot already received", 409);
       }
       // 快照齐备即触发云端执行（fire-and-forget：状态轮询与即焚语义都在 store 内闭环）
       if (cloudAnalysisExecutor) {
-        const quotaMode = resolveQuotaMode(context, config);
         cloudAnalysisExecutor
           .run(task.id, { quotaMode })
           .catch((error) => console.error("[holo-backend] 云端分析任务执行异常:", task.id, describeError(error)));

@@ -163,8 +163,10 @@ export function createQuotaActionLedgerStore(
       return compatibleSnapshot(input);
     },
 
-    reserve(input) {
+    reserve(input, { originalPeriod = null } = {}) {
       const value = normalizePoolIdentity(input);
+      // 仅内部恢复路径可指定原周期。普通请求的周期始终从服务端时钟推导。
+      if (originalPeriod) value.periodKey = originalPeriod;
       const effectiveCost =
         value.mode === "legacy"
           ? 1
@@ -184,6 +186,10 @@ export function createQuotaActionLedgerStore(
             actionId,
           );
           if (!existing) break;
+          // 原动作已经提交时禁止沿用普通请求的宽限期规则派生第二笔。
+          if (originalPeriod && existing.status === "committed") {
+            return { allowed: false, reason: "already_committed" };
+          }
           const baseId = attempt === 1;
           const freshCommit =
             baseId &&
@@ -302,10 +308,10 @@ export function createQuotaActionLedgerStore(
 
     /**
      * 预留已丢失时的补结算：按原身份重新预留并提交。额度不够则如实返回未结算
-     * （结果照常交付，由调用方记事件，不悄悄换池）。
+     * （由调用方回滚，不换池也不推送成功）。
      */
     settleMissing(input) {
-      const reservation = this.reserve(input);
+      const reservation = this.reserve(input, { originalPeriod: input.periodKey });
       if (!reservation.allowed) return { settled: false, reason: reservation.reason ?? "quota_exceeded" };
       return { settled: this.commitChecked(reservation).committed };
     },

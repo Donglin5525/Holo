@@ -148,6 +148,21 @@ const statusCounts = (dir) => {
 
 // ============================================================================
 
+test("D2 空闲进程使用默认 8 秒宽限期时正常退出", async () => withTempDir(async (dir) => {
+  const port = await freePort();
+  const { child, output, exited } = startServer(dir, port, { HOLO_SHUTDOWN_TIMEOUT_MS: undefined });
+  try {
+    await waitHealthy(port, output);
+    child.kill("SIGTERM");
+    const result = await withTimeout(exited, 12_000, "默认关停");
+    assert.match(output.stdout, /8000ms/);
+    assert.equal(result.code, 0, output.stderr);
+    assert.doesNotMatch(output.stderr, /强制退出/);
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  }
+}));
+
 test("D2-01 真实进程：有排队与在途任务时连续发两次终止信号 → 只关停一次、正常退出、数据库完好", async () => withTempDir(async (dir) => {
   seedDatabase(dir, { queued: 300 });
   const port = await freePort();

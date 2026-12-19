@@ -35,14 +35,7 @@ const hookedStore = crashPoint === "upstream"
       },
     })
   : store;
-const hookedLedger = crashPoint === "reserve"
-  ? Object.assign(Object.create(ledger), {
-      reserve(input) {
-        const reservation = ledger.reserve(input);
-        die(); // 预留已提交入库
-      },
-    })
-  : crashPoint === "write_commit"
+const hookedLedger = crashPoint === "write_commit"
     ? Object.assign(Object.create(ledger), {
         commitChecked(input) {
           die(); // 同一事务里结果已写入，额度尚未提交
@@ -54,6 +47,8 @@ const executor = createCloudAnalysisExecutor({
   taskStore: hookedStore,
   providers: new Map([["qwen", {
     async complete() {
+      // 预留与额度身份使用外层事务；在供应商调用之前中断，确保该事务已经提交。
+      if (crashPoint === "reserve") die();
       appendFileSync(callsFile, "call\n");
       return {
         choices: [{ index: 0, message: { role: "assistant", content: VALID_INSIGHT }, finish_reason: "stop" }],

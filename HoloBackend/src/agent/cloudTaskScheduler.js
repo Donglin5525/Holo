@@ -124,8 +124,6 @@ export function createCloudTaskScheduler({
         continue;
       }
       if (deviceLoad(row.device_id) >= maxPerDevice) continue; // 该设备名额已满，先让别的任务
-      // 上传入队时带来的额度模式随任务持久化，重启恢复沿用同一模式
-      if (waiter.quotaMode) store.setQuotaMode(taskId, waiter.quotaMode);
       if (!store.claim(taskId, { now, leaseMs })) {
         settleWaiting(taskId, store.get(taskId)?.status ?? "missing");
         continue;
@@ -213,7 +211,10 @@ export function createCloudTaskScheduler({
    * 租约仍有效的 running 不动，等到期后由定时唤醒再处理。
    */
   function recover() {
-    const { requeued, exhausted } = store.recoverExpired({ now: clock.now(), maxAttempts, retryDelayMs });
+    const { requeued, exhausted, expired = [] } = store.recoverExpired({ now: clock.now(), maxAttempts, retryDelayMs });
+    for (const id of expired) {
+      emit({ kind: "cloud_task", name: "expired", taskId: id, taskType: store.get(id)?.task_type ?? null });
+    }
     for (const id of exhausted) {
       store.fail({ id, reason: "任务多次未能完成，已停止自动重试", now: clock.now() });
       emit({ kind: "cloud_task", name: "failed", taskId: id, taskType: store.get(id)?.task_type ?? null, reason: "attempts_exhausted" });
@@ -231,6 +232,8 @@ export function createCloudTaskScheduler({
   }
 
   function submit(taskId, { quotaMode = null } = {}) {
+    // 直接调用 run 的兼容路径也必须先写入，不能等拿到并发名额。
+    if (quotaMode) store.setQuotaMode(taskId, quotaMode);
     // 关停期间不再排队：立即如实返回任务当前状态，不让唤起方一直等下去
     if (stopped || stopping) return Promise.resolve(store.get(taskId)?.status ?? "stopped");
     if (running.has(taskId)) return Promise.resolve("running");
@@ -238,7 +241,7 @@ export function createCloudTaskScheduler({
     let resolve;
     let promise;
     promise = new Promise((done) => { resolve = done; });
-    waiting.set(taskId, { quotaMode, seq: (submitSeq += 1), resolve, promise });
+    waiting.set(taskId, { seq: (submitSeq += 1), resolve, promise });
     wake();
     return promise;
   }

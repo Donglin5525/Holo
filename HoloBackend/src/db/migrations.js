@@ -629,6 +629,14 @@ const MIGRATIONS = [
         ON business_events (kind, subject_key, input_key);
     `,
   },
+  {
+    id: 38,
+    description: '云任务保留加密的原始额度身份，重启和跨期补结算沿用原预留，终态销毁',
+    up: `
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN quota_identity_ciphertext TEXT;
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN sharing_generation INTEGER;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

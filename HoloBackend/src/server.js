@@ -38,6 +38,16 @@ const REQUEST_SETTLE_MS = 500;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// 正常关闭先完成时，立刻移除超时定时器，避免空闲进程被自己的兜底计时器强退。
+async function waitForClose(closing, timeoutMs) {
+  let timer;
+  try {
+    await Promise.race([closing, new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 关停的一步：失败只记日志并继续往下走，不让任何一步把整个关停卡死 */
 async function step(name, action) {
   try {
@@ -77,14 +87,14 @@ async function gracefulShutdown(signal) {
   // 1) 停止接单：空闲连接立即关闭，在途请求允许做完
   const closing = new Promise((resolve) => server.close(() => resolve()));
   server.closeIdleConnections?.();
-  await Promise.race([closing, sleep(Math.floor(shutdownTimeoutMs * HTTP_CLOSE_SHARE))]);
+  await waitForClose(closing, Math.floor(shutdownTimeoutMs * HTTP_CLOSE_SHARE));
 
   // 等待到期仍在途的请求：主动断开（客户端看到连接中断，可重试），并给它们的收尾留出时间。
   // 实锤（2026-12-19 流式回答进行到一半时关停）：此前到期后直接往下走到关库，流式回答
   // 结束时才去释放额度预留——数据库已关，报错、预留残留、调用日志写不进去。
   await step("in-flight-requests", async () => {
     server.closeAllConnections?.();
-    await Promise.race([closing, sleep(REQUEST_SETTLE_MS)]);
+    await waitForClose(closing, REQUEST_SETTLE_MS);
     // 连接都断了，应用层的收尾（中止上游 → 释放预留 → 补日志）在随后几个 tick 内完成
     await sleep(REQUEST_SETTLE_MS);
   });

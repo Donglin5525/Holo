@@ -32,8 +32,8 @@ const DEFAULT_MAX_ENTRIES = 500;
  */
 const ACCOUNT_HINT_PATTERN = /^[0-9a-f]{64}$/;
 
-export function replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore = null, accountHint = null }) {
-  const appleSub = appleDeviceLinkStore?.getAppleSub(deviceId);
+export function replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore = null, accountHint = null, sharingGeneration = null }) {
+  const appleSub = appleDeviceLinkStore?.getAppleSub(deviceId, sharingGeneration);
   if (appleSub) return `apple:${appleSub}`;
   if (typeof accountHint === "string" && ACCOUNT_HINT_PATTERN.test(accountHint)) {
     return `icloud:${accountHint}`;

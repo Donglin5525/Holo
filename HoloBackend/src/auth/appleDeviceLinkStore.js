@@ -135,8 +135,14 @@ export function createAppleDeviceLinkStore(db) {
       unlinkStatement.run(deviceId);
     },
 
-    getAppleSub(deviceId) {
+    getAppleSub(deviceId, expectedGeneration = null) {
       if (!deviceId) return null;
+      // 旧客户端无头，沿用原逻辑。新版只有已确认的绑定代次才能使用共享权益。
+      if (expectedGeneration != null) {
+        if (!hasGenerationTable() || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1) return null;
+        const state = linkState(deviceId);
+        return state.generation === expectedGeneration ? state.appleSub : null;
+      }
       const row = getSubStatement.get(deviceId);
       return row?.apple_sub ?? null;
     },

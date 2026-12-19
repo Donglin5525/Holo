@@ -14,6 +14,7 @@ import { Hono } from "hono";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 
 import { createApp } from "../src/app.js";
+import { replayAccountSubject } from "../src/usage/completionReplayCache.js";
 import { createErrorResponse, GatewayError } from "../src/errors.js";
 import { createAppleIdentityVerifier } from "../src/auth/appleIdentityVerifier.js";
 import {
@@ -676,4 +677,27 @@ test("真实路由：公钥服务不可达 → 503 临时不可用；凭证被�
   const rejected = await linkDevice(healthy, MAC, expired);
   assert.equal(rejected.status, 401);
   assert.deepEqual(await rejected.json(), { error: { code: "INVALID_APPLE_IDENTITY", message: "Apple 身份验证失败，请重新登录" } });
+});
+
+test("退出未解绑或读取代次落后时不授予共享，独立直购不受影响", async () => {
+  const apple = await makeApple();
+  const { app, receipt, database } = await makeLiveApp(apple);
+  receipt.current = plusPurchase("otid-generation");
+  await syncPurchase(app, IPHONE);
+  await linkDevice(app, IPHONE, await apple.token("apple-user-a"));
+  await linkDevice(app, MAC, await apple.token("apple-user-a", { aud: MAC_CLIENT_ID }), { "x-holo-link-generation": "7" });
+  for (const [device, generation, expected] of [
+    [MAC, "7", "shared"], [MAC, "0", null], [MAC, "6", null], [MAC, "invalid", null], [IPHONE, "0", "direct"],
+  ]) {
+    const response = await app.request("/v1/subscription/status", { headers: {
+      "x-holo-device-id": device, "x-holo-sharing-generation": generation,
+    } });
+    assert.equal(response.headers.get("x-holo-plus-origin"), expected);
+    assert.equal((await response.json()).isPlusActive, expected != null);
+  }
+  const isolated = resolverFor(database).resolve(MAC, 0);
+  assert.equal(isolated.usageSubjectId, `purchase:${MAC}`);
+  assert.equal(replayAccountSubject({ deviceId: MAC, entitlement: isolated,
+    appleDeviceLinkStore: createAppleDeviceLinkStore(database.db), sharingGeneration: 0 }), `device:${MAC}`);
+  assert.equal((await statusOf(app, MAC)).tier, "plus", "旧客户端无新头兼容");
 });
