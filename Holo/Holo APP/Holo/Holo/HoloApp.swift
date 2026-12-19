@@ -621,6 +621,9 @@ struct HoloApp: App {
                 ThoughtOrganizationQueue.shared.appWillEnterForeground()
                 // 权益状态回前台刷新：长期后台驻留后续订/降级/他设备购买，本会话档位需跟上
                 Task { await HoloSubscriptionService.shared.refreshStatus() }
+                // 跨设备会员绑定回前台续办（B1）：退避到期的重试与 Apple 侧撤销的发现都靠这条入口；
+                // 已绑定 / 已被拒 / 未到时间的由绑定状态机就地判定，不发请求。与 Mac 每次窗口激活同口径
+                Task { await AppleSignInAuthService.shared.refreshCredentialState() }
                 Task.detached(priority: .utility) {
                     try? await Task.sleep(for: .seconds(1.5))
                     await ThoughtSemanticChangeFeed.shared.reconcileAllThoughts()

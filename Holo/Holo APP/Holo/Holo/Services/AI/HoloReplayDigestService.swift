@@ -377,6 +377,16 @@ final class HoloReplayDigestService {
     /// 素材即本次请求体：云端密文落存、生成完成立即销毁输入侧、结果领取回执后
     /// 服务端销毁密文副本（与深度分析同一套代码级隐私契约，7 天兜底清理）。
     /// 任一环节失败先 cancel（服务端整行销毁）再抛，由调用方回落 direct 直调。
+    /// 摘要任务是否因「后台预算墙 / 需升级」失败：这两类不回落直调（B03），等额度恢复后由下次回放补。
+    ///
+    /// 依赖后端在失败原因末尾追加的受控错误码。真实响应的形状由
+    /// ReplayDeliveryBackendFixtures.digest_failed_background_budget 锁定（后端真实装配 + 桩上游导出）：
+    /// 「云端摘要归纳失败：BACKGROUND_BUDGET_EXCEEDED」。「需升级」是入口按构建号直接返回的 426，
+    /// 云端任务内部执行不经过它——这个子串在失败原因里不会出现，保留只为与既有判断一致。
+    static func isBudgetWallFailure(_ failureReason: String) -> Bool {
+        failureReason.contains("BACKGROUND_BUDGET_EXCEEDED") || failureReason.contains("BACKGROUND_CLIENT_UPDATE_REQUIRED")
+    }
+
     private static func consolidateViaCloud(requestJSON: String) async throws -> String {
         let client = HoloCloudAnalysisClient()
         let started = try await client.start(question: "replay_digest", taskType: "replay_digest")
@@ -406,8 +416,7 @@ final class HoloReplayDigestService {
                 return output
             case "failed", "cancelled", "expired":
                 // 预算拒绝经失败原因携带错误码回传：不回落直调（B03），由下次回放补
-                if let reason = status.failureReason,
-                   reason.contains("BACKGROUND_BUDGET_EXCEEDED") || reason.contains("BACKGROUND_CLIENT_UPDATE_REQUIRED") {
+                if let reason = status.failureReason, Self.isBudgetWallFailure(reason) {
                     throw APIError.rateLimited(reason)
                 }
                 throw APIError.serverError("云端摘要任务终态=\(status.status)")

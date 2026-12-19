@@ -41,6 +41,10 @@ enum HoloAIUserErrorMapper {
         case .deviceSessionRejected:
             // 设备会话 401 已在 APIClient 自动刷新重试；走到这里说明刷新后仍被拒
             return "安全校验未通过，请稍后重试"
+        // Apple 账号绑定（B1）的受控错误只出现在登录与跨设备会员同步链路，由绑定状态机自行处理，
+        // 不经 HoloAI 聊天出口；此处仅保证映射表完整
+        case .appleIdentityRejected, .appleIdentityUnavailable, .appleLinkStale, .thoughtRateLimited:
+            return "HoloAI 服务暂时不可用，请稍后重试"
         }
     }
 }

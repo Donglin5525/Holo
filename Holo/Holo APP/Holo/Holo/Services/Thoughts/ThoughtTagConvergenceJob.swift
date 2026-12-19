@@ -156,7 +156,7 @@ final class ThoughtTagConvergenceJob: ObservableObject {
         } catch is HoloQuotaError {
             state = .failed(String(localized: "本月 AI 积分已用完，下月 1 日重置后可继续"))
         } catch let error as APIError {
-            if case .rateLimited = error {
+            if error.isRateLimited {
                 state = .failed(String(localized: "本月 AI 积分已用完，下月 1 日重置后可继续"))
             } else {
                 state = .failed(String(localized: "AI 整理失败，请稍后重试"))
@@ -278,8 +278,8 @@ final class ThoughtTagConvergenceJob: ObservableObject {
                 let raw = try await aiCall(messages)
                 return parseSuggestions(raw)
             } catch let error as APIError {
-                // rateLimited 不重试，直接抛（配额耗尽，重试无意义）
-                if case .rateLimited = error { throw error }
+                // 等待类 429 不重试，直接抛（额度或限频未恢复，重试无意义）
+                if error.isRateLimited { throw error }
                 lastError = error
             } catch {
                 lastError = error

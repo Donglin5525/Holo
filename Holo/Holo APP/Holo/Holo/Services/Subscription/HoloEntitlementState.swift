@@ -116,6 +116,22 @@ final class HoloEntitlementState: ObservableObject {
         lastErrorMessage = message
     }
 
+    /// 切换或退出 Apple 账号时立即隔离共享来源的会员权益（B1，2026-12-19）。
+    /// 订阅状态接口不下发「这份 Plus 是本机直购还是与上一账号共享」；调用方已确认本机
+    /// 没有可证明的直购凭证时，服务端来源的 Plus 只可能来自共享——先按免费处理并清掉
+    /// 落盘快照，防止上一账号的会员缓存给新账号放行；随后由状态刷新按服务端事实对账。
+    /// 内部验收态与本地摆拍态不经过服务端，不受影响。
+    func isolateBackendPlusForAccountChange() {
+        guard source == .backend, isPlusActive else { return }
+        tier = .free
+        isPlusActive = false
+        productId = nil
+        expiresAt = nil
+        quotas = Self.acceptanceQuotas(for: .free)
+        UserDefaults.standard.removeObject(forKey: Self.cacheKey)
+        Self.logger.log("切换 Apple 账号：已隔离共享来源的会员权益，等待服务端对账")
+    }
+
     /// 统一月度 AI 积分池（优先读服务端下发的 quotas["credits"]，冷启动/离线兜底按档位 60/1,000）
     var creditQuota: HoloQuotaSnapshot {
         if let snapshot = quotas["credits"] {

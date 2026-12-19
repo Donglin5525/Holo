@@ -57,7 +57,9 @@ nonisolated enum ThoughtTopicSummaryClient {
     /// 组装请求（脱敏 + 截断）。代表片段按 createdAt 降序（最近优先，方案 §5.2 分层摘要首版口径）。
     /// 「不参与 AI」标签的想法在此统一剔除——知识树/侧栏/主题详情等所有调用方都经过这里。
     static func makeRequest(title: String, thoughts: [Thought]) -> ThoughtTopicSummaryRequestDTO? {
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 按 UTF-16 截断且不切断字素（旧写法 prefix(32) 按字素截，「31 个汉字 + 📝」会以 33 个单位发出被后端 400）。
+        // 摘要标题后端禁止任何换行与制表符：先归一为空格
+        let trimmedTitle = ThoughtSemanticText.singleLineUploadText(title, maxUTF16: 32)
         guard !trimmedTitle.isEmpty else { return nil }
         let representatives: [ThoughtTopicSummaryRequestDTO.Representative] = thoughts
             .filter { !ThoughtAIAudience.isExcluded($0) }
@@ -69,14 +71,14 @@ nonisolated enum ThoughtTopicSummaryClient {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !redacted.isEmpty else { return nil }
                 return .init(ref: thought.id.uuidString,
-                             text: String(redacted.prefix(representativeTextMaxUTF16)))
+                             text: ThoughtSemanticText.uploadText(redacted, maxUTF16: representativeTextMaxUTF16))
             }
         guard !representatives.isEmpty else { return nil }
         return ThoughtTopicSummaryRequestDTO(
             schemaVersion: 1,
             operationId: UUID().uuidString.lowercased(),
             engineVersion: engineVersion,
-            topic: .init(title: String(trimmedTitle.prefix(32))),
+            topic: .init(title: trimmedTitle),
             representatives: representatives)
     }
 
@@ -180,7 +182,7 @@ extension ThoughtTopicSummaryClient {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !redacted.isEmpty else { return nil }
                 return .init(ref: thought.id.uuidString,
-                             text: String(redacted.prefix(representativeTextMaxUTF16)))
+                             text: ThoughtSemanticText.uploadText(redacted, maxUTF16: representativeTextMaxUTF16))
             }
         guard !representatives.isEmpty else { return nil }
         return ThoughtTopicNameRequestDTO(

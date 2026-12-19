@@ -25,6 +25,11 @@ nonisolated struct APIRequest {
     /// 等）在构造处显式覆盖。
     var bodySizeLimitBytes: Int?
 
+    /// 是否允许 APIClient 的传输层自动重试（网络中断 / 超时 / 5xx 最多 3 次）。
+    /// 默认开启。退避节奏由调用方自己掌握的请求必须关闭，否则传输层与业务层重试相乘
+    /// （B1，2026-12-19：Apple 设备绑定按 1 / 5 / 30 分钟退避，一次「失败」不该是 4 次外发）。
+    var transportRetriesEnabled: Bool
+
     static let defaultBodySizeLimitBytes = 512 * 1024
     /// 1.2.2+ 统一月度 AI 积分制能力标识：服务端据此区分新版（credits）与老版本（<=1.2.1 legacy）
     static let quotaModeHeader = "x-holo-quota-mode"
@@ -37,7 +42,8 @@ nonisolated struct APIRequest {
         headers: [String: String] = [:],
         body: Encodable? = nil,
         timeoutInterval: TimeInterval? = nil,
-        bodySizeLimitBytes: Int? = nil
+        bodySizeLimitBytes: Int? = nil,
+        transportRetriesEnabled: Bool = true
     ) {
         self.baseURL = baseURL
         self.path = path
@@ -46,6 +52,7 @@ nonisolated struct APIRequest {
         self.body = body
         self.timeoutInterval = timeoutInterval
         self.bodySizeLimitBytes = bodySizeLimitBytes
+        self.transportRetriesEnabled = transportRetriesEnabled
     }
 
     nonisolated enum HTTPMethod: String {

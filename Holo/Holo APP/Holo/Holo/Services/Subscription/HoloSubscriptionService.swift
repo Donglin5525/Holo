@@ -23,23 +23,55 @@ final class HoloSubscriptionService: ObservableObject {
     private let baseURL: String
     private let session: URLSession
     private let deviceIdProvider: () -> String
+    /// 本机是否有可证明的 Plus 直购凭证；默认读 StoreKit 有效交易，测试可注入
+    private let localPurchaseProof: () async -> Bool
     private var updatesTask: Task<Void, Never>?
 
     init(
         entitlementState: HoloEntitlementState,
         baseURL: String = HoloBackendEnvironment.baseURL,
         session: URLSession = .shared,
-        deviceIdProvider: @escaping () -> String = { HoloBackendDeviceIdentity.shared.deviceId }
+        deviceIdProvider: @escaping () -> String = { HoloBackendDeviceIdentity.shared.deviceId },
+        localPurchaseProof: (() async -> Bool)? = nil
     ) {
         self.entitlementState = entitlementState
         self.baseURL = baseURL
         self.session = session
         self.deviceIdProvider = deviceIdProvider
+        self.localPurchaseProof = localPurchaseProof ?? Self.hasVerifiedPlusTransaction
         startListeningForTransactions()
     }
 
     deinit {
         updatesTask?.cancel()
+    }
+
+    /// 切换 / 退出 Apple 账号时调用：立即隔离共享来源的会员权益（B1，2026-12-19）。
+    /// - 本机有可证明的直购凭证：保留，直购不随 Apple 登录状态变化。
+    /// - 没有：当前的 Plus 只可能来自与上一账号共享，先降为免费并清快照，
+    ///   再由前台链路重取服务端状态对账；对账前不展示未确认的共享权益。
+    func isolateSharedEntitlementOnAccountChange() async {
+        #if DEBUG
+        // 截图摆拍 / Plus 验收通道下权益由本地置为 Plus，不参与账号隔离
+        if HoloAppStoreScreenshotSeeder.isRequested
+            || ProcessInfo.processInfo.environment["HOLO_DEBUG_PLUS"] == "1" {
+            return
+        }
+        #endif
+        guard entitlementState.isPlusActive, entitlementState.source == .backend else { return }
+        if await localPurchaseProof() { return }
+        entitlementState.isolateBackendPlusForAccountChange()
+    }
+
+    private static func hasVerifiedPlusTransaction() async -> Bool {
+        for await result in StoreKit.Transaction.currentEntitlements {
+            guard case .verified(let transaction) = result else { continue }
+            #if DEBUG
+            if isXcodeTransaction(transaction) { continue }
+            #endif
+            if HoloSubscriptionProduct(rawValue: transaction.productID) != nil { return true }
+        }
+        return false
     }
 
     func refreshStatus() async {

@@ -13,6 +13,7 @@
 //  · 新增排除只允许发生在「用户有新移出」时；无新移出时 AI 提议的新排除一律丢弃。
 //
 
+import CryptoKit
 import Foundation
 
 // MARK: - 传输 DTO（与后端 categoryBriefSchema 契约对齐）
@@ -31,6 +32,13 @@ nonisolated struct ThoughtCategoryBriefRequestDTO: Codable {
     let topic: Topic
     let members: [Member]
     let removals: [Removal]
+
+    /// 参与「是不是同一份输入」判断的内容（不含 operationId）
+    var evidenceFingerprint: String {
+        ([topic.title, topic.userDefinition ?? "", topic.currentBrief ?? ""]
+            + members.map { "\($0.ref)|\($0.source)|\($0.text)" }
+            + removals.map { "\($0.ref)|\($0.text)" }).joined(separator: "\u{1E}")
+    }
 }
 
 nonisolated struct ThoughtCategoryBriefResponseDTO: Codable {
@@ -52,7 +60,13 @@ nonisolated struct ThoughtCategoryBriefContent: Equatable {
 
 nonisolated enum ThoughtCategoryBriefClient {
     static let engineVersion = ThoughtTopicVerifier.engineVersion
+    // 与后端 categoryBriefSchema.js BRIEF_LIMITS 一致，长度一律按 UTF-16 单位
+    static let titleMaxUTF16 = 32
     static let definitionMaxUTF16 = 240
+    static let memberTextMaxUTF16 = 240
+    static let memberMinCount = 3
+    static let memberMaxCount = 10
+    static let removalMaxCount = 3
     static let exclusionMaxUTF16 = 40
     static let exclusionMaxCount = 6
     static let quoteMaxUTF16 = 80
@@ -60,25 +74,86 @@ nonisolated enum ThoughtCategoryBriefClient {
     enum BriefError: Error {
         case notEnoughEvidence
         case contractViolation(reason: String)
+        /// 请求期间上下文已变（用户写了定义 / 撤销授权），结果不落库
+        case contextChanged
     }
 
-    /// 组装请求：成员 ≤10（截断在调用方完成），removals ≤3。
+    /// 本地判定的输入不合规原因（固定枚举，可安全落日志；不含任何内容）
+    enum InputViolation: String {
+        case titleBlank = "title_blank"
+        case membersBelowMinimum = "members_below_minimum"
+    }
+
+    /// 在本地按后端边界收口后再组装请求（B3，2026-12-19）。
+    ///
+    /// 线上 7,208 次 category-brief 请求零成功的直接来源：标题按字素 `prefix(32)` 截断，
+    /// 「31 个汉字 + 📝」留到 33 个 UTF-16 单位被后端 400；维护者每拍又只选标题序第一个主题，
+    /// 同一个坏主题每拍重发、后面的主题永远轮不到。这里保证：发出去的请求一定落在后端限制内；
+    /// 本地就不合规的输入直接不出网，并给出原因供维护者记录。
+    static func buildRequest(title: String,
+                             userDefinition: String?,
+                             currentBrief: String?,
+                             members: [(ref: String, text: String, source: String)],
+                             removals: [(ref: String, text: String)]) -> (request: ThoughtCategoryBriefRequestDTO?, violation: String?) {
+        let clippedTitle = ThoughtSemanticText.uploadText(title, maxUTF16: titleMaxUTF16)
+        guard !clippedTitle.isEmpty else { return (nil, InputViolation.titleBlank.rawValue) }
+
+        // 成员：ref 唯一（保留首个）、来源只认三个枚举值、清洗后为空的剔除、最多 10 条
+        var seenRefs = Set<String>()
+        var validMembers: [ThoughtCategoryBriefRequestDTO.Member] = []
+        for member in members.prefix(memberMaxCount) {
+            let text = ThoughtSemanticText.uploadText(member.text, maxUTF16: memberTextMaxUTF16)
+            guard !text.isEmpty, seenRefs.insert(member.ref).inserted, ["user", "ai", "legacy"].contains(member.source) else { continue }
+            validMembers.append(.init(ref: member.ref, text: text, source: member.source))
+        }
+        guard validMembers.count >= memberMinCount else { return (nil, InputViolation.membersBelowMinimum.rawValue) }
+
+        let validRemovals = removals.prefix(removalMaxCount).compactMap { removal -> ThoughtCategoryBriefRequestDTO.Removal? in
+            let text = ThoughtSemanticText.uploadText(removal.text, maxUTF16: memberTextMaxUTF16)
+            return text.isEmpty ? nil : .init(ref: removal.ref, text: text)
+        }
+        // 用户定义与已有定义：出现时 1–240；空串按契约应缺省
+        func definition(_ value: String?) -> String? {
+            guard let value else { return nil }
+            let text = ThoughtSemanticText.uploadText(value, maxUTF16: definitionMaxUTF16)
+            return text.isEmpty ? nil : text
+        }
+        let request = ThoughtCategoryBriefRequestDTO(
+            schemaVersion: 1,
+            operationId: UUID().uuidString.lowercased(),
+            engineVersion: engineVersion,
+            topic: .init(title: clippedTitle,
+                         userDefinition: definition(userDefinition),
+                         currentBrief: definition(currentBrief)),
+            members: validMembers,
+            removals: validRemovals)
+        return (request, nil)
+    }
+
     static func makeRequest(title: String,
                             userDefinition: String?,
                             currentBrief: String?,
                             members: [(ref: String, text: String, source: String)],
                             removals: [(ref: String, text: String)]) -> ThoughtCategoryBriefRequestDTO? {
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTitle.isEmpty, members.count >= 3 else { return nil }
-        return .init(
-            schemaVersion: 1,
-            operationId: UUID().uuidString.lowercased(),
-            engineVersion: engineVersion,
-            topic: .init(title: String(trimmedTitle.prefix(32)),
-                         userDefinition: userDefinition,
-                         currentBrief: currentBrief),
-            members: members.map { .init(ref: $0.ref, text: $0.text, source: $0.source) },
-            removals: removals.map { .init(ref: $0.ref, text: $0.text) })
+        buildRequest(title: title, userDefinition: userDefinition, currentBrief: currentBrief,
+                     members: members, removals: removals).request
+    }
+
+    /// 实际规范化后的证据摘要：用于识别「同一份输入」。不含每次重建都变的 operationId。
+    static func inputDigest(of request: ThoughtCategoryBriefRequestDTO) -> String {
+        SHA256.hash(data: Data(request.evidenceFingerprint.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 证据的稳定文本指纹（标题、定义、成员、移出样例的语义顺序；不含 operationId）
+    static func evidenceDigest(title: String,
+                               userDefinition: String?,
+                               currentBrief: String?,
+                               members: [(ref: String, text: String, source: String)],
+                               removals: [(ref: String, text: String)]) -> String {
+        let parts = [title, userDefinition ?? "", currentBrief ?? ""]
+            + members.map { "\($0.ref)|\($0.source)|\($0.text)" }
+            + removals.map { "\($0.ref)|\($0.text)" }
+        return SHA256.hash(data: Data(parts.joined(separator: "\u{1E}").utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
     /// 客户端二次校验（不信任网络层）：definition 界限、exclusions 界限、evidence 逐字回源。
@@ -136,7 +211,8 @@ nonisolated enum ThoughtCategoryBriefClient {
                              totalMemberCount: Int,
                              totalRemovalCount: Int,
                              provider: HoloBackendAIProvider,
-                             store: ThoughtSemanticStore) async throws -> ThoughtSemanticStore.CategoryBriefRecord {
+                             store: ThoughtSemanticStore,
+                             beforePersist: (() async -> Bool)? = nil) async throws -> ThoughtSemanticStore.CategoryBriefRecord {
         guard let request = makeRequest(title: title,
                                         userDefinition: userDefinition,
                                         currentBrief: record?.definition,
@@ -160,6 +236,8 @@ nonisolated enum ThoughtCategoryBriefClient {
             basisMemberCount: totalMemberCount,
             basisRemovalCount: totalRemovalCount,
             updatedAt: Date())
+        // 落库前的最后核对：请求在途期间用户可能已经写了定义或撤销了授权
+        if let beforePersist, await !beforePersist() { throw BriefError.contextChanged }
         try await store.saveCategoryBrief(saved)
         return saved
     }
