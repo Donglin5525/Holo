@@ -42,6 +42,16 @@ export function createQuotaActionLedgerStore(
     DELETE FROM quota_action_ledger WHERE status = 'reserved' AND updated_at_ms < ?
   `);
   const resetSubject = db.prepare(`DELETE FROM quota_action_ledger WHERE subject_id = ?`);
+  // 云任务结算用（D1）：预留续期、按动作号查证、带行数核对的提交
+  const touchReserved = db.prepare(`
+    UPDATE quota_action_ledger SET updated_at_ms = ?
+    WHERE subject_id = ? AND quota_type = ? AND period_key = ? AND action_id = ? AND status = 'reserved'
+  `);
+  const findActionRows = db.prepare(`
+    SELECT subject_id, quota_type, period_key, action_id, tier, status, cost
+    FROM quota_action_ledger
+    WHERE action_id IN (?, ?) AND (? IS NULL OR subject_id = ?)
+  `);
 
   function resolveMode(input) {
     return input?.mode === "legacy" ? "legacy" : "credits";
@@ -82,6 +92,20 @@ export function createQuotaActionLedgerStore(
       },
       ...period,
     };
+  }
+
+  /**
+   * 台账行的身份（主体、池、周期、动作号）。周期优先取预留时记下的 periodKey：
+   * 预留与提交可能隔着一次跨月（长任务、重启恢复），按提交当时的时间重算周期会找错行，
+   * 扣费落空或另起一笔。传入对象没有 periodKey（其他调用方的旧写法）才按当前时间算。
+   */
+  function identityOf(input) {
+    const value = normalizePoolIdentity(input);
+    const periodKey = typeof input.periodKey === "string" && input.periodKey
+      ? input.periodKey
+      : value.periodKey;
+    const actionId = namespacedActionId(value.mode, value.quotaType, input.actionId);
+    return { value, periodKey, actionId };
   }
 
   function namespacedActionId(mode, quotaType, rawActionId) {
@@ -245,27 +269,50 @@ export function createQuotaActionLedgerStore(
     },
 
     commit(input) {
-      const value = normalizePoolIdentity(input);
-      const actionId = namespacedActionId(value.mode, value.quotaType, value.actionId);
-      commitReserved.run(
-        now().getTime(),
-        value.subjectId,
-        value.poolQuotaType,
-        value.periodKey,
-        actionId,
-      );
+      const { value, periodKey, actionId } = identityOf(input);
+      commitReserved.run(now().getTime(), value.subjectId, value.poolQuotaType, periodKey, actionId);
       return compatibleSnapshot(input);
     },
 
+    /**
+     * 云任务结算用：提交并如实报告是否真的提交了。预留可能在执行途中被当作过期清理
+     * （预留保留期 15 分钟）或被释放，此时 commit 更新 0 行——不能把「没更新」也算成功。
+     */
+    commitChecked(input) {
+      const { value, periodKey, actionId } = identityOf(input);
+      const changes = commitReserved.run(now().getTime(), value.subjectId, value.poolQuotaType, periodKey, actionId).changes;
+      return { committed: changes === 1 };
+    },
+
+    /** 预留续期：长任务的预留不该在执行途中被当作过期清掉；预留已不在则返回 false */
+    touch(input) {
+      const { value, periodKey, actionId } = identityOf(input);
+      return touchReserved.run(now().getTime(), value.subjectId, value.poolQuotaType, periodKey, actionId).changes === 1;
+    },
+
+    /**
+     * 按动作号查台账（跨模式、跨池）。重启恢复时据此复原任务的额度模式：
+     * 查不到 = 这个任务从未扣过费；查到已提交 = 已经扣过，不得再扣第二次。
+     */
+    findByAction({ actionId, quotaType, subjectId = null }) {
+      const base = String(actionId ?? "");
+      // 参数顺序对应 SQL 里的占位符：两种动作号写法，再是可选的主体过滤
+      return findActionRows.all(base, `${quotaType}:${base}`, subjectId, subjectId);
+    },
+
+    /**
+     * 预留已丢失时的补结算：按原身份重新预留并提交。额度不够则如实返回未结算
+     * （结果照常交付，由调用方记事件，不悄悄换池）。
+     */
+    settleMissing(input) {
+      const reservation = this.reserve(input);
+      if (!reservation.allowed) return { settled: false, reason: reservation.reason ?? "quota_exceeded" };
+      return { settled: this.commitChecked(reservation).committed };
+    },
+
     release(input) {
-      const value = normalizePoolIdentity(input);
-      const actionId = namespacedActionId(value.mode, value.quotaType, value.actionId);
-      releaseReserved.run(
-        value.subjectId,
-        value.poolQuotaType,
-        value.periodKey,
-        actionId,
-      );
+      const { value, periodKey, actionId } = identityOf(input);
+      releaseReserved.run(value.subjectId, value.poolQuotaType, periodKey, actionId);
       return compatibleSnapshot(input);
     },
 

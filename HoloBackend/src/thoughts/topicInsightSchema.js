@@ -1,15 +1,16 @@
-import { GatewayError } from "../errors.js";
 import { alignQuoteToSource } from "./quoteAlignment.js";
+import { THOUGHT_REJECT_REASONS as R, rejectRequest, cleanIdViolation, boundedTextViolation, titleViolation } from "./requestRules.js";
 
 /**
  * 想法主题洞察 V3 /v1/thoughts/topic-name 与 /v1/thoughts/topic-summary 输入/输出契约
  * （主方案 docs/thoughts/plans/2026-09-10-Holo想法本地语义图谱V3-完整实施方案-GLM.md §5.2/§4.4/§4.5）。
  *
  * 最小发送原则（§5.2）：新 Topic 命名最多 8 条代表想法；Topic 摘要最多 12 条
- * 代表想法（大主题分层摘要，永不一次上传全部）。代表片段 ≤240 UTF-16。
+ * 代表想法（大主题分层摘要，永不一次上传全部）。代表片段 ≤240 UTF-16（v2 命名 ≤8000）。
  *
  * 校验器是纯函数：只做结构、长度与逐字证据校验，不触碰网络与存储。
  * JS 字符串下标即 UTF-16 单位，与协议的 rangeUTF16 语义天然一致。
+ * 请求校验的拒绝原因走 requestRules 的受控枚举（2026-12-19 B2），错误消息不再拼接 ref 值。
  */
 
 export const TOPIC_NAME_LIMITS = Object.freeze({
@@ -31,7 +32,7 @@ export const TOPIC_SUMMARY_LIMITS = Object.freeze({
   idMaxUTF16: 64,
 });
 
-/** 短标识串：拒绝空串、控制字符与换行（防协议/路径注入）。 */
+/** 输出校验仍用布尔形态的规则：口径与请求侧一致，但不要求非空白。 */
 function isCleanShortString(value, maxLength) {
   if (typeof value !== "string" || value.length === 0 || value.length > maxLength) return false;
   // eslint-disable-next-line no-control-regex
@@ -46,41 +47,53 @@ function isBoundedText(value, maxLength) {
 }
 
 /** 代表想法数组：ref 白名单原料 + 逐字证据的对齐目标。 */
-function parseRepresentatives(value, limits, label, errorFactory) {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw errorFactory(`${label} must be a non-empty array`);
+function parseRepresentatives(value, limits, label) {
+  if (!Array.isArray(value)) {
+    throw rejectRequest(R.fieldType, `${label}`, `${label} must be a non-empty array`);
+  }
+  if (value.length === 0) {
+    throw rejectRequest(R.countOutOfRange, `${label}`, `${label} must be a non-empty array`);
   }
   if (value.length > limits.representativeMaxCount) {
-    throw errorFactory(`${label} exceed ${limits.representativeMaxCount}`);
+    throw rejectRequest(R.countOutOfRange, `${label}`, `${label} exceed ${limits.representativeMaxCount}`);
   }
   const refs = new Set();
   return value.map((rep, index) => {
-    if (!rep || typeof rep !== "object" || !isCleanShortString(rep.ref, limits.idMaxUTF16)) {
-      throw errorFactory(`${label}[${index}].ref invalid`);
+    if (!rep || typeof rep !== "object") {
+      throw rejectRequest(R.fieldType, `${label}[]`, `${label}[${index}] must be an object`);
+    }
+    const refProblem = cleanIdViolation(rep.ref, limits.idMaxUTF16, R.refInvalid);
+    if (refProblem) {
+      throw rejectRequest(refProblem.reason, `${label}[].ref`, `${label}[${index}].ref invalid`);
     }
     if (refs.has(rep.ref)) {
-      throw errorFactory(`duplicate representative ref ${rep.ref}`);
+      // 不把 ref 值写进消息：ref 是想法 UUID，属于用户内容标识
+      throw rejectRequest(R.refDuplicate, `${label}[].ref`, `${label}[${index}].ref duplicates an earlier representative`);
     }
     refs.add(rep.ref);
-    if (!isBoundedText(rep.text, limits.representativeTextMaxUTF16)) {
-      throw errorFactory(`${label}[${index}].text exceeds ${limits.representativeTextMaxUTF16} UTF-16 units`);
+    const textProblem = boundedTextViolation(rep.text, limits.representativeTextMaxUTF16, R.representativeTextLength);
+    if (textProblem) {
+      throw rejectRequest(textProblem.reason, `${label}[].text`,
+        `${label}[${index}].text must be 1-${limits.representativeTextMaxUTF16} UTF-16 units`);
     }
     return { ref: rep.ref, text: rep.text };
   });
 }
 
-function requireEnvelope(body, limits, errorFactory, allowV2 = false) {
-  if (!body || typeof body !== "object") {
-    throw errorFactory("Request body must be an object");
+function requireEnvelope(body, limits, allowV2 = false) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw rejectRequest(R.envelope, "body", "Request body must be an object");
   }
   if (body.schemaVersion !== 1 && !(allowV2 && body.schemaVersion === 2)) {
-    throw errorFactory("schemaVersion must be 1");
+    throw rejectRequest(R.envelope, "schemaVersion", "schemaVersion must be 1");
   }
-  if (!isCleanShortString(body.operationId, limits.idMaxUTF16)) {
-    throw errorFactory("operationId must be 1-64 clean chars");
+  const operationProblem = cleanIdViolation(body.operationId, limits.idMaxUTF16, R.operationId);
+  if (operationProblem) {
+    throw rejectRequest(operationProblem.reason, "operationId", "operationId must be 1-64 clean chars");
   }
-  if (!isCleanShortString(body.engineVersion, limits.idMaxUTF16)) {
-    throw errorFactory("engineVersion must be 1-64 clean chars");
+  const engineProblem = cleanIdViolation(body.engineVersion, limits.idMaxUTF16, R.engineVersion);
+  if (engineProblem) {
+    throw rejectRequest(engineProblem.reason, "engineVersion", "engineVersion must be 1-64 clean chars");
   }
 }
 
@@ -89,10 +102,9 @@ function requireEnvelope(body, limits, errorFactory, allowV2 = false) {
  * 返回 { schemaVersion, operationId, engineVersion, representatives }；非法请求抛 4xx。
  */
 export function validateTopicNameRequest(body) {
-  const fail = (message) => new GatewayError("INVALID_REQUEST", message, 400);
-  requireEnvelope(body, TOPIC_NAME_LIMITS, fail, true);
+  requireEnvelope(body, TOPIC_NAME_LIMITS, true);
   const representatives = parseRepresentatives(
-    body.representatives, body.schemaVersion === 2 ? { ...TOPIC_NAME_LIMITS, representativeTextMaxUTF16: 8000 } : TOPIC_NAME_LIMITS, "representatives", fail,
+    body.representatives, body.schemaVersion === 2 ? { ...TOPIC_NAME_LIMITS, representativeTextMaxUTF16: 8000 } : TOPIC_NAME_LIMITS, "representatives",
   );
   return {
     schemaVersion: body.schemaVersion,
@@ -145,14 +157,18 @@ export function validateTopicNameOutput(output, parsedRequest) {
  * 返回 { schemaVersion, operationId, engineVersion, topic, representatives }。
  */
 export function validateTopicSummaryRequest(body) {
-  const fail = (message) => new GatewayError("INVALID_REQUEST", message, 400);
-  requireEnvelope(body, TOPIC_SUMMARY_LIMITS, fail);
-  if (!body.topic || typeof body.topic !== "object"
-      || !isCleanShortString(body.topic.title, TOPIC_SUMMARY_LIMITS.topicTitleMaxUTF16)) {
-    throw fail(`topic.title must be 1-${TOPIC_SUMMARY_LIMITS.topicTitleMaxUTF16} clean chars`);
+  requireEnvelope(body, TOPIC_SUMMARY_LIMITS);
+  if (!body.topic || typeof body.topic !== "object") {
+    throw rejectRequest(R.fieldType, "topic", "topic must be an object");
+  }
+  // 单行标题沿用既有口径：任何控制字符（含换行）都拒绝
+  const titleProblem = titleViolation(body.topic.title, TOPIC_SUMMARY_LIMITS.topicTitleMaxUTF16, { lineBreaks: "forbid" });
+  if (titleProblem) {
+    throw rejectRequest(titleProblem.reason, "topic.title",
+      `topic.title must be 1-${TOPIC_SUMMARY_LIMITS.topicTitleMaxUTF16} clean chars`);
   }
   const representatives = parseRepresentatives(
-    body.representatives, TOPIC_SUMMARY_LIMITS, "representatives", fail,
+    body.representatives, TOPIC_SUMMARY_LIMITS, "representatives",
   );
   return {
     schemaVersion: 1,

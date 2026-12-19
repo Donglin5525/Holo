@@ -17,7 +17,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { GatewayError } from "../errors.js";
+import { GatewayError, describeError } from "../errors.js";
 import { tierForProductId } from "./productIds.js";
 import {
   AppStoreServerAPIClient,
@@ -164,7 +164,8 @@ function createProductionVerifier(apple, deps = {}) {
           throw new GatewayError("INVALID_TRANSACTION", "Transaction not found on App Store", 401);
         }
         // 对账通道抖动：以离线验签结果放行（过期/撤销的常规判定不受影响）
-        console.log("[apple-verify] getTransactionInfo 不可用，按离线验签结果放行:", error?.message ?? error);
+        // 日志最小化（A1 公共接入约定）：只输出受控描述，不输出原始错误文本
+        console.log("[apple-verify] getTransactionInfo 不可用，按离线验签结果放行:", describeError(error));
       }
 
       if (!authoritative.expiresDate) {

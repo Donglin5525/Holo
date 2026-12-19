@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { createErrorResponse, GatewayError, publicMessage } from "./errors.js";
+import { createErrorResponse, describeError, GatewayError, publicMessage } from "./errors.js";
 import { createInMemoryUsageStore } from "./usage/inMemoryUsageStore.js";
 import { createSqliteUsageStore } from "./usage/sqliteUsageStore.js";
 import { createBackgroundCostGuard, createDevSubjectResolver, backgroundSubject, BACKGROUND_PURPOSES, backgroundPathPurpose } from "./usage/backgroundCostGuard.js";
@@ -17,14 +17,23 @@ import { createStepResponseCipher } from "./agent/stepResponseCipher.js";
 import { getPrompt, listPrompts, listPromptMetadata, setDatabase } from "./prompts/promptRegistry.js";
 import { normalizeChineseNumbers } from "./chineseNumberConverter.js";
 import { loadConfig, insightMaxTokensFor } from "./config.js";
-import { createAdminLogStore, truncateText } from "./admin/adminLogStore.js";
+import { createAdminLogStore } from "./admin/adminLogStore.js";
+import { messageContentLength } from "./admin/aiCallLogProjection.js";
 import { registerAdminRoutes } from "./admin/adminRoutes.js";
 import { createRequestLogger } from "./middleware/requestLogger.js";
 import { createDatabase } from "./db/database.js";
+import { createLogRetentionSweeper } from "./db/logRetention.js";
+import {
+  computeBusinessMetrics,
+  createBusinessEventRecorder,
+  createBusinessEventStore,
+  rollupBusinessEvents,
+} from "./observability/businessEvents.js";
 import { createAppleIdentityVerifier } from "./auth/appleIdentityVerifier.js";
 import { createAppleRevokeService } from "./auth/appleRevokeService.js";
 import { createAppleTokenStore } from "./auth/appleTokenStore.js";
 import { createAppleDeviceLinkStore } from "./auth/appleDeviceLinkStore.js";
+import { createAppleDeviceLinkService } from "./auth/appleDeviceLinkService.js";
 import { createHoloSessionService } from "./auth/holoSession.js";
 import { createDeviceSessionService } from "./auth/deviceSession.js";
 import { requireInternalDiagnostics } from "./auth/internalDiagnosticsAuth.js";
@@ -78,10 +87,13 @@ import { createThoughtCategoryBriefService } from "./thoughts/categoryBriefServi
 import { createThoughtTopicInsightService } from "./thoughts/topicInsightService.js";
 import { createThoughtInsightService } from "./thoughts/thoughtInsightService.js";
 import { createThoughtFollowupService } from "./thoughts/followupService.js";
+import {
+  createThoughtRequestGate,
+  readBoundedBody,
+  readThoughtRequestBody,
+  THOUGHT_REQUEST_KINDS,
+} from "./thoughts/thoughtRequestGate.js";
 import { FOLLOWUP_LIMITS, organizationCapabilities } from "./thoughts/followupSchema.js";
-import { TOPIC_NAME_LIMITS, TOPIC_SUMMARY_LIMITS } from "./thoughts/topicInsightSchema.js";
-import { RELATE_LIMITS } from "./thoughts/semanticRelateSchema.js";
-import { BRIEF_LIMITS } from "./thoughts/categoryBriefSchema.js";
 import { ORGANIZE_LIMITS } from "./thoughts/organizeSchema.js";
 import { extractJsonContent, normalizeUnderstanding, resolveVisionCapabilities } from "./vision/understandingContract.js";
 import { normalizeCapture, resolveCaptureEnabledDomains } from "./vision/captureContract.js";
@@ -92,24 +104,10 @@ const CLIENT_ROUTING_FIELDS = ["baseURL", "baseUrl", "apiKey", "provider", "mode
 // 老轨道（intent / chat 等）保持原校验与转发逻辑零改动，确保 1.2.1/1.2.2 老用户零回归。
 const TOOL_CALLING_PURPOSES = new Set(["chat_agent"]);
 const MAX_CLIENT_TOOLS = 16;
-
-// 想法正文类 purpose（隐私方案 §2.5）：调用方只向日志组件传元数据摘要，
-// 不把 messages/正文传进去；adminLogStore 另有 purpose 级强制白名单双保险。
-const THOUGHT_CONTENT_PURPOSES = new Set([
-  // 任务分步推进（2026-09-25 实施规格 §11.4）：请求含任务正文快照与障碍描述，metadata-only
-  "matter_execution_plan",
-  // 「今天减负」当日安排整理（2026-10-03 方案 §11.6）：请求含任务/日程/用户表达，metadata-only
-  "today_relief_plan",
-  // 新版「今天」每日编排（2026-12-06）：请求含短期事件与习惯节律摘要，metadata-only
-  "today_daily_brief",
-  "thought_organization",
-  "thought_tag_convergence",
-  "thought_task_extraction",
-  "thought_voice_summary",
-  "thought_organize_a",
-  "thought_organize_r",
-  "thought_organize_b",
-]);
+// 请求日志保留 7 天（与 requestLogger 的启动清理同口径）；AI 调用日志保留期取 config.logRetentionDays。
+const REQUEST_LOG_RETENTION_DAYS = 7;
+// 业务事件原事件保留 7 天，之后只保留日汇总（C1）。
+const BUSINESS_EVENT_RETENTION_DAYS = 7;
 
 // 对客户端仍是普通 JSON 响应；网关到上游内部改用流式拉取，
 // 避免长结构化任务在首字节前被 30s 网络空闲墙切断。
@@ -176,6 +174,8 @@ function sanitizeRoutes(routes) {
 export function createApp(overrides = {}) {
   const config = loadConfig(overrides);
   const app = new Hono();
+  // 路由内未捕获的异常统一走受控错误协议：对外不泄露异常原文，控制台只输出受控描述（A1）。
+  app.onError((error, context) => createErrorResponse(context, error));
 
   // 生产必须显式注入持久密钥；开发/测试可使用进程内临时密钥。
   // 在创建数据库前校验，避免密钥缺失时仍打开生产数据文件。
@@ -190,10 +190,36 @@ export function createApp(overrides = {}) {
   // SQLite 数据库（可选，测试时可以不传）
   const database = config.database ?? createDatabase({ dbPath: config.dbPath });
 
+  // C1（2026-12-19）：业务事件记录器。追踪摘要的密钥取服务端会话密钥（跨重启稳定、不可反推）；
+  // 未配置密钥时（本地 / 测试）用进程内临时密钥。record 永不向业务路径抛错。
+  const businessEvents = createBusinessEventRecorder(createBusinessEventStore(database.db, {
+    hashKey: config.auth.sessionSecret || config.agentStepIdempotencyEncryptionKey || undefined,
+  }));
+  app.businessEvents = businessEvents;
+
   // 注入数据库到 Prompt 管理
   setDatabase(database.db);
 
   const usageStore = config.usageStore ?? createSqliteUsageStore(database.db);
+  // B2（2026-12-19，AI4 交付、AI1 接线）：想法三入口的请求准入守卫。
+  // 非法请求不再占合法请求的业务名额；类别定义与语义关联分桶计数，总量仍被入口计数封顶。
+  // 拒绝回调的 record 只含枚举与小整数，不含任何用户内容。
+  // 守卫的拒绝回调是同步调用的（在 admit() 内部）。准入前把主体与输入摘要放到这里，
+  // 拒绝事件据此计算「同一主体同一输入重复被拒」；admit 返回后立即清空，不跨请求残留。
+  const thoughtRejectionContext = { current: null };
+  const thoughtGate = createThoughtRequestGate({
+    usageStore,
+    onRejected: (record) => noteThoughtRequestRejection(businessEvents, record, thoughtRejectionContext.current),
+  });
+  app.thoughtRequestGate = thoughtGate;
+  function admitThoughtRequest({ kind, deviceId, body, limits, userAgent }) {
+    thoughtRejectionContext.current = { deviceId, inputFingerprint: canonicalRequestFingerprint(body) };
+    try {
+      return thoughtGate.admit({ kind, deviceId, body, limits, userAgent });
+    } finally {
+      thoughtRejectionContext.current = null;
+    }
+  }
   const entitlementStore = config.entitlementStore ?? createEntitlementStore(database.db);
   const acceptanceStore = config.acceptanceStore ?? createAcceptanceStore(database.db);
   const appleDeviceLinkStore =
@@ -225,6 +251,8 @@ export function createApp(overrides = {}) {
       maxDetailChars: config.admin.logDetailMaxChars,
       db: database.db,
       contentCaptureEnabled: config.contentCaptureEnabled,
+      runtimeEnvironment: config.runtimeEnvironment,
+      retentionDays: config.logRetentionDays,
     });
   const contentReportStore = config.contentReportStore ?? createContentReportStore(database.db);
   const feedbackStore =
@@ -249,7 +277,7 @@ export function createApp(overrides = {}) {
         encryptionKey: config.cloudAnalysisEncryptionKey,
       });
     } catch (error) {
-      console.error("[holo-backend] 云端分析密钥无效，功能保持禁用:", error?.message ?? error);
+      console.error("[holo-backend] 云端分析密钥无效，功能保持禁用:", describeError(error));
     }
   }
   // 云端分析任务 7 天过期兜底清理（复用同一清理节拍；store 未启用时无操作）
@@ -310,7 +338,8 @@ export function createApp(overrides = {}) {
             deviceTokenStore.remove(deviceId);
           } else {
             console.log("[apns] 推送未送达:", JSON.stringify({
-              deviceId, reason: result.reason, apnsReason: result.apnsReason ?? null, status: result.status ?? null,
+              // 设备号只留前 8 位用于关联，不在控制台输出完整设备标识
+              device: deviceLabel(deviceId), reason: result.reason, apnsReason: result.apnsReason ?? null, status: result.status ?? null,
             }));
           }
         },
@@ -332,6 +361,10 @@ export function createApp(overrides = {}) {
         entitlementResolver,
         // 云端任务 AI 调用补记账：usage 落 ai_call_logs 独立列，成本核算不再有云端盲区
         aiCallLogger: config.aiCallLogs?.enabled ? adminLogStore : null,
+        // C1：业务事件记录器（running / upstream_attempt / validated / completed / failed 等由执行器上报）
+        businessEvents,
+        // D1：调度参数（并发 / 每设备并发 / 租约 / 尝试上限），未配置的键由调度器用内置默认值
+        scheduling: config.cloudTaskScheduling,
         // 预算端到端修复（报告理解方案）：replay_digest worker 显式预算主体
         backgroundBudget: { guard: backgroundCostGuard, entitlementStore },
         // 深度报告 C 方案（2026-11-07 设计）：writer/checker 路由注入执行器
@@ -345,19 +378,39 @@ export function createApp(overrides = {}) {
         defaultQuotaMode: config.quotaModeDefault,
       });
     } catch (error) {
-      console.error("[holo-backend] 云端分析执行器创建失败（任务将停留在 queued）:", error?.message ?? error);
+      console.error("[holo-backend] 云端分析执行器创建失败（任务将停留在 queued）:", describeError(error));
     }
   }
   if (cloudAnalysisExecutor) {
-    // 启动扫描：进程重启后 queued 孤儿重新执行（任务级重跑即幂等）
+    // 启动恢复（D1）：优先用执行器的租约感知恢复——只重排确实卡死的在途任务，并持续领取，
+    // 不再只扫前 50 条；注入的替身执行器没有 resume 时退回旧的启动扫描。
     setImmediate(() => {
-      resumeQueuedCloudAnalysisTasks(cloudAnalysisTaskStore, cloudAnalysisExecutor);
+      try {
+        if (typeof cloudAnalysisExecutor.resume === "function") {
+          cloudAnalysisExecutor.resume();
+        } else {
+          resumeQueuedCloudAnalysisTasks(cloudAnalysisTaskStore, cloudAnalysisExecutor);
+        }
+      } catch (error) {
+        console.error("[holo-backend] 云端分析启动恢复失败:", describeError(error));
+      }
     });
+    // 关停句柄（D2）：server.js 在停止接单后调用——停止领取 → 等在途结束 → 超时则中止并把任务交还队列。幂等。
+    app.cloudTaskShutdown = (options) => Promise.resolve(cloudAnalysisExecutor.shutdown?.(options));
   }
   const captureAiCallLogs = config.aiCallLogs.enabled;
   const appleIdentityVerifier = config.appleIdentityVerifier ?? createAppleIdentityVerifier({
     clientIds: config.auth.appleClientIds,
   });
+  // B1（2026-12-19）：设备会话校验 → Apple 身份校验 → 带写入代次的条件写入 → 观测计数，
+  // 收敛到 auth/appleDeviceLinkService（AI3 交付，AI1 接线）。失败原因只进观测计数，不进响应。
+  const appleDeviceLinkService = config.appleDeviceLinkService ?? createAppleDeviceLinkService({
+    appleIdentityVerifier,
+    appleDeviceLinkStore,
+    getDeviceId: (context) => getDeviceId(context, config),
+    observe: (event) => observeAppleLink(businessEvents, event),
+  });
+  app.appleDeviceLinkService = appleDeviceLinkService;
   const appleRevokeService = config.appleRevokeService ?? createAppleRevokeService({
     teamId: config.auth.appleRevoke?.teamId,
     keyId: config.auth.appleRevoke?.keyId,
@@ -413,6 +466,9 @@ export function createApp(overrides = {}) {
     budgetStore: thoughtOrganizeBudgetStore,
     contentModeration,
     completionReplayCache,
+    // C2：证据编号试验的灰度开关位置（默认关闭）。开启条件与试验路径由 thoughts 模块实现，
+    // 关闭时语义关联走原有校验路径；开关本身由 AI1 在这里接入。
+    evidenceSpansEnabled: config.thoughtEvidenceSpans.enabled === true,
   });
 
   // 归档类别理解器（2026-10-12 主题双通道·零打扰）：同预算记账类；
@@ -424,6 +480,8 @@ export function createApp(overrides = {}) {
     budgetStore: thoughtOrganizeBudgetStore,
     contentModeration,
     backgroundCostGuard,
+    // B2：类别定义接入断线重放缓存（与语义关联同一套，按账号主体隔离）
+    completionReplayCache,
   });
 
   // 主题命名/摘要 V3（方案 §4.4/§4.5）：同预算记账类，两端点共享独立预算池
@@ -474,7 +532,7 @@ export function createApp(overrides = {}) {
         encryptionKey: config.discovery.jobEncryptionKey,
       });
     } catch (error) {
-      console.error("[holo-backend] 发现异步作业密钥无效，异步候选保持禁用:", error?.message ?? error);
+      console.error("[holo-backend] 发现异步作业密钥无效，异步候选保持禁用:", describeError(error));
     }
   }
 
@@ -482,7 +540,36 @@ export function createApp(overrides = {}) {
   const requestLogger = createRequestLogger(database.db);
   app.use('*', requestLogger.middleware);
   requestLogger.startFlushTimer();
-  requestLogger.cleanupOld();
+  app.requestLogger = requestLogger;
+  // 日志保留期（2026-12-19 后端优化 A1）：启动清一次，之后按周期分批清理两张日志表。
+  // 不再由各存储各自在构造时删表；失败只计数，句柄挂在 app 上供关停汇总与指标读取。
+  const logRetention = createLogRetentionSweeper(database.db, {
+    targets: [
+      { table: "request_logs", retentionDays: REQUEST_LOG_RETENTION_DAYS },
+      { table: "ai_call_logs", retentionDays: config.logRetentionDays },
+      {
+        // 业务事件：原事件只留 7 天，过期前先聚合成日汇总（不含追踪摘要）再删除
+        table: "business_events",
+        column: "created_at_ms",
+        retentionDays: BUSINESS_EVENT_RETENTION_DAYS,
+        beforeDelete: (cutoffMs) => {
+          rollupBusinessEvents(database.db, { olderThanMs: cutoffMs });
+        },
+      },
+    ],
+  });
+  app.logRetention = logRetention;
+  logRetention.start();
+  // 关停汇总（D2 由 server.js 调用）：先停周期任务，再冲刷缓冲日志。可重复调用。
+  let shutdownDone = false;
+  app.shutdown = async () => {
+    if (shutdownDone) return;
+    shutdownDone = true;
+    logRetention.stop();
+    agentStepCleanup.stop();
+    requestLogger.shutdown();
+    businessEvents.flush();
+  };
 
   // 后台调用统一建立可信预算主体，入口先挡旧版/超长内容，再在模型调用处原子预留。
   app.use("/v1/*", async (context, next) => {
@@ -492,7 +579,9 @@ export function createApp(overrides = {}) {
     const pathPurpose = backgroundPathPurpose(context.req.path);
     if (!pathPurpose && context.req.path !== "/v1/ai/chat/completions") return next();
     try {
-      const body = await readJson(context);
+      // B2：有界读取——Content-Length 超限直接 413，缺头（分块传输）时流式累计字节、超限即中止；
+      // 解析结果记入 context（holoRequestBody），下游想法路由复用真实字节数做路由上限检查。
+      const body = await readBoundedIngressBody(context, config.backgroundCost.maxInputBytes);
       const purpose = pathPurpose ?? body?.purpose;
       if (!BACKGROUND_PURPOSES.has(purpose)) return next();
       const deviceId = await getDeviceId(context, config);
@@ -554,7 +643,28 @@ export function createApp(overrides = {}) {
     db: database.db,
     acceptanceStore,
     entitlementResolver,
+    getBusinessMetrics: ({ hours }) => sampleBusinessMetrics(hours),
   });
+
+  // C1：业务指标快照。每次调用顺带记住本次队列等待数，供「连续两个采样点增长」判定。
+  let previousQueueWaiting = null;
+  function sampleBusinessMetrics(hours) {
+    const sinceMs = Date.now() - hours * 3600 * 1000;
+    const report = computeBusinessMetrics(database.db, {
+      sinceMs,
+      runtime: {
+        requestLogger: () => requestLogger.stats(),
+        adminLogStore: () => adminLogStore.stats?.() ?? null,
+        businessEvents: () => businessEvents.stats(),
+        logRetention: () => logRetention.stats(),
+        // 调度器运行态：在途数、等待数、是否已停止领取、并发上限、租约是否启用（纯计数与布尔）
+        cloudScheduler: () => cloudAnalysisExecutor?.stats?.() ?? null,
+        previousQueueWaiting,
+      },
+    });
+    previousQueueWaiting = report.cloudTasks.queue.waiting;
+    return report;
+  }
 
   app.get("/v1/health", (context) => {
     return context.json({
@@ -628,17 +738,7 @@ export function createApp(overrides = {}) {
 
   app.post("/v1/auth/apple/link-device", async (context) => {
     try {
-      const deviceId = await getDeviceId(context, config);
-      const request = await readJson(context);
-      let identity;
-      try {
-        identity = await appleIdentityVerifier.verify(request.identityToken);
-      } catch {
-        throw new GatewayError("INVALID_APPLE_IDENTITY", "Apple identity token is invalid", 401);
-      }
-      appleDeviceLinkStore.link(deviceId, identity.sub);
-      context.header("Cache-Control", "no-store");
-      return context.json({ ok: true, linked: true });
+      return await appleDeviceLinkService.handleLinkRequest(context, await readJson(context));
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -646,10 +746,7 @@ export function createApp(overrides = {}) {
 
   app.delete("/v1/auth/apple/link-device", async (context) => {
     try {
-      const deviceId = await getDeviceId(context, config);
-      appleDeviceLinkStore.unlink(deviceId);
-      context.header("Cache-Control", "no-store");
-      return context.json({ ok: true, linked: false });
+      return await appleDeviceLinkService.handleUnlinkRequest(context);
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -670,13 +767,9 @@ export function createApp(overrides = {}) {
       } catch {
         throw new GatewayError("INVALID_APPLE_IDENTITY", "Apple identity token is invalid", 401);
       }
-      // 携带有效设备会话时顺手关联该设备与 Apple 账号（支持跨端权益同步）
-      try {
-        const deviceId = await getDeviceId(context, config);
-        appleDeviceLinkStore.link(deviceId, identity.sub);
-      } catch {
-        // 兼容未带设备会话的独立撤销注册调用
-      }
+      // 携带有效设备会话时顺手关联该设备与 Apple 账号（支持跨端权益同步）。
+      // 缺少设备会话时跳过附带绑定，不阻断合法的撤销凭证登记（B1：linkIncidental 永不抛错）。
+      await appleDeviceLinkService.linkIncidental(context, identity);
       if (!appleRevokeService.isConfigured() || !appleTokenStore.configured) {
         throw new GatewayError("APPLE_REVOKE_NOT_CONFIGURED", "Apple credential revocation is not configured", 503);
       }
@@ -897,7 +990,7 @@ export function createApp(overrides = {}) {
       try {
         webAnalytics.attributeDevice(request.deviceId, clientIp(context));
       } catch (error) {
-        console.error("[web-analytics] attribution failed:", error?.message ?? error);
+        console.error("[web-analytics] attribution failed:", describeError(error));
       }
       context.header("Cache-Control", "no-store");
       return context.json({
@@ -1117,24 +1210,30 @@ export function createApp(overrides = {}) {
           : context.req.raw.signal,
       };
       const stepIdentity = resolveAgentStepIdentity(isAgentLoop, request);
-      const logRequestSummary = isAgentLoop || THOUGHT_CONTENT_PURPOSES.has(purpose)
+      // 日志入口只传元数据（2026-12-19 后端优化 A1）：不为日志复制 messages 或正文；
+      // 所有用途一视同仁，正文类 purpose 不再需要单独名单。存储层另有最终约束。
+      // 唯一例外是本机合成调试模式（非生产且显式开启，capturesContent 为 true）：
+      // 此时才把 messages 交给日志组件用于本地排障。
+      const logRequestSummary = adminLogStore.capturesContent?.(purpose) === true
         ? {
-            messageCount: upstreamRequest.messages.length,
-            messageRoles: upstreamRequest.messages.map((message) => message.role),
-            contentLength: upstreamRequest.messages.reduce(
-              (total, message) => total + (message.content?.length ?? 0),
-              0,
-            ),
-            responseFormat: request.response_format ?? null,
-            ...(isAgentLoop
-              ? { runId: request.runId ?? null, stepId: request.stepId ?? null }
-              : {}),
-          }
-        : {
             messages: upstreamRequest.messages,
             responseFormat: request.response_format ?? null,
             temperature: route.temperature,
             maxTokens: route.maxTokens,
+          }
+        : {
+            messageCount: upstreamRequest.messages.length,
+            messageRoles: upstreamRequest.messages.map((message) => message.role),
+            contentLength: upstreamRequest.messages.reduce(
+              (total, message) => total + messageContentLength(message.content),
+              0,
+            ),
+            responseFormat: request.response_format ?? null,
+            temperature: route.temperature,
+            maxTokens: route.maxTokens,
+            ...(isAgentLoop
+              ? { runId: request.runId ?? null, stepId: request.stepId ?? null }
+              : {}),
           };
       const logId = captureAiCallLogs
         ? adminLogStore.startAiCall({
@@ -1331,13 +1430,10 @@ export function createApp(overrides = {}) {
         if (logId) {
           adminLogStore.finishAiCall(logId, {
             status: "success",
-            response: isAgentLoop
-              ? summarizeAgentLoopResponse(result)
-              : purpose === "insight"
-                ? summarizeInsightResponse(result)
-                : replay && replay.source !== "upstream"
-                  ? { status: `replay_${replay.source}` }
-                  : result,
+            // 原始 completion 由存储层投影为结束原因 / 输出长度 / 用量，正文不进日志
+            response: replay && replay.source !== "upstream"
+              ? { status: `replay_${replay.source}` }
+              : result,
             // 重放命中没有新的上游计费：不记 usage，避免账单对账重复计算
             usage: replay && replay.source !== "upstream" ? null : (result?.usage ?? null),
           });
@@ -1510,33 +1606,30 @@ export function createApp(overrides = {}) {
         throw new GatewayError("MODEL_UNAVAILABLE", "Semantic relate route is not configured", 503);
       }
 
-      const contentLength = Number(context.req.header("content-length") ?? 0);
-      if (contentLength > RELATE_LIMITS.requestBodyMaxBytes) {
-        throw new GatewayError(
-          "INPUT_TOO_LARGE",
-          `Request body exceeds ${RELATE_LIMITS.requestBodyMaxBytes} bytes`,
-          413,
-        );
+      // B2：鉴权前按路由上限取请求体（413/400）→ 鉴权 → 守卫三道计数（入口总量 / 非法上限 / 业务次数）
+      const body = await readThoughtRequestBody(context, THOUGHT_REQUEST_KINDS.semantic_relate.maxBytes);
+      // 灰度闸必须先于契约校验（既有契约，service 内也是这个顺序）：关闭态下任何 schema 4 请求——
+      // 不论字段是否合法——拿到同一个稳定错误码，不泄漏校验细节。守卫在 service 之前校验，故在此前置。
+      if (body?.schemaVersion === 4 && !config.thoughtScopeRules?.enabled) {
+        throw new GatewayError("THOUGHT_SCOPE_RULES_DISABLED", "Thought scope rules are disabled", 503);
       }
-
       const deviceId = await getDeviceId(context, config);
       const entitlement = entitlementResolver.resolve(deviceId);
-      const usage = usageStore.consume({
+      const admitted = admitThoughtRequest({
+        kind: "semantic_relate",
         deviceId,
-        purpose: "thought_semantic_relate",
-        minuteLimit: config.thoughtSemanticRelate.requestLimits.perMinute,
-        dailyLimit: config.thoughtSemanticRelate.requestLimits.perDay,
+        body,
+        limits: config.thoughtSemanticRelate.requestLimits,
+        userAgent: context.req.header("user-agent"),
       });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429, { reason: usage.reason });
-      }
+      if (!admitted.ok) throw admitted.error;
 
-      const body = await readJson(context);
       const result = await thoughtSemanticRelateService.relate({
         deviceId,
         subjectId: entitlement.usageSubjectId,
         replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, accountHint: context.req.header("x-holo-account-hint") }),
         body,
+        parsed: admitted.parsed,
         clientSignal: context.req.raw.signal,
         onReplay: (source) => context.header("X-Holo-Replay", source),
       });
@@ -1563,33 +1656,27 @@ export function createApp(overrides = {}) {
         throw new GatewayError("MODEL_UNAVAILABLE", "Category brief route is not configured", 503);
       }
 
-      const contentLength = Number(context.req.header("content-length") ?? 0);
-      if (contentLength > BRIEF_LIMITS.requestBodyMaxBytes) {
-        throw new GatewayError(
-          "INPUT_TOO_LARGE",
-          `Request body exceeds ${BRIEF_LIMITS.requestBodyMaxBytes} bytes`,
-          413,
-        );
-      }
-
+      // B2：同 semantic-relate——路由上限取请求体 → 鉴权 → 守卫；类别定义的业务桶独立于语义关联
+      const body = await readThoughtRequestBody(context, THOUGHT_REQUEST_KINDS.category_brief.maxBytes);
       const deviceId = await getDeviceId(context, config);
       const entitlement = entitlementResolver.resolve(deviceId);
-      const usage = usageStore.consume({
+      const admitted = admitThoughtRequest({
+        kind: "category_brief",
         deviceId,
-        purpose: "thought_semantic_relate",
-        minuteLimit: config.thoughtSemanticRelate.requestLimits.perMinute,
-        dailyLimit: config.thoughtSemanticRelate.requestLimits.perDay,
+        body,
+        limits: config.thoughtSemanticRelate.requestLimits,
+        userAgent: context.req.header("user-agent"),
       });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429, { reason: usage.reason });
-      }
+      if (!admitted.ok) throw admitted.error;
 
-      const body = await readJson(context);
       const result = await thoughtCategoryBriefService.brief({
         deviceId,
         subjectId: entitlement.usageSubjectId,
         body,
+        parsed: admitted.parsed,
+        replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, accountHint: context.req.header("x-holo-account-hint") }),
         clientSignal: context.req.raw.signal,
+        onReplay: (source) => context.header("X-Holo-Replay", source),
       });
       context.header("Cache-Control", "no-store");
       return context.json(result);
@@ -1604,15 +1691,13 @@ export function createApp(overrides = {}) {
     "/v1/thoughts/topic-name": {
       enabled: "name",
       route: "thought_topic_name_v1",
-      usage: "thought_topic_name",
-      limits: TOPIC_NAME_LIMITS,
+      kind: "topic_name",
       run: (service, args) => service.nameTopic(args),
     },
     "/v1/thoughts/topic-summary": {
       enabled: "summary",
       route: "thought_topic_summary_v1",
-      usage: "thought_topic_summary",
-      limits: TOPIC_SUMMARY_LIMITS,
+      kind: "topic_summary",
       run: (service, args) => service.summarizeTopic(args),
     },
   };
@@ -1631,33 +1716,25 @@ export function createApp(overrides = {}) {
           throw new GatewayError("MODEL_UNAVAILABLE", `${spec.route} route is not configured`, 503);
         }
 
-        const contentLength = Number(context.req.header("content-length") ?? 0);
-        if (contentLength > spec.limits.requestBodyMaxBytes) {
-          throw new GatewayError(
-            "INPUT_TOO_LARGE",
-            `Request body exceeds ${spec.limits.requestBodyMaxBytes} bytes`,
-            413,
-          );
-        }
-
+        // B2：路由上限取请求体 → 鉴权 → 守卫；主题命名 / 摘要各用独立的入口与业务桶
+        const body = await readThoughtRequestBody(context, THOUGHT_REQUEST_KINDS[spec.kind].maxBytes);
         const deviceId = await getDeviceId(context, config);
         const entitlement = entitlementResolver.resolve(deviceId);
-        const usage = usageStore.consume({
+        const admitted = admitThoughtRequest({
+          kind: spec.kind,
           deviceId,
-          purpose: spec.usage,
-          minuteLimit: config.thoughtTopicInsight.requestLimits.perMinute,
-          dailyLimit: config.thoughtTopicInsight.requestLimits.perDay,
+          body,
+          limits: config.thoughtTopicInsight.requestLimits,
+          userAgent: context.req.header("user-agent"),
         });
-        if (!usage.allowed) {
-          throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429, { reason: usage.reason });
-        }
+        if (!admitted.ok) throw admitted.error;
 
-        const body = await readJson(context);
         const result = await spec.run(thoughtTopicInsightService, {
           deviceId,
           subjectId: entitlement.usageSubjectId,
           replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, accountHint: context.req.header("x-holo-account-hint") }),
           body,
+          parsed: admitted.parsed,
           clientSignal: context.req.raw.signal,
           onReplay: (source) => context.header("X-Holo-Replay", source),
         });
@@ -2408,6 +2485,7 @@ export function createApp(overrides = {}) {
       }
 
       const task = store.create({ deviceId, question, taskType: routedTaskType });
+      businessEvents.record({ kind: "cloud_task", name: "accepted", taskId: task.id, deviceId, taskType: routedTaskType });
       context.header("Cache-Control", "no-store");
       return context.json({
         taskId: task.id,
@@ -2468,8 +2546,9 @@ export function createApp(overrides = {}) {
         const quotaMode = resolveQuotaMode(context, config);
         cloudAnalysisExecutor
           .run(task.id, { quotaMode })
-          .catch((error) => console.error("[holo-backend] 云端分析任务执行异常:", task.id, error?.message ?? error));
+          .catch((error) => console.error("[holo-backend] 云端分析任务执行异常:", task.id, describeError(error)));
       }
+      businessEvents.record({ kind: "cloud_task", name: "queued", taskId: task.id, deviceId, taskType: task.task_type ?? null });
       return context.json({ ok: true, status: "queued" });
     } catch (error) {
       return createErrorResponse(context, error);
@@ -2507,6 +2586,8 @@ export function createApp(overrides = {}) {
         // 领取不删（R1）：删除权交给客户端落地后的 ack——响应在网络回程丢失时
         // 结果不丢，冷启动恢复轮询可再次领取；未 ack 由 7 天过期兜底。
         body.result = JSON.parse(task.result);
+        // 取件不等于送达：客户端持久化后的回执另记 acknowledged
+        businessEvents.record({ kind: "cloud_task", name: "fetched", taskId: task.id, taskType: task.task_type ?? null });
       } else if (task.status === "failed" && task.failureReason) {
         body.failureReason = task.failureReason;
       }
@@ -2526,6 +2607,7 @@ export function createApp(overrides = {}) {
         throw new GatewayError("NOT_FOUND", "Task not found", 404);
       }
       store.consumeResult(task.id);
+      businessEvents.record({ kind: "cloud_task", name: "acknowledged", taskId: task.id, taskType: task.task_type ?? null });
       return context.json({ ok: true });
     } catch (error) {
       return createErrorResponse(context, error);
@@ -2568,6 +2650,7 @@ export function createApp(overrides = {}) {
         throw new GatewayError("NOT_FOUND", "Task not found", 404);
       }
       store.cancel(task.id);
+      businessEvents.record({ kind: "cloud_task", name: "cancelled", taskId: task.id, taskType: task.task_type ?? null });
       return context.json({ ok: true });
     } catch (error) {
       return createErrorResponse(context, error);
@@ -2769,32 +2852,6 @@ function classifyInsightResponse(result) {
   return null;
 }
 
-function summarizeInsightResponse(result) {
-  const choice = result?.choices?.[0];
-  return {
-    status: "success",
-    finishReason: choice?.finish_reason ?? null,
-    contentLength: choice?.message?.content?.length ?? 0,
-    reasoningLength: choice?.message?.reasoning_content?.length ?? 0,
-    usage: result?.usage ?? null,
-  };
-}
-
-/// agent_loop 响应摘要：记录模型正文（content）+ finish_reason + usage，
-/// 用于调试"模型每轮返回了什么 status / toolRequests / claims"。
-/// 正文受 CONTENT_CAPTURE_MAX_CHARS 截断 + redactText 脱敏（在 finishAiCall 内完成）。
-/// 注意：只有 HOLO_LOG_CAPTURE_CONTENT=true 时才会落盘（finishAiCall 判断 contentCaptureEnabled）。
-function summarizeAgentLoopResponse(result) {
-  const choice = result?.choices?.[0];
-  return {
-    status: "success",
-    finishReason: choice?.finish_reason ?? null,
-    content: choice?.message?.content ?? null,
-    contentLength: choice?.message?.content?.length ?? 0,
-    usage: result?.usage ?? null,
-  };
-}
-
 function createConfiguredSessionService(auth) {
   if (!auth.sessionSecret) return null;
   return createHoloSessionService({
@@ -2838,8 +2895,11 @@ function createAdminTestChatRunner({ config, providers, logStore }) {
       provider: route.provider,
       model: route.model,
       stream: false,
+      // 日志只留元数据；测试输入与模型输出经结果页直接返回给管理员，不进日志（A1）
       request: {
-        messages: upstreamRequest.messages,
+        messageCount: upstreamRequest.messages.length,
+        messageRoles: upstreamRequest.messages.map((message) => message.role),
+        contentLength: upstreamRequest.messages.reduce((total, message) => total + messageContentLength(message.content), 0),
         responseFormat: null,
         temperature: route.temperature,
         maxTokens: route.maxTokens,
@@ -3040,10 +3100,15 @@ async function getDeviceId(context, config) {
  * 后台唤醒进程不带此头 → null。
  */
 function getSessionId(context) {
-  const sessionId = context.req.header("x-holo-session-id");
-  return typeof sessionId === "string" && sessionId.length >= 8 && sessionId.length <= 64
+  const sessionId = context.req.header('x-holo-session-id');
+  return typeof sessionId === 'string' && sessionId.length >= 8 && sessionId.length <= 64
     ? sessionId
     : null;
+}
+
+/** 控制台输出用的设备号缩写：只留前 8 位，完整设备标识不进日志（A1）。 */
+function deviceLabel(deviceId) {
+  return typeof deviceId === "string" && deviceId.length > 8 ? `${deviceId.slice(0, 8)}…` : deviceId;
 }
 
 // 内容安全审核命中后的拦截文案（友好、不生硬）。
@@ -3160,7 +3225,7 @@ async function handleInsightV2Completion(context, deps) {
   if (config.discovery?.insightV2Enabled !== true) {
     const draftJSON = buildDraftEnvelope({ selected: null, noneReason: "disabled" });
     commit();
-    finishLog("success", { response: { text: draftJSON, gate: { disabled: true } } });
+    finishLog("success", { response: { gate: { accepted: false, reason: "disabled" } } });
     return insightCompletionResponse(context, draftJSON, upstreamRequest.stream, logId);
   }
 
@@ -3188,9 +3253,13 @@ async function handleInsightV2Completion(context, deps) {
     const draftJSON = buildDraftEnvelope({ selected: null, noneReason: "quota_exhausted", quota: quotaInfo(usedCount) });
     commit();
     finishLog("success", {
+      // 日志只留闸门结论与额度计数，洞察正文（draftJSON）不进日志（A1）
       response: {
-        text: draftJSON,
-        gate: { quota: { used: usedCount, limit: weeklyLimit, tier: plusActive ? "plus" : "free" } },
+        gate: {
+          accepted: false,
+          reason: "quota_exhausted",
+          quota: { used: usedCount, limit: weeklyLimit, tier: plusActive ? "plus" : "free" },
+        },
       },
     });
     return insightCompletionResponse(context, draftJSON, upstreamRequest.stream, logId);
@@ -3263,7 +3332,7 @@ async function handleInsightV2Completion(context, deps) {
     try {
       const { draftJSON, gate, usage } = await generate();
       commit();
-      finishLog("success", { response: { text: draftJSON, gate }, usage });
+      finishLog("success", { response: { gate: insightGateSummary(gate) }, usage });
       return insightCompletionResponse(context, draftJSON, false, logId);
     } catch (error) {
       release();
@@ -3284,7 +3353,7 @@ async function handleInsightV2Completion(context, deps) {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: draftJSON } }] })}\n\n`));
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         commit();
-        finishLog("success", { response: { text: draftJSON, gate }, usage });
+        finishLog("success", { response: { gate: insightGateSummary(gate) }, usage });
         controller.close();
       } catch (error) {
         clearInterval(heartbeat);
@@ -3329,29 +3398,33 @@ function streamChat(context, provider, request, options = {}) {
   const stream = new ReadableStream({
     async start(controller) {
       const encoder = new TextEncoder();
-      let capturedText = "";
-      // token 用量随流捕获：DeepSeek 把 usage 放在最后一个 chunk，而响应摘要会在
-      // 50KB 截断——长流（insight/长 agent 轮）的 usage 此前因此永久丢失，成本算不清。
+      // 日志只留元数据（2026-12-19 后端优化 A1）：流式正文不拼接、不留存，只累计输出长度与结束原因。
+      // token 用量随流捕获：DeepSeek 把 usage 放在最后一个 chunk，必须从流里单独取出才能落独立列。
+      let outputLength = 0;
+      let finishReason = null;
       let capturedUsage = null;
 
       try {
         for await (const chunk of provider.stream(request)) {
           if (typeof chunk === "string") {
+            // SSE 透传块：不解析整帧，只在廉价命中时用正则取 usage 与结束原因
             if (chunk.includes('"usage"')) {
               capturedUsage = extractUsageFromSseChunk(chunk) ?? capturedUsage;
             }
+            if (chunk.includes('"finish_reason"')) {
+              finishReason = extractFinishReasonFromSseChunk(chunk) ?? finishReason;
+            }
             controller.enqueue(encoder.encode(chunk));
-            capturedText = appendCapturedText(capturedText, chunk, options.logStore?.maxDetailChars);
           } else {
             if (chunk.usage) {
               capturedUsage = chunk.usage;
             }
+            const choice = chunk.choices?.[0];
+            if (choice?.finish_reason) {
+              finishReason = choice.finish_reason;
+            }
+            outputLength += extractStreamChunkText(chunk).length;
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
-            capturedText = appendCapturedText(
-              capturedText,
-              extractStreamChunkText(chunk),
-              options.logStore?.maxDetailChars,
-            );
           }
         }
         if (!provider.passesThroughSSE) {
@@ -3359,9 +3432,7 @@ function streamChat(context, provider, request, options = {}) {
         }
         options.logStore?.finishAiCall(options.logId, {
           status: "success",
-          response: {
-            text: capturedText,
-          },
+          response: { finishReason, contentLength: outputLength > 0 ? outputLength : null },
           usage: capturedUsage,
         });
         options.onSuccess?.();
@@ -3374,7 +3445,7 @@ function streamChat(context, provider, request, options = {}) {
         options.onFailure?.();
         options.logStore?.finishAiCall(options.logId, {
           status: "error",
-          response: capturedText ? { text: capturedText } : null,
+          response: { finishReason, contentLength: outputLength > 0 ? outputLength : null },
           error: serializeError(error),
           usage: capturedUsage,
         });
@@ -3812,12 +3883,117 @@ function ascii(bytes, offset, length) {
   return String.fromCharCode(...bytes.slice(offset, offset + length));
 }
 
-function appendCapturedText(current, next, maxChars = 20_000) {
-  if (!next) {
-    return current;
-  }
+/// 「一个发现」闸门结论的日志摘要：只留布尔、原因枚举与是否重试；criteria 来自模型草稿，不进日志。
+function insightGateSummary(gate) {
+  return {
+    accepted: gate.accepted === true,
+    reason: gate.reason ?? null,
+    noneReason: gate.noneReason ?? null,
+    retried: gate.retried === true,
+  };
+}
 
-  return truncateText(`${current}${next}`, maxChars);
+/**
+ * 后台入口中间件的有界读取（B2，AI4 模块 readBoundedBody 的接线层）。
+ *
+ * 入口中间件直接、有界地读原始请求体：Content-Length 超限直接 413，缺头时流式累计字节、
+ * 超限即取消原始流（不再读完），内存占用对超大请求体同样有界。
+ *
+ * 读完后把结果放回 Hono 的请求体缓存（bodyCache.json / bodyCache.text）：入口中间件下面还有
+ * 「一个发现」、想法整理等各自调用 context.req.json() / text() 的路由，它们不需要任何改动，
+ * 拿到的就是同一份请求体（text 保留原始字节，路由自己的字节数检查口径不变）。
+ *
+ * 不能改用「读请求体副本」：副本是原始流的分叉，超限取消副本时要等另一份分叉被读完，
+ * 而原始那份此刻无人读——会永久挂起（2026-12-19 接线实测，两条用例稳定复现）。
+ */
+async function readBoundedIngressBody(context, maxBytes) {
+  let text;
+  let byteLength;
+  try {
+    ({ text, byteLength } = await readBoundedBody(context.req.raw, maxBytes));
+  } catch (error) {
+    if (error instanceof GatewayError && error.code === "INPUT_TOO_LARGE") {
+      throw new GatewayError("BACKGROUND_INPUT_TOO_LARGE", "Background context exceeds limit", 413);
+    }
+    throw error;
+  }
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new GatewayError("INVALID_JSON", "Request body must be valid JSON", 400);
+  }
+  context.set("holoRequestBody", { body, byteLength });
+  context.req.bodyCache.json = Promise.resolve(body);
+  context.req.bodyCache.text = Promise.resolve(text);
+  return body;
+}
+
+/**
+ * 想法请求被守卫拒绝时记一条业务事件（B2 → C1），并输出一行结构化标签。
+ * record 只含枚举与小整数：kind / reason / field（路径模板，下标写作 []）/ status /
+ * schemaVersion / countBucket / build / platform。不含标题、正文、ref、设备号。
+ */
+function noteThoughtRequestRejection(businessEvents, record, context = null) {
+  businessEvents.record({
+    kind: "thought_request",
+    name: "rejected",
+    taskType: record.kind,
+    stage: record.field,
+    reason: record.reason,
+    platform: record.platform,
+    appVersion: record.build == null ? null : String(record.build),
+    // 主体与输入只以带密钥摘要落库，用于重复拒绝率
+    deviceId: context?.deviceId ?? null,
+    inputFingerprint: context?.inputFingerprint ?? null,
+  });
+  console.info(JSON.stringify({
+    category: "thought_request_rejected",
+    timestamp: new Date().toISOString(),
+    ...record,
+  }));
+}
+
+/**
+ * 请求内容的稳定指纹输入：键排序后的规范 JSON，剔除每次重新生成的操作号（它不参与内容相等判断）。
+ * 只作为摘要的输入，本身不落库。无法序列化时返回 null（该次拒绝只进分布、不进重复率）。
+ */
+function canonicalRequestFingerprint(value) {
+  const normalize = (node) => {
+    if (Array.isArray(node)) return node.map(normalize);
+    if (node && typeof node === "object") {
+      return Object.fromEntries(
+        Object.keys(node).sort()
+          .filter((key) => key !== "operationId")
+          .map((key) => [key, normalize(node[key])]),
+      );
+    }
+    return node;
+  };
+  try {
+    return JSON.stringify(normalize(value));
+  } catch {
+    return null;
+  }
+}
+
+/** Apple 设备绑定观测（B1 → C1）：事件只有方法 / 动作来源 / 结果 / 原因 / 版本五个低基数标签。 */
+function observeAppleLink(businessEvents, event) {
+  businessEvents.record({
+    kind: "apple_link",
+    name: event.method === "DELETE" ? "unlink" : "link",
+    taskType: event.action,
+    stage: event.result,
+    reason: event.reason,
+    appVersion: event.appVersion,
+  });
+  console.info(JSON.stringify({ category: "apple_device_link", timestamp: new Date().toISOString(), ...event }));
+}
+
+/// 从 SSE 透传块提取上游结束原因（与 usage 同样的廉价命中判断，不进流式热路径解析整帧）。
+function extractFinishReasonFromSseChunk(chunk) {
+  const match = chunk.match(/"finish_reason"\s*:\s*"([a-z_]{1,32})"/);
+  return match ? match[1] : null;
 }
 
 function resolveChatRequestLimits(config, route) {
@@ -3969,13 +4145,13 @@ function resumeQueuedCloudAnalysisTasks(store, executor, limit = 50) {
     const db = store.listQueued?.(limit);
     if (!db) return;
     for (const taskId of db) {
-      executor.run(taskId).catch((error) => console.error("[holo-backend] 云端分析恢复执行异常:", taskId, error?.message ?? error));
+      executor.run(taskId).catch((error) => console.error("[holo-backend] 云端分析恢复执行异常:", taskId, describeError(error)));
     }
     if (db.length > 0) {
       console.log(`[holo-backend] 云端分析启动恢复 ${db.length} 个 queued 任务`);
     }
   } catch (error) {
-    console.error("[holo-backend] 云端分析启动恢复失败:", error?.message ?? error);
+    console.error("[holo-backend] 云端分析启动恢复失败:", describeError(error));
   }
 }
 
@@ -3991,7 +4167,7 @@ function startAgentStepCleanupTimer(store, intervalMs) {
         console.log(`[holo-backend] agent step 幂等记录清理 ${purged} 条`);
       }
     } catch (error) {
-      console.error("[holo-backend] agent step 幂等清理失败:", error?.message ?? error);
+      console.error("[holo-backend] agent step 幂等清理失败:", describeError(error));
     }
   }, intervalMs);
   timer.unref?.();

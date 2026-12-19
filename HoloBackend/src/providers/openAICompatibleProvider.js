@@ -1,6 +1,85 @@
 import { GatewayError } from "../errors.js";
 
+/**
+ * 上游失败分类（2026-12-19 后端优化 A2）：适配器是唯一知道「上游到底回了什么」的地方。
+ * 此前所有非成功响应一律压成 MODEL_UNAVAILABLE，调用方分不清「模型不存在」（重发多少次
+ * 都一样，白烧钱）和「路上抖了一下」（重发一次就好）——线上周期回放连续三轮 400 重试
+ * 就是这样来的。
+ *
+ * 分类只挂在错误对象上：不进 details（不随公开错误协议下发）、不读不存上游响应体。
+ * 公开错误码与状态码维持不变。
+ */
+export const UPSTREAM_FAILURE = Object.freeze({
+  DETERMINISTIC: "deterministic", // 请求被上游拒绝（400/404/参数不兼容等），重发无意义
+  AUTH: "auth", // 上游鉴权失败（401/403、密钥未配置）
+  RATE_LIMITED: "rate_limited", // 上游限流（429），仅在服务端等待时间允许时重试
+  TRANSIENT: "transient", // 上游临时故障（5xx、408/409），可有限退避重试
+  TIMEOUT: "timeout", // 本端请求超时中止：请求已发出、结果不明
+  NETWORK: "network", // 传输层失败（连接被拒/重置、DNS 等），未拿到上游响应
+  CLIENT_ABORT: "client_abort", // 调用方（客户端）断开导致的中止
+  MALFORMED: "malformed_response", // 上游 200 但响应体不可用
+});
+
+/** Retry-After 解析上限：异常超大值不照单全收，交由调用方按自己的等待上限裁决 */
+const RETRY_AFTER_CAP_MS = 10 * 60 * 1000;
+
+/** 按上游 HTTP 状态归类（非 2xx）。401/403 与其余状态沿用既有公开错误码。 */
+export function classifyUpstreamStatus(status) {
+  if (status === 401 || status === 403) {
+    return { code: "UPSTREAM_AUTH_FAILED", failureClass: UPSTREAM_FAILURE.AUTH, retryable: false };
+  }
+  if (status === 429) {
+    return { code: "MODEL_UNAVAILABLE", failureClass: UPSTREAM_FAILURE.RATE_LIMITED, retryable: true };
+  }
+  if (status === 408 || status === 409 || (status >= 500 && status <= 504)) {
+    return { code: "MODEL_UNAVAILABLE", failureClass: UPSTREAM_FAILURE.TRANSIENT, retryable: true };
+  }
+  // 400/402/404/405/413/422…：请求或配置本身有问题，重发多少次结果都一样
+  return { code: "MODEL_UNAVAILABLE", failureClass: UPSTREAM_FAILURE.DETERMINISTIC, retryable: false };
+}
+
+/** 日志用安全摘要：只含受控枚举与数值。记日志请用它，不要直接记录 error.message。 */
+export function describeUpstreamFailure(error) {
+  if (!error || typeof error !== "object") return { code: "UPSTREAM_ERROR" };
+  const summary = { code: typeof error.code === "string" ? error.code : "UPSTREAM_ERROR" };
+  if (Number.isFinite(error.status)) summary.status = error.status;
+  if (Number.isInteger(error.upstreamStatus)) summary.upstreamStatus = error.upstreamStatus;
+  if (typeof error.failureClass === "string") summary.failureClass = error.failureClass;
+  return summary;
+}
+
+/** 带分类元数据的网关错误：元数据只在对象属性上，不进 details */
+function upstreamError({ code, status, failureClass, retryable, upstreamStatus, retryAfterMs, outcomeUnknown }, message) {
+  return Object.assign(new GatewayError(code, message, status), {
+    failureClass,
+    retryable,
+    ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+    ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
+  });
+}
+
+/** Retry-After：秒数或 HTTP 日期 → 毫秒；无法解析返回 undefined */
+function parseRetryAfter(value) {
+  if (!value) return undefined;
+  const text = String(value).trim();
+  if (/^\d+$/.test(text)) return Math.min(Number(text) * 1000, RETRY_AFTER_CAP_MS);
+  const at = Date.parse(text);
+  if (!Number.isFinite(at)) return undefined;
+  return Math.min(Math.max(at - Date.now(), 0), RETRY_AFTER_CAP_MS);
+}
+
+/** 供应商能力：显式声明优先；未声明时沿用既有推断（模型名含 qwen → enable_thinking） */
+function providerCapabilities(config) {
+  const declared = config.capabilities && typeof config.capabilities === "object" ? config.capabilities : {};
+  return {
+    thinking: typeof declared.thinking === "string" ? declared.thinking : null,
+    jsonMode: declared.jsonMode !== false,
+  };
+}
+
 export function createOpenAICompatibleProvider(config) {
+  const capabilities = providerCapabilities(config);
   return {
     passesThroughSSE: true,
 
@@ -12,21 +91,21 @@ export function createOpenAICompatibleProvider(config) {
       const vectors = [];
       for (let offset = 0; offset < request.texts.length; offset += batchSize) {
         const texts = request.texts.slice(offset, offset + batchSize);
-        const response = await callEmbeddingsUpstream(config, {
+        const response = await requestUpstream(config, "/embeddings", {
           model: request.model,
           input: texts,
           ...(request.dimensions ? { dimensions: request.dimensions } : {}),
           encoding_format: "float",
-        }, request.clientSignal);
+        }, { clientSignal: request.clientSignal, timeoutMs: 60_000 });
         const json = await response.json();
         if (!Array.isArray(json?.data) || json.data.length !== texts.length) {
-          throw new GatewayError("MODEL_UNAVAILABLE", "Upstream embeddings response malformed", 503);
+          throw upstreamError({ code: "MODEL_UNAVAILABLE", status: 503, failureClass: UPSTREAM_FAILURE.MALFORMED, retryable: true }, "Upstream embeddings response malformed");
         }
         const ordered = [...json.data].sort((a, b) => a.index - b.index);
         for (const item of ordered) {
           if (!Array.isArray(item?.embedding) || !item.embedding.every(Number.isFinite)
               || (request.dimensions && item.embedding.length !== request.dimensions)) {
-            throw new GatewayError("MODEL_UNAVAILABLE", "Upstream embedding vector malformed", 503);
+            throw upstreamError({ code: "MODEL_UNAVAILABLE", status: 503, failureClass: UPSTREAM_FAILURE.MALFORMED, retryable: true }, "Upstream embedding vector malformed");
           }
           vectors.push(item.embedding);
         }
@@ -38,22 +117,21 @@ export function createOpenAICompatibleProvider(config) {
     },
 
     async complete(request) {
-      const response = await callUpstream(config, {
-        ...buildUpstreamBody(request),
+      const response = await requestUpstream(config, "/chat/completions", {
+        ...buildUpstreamBody(request, capabilities),
         stream: false,
-        ...(request.timeoutMs ? { timeoutMs: request.timeoutMs } : {}),
-      }, request.clientSignal);
+      }, { clientSignal: request.clientSignal, timeoutMs: request.timeoutMs });
 
-      return response.json();
+      return readJsonBody(response);
     },
 
     async *stream(request) {
       const upstreamBody = {
-        ...buildUpstreamBody(request),
+        ...buildUpstreamBody(request, capabilities),
         stream: true,
         ...(request.includeUsage ? { stream_options: { include_usage: true } } : {}),
       };
-      const response = await callUpstream(config, upstreamBody, request.clientSignal);
+      const response = await requestUpstream(config, "/chat/completions", upstreamBody, { clientSignal: request.clientSignal });
 
       if (!response.body) {
         throw new GatewayError("MODEL_UNAVAILABLE", "Upstream response has no body", 503);
@@ -74,12 +152,12 @@ export function createOpenAICompatibleProvider(config) {
     /// 解决非流式请求因长时间无数据传输被中间网络设备在 30s 切断的问题（中国 ECS → deepseek）。
     /// 调用方（app.js）对返回值无感——结构和 complete() 一致。
     async completeViaStream(request) {
-      const response = await callUpstream(config, {
-        ...buildUpstreamBody(request),
+      const response = await requestUpstream(config, "/chat/completions", {
+        ...buildUpstreamBody(request, capabilities),
         // stream_options 让上游在最后一个 chunk 返回 usage，与非流式行为一致
         stream: true,
         stream_options: { include_usage: true },
-      }, request.clientSignal);
+      }, { clientSignal: request.clientSignal });
 
       if (!response.body) {
         throw new GatewayError("MODEL_UNAVAILABLE", "Upstream response has no body", 503);
@@ -279,7 +357,7 @@ function extractSSEData(frame) {
 }
 
 /// 读取上游流时区分“客户端已断开”和“上游自身失败”。fetch 在收到响应头后已经返回，
-/// 后续 reader.read() 的 AbortError 不会经过 callUpstream 的 catch；若不在这里归一，
+/// 后续 reader.read() 的 AbortError 不会经过 requestUpstream 的 catch；若不在这里归一，
 /// iOS 系统回收后台任务会被错误统计成 UPSTREAM_ERROR。
 async function readUpstreamChunk(reader, clientSignal) {
   try {
@@ -287,16 +365,15 @@ async function readUpstreamChunk(reader, clientSignal) {
   } catch (error) {
     if (error?.name === "AbortError") {
       if (clientSignal?.aborted) {
-        throw new GatewayError("CLIENT_ABORTED", "Client disconnected before completion", 499);
+        throw upstreamError({ code: "CLIENT_ABORTED", status: 499, failureClass: UPSTREAM_FAILURE.CLIENT_ABORT, retryable: false }, "Client disconnected before completion");
       }
-      throw new GatewayError("UPSTREAM_TIMEOUT", "Upstream stream was aborted", 504);
+      throw upstreamError({ code: "UPSTREAM_TIMEOUT", status: 504, failureClass: UPSTREAM_FAILURE.TIMEOUT, retryable: true, outcomeUnknown: true }, "Upstream stream was aborted");
     }
     throw error;
   }
 }
 
-/// 构建上游请求体的公共字段；reasoning_effort 仅在配置了时传递（DeepSeek 推理开关）。
-/// agent_loop 设为 "none" 可关闭推理模式，响应从 60-120 秒降到 2-5 秒。
+/// 把流式分片里的 tool_calls 增量按 index 累加成完整调用。
 function accumulateToolCallDeltas(toolCallsByIndex, deltas) {
   for (const item of deltas) {
     const idx = Number.isInteger(item?.index) ? item.index : toolCallsByIndex.size;
@@ -322,22 +399,30 @@ function finalizeAccumulatedToolCalls(toolCallsByIndex) {
     .map(([, entry]) => entry);
 }
 
-function buildUpstreamBody(request) {
+/// 构建上游请求体的公共字段。思考档参数按供应商能力构造：providerConfig.capabilities.thinking
+/// 可声明 "enable_thinking" | "reasoning_effort" | "none"（none 关闭推理模式，响应从
+/// 60-120 秒降到 2-5 秒）；未声明时沿用既有推断——模型名含 qwen 走 enable_thinking，
+/// 其余走 reasoning_effort。超时不是请求字段，由 requestUpstream 作为运输参数处理。
+function buildUpstreamBody(request, capabilities) {
   const body = {
     model: request.model,
     messages: request.messages,
     temperature: request.temperature,
     max_tokens: request.maxTokens,
-    response_format: request.responseFormat,
   };
+  // 按供应商能力构造：声明了不支持 JSON 模式的供应商不带 response_format（不强塞 json_object）
+  if (request.responseFormat && capabilities.jsonMode) {
+    body.response_format = request.responseFormat;
+  }
   const isQwenModel = typeof request.model === "string" && request.model.toLowerCase().includes("qwen");
-  if (typeof request.enableThinking === "boolean" && isQwenModel) {
+  const thinking = capabilities.thinking ?? (isQwenModel ? "enable_thinking" : "reasoning_effort");
+  if (thinking === "enable_thinking" && typeof request.enableThinking === "boolean") {
     body.enable_thinking = request.enableThinking;
     // 关闭 Qwen 长思维链时不再附带冲突的 reasoning_effort
     if (request.enableThinking && request.reasoningEffort) {
       body.reasoning_effort = request.reasoningEffort;
     }
-  } else if (request.reasoningEffort) {
+  } else if (request.reasoningEffort && thinking !== "none") {
     body.reasoning_effort = request.reasoningEffort;
   }
   if (Array.isArray(request.tools) && request.tools.length > 0) {
@@ -352,58 +437,15 @@ function buildUpstreamBody(request) {
   return body;
 }
 
-// P2：调上游 /embeddings 端点（鉴权/超时/断连治理与 callUpstream 同范式，路径不同）
-async function callEmbeddingsUpstream(config, body, clientSignal) {
+/**
+ * 上游请求的唯一出口（chat/completions 与 embeddings 共用）。
+ * - timeoutMs 是运输参数，只用于本端计时，不进请求体（此前它被当作 JSON 字段一并发给上游，
+ *   严格校验参数的供应商会直接 400）。
+ * - 非成功响应只取状态码与 Retry-After 归类；响应体不读不存，立即取消释放连接。
+ */
+async function requestUpstream(config, path, body, { clientSignal, timeoutMs } = {}) {
   if (!config.apiKey) {
-    throw new GatewayError("UPSTREAM_AUTH_FAILED", "Provider API key is not configured", 503);
-  }
-
-  const controller = new AbortController();
-  if (clientSignal) {
-    if (clientSignal.aborted) {
-      controller.abort();
-    } else {
-      clientSignal.addEventListener("abort", () => controller.abort(), { once: true });
-    }
-  }
-  const timeout = setTimeout(() => controller.abort(), 60_000);
-
-  try {
-    const response = await fetch(`${config.baseURL.replace(/\/$/, "")}/embeddings`, {
-      method: "POST",
-      headers: {
-        "authorization": `Bearer ${config.apiKey}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-
-    if (response.status === 401 || response.status === 403) {
-      throw new GatewayError("UPSTREAM_AUTH_FAILED", "Upstream authentication failed", 503);
-    }
-    if (!response.ok) {
-      throw new GatewayError("MODEL_UNAVAILABLE", `Upstream returned ${response.status}`, 503);
-    }
-    return response;
-  } catch (error) {
-    if (error.name === "AbortError") {
-      if (clientSignal?.aborted) {
-        throw new GatewayError("CLIENT_ABORTED", "Client disconnected before completion", 499);
-      }
-      throw new GatewayError("UPSTREAM_TIMEOUT", "Upstream request timed out", 504);
-    }
-    if (error instanceof GatewayError) {
-      throw error;
-    }
-    throw new GatewayError("MODEL_UNAVAILABLE", "Upstream request failed", 503);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-async function callUpstream(config, body, clientSignal) {  if (!config.apiKey) {
-    throw new GatewayError("UPSTREAM_AUTH_FAILED", "Provider API key is not configured", 503);
+    throw upstreamError({ code: "UPSTREAM_AUTH_FAILED", status: 503, failureClass: UPSTREAM_FAILURE.AUTH, retryable: false }, "Provider API key is not configured");
   }
 
   const controller = new AbortController();
@@ -416,10 +458,10 @@ async function callUpstream(config, body, clientSignal) {  if (!config.apiKey) {
     }
   }
   // 深度报告 writer 单调用 20-60s 贴默认线（2026-11-07 设计 §4.1）：允许调用方按次放宽
-  const timeout = setTimeout(() => controller.abort(), body.timeoutMs ?? (body.stream ? 120_000 : 60_000));
+  const timeout = setTimeout(() => controller.abort(), timeoutMs ?? (body.stream ? 120_000 : 60_000));
 
   try {
-    const response = await fetch(`${config.baseURL.replace(/\/$/, "")}/chat/completions`, {
+    const response = await fetch(`${config.baseURL.replace(/\/$/, "")}${path}`, {
       method: "POST",
       headers: {
         "authorization": `Bearer ${config.apiKey}`,
@@ -429,29 +471,48 @@ async function callUpstream(config, body, clientSignal) {  if (!config.apiKey) {
       signal: controller.signal,
     });
 
-    if (response.status === 401 || response.status === 403) {
-      throw new GatewayError("UPSTREAM_AUTH_FAILED", "Upstream authentication failed", 503);
-    }
-
     if (!response.ok) {
-      throw new GatewayError("MODEL_UNAVAILABLE", `Upstream returned ${response.status}`, 503);
+      const status = response.status;
+      const retryAfterMs = status === 429 ? parseRetryAfter(response.headers.get("retry-after")) : undefined;
+      // 错误响应体可能回显请求内容：不读不存，取消以释放连接
+      try {
+        void response.body?.cancel().catch(() => {});
+      } catch {
+        // 连接释放失败不影响错误归类
+      }
+      const verdict = classifyUpstreamStatus(status);
+      throw upstreamError({
+        code: verdict.code,
+        status: 503,
+        failureClass: verdict.failureClass,
+        retryable: verdict.retryable,
+        upstreamStatus: status,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+      }, `Upstream returned ${status}`);
     }
 
     return response;
   } catch (error) {
-    if (error.name === "AbortError") {
-      if (clientSignal?.aborted) {
-        throw new GatewayError("CLIENT_ABORTED", "Client disconnected before completion", 499);
-      }
-      throw new GatewayError("UPSTREAM_TIMEOUT", "Upstream request timed out", 504);
-    }
-
     if (error instanceof GatewayError) {
       throw error;
     }
-
-    throw new GatewayError("MODEL_UNAVAILABLE", "Upstream request failed", 503);
+    if (error?.name === "AbortError") {
+      if (clientSignal?.aborted) {
+        throw upstreamError({ code: "CLIENT_ABORTED", status: 499, failureClass: UPSTREAM_FAILURE.CLIENT_ABORT, retryable: false }, "Client disconnected before completion");
+      }
+      throw upstreamError({ code: "UPSTREAM_TIMEOUT", status: 504, failureClass: UPSTREAM_FAILURE.TIMEOUT, retryable: true, outcomeUnknown: true }, "Upstream request timed out");
+    }
+    throw upstreamError({ code: "MODEL_UNAVAILABLE", status: 503, failureClass: UPSTREAM_FAILURE.NETWORK, retryable: true }, "Upstream request failed");
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+/** 上游 200 但响应体不是合法 JSON（网关异常页、空响应等）：归类为可重试的响应异常 */
+async function readJsonBody(response) {
+  try {
+    return await response.json();
+  } catch {
+    throw upstreamError({ code: "MODEL_UNAVAILABLE", status: 502, failureClass: UPSTREAM_FAILURE.MALFORMED, retryable: true }, "Upstream returned a malformed JSON body");
   }
 }

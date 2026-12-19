@@ -1,8 +1,10 @@
 import { GatewayError } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
+import { completionReplayKey } from "../usage/completionReplayCache.js";
 import { validateBriefRequest, validateBriefModelOutput } from "./categoryBriefSchema.js";
 import { parseModelJSON } from "./organizeSchema.js";
 import { getPrompt } from "../prompts/promptRegistry.js";
+import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
 
 /**
  * 归档类别理解器编排服务（2026-10-12 主题双通道·零打扰）。
@@ -12,6 +14,12 @@ import { getPrompt } from "../prompts/promptRegistry.js";
  *
  * 复用语义关联（thoughtSemanticRelate）的开关/隐私闸门/预算/限流配置——
  * 同一隐私家族同一套闸门，不新增生产 env；purpose 独立登记 metadata_only。
+ *
+ * 2026-12-19 B2 请求治理：
+ * - 模型通道先于预算预留解析：通道缺失（503）不再留下一笔永不结算的悬挂预留；
+ * - 接入断线重放缓存：客户端断开后上游算完、结果按账号主体隔离缓存，重试同证据不再重付；
+ * - 证据冷却指纹加入请求规则版本与客户端引擎版本：规则升级或客户端升级后允许重试一次；
+ * - 失败结算按实际用量，用量丢失才按预留上界（与语义关联同口径）。
  */
 
 function combineSignals(signals) {
@@ -42,6 +50,11 @@ function costMicroForUsage(inputTokens, outputTokens, pricing) {
   );
 }
 
+/** 上游用量归一成日志字段（失效输出也要记账，便于按原因对账成本）。 */
+function rawUsageForLog(upstreamUsage) {
+  return { prompt_tokens: upstreamUsage.inputTokens, completion_tokens: upstreamUsage.outputTokens };
+}
+
 export function createThoughtCategoryBriefService({
   config,
   providers,
@@ -49,6 +62,7 @@ export function createThoughtCategoryBriefService({
   budgetStore,
   contentModeration,
   backgroundCostGuard,
+  completionReplayCache = null,
 }) {
   const moduleConfig = config.thoughtSemanticRelate;
   const captureLogs = config.aiCallLogs.enabled;
@@ -69,26 +83,33 @@ export function createThoughtCategoryBriefService({
   /**
    * 主入口：编排一次类别定义起草/精化。
    * 返回 { schemaVersion, operationId, brief: {definition, exclusions}, evidence, usage }。
+   * parsed 可由请求准入守卫预解析后传入（一次规范化），缺省时在此校验。
+   * replaySubject 为重放隔离主体（账号级）；缺省回落到设备隔离。
    */
-  async function brief({ deviceId, subjectId, body, clientSignal }) {
-    const parsed = validateBriefRequest(body);
+  async function brief({ deviceId, subjectId, replaySubject = null, body, parsed: preParsed = null, clientSignal, onReplay }) {
+    const parsed = preParsed ?? validateBriefRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
-
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = combineSignals([clientSignal, deadlineController.signal]);
+    // 通道先于预留：通道缺失直接 503，不留悬挂预留
+    const { purpose, route, provider } = routeFor();
 
     const estimateInputChars =
       parsed.topic.title.length + (parsed.topic.userDefinition?.length ?? 0)
       + (parsed.topic.currentBrief?.length ?? 0)
       + parsed.members.reduce((sum, m) => sum + m.text.length, 0)
       + parsed.removals.reduce((sum, r) => sum + r.text.length, 0);
+    // 预留上界按实际路由的输出上限取（此前写死回落值 512，实际路由 600，预留偏松）
     const estimateMicro = costMicroForUsage(
       Math.ceil(estimateInputChars * 0.75) + 600,
-      moduleConfig.route?.maxTokens ?? 512,
+      route.maxTokens ?? 512,
       moduleConfig.pricing,
     );
 
+    const deadlineController = new AbortController();
+    let deadlineTimer = null;
+    const clearDeadline = () => {
+      if (deadlineTimer) clearTimeout(deadlineTimer);
+      deadlineTimer = null;
+    };
     const beginResult = budgetStore.beginOperation({
       subjectId,
       operationId: parsed.operationId,
@@ -96,18 +117,28 @@ export function createThoughtCategoryBriefService({
       dailyBudgetMicro,
     });
     if (!beginResult.allowed) {
-      clearTimeout(deadlineTimer);
       if (beginResult.reason === "in_progress") {
         throw new GatewayError("OPERATION_IN_PROGRESS", "This operation is already running", 409);
       }
       throw new GatewayError("BUDGET_EXCEEDED", "Daily semantic relate budget exceeded", 429, {
         resetAt: beginResult.resetAt,
         dailyBudgetCNY: moduleConfig.budgets.perSubjectDailyCNY,
+        scope: "subject_day",
       });
     }
+    deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
 
-    const { purpose, route, provider } = routeFor();
+    // 接入断线重放缓存时，上游只受服务端 deadline 约束，不因客户端切后台 499 中断，
+    // 算完后存入短期重放缓存，客户端重试同证据直接命中（与语义关联口径一致）。
+    const signal = completionReplayCache
+      ? deadlineController.signal
+      : combineSignals([clientSignal, deadlineController.signal]);
+
+    let settled = false;
     const finalize = (status, actualMicro) => {
+      // 一次任务只结算一次：任何路径重复调用都直接返回
+      if (settled) return;
+      settled = true;
       budgetStore.settleOperation({
         operationId: parsed.operationId,
         estimateMicro,
@@ -122,14 +153,15 @@ export function createThoughtCategoryBriefService({
     const moderationFeeMicro = () =>
       moderationCalls * Math.round(moduleConfig.budgets.moderationPerCallCNY * 1_000_000);
 
-    // 成员片段是用户笔记正文：与整理端点同口径内容安全审核，费用计入本任务预算
+    // 成员片段是用户笔记正文：与整理端点同口径内容安全审核，费用计入本任务预算。
+    // 审核先于重放查找：命中缓存也不能绕过内容审核。
     if (contentModeration?.isEnabled?.()) {
       try {
         const moderation = await contentModeration.moderate(parsed.members.map((m) => m.text).join("\n"));
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearTimeout(deadlineTimer);
+          clearDeadline();
           return {
             schemaVersion: parsed.schemaVersion,
             operationId: parsed.operationId,
@@ -140,7 +172,7 @@ export function createThoughtCategoryBriefService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
+        clearDeadline();
         throw error;
       }
     }
@@ -162,24 +194,12 @@ export function createThoughtCategoryBriefService({
       removals: parsed.removals,
     });
 
-    const logId = captureLogs
-      ? adminLogStore.startAiCall({
-          deviceId,
-          purpose,
-          provider: route.provider,
-          model: route.model,
-          promptType: purpose,
-          promptVersion: "v1",
-          stream: false,
-          request: { contentLength: userContent.length, responseFormat: "json_object" },
-        })
-      : null;
-
-    let content;
-    let usage;
+    let logId = null;
+    let replaySource = "upstream";
+    let validated;
     try {
       const serverPrompt = injectServerPrompt(purpose, [{ role: "user", content: userContent }]);
-      const result = await provider.complete({
+      const upstreamRequest = {
         purpose,
         messages: serverPrompt.messages,
         stream: false,
@@ -189,56 +209,125 @@ export function createThoughtCategoryBriefService({
         responseFormat: { type: "json_object" },
         reasoningEffort: route.reasoningEffort,
         clientSignal: signal,
-      });
-      content = result?.choices?.[0]?.message?.content;
-      usage = normalizeUpstreamUsage(result?.usage);
+      };
+      if (captureLogs) {
+        // 提示词版本从实际 registry 读取，不写死
+        logId = adminLogStore.startAiCall({
+          deviceId,
+          purpose,
+          provider: route.provider,
+          model: route.model,
+          promptType: purpose,
+          promptVersion: serverPrompt.promptVersion,
+          stream: false,
+          request: { contentLength: userContent.length, responseFormat: "json_object" },
+        });
+      }
+
+      const executeUpstream = async () => {
+        const result = await provider.complete(upstreamRequest);
+        const content = result?.choices?.[0]?.message?.content;
+        const upstreamUsage = normalizeUpstreamUsage(result?.usage);
+        if (typeof content !== "string" || content.trim().length === 0) {
+          const err = new GatewayError("EMPTY_MODEL_RESPONSE", "Category brief returned no content", 502);
+          err.upstreamUsage = upstreamUsage;
+          throw err;
+        }
+        let checked;
+        try {
+          checked = validateBriefModelOutput(parseModelJSON(content), parsed);
+        } catch {
+          checked = { malformed: true, reason: "invalid_json" };
+        }
+        if (checked.malformed) {
+          const err = new GatewayError(
+            "MODEL_OUTPUT_INVALID",
+            `Category brief malformed: ${checked.reason}`,
+            502,
+          );
+          err.malformedReason = checked.reason;
+          err.upstreamUsage = upstreamUsage;
+          throw err;
+        }
+        return {
+          validated: checked,
+          rawUsage: result?.usage ?? null,
+          upstreamUsage,
+          finishReason: result?.choices?.[0]?.finish_reason ?? null,
+        };
+      };
+
+      const replay = completionReplayCache
+        ? await completionReplayCache.run(
+            completionReplayKey({
+              deviceId, subject: replaySubject, request: upstreamRequest,
+              // 校验规则版本进键：规则升级后旧缓存结果不与新规则下的结果互相命中
+              namespace: THOUGHT_REQUEST_RULES_VERSION,
+            }),
+            executeUpstream,
+            { deviceId },
+          )
+        : { result: await executeUpstream(), source: "upstream" };
+
+      replaySource = replay.source;
+      validated = replay.result.validated;
+      const isReplayed = replaySource !== "upstream";
+      if (isReplayed) {
+        onReplay?.(replaySource);
+      } else {
+        usageTotal.inputTokens += replay.result.upstreamUsage.inputTokens;
+        usageTotal.outputTokens += replay.result.upstreamUsage.outputTokens;
+        committedMicro += costMicroForUsage(
+          replay.result.upstreamUsage.inputTokens,
+          replay.result.upstreamUsage.outputTokens,
+          moduleConfig.pricing,
+        );
+      }
+
       if (captureLogs && logId) {
         adminLogStore.finishAiCall(logId, {
           status: "success",
-          response: { finishReason: result?.choices?.[0]?.finish_reason ?? null },
-          usage: result?.usage ?? null,
+          replaySource: isReplayed ? replaySource : null,
+          response: { finishReason: isReplayed ? `replay_${replaySource}` : replay.result.finishReason },
+          // 命中重放缓存时日志不重复记 usage，防对账重复计费
+          usage: isReplayed ? null : replay.result.rawUsage,
         });
-      }
-      if (typeof content !== "string" || content.trim().length === 0) {
-        throw new GatewayError("EMPTY_MODEL_RESPONSE", "Category brief returned no content", 502);
       }
     } catch (error) {
       if (captureLogs && logId) {
-        adminLogStore.finishAiCall(logId, {
-          status: "error",
-          error: error instanceof GatewayError
-            ? { code: error.code, status: error.status }
-            : { code: "UPSTREAM_ERROR" },
-        });
+        if (error?.code === "MODEL_OUTPUT_INVALID" && error?.malformedReason) {
+          adminLogStore.finishAiCall(logId, {
+            status: "error",
+            error: { code: `MODEL_OUTPUT_INVALID/${error.malformedReason}`, status: 502 },
+            usage: error.upstreamUsage ? rawUsageForLog(error.upstreamUsage) : null,
+          });
+        } else {
+          adminLogStore.finishAiCall(logId, {
+            status: "error",
+            error: error instanceof GatewayError
+              ? { code: error.code, status: error.status }
+              : { code: "UPSTREAM_ERROR" },
+          });
+        }
       }
-      committedMicro += estimateMicro;
+      // 失败保守计费：有实际用量按实际计，用量丢失按预留上界计
+      if (error?.upstreamUsage) {
+        usageTotal.inputTokens += error.upstreamUsage.inputTokens;
+        usageTotal.outputTokens += error.upstreamUsage.outputTokens;
+        committedMicro += costMicroForUsage(
+          error.upstreamUsage.inputTokens,
+          error.upstreamUsage.outputTokens,
+          moduleConfig.pricing,
+        );
+      } else {
+        committedMicro += estimateMicro;
+      }
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearTimeout(deadlineTimer);
+      clearDeadline();
       throw error;
     }
 
-    clearTimeout(deadlineTimer);
-    usageTotal.inputTokens += usage.inputTokens;
-    usageTotal.outputTokens += usage.outputTokens;
-    committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);
-
-    let validated;
-    try {
-      validated = validateBriefModelOutput(parseModelJSON(content), parsed);
-    } catch {
-      validated = { malformed: true, reason: "invalid_json" };
-    }
-    if (validated.malformed) {
-      if (captureLogs && logId) {
-        adminLogStore.finishAiCall(logId, {
-          status: "error",
-          error: { code: `MODEL_OUTPUT_INVALID/${validated.reason}`, status: 502 },
-        });
-      }
-      finalize("failed", committedMicro + moderationFeeMicro());
-      throw new GatewayError("MODEL_OUTPUT_INVALID", `Category brief malformed: ${validated.reason}`, 502);
-    }
-
+    clearDeadline();
     finalize("completed", committedMicro + moderationFeeMicro());
     return {
       schemaVersion: parsed.schemaVersion,
@@ -251,13 +340,15 @@ export function createThoughtCategoryBriefService({
 
   return {
     brief: backgroundCostGuard ? (args) => {
-      const parsed = validateBriefRequest(args.body);
+      const parsed = args.parsed ?? validateBriefRequest(args.body);
       const { route } = routeFor();
-      // operationId 每次重试都会变；只按实际证据及服务端模型/Prompt 版本判定同一任务。
+      // operationId 每次重试都会变；只按实际证据、服务端模型/Prompt 版本、请求规则版本
+      // 与客户端引擎版本判定同一任务——规则升级或客户端升级后允许重试一次。
       const key = [args.subjectId, route.provider, route.model,
         getPrompt("thought_category_brief_v1")?.version,
-        parsed.schemaVersion, parsed.topic, parsed.members, parsed.removals];
-      return backgroundCostGuard.briefAttempt(key, () => brief(args));
+        THOUGHT_REQUEST_RULES_VERSION, parsed.schemaVersion, parsed.engineVersion,
+        parsed.topic, parsed.members, parsed.removals];
+      return backgroundCostGuard.briefAttempt(key, () => brief({ ...args, parsed }));
     } : brief,
   };
 }

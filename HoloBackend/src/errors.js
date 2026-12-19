@@ -11,7 +11,7 @@ export class GatewayError extends Error {
 export function createErrorResponse(context, error) {
   const gatewayError = normalizeError(error);
   if (!(error instanceof GatewayError)) {
-    console.error("[holo-backend] unexpected error", error?.name ?? "Error", error?.message ?? String(error));
+    console.error("[holo-backend] unexpected error", describeError(error));
   }
 
   return context.json(
@@ -32,6 +32,48 @@ function normalizeError(error) {
   }
 
   return new GatewayError("INTERNAL_ERROR", "Internal server error", 500);
+}
+
+/**
+ * 控制台错误描述：只输出受控枚举与代码位置，不输出 message。
+ * message 可能夹带用户内容或上游回显（2026-12-19 后端优化 A1），所有 console 输出
+ * 一律经此函数；确需排查时用合成样例在本地复现，而不是把线上原文打进日志。
+ *
+ * 输出形态：
+ *   - GatewayError：`CODE(状态)`，如 `UPSTREAM_ERROR(502)`
+ *   - 其他异常：`异常名 错误码 文件:行:列`，如 `TypeError ECONNRESET providers/x.js:12:34`
+ */
+export function describeError(error) {
+  if (error instanceof GatewayError) {
+    return `${error.code}(${error.status})`;
+  }
+
+  const parts = [];
+  const name = error?.name;
+  if (typeof name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)) {
+    parts.push(name);
+  } else {
+    parts.push("Error");
+  }
+  const code = error?.code;
+  if (typeof code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(code)) {
+    parts.push(code);
+  }
+  const location = codeLocation(error?.stack);
+  if (location) parts.push(location);
+  return parts.join(" ");
+}
+
+/** 从堆栈取第一个带文件位置的时刻，只保留仓库内相对路径与行列号。 */
+function codeLocation(stack) {
+  if (typeof stack !== "string") return null;
+  const frame = stack.split("\n").find((line) => /^\s+at\s/.test(line) && /:\d+:\d+\)?$/.test(line));
+  if (!frame) return null;
+  const match = frame.match(/([^\s()]+:\d+:\d+)\)?\s*$/);
+  if (!match) return null;
+  const position = match[1];
+  const cut = Math.max(position.lastIndexOf("/src/"), position.lastIndexOf("/tests/"));
+  return cut >= 0 ? position.slice(cut + 1) : position.replace(/^.*\/node_modules\//, "node_modules/");
 }
 
 export function publicMessage(code) {
@@ -58,7 +100,8 @@ export function publicMessage(code) {
     QUOTA_EXCEEDED: "当前会员额度已用完",
     BACKGROUND_BUDGET_EXCEEDED: "后台整理额度已用完，将在额度恢复后继续，不影响已有记录和主动聊天",
     BACKGROUND_CLIENT_UPDATE_REQUIRED: "请更新 App 以继续后台整理，已有记录不受影响",
-    BACKGROUND_INPUT_TOO_LARGE: "本次后台整理内容过多，请更新 App 后重试",
+    // B2（2026-12-19）：入口改为有界读取后，超限与 App 版本无关，「请更新 App」会误导
+    BACKGROUND_INPUT_TOO_LARGE: "这批内容较长，已跳过",
     BACKGROUND_RETRY_DEFERRED: "这批内容暂时无法整理，已暂停重复尝试",
     BACKGROUND_CONTEXT_REQUIRED: "后台整理暂不可用，请稍后重试",
     ASR_DURATION_EXCEEDED: "本次录音超过当前会员可识别时长",
@@ -88,6 +131,9 @@ export function publicMessage(code) {
 
     // 想法自动整理 V2
     THOUGHT_ORGANIZE_DISABLED: "自动整理暂未开放",
+    // B2（2026-12-19）：此前落到兜底句「服务暂时不可用」，会被当成故障
+    THOUGHT_SEMANTIC_DISABLED: "想法整理暂未开放，笔记不受影响",
+    THOUGHT_TOPIC_INSIGHT_DISABLED: "想法整理暂未开放，笔记不受影响",
     PRIVACY_ROUTE_UNVERIFIED: "该功能正在配置中，暂时不可用",
     INPUT_TOO_LARGE: "这条内容过长，暂时无法自动整理",
     OPERATION_IN_PROGRESS: "这条想法正在整理中，请稍候",
@@ -97,6 +143,9 @@ export function publicMessage(code) {
     THOUGHT_SCOPE_RULES_DISABLED: "自动归类规则暂未开放",
     THOUGHT_FOLLOWUP_DISABLED: "想法脉络核对暂未开放",
     MODERATION_BLOCKED: "内容未通过安全审核，无法处理",
+
+    // 云端任务已取消、已过期或不存在（此前落到兜底句，容易被当成服务故障）
+    NOT_FOUND: "内容不存在或已结束",
 
     // 兜底
     INTERNAL_ERROR: "服务暂时不可用，请稍后重试",

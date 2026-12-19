@@ -55,7 +55,7 @@ test("invalid Apple identity fails closed", async () => {
   assert.equal(result.json.error.code, "INVALID_APPLE_IDENTITY");
 });
 
-test("AI response exposes request ID and only owner session can fetch the full hot log", async () => {
+test("AI response exposes request ID and only owner session can fetch the metadata hot log", async () => {
   const { app } = createTestApp();
   const owner = await createSession(app, "owner-apple-token");
   const user = await createSession(app, "user-apple-token");
@@ -82,8 +82,12 @@ test("AI response exposes request ID and only owner session can fetch the full h
   assert.equal(allowed.headers.get("cache-control"), "no-store");
   const body = await allowed.json();
   assert.equal(body.log.id, requestId);
-  assert.match(body.log.request.messages[0].content, /Holo/);
-  assert.equal(body.log.request.messages[1].content, "仅用于诊断的原始内容");
+  // 2026-12-19 后端优化 A1：热缓存只保留元数据（条数、角色、长度），不再返回消息正文；
+  // 解码契约不变——request 仍是对象、messages 字段缺省（内部诊断 App 按 optional 解码）。
+  assert.equal(body.log.request.messages, undefined);
+  assert.equal(body.log.request.messageCount, 2);
+  assert.deepEqual(body.log.request.messageRoles, ["system", "user"]);
+  assert.equal(JSON.stringify(body.log).includes("仅用于诊断的原始内容"), false, "热日志不含用户正文");
 });
 
 test("streaming AI response also exposes the same request ID contract", async () => {

@@ -1180,6 +1180,14 @@ export function loadConfig(overrides = {}) {
       ...DEFAULT_CONFIG.thoughtScopeRules,
       ...overrides.thoughtScopeRules,
     },
+    // 想法证据编号试验（2026-12-19 后端优化 C2）：默认关闭，关闭时语义关联走原有校验路径、行为与现状一致。
+    // 开启条件：真实模型对照评测达标并获东林授权、试验模板已登记版本、客户端后备模板已同步
+    // （见 docs/_common/plans/2026-12-19-Holo后端优化执行包/交接/AI4-C2-交接说明.md §10）。
+    // 在调用时读取环境变量，便于测试与运行前核对实际生效值。
+    thoughtEvidenceSpans: {
+      enabled: process.env.HOLO_THOUGHT_EVIDENCE_SPANS_ENABLED === "true",
+      ...overrides.thoughtEvidenceSpans,
+    },
     thoughtFollowup: {
       ...DEFAULT_CONFIG.thoughtFollowup,
       ...overrides.thoughtFollowup,
@@ -1309,11 +1317,36 @@ export function loadConfig(overrides = {}) {
         ?? 3_600_000,
     ),
     database: overrides.database ?? null,
-    contentCaptureEnabled: overrides.contentCaptureEnabled
-      ?? (process.env.HOLO_LOG_CAPTURE_CONTENT === "true"),
+    // D1 云任务调度参数（2026-12-19）：全部可选，缺省用调度器内置值（并发 2 / 每设备 1 / 租约 120 秒 / 最多 3 次）。
+    // 上线后可按观察用环境变量校准，不必发版；只接受正数。
+    cloudTaskScheduling: {
+      ...optionalPositiveNumbers({
+        maxConcurrent: process.env.HOLO_CLOUD_TASK_MAX_CONCURRENT,
+        maxPerDevice: process.env.HOLO_CLOUD_TASK_MAX_PER_DEVICE,
+        leaseMs: process.env.HOLO_CLOUD_TASK_LEASE_MS,
+        maxAttempts: process.env.HOLO_CLOUD_TASK_MAX_ATTEMPTS,
+      }),
+      ...optionalPositiveNumbers(overrides.cloudTaskScheduling ?? {}),
+    },
+    // 2026-12-19 后端优化 A1：正文采集只服务于离线合成调试，必须「非生产」且显式写 local-synthetic。
+    // 旧值 "true" 在任何环境都不再开启采集；生产即使误配也不生效（存储层还有一道运行环境闸门）。
+    contentCaptureEnabled: overrides.contentCaptureEnabled === true
+      || (process.env.HOLO_LOG_CAPTURE_CONTENT === "local-synthetic"
+        && (overrides.runtimeEnvironment ?? process.env.NODE_ENV ?? "development") !== "production"),
     logRetentionDays: Number(process.env.HOLO_LOG_RETENTION_DAYS ?? 30),
     dbPath: process.env.HOLO_DB_PATH ?? "/data/holo-backend.db",
   };
+}
+
+/** 只保留能解析成正数的项；未设置或非法的键不出现，让模块用自己的默认值。 */
+function optionalPositiveNumbers(source) {
+  const result = {};
+  for (const [key, raw] of Object.entries(source ?? {})) {
+    if (raw == null || raw === "") continue;
+    const value = Number(raw);
+    if (Number.isFinite(value) && value > 0) result[key] = value;
+  }
+  return result;
 }
 
 function parseAllowedAppleBundleIds(rawValue, primaryBundleId) {

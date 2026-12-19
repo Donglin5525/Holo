@@ -3,6 +3,7 @@ import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
 import { completionReplayKey } from "../usage/completionReplayCache.js";
 import { validateRelateRequest, validateRelateModelOutput } from "./semanticRelateSchema.js";
 import { parseModelJSON } from "./organizeSchema.js";
+import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
 
 /**
  * 想法语义关联 V3 编排服务（主方案 §9.2 步骤 7 / §16.2）。
@@ -14,6 +15,9 @@ import { parseModelJSON } from "./organizeSchema.js";
  * metadata_only 强制集内，日志只保留元数据；请求/响应正文不入任何持久化。
  * 预算挂靠 thoughtOrganizeBudgetStore 记账（operationId 维度幂等），
  * 上限用本模块独立配置（不占对话与整理额度，方案 §21）。
+ *
+ * 2026-12-19 B2 请求治理：模型通道先于预算预留解析（通道缺失不再留悬挂预留）；
+ * 一次任务只结算一次；重放主体由调用方显式传入（账号级隔离，缺省回落设备隔离）。
  */
 
 export const THOUGHT_SEMANTIC_RELATE_POLICY_VERSION = "thought_semantic_v3.0";
@@ -83,36 +87,30 @@ export function createThoughtSemanticRelateService({
    * 主入口：编排一次语义关联判断。
    * 返回 { schemaVersion, operationId, textRevision, decisions, usage }；
    * 模型输出无法通过契约校验时抛 502（不二次调用模型修补）。
+   * parsed 可由请求准入守卫预解析后传入（一次规范化），缺省时在此校验。
+   * replaySubject 为重放隔离主体（账号级）；缺省回落到设备隔离。
    */
-  async function relate({ deviceId, subjectId, replaySubject = null, body, clientSignal, onReplay }) {
+  async function relate({ deviceId, subjectId, replaySubject = null, body, parsed: preParsed = null, clientSignal, onReplay }) {
     // 类别规则层灰度闸（2026-11-16 方案 §4 A2/W1）：env 默认关闭。放在契约校验之前，
     // 关闭态下任何 schema 4 请求（无论字段是否合法）都拿到同一个稳定错误码；
     // schema 1/2/3 不读此开关，行为完全不变。
     if (body?.schemaVersion === 4 && !config.thoughtScopeRules?.enabled) {
       throw new GatewayError("THOUGHT_SCOPE_RULES_DISABLED", "Thought scope rules are disabled", 503);
     }
-    const parsed = validateRelateRequest(body);
+    const parsed = preParsed ?? validateRelateRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
-
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    // 接入断线重放缓存时，上游只受服务端 deadline 约束，不因客户端切后台 499 中断，
-    // 算完后存入短期重放缓存，客户端重试同内容直接命中（与 completionReplayCache 口径一致）。
-    const signal = completionReplayCache
-      ? deadlineController.signal
-      : combineSignals([clientSignal, deadlineController.signal]);
+    // 通道先于预留解析：路由或供应商缺失直接 503，不留下一笔永不结算的悬挂预留
+    const { purpose, promptPurpose, route, provider } = routeFor(parsed.schemaVersion);
 
     const estimateInputChars =
       parsed.target.text.length
       + parsed.candidates.reduce((sum, c) => sum + c.title.length + (c.summary?.length ?? 0)
         + (c.definition?.length ?? 0)
         + c.representatives.reduce((s, r) => s + r.text.length, 0), 0);
+    // 预留上界按实际路由的输出上限取（2026-10-30 审计 D5：此前写死回落值 512，实际路由 1400，偏松）
     const estimateMicro = costMicroForUsage(
       Math.ceil(estimateInputChars * 0.75) + 600,
-      // 预留上界须按实际路由取（2026-10-30 审计 D5）：moduleConfig（thoughtSemanticRelate）
-      // 从没有 route 键——旧写法永远落到 512，而实际路由上限 1400，「宁多预留
-      // 不超支」的保护静默偏松约 2.7 倍；路由真缺失时仍按保守 512
-      config.routes.thought_semantic_relate_v1?.maxTokens ?? 512,
+      route.maxTokens ?? 512,
       moduleConfig.pricing,
     );
 
@@ -123,18 +121,30 @@ export function createThoughtSemanticRelateService({
       dailyBudgetMicro,
     });
     if (!beginResult.allowed) {
-      clearTimeout(deadlineTimer);
       if (beginResult.reason === "in_progress") {
         throw new GatewayError("OPERATION_IN_PROGRESS", "This operation is already running", 409);
       }
       throw new GatewayError("BUDGET_EXCEEDED", "Daily semantic relate budget exceeded", 429, {
         resetAt: beginResult.resetAt,
         dailyBudgetCNY: moduleConfig.budgets.perSubjectDailyCNY,
+        scope: "subject_day",
       });
     }
 
-    const { purpose, promptPurpose, route, provider } = routeFor(parsed.schemaVersion);
+    const deadlineController = new AbortController();
+    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
+    const clearDeadline = () => clearTimeout(deadlineTimer);
+    // 接入断线重放缓存时，上游只受服务端 deadline 约束，不因客户端切后台 499 中断，
+    // 算完后存入短期重放缓存，客户端重试同内容直接命中（与 completionReplayCache 口径一致）。
+    const signal = completionReplayCache
+      ? deadlineController.signal
+      : combineSignals([clientSignal, deadlineController.signal]);
+
+    let settled = false;
     const finalize = (status, actualMicro) => {
+      // 一次任务只结算一次：任何路径重复调用都直接返回
+      if (settled) return;
+      settled = true;
       budgetStore.settleOperation({
         operationId: parsed.operationId,
         estimateMicro,
@@ -156,7 +166,7 @@ export function createThoughtSemanticRelateService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearTimeout(deadlineTimer);
+          clearDeadline();
           return {
             schemaVersion: parsed.schemaVersion,
             operationId: parsed.operationId,
@@ -169,7 +179,7 @@ export function createThoughtSemanticRelateService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
+        clearDeadline();
         throw error;
       }
     }
@@ -249,7 +259,11 @@ export function createThoughtSemanticRelateService({
 
       const replay = completionReplayCache
         ? await completionReplayCache.run(
-            completionReplayKey({ deviceId, subject: replaySubject, request: upstreamRequest }),
+            completionReplayKey({
+              deviceId, subject: replaySubject, request: upstreamRequest,
+              // 校验规则版本进键：规则升级后旧缓存结果不与新规则下的结果互相命中
+              namespace: THOUGHT_REQUEST_RULES_VERSION,
+            }),
             executeUpstream,
             { deviceId },
           )
@@ -309,11 +323,11 @@ export function createThoughtSemanticRelateService({
         committedMicro += estimateMicro; // usage 丢失按预留上界计
       }
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearTimeout(deadlineTimer);
+      clearDeadline();
       throw error;
     }
 
-    clearTimeout(deadlineTimer);
+    clearDeadline();
     if (replaySource === "upstream") {
       usageTotal.inputTokens += usage.inputTokens;
       usageTotal.outputTokens += usage.outputTokens;

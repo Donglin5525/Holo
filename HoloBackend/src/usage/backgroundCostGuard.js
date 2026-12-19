@@ -59,6 +59,9 @@ export function backgroundPathPurpose(path) {
 }
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
+// 同证据「正在处理」的判定窗口：覆盖服务端 deadline（默认 30 秒）并留余量；
+// 超过它的占位视为进程崩溃残留，按 retry_at 进入冷却（与拆分前的行为一致）。
+const BRIEF_INFLIGHT_WINDOW_MS = 90 * 1000;
 const micro = (cny) => Math.ceil(cny * 1_000_000);
 const validTokens = (value) => Number.isSafeInteger(value) && value >= 0;
 
@@ -138,6 +141,13 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
   if (!ledgerColumns.has("pool")) {
     db.exec("ALTER TABLE background_cost_calls ADD COLUMN pool TEXT NOT NULL DEFAULT 'prod'");
   }
+  // 2026-12-19 B2：冷却表补 acquired_at（占位时刻），用来区分「同证据正在处理」与「失败后冷却」。
+  // 此前两种状态都表达成 retry_at = now + 24h，并发到达的第二个请求会被误报为 24 小时冷却；
+  // 客户端一旦按 resetAt 退避，就会把一个马上能完成的任务推迟一整天。自建表就地升级，不动 db/migrations.js。
+  const attemptColumns = new Set(db.prepare("PRAGMA table_info(background_brief_attempts)").all().map((column) => column.name));
+  if (!attemptColumns.has("acquired_at")) {
+    db.exec("ALTER TABLE background_brief_attempts ADD COLUMN acquired_at INTEGER");
+  }
   // 只保留核账所需的近 90 天元数据；当前月预算与在途预留不会被清理。
   db.prepare("DELETE FROM background_cost_calls WHERE created_at < ?").run(now() - 90 * 86400_000);
   db.prepare("DELETE FROM background_brief_attempts WHERE retry_at <= ?").run(now());
@@ -178,8 +188,12 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
     for (const [owner, period, cny, reset, discoveryOnly] of limits(subject, isDiscovery, pool)) {
       const spent = sum.get({ subject: owner, period, discoveryOnly, pool: devPoolEnabled ? pool : null }).spent;
       if (spent + amount > micro(cny)) {
+        // scope 说明撞的是哪一档：主体日/主体月/全站日/全站月。
+        // 日额度 ≠ 月积分——客户端据此决定等到次日还是下月，不能把四种 429 混成「额度用尽」。
+        const isMonth = period.length === 7;
         throw new GatewayError("BACKGROUND_BUDGET_EXCEEDED", "Background budget exceeded", 429, {
           resetAt: new Date(reset).toISOString(),
+          scope: owner === null ? (isMonth ? "global_month" : "global_day") : (isMonth ? "subject_month" : "subject_day"),
         });
       }
     }
@@ -256,15 +270,24 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
     return wrapped;
   }
 
+  const upsertAttempt = db.prepare(`INSERT OR REPLACE INTO background_brief_attempts (fingerprint, retry_at, acquired_at)
+    VALUES (?, ?, ?)`);
+  const markAttemptCooling = db.prepare(`UPDATE background_brief_attempts SET retry_at = ?, acquired_at = NULL
+    WHERE fingerprint = ?`);
   const acquireBrief = db.transaction((fingerprint) => {
-    const row = db.prepare("SELECT retry_at FROM background_brief_attempts WHERE fingerprint = ?").get(fingerprint);
+    const row = db.prepare("SELECT retry_at, acquired_at FROM background_brief_attempts WHERE fingerprint = ?").get(fingerprint);
     if (row?.retry_at > now()) {
+      // 占位仍在有效期内 = 同一证据已有一次执行在跑：这是「处理中」不是「冷却」。
+      // 返回 409 让客户端短暂退避后重试（届时命中重放缓存，不再付费），而不是按 24 小时去睡。
+      if (row.acquired_at != null && now() - row.acquired_at < BRIEF_INFLIGHT_WINDOW_MS) {
+        throw new GatewayError("OPERATION_IN_PROGRESS", "Unchanged brief is already being processed", 409);
+      }
       throw new GatewayError("BACKGROUND_RETRY_DEFERRED", "Unchanged brief is cooling down", 429, {
         resetAt: new Date(row.retry_at).toISOString(),
       });
     }
-    // 进程崩溃也保持冷却，避免启动后立即重放。
-    db.prepare("INSERT OR REPLACE INTO background_brief_attempts VALUES (?, ?)").run(fingerprint, now() + 86400_000);
+    // 进程崩溃也保持冷却，避免启动后立即重放：占位先按上界写，成功即删、失败改写为真实冷却。
+    upsertAttempt.run(fingerprint, now() + 86400_000, now());
   });
 
   return {
@@ -297,8 +320,7 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
         // 无效输出需等内容变化或 24 小时；上游暂时故障至少间隔 1 小时。
         const delay = error.code === "MODEL_OUTPUT_INVALID" || error.code === "EMPTY_MODEL_RESPONSE"
           ? 86400_000 : 3600_000;
-        db.prepare("UPDATE background_brief_attempts SET retry_at = ? WHERE fingerprint = ?")
-          .run(now() + delay, fingerprint);
+        markAttemptCooling.run(now() + delay, fingerprint);
         throw error;
       }
     },

@@ -1,0 +1,56 @@
+{
+  "source": "scripts/export-apple-device-link-fixtures.mjs",
+  "note": "后端模块真实响应。后端响应形状有变时重新运行导出脚本；勿手改。",
+  "responses": [
+    {
+      "name": "linked_success",
+      "status": 200,
+      "body": "{\"ok\":true,\"linked\":true}"
+    },
+    {
+      "name": "unlinked_success",
+      "status": 200,
+      "body": "{\"ok\":true,\"linked\":false}"
+    },
+    {
+      "name": "identity_rejected_expired",
+      "status": 401,
+      "body": "{\"error\":{\"code\":\"INVALID_APPLE_IDENTITY\",\"message\":\"Apple 身份验证失败，请重新登录\"}}"
+    },
+    {
+      "name": "identity_rejected_audience",
+      "status": 401,
+      "body": "{\"error\":{\"code\":\"INVALID_APPLE_IDENTITY\",\"message\":\"Apple 身份验证失败，请重新登录\"}}"
+    },
+    {
+      "name": "identity_rejected_malformed",
+      "status": 401,
+      "body": "{\"error\":{\"code\":\"INVALID_APPLE_IDENTITY\",\"message\":\"Apple 身份验证失败，请重新登录\"}}"
+    },
+    {
+      "name": "key_unavailable",
+      "status": 503,
+      "body": "{\"error\":{\"code\":\"APPLE_IDENTITY_UNAVAILABLE\",\"message\":\"服务暂时不可用，请稍后重试\"}}"
+    },
+    {
+      "name": "link_stale",
+      "status": 409,
+      "body": "{\"error\":{\"code\":\"APPLE_LINK_STALE\",\"message\":\"服务暂时不可用，请稍后重试\",\"currentGeneration\":3}}"
+    },
+    {
+      "name": "device_session_required",
+      "status": 401,
+      "body": "{\"error\":{\"code\":\"DEVICE_SESSION_REQUIRED\",\"message\":\"服务暂时不可用，请稍后重试\"}}"
+    },
+    {
+      "name": "device_session_invalid",
+      "status": 401,
+      "body": "{\"error\":{\"code\":\"INVALID_DEVICE_SESSION\",\"message\":\"服务暂时不可用，请稍后重试\"}}"
+    },
+    {
+      "name": "device_session_mismatch",
+      "status": 403,
+      "body": "{\"error\":{\"code\":\"DEVICE_SESSION_MISMATCH\",\"message\":\"服务暂时不可用，请稍后重试\"}}"
+    }
+  ]
+}

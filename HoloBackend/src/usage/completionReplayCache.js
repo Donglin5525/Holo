@@ -44,8 +44,14 @@ export function replayAccountSubject({ deviceId, entitlement, appleDeviceLinkSto
   return `device:${deviceId}`;
 }
 
-export function completionReplayKey({ deviceId, subject = null, request }) {
-  const material = JSON.stringify([
+/**
+ * 重放键 = 账号主体 + 用途 + 模型与采样参数 + 完整消息（含服务端 Prompt，即隐含 Prompt 版本）。
+ * operationId、时间戳、客户端修订号都不进键：同一证据换 operationId 重发仍命中。
+ * namespace（可选）用于把「规则版本」或「试验版本」隔离进键——校验规则或引用机制一变，
+ * 旧结果不与新结果互相命中；不传时键值与引入前完全一致。
+ */
+export function completionReplayKey({ deviceId, subject = null, request, namespace = null }) {
+  const parts = [
     subject ?? `device:${deviceId}`,
     request.purpose,
     request.model,
@@ -54,8 +60,9 @@ export function completionReplayKey({ deviceId, subject = null, request }) {
     request.reasoningEffort ?? null,
     request.responseFormat ?? null,
     request.messages,
-  ]);
-  return createHash("sha256").update(material).digest("hex");
+  ];
+  if (namespace) parts.push(`namespace:${namespace}`);
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
 export function createCompletionReplayCache({

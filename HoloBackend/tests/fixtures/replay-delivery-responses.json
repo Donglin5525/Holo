@@ -1,0 +1,84 @@
+{
+  "source": "scripts/export-replay-delivery-responses.mjs",
+  "note": "后端真实装配 + 桩上游产出的响应，按生命周期顺序排列。任务编号与时间戳为首次导出时的值；勿手改。",
+  "steps": [
+    {
+      "name": "replay_start",
+      "note": "发起：未上传快照前是 uploading",
+      "status": 200,
+      "body": "{\"taskId\":\"13480f78-44b2-4a52-b7af-959cd3d2a311\",\"status\":\"uploading\",\"expiresAt\":1798265072113}"
+    },
+    {
+      "name": "replay_snapshot_uploaded",
+      "note": "上传快照后进入队列",
+      "status": 200,
+      "body": "{\"ok\":true,\"status\":\"queued\"}"
+    },
+    {
+      "name": "replay_completed_with_result",
+      "note": "生成完成、尚未回执：结果可领取",
+      "status": 200,
+      "body": "{\"status\":\"completed\",\"stage\":\"finalize_report\",\"stageRevision\":8,\"stageUpdatedAt\":1797660272117,\"stageTrace\":[{\"id\":\"read_memory\",\"status\":\"done\",\"startedAt\":1797660272115,\"finishedAt\":1797660272115,\"detail\":\"已加载周期素材\"},{\"id\":\"deep_analysis\",\"status\":\"done\",\"startedAt\":1797660272116,\"finishedAt\":1797660272117,\"detail\":null},{\"id\":\"verify_facts\",\"status\":\"done\",\"startedAt\":1797660272117,\"finishedAt\":1797660272117,\"detail\":\"回放内容与格式校验通过\"},{\"id\":\"finalize_report\",\"status\":\"done\",\"startedAt\":1797660272117,\"finishedAt\":1797660272117,\"detail\":null}],\"result\":{\"kind\":\"period_replay\",\"output\":\"{\\\"title\\\":\\\"平稳的一周\\\",\\\"summary\\\":\\\"这一周节奏平稳，记账和打卡都保持得不错。\\\",\\\"cards\\\":[{\\\"id\\\":\\\"c1\\\",\\\"type\\\":\\\"overview\\\",\\\"title\\\":\\\"概览\\\",\\\"body\\\":\\\"本周整体平稳。\\\"}]}\",\"completedAt\":\"2026-12-19T06:04:32.117Z\",\"engine\":\"cloud-m2a-replay\"}}"
+    },
+    {
+      "name": "replay_ack",
+      "note": "回执：服务端销毁结果副本",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    },
+    {
+      "name": "replay_ack_repeated",
+      "note": "重复回执幂等",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    },
+    {
+      "name": "replay_completed_after_ack",
+      "note": "回执后再领取：仍是 completed，但不再带 result",
+      "status": 200,
+      "body": "{\"status\":\"completed\",\"stage\":\"finalize_report\",\"stageRevision\":8,\"stageUpdatedAt\":1797660272117,\"stageTrace\":[{\"id\":\"read_memory\",\"status\":\"done\",\"startedAt\":1797660272115,\"finishedAt\":1797660272115,\"detail\":\"已加载周期素材\"},{\"id\":\"deep_analysis\",\"status\":\"done\",\"startedAt\":1797660272116,\"finishedAt\":1797660272117,\"detail\":null},{\"id\":\"verify_facts\",\"status\":\"done\",\"startedAt\":1797660272117,\"finishedAt\":1797660272117,\"detail\":\"回放内容与格式校验通过\"},{\"id\":\"finalize_report\",\"status\":\"done\",\"startedAt\":1797660272117,\"finishedAt\":1797660272117,\"detail\":null}]}"
+    },
+    {
+      "name": "replay_failed_upstream_400",
+      "note": "上游确定性错误：只调一次、不重试",
+      "status": 200,
+      "body": "{\"status\":\"failed\",\"stage\":\"failed\",\"stageRevision\":4,\"stageUpdatedAt\":1797660272131,\"stageTrace\":[{\"id\":\"read_memory\",\"status\":\"done\",\"startedAt\":1797660272130,\"finishedAt\":1797660272130,\"detail\":\"已加载周期素材\"},{\"id\":\"deep_analysis\",\"status\":\"failed\",\"startedAt\":1797660272130,\"finishedAt\":1797660272131,\"detail\":null}],\"failureReason\":\"云端回放生成失败：MODEL_UNAVAILABLE\"}"
+    },
+    {
+      "name": "replay_failed_quota_exceeded",
+      "note": "会员额度不足：不外发到模型",
+      "status": 200,
+      "body": "{\"status\":\"failed\",\"failureReason\":\"云端回放生成失败：本周洞察额度已用完（QUOTA_EXCEEDED）\"}"
+    },
+    {
+      "name": "replay_cancel",
+      "note": "显式取消",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    },
+    {
+      "name": "replay_get_after_cancel",
+      "note": "取消后再领取：404",
+      "status": 404,
+      "body": "{\"error\":{\"code\":\"NOT_FOUND\",\"message\":\"内容不存在或已结束\"}}"
+    },
+    {
+      "name": "digest_completed_with_result",
+      "note": "回放摘要信封：kind=replay_digest",
+      "status": 200,
+      "body": "{\"status\":\"completed\",\"result\":{\"kind\":\"replay_digest\",\"output\":\"{\\\"cumulativeDigest\\\":\\\"8月吃了5次麦当劳\\\",\\\"coveredRangeStart\\\":\\\"2026-08-01\\\",\\\"coveredRangeEnd\\\":\\\"2026-08-31\\\",\\\"keyPatterns\\\":[],\\\"trackedGoals\\\":[]}\",\"completedAt\":\"2026-12-19T06:04:32.177Z\",\"engine\":\"cloud-digest\"}}"
+    },
+    {
+      "name": "digest_completed_despite_quota_ledger_denied",
+      "note": "摘要任务不受会员回放额度台账约束",
+      "status": 200,
+      "body": "{\"status\":\"completed\",\"result\":{\"kind\":\"replay_digest\",\"output\":\"{\\\"cumulativeDigest\\\":\\\"8月吃了5次麦当劳\\\",\\\"coveredRangeStart\\\":\\\"2026-08-01\\\",\\\"coveredRangeEnd\\\":\\\"2026-08-31\\\",\\\"keyPatterns\\\":[],\\\"trackedGoals\\\":[]}\",\"completedAt\":\"2026-12-19T06:04:32.200Z\",\"engine\":\"cloud-digest\"}}"
+    },
+    {
+      "name": "digest_failed_background_budget",
+      "note": "回放摘要撞上后台成本预算墙",
+      "status": 200,
+      "body": "{\"status\":\"failed\",\"failureReason\":\"云端摘要归纳失败：BACKGROUND_BUDGET_EXCEEDED\"}"
+    }
+  ]
+}

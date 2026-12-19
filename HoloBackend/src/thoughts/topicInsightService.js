@@ -8,6 +8,7 @@ import {
   validateTopicSummaryOutput,
 } from "./topicInsightSchema.js";
 import { parseModelJSON } from "./organizeSchema.js";
+import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
 
 /**
  * 想法主题洞察 V3 编排服务（主方案 §4.4 新主题命名 / §4.5 主题摘要）。
@@ -20,6 +21,9 @@ import { parseModelJSON } from "./organizeSchema.js";
  * adminLogStore 的 metadata_only 强制集内，日志只保留元数据；请求/响应正文
  * 不入任何持久化。预算挂靠 thoughtOrganizeBudgetStore（operationId 幂等），
  * 上限独立（不占对话与整理额度，方案 §21）。
+ *
+ * 2026-12-19 B2 请求治理：模型通道先于预算预留解析（通道缺失不再留悬挂预留）；
+ * 一次任务只结算一次；空请求体按 400 拒绝而不是 500。
  */
 
 function combineSignals(signals) {
@@ -73,25 +77,23 @@ export function createThoughtTopicInsightService({
   }
 
   /**
-   * 共用编排：校验 → 预算 → 审核 → 单次模型调用 → 契约校验。
+   * 共用编排：校验 → 通道 → 预算 → 审核 → 单次模型调用 → 契约校验。
    * kind = "name" | "summary"，各字段差异用 spec 描述。
+   * parsed 可由请求准入守卫预解析后传入（一次规范化），缺省时在此校验。
+   * replaySubject 为重放隔离主体（账号级）；缺省回落到设备隔离。
    */
-  async function run({ kind, purpose, deviceId, subjectId, replaySubject = null, body, clientSignal, onReplay, parseRequest, validateOutput, userPayload, estimateOutputTokens }) {
-    const parsed = parseRequest(body);
+  async function run({ kind, purpose, deviceId, subjectId, replaySubject = null, body, parsed: preParsed = null, clientSignal, onReplay, parseRequest, validateOutput, userPayload, estimateOutputTokens }) {
+    const parsed = preParsed ?? parseRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
-
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = completionReplayCache
-      ? deadlineController.signal
-      : combineSignals([clientSignal, deadlineController.signal]);
+    // 通道先于预留解析：路由或供应商缺失直接 503，不留下一笔永不结算的悬挂预留
+    const { route, provider } = routeFor(purpose);
 
     const inputChars = kind === "name"
       ? parsed.representatives.reduce((sum, r) => sum + r.text.length, 0)
       : parsed.topic.title.length + parsed.representatives.reduce((sum, r) => sum + r.text.length, 0);
     const estimateMicro = costMicroForUsage(
       Math.ceil(inputChars * 0.75) + 400,
-      estimateOutputTokens,
+      estimateOutputTokens(parsed),
       moduleConfig.pricing,
     );
 
@@ -102,18 +104,28 @@ export function createThoughtTopicInsightService({
       dailyBudgetMicro,
     });
     if (!beginResult.allowed) {
-      clearTimeout(deadlineTimer);
       if (beginResult.reason === "in_progress") {
         throw new GatewayError("OPERATION_IN_PROGRESS", "This operation is already running", 409);
       }
       throw new GatewayError("BUDGET_EXCEEDED", "Daily topic insight budget exceeded", 429, {
         resetAt: beginResult.resetAt,
         dailyBudgetCNY: moduleConfig.budgets.perSubjectDailyCNY,
+        scope: "subject_day",
       });
     }
 
-    const { route, provider } = routeFor(purpose);
+    const deadlineController = new AbortController();
+    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
+    const clearDeadline = () => clearTimeout(deadlineTimer);
+    const signal = completionReplayCache
+      ? deadlineController.signal
+      : combineSignals([clientSignal, deadlineController.signal]);
+
+    let settled = false;
     const finalize = (status, actualMicro) => {
+      // 一次任务只结算一次：任何路径重复调用都直接返回
+      if (settled) return;
+      settled = true;
       budgetStore.settleOperation({
         operationId: parsed.operationId,
         estimateMicro,
@@ -138,7 +150,7 @@ export function createThoughtTopicInsightService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearTimeout(deadlineTimer);
+          clearDeadline();
           return {
             schemaVersion: parsed.schemaVersion,
             operationId: parsed.operationId,
@@ -150,7 +162,7 @@ export function createThoughtTopicInsightService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
+        clearDeadline();
         throw error;
       }
     }
@@ -225,7 +237,11 @@ export function createThoughtTopicInsightService({
 
       const replay = completionReplayCache
         ? await completionReplayCache.run(
-            completionReplayKey({ deviceId, subject: replaySubject, request: upstreamRequest }),
+            completionReplayKey({
+              deviceId, subject: replaySubject, request: upstreamRequest,
+              // 校验规则版本进键：规则升级后旧缓存结果不与新规则下的结果互相命中
+              namespace: THOUGHT_REQUEST_RULES_VERSION,
+            }),
             executeUpstream,
             { deviceId },
           )
@@ -285,11 +301,11 @@ export function createThoughtTopicInsightService({
         committedMicro += estimateMicro; // usage 丢失按预留上界计
       }
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearTimeout(deadlineTimer);
+      clearDeadline();
       throw error;
     }
 
-    clearTimeout(deadlineTimer);
+    clearDeadline();
     if (replaySource === "upstream") {
       usageTotal.inputTokens += usage.inputTokens;
       usageTotal.outputTokens += usage.outputTokens;
@@ -315,7 +331,7 @@ export function createThoughtTopicInsightService({
     };
   }
 
-  async function nameTopic({ deviceId, subjectId, replaySubject, body, clientSignal, onReplay }) {
+  async function nameTopic({ deviceId, subjectId, replaySubject, body, parsed = null, clientSignal, onReplay }) {
     return run({
       kind: "name",
       purpose: "thought_topic_name_v1",
@@ -323,16 +339,18 @@ export function createThoughtTopicInsightService({
       subjectId,
       replaySubject,
       body,
+      parsed,
       clientSignal,
       onReplay,
       parseRequest: validateTopicNameRequest,
       validateOutput: validateTopicNameOutput,
       userPayload: (parsed) => ({ schemaVersion: parsed.schemaVersion, representatives: parsed.representatives }),
-      estimateOutputTokens: body.schemaVersion === 2 ? 1200 : 200,
+      // 输出预留按协议版本取；只依赖已通过校验的 parsed（body 为空时不再抛 TypeError）
+      estimateOutputTokens: (parsed) => (parsed.schemaVersion === 2 ? 1200 : 200),
     });
   }
 
-  async function summarizeTopic({ deviceId, subjectId, replaySubject, body, clientSignal, onReplay }) {
+  async function summarizeTopic({ deviceId, subjectId, replaySubject, body, parsed = null, clientSignal, onReplay }) {
     return run({
       kind: "summary",
       purpose: "thought_topic_summary_v1",
@@ -340,6 +358,7 @@ export function createThoughtTopicInsightService({
       subjectId,
       replaySubject,
       body,
+      parsed,
       clientSignal,
       onReplay,
       parseRequest: validateTopicSummaryRequest,
@@ -348,7 +367,7 @@ export function createThoughtTopicInsightService({
         topic: parsed.topic,
         representatives: parsed.representatives,
       }),
-      estimateOutputTokens: 800,
+      estimateOutputTokens: () => 800,
     });
   }
 
