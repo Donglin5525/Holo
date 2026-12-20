@@ -59,6 +59,7 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   personal_context_planning: "personal_context_planning",
   vision_extraction: "vision_extraction",
   vision_capture: "vision_capture",
+  vision_line_items: "vision_line_items",
   matter_reconciliation: "matter_reconciliation",
   goal_workshop: "goal_workshop",
   matter_execution_plan: "matter_execution_plan",
@@ -207,8 +208,9 @@ export function injectServerPrompt(purpose, messages, options = {}) {
   }
 
   const systemContent = renderPromptVariables(prompt.content, options.now);
-  // 口述整理的输出是用户自己的正文。旧客户端传来的系统指令和个人档案不参与编辑。
-  if (purpose === "thought_voice_summary") {
+  // 口述整理和逐字取证只需要原始输入，避免把陪伴语气、个人档案或示例当成引用来源。
+  if (purpose === "thought_voice_summary" || purpose === "thought_semantic_relate_v2"
+      || purpose === "thought_category_brief_v1") {
     return {
       promptType,
       promptVersion: prompt.version,
@@ -272,6 +274,11 @@ export function buildVisionExtractionMessages(userContentParts) {
 /** 全能截图捕捉（记账+任务+想法）：与 vision_extraction 同口径放用户消息位，不注入 persona preamble。 */
 export function buildVisionCaptureMessages(userContentParts) {
   return buildVisionMessagesForPurpose("vision_capture", userContentParts);
+}
+
+/** 购物小账明细专路（方案 A 二阶段异步拆解）：放用户消息位，极简短键输出。 */
+export function buildVisionLineItemsMessages(userContentParts) {
+  return buildVisionMessagesForPurpose("vision_line_items", userContentParts);
 }
 
 function buildVisionMessagesForPurpose(purpose, userContentParts) {

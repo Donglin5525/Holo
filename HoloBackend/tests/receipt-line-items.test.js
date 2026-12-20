@@ -6,10 +6,12 @@ import { createDatabase } from "../src/db/database.js";
 import { createAdminLogStore } from "../src/admin/adminLogStore.js";
 import {
   VISION_CAPABILITY_RECEIPT_LINE_ITEMS,
+  VISION_CAPABILITY_RECEIPT_LINE_ITEMS_ASYNC,
   parseSpecToStandard,
   computeUnitPrice,
   normalizeReceiptDetail,
 } from "../src/vision/receiptLineItemsContract.js";
+import { createQuotaActionLedgerStore } from "../src/usage/quotaActionLedgerStore.js";
 import { normalizeUnderstanding } from "../src/vision/understandingContract.js";
 import { normalizeCapture } from "../src/vision/captureContract.js";
 import {
@@ -271,4 +273,223 @@ test("POST /v1/ai/vision/extract：多图合单、上限拦截、老单图兼容
   assert.equal(legacyParts.filter((p) => p.type === "image_url").length, 1);
   assert.ok(!legacyParts[0].text.includes("【购物小账明细提取"));
   assert.ok(!legacyParts[0].text.includes("【多图合单】"));
+});
+
+test("方案 A：极限瘦身短键展开、金额分毫不差与缺项熔断防毒", () => {
+  const detail = normalizeReceiptDetail(
+    {
+      m: "山姆会员商店",
+      sf: 10,
+      dt: 20,
+      pt: 110,
+      ls: [
+        { n: "MM鲜牛奶", s: "2L", p: 25, c: "乳品", t: ["fresh_dairy"] },
+        { n: "谷饲牛排", s: "500g", q: 1, p: 95, c: "肉蛋", t: ["fresh_meat_seafood"] },
+      ],
+    },
+    { transactionAmount: 110, transactionType: "expense", isTransfer: false },
+  );
+  assert.ok(detail);
+  assert.equal(detail.merchant, "山姆会员商店");
+  assert.equal(detail.allocationMode, "proportional");
+  assert.equal(detail.items.length, 2);
+  const sum = Math.round(detail.items.reduce((acc, it) => acc + it.paidAmount, 0) * 100);
+  assert.equal(sum, 11000, "Σ paidAmount 必须严格等于实付总额（分毫不差）");
+  assert.equal(detail.items[0].unitPriceLabel, `¥${(detail.items[0].paidAmount / 2).toFixed(2)}/L`);
+  assert.equal(detail.items[1].unitPriceLabel, `¥${(detail.items[1].paidAmount / 0.5).toFixed(2)}/kg`);
+
+  // 缺项熔断防毒：小票漏拍时绝不强摊拉高单价
+  const partial = normalizeReceiptDetail(
+    {
+      m: "山姆会员商店",
+      pt: 500,
+      ls: [
+        { n: "MM鲜牛奶", s: "2L", p: 22.9, c: "乳品" },
+        { n: "鸡蛋", s: "30枚", p: 25.9, c: "蛋豆" },
+      ],
+    },
+    { transactionAmount: 500, transactionType: "expense", isTransfer: false },
+  );
+  assert.equal(partial.allocationMode, "partial_with_residual");
+  assert.equal(partial.items[0].paidAmount, 22.9);
+  assert.equal(partial.residualAmount, 451.2);
+});
+
+test("方案 A：一阶段探针与二阶段专路共享 usageActionId 仅扣 1 次额度，独立调用正常计费", async () => {
+  const captured = [];
+  let lineItemsPayload = {
+    m: "山姆会员店",
+    pt: 48.8,
+    ls: [
+      { n: "MM鲜牛奶", s: "2L", p: 22.9, c: "乳品", t: ["fresh_dairy"] },
+      { n: "可生食鲜鸡蛋", s: "30枚", p: 25.9, c: "蛋豆", t: ["egg_tofu"] },
+    ],
+  };
+
+  const stubProvider = {
+    async complete(req) {
+      captured.push({ purpose: req.purpose, messages: req.messages });
+      if (req.purpose === "vision_line_items") {
+        return {
+          choices: [{ message: { content: JSON.stringify(lineItemsPayload) } }],
+          usage: { prompt_tokens: 260, completion_tokens: 90 },
+        };
+      }
+      return {
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              schemaVersion: 4,
+              imageType: "receipt",
+              confidence: 0.96,
+              paymentStatus: "completed",
+              currency: "CNY",
+              merchant: "山姆会员店",
+              paidAt: "2026-12-20",
+              paymentChannel: "招商信用卡",
+              amountOriginalText: "¥48.80",
+              items: [],
+              hasLineItems: true,
+              transactions: [{
+                type: "expense",
+                amount: 48.8,
+                note: "山姆会员店",
+                date: "2026-12-20",
+                amountOriginalText: "¥48.80",
+                paymentChannel: "招商信用卡",
+              }],
+            }),
+          },
+        }],
+        usage: { prompt_tokens: 240, completion_tokens: 70 },
+      };
+    },
+  };
+
+  const db = createDatabase({ dbPath: ":memory:" });
+  const quotaStore = createQuotaActionLedgerStore(db.db);
+  const app = createApp({
+    database: db,
+    adminLogStore: createAdminLogStore(db),
+    quotaActionLedgerStore: quotaStore,
+    auth: { enforceAppAttest: false },
+    routes: {
+      vision_extraction: {
+        provider: "stub",
+        model: "deepseek-flash",
+        temperature: 0,
+        maxTokens: 6000,
+        reasoningEffort: "none",
+        requestLimits: { perMinute: 100, perDay: 1000 },
+      },
+      vision_line_items: {
+        provider: "stub",
+        model: "deepseek-flash",
+        temperature: 0,
+        maxTokens: 3500,
+        reasoningEffort: "none",
+        requestLimits: { perMinute: 100, perDay: 1000 },
+      },
+    },
+    providerOverrides: [["stub", stubProvider]],
+  });
+
+  const sharedActionId = "action-shared-001";
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Holo-Device-Id": DEVICE_A,
+    "X-Holo-Quota-Mode": "credits",
+  };
+
+  // Phase 1：快速探针
+  const p1 = await app.request("/v1/ai/vision/extract", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      image: TINY_JPEG_BASE64,
+      capabilities: ["personal_transfer", VISION_CAPABILITY_RECEIPT_LINE_ITEMS_ASYNC],
+      usageActionId: sharedActionId,
+    }),
+  });
+  assert.equal(p1.status, 200);
+  const p1Body = await p1.json();
+  assert.equal(p1Body.understanding.hasLineItems, true);
+  assert.equal(p1Body.understanding.transactions[0].receiptDetail, null);
+  assert.ok(captured[0].messages[0].content[0].text.includes("【快速模式"));
+
+  const afterP1 = quotaStore.peek({
+    subjectId: `purchase:${DEVICE_A}`,
+    tier: "free",
+    quotaType: "credits",
+    mode: "credits",
+  });
+  const usedAfterP1 = afterP1.used;
+  assert.ok(usedAfterP1 > 0, "一阶段应正常扣除 1 次识图积分");
+
+  // Phase 2：共享同一个 usageActionId → 不得二次扣分
+  const p2 = await app.request("/v1/ai/vision/extract-line-items", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      image: TINY_JPEG_BASE64,
+      paidTotal: 48.8,
+      merchant: "山姆会员店",
+      usageActionId: sharedActionId,
+    }),
+  });
+  assert.equal(p2.status, 200);
+  const p2Body = await p2.json();
+  assert.equal(p2Body.ok, true);
+  assert.equal(p2Body.receiptDetail.items.length, 2);
+  assert.equal(p2Body.receiptDetail.items[0].unitPriceLabel, "¥11.45/L");
+
+  const afterP2 = quotaStore.peek({
+    subjectId: `purchase:${DEVICE_A}`,
+    tier: "free",
+    quotaType: "credits",
+    mode: "credits",
+  });
+  assert.equal(afterP2.used, usedAfterP1, "同 usageActionId 二阶段不得重复扣费");
+
+  // 独立调用（新 usageActionId）：正常扣 1 次
+  const p3 = await app.request("/v1/ai/vision/extract-line-items", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      image: TINY_JPEG_BASE64,
+      paidTotal: 48.8,
+      merchant: "山姆会员店",
+      usageActionId: "action-standalone-002",
+    }),
+  });
+  assert.equal(p3.status, 200);
+  const afterP3 = quotaStore.peek({
+    subjectId: `purchase:${DEVICE_A}`,
+    tier: "free",
+    quotaType: "credits",
+    mode: "credits",
+  });
+  assert.equal(afterP3.used, usedAfterP1 * 2, "独立调用应正常计费 1 次");
+
+  // 少于 2 件商品 → 返回 null 且释放本次预留不扣费
+  lineItemsPayload = { m: "瑞幸", pt: 19.9, ls: [{ n: "生椰拿铁", p: 19.9 }] };
+  const p4 = await app.request("/v1/ai/vision/extract-line-items", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      image: TINY_JPEG_BASE64,
+      paidTotal: 19.9,
+      usageActionId: "action-single-003",
+    }),
+  });
+  assert.equal(p4.status, 200);
+  const p4Body = await p4.json();
+  assert.equal(p4Body.receiptDetail, null);
+  const afterP4 = quotaStore.peek({
+    subjectId: `purchase:${DEVICE_A}`,
+    tier: "free",
+    quotaType: "credits",
+    mode: "credits",
+  });
+  assert.equal(afterP4.used, afterP3.used, "单品返回 null 时应释放预留不扣费");
 });

@@ -24,7 +24,8 @@ export const QWEN_INSIGHT = {
 export const VALID_INSIGHT = JSON.stringify({
   title: "平稳的一周",
   summary: "这一周节奏平稳，记账和打卡都保持得不错。",
-  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。" }],
+  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。", evidence: [] }],
+  suggestedQuestions: [],
 });
 export const VALID_DIGEST = JSON.stringify({
   cumulativeDigest: "8月吃了5次麦当劳", coveredRangeStart: "2026-08-01", coveredRangeEnd: "2026-08-31",

@@ -48,6 +48,24 @@
       "expect": "thoughtRateLimited|BUDGET_EXCEEDED|nil|subject_day"
     },
     {
+      "name": "pause_semantic_relate",
+      "producedBy": "backgroundCostGuard",
+      "note": "连续无效输出只暂停当前用途",
+      "status": 429,
+      "body": "{\"error\":{\"code\":\"BACKGROUND_RETRY_DEFERRED\",\"message\":\"这批内容暂时无法整理，已暂停重复尝试\",\"scope\":\"semantic_relate\",\"resetAt\":\"2026-12-19T09:21:30.000Z\"}}",
+      "resetAtEpochMs": 1797672090000,
+      "expect": "thoughtRateLimited|BACKGROUND_RETRY_DEFERRED|nil|semantic_relate"
+    },
+    {
+      "name": "pause_category_brief",
+      "producedBy": "backgroundCostGuard",
+      "note": "连续无效输出只暂停当前用途",
+      "status": 429,
+      "body": "{\"error\":{\"code\":\"BACKGROUND_RETRY_DEFERRED\",\"message\":\"这批内容暂时无法整理，已暂停重复尝试\",\"scope\":\"category_brief\",\"resetAt\":\"2026-12-19T09:21:30.000Z\"}}",
+      "resetAtEpochMs": 1797672090000,
+      "expect": "thoughtRateLimited|BACKGROUND_RETRY_DEFERRED|nil|category_brief"
+    },
+    {
       "name": "budget_background_day",
       "producedBy": "service-shape",
       "note": "后台维护总预算（日）",

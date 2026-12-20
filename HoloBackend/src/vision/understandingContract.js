@@ -6,10 +6,11 @@
 
 import {
   VISION_CAPABILITY_RECEIPT_LINE_ITEMS,
+  VISION_CAPABILITY_RECEIPT_LINE_ITEMS_ASYNC,
   normalizeReceiptDetail,
 } from "./receiptLineItemsContract.js";
 
-export { VISION_CAPABILITY_RECEIPT_LINE_ITEMS };
+export { VISION_CAPABILITY_RECEIPT_LINE_ITEMS, VISION_CAPABILITY_RECEIPT_LINE_ITEMS_ASYNC };
 
 // 「JP¥」里 ¥ 不是字母 Y，旧模式 JPY 匹配不到它；中文货币名（日元/美元等）同理
 // 是金额原文里可能逐字出现的外币信号，一并收录。
@@ -82,7 +83,7 @@ const TRANSFER_NOT_COMPLETED_STATUSES = new Set(["refunded", "failed", "cancelle
 
 /**
  * 识图请求的能力解析。capabilities 非数组、元素非字符串、空数组一律视为未声明（安全侧降级）。
- * @returns {{ allowPersonalTransfer: boolean, allowReceiptLineItems: boolean }}
+ * @returns {{ allowPersonalTransfer: boolean, allowReceiptLineItems: boolean, allowReceiptLineItemsAsync: boolean }}
  */
 export function resolveVisionCapabilities(body, { personalTransferEnabled }) {
   const declared = Array.isArray(body?.capabilities)
@@ -92,6 +93,7 @@ export function resolveVisionCapabilities(body, { personalTransferEnabled }) {
     allowPersonalTransfer: personalTransferEnabled === true
       && declared.includes(VISION_CAPABILITY_PERSONAL_TRANSFER),
     allowReceiptLineItems: declared.includes(VISION_CAPABILITY_RECEIPT_LINE_ITEMS),
+    allowReceiptLineItemsAsync: declared.includes(VISION_CAPABILITY_RECEIPT_LINE_ITEMS_ASYNC),
   };
 }
 
@@ -417,6 +419,7 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false, all
       })
       .filter(Boolean),
     transactions,
+    hasLineItems: source.hasLineItems === true,
     rejectReason: transactions.length === 0
       ? (clampString(source.rejectReason, 200) ?? defaultRejectReason(imageType, paymentStatus))
       : null,

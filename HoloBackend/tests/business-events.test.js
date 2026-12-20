@@ -307,3 +307,18 @@ test("每个完成任务消耗的 Token：按任务范围内上报的用量求�
     perCompletedTask: { prompt: 950, completion: 95 },
   });
 });
+
+test("P2 只有落库可计确认，旧回执与无回执均未知，丢弃单列", () => {
+  const db = createDatabase({ dbPath: ":memory:" }).db;
+  const { emit } = makeRecorder(db);
+  ["persisted", "discarded", "acknowledged", null].forEach((result, i) => {
+    const event = { taskId: "delivery-" + i, occurredAtMs: NOW - 30 * HOUR };
+    emit([{ ...event, name: "completed" }]);
+    if (result) emit([{ ...event, name: "acknowledged" }, { ...event, name: result }]);
+  });
+  const { delivery } = computeBusinessMetrics(db, { nowMs: NOW, sinceMs: NOW - 48 * HOUR }).cloudTasks.byType.period_replay;
+  assert.deepEqual(delivery, {
+    matured: 4, acknowledged: 3, confirmed: 1, confirmedByPersisted: 1, discarded: 1, unknown: 2, rate: 0.25,
+  });
+  db.close();
+});

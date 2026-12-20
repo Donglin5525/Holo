@@ -59,16 +59,22 @@ export function createCloudTaskScheduler({
   const leaseEnabled = typeof store.hasScheduling === "function" && store.hasScheduling();
 
   const running = new Map(); // taskId → { device, generation, controller, leaseTimer, promise }
-  const waiting = new Map(); // taskId → { quotaMode, seq, resolve, promise }
+  const waiting = new Map(); // taskId → { resolve, promise }
   const deviceLastServed = new Map();
-  let submitSeq = 0;
+  let dispatchOrder = 0;
+  let wakePending = false;
   let stopping = false; // 关停中：不再领取新任务
   let stopped = false;
   let wakeTimer = null;
 
   /** 唤起调度：同一拍内的多次唤起合并成一次泵送 */
   function wake() {
-    queueMicrotask(() => pump());
+    if (stopping || wakePending) return;
+    wakePending = true;
+    queueMicrotask(() => {
+      wakePending = false;
+      pump();
+    });
   }
 
   /** 泵一轮：有空位就领取并启动，直到没有可领取的任务或满员 */
@@ -91,8 +97,8 @@ export function createCloudTaskScheduler({
   }
 
   /** 候选排序依据：有效等待年龄 = 距「创建时间」与「该设备上次被服务时间」中较晚者 */
-  function effectiveStart(row) {
-    return Math.max(row.created_at_ms ?? 0, deviceLastServed.get(row.device_id) ?? 0);
+  function effectiveStart(row, now) {
+    return Math.min(now, Math.max(row.created_at_ms, deviceLastServed.get(row.device_id)?.at ?? 0));
   }
 
   function deviceLoad(deviceId) {
@@ -103,40 +109,28 @@ export function createCloudTaskScheduler({
     return count;
   }
 
-  /**
-   * 领取下一个任务：先处理被显式唤起的（上传触发，用户在等），再处理队列里其余的
-   * （启动恢复、第 51 条以后）。领取是条件更新，失败说明被别处领走或已不可领，换下一个。
-   */
+  // 上传和恢复共用数据库中的排队顺序。waiting 只负责通知调用方，不赋予插队权。
   function claimOne() {
     const now = clock.now();
-    for (const [taskId, waiter] of [...waiting.entries()].sort((a, b) => a[1].seq - b[1].seq)) {
-      const row = store.get(taskId);
-      if (!row) {
-        settleWaiting(taskId, "missing");
-        continue;
-      }
-      if (row.status !== "queued") {
-        settleWaiting(taskId, row.status);
-        continue;
-      }
-      if (row.expires_at_ms <= now) {
-        settleWaiting(taskId, "expired"); // 刚到期：不领取、不调模型，行交给过期清理
-        continue;
-      }
-      if (deviceLoad(row.device_id) >= maxPerDevice) continue; // 该设备名额已满，先让别的任务
-      if (!store.claim(taskId, { now, leaseMs })) {
-        settleWaiting(taskId, store.get(taskId)?.status ?? "missing");
-        continue;
-      }
-      return { taskId, row: store.get(taskId), waiter };
+    const candidates = store.runnableDeviceHeads(now);
+    // 同毫秒或时钟回拨时按上次分配顺序轮转；已无积压的设备不保留历史。
+    const active = new Set(candidates.map(row => row.device_id));
+    for (const device of deviceLastServed.keys()) {
+      if (!active.has(device) && !deviceLoad(device)) deviceLastServed.delete(device);
     }
-
-    const candidates = store.listRunnable({ now, limit: 64 }).filter((row) => !waiting.has(row.id) && deviceLoad(row.device_id) < maxPerDevice);
-    candidates.sort((a, b) => effectiveStart(a) - effectiveStart(b) || (a.created_at_ms ?? 0) - (b.created_at_ms ?? 0));
-    for (const candidate of candidates) {
-      if (store.claim(candidate.id, { now, leaseMs })) {
-        return { taskId: candidate.id, row: store.get(candidate.id), waiter: null };
+    candidates.sort((a, b) => effectiveStart(a, now) - effectiveStart(b, now)
+      || (deviceLastServed.get(a.device_id)?.order ?? 0) - (deviceLastServed.get(b.device_id)?.order ?? 0));
+    for (const { id, device_id } of candidates) {
+      if (deviceLoad(device_id) >= maxPerDevice) continue;
+      if (store.claim(id, { now, leaseMs })) {
+        return { taskId: id, row: store.get(id), waiter: waiting.get(id) };
       }
+    }
+    // 无可领任务时，取消、过期和被其他执行者领走的等待者也必须收口。
+    for (const taskId of waiting.keys()) {
+      const row = store.get(taskId);
+      if (row?.status !== "queued") settleWaiting(taskId, row?.status ?? "missing");
+      else if (row.expires_at_ms <= now) settleWaiting(taskId, "expired");
     }
     return null;
   }
@@ -152,7 +146,7 @@ export function createCloudTaskScheduler({
     const controller = new AbortController();
     const entry = { device: row.device_id, generation: row.claim_generation ?? null, controller, leaseTimer: null, promise: null };
     running.set(taskId, entry);
-    deviceLastServed.set(row.device_id, clock.now());
+    deviceLastServed.set(row.device_id, { at: clock.now(), order: ++dispatchOrder });
     if (waiter) waiting.delete(taskId);
     // 业务事件（C1 契约）：领取成功即 running
     emit({ kind: "cloud_task", name: "running", taskId, deviceId: row.device_id, taskType: row.task_type ?? null, attempt: row.attempt_count ?? 1 });
@@ -241,7 +235,7 @@ export function createCloudTaskScheduler({
     let resolve;
     let promise;
     promise = new Promise((done) => { resolve = done; });
-    waiting.set(taskId, { seq: (submitSeq += 1), resolve, promise });
+    waiting.set(taskId, { resolve, promise });
     wake();
     return promise;
   }

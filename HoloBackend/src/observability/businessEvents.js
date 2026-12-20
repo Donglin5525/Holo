@@ -257,7 +257,7 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
     const entry = byType[type] ??= {
       accepted: 0, queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, expired: 0,
       terminalSuccess: { completed: 0, terminal: 0, rate: null, smallSample: false },
-      delivery: { matured: 0, confirmed: 0, confirmedByPersisted: 0, rate: null },
+      delivery: { matured: 0, acknowledged: 0, confirmed: 0, confirmedByPersisted: 0, discarded: 0, unknown: 0, rate: null },
       retriedTasks: 0, maxAttempts: 0, duplicateChargeTasks: 0,
       // 任务范围内上报的 Token 合计与「每个完成任务」的均值；事件未带用量时为 0，不代表免费
       tokens: { prompt: 0, completion: 0, perCompletedTask: null },
@@ -276,8 +276,13 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
       const matured = task.completedAt != null && task.completedAt <= nowMs - maturityMs;
       if (matured) {
         entry.delivery.matured += 1;
-        if (task.names.has("persisted") || task.names.has("acknowledged")) entry.delivery.confirmed += 1;
-        if (task.names.has("persisted")) entry.delivery.confirmedByPersisted += 1;
+        // 处置是独立维度。成熟任务按落库、丢弃、未知互斥计数，旧客户端不推断成功。
+        if (task.names.has("acknowledged")) entry.delivery.acknowledged += 1;
+        if (task.names.has("persisted")) {
+          entry.delivery.confirmed += 1;
+          entry.delivery.confirmedByPersisted += 1;
+        } else if (task.names.has("discarded")) entry.delivery.discarded += 1;
+        else entry.delivery.unknown += 1;
       }
     }
     if (task.maxAttempt >= 2) entry.retriedTasks += 1;

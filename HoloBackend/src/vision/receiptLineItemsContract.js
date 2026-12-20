@@ -6,6 +6,7 @@
 // 4. 零侵入单品门禁：有效商品数 < 2、非支出、或个人转账一律返回 null。
 
 export const VISION_CAPABILITY_RECEIPT_LINE_ITEMS = "receipt_line_items";
+export const VISION_CAPABILITY_RECEIPT_LINE_ITEMS_ASYNC = "receipt_line_items_async";
 
 export const ALLOWED_ATTRIBUTE_TAGS = new Set([
   "fresh_produce",
@@ -240,22 +241,66 @@ function allocateLargestRemainderCents(weights, targetCents) {
   return floors;
 }
 
+function expandCompactLineItem(item) {
+  if (!item || typeof item !== "object") return null;
+  const rawName = item.rawName ?? item.name ?? item.n;
+  const normalizedName = item.normalizedName ?? item.nn ?? rawName;
+  const categoryCandidate = item.categoryCandidate ?? item.c;
+  const normalizedCategoryCandidate = item.normalizedCategoryCandidate ?? item.c;
+  return {
+    rawName,
+    normalizedName,
+    brand: item.brand ?? item.b,
+    specText: item.specText ?? item.s,
+    quantity: item.quantity ?? item.q,
+    listAmount: item.listAmount ?? item.p ?? item.amount ?? item.a,
+    paidAmount: item.paidAmount ?? item.a ?? item.p ?? item.listAmount,
+    amount: item.amount ?? item.a ?? item.p,
+    categoryCandidate,
+    normalizedCategoryCandidate,
+    semanticCategoryHint: item.semanticCategoryHint ?? item.sc,
+    attributeTags: item.attributeTags ?? item.t,
+    needsReview: item.needsReview ?? item.r,
+    reviewHint: item.reviewHint ?? item.h,
+    confidence: item.confidence,
+  };
+}
+
+function expandCompactDetailSource(rawDetailSource) {
+  if (!rawDetailSource || typeof rawDetailSource !== "object") return null;
+  const rawList = Array.isArray(rawDetailSource.lineItems)
+    ? rawDetailSource.lineItems
+    : (Array.isArray(rawDetailSource.ls) ? rawDetailSource.ls : []);
+  return {
+    merchant: rawDetailSource.merchant ?? rawDetailSource.m,
+    shippingFee: rawDetailSource.shippingFee ?? rawDetailSource.sf,
+    discountTotal: rawDetailSource.discountTotal ?? rawDetailSource.dt,
+    paidTotal: rawDetailSource.paidTotal ?? rawDetailSource.pt,
+    lineItems: rawList.map(expandCompactLineItem).filter(Boolean),
+  };
+}
+
 /**
  * 归一化并校验购物小账明细。
+ * 同时兼容完整键名（一期内联）与极限瘦身短键名（二阶段异步专路）。
  * 任一门禁不满足（非支出 / 转账 / 有效商品 < 2 / 极端异常标价）均返回 null，确保零侵入主链路。
  */
 export function normalizeReceiptDetail(
   rawDetailSource,
   { transactionAmount, transactionType, isTransfer, merchantFallback = null } = {},
 ) {
-  if (!rawDetailSource || typeof rawDetailSource !== "object") return null;
+  const expanded = expandCompactDetailSource(rawDetailSource);
+  if (!expanded) return null;
   if (transactionType !== "expense" || isTransfer === true) return null;
 
-  const paidCents = toPositiveCents(transactionAmount);
+  const effectiveAmount = toPositiveCents(transactionAmount) !== null
+    ? transactionAmount
+    : expanded.paidTotal;
+  const paidCents = toPositiveCents(effectiveAmount);
   if (paidCents === null) return null;
 
-  const rawItems = Array.isArray(rawDetailSource.lineItems)
-    ? rawDetailSource.lineItems.slice(0, MAX_LINE_ITEMS)
+  const rawItems = Array.isArray(expanded.lineItems)
+    ? expanded.lineItems.slice(0, MAX_LINE_ITEMS)
     : [];
 
   const parsedItems = [];
@@ -305,8 +350,8 @@ export function normalizeReceiptDetail(
   // 零侵入单品门禁：少于 2 件商品时不产生购物小账
   if (parsedItems.length < 2) return null;
 
-  const shippingCents = toNonNegativeCents(rawDetailSource.shippingFee);
-  const rawDiscountCents = toNonNegativeCents(rawDetailSource.discountTotal);
+  const shippingCents = toNonNegativeCents(expanded.shippingFee);
+  const rawDiscountCents = toNonNegativeCents(expanded.discountTotal);
   const sumBaseCents = parsedItems.reduce((acc, item) => acc + item.baseCents, 0);
   const sumListCents = parsedItems.reduce((acc, item) => acc + item.listCents, 0);
 
@@ -385,7 +430,7 @@ export function normalizeReceiptDetail(
   });
 
   return {
-    merchant: clampString(rawDetailSource.merchant, 120) ?? clampString(merchantFallback, 120),
+    merchant: clampString(expanded.merchant, 120) ?? clampString(merchantFallback, 120),
     listTotal: round2(sumListCents / 100),
     shippingFee: round2(shippingCents / 100),
     discountTotal: round2(discountCents / 100),

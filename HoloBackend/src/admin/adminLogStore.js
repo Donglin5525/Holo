@@ -67,6 +67,7 @@ const DEFAULT_METADATA_ONLY_PURPOSES = [
   // 识别完即弃，日志只留元数据（图片字节数/图型/置信度）。
   'vision_extraction',
   'vision_capture',
+  'vision_line_items',
   // 目标共创（2026-09-17 完整开发计划任务 3）：请求含用户愿望原话与会话快照。
   'goal_workshop',
   // 「今天减负」当日安排整理（2026-10-03 方案 §11.6）：请求含任务标题/日程/用户表达。

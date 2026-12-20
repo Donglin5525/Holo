@@ -274,21 +274,75 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
     VALUES (?, ?, ?)`);
   const markAttemptCooling = db.prepare(`UPDATE background_brief_attempts SET retry_at = ?, acquired_at = NULL
     WHERE fingerprint = ?`);
-  const acquireBrief = db.transaction((fingerprint) => {
+  const releaseAttempt = db.prepare("DELETE FROM background_brief_attempts WHERE fingerprint = ?");
+  const acquireAttempt = db.transaction((fingerprint, pausedUntil, kind) => {
     const row = db.prepare("SELECT retry_at, acquired_at FROM background_brief_attempts WHERE fingerprint = ?").get(fingerprint);
     if (row?.retry_at > now()) {
       // 占位仍在有效期内 = 同一证据已有一次执行在跑：这是「处理中」不是「冷却」。
       // 返回 409 让客户端短暂退避后重试（届时命中重放缓存，不再付费），而不是按 24 小时去睡。
       if (row.acquired_at != null && now() - row.acquired_at < BRIEF_INFLIGHT_WINDOW_MS) {
-        throw new GatewayError("OPERATION_IN_PROGRESS", "Unchanged brief is already being processed", 409);
+        throw new GatewayError("OPERATION_IN_PROGRESS", "Unchanged evidence is already being processed", 409);
       }
-      throw new GatewayError("BACKGROUND_RETRY_DEFERRED", "Unchanged brief is cooling down", 429, {
+      throw new GatewayError("BACKGROUND_RETRY_DEFERRED", "Unchanged evidence is cooling down", 429, {
         resetAt: new Date(row.retry_at).toISOString(),
+      });
+    }
+    if (pausedUntil > now()) {
+      throw new GatewayError("BACKGROUND_RETRY_DEFERRED", "Repeated invalid thought outputs", 429, {
+        scope: kind, resetAt: new Date(pausedUntil).toISOString(),
       });
     }
     // 进程崩溃也保持冷却，避免启动后立即重放：占位先按上界写，成功即删、失败改写为真实冷却。
     upsertAttempt.run(fingerprint, now() + 86400_000, now());
   });
+
+  // 单份证据的冷却持久化。跨不同输入的短暂停顿只记近期时间，不保留请求正文。
+  // 同主体、同用途 5 分钟内连续 3 次无效才暂停，放过单个坏主题和其他后台任务。
+  const invalidStreaks = new Map();
+  const windowMs = 5 * 60_000;
+  const pauseMs = 15 * 60_000;
+  function noteInvalid(key) {
+    const time = now();
+    const prior = invalidStreaks.get(key);
+    // 第三次失败时可能还有请求在途，迟到的失败不能把暂停覆盖回计数状态。
+    if (prior?.pausedUntil > time) return;
+    const recent = (prior?.times ?? []).filter(t => time - t < windowMs);
+    recent.push(time);
+    invalidStreaks.delete(key);
+    if (invalidStreaks.size >= 4096) invalidStreaks.delete(invalidStreaks.keys().next().value);
+    invalidStreaks.set(key, recent.length >= 3
+      ? { times: [], pausedUntil: time + pauseMs }
+      : { times: recent, pausedUntil: 0 });
+  }
+
+  async function thoughtAttempt(kind, key, action) {
+    const subject = scope.getStore() ?? key[0];
+    // 保留已部署的简报指纹，关联独立命名。两者都只将摘要写进原有冷却表。
+    const parts = kind === "category_brief" ? key.slice(1) : [kind, ...key.slice(1)];
+    const fingerprint = hash(JSON.stringify([subject, ...parts]));
+    const group = hash(JSON.stringify([subject, kind]));
+    acquireAttempt.immediate(fingerprint, invalidStreaks.get(group)?.pausedUntil, kind);
+    try {
+      const result = await action();
+      releaseAttempt.run(fingerprint);
+      // 缓存重放和审核推迟均不能证明模型已恢复。
+      if (result?.usage?.inputTokens > 0 && !(invalidStreaks.get(group)?.pausedUntil > now())) {
+        invalidStreaks.delete(group);
+      }
+      return result;
+    } catch (error) {
+      if (error.code === "MODEL_OUTPUT_INVALID" || error.code === "EMPTY_MODEL_RESPONSE") {
+        markAttemptCooling.run(now() + 86400_000, fingerprint);
+        noteInvalid(group);
+      } else if (kind === "category_brief" && error.status !== 409 && error.status !== 429) {
+        // 保留简报既有的上游故障等待。预算、并发冲突等拒绝不得转为证据冷却。
+        markAttemptCooling.run(now() + 3600_000, fingerprint);
+      } else {
+        releaseAttempt.run(fingerprint);
+      }
+      throw error;
+    }
+  }
 
   return {
     run: (subject, action) => scope.run(subject, action),
@@ -309,20 +363,7 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
       }
       checkBudget(subject, 1, false, poolOf(subject));
     },
-    async briefAttempt(key, action) {
-      const fingerprint = hash(JSON.stringify([scope.getStore() ?? key[0], ...key.slice(1)]));
-      acquireBrief.immediate(fingerprint);
-      try {
-        const result = await action();
-        db.prepare("DELETE FROM background_brief_attempts WHERE fingerprint = ?").run(fingerprint);
-        return result;
-      } catch (error) {
-        // 无效输出需等内容变化或 24 小时；上游暂时故障至少间隔 1 小时。
-        const delay = error.code === "MODEL_OUTPUT_INVALID" || error.code === "EMPTY_MODEL_RESPONSE"
-          ? 86400_000 : 3600_000;
-        markAttemptCooling.run(now() + delay, fingerprint);
-        throw error;
-      }
-    },
+    briefAttempt: (key, action) => thoughtAttempt("category_brief", key, action),
+    relateAttempt: (key, action) => thoughtAttempt("semantic_relate", key, action),
   };
 }

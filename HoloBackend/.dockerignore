@@ -1,7 +1,11 @@
-node_modules
-npm-debug.log*
-.env
-.env.*
-!.env.example
-.DS_Store
-coverage
+# 镜像只需要依赖清单和源码。生产库、备份、环境配置与部署目录均不参与构建。
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!src/
+!src/**
+**/.env
+**/.env.*
+**/.DS_Store
+**/node_modules

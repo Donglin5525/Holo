@@ -41,6 +41,7 @@ import {
   injectServerPrompt,
   buildVisionExtractionMessages,
   buildVisionCaptureMessages,
+  buildVisionLineItemsMessages,
 } from "./prompts/serverPromptPolicy.js";
 import { buildDeterministicIntentCompletion } from "./intentResponseStabilizer.js";
 import { createEntitlementStore } from "./subscription/entitlementStore.js";
@@ -96,12 +97,15 @@ import {
 import { FOLLOWUP_LIMITS, organizationCapabilities } from "./thoughts/followupSchema.js";
 import { ORGANIZE_LIMITS } from "./thoughts/organizeSchema.js";
 import { extractJsonContent, normalizeUnderstanding, resolveVisionCapabilities } from "./vision/understandingContract.js";
+import { normalizeReceiptDetail } from "./vision/receiptLineItemsContract.js";
 import { normalizeCapture, resolveCaptureEnabledDomains } from "./vision/captureContract.js";
 import {
   VISION_CLOSING_REMINDER,
   visionCaptionLine,
   visionCustomCategoriesLine,
   visionLineItemsInstruction,
+  visionLineItemsProbeInstruction,
+  visionLineItemsContextSuffix,
   visionMultiImageInstruction,
 } from "./vision/visionPromptParts.js";
 
@@ -470,6 +474,7 @@ export function createApp(overrides = {}) {
     budgetStore: thoughtOrganizeBudgetStore,
     contentModeration,
     completionReplayCache,
+    backgroundCostGuard,
     // C2：证据编号试验的灰度开关位置（默认关闭）。开启条件与试验路径由 thoughts 模块实现，
     // 关闭时语义关联走原有校验路径；开关本身由 AI1 在这里接入。
     evidenceSpansEnabled: config.thoughtEvidenceSpans.enabled === true,
@@ -2141,7 +2146,12 @@ export function createApp(overrides = {}) {
           quotaReservation = null;
           throw quotaExceededError(reservation);
         }
-        quotaReservation = { ...quotaReservation, actionId: reservation.actionId, cost: reservation.cost };
+        // 方案 A 两阶段同 usageActionId 复用：已存在预留/已提交记录时不得再次扣分或误释放一阶段额度
+        if (reservation.duplicate === true) {
+          quotaReservation = null;
+        } else {
+          quotaReservation = { ...quotaReservation, actionId: reservation.actionId, cost: reservation.cost };
+        }
         context.header("X-Holo-Quota-Type", QUOTA_TYPES.vision);
       }
 
@@ -2209,10 +2219,12 @@ export function createApp(overrides = {}) {
       buildPromptMessages: ({ request, caption, images }) => {
         const captionLine = visionCaptionLine(caption);
         const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
-        const { allowReceiptLineItems } = resolveVisionCapabilities(request, {
+        const { allowReceiptLineItems, allowReceiptLineItemsAsync } = resolveVisionCapabilities(request, {
           personalTransferEnabled: config.visionPersonalTransfer.enabled,
         });
-        const lineItemsLine = visionLineItemsInstruction(allowReceiptLineItems);
+        const lineItemsLine = allowReceiptLineItems
+          ? visionLineItemsInstruction(true)
+          : visionLineItemsProbeInstruction(allowReceiptLineItemsAsync);
         const multiImageLine = visionMultiImageInstruction(images.length);
         const serverPrompt = buildVisionExtractionMessages([
           { type: "text", text: VISION_CLOSING_REMINDER },
@@ -2275,6 +2287,74 @@ export function createApp(overrides = {}) {
     }),
   );
 
+  // 购物小账明细专路（方案 A 二阶段异步拆解，2026-12-20）
+  // 共享一阶段 usageActionId 时不重复扣分；独立调用（如账单页事后补明细）正常按 1 次识图计费。
+  app.post("/v1/ai/vision/extract-line-items", (context) =>
+    handleVisionRoute(context, {
+      purpose: "vision_line_items",
+      buildPromptMessages: ({ request, caption, images }) => {
+        const captionLine = visionCaptionLine(caption);
+        const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
+        const contextSuffix = visionLineItemsContextSuffix({
+          paidTotal: request.paidTotal,
+          merchant: request.merchant,
+          imageCount: images.length,
+        });
+        const serverPrompt = buildVisionLineItemsMessages(
+          images.map((base64) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } })),
+        );
+        serverPrompt.messages[0].content[0].text += contextSuffix + captionLine + customCategoriesLine;
+        return serverPrompt;
+      },
+      handleOutput: ({ content, request, result, imageCount, finishLog, commitVisionQuota, releaseVisionQuota }) => {
+        let parsed;
+        try {
+          parsed = extractJsonContent(content);
+        } catch (error) {
+          finishLog({ status: "error", error: serializeError(error) });
+          throw new GatewayError(
+            "UPSTREAM_INVALID_RESPONSE",
+            "Vision line items model returned unparseable output",
+            502,
+          );
+        }
+        const paidTotalNum = Number(request.paidTotal);
+        const authoritativePaidTotal = Number.isFinite(paidTotalNum) && paidTotalNum > 0
+          ? paidTotalNum
+          : (parsed?.pt ?? parsed?.paidTotal);
+        const merchantFallback = typeof request.merchant === "string" && request.merchant.trim()
+          ? request.merchant.trim().slice(0, 120)
+          : null;
+        const receiptDetail = normalizeReceiptDetail(parsed, {
+          transactionAmount: authoritativePaidTotal,
+          transactionType: "expense",
+          isTransfer: false,
+          merchantFallback,
+        });
+        if (receiptDetail) {
+          commitVisionQuota();
+        } else {
+          releaseVisionQuota();
+        }
+        finishLog({
+          status: "success",
+          response: {
+            stage: "vision_line_items",
+            outcome: receiptDetail ? "extracted" : "empty",
+            imageCount,
+            itemCount: receiptDetail?.items?.length ?? 0,
+            allocationMode: receiptDetail?.allocationMode ?? null,
+          },
+          usage: result?.usage ?? null,
+        });
+        return context.json({
+          ok: true,
+          receiptDetail,
+        });
+      },
+    }),
+  );
+
   // 全能截图捕捉端点（2026-11-30：记账 + 任务待办 + 想法灵感 Schema v5）
   // 响应形状真源：captureContract.js + 本返回体；与 iOS HoloVisionCaptureService / VisionCaptureContractTests 对齐。
   app.post("/v1/ai/vision/capture", (context) =>
@@ -2285,10 +2365,12 @@ export function createApp(overrides = {}) {
         const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
         const enabledDomains = resolveCaptureEnabledDomains(request);
         const domainLine = `\n\n本次启用识别范围：${enabledDomains.join("、")}。`;
-        const { allowReceiptLineItems } = resolveVisionCapabilities(request, {
+        const { allowReceiptLineItems, allowReceiptLineItemsAsync } = resolveVisionCapabilities(request, {
           personalTransferEnabled: config.visionPersonalTransfer.enabled,
         });
-        const lineItemsLine = visionLineItemsInstruction(allowReceiptLineItems);
+        const lineItemsLine = allowReceiptLineItems
+          ? visionLineItemsInstruction(true)
+          : visionLineItemsProbeInstruction(allowReceiptLineItemsAsync);
         const multiImageLine = visionMultiImageInstruction(images.length);
         const serverPrompt = buildVisionCaptureMessages([
           { type: "text", text: VISION_CLOSING_REMINDER },
@@ -3601,7 +3683,7 @@ function quotaTypeForPurpose(purpose) {
   if (purpose === "goal_workshop") return null;
   // 截图识别（2026-09-09 拍板 3）：视觉抽取先不占会员池，独立限流桶 20/天兜量；
   // 上线后测算真实成本再定额度策略（遗留提醒已立项）。
-  if (purpose === "vision_extraction" || purpose === "vision_capture") return null;
+  if (purpose === "vision_extraction" || purpose === "vision_capture" || purpose === "vision_line_items") return null;
   // 「一个发现」两阶段（2026-10-23 实施包 §4.2）：后台自动批次，不占 chat/deepAnalysis
   // 等会员次数池（T21）；批次预算由 discovery_runs 的上海日键 UNIQUE 约束 + 后台金额预算控制。
   if (purpose === "discovery_candidate_v1" || purpose === "discovery_verify_v1") return null;

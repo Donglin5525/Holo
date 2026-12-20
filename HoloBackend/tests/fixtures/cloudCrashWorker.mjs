@@ -19,7 +19,8 @@ const encryptionKey = process.env.HOLO_TEST_KEY;
 const VALID_INSIGHT = JSON.stringify({
   title: "平稳的一周",
   summary: "这一周节奏平稳，记账和打卡都保持得不错。",
-  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。" }],
+  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。", evidence: [] }],
+  suggestedQuestions: [],
 });
 const die = () => process.kill(process.pid, "SIGKILL");
 

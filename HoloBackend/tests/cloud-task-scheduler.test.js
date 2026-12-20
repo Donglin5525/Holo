@@ -95,9 +95,9 @@ function seedReplay(store, deviceId) {
   return task;
 }
 
-function seedDigest(store, deviceId) {
-  const task = store.create({ deviceId, question: "replay_digest", taskType: "replay_digest" });
-  store.attachSnapshot({ id: task.id, snapshot: JSON.stringify({ tag: task.id, oldDigest: "合成旧摘要" }) });
+function seedDigest(store, deviceId, now = Date.now()) {
+  const task = store.create({ deviceId, question: "replay_digest", taskType: "replay_digest", now });
+  store.attachSnapshot({ id: task.id, now, snapshot: JSON.stringify({ tag: task.id, oldDigest: "合成旧摘要" }) });
   return task;
 }
 
@@ -782,4 +782,56 @@ test("执行中跨过 TTL 立即销毁输入和租约，恢复不再唤醒", asy
   assert.equal(events.filter(e => e.name === "expired").length, 1);
   assert.deepEqual(ledgerRows(id), []);
   assert.deepEqual(pushes, []);
+}));
+
+for (const count of [65, 200]) {
+  test(`P2 长队恢复：${count} 条同设备任务不挡住其他设备，新上传不插队`, async () => withTempDir(async (dir) => {
+    const db = openDb(dir, "fair");
+    const vendor = hangingVendor();
+    const { executor, store } = makeExecutor(db, { vendors: { qwen: vendor } });
+    const first = seedReplay(store, "A");
+    for (let i = 1; i < count; i++) seedReplay(store, "A");
+    const b = seedReplay(store, "B");
+    const c = seedReplay(store, "C");
+    executor.resume();
+    if (count === 200) executor.run(seedReplay(store, "new").id);
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(store.get(first.id).status, "running");
+      assert.equal(store.get(b.id).status, "running");
+      assert.equal(store.get(c.id).status, "queued");
+      assert.equal(executor.stats().running, 2);
+    } finally {
+      vendor.release();
+      await executor.shutdown({ timeoutMs: 1000 });
+      db.db.close();
+    }
+  }));
+}
+
+test("P2 持续上传不饿死已恢复的旧任务，同一设备维持先入先出", async () => withTempDir(async (dir) => {
+  const db = openDb(dir, "continuous");
+  const starts = [];
+  const clock = makeClock();
+  const vendor = {
+    async complete(request) {
+      starts.push(JSON.parse(request.messages.at(-1).content).tag);
+      if (starts.length <= 12) {
+        clock.advance(100);
+        executor.run(seedDigest(store, "fresh-" + starts.length, clock.now()).id);
+      }
+      return completion(VALID_DIGEST);
+    },
+  };
+  const { executor, store } = makeExecutor(db, { vendors: { qwen: vendor }, clock, extras: { scheduling: { maxConcurrent: 1 } } });
+  const first = seedDigest(store, "A", clock.now());
+  const second = seedDigest(store, "A", clock.now());
+  const other = seedDigest(store, "B", clock.now());
+  clock.advance(100);
+  executor.resume();
+  await executor.quiesce();
+  assert.deepEqual(starts.slice(0, 3), [first.id, other.id, second.id]);
+  assert.equal(new Set(starts).size, 15);
+  assert.equal(starts.length, 15);
+  db.db.close();
 }));

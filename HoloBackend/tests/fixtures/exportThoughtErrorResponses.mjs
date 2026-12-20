@@ -14,6 +14,8 @@ import { createErrorResponse, GatewayError } from "../../src/errors.js";
 import { createThoughtRequestGate, readThoughtRequestBody } from "../../src/thoughts/thoughtRequestGate.js";
 import { createThoughtOrganizeBudgetStore } from "../../src/thoughts/thoughtOrganizeBudgetStore.js";
 import { createSqliteUsageStore } from "../../src/usage/sqliteUsageStore.js";
+import { createBackgroundCostGuard } from "../../src/usage/backgroundCostGuard.js";
+import { loadConfig } from "../../src/config.js";
 import { createDatabase } from "../../src/db/database.js";
 
 /// 固定「现在」：分钟窗口结束于 09:07:00Z，与恢复时间的断言对齐
@@ -63,7 +65,7 @@ export async function buildThoughtErrorResponses() {
     usageStore: createSqliteUsageStore(database.db),
     now: () => FIXTURE_NOW.getTime(),
   });
-  const budgetStore = createThoughtOrganizeBudgetStore(database.db);
+  const budgetStore = createThoughtOrganizeBudgetStore(database.db, { now: () => FIXTURE_NOW.getTime() });
   const limits = { perMinute: 20, perDay: 0 };
   const admitError = (deviceId, body) => {
     const result = gate.admit({ kind: "category_brief", deviceId, body, limits });
@@ -122,6 +124,18 @@ export async function buildThoughtErrorResponses() {
     new GatewayError("BUDGET_EXCEEDED", "Daily semantic relate budget exceeded", 429, {
       resetAt: exceeded.resetAt, dailyBudgetCNY: 0, scope: "subject_day",
     }));
+
+  // 两种用途分别触发真守卫，确认第四个新输入拿到用途级暂停，不消费模型。
+  const guard = createBackgroundCostGuard(database.db, loadConfig().backgroundCost, () => FIXTURE_NOW.getTime());
+  for (const [kind, attempt] of [["semantic_relate", guard.relateAttempt], ["category_brief", guard.briefAttempt]]) {
+    for (let i = 0; i < 3; i++) {
+      await attempt(["fixture", i], async () => { throw new GatewayError("MODEL_OUTPUT_INVALID", "Invalid", 502); })
+        .catch(error => { if (error.code !== "MODEL_OUTPUT_INVALID") throw error; });
+    }
+    const blocked = await attempt(["fixture", 3], async () => null).catch(error => error);
+    if (blocked?.details?.scope !== kind) throw new Error("未按预期暂停想法整理用途");
+    await push("pause_" + kind, "backgroundCostGuard", "连续无效输出只暂停当前用途", blocked);
+  }
 
   // —— 只在业务层内部产生的错误，按 service 同一构造 ——
   const iso = "2026-12-20T16:00:00.000Z";

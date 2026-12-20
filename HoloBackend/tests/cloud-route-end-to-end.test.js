@@ -20,7 +20,8 @@ const QWEN = { provider: "qwen", model: "qwen3.7-flash", temperature: 0.3, maxTo
 const VALID_INSIGHT = JSON.stringify({
   title: "平稳的一周",
   summary: "这一周节奏平稳，记账和打卡都保持得不错。",
-  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。" }],
+  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。", evidence: [] }],
+  suggestedQuestions: [],
 });
 
 const HEADERS = { "content-type": "application/json", "x-holo-device-id": "device-e2e" };
@@ -199,4 +200,26 @@ test("网络断开不等于用户取消：上传连接断开、轮询请求被�
     assert.equal((await app.request(`/v1/ai/agent/cloud/${other.taskId}`, { method: "DELETE", headers: HEADERS })).status, 200);
     assert.equal((await app.request(`/v1/ai/agent/cloud/${other.taskId}`, { headers: HEADERS })).status, 404);
   });
+});
+
+test("P2 回执处置只认首次销毁，旧版与未知值不推断落库", async () => {
+  for (const outcome of ["persisted", "discarded", null, "other"]) {
+    const { app, db } = createWiredApp();
+    await withUpstream({ qwen: [okCompletion(VALID_INSIGHT)] }, async () => {
+      const id = await submitReplay(app);
+      assert.equal((await waitForTerminal(app, id)).status, "completed");
+      for (const value of [outcome, outcome === "persisted" ? "discarded" : "persisted"]) {
+        const headers = { ...HEADERS };
+        if (value) headers["x-holo-result-outcome"] = value;
+        const response = await app.request(`/v1/ai/agent/cloud/${id}/ack`, { method: "POST", headers });
+        assert.deepEqual(await response.json(), { ok: true });
+      }
+      const afterAck = await app.request(`/v1/ai/agent/cloud/${id}`, { headers: HEADERS });
+      assert.equal(afterAck.status, 200);
+      assert.equal((await afterAck.json()).result, undefined);
+      app.businessEvents.flush();
+      const names = db.prepare("SELECT name FROM business_events WHERE name IN ('acknowledged','persisted','discarded') ORDER BY name").all().map(r => r.name);
+      assert.deepEqual(names, ["acknowledged", ...(["persisted","discarded"].includes(outcome) ? [outcome] : [])]);
+    });
+  }
 });

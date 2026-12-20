@@ -1,4 +1,5 @@
 import { GatewayError } from "../errors.js";
+import { getPrompt } from "../prompts/promptRegistry.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
 import { completionReplayKey } from "../usage/completionReplayCache.js";
 import { validateRelateRequest, validateRelateModelOutput } from "./semanticRelateSchema.js";
@@ -56,6 +57,7 @@ export function createThoughtSemanticRelateService({
   adminLogStore,
   budgetStore,
   contentModeration,
+  backgroundCostGuard = null,
   completionReplayCache = null,
 }) {
   const moduleConfig = config.thoughtSemanticRelate;
@@ -90,17 +92,30 @@ export function createThoughtSemanticRelateService({
    * parsed 可由请求准入守卫预解析后传入（一次规范化），缺省时在此校验。
    * replaySubject 为重放隔离主体（账号级）；缺省回落到设备隔离。
    */
-  async function relate({ deviceId, subjectId, replaySubject = null, body, parsed: preParsed = null, clientSignal, onReplay }) {
+  async function relate(args) {
+    const { body } = args;
     // 类别规则层灰度闸（2026-11-16 方案 §4 A2/W1）：env 默认关闭。放在契约校验之前，
     // 关闭态下任何 schema 4 请求（无论字段是否合法）都拿到同一个稳定错误码；
     // schema 1/2/3 不读此开关，行为完全不变。
     if (body?.schemaVersion === 4 && !config.thoughtScopeRules?.enabled) {
       throw new GatewayError("THOUGHT_SCOPE_RULES_DISABLED", "Thought scope rules are disabled", 503);
     }
-    const parsed = preParsed ?? validateRelateRequest(body);
+    const parsed = args.parsed ?? validateRelateRequest(body);
+    const channel = routeFor(parsed.schemaVersion);
+    const execute = () => runRelate(args, parsed, channel);
+    if (!backgroundCostGuard) return execute();
+
+    // 以实际送审的目标、候选和版本为准，重建 operationId 或 textRevision 不重复付费。
+    const { route, promptPurpose } = channel;
+    const key = [args.subjectId, route.provider, route.model, promptPurpose, getPrompt(promptPurpose)?.version,
+      THOUGHT_REQUEST_RULES_VERSION, parsed.schemaVersion, parsed.engineVersion, parsed.target, parsed.candidates];
+    return backgroundCostGuard.relateAttempt(key, execute);
+  }
+
+  async function runRelate({ deviceId, subjectId, replaySubject = null, clientSignal, onReplay }, parsed, channel) {
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
     // 通道先于预留解析：路由或供应商缺失直接 503，不留下一笔永不结算的悬挂预留
-    const { purpose, promptPurpose, route, provider } = routeFor(parsed.schemaVersion);
+    const { purpose, promptPurpose, route, provider } = channel;
 
     const estimateInputChars =
       parsed.target.text.length

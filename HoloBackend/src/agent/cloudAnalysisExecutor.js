@@ -1408,6 +1408,7 @@ export function createCloudAnalysisExecutor({
       recordReplayStep("verify_facts", "running");
       verdict = checkInsightOutput(content);
       if (verdict.ok) {
+        content = verdict.output;
         recordReplayStep("verify_facts", "done", "回放内容与格式校验通过");
         note({ ...eventBase(ctx), name: "validated", stage: "cloud_period_replay" });
         break;

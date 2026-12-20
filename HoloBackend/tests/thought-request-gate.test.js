@@ -643,7 +643,7 @@ function buildTargetApp({
   const replayCache = withReplay ? createCompletionReplayCache({ now }) : null;
   const services = {
     brief: createThoughtCategoryBriefService({ config, providers: wrappedProviders, adminLogStore: null, budgetStore, contentModeration: null, backgroundCostGuard: guard, completionReplayCache: replayCache }),
-    relate: createThoughtSemanticRelateService({ config, providers: wrappedProviders, adminLogStore: null, budgetStore, contentModeration: null, completionReplayCache: replayCache }),
+    relate: createThoughtSemanticRelateService({ config, backgroundCostGuard: guard, providers: wrappedProviders, adminLogStore: null, budgetStore, contentModeration: null, completionReplayCache: replayCache }),
     insight: createThoughtTopicInsightService({ config, providers: wrappedProviders, adminLogStore: null, budgetStore, contentModeration: null, completionReplayCache: replayCache }),
   };
   const gate = createThoughtRequestGate({ usageStore, now, onRejected });
@@ -847,6 +847,94 @@ test("端到端：模型输出无效（502）不进成功缓存，重试重新�
   const retried = await s.post("/v1/thoughts/category-brief", briefBody({ topic: { title: "主题甲" }, operationId: "op-3", engineVersion: "thought_semantic_v3.3" }));
   assert.equal(retried.status, 200);
   assert.equal(s.seen.length, 2);
+});
+
+const BAD_RELATE = OK_RELATE.replace("今晚跑步五公里感觉配速稳了很多", "完全不同的正文");
+const BAD_BRIEF = OK_BRIEF.replace("片段0", "成员没有写过的内容");
+
+test("关联冷却越过重启，证据变化可重试，过期后只放行一次并重用成功结果", async () => {
+  let time = Date.now();
+  const s = buildTargetApp({ now: () => time, complete: () => completion(s.seen.length === 1 ? BAD_RELATE : OK_RELATE) });
+  const path = "/v1/thoughts/semantic-relate";
+  const post = (op, extra) => s.post(path, relateBody({ operationId: op, ...extra }));
+  assert.equal((await post("a")).status, 502);
+  const row = s.db.prepare("SELECT * FROM background_brief_attempts").get();
+  assert.equal(row.retry_at, time + 86400_000);
+  assert.match(row.fingerprint, /^[a-f0-9]{64}$/);
+  const afterRestart = createBackgroundCostGuard(s.db, loadConfig().backgroundCost, () => time);
+  // 重新创建守卫并接入同一服务，验证 SQLite 中的失败记录。
+  s.guard.relateAttempt = (key, action) => afterRestart.run(backgroundSubject("dev-1"), () => afterRestart.relateAttempt(key, action));
+  assert.equal((await post("b")).status, 429);
+  const candidates = relateBody().candidates;
+  candidates[0].title = "训练日志";
+  assert.equal((await post("c", { candidates })).status, 200);
+  assert.equal((await post("d")).status, 429);
+  time = row.retry_at;
+  assert.equal((await post("e")).status, 200);
+  assert.equal((await post("f")).headers.get("x-holo-replay"), "cache");
+  assert.equal(s.seen.length, 3);
+});
+
+for (const kind of ["semantic_relate", "category_brief"]) {
+  test(kind + "：不同输入连续失败暂停 15 分钟，其他用途和主体不受影响", async () => {
+    let time = Date.now();
+    const relate = kind === "semantic_relate";
+    const s = buildTargetApp({ now: () => time, complete: r =>
+      completion(r.purpose === "thought_semantic_relate_v1" ? BAD_RELATE : BAD_BRIEF) });
+    const send = (i, device = "dev-1") => s.post("/v1/thoughts/" + kind.replace("_", "-"),
+      relate ? relateBody({ operationId: "r" + i, target: { ref: "t", text: "跑步记录" + i } })
+        : briefBody({ operationId: "b" + i, topic: { title: "生活记录" + i } }), { "x-holo-device-id": device });
+    for (const i of [1, 2, 3]) {
+      time += 45_000;
+      assert.equal((await send(i)).status, 502);
+    }
+    const resetAt = time + 900_000;
+    time += 45_000;
+    const fourth = await send(4);
+    assert.equal(fourth.status, 429);
+    assert.deepEqual((await fourth.json()).error, { code: "BACKGROUND_RETRY_DEFERRED",
+      message: "这批内容暂时无法整理，已暂停重复尝试", scope: kind, resetAt: new Date(resetAt).toISOString() });
+    assert.equal(s.seen.length, 3);
+    assert.equal(s.db.prepare("SELECT COUNT(*) n FROM background_cost_calls").get().n, 3);
+    assert.equal((await send(5, "dev-2")).status, 502);
+    assert.equal((await (relate ? s.post("/v1/thoughts/category-brief", briefBody())
+      : s.post("/v1/thoughts/semantic-relate", relateBody()))).status, 502);
+    time = resetAt;
+    assert.equal((await send(4)).status, 502);
+  });
+}
+
+test("关联同证据在途只发一份，晚到失败不能冲掉刚进入的暂停", async () => {
+  let release;
+  const pending = new Promise(resolve => { release = () => resolve(completion(BAD_RELATE)); });
+  const s = buildTargetApp({ complete: () => s.seen.length === 1 ? pending : completion(BAD_RELATE) });
+  const send = i => s.post("/v1/thoughts/semantic-relate", relateBody({
+    operationId: "op-" + i, target: { ref: "t1", text: "跑步记录" + i },
+  }));
+  const slow = send(1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await send(1)).status, 409);
+  for (const i of [2, 3, 4]) assert.equal((await send(i)).status, 502);
+  release();
+  assert.equal((await slow).status, 502);
+  assert.equal((await send(5)).status, 429);
+  assert.equal(s.seen.length, 4);
+});
+
+test("一次成功或超过五分钟打断连续失败，旧证据仍冷却", async () => {
+  let time = Date.now();
+  const s = buildTargetApp({ now: () => time, complete: r => {
+    assert.ok(r.messages[0].content.startsWith("你是 Holo 归档类别理解器"));
+    assert.match(r.messages[0].content, /逐条按 ref 回查/);
+    return completion(s.seen.length === 3 ? OK_BRIEF : BAD_BRIEF);
+  } });
+  const send = i => s.post("/v1/thoughts/category-brief", briefBody({ operationId: "b" + i, topic: { title: "生活" + i } }));
+  for (const i of [1, 2, 3, 4, 5, 6]) {
+    if (i === 6) time += 301_000;
+    assert.equal((await send(i)).status, i === 3 ? 200 : 502);
+  }
+  assert.equal((await send(1)).status, 429);
+  assert.equal(s.seen.length, 6);
 });
 
 test("端到端：客户端断开不中断上游，结果留给重试命中", async () => {

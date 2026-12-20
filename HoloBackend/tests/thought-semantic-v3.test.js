@@ -199,6 +199,37 @@ test("端到端：模型输出 malformed 返回 502 且不二次调用", async (
   assert.equal(log.completion_tokens, 30);
 });
 
+test("线上同型 schema 3：连续四次换请求号，只为首次无法回源的关联付费", async () => {
+  let calls = 0;
+  const { app, db } = makeApp({
+    providerOverrides: stubProvider(({ messages }) => {
+      calls++;
+      assert.ok(messages[0].content.startsWith("你是 Holo 想法主题关联判断器"));
+      assert.match(messages[0].content, /target\.text/);
+      return stubCompletion(JSON.stringify({ decisions: [
+        { candidateRef: "P0", relation: "same_thread", quote: "跑了十公里", sharedSubject: "跑步",
+          representativeRef: "R1", representativeQuote: "备战半马" },
+        { candidateRef: "P1", relation: "none" },
+      ] }));
+    }),
+    routes: stubRoutes(),
+  });
+  const body = relateBody({ schemaVersion: 3 });
+  for (let i = 0; i < 4; i++) {
+    const response = await postRelate(app, { ...body, operationId: "op-" + i, textRevision: "rev-" + i });
+    const { error } = await response.json();
+    assert.equal(response.status, i ? 429 : 502);
+    assert.equal(error.code, i ? "BACKGROUND_RETRY_DEFERRED" : "MODEL_OUTPUT_INVALID");
+    if (i) assert.ok(Date.parse(error.resetAt) > Date.now() + 23 * 3600_000);
+  }
+  assert.equal(calls, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM background_cost_calls").get().n, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM thought_organize_operations").get().n, 1);
+  const log = db.prepare("SELECT error_message,prompt_version FROM ai_call_logs").get();
+  assert.equal(JSON.parse(log.error_message).code, "MODEL_OUTPUT_INVALID/quote_not_verbatim");
+  assert.equal(log.prompt_version, 3);
+});
+
 test("端到端：非 mock provider 且隐私路由未核实返回 503", async () => {
   const { app } = makeApp({
     thoughtSemanticRelate: { privacyVerified: false },

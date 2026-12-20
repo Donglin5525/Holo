@@ -128,6 +128,16 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
       AND (next_run_at_ms IS NULL OR next_run_at_ms <= ?)
     ORDER BY created_at_ms ASC LIMIT ?
   `) : null;
+  // 每台设备只返回最早到期的一条。缺失快照的旧队列行同样送到执行器，按原有失败路径终结。
+  const deviceHeadsStmt = db.prepare(`
+    SELECT id, device_id, created_at_ms FROM (
+      SELECT id, device_id, created_at_ms, rowid AS position,
+        ROW_NUMBER() OVER (PARTITION BY device_id ORDER BY created_at_ms, rowid) AS seq
+      FROM agent_cloud_analysis_tasks
+      WHERE status = 'queued' AND expires_at_ms > @now
+        ${hasSchedulingColumns ? "AND (next_run_at_ms IS NULL OR next_run_at_ms <= @now)" : ""}
+    ) WHERE seq = 1 ORDER BY created_at_ms, position
+  `);
   const nextRunnableAtStmt = hasSchedulingColumns ? db.prepare(`
     SELECT MIN(next_run_at_ms) AS at FROM agent_cloud_analysis_tasks
     WHERE status = 'queued' AND next_run_at_ms > ?
@@ -198,7 +208,7 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
   const destroyResultStmt = db.prepare(`
     UPDATE agent_cloud_analysis_tasks
     SET result_ciphertext = NULL
-    WHERE id = ?
+    WHERE id = ? AND status = 'completed' AND result_ciphertext IS NOT NULL
   `);
   const deleteStmt = db.prepare(`
     DELETE FROM agent_cloud_analysis_tasks WHERE id = ?
@@ -327,6 +337,10 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
     },
 
     /** 当前可领取的排队任务（含第 51 条以后），按等待年龄升序 */
+    runnableDeviceHeads(now) {
+      return deviceHeadsStmt.all({ now });
+    },
+
     listRunnable({ now = Date.now(), limit = 50 } = {}) {
       if (!listRunnableStmt) return listQueuedStmt.all(limit).map((row) => ({ id: row.id }));
       return listRunnableStmt.all(now, now, limit);
@@ -517,7 +531,7 @@ export function createCloudAnalysisTaskStore(db, { encryptionKey } = {}) {
      * 清理，冷启动恢复轮询可再次领取（幂等，同结果多领一次无损失）。
      */
     consumeResult(id) {
-      destroyResultStmt.run(id);
+      return destroyResultStmt.run(id).changes === 1;
     },
 
     /** 结果是否仍在（未被确认销毁）——领取与确认分离后的中间态 */
