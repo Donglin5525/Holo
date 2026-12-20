@@ -44,22 +44,77 @@ final class ReceiptBookingCoordinator {
         caption: String?,
         operationID: UUID = UUID()
     ) async throws -> VisionPreparation {
+        try await prepareVisionExtraction(
+            rawImages: [rawImageData],
+            caption: caption,
+            operationID: operationID
+        )
+    }
+
+    /// 聊天图片入口（支持 1~4 张连续小票或超长图自动切片合单，仅算 1 次识图）。
+    func prepareVisionExtraction(
+        rawImages: [Data],
+        caption: String?,
+        operationID: UUID = UUID()
+    ) async throws -> VisionPreparation {
+        let jpegs = await HoloVisionImagePipeline.preparedVisionJPEGPayloadsInBackground(from: rawImages)
+        return try await prepareVisionExtractionInternal(
+            rawImages: rawImages,
+            precompressedJPEGs: jpegs,
+            caption: caption,
+            operationID: operationID,
+            fastAsyncMode: false,
+            usageActionId: nil
+        )
+    }
+
+    /// 方案 A 一阶段快速抽取（仅返回主账单 + hasLineItems 探针，供二阶段异步拆解复用同批 JPEG 与 usageActionId）。
+    func prepareFastVisionExtraction(
+        rawImages: [Data],
+        precompressedJPEGs: [Data],
+        caption: String?,
+        operationID: UUID = UUID(),
+        usageActionId: String
+    ) async throws -> VisionPreparation {
+        try await prepareVisionExtractionInternal(
+            rawImages: rawImages,
+            precompressedJPEGs: precompressedJPEGs,
+            caption: caption,
+            operationID: operationID,
+            fastAsyncMode: true,
+            usageActionId: usageActionId
+        )
+    }
+
+    private func prepareVisionExtractionInternal(
+        rawImages: [Data],
+        precompressedJPEGs jpegs: [Data],
+        caption: String?,
+        operationID: UUID,
+        fastAsyncMode: Bool,
+        usageActionId: String?
+    ) async throws -> VisionPreparation {
         // 产品埋点：识图记账漏斗上游（聊天图片入口；成功侧由 bill_created source=ai 承接）
         HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": ReceiptBookingSource.chat.rawValue, "operation": HoloProductAnalytics.operationKey(operationID)])
-        // 压缩+摘要先行（后台线程）：规范化 JPEG 同时作为上传与幂等基准，
-        // 上传复用同一产物（聊天路径原来 extract 内部再压一遍，同图压两次全占主线程）
-        let jpeg = await HoloVisionImagePipeline.compressedJPEGInBackground(from: rawImageData)
-        let sourceKey = jpeg.map { ReceiptBookingIdempotency.sourceKey(forNormalizedJPEG: $0) } ?? ""
+        let sourceKey = jpegs.first.map { ReceiptBookingIdempotency.sourceKey(forNormalizedJPEG: $0) } ?? ""
         let outcome: HoloVisionExtractionService.ExtractionOutcome
         do {
-            outcome = try await HoloVisionExtractionService.shared.extract(
-                rawImageData: rawImageData,
-                caption: caption,
-                precompressedJPEG: jpeg
-            )
+            if fastAsyncMode, let usageActionId {
+                outcome = try await HoloVisionExtractionService.shared.extractFastMainBill(
+                    rawImages: rawImages,
+                    caption: caption,
+                    precompressedJPEGs: jpegs.isEmpty ? nil : jpegs,
+                    usageActionId: usageActionId
+                )
+            } else {
+                outcome = try await HoloVisionExtractionService.shared.extract(
+                    rawImages: rawImages,
+                    caption: caption,
+                    precompressedJPEGs: jpegs.isEmpty ? nil : jpegs,
+                    usageActionId: usageActionId
+                )
+            }
         } catch {
-            // 产品埋点：聊天入口识图漏斗终点（成功侧由 bill_created 承接）；
-            // 取消（用户停止/任务被杀）与失败按既有错误分类器区分
             Self.trackBookingOutcome(id: operationID, step: "extract", error: error)
             throw error
         }
@@ -426,11 +481,8 @@ final class ReceiptBookingCoordinator {
         let dateInferred = tx.date == nil
 
         let names = repo.resolveCategoryNames(from: finalCategory)
-        let tagSnapshot = FinanceTagRepository.loadCachedCatalogSnapshot()
-        let autoMatchedTags = FinanceTagMatcher.matchExistingTags(
-            in: [understanding.merchant, note, tx.transfer?.counterparty, request.caption],
-            catalog: tagSnapshot
-        ).map(\.name)
+        // 自动落账不带标签（2026-12-19 东林口径）：无人确认就自动带上的标签最容易误伤；
+        // 识别结果只在复核页以虚线胶囊提示，由用户点了才带上
         let draft = ResolvedTransactionDraft(
             itemKey: itemKey,
             amount: Self.decimal(from: tx.amount),
@@ -459,7 +511,8 @@ final class ReceiptBookingCoordinator {
             sourceKey: sourceKey,
             schemaVersion: understanding.schemaVersion ?? 1,
             aiCandidate: note ?? tx.categoryCandidate,
-            tags: autoMatchedTags
+            tags: [],
+            receiptDetail: tx.receiptDetail
         )
 
         do {

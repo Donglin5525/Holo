@@ -64,6 +64,21 @@ class FinanceAnalysisState: ObservableObject {
     /// 下钻选中的一级分类（用于类别 Tab 下钻）
     @Published var selectedTopCategory: Category?
 
+    /// 一期 M3：分类统计是否按购物小账拆类（默认开；仅当本期存在小账时露出切换）
+    @Published var useLineItemCategorySplit: Bool = {
+        if UserDefaults.standard.object(forKey: "finance.analysis.useLineItemSplit") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "finance.analysis.useLineItemSplit")
+    }() {
+        didSet {
+            UserDefaults.standard.set(useLineItemCategorySplit, forKey: "finance.analysis.useLineItemSplit")
+        }
+    }
+
+    /// 一期 M3：当前周期内是否存在挂购物小账的支出记录
+    @Published var hasLineItemTransactionsInPeriod: Bool = false
+
     /// 下钻后的二级分类聚合
     @Published var drillDownAggregations: [CategoryAggregation] = []
 
@@ -320,12 +335,13 @@ class FinanceAnalysisState: ObservableObject {
                 initialBalance: balanceAtStart
             )
 
-            // 计算分类聚合（同全局筛选口径）
+            // 计算分类聚合（同全局筛选口径；一期 M3：支出侧支持按购物小账拆类）
+            let hasLineItems = await repository.hasLineItemTransactions(from: start, to: end, scope: scope)
             let expenseAggregations = try await repository.getTopLevelCategoryAggregations(
-                from: start, to: end, type: .expense, scope: scope
+                from: start, to: end, type: .expense, scope: scope, useLineItems: useLineItemCategorySplit
             )
             let incomeAggregations = try await repository.getTopLevelCategoryAggregations(
-                from: start, to: end, type: .income, scope: scope
+                from: start, to: end, type: .income, scope: scope, useLineItems: false
             )
 
             // 项目/账户页签列表数据（受全局筛选约束）
@@ -363,6 +379,7 @@ class FinanceAnalysisState: ObservableObject {
             yearComparisonPoints = comparisonPoints
             expenseCategoryAggregations = expenseAggregations
             incomeCategoryAggregations = incomeAggregations
+            hasLineItemTransactionsInPeriod = hasLineItems
             periodSummary = summary
             accountAggregations = accountRankings
             financeProjectAggregations = projectRankings
@@ -458,7 +475,7 @@ class FinanceAnalysisState: ObservableObject {
     }
 
     /// 类别页签下钻/弹窗取数应带的筛选范围（跟随全局筛选）
-    private var categoryScope: StatisticsScope {
+    var categoryScope: StatisticsScope {
         globalFilter.statisticsScope
     }
 
@@ -580,7 +597,8 @@ class FinanceAnalysisState: ObservableObject {
                     parentId: category.id,
                     from: start,
                     to: end,
-                    scope: scope
+                    scope: scope,
+                    useLineItems: useLineItemCategorySplit
                 )
             } catch {
                     logger.error("下钻加载失败: \(error)")
@@ -602,7 +620,8 @@ class FinanceAnalysisState: ObservableObject {
             parentId: category.id,
             from: start,
             to: end,
-            scope: categoryScope
+            scope: categoryScope,
+            useLineItems: useLineItemCategorySplit
         )) ?? []
     }
 

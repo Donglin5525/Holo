@@ -198,6 +198,8 @@ struct TransactionRowView: View {
     var preloadedRefundTotal: Decimal?? = nil
     /// 父列表已批量预取转账记录时直接传入（nil = 行内按需查库；.some(record) = 已预取，消除 body 重复查库）
     var preloadedTransferRecord: FinanceRepository.TransferRecord?? = nil
+    /// 一期 M3：父列表预取的购物小账件数（nil / 0 时不显示任何标识，零高度变动）
+    var preloadedLineItemCount: Int? = nil
     /// 定位高亮（2026-12-02）：搜索「跳当日」/长按退款「查看原消费」的落点行。
     /// 左侧朱砂竖标 + 暖色浅底，与双栏选中态（主色浅底）互斥——选中是用户主动点，定位是系统引导
     var isLocateHighlighted: Bool = false
@@ -392,6 +394,14 @@ struct TransactionRowView: View {
                             .foregroundColor(.holoToolTextSecondary)
                             .lineLimit(1)
                     } else {
+                        // 一期 M3：带购物小账的账单在副标题克制追加件数（普通账单零显示）
+                        if let itemCount = preloadedLineItemCount, itemCount > 0 {
+                            Text(String(localized: "含 \(itemCount) 件明细"))
+                                .font(subtitleFont)
+                                .foregroundColor(.holoToolInfo)
+                                .lineLimit(1)
+                        }
+
                         // 副标题：有备注显示备注，无备注不显示副标题
                         if hasRemark, let remark = transaction.remark {
                             Text(remark)

@@ -391,4 +391,18 @@ final class VisionCaptureContractTests: XCTestCase {
         XCTAssertEqual(rejected.capture.captureIntent, "reject")
         XCTAssertEqual(rejected.capture.rejectReason, "这张截图里没有可识别的账单、待办或想法内容")
     }
+
+    // MARK: - 一期 M1（2026-12-20）：全能截图捕捉透传购物小账明细（字面量来自后端 normalizeCapture 实测输出原文）
+
+    func testDecodeCaptureReceiptDetailVerbatimFromBackend() throws {
+        let json = """
+        {"ok":true,"capture":{"schemaVersion":5,"captureIntent":"bill","imageType":"receipt","confidence":0.95,"rejectReason":null,"billing":{"paymentStatus":"completed","paymentStatusOriginalText":"支付成功","currency":"CNY","merchant":"山姆会员店","paidAt":"2026-12-20","paymentChannel":"招商信用卡","amountOriginalText":"¥48.80","transactions":[{"type":"expense","amount":48.8,"originalAmount":null,"refundedAmount":null,"note":"山姆会员店","date":"2026-12-20","amountOriginalText":"¥48.80","paymentChannel":"招商信用卡","confidence":{"amount":0.99,"direction":0.99,"paymentStatus":0.98,"date":0.95,"merchant":0.96,"paymentChannel":0.97},"categoryCandidate":"山姆会员店","normalizedCategoryCandidate":"超市","semanticCategoryHint":"购物","transfer":null,"receiptDetail":{"merchant":"山姆会员店","listTotal":48.8,"shippingFee":0,"discountTotal":0,"paidTotal":48.8,"allocationMode":"exact","residualAmount":0,"warningReason":null,"items":[{"index":0,"rawName":"MM鲜牛奶","normalizedName":"鲜牛奶","brand":null,"specText":"2L","standardAmount":2000,"standardUnit":"ml","quantity":1,"listAmount":22.9,"paidAmount":22.9,"unitPricePerStandard":11.45,"unitPriceLabel":"¥11.45/L","categoryCandidate":"鲜牛奶","normalizedCategoryCandidate":null,"semanticCategoryHint":null,"attributeTags":["fresh_dairy"],"needsReview":false,"reviewHint":null},{"index":1,"rawName":"可生食鲜鸡蛋","normalizedName":"鲜鸡蛋","brand":null,"specText":"30枚","standardAmount":30,"standardUnit":"pcs","quantity":1,"listAmount":25.9,"paidAmount":25.9,"unitPricePerStandard":0.86,"unitPriceLabel":"¥0.86/枚","categoryCandidate":"鲜鸡蛋","normalizedCategoryCandidate":null,"semanticCategoryHint":null,"attributeTags":["egg_tofu"],"needsReview":false,"reviewHint":null}]}}]},"tasks":[],"thought":null},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v2"}}
+        """
+        let response = try decoder.decode(HoloVisionCaptureResponse.self, from: Data(json.utf8))
+        let detail = try XCTUnwrap(response.capture.billing.transactions.first?.receiptDetail)
+        XCTAssertEqual(detail.allocationMode, "exact")
+        XCTAssertEqual(detail.items.count, 2)
+        XCTAssertEqual(detail.items[0].unitPriceLabel, "¥11.45/L")
+        XCTAssertEqual(detail.items[1].unitPriceLabel, "¥0.86/枚")
+    }
 }

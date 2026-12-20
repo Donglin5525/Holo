@@ -112,10 +112,48 @@ final class VisionExtractionContractTests: XCTestCase {
         let request = HoloVisionExtractionRequest(image: "<jpeg>", text: nil)
         let data = try JSONEncoder().encode(request)
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
-        XCTAssertTrue(json.contains("\"capabilities\":[\"personal_transfer\"]"),
-                      "新版客户端必须声明 personal_transfer 能力（老后端忽略未知字段）")
+        XCTAssertTrue(json.contains("\"capabilities\":[\"personal_transfer\",\"receipt_line_items\"]"),
+                      "新版客户端必须声明 personal_transfer 与 receipt_line_items 能力（老后端忽略未知字段）")
+        XCTAssertFalse(json.contains("\"images\""), "可选 images 为 nil 时不出现（兼容老单图请求）")
         XCTAssertFalse(json.contains("\"text\""), "可选 text 为 nil 时不出现（既有行为不变）")
         XCTAssertFalse(json.contains("\"customCategoriesHint\""), "无自定义分类时不得编码 customCategoriesHint 键")
+    }
+
+    // MARK: - 一期 M1（2026-12-20）：购物小账明细跨端契约（字面量来自后端 normalizeUnderstanding 实测输出原文）
+
+    func testProportionalReceiptDetailDecodesVerbatimFromBackend() throws {
+        let payload = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"receipt","confidence":0.96,"paymentStatus":"completed","paymentStatusOriginalText":"支付成功","summary":"山姆会员店采购","merchant":"山姆会员店","paidAt":"2026-12-20","paymentChannel":"招商信用卡","currency":"CNY","amountOriginalText":"¥312.90","items":[],"transactions":[{"type":"expense","amount":312.9,"originalAmount":null,"refundedAmount":null,"note":"山姆会员店","date":"2026-12-20","amountOriginalText":"¥312.90","paymentChannel":"招商信用卡","confidence":{"amount":0.99,"direction":0.99,"paymentStatus":0.98,"date":0.95,"merchant":0.97,"paymentChannel":0.95},"categoryCandidate":"山姆会员店","normalizedCategoryCandidate":"超市","semanticCategoryHint":"购物","transfer":null,"receiptDetail":{"merchant":"山姆会员店","listTotal":367.9,"shippingFee":10,"discountTotal":65,"paidTotal":312.9,"allocationMode":"proportional","residualAmount":0,"warningReason":null,"items":[{"index":0,"rawName":"MM鲜牛奶 2L","normalizedName":"鲜牛奶","brand":"Member's Mark","specText":"2L","standardAmount":2000,"standardUnit":"ml","quantity":1,"listAmount":24.9,"paidAmount":21.18,"unitPricePerStandard":10.59,"unitPriceLabel":"¥10.59/L","categoryCandidate":"牛奶","normalizedCategoryCandidate":"饮品","semanticCategoryHint":"餐饮","attributeTags":["fresh_dairy"],"needsReview":false,"reviewHint":null},{"index":1,"rawName":"谷饲眼肉牛排 1.2kg","normalizedName":"眼肉牛排","brand":null,"specText":"1.2kg","standardAmount":1200,"standardUnit":"g","quantity":1,"listAmount":142,"paidAmount":120.77,"unitPricePerStandard":100.64,"unitPriceLabel":"¥100.64/kg","categoryCandidate":"牛肉","normalizedCategoryCandidate":"买菜","semanticCategoryHint":"购物","attributeTags":["fresh_meat_seafood"],"needsReview":false,"reviewHint":null},{"index":2,"rawName":"进口混合坚果","normalizedName":"混合坚果","brand":null,"specText":null,"standardAmount":null,"standardUnit":null,"quantity":1,"listAmount":72,"paidAmount":61.24,"unitPricePerStandard":null,"unitPriceLabel":null,"categoryCandidate":"坚果","normalizedCategoryCandidate":"零食","semanticCategoryHint":"餐饮","attributeTags":["snack_savory"],"needsReview":true,"reviewHint":"规格待核对"},{"index":3,"rawName":"智利车厘子 2.5kg","normalizedName":"车厘子","brand":null,"specText":"2.5kg","standardAmount":2500,"standardUnit":"g","quantity":1,"listAmount":129,"paidAmount":109.71,"unitPricePerStandard":43.88,"unitPriceLabel":"¥43.88/kg","categoryCandidate":"车厘子","normalizedCategoryCandidate":"水果","semanticCategoryHint":"餐饮","attributeTags":["fresh_produce"],"needsReview":false,"reviewHint":null}]}}],"rejectReason":null},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v1"}}
+        """
+        let r = try decode(payload)
+        let detail = try XCTUnwrap(r.understanding.transactions.first?.receiptDetail)
+        XCTAssertEqual(detail.allocationMode, "proportional")
+        XCTAssertEqual(detail.shippingFee, 10)
+        XCTAssertEqual(detail.discountTotal, 65)
+        XCTAssertEqual(detail.paidTotal, 312.9)
+        XCTAssertEqual(detail.residualAmount, 0)
+        XCTAssertNil(detail.warningReason)
+        XCTAssertEqual(detail.items.count, 4)
+        XCTAssertEqual(detail.items[0].brand, "Member's Mark")
+        XCTAssertEqual(detail.items[0].unitPriceLabel, "¥10.59/L")
+        XCTAssertEqual(detail.items[0].attributeTags, ["fresh_dairy"])
+        XCTAssertTrue(detail.items[2].needsReview)
+        XCTAssertEqual(detail.items[2].reviewHint, "规格待核对")
+        let sumPaid = detail.items.reduce(0.0) { $0 + $1.paidAmount }
+        XCTAssertEqual(sumPaid, 312.9, accuracy: 0.001)
+    }
+
+    func testPartialResidualReceiptDetailDecodesVerbatimFromBackend() throws {
+        let payload = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"receipt","confidence":0.92,"paymentStatus":"completed","paymentStatusOriginalText":"支付成功","summary":"山姆会员店采购","merchant":"山姆会员店","paidAt":"2026-12-20","paymentChannel":"招商信用卡","currency":"CNY","amountOriginalText":"¥800.00","items":[],"transactions":[{"type":"expense","amount":800,"originalAmount":null,"refundedAmount":null,"note":"山姆会员店","date":"2026-12-20","amountOriginalText":"¥800.00","paymentChannel":"招商信用卡","confidence":{"amount":0.98,"direction":0.99,"paymentStatus":0.98,"date":0.95,"merchant":0.96,"paymentChannel":0.95},"categoryCandidate":"山姆会员店","normalizedCategoryCandidate":"超市","semanticCategoryHint":"购物","transfer":null,"receiptDetail":{"merchant":"山姆会员店","listTotal":50,"shippingFee":0,"discountTotal":0,"paidTotal":800,"allocationMode":"partial_with_residual","residualAmount":750,"warningReason":"小票可能有部分商品未拍全或未看清，差额已单独记为未识别金额","items":[{"index":0,"rawName":"MM鲜牛奶","normalizedName":"鲜牛奶","brand":null,"specText":"2L","standardAmount":2000,"standardUnit":"ml","quantity":1,"listAmount":20,"paidAmount":20,"unitPricePerStandard":10,"unitPriceLabel":"¥10.00/L","categoryCandidate":"鲜牛奶","normalizedCategoryCandidate":null,"semanticCategoryHint":null,"attributeTags":["fresh_dairy"],"needsReview":false,"reviewHint":null},{"index":1,"rawName":"可生食鲜鸡蛋","normalizedName":"鲜鸡蛋","brand":null,"specText":"30枚","standardAmount":30,"standardUnit":"pcs","quantity":1,"listAmount":30,"paidAmount":30,"unitPricePerStandard":1,"unitPriceLabel":"¥1.00/枚","categoryCandidate":"鲜鸡蛋","normalizedCategoryCandidate":null,"semanticCategoryHint":null,"attributeTags":["egg_tofu"],"needsReview":false,"reviewHint":null}]}}],"rejectReason":null},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v1"}}
+        """
+        let r = try decode(payload)
+        let detail = try XCTUnwrap(r.understanding.transactions.first?.receiptDetail)
+        XCTAssertEqual(detail.allocationMode, "partial_with_residual")
+        XCTAssertEqual(detail.residualAmount, 750)
+        XCTAssertEqual(detail.warningReason, "小票可能有部分商品未拍全或未看清，差额已单独记为未识别金额")
+        XCTAssertEqual(detail.items[0].paidAmount, 20)
+        XCTAssertEqual(detail.items[1].unitPriceLabel, "¥1.00/枚")
     }
 
     func testRequestEncodesCustomCategoriesHintWhenPresent() throws {
@@ -174,5 +212,26 @@ final class VisionExtractionContractTests: XCTestCase {
         XCTAssertNotNil(tree)
         XCTAssertTrue(tree?.contains("爱好（") == true, "自定义一级分类必须保留")
         XCTAssertTrue(tree?.contains("黑胶唱片") == true, "超过 200 时与当前输入沾边的冷门二级分类必须被智能召回")
+    }
+
+    func testFastProbeAndLineItemsResponseDecodeAndRoundTrip() throws {
+        let probeJSON = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"receipt","confidence":0.95,"paymentStatus":"completed","paymentStatusOriginalText":"支付成功","summary":"山姆采购","merchant":"山姆会员店","paidAt":"2026-12-20","paymentChannel":"招商银行","currency":"CNY","amountOriginalText":"¥48.80","items":[],"hasLineItems":true,"transactions":[{"type":"expense","amount":48.8,"note":"山姆会员店","date":"2026-12-20","amountOriginalText":"¥48.80","paymentChannel":"招商银行","confidence":{"amount":0.98,"direction":0.98,"paymentStatus":0.96,"date":0.95,"merchant":0.95,"paymentChannel":0.95},"categoryCandidate":"山姆会员店","normalizedCategoryCandidate":"超市","semanticCategoryHint":"购物","transfer":null}],"rejectReason":null},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v1"}}
+        """
+        let probe = try decode(probeJSON)
+        XCTAssertEqual(probe.understanding.hasLineItems, true)
+        XCTAssertNil(probe.understanding.transactions.first?.receiptDetail)
+
+        let lineItemsJSON = """
+        {"ok":true,"receiptDetail":{"merchant":"山姆会员店","listTotal":48.8,"shippingFee":0,"discountTotal":0,"paidTotal":48.8,"allocationMode":"exact","residualAmount":0,"warningReason":null,"items":[{"index":0,"rawName":"MM鲜牛奶","normalizedName":"鲜牛奶","brand":"MM","specText":"2L","standardAmount":2000,"standardUnit":"ml","quantity":1,"listAmount":22.9,"paidAmount":22.9,"unitPricePerStandard":11.45,"unitPriceLabel":"¥11.45/L","categoryCandidate":"乳品","normalizedCategoryCandidate":"乳品","semanticCategoryHint":"餐饮","attributeTags":["fresh_dairy"],"needsReview":false,"reviewHint":null},{"index":1,"rawName":"可生食鲜鸡蛋","normalizedName":"鲜鸡蛋","brand":null,"specText":"30枚","standardAmount":30,"standardUnit":"pcs","quantity":1,"listAmount":25.9,"paidAmount":25.9,"unitPricePerStandard":0.86,"unitPriceLabel":"¥0.86/枚","categoryCandidate":"蛋豆","normalizedCategoryCandidate":"蛋豆","semanticCategoryHint":"餐饮","attributeTags":["egg_tofu"],"needsReview":false,"reviewHint":null}]}}
+        """
+        let lineResp = try JSONDecoder().decode(HoloVisionLineItemsResponse.self, from: XCTUnwrap(lineItemsJSON.data(using: .utf8)))
+        XCTAssertTrue(lineResp.ok)
+        var detail = try XCTUnwrap(lineResp.receiptDetail)
+        XCTAssertEqual(detail.items.count, 2)
+        let overrideID = UUID()
+        detail.items[0].userSelectedCategoryId = overrideID
+        let roundTrip = try JSONDecoder().decode(HoloVisionReceiptDetail.self, from: JSONEncoder().encode(detail))
+        XCTAssertEqual(roundTrip.items[0].userSelectedCategoryId, overrideID, "确认前改选分类 ID 必须在草稿落盘后完整保留")
     }
 }

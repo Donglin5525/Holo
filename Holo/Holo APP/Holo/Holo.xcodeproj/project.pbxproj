@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A76B72CDE25ECEB77D3139C0 /* Models/TransactionLineItemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */; };
 		A4008492C86FCB2BCF7D148A /* Models/ReplayDeliveryBackendFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */; };
 		07E8C1244A9210FB259D9CBE /* Models/ReplayDeliveryContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */; };
 		3F2993AAB299AE6043CAF015 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A914FA6BE6C83E7446F1720 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift */; };
@@ -388,6 +389,7 @@
 		A1E11000000000000000000006 /* HoloTaskExecutionStep+CoreDataClass.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E11000000000000000000005 /* HoloTaskExecutionStep+CoreDataClass.swift */; };
 		A1E11000000000000000000008 /* HoloTaskExecutionReceipt+CoreDataClass.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E11000000000000000000007 /* HoloTaskExecutionReceipt+CoreDataClass.swift */; };
 		A1E5C73B9F2D8A6E4C0B7D32 /* HealthNightVitalsMatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7B2E94AC5F1D3A8E6C0B914 /* HealthNightVitalsMatcherTests.swift */; };
+		A1F200000000000000000001 /* CoreDataStack+ReceiptLineItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F200000000000000000002 /* CoreDataStack+ReceiptLineItems.swift */; };
 		A26088648B150C6E6E2F6D3C /* HoloMemoryCandidateReconcilerStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF3C3058ABC126953D79D465 /* HoloMemoryCandidateReconcilerStandaloneTests.swift */; };
 		A27D00010000000000000001 /* HoloPeriodReplayJobTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27D00020000000000000001 /* HoloPeriodReplayJobTests.swift */; };
 		A27D00030000000000000001 /* Network/APIClientStreamingRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27D00040000000000000001 /* Network/APIClientStreamingRecoveryTests.swift */; };
@@ -694,6 +696,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/TransactionLineItemTests.swift; sourceTree = "<group>"; };
 		254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ReplayDeliveryBackendFixtures.swift; sourceTree = "<group>"; };
 		A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ReplayDeliveryContractTests.swift; sourceTree = "<group>"; };
 		9A914FA6BE6C83E7446F1720 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift; sourceTree = "<group>"; };
@@ -1083,6 +1086,7 @@
 		A1E11000000000000000000003 /* HoloTaskExecutionRevision+CoreDataClass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HoloTaskExecutionRevision+CoreDataClass.swift"; path = "Holo/Models/HoloTaskExecutionRevision+CoreDataClass.swift"; sourceTree = "<group>"; };
 		A1E11000000000000000000005 /* HoloTaskExecutionStep+CoreDataClass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HoloTaskExecutionStep+CoreDataClass.swift"; path = "Holo/Models/HoloTaskExecutionStep+CoreDataClass.swift"; sourceTree = "<group>"; };
 		A1E11000000000000000000007 /* HoloTaskExecutionReceipt+CoreDataClass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HoloTaskExecutionReceipt+CoreDataClass.swift"; path = "Holo/Models/HoloTaskExecutionReceipt+CoreDataClass.swift"; sourceTree = "<group>"; };
+		A1F200000000000000000002 /* CoreDataStack+ReceiptLineItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CoreDataStack+ReceiptLineItems.swift"; path = "Holo/Models/CoreDataStack+ReceiptLineItems.swift"; sourceTree = "<group>"; };
 		A27082593A477421E9C4EE6B /* CalendarHeatmapDarkModeStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CalendarHeatmapDarkModeStandaloneTests.swift; sourceTree = "<group>"; };
 		A27D00020000000000000001 /* HoloPeriodReplayJobTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloPeriodReplayJobTests.swift; sourceTree = "<group>"; };
 		A27D00040000000000000001 /* Network/APIClientStreamingRecoveryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Network/APIClientStreamingRecoveryTests.swift; sourceTree = "<group>"; };
@@ -1763,6 +1767,7 @@
 				D10A26012026121300000004 /* StrongReminderAlarmMetadata.swift */,
 				A7DCBFD559104572231CFD44 /* FocusRemoteCommand.swift */,
 				1EDFB5DAE7B49B5636556A99 /* CoreDataStack+FocusEntities.swift */,
+				A1F200000000000000000002 /* CoreDataStack+ReceiptLineItems.swift */,
 				E5A36EBEC07BB6A84859330C /* FocusSession+CoreDataClass.swift */,
 				88986BDC35F6DE87BD6C3DA2 /* FocusModels.swift */,
 				A1E11000000000000000000003 /* HoloTaskExecutionRevision+CoreDataClass.swift */,
@@ -1947,6 +1952,7 @@
 			isa = PBXGroup;
 			children = (
 				AA4F88AA118DEBA82B77623A /* Services/AI/HoloAIModuleSettingsTests.swift */,
+				349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */,
 				254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */,
 				A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */,
 				9A914FA6BE6C83E7446F1720 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift */,
@@ -2663,6 +2669,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4C48AF6E5416E8B286F110B9 /* Services/AI/HoloAIModuleSettingsTests.swift in Sources */,
+				A76B72CDE25ECEB77D3139C0 /* Models/TransactionLineItemTests.swift in Sources */,
 				A4008492C86FCB2BCF7D148A /* Models/ReplayDeliveryBackendFixtures.swift in Sources */,
 				07E8C1244A9210FB259D9CBE /* Models/ReplayDeliveryContractTests.swift in Sources */,
 				3F2993AAB299AE6043CAF015 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift in Sources */,
@@ -3199,6 +3206,7 @@
 				137BB596D274B7BC5EABD9B9 /* FocusActivityAttributes.swift in Sources */,
 				FDDCDBDFFA39B8BCB6DA5D5B /* FocusRemoteCommand.swift in Sources */,
 				9E7141B5E13CA482E9E442E3 /* CoreDataStack+FocusEntities.swift in Sources */,
+				A1F200000000000000000001 /* CoreDataStack+ReceiptLineItems.swift in Sources */,
 				A75D452E0F2585116BCC3BDE /* FocusSession+CoreDataClass.swift in Sources */,
 				A11F88D0FC36021F4AB312BA /* FocusModels.swift in Sources */,
 				A1E11000000000000000000004 /* HoloTaskExecutionRevision+CoreDataClass.swift in Sources */,

@@ -335,8 +335,16 @@ struct AddTransactionSheet: View {
                             infoInputArea
                                 .padding(.horizontal, 22)
 
-                            // 编辑模式下显示删除按钮
-                            if isEditMode {
+                            // 编辑模式下显示购物小账明细挂点（新建模式零渲染，默认键盘零影响）与删除按钮
+                            if isEditMode, let tx = editingTransaction.renderable {
+                                TransactionLineItemsEntrySection(
+                                    transactionID: tx.id,
+                                    isEligibleExpense: tx.transactionType == .expense
+                                        && !tx.isTransfer
+                                        && !tx.isRefund
+                                        && !tx.isReconciliationAdjustment
+                                )
+                                .padding(.horizontal, 22)
                                 deleteButton
                                     .padding(.horizontal, 22)
                             }

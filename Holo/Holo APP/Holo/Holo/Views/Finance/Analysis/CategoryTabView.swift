@@ -62,10 +62,13 @@ struct CategoryTabView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                // 清爽单行类型切换（项目筛选已收口至统计页右上角全局筛选）
+                // 清爽单行类型切换（项目筛选已收口至统计页右上角全局筛选；一期 M3 仅在有小账时露出拆类切换）
                 HStack(alignment: .center, spacing: HoloSpacing.sm) {
                     typeSwitcher
                     Spacer(minLength: HoloSpacing.sm)
+                    if !showIncomeView && state.hasLineItemTransactionsInPeriod {
+                        lineItemSplitSwitch
+                    }
                 }
                 .padding(.top, 14)
                 .padding(.bottom, 6)
@@ -129,7 +132,8 @@ struct CategoryTabView: View {
         .sheet(item: $transactionSheetData) { data in
             CategoryDetailSheet(
                 category: data.category,
-                transactions: data.transactions
+                transactions: data.transactions,
+                lineItemContributions: data.lineItemContributions
             )
         }
     }
@@ -193,6 +197,23 @@ struct CategoryTabView: View {
             compositionSegment(String(localized: "比例条"), active: compositionMode == .bar) {
                 if compositionMode == .bar { return }
                 compositionModeRaw = CategoryCompositionMode.bar.rawValue
+            }
+        }
+        .padding(2.5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.holoToolInset))
+    }
+
+    private var lineItemSplitSwitch: some View {
+        HStack(spacing: 1) {
+            compositionSegment(String(localized: "按明细"), active: state.useLineItemCategorySplit) {
+                guard !state.useLineItemCategorySplit else { return }
+                state.useLineItemCategorySplit = true
+                Task { await state.loadData() }
+            }
+            compositionSegment(String(localized: "按整单"), active: !state.useLineItemCategorySplit) {
+                guard state.useLineItemCategorySplit else { return }
+                state.useLineItemCategorySplit = false
+                Task { await state.loadData() }
             }
         }
         .padding(2.5)
@@ -435,7 +456,6 @@ struct CategoryTabView: View {
     // MARK: - 交易明细弹窗
 
     private func showTransactionDetail(for category: Category) {
-        // state.transactions 已按全局筛选过滤
         let txns: [Transaction]
         if category.isTopLevel {
             txns = state.transactions.filter {
@@ -446,10 +466,35 @@ struct CategoryTabView: View {
                 $0.category?.id == category.id
             }
         }
-        transactionSheetData = TransactionSheetData(
-            category: category,
-            transactions: txns
-        )
+        let range = state.currentDateRange
+        let isTop = category.isTopLevel
+        let catId = category.id
+        if state.useLineItemCategorySplit && !showIncomeView && state.hasLineItemTransactionsInPeriod {
+            Task {
+                let contributions = await FinanceRepository.shared.fetchLineItemContributions(
+                    forCategoryId: catId,
+                    isTopLevel: isTop,
+                    from: range.start,
+                    to: range.end,
+                    scope: state.categoryScope
+                )
+                let splitTxIDs = Set(contributions.map(\.transactionId))
+                let regularTxns = txns.filter { !splitTxIDs.contains($0.id) }
+                await MainActor.run {
+                    transactionSheetData = TransactionSheetData(
+                        category: category,
+                        transactions: regularTxns,
+                        lineItemContributions: contributions
+                    )
+                }
+            }
+        } else {
+            transactionSheetData = TransactionSheetData(
+                category: category,
+                transactions: txns,
+                lineItemContributions: []
+            )
+        }
     }
 }
 
@@ -466,4 +511,5 @@ struct TransactionSheetData: Identifiable {
     let id = UUID()
     let category: Category
     let transactions: [Transaction]
+    var lineItemContributions: [LineItemCategoryContribution] = []
 }

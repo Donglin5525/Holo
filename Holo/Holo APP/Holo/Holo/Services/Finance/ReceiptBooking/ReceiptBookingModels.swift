@@ -329,6 +329,9 @@ struct ResolvedTransactionDraft: Sendable, Equatable {
 
     /// 财务标签（含对象；自动入账静默匹配已有标签，复核确认以用户编辑为准）
     var tags: [String] = []
+
+    /// 购物小账明细（一期 M2；可选附加，不影响主账单落账）
+    var receiptDetail: HoloVisionReceiptDetail? = nil
 }
 
 // MARK: - 识图凭证自动归档（票根）

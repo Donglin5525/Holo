@@ -99,7 +99,7 @@ final class ChatViewModel: ObservableObject {
     /// P1-6：本次会话刚完成生成的 AI 消息 ID（历史冷启动为 nil，不翻旧账弹追问）
     @Published var freshFollowUpTargetMessageId: UUID?
     /// 截图识别：AI 消息 → 识别出支付通道匹配的账户。确认落库后把交易
-    /// 从默认账户搬到该账户（拍板 6）；会话级内存表，重装后自然消失。
+    /// 从默认账户搬到该账户（拍板 6）；优先读持久化在 renderData 的 visionAccountId。
     private var visionAccountByMessageID: [UUID: UUID] = [:]
 
     // MARK: - Private
@@ -946,7 +946,12 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     /// 拼成自然语言走现有 coordinator 管道，落同一套 TransactionChatCard 确认流。
     /// 拒识（转账/外币/无关/低置信）直接落拒识气泡，不进管道——宁可问不瞎猜落库。
     func sendVisionMessage(rawImageData: Data, caption rawCaption: String) async {
-        guard !isStreaming else { return }
+        await sendVisionMessages(rawImages: [rawImageData], caption: rawCaption)
+    }
+
+    /// 多图合单 / 长图自动切片识别（支持 1~4 张，方案 A 两阶段异步提速，彻底去除二段意图 LLM）
+    func sendVisionMessages(rawImages: [Data], caption rawCaption: String) async {
+        guard !isStreaming, let rawImageData = rawImages.first else { return }
         await retryConfigurationLoadIfNeeded()
         await ensureChatRepositoryReady()
         guard let chatRepo = chatRepo else { return }
@@ -960,7 +965,10 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         // 1. 压缩先行（后台线程，重活不占主线程）：完成后再落用户消息+缩略图，
         //    保持「缩略图先于气泡渲染存在」的既有时序（气泡探测不到文件=不显示图）
         let thumbnailJPEG = await HoloVisionImagePipeline.compressedJPEGInBackground(from: rawImageData)
-        let displayText = caption.isEmpty ? String(localized: "[图片]") : caption
+        let defaultLabel = rawImages.count > 1
+            ? String(localized: "[图片 ×\(rawImages.count)]")
+            : String(localized: "[图片]")
+        let displayText = caption.isEmpty ? defaultLabel : caption
         let userMessageId = chatRepo.addMessage(role: "user", content: displayText)
         if let thumbnailJPEG {
             VisionImageStore.save(thumbnailJPEG, messageID: userMessageId)
@@ -977,12 +985,15 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             guard let self = self else { return }
             var extracted = false
             do {
-                // 公共协调器抽取阶段（2026-09-14 完整方案 §27.2）：压缩/摘要/识别/账户解析一条链，
-                // 聊天不再自己调视觉服务；拒识与防重的展示文案保持既有体验
-                let preparation = try await ReceiptBookingCoordinator.shared.prepareVisionExtraction(
-                    rawImageData: rawImageData,
+                // 方案 A 一阶段：一次压缩/切片供一二阶段共用，同 usageActionId 仅扣 1 次识图额度
+                let usageActionId = UUID().uuidString
+                let preparedJPEGs = await HoloVisionImagePipeline.preparedVisionJPEGPayloadsInBackground(from: rawImages)
+                let preparation = try await ReceiptBookingCoordinator.shared.prepareFastVisionExtraction(
+                    rawImages: rawImages,
+                    precompressedJPEGs: preparedJPEGs,
                     caption: caption.isEmpty ? nil : caption,
-                    operationID: aiMessageId
+                    operationID: aiMessageId,
+                    usageActionId: usageActionId
                 )
                 extracted = true
                 try Task.checkCancellation()
@@ -1017,49 +1028,61 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     self.visionAccountByMessageID[aiMessageId] = accountID
                 }
 
-                // 第二段：理解单拼自然语言 → 现有 intent 管道（方案 §2 零改动承诺）
-                let stage2 = HoloVisionExtractionService.shared.stage2Text(
-                    for: preparation.understanding,
-                    caption: caption.isEmpty ? nil : caption
-                )
-                let userContext = await UserContextBuilder.shared.buildContext()
-                let processResult = try await self.coordinator.process(
-                    text: stage2,
-                    userContext: userContext,
-                    provider: self.provider
+                // 判断是否需要触发方案 A 二阶段商品明细异步拆解
+                let singleExpenseTx = preparation.understanding.transactions.count == 1
+                    ? preparation.understanding.transactions.first
+                    : nil
+                let inlineDetail = singleExpenseTx?.receiptDetail
+                if let inlineDetail, inlineDetail.items.count >= 2 {
+                    ReceiptLineItemDraftStore.shared.save(inlineDetail, forMessageID: aiMessageId)
+                }
+                let expectsAsyncLineItems: Bool = {
+                    guard let tx = singleExpenseTx, !tx.isIncome, tx.transfer == nil else { return false }
+                    if let inlineDetail, inlineDetail.items.count >= 2 { return false }
+                    return preparation.understanding.hasLineItems == true
+                        || (preparation.understanding.items?.count ?? 0) >= 2
+                        || rawImages.count >= 2
+                        || preparedJPEGs.count >= 2
+                }()
+
+                // 彻底移除二段通用意图 LLM：直接由理解单确定性构建记账卡片（-3.4s 且 100% 根治误建任务）
+                let built = await VisionChatExecutionBuilder.build(
+                    understanding: preparation.understanding,
+                    caption: caption.isEmpty ? nil : caption,
+                    expectsAsyncLineItems: expectsAsyncLineItems
                 )
                 try Task.checkCancellation()
 
-                // 视图分支只认「记账操作」结果；管道没解出记账动作就诚实兜底，
-                // 不降级成闲聊流式（避免图片消息收到答非所问的长文）。
-                let hasFinanceItem = processResult.parsedBatch?.items.contains { $0.intent.isFinance } == true
-                if hasFinanceItem {
-                    let items = processResult.executionBatch?.items.filter { $0.intent.isFinance } ?? []
-                    let result = items.contains { $0.renderData?["confirmationStatus"] == "pending" }
-                        ? "needs_review" : (items.contains { $0.didExecute && $0.linkedEntityId != nil } ? "saved" : "unresolved")
-                    HoloProductAnalytics.shared.receiptOutcome(aiMessageId, step: "route", result: result)
-                    self.chatRepo?.finalizeMessage(
-                        aiMessageId,
-                        finalContent: processResult.finalText,
-                        intent: processResult.firstIntent?.rawValue,
-                        extractedDataJSON: Self.encodeExtractedData(processResult.firstExtractedData),
-                        parsedBatchJSON: Self.encodeParseBatch(processResult.parsedBatch),
-                        executionBatchJSON: Self.encodeExecutionBatch(processResult.executionBatch),
-                        rawLogJSON: nil
-                    )
-                } else {
-                    HoloProductAnalytics.shared.receiptOutcome(aiMessageId, step: "route", result: "unresolved")
-                    self.chatRepo?.finalizeMessage(
-                        aiMessageId,
-                        finalContent: String(localized: "这张图我没能可靠地变成一笔账。重新拍一张清楚的，或手动记一笔？"),
-                        intent: nil,
-                        extractedDataJSON: nil,
-                        parsedBatchJSON: nil,
-                        executionBatchJSON: nil,
-                        rawLogJSON: nil
+                let finalBatch = built.executionBatch
+                let items = finalBatch.items.filter { $0.intent.isFinance }
+                let result = items.contains { $0.renderData?["confirmationStatus"] == "pending" }
+                    ? "needs_review" : (items.contains { $0.didExecute && $0.linkedEntityId != nil } ? "saved" : "unresolved")
+                HoloProductAnalytics.shared.receiptOutcome(aiMessageId, step: "route", result: result)
+                self.chatRepo?.finalizeMessage(
+                    aiMessageId,
+                    finalContent: built.finalText,
+                    intent: built.parseBatch.items.first?.intent.rawValue,
+                    extractedDataJSON: Self.encodeExtractedData(built.parseBatch.items.first?.extractedData),
+                    parsedBatchJSON: Self.encodeParseBatch(built.parseBatch),
+                    executionBatchJSON: Self.encodeExecutionBatch(finalBatch),
+                    rawLogJSON: nil
+                )
+                self.concludeStreamingSession(aiMessageId: aiMessageId)
+
+                // 方案 A 二阶段：不阻塞主账单确认，后台极限瘦身拆解商品明细并回填
+                if expectsAsyncLineItems, let singleExpenseTx, !preparedJPEGs.isEmpty {
+                    let merchantHint = singleExpenseTx.note ?? preparation.understanding.merchant
+                    let paidHint = singleExpenseTx.amount
+                    let captionHint = caption.isEmpty ? nil : caption
+                    self.launchAsyncLineItemsEnrichment(
+                        forMessageID: aiMessageId,
+                        jpegs: preparedJPEGs,
+                        usageActionId: usageActionId,
+                        paidTotal: paidHint,
+                        merchant: merchantHint,
+                        caption: captionHint
                     )
                 }
-                self.concludeStreamingSession(aiMessageId: aiMessageId)
             } catch is CancellationError {
                 if extracted { HoloProductAnalytics.shared.receiptOutcome(aiMessageId, step: "route", result: "cancelled") }
                 // 用户点停止：占位消息已由 cancelStreaming 收尾，这里只防旧 Task 晚归覆盖
@@ -1097,6 +1120,145 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 }
             }
         }
+    }
+
+    /// 方案 A 二阶段：后台异步拆解购物小账商品明细（与主账单确认解耦）。
+    private func launchAsyncLineItemsEnrichment(
+        forMessageID messageID: UUID,
+        jpegs: [Data],
+        usageActionId: String,
+        paidTotal: Double?,
+        merchant: String?,
+        caption: String?
+    ) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let detail: HoloVisionReceiptDetail?
+            do {
+                detail = try await HoloVisionExtractionService.shared.extractLineItems(
+                    precompressedJPEGs: jpegs,
+                    usageActionId: usageActionId,
+                    paidTotal: paidTotal,
+                    merchant: merchant,
+                    caption: caption
+                )
+            } catch {
+                self.logger.info("异步拆解商品明细跳过（msg \(messageID, privacy: .public)）：\(error.localizedDescription)")
+                self.clearLoadingLineItemsState(forMessageID: messageID)
+                return
+            }
+
+            guard let currentBatch = self.latestExecutionBatch(for: messageID),
+                  let idx = currentBatch.items.firstIndex(where: { $0.intent.isFinance }) else {
+                return
+            }
+            let item = currentBatch.items[idx]
+            var rd = item.renderData ?? [:]
+            let status = rd["confirmationStatus"]
+
+            if status == "cancelled" {
+                ReceiptLineItemDraftStore.shared.remove(forMessageID: messageID)
+                return
+            }
+
+            guard let detail, detail.items.count >= 2 else {
+                self.clearLoadingLineItemsState(forMessageID: messageID)
+                return
+            }
+
+            if status == "confirmed",
+               let txID = (rd["transactionId"] ?? item.linkedEntityId).flatMap(UUID.init(uuidString:)),
+               let tx = FinanceRepository.shared.findTransaction(by: txID) {
+                if let summary = ReceiptLineItemAttachmentService.persistVisionDetail(
+                    detail,
+                    forTransactionID: txID,
+                    parentCategoryID: tx.category?.id,
+                    purchasedAt: tx.date,
+                    postNotification: true
+                ) {
+                    rd["receiptLineItemsStatus"] = "ready"
+                    rd["receiptItemCount"] = String(summary.itemCount)
+                    if !summary.topCategoryNames.isEmpty {
+                        rd["receiptCategorySummary"] = summary.topCategoryNames.joined(separator: " / ")
+                    }
+                    if summary.needsReviewCount > 0 {
+                        rd["receiptNeedsReviewCount"] = String(summary.needsReviewCount)
+                    } else {
+                        rd.removeValue(forKey: "receiptNeedsReviewCount")
+                    }
+                    if detail.allocationMode == "partial_with_residual" {
+                        rd["receiptWarningReason"] = "partial_receipt_residual"
+                    }
+                } else {
+                    rd["receiptLineItemsStatus"] = "none"
+                }
+            } else {
+                ReceiptLineItemDraftStore.shared.save(detail, forMessageID: messageID)
+                VisionChatExecutionBuilder.applyReceiptDetailMetadata(detail, into: &rd)
+            }
+
+            var updatedItems = currentBatch.items
+            updatedItems[idx] = AIExecutionItem(
+                id: item.id,
+                parseItemId: item.parseItemId,
+                intent: item.intent,
+                status: item.status,
+                summaryText: item.summaryText,
+                renderData: rd,
+                linkedEntityType: item.linkedEntityType,
+                linkedEntityId: item.linkedEntityId,
+                errorText: item.errorText
+            )
+            let updatedBatch = AIExecutionBatch(
+                mode: currentBatch.mode,
+                items: updatedItems,
+                finalText: currentBatch.finalText
+            )
+            let existingMessage = self.messages.first(where: { $0.id == messageID })
+            self.chatRepo?.updateMessageMetadata(
+                messageID,
+                intent: existingMessage?.intent ?? item.intent.rawValue,
+                extractedDataJSON: Self.encodeExtractedData(existingMessage?.extractedDataDictionary),
+                parsedBatchJSON: Self.encodeParseBatch(existingMessage?.parsedBatch),
+                executionBatchJSON: Self.encodeExecutionBatch(updatedBatch)
+            )
+        }
+    }
+
+    private func clearLoadingLineItemsState(forMessageID messageID: UUID) {
+        guard let currentBatch = latestExecutionBatch(for: messageID),
+              let idx = currentBatch.items.firstIndex(where: { $0.intent.isFinance }) else {
+            return
+        }
+        let item = currentBatch.items[idx]
+        guard item.renderData?["receiptLineItemsStatus"] == "loading" else { return }
+        var rd = item.renderData ?? [:]
+        rd["receiptLineItemsStatus"] = "none"
+        var updatedItems = currentBatch.items
+        updatedItems[idx] = AIExecutionItem(
+            id: item.id,
+            parseItemId: item.parseItemId,
+            intent: item.intent,
+            status: item.status,
+            summaryText: item.summaryText,
+            renderData: rd,
+            linkedEntityType: item.linkedEntityType,
+            linkedEntityId: item.linkedEntityId,
+            errorText: item.errorText
+        )
+        let updatedBatch = AIExecutionBatch(
+            mode: currentBatch.mode,
+            items: updatedItems,
+            finalText: currentBatch.finalText
+        )
+        let existingMessage = messages.first(where: { $0.id == messageID })
+        chatRepo?.updateMessageMetadata(
+            messageID,
+            intent: existingMessage?.intent ?? item.intent.rawValue,
+            extractedDataJSON: Self.encodeExtractedData(existingMessage?.extractedDataDictionary),
+            parsedBatchJSON: Self.encodeParseBatch(existingMessage?.parsedBatch),
+            executionBatchJSON: Self.encodeExecutionBatch(updatedBatch)
+        )
     }
 
     // MARK: - 产品埋点（AI 交互，字典 v2）
@@ -3262,6 +3424,8 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 routeData["aiSourceItemId"] = itemId
                 if let accountID = self.visionAccountByMessageID[message.id] {
                     routeData["visionAccountId"] = accountID.uuidString
+                } else if let persistedAccount = currentRenderData["visionAccountId"], !persistedAccount.isEmpty {
+                    routeData["visionAccountId"] = persistedAccount
                 }
 
                 let result = ParsedResult(
@@ -3283,6 +3447,28 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 }
                 if let txId = routeResult.transactionId {
                     confirmedRenderData["transactionId"] = txId.uuidString
+                    if let receiptDetail = ReceiptLineItemDraftStore.shared.load(forMessageID: message.id),
+                       let tx = FinanceRepository.shared.findTransaction(by: txId) {
+                        if let summary = ReceiptLineItemAttachmentService.persistVisionDetail(
+                            receiptDetail,
+                            forTransactionID: txId,
+                            parentCategoryID: tx.category?.id,
+                            purchasedAt: tx.date,
+                            postNotification: true
+                        ) {
+                            confirmedRenderData["receiptLineItemsStatus"] = "ready"
+                            confirmedRenderData["receiptItemCount"] = String(summary.itemCount)
+                            if !summary.topCategoryNames.isEmpty {
+                                confirmedRenderData["receiptCategorySummary"] = summary.topCategoryNames.joined(separator: " / ")
+                            }
+                            if summary.needsReviewCount > 0 {
+                                confirmedRenderData["receiptNeedsReviewCount"] = String(summary.needsReviewCount)
+                            } else {
+                                confirmedRenderData.removeValue(forKey: "receiptNeedsReviewCount")
+                            }
+                            ReceiptLineItemDraftStore.shared.remove(forMessageID: message.id)
+                        }
+                    }
                 }
                 if let primary = routeResult.matchedPrimaryCategory {
                     confirmedRenderData["primaryCategory"] = primary
@@ -3373,6 +3559,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
         let pending = batch.items[pendingIndex]
         guard !confirmingItemIds.contains(pending.id) else { return }
+        ReceiptLineItemDraftStore.shared.remove(forMessageID: message.id)
         HoloProductAnalytics.shared.track(.aiActionResult, ["kind": "finance", "operation": HoloProductAnalytics.operationKey(message.id), "result": "cancelled"])
 
         var renderData = pending.renderData
@@ -3710,6 +3897,29 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             renderData["entityType"] = "finance"
             renderData["entityId"] = tx.id.uuidString
             renderData["transactionId"] = tx.id.uuidString
+
+            // 一期 M2：确认编辑保存后同步无侵入挂载购物小账明细（从持久化草稿库读取）
+            if let receiptDetail = ReceiptLineItemDraftStore.shared.load(forMessageID: message.id) {
+                if let summary = ReceiptLineItemAttachmentService.persistVisionDetail(
+                    receiptDetail,
+                    forTransactionID: tx.id,
+                    parentCategoryID: tx.category?.id,
+                    purchasedAt: tx.date,
+                    postNotification: true
+                ) {
+                    renderData["receiptLineItemsStatus"] = "ready"
+                    renderData["receiptItemCount"] = String(summary.itemCount)
+                    if !summary.topCategoryNames.isEmpty {
+                        renderData["receiptCategorySummary"] = summary.topCategoryNames.joined(separator: " / ")
+                    }
+                    if summary.needsReviewCount > 0 {
+                        renderData["receiptNeedsReviewCount"] = String(summary.needsReviewCount)
+                    } else {
+                        renderData.removeValue(forKey: "receiptNeedsReviewCount")
+                    }
+                    ReceiptLineItemDraftStore.shared.remove(forMessageID: message.id)
+                }
+            }
 
             // 标记为 AI 创建（分类学习仍使用 AI 最初识别的候选词）
             markTransactionAsAICreated(tx.id, candidate: originalCandidate)

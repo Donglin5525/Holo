@@ -14,9 +14,11 @@ import SwiftUI
 struct CategoryDetailSheet: View {
     let category: Category
     let transactions: [Transaction]
+    var lineItemContributions: [LineItemCategoryContribution] = []
 
     @Environment(\.dismiss) private var dismiss
     @State private var editingTransaction: Transaction?
+    @State private var detailLineItemTxID: UUID? = nil
     @State private var cachedDayGroups: [(date: Date, label: String, expense: Decimal, income: Decimal, items: [Transaction])] = []
     @State private var cachedRefundTotals: [UUID: Decimal] = [:]
     @State private var cachedTransferRecords: [UUID: FinanceRepository.TransferRecord] = [:]
@@ -26,6 +28,9 @@ struct CategoryDetailSheet: View {
             ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: HoloSpacing.lg) {
                     headerCard
+                    if !lineItemContributions.isEmpty {
+                        lineItemContributionSection
+                    }
                     transactionList
                 }
                 .padding(HoloSpacing.lg)
@@ -64,6 +69,12 @@ struct CategoryDetailSheet: View {
         .sheet(item: $editingTransaction) { transaction in
             AddTransactionSheet(editingTransaction: transaction) { _ in }
         }
+        .sheet(item: Binding(
+            get: { detailLineItemTxID.map(LineItemDetailTarget.init) },
+            set: { detailLineItemTxID = $0?.id }
+        )) { target in
+            TransactionLineItemsDetailSheet(transactionID: target.id)
+        }
     }
 
     // MARK: - Header
@@ -89,7 +100,7 @@ struct CategoryDetailSheet: View {
                     }
 
                     Label {
-                        Text("\(transactions.count) 笔")
+                        Text("\(transactions.count + lineItemContributions.count) 笔")
                             .font(.holoCaption)
                             .foregroundColor(.holoTextSecondary)
                     } icon: {
@@ -111,10 +122,50 @@ struct CategoryDetailSheet: View {
 
     private var transactionList: some View {
         Group {
-            if transactions.isEmpty {
+            if transactions.isEmpty && lineItemContributions.isEmpty {
                 emptyState
-            } else {
+            } else if !transactions.isEmpty {
                 groupedTransactionView
+            }
+        }
+    }
+
+    private struct LineItemDetailTarget: Identifiable {
+        let id: UUID
+    }
+
+    private var lineItemContributionSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(String(localized: "来自购物明细拆分"))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .padding(.bottom, 8)
+            HoloHairlineDivider()
+            ForEach(lineItemContributions) { entry in
+                Button {
+                    detailLineItemTxID = entry.transactionId
+                } label: {
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.merchantName)
+                                .font(.system(size: 14.5, weight: .medium))
+                                .foregroundStyle(Color.holoToolText)
+                                .lineLimit(1)
+                            Text(String(localized: "\(entry.date.formatted(.dateTime.month().day())) · \(entry.itemCount) 件商品"))
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                        }
+                        Spacer(minLength: 8)
+                        Text("-¥\(entry.allocatedAmount.formattedAsCurrency())")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.holoToolText)
+                    }
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                HoloHairlineDivider()
             }
         }
     }
@@ -223,6 +274,8 @@ struct CategoryDetailSheet: View {
     // MARK: - Computed
 
     private var totalFormattedAmount: String {
-        NumberFormatter.compactCurrency(transactions.categoryStatisticsTotal())
+        let regularTotal = transactions.categoryStatisticsTotal()
+        let splitTotal = lineItemContributions.reduce(Decimal(0)) { $0 + $1.allocatedAmount }
+        return NumberFormatter.compactCurrency(regularTotal + splitTotal)
     }
 }

@@ -72,7 +72,13 @@ nonisolated enum ChatCardData: Equatable {
                 refundCandidateDate: nil,
                 accountName: data["accountName"],
                 entityID: linkedEntityId(from: data),
-                itemID: itemID
+                itemID: itemID,
+                receiptItemCount: data["receiptItemCount"].flatMap(Int.init) ?? 0,
+                receiptCategorySummary: data["receiptCategorySummary"],
+                receiptLineItemsStatus: data["receiptLineItemsStatus"],
+                receiptNeedsReviewCount: data["receiptNeedsReviewCount"].flatMap(Int.init) ?? 0,
+                receiptWarningReason: data["receiptWarningReason"],
+                financeProjectName: data["financeProjectName"] ?? data["projectName"]
             ))
 
         case .recordIncome:
@@ -98,7 +104,13 @@ nonisolated enum ChatCardData: Equatable {
                 refundCandidateDate: data["refundCandidateDate"],
                 accountName: data["accountName"],
                 entityID: linkedEntityId(from: data),
-                itemID: itemID
+                itemID: itemID,
+                receiptItemCount: data["receiptItemCount"].flatMap(Int.init) ?? 0,
+                receiptCategorySummary: data["receiptCategorySummary"],
+                receiptLineItemsStatus: data["receiptLineItemsStatus"],
+                receiptNeedsReviewCount: data["receiptNeedsReviewCount"].flatMap(Int.init) ?? 0,
+                receiptWarningReason: data["receiptWarningReason"],
+                financeProjectName: data["financeProjectName"] ?? data["projectName"]
             ))
 
         case .setBudget:
@@ -115,14 +127,21 @@ nonisolated enum ChatCardData: Equatable {
 
         case .createAnniversary:
             guard let title = data["anniversaryTitle"], !title.isEmpty else { return nil }
+            let rawDateText = data["anniversaryDate"]
+            let isLunarFromText = rawDateText.map { ChineseLunarCalendar.lunarDate(fromText: $0, reference: Date()) != nil } ?? false
             return .anniversary(AnniversaryChatCardData(
                 title: title,
-                dateText: data["anniversaryDate"],
+                dateText: rawDateText,
                 typeCandidate: data["typeCandidate"],
                 confirmationStatus: data["confirmationStatus"],
                 confirmationError: data["errorText"] ?? data["confirmationError"],
                 anniversaryId: data["anniversaryId"],
-                itemID: itemID
+                itemID: itemID,
+                isLunar: data["isLunar"] == "true" || isLunarFromText,
+                repeatYearly: data["repeatYearly"].map { $0.lowercased() == "true" },
+                reminderEnabled: data["reminderEnabled"] == "true",
+                reminderDaysBefore: data["reminderDaysBefore"].flatMap(Int.init),
+                generateTask: data["generateTask"] == "true"
             ))
 
         case .createTask:
@@ -472,6 +491,17 @@ nonisolated struct TransactionCardData: Equatable {
     var entityID: String? = nil
     /// 所属 execution item ID：确认/取消/改分类按它定位被操作的卡片
     var itemID: String? = nil
+    /// 一期 M3：关联购物小账件数与分类摘要（≥2 时在卡片底部渲染轻条，普通单笔零渲染）
+    var receiptItemCount: Int = 0
+    var receiptCategorySummary: String? = nil
+    /// 方案 A 二阶段状态："loading" | "ready" | "none" | nil
+    var receiptLineItemsStatus: String? = nil
+    /// 待核对规格/信息商品件数
+    var receiptNeedsReviewCount: Int = 0
+    /// 异常提示（如 "partial_receipt_residual" 表示漏拍/未完整识别）
+    var receiptWarningReason: String? = nil
+    /// 挂靠的财务项目名称（外层轻标注与轻详情展示，2026-12-20）
+    var financeProjectName: String? = nil
 
     /// 是否为支出
     var isExpense: Bool { type == "expense" }
@@ -567,6 +597,12 @@ nonisolated struct AnniversaryChatCardData: Equatable {
     /// 确认创建后回写的纪念日 ID（点击卡片跳详情）
     var anniversaryId: String? = nil
     var itemID: String? = nil
+    /// 功能生效状态外层轻标注与轻详情透传字段（2026-12-20）
+    var isLunar: Bool = false
+    var repeatYearly: Bool? = nil
+    var reminderEnabled: Bool = false
+    var reminderDaysBefore: Int? = nil
+    var generateTask: Bool = false
 
     var requiresConfirmation: Bool { confirmationStatus == "pending" || confirmationStatus == "confirming" }
     var isCancelled: Bool { confirmationStatus == "cancelled" }

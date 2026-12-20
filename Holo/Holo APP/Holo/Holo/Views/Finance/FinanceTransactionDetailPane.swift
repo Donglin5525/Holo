@@ -244,6 +244,15 @@ struct FinanceTransactionDetailPane: View {
                 // 票根区（属性区上方；有票才出现）
                 TransactionReceiptDetailSection(transaction: tx)
 
+                // 一期 M3：购物小账明细无侵入附加挂点（仅普通支出可见）
+                TransactionLineItemsEntrySection(
+                    transactionID: tx.id,
+                    isEligibleExpense: tx.transactionType == .expense
+                        && !tx.isTransfer
+                        && !tx.isRefund
+                        && !tx.isReconciliationAdjustment
+                )
+
                 // 属性区
                 VStack(spacing: 0) {
                     attributeRow(String(localized: "分类"),
@@ -697,6 +706,15 @@ struct FinanceTransactionDetailPane: View {
 
                 // 票根区（属性区上方；有票才出现）
                 TransactionReceiptDetailSection(transaction: tx)
+
+                // 一期 M3：购物小账明细无侵入附加挂点（仅普通支出可见）
+                TransactionLineItemsEntrySection(
+                    transactionID: tx.id,
+                    isEligibleExpense: tx.transactionType == .expense
+                        && !tx.isTransfer
+                        && !tx.isRefund
+                        && !tx.isReconciliationAdjustment
+                )
 
                 HoloHairlineDivider()
 

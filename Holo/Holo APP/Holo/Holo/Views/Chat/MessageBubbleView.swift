@@ -823,14 +823,33 @@ struct MessageBubbleView: View {
     private func cardView(for data: ChatCardData, showTaskQueryLeadCaption: Bool = true) -> some View {
         switch data {
         case .transaction(let txData):
-            TransactionChatCard(data: txData, isDeleted: message.isEntityDeleted(for: .finance)) {
-                onCardTap?(message, data)
-            } onConfirm: {
-                onTransactionConfirm?(message, txData)
-            } onCancel: {
-                onTransactionCancel?(message, txData)
-            } onModifyCategory: {
-                onTransactionModifyCategory?(message, txData)
+            VStack(alignment: .leading, spacing: 6) {
+                TransactionChatCard(data: txData, isDeleted: message.isEntityDeleted(for: .finance)) {
+                    onCardTap?(message, data)
+                } onConfirm: {
+                    onTransactionConfirm?(message, txData)
+                } onCancel: {
+                    onTransactionCancel?(message, txData)
+                } onModifyCategory: {
+                    onTransactionModifyCategory?(message, txData)
+                }
+                if (txData.receiptLineItemsStatus == "loading" || txData.receiptItemCount >= 2)
+                    && !message.isEntityDeleted(for: .finance)
+                    && !txData.isCancelled {
+                    ChatReceiptLineItemsStrip(
+                        messageID: message.id,
+                        transactionID: txData.entityID.flatMap(UUID.init(uuidString:)),
+                        status: txData.receiptLineItemsStatus,
+                        itemCount: txData.receiptItemCount,
+                        categorySummary: txData.receiptCategorySummary,
+                        needsReviewCount: txData.receiptNeedsReviewCount,
+                        warningReason: txData.receiptWarningReason,
+                        merchantTitle: txData.note ?? txData.displayTitle,
+                        amountText: txData.amount,
+                        parentCategoryName: txData.categoryPath,
+                        dateText: txData.date
+                    )
+                }
             }
         case .task(let taskData):
             TaskChatCard(data: taskData, isDeleted: message.isEntityDeleted(for: .task)) {

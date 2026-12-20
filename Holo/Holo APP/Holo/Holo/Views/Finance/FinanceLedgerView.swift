@@ -74,6 +74,8 @@ struct FinanceLedgerView: View {
     @State private var showReceiptBookingEntry: Bool = false
     /// 待复核数量：顶栏按钮角标，不进设置页也能看见「有账等你确认」
     @State private var receiptDraftCount: Int = 0
+    /// 一期 M3：当日各交易预取的购物小账件数（普通单笔不在字典内，零显示）
+    @State private var dayLineItemCounts: [UUID: Int] = [:]
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -813,6 +815,16 @@ struct FinanceLedgerView: View {
                 .padding(.top, HoloSpacing.sm)
                 .padding(.bottom, HoloSpacing.xs)
             
+            .task(id: calendarState.liveDayTransactions.map(\.id)) {
+                let ids = calendarState.liveDayTransactions.filter { $0.transactionType == .expense && !$0.isTransfer && !$0.isRefund }.map(\.id)
+                let summaries = TransactionLineItemRepository.shared.fetchSummaries(for: ids)
+                dayLineItemCounts = summaries.mapValues(\.itemCount)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
+                let ids = calendarState.liveDayTransactions.filter { $0.transactionType == .expense && !$0.isTransfer && !$0.isRefund }.map(\.id)
+                let summaries = TransactionLineItemRepository.shared.fetchSummaries(for: ids)
+                dayLineItemCounts = summaries.mapValues(\.itemCount)
+            }
             // LazyVStack：账单一天可能几十上百行，懒加载只布局可见行
             // ScrollViewReader + 行 .id(tx.id)：搜索「跳当日」/长按退款「查看原消费」要滚动定位到行
             ScrollViewReader { listProxy in
@@ -824,6 +836,7 @@ struct FinanceLedgerView: View {
                             transaction: tx,
                             isSelected: selectedTransactionId == tx.id,
                             ledgerStyle: true,
+                            preloadedLineItemCount: dayLineItemCounts[tx.id],
                             isLocateHighlighted: locatedTransactionID == tx.id
                         ) {
                             // 容器 allowsHitTesting 在快速轻扫时会滞后一帧，执行时再查实时手势状态兜底

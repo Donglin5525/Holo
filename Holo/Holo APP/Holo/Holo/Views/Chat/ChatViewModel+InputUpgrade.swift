@@ -45,9 +45,10 @@ extension ChatViewModel {
                 consumedFollowUpMessageId = lastAiId
             }
             freshFollowUpTargetMessageId = nil
-            for (index, item) in imagesToSend.enumerated() {
-                let caption = index == 0 ? composedText : ""
-                await sendVisionMessage(rawImageData: item.data, caption: caption)
+            if imagesToSend.count > 1 {
+                await sendVisionMessages(rawImages: imagesToSend.map(\.data), caption: composedText)
+            } else if let first = imagesToSend.first {
+                await sendVisionMessage(rawImageData: first.data, caption: composedText)
             }
             return
         }

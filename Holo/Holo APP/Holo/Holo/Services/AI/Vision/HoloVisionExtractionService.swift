@@ -26,15 +26,41 @@ import ImageIO
 struct HoloVisionExtractionRequest: Encodable {
     /// base64 编码的 JPEG（≤1.5MB，服务端校验魔数）
     let image: String
+    /// 多图合单（长图切片或连续小票，1~4 张 base64 JPEG；nil 时不编码，兼容老后端）
+    var images: [String]? = nil
     /// 用户随图附言（可空）
     let text: String?
-    /// 客户端能力声明（契约 v4，2026-11-06）：声明 personal_transfer 才会收到可记账的转账/红包；
-    /// 老后端忽略未知字段，不声明的老客户端恒按旧口径拦截
+    /// 客户端能力声明（契约 v4 + 一期小账明细）：老后端忽略未知字段，不声明的老客户端恒按旧口径拦截
     var capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities
     /// 用户自定义记账分类紧凑树（可选；无自定义分类时不编码该键，兼容老后端）
     var customCategoriesHint: String? = nil
+    /// 方案 A 两阶段同一次动作的幂等额度键（一、二阶段共用，只扣 1 次识图额度）
+    var usageActionId: String? = nil
 
-    static let supportedCapabilities = [HoloVisionUnderstanding.personalTransfer]
+    static let supportedCapabilities = [
+        HoloVisionUnderstanding.personalTransfer,
+        HoloVisionUnderstanding.receiptLineItems
+    ]
+
+    static let fastAsyncCapabilities = [
+        HoloVisionUnderstanding.personalTransfer,
+        HoloVisionUnderstanding.receiptLineItemsAsync
+    ]
+}
+
+struct HoloVisionLineItemsRequest: Encodable {
+    let image: String
+    var images: [String]? = nil
+    let text: String?
+    var customCategoriesHint: String? = nil
+    var paidTotal: Double? = nil
+    var merchant: String? = nil
+    var usageActionId: String? = nil
+}
+
+struct HoloVisionLineItemsResponse: Decodable {
+    let ok: Bool
+    let receiptDetail: HoloVisionReceiptDetail?
 }
 
 struct HoloVisionExtractionResponse: Decodable {
@@ -68,6 +94,8 @@ struct HoloVisionUnderstanding: Decodable {
     let amountOriginalText: String?
     let items: [HoloVisionItem]?
     var transactions: [HoloVisionTransaction]
+    /// 方案 A 快速探针：图中是否包含 ≥2 件商品的购物明细（旧服务端缺键为 nil）
+    var hasLineItems: Bool? = nil
     let rejectReason: String?
 
     /// 可记账图型（其余图型一律拒识，与后端 BILLABLE_TYPES 对齐）
@@ -83,6 +111,10 @@ struct HoloVisionUnderstanding: Decodable {
     static let personalTransfer = "personal_transfer"
     /// v4 收窄：自己账户之间挪钱（还款/提现/充值/理财申赎），仍拒识
     static let transferScreenshot = "transfer_screenshot"
+    /// 一期 M1（2026-12-20）：声明后，多商品消费小票返回结构化购物小账明细
+    static let receiptLineItems = "receipt_line_items"
+    /// 方案 A（2026-12-20）：声明后，一阶段仅返回主账单与 hasLineItems 探针，明细由独立专路异步补齐
+    static let receiptLineItemsAsync = "receipt_line_items_async"
 
     /// 客户端护栏（v4/v5）：转账对象是用户自己名下的卡 = 自己账户之间挪钱（B 类），剔除该笔；
     /// 适用于 personal_transfer 截图，以及 payment_screenshot 混合账单列表中的个人转账笔。
@@ -137,6 +169,9 @@ struct HoloVisionTransaction: Decodable {
     /// personal_transfer 截图，以及 payment_screenshot 混合账单列表中的个人转账/红包/收款条目非 nil
     /// （后端恒输出该键；普通消费笔与旧服务端缺键 → nil）
     let transfer: HoloVisionTransferInfo?
+    // ---- 一期 M1（2026-12-20）：购物小账明细（形状真源 HoloBackend/src/vision/receiptLineItemsContract.js）----
+    /// 单品消费、纯支付截图、转账或旧服务端缺键时为 nil
+    let receiptDetail: HoloVisionReceiptDetail?
 
     var isIncome: Bool { type == "income" }
 
@@ -171,6 +206,44 @@ struct HoloVisionTransferInfo: Decodable, Equatable {
 struct HoloVisionGuard: Decodable {
     let field: String?
     let reason: String?
+}
+
+/// 购物小账明细（一期 M1；形状真源 HoloBackend/src/vision/receiptLineItemsContract.js）
+struct HoloVisionReceiptDetail: Codable, Equatable, Sendable {
+    var merchant: String?
+    var listTotal: Double
+    var shippingFee: Double
+    var discountTotal: Double
+    var paidTotal: Double
+    /// "exact" | "proportional" | "partial_with_residual"
+    var allocationMode: String
+    var residualAmount: Double
+    var warningReason: String?
+    var items: [HoloVisionReceiptLineItem]
+}
+
+/// 购物小账单条商品明细（强类型对齐后端 receiptLineItemsContract.js）
+struct HoloVisionReceiptLineItem: Codable, Equatable, Sendable {
+    var index: Int
+    var rawName: String
+    var normalizedName: String
+    var brand: String?
+    var specText: String?
+    var standardAmount: Double?
+    var standardUnit: String?
+    var quantity: Double
+    var listAmount: Double
+    var paidAmount: Double
+    var unitPricePerStandard: Double?
+    var unitPriceLabel: String?
+    var categoryCandidate: String?
+    var normalizedCategoryCandidate: String?
+    var semanticCategoryHint: String?
+    var attributeTags: [String]
+    var needsReview: Bool
+    var reviewHint: String?
+    /// 确认前用户在草稿明细页手动改选的已有支出分类 ID（后端 JSON 不含此键，草稿落盘保留）
+    var userSelectedCategoryId: UUID? = nil
 }
 
 // MARK: - 图片管线
@@ -274,6 +347,114 @@ nonisolated enum HoloVisionImagePipeline {
             compressedJPEG(from: rawData, aggressive: aggressive)
         }.value
     }
+
+    // MARK: - 超长图高清分段切片 & 多图合单管线（一期 M2，2026-12-20）
+
+    static let maxMultiImageCount = 4
+
+    /// 将 1~4 张原图预处理为上传用 JPEG 数组：
+    /// - 单张超长图（高宽比 ≥ 2.2 且像素高 > 2200）自动竖向切片为 2~4 段（10% 重叠防切字），每段独立压缩 ≤ 1MB；
+    /// - 普通单图原样走 compressedJPEG，行为零变化；
+    /// - 多图最多取 4 张，逐张 compressedJPEG。
+    static func preparedVisionJPEGPayloads(from rawImages: [Data], aggressive: Bool = false) -> [Data] {
+        let bounded = Array(rawImages.prefix(maxMultiImageCount))
+        guard !bounded.isEmpty else { return [] }
+        if bounded.count == 1, let single = bounded.first {
+            if let slices = sliceTallImageIfNeeded(single, aggressive: aggressive), slices.count >= 2 {
+                return slices
+            }
+            return compressedJPEG(from: single, aggressive: aggressive).map { [$0] } ?? []
+        }
+        return bounded.compactMap { compressedJPEG(from: $0, aggressive: aggressive) }
+    }
+
+    static func preparedVisionJPEGPayloadsInBackground(from rawImages: [Data], aggressive: Bool = false) async -> [Data] {
+        await Task.detached(priority: .userInitiated) {
+            preparedVisionJPEGPayloads(from: rawImages, aggressive: aggressive)
+        }.value
+    }
+
+    /// 检测并切片竖向超长截图（山姆/盒马/外卖长订单），保持小字规格清晰。
+    /// 返回 nil 表示非超长图或切片失败，调用方回落单图压缩。
+    private static func sliceTallImageIfNeeded(_ rawData: Data, aggressive: Bool) -> [Data]? {
+        guard let source = CGImageSourceCreateWithData(rawData as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 2200 else { return nil }
+        let ratio = Double(height) / Double(width)
+        guard ratio >= 2.2 else { return nil }
+
+        // 目标每段高度约 width * 1.65，上下重叠 10%，控制在 2~4 段
+        let idealSliceHeight = Double(width) * 1.65
+        let sliceCount = min(maxMultiImageCount, max(2, Int(ceil(Double(height) / idealSliceHeight))))
+        let step = Double(height) / Double(sliceCount)
+        let overlap = step * 0.10
+
+        var results: [Data] = []
+        for idx in 0..<sliceCount {
+            let yStart = max(0, Int(floor(Double(idx) * step - (idx == 0 ? 0 : overlap))))
+            let yEnd = min(height, Int(ceil(Double(idx + 1) * step + (idx == sliceCount - 1 ? 0 : overlap))))
+            let cropHeight = yEnd - yStart
+            guard cropHeight > 0,
+                  let cropped = cgImage.cropping(to: CGRect(x: 0, y: yStart, width: width, height: cropHeight)),
+                  let encoded = encodeCroppedCGImage(cropped, maxPixel: aggressive ? 1100 : 1600, aggressive: aggressive) else {
+                return nil
+            }
+            results.append(encoded)
+        }
+        return results.count >= 2 ? results : nil
+    }
+
+    private static func encodeCroppedCGImage(_ cgImage: CGImage, maxPixel: CGFloat, aggressive: Bool) -> Data? {
+        #if canImport(UIKit)
+        let image = UIImage(cgImage: cgImage)
+        let longest = max(CGFloat(cgImage.width), CGFloat(cgImage.height))
+        let scaleRatio = min(1, maxPixel / max(longest, 1))
+        let targetSize = CGSize(width: CGFloat(cgImage.width) * scaleRatio, height: CGFloat(cgImage.height) * scaleRatio)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let resized = UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+        var quality: CGFloat = aggressive ? 0.58 : 0.78
+        var data = resized.jpegData(compressionQuality: quality)
+        while let current = data, current.count > FeedbackImageCompressor.maxBytes, quality > 0.3 {
+            quality -= 0.15
+            data = resized.jpegData(compressionQuality: quality)
+        }
+        return data
+        #else
+        var working = cgImage
+        let longest = max(CGFloat(cgImage.width), CGFloat(cgImage.height))
+        if longest > maxPixel {
+            let factor = maxPixel / longest
+            let newW = max(1, Int((CGFloat(cgImage.width) * factor).rounded()))
+            let newH = max(1, Int((CGFloat(cgImage.height) * factor).rounded()))
+            if let ctx = CGContext(
+                data: nil, width: newW, height: newH,
+                bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) {
+                ctx.interpolationQuality = .high
+                ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: newW, height: newH))
+                if let scaled = ctx.makeImage() {
+                    working = scaled
+                }
+            }
+        }
+        var quality: CGFloat = aggressive ? 0.58 : 0.78
+        var data = Self.cgJPEG(working, quality: quality)
+        while let current = data, current.count > FeedbackImageCompressor.maxBytes, quality > 0.3 {
+            quality -= 0.15
+            data = Self.cgJPEG(working, quality: quality)
+        }
+        return data
+        #endif
+    }
 }
 
 // MARK: - 聊天图片缩略图存储（拍板 5：聊天里存缩略图）
@@ -289,11 +470,10 @@ enum VisionImageStore {
         return base.appendingPathComponent("ChatVisionImages", isDirectory: true)
     }
 
-    /// 存在性缓存（含否定结果）：气泡每次重画都会探测一次，不缓存的话每次全页
-    /// 重算都被放大成对每条用户消息的磁盘 stat。文件在进程内只增不删、消息文本
-    /// 不可变，正反结果都可长期保留；save() 落盘后直接翻正，缓存与磁盘保持一致。
+    /// 图片数量缓存（0...3）：气泡每次重画都会探测，缓存精确张数后
+    /// thumbnailURL / thumbnailURLs 全路径零磁盘 stat 系统调用。
     /// NSCache 自带线程安全，内存压力逐出后最多退回一次磁盘探测。
-    private static let existenceCache: NSCache<NSUUID, NSNumber> = {
+    private static let countCache: NSCache<NSUUID, NSNumber> = {
         let cache = NSCache<NSUUID, NSNumber>()
         cache.countLimit = 500
         return cache
@@ -302,22 +482,68 @@ enum VisionImageStore {
     static func save(_ jpegData: Data, messageID: UUID) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? jpegData.write(to: url(for: messageID))
-        existenceCache.setObject(NSNumber(value: true), forKey: messageID as NSUUID)
+        countCache.setObject(NSNumber(value: 1), forKey: messageID as NSUUID)
+    }
+
+    /// 多图保存（最多 3 张）：第 1 张沿用 `<uuid>.jpg` 兼容既有单图读取，
+    /// 第 2、3 张存 `<uuid>_1.jpg` / `<uuid>_2.jpg`。
+    static func saveAll(_ jpegDatas: [Data], messageID: UUID) {
+        guard !jpegDatas.isEmpty else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let savedCount = min(jpegDatas.count, 3)
+        for (idx, data) in jpegDatas.prefix(savedCount).enumerated() {
+            let target = idx == 0 ? url(for: messageID) : extraURL(for: messageID, index: idx)
+            try? data.write(to: target)
+        }
+        countCache.setObject(NSNumber(value: savedCount), forKey: messageID as NSUUID)
+    }
+
+    private static func imageCount(for messageID: UUID) -> Int {
+        let key = messageID as NSUUID
+        if let cached = countCache.object(forKey: key) {
+            return cached.intValue
+        }
+        let first = url(for: messageID)
+        guard FileManager.default.fileExists(atPath: first.path) else {
+            countCache.setObject(NSNumber(value: 0), forKey: key)
+            return 0
+        }
+        var count = 1
+        for idx in 1...2 {
+            let extra = extraURL(for: messageID, index: idx)
+            if FileManager.default.fileExists(atPath: extra.path) {
+                count += 1
+            } else {
+                break
+            }
+        }
+        countCache.setObject(NSNumber(value: count), forKey: key)
+        return count
     }
 
     static func thumbnailURL(for messageID: UUID) -> URL? {
-        let key = messageID as NSUUID
-        if let cached = existenceCache.object(forKey: key) {
-            return cached.boolValue ? url(for: messageID) : nil
+        imageCount(for: messageID) > 0 ? url(for: messageID) : nil
+    }
+
+    /// 读取一条消息关联的全部缩略图（1~3 张，首张优先；命中缓存零磁盘 stat）
+    static func thumbnailURLs(for messageID: UUID) -> [URL] {
+        let count = imageCount(for: messageID)
+        guard count > 0 else { return [] }
+        var result = [url(for: messageID)]
+        if count > 1 {
+            for idx in 1..<count {
+                result.append(extraURL(for: messageID, index: idx))
+            }
         }
-        let url = url(for: messageID)
-        let exists = FileManager.default.fileExists(atPath: url.path)
-        existenceCache.setObject(NSNumber(value: exists), forKey: key)
-        return exists ? url : nil
+        return result
     }
 
     private static func url(for messageID: UUID) -> URL {
         directory.appendingPathComponent("\(messageID.uuidString).jpg")
+    }
+
+    private static func extraURL(for messageID: UUID, index: Int) -> URL {
+        directory.appendingPathComponent("\(messageID.uuidString)_\(index).jpg")
     }
 }
 
@@ -362,9 +588,28 @@ final class HoloVisionExtractionService {
         caption: String?,
         precompressedJPEG: Data? = nil
     ) async throws -> ExtractionOutcome {
+        try await extract(
+            rawImages: [rawImageData],
+            caption: caption,
+            precompressedJPEGs: precompressedJPEG.map { [$0] }
+        )
+    }
+
+    /// 多图合单 / 长图分段上传识别（1~4 张，同一次请求合并去重，不重复扣额度）。
+    func extract(
+        rawImages: [Data],
+        caption: String?,
+        precompressedJPEGs: [Data]? = nil,
+        capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities,
+        usageActionId: String? = nil
+    ) async throws -> ExtractionOutcome {
         do {
             return try await runExtractionWithServerRetry(
-                rawImageData: rawImageData, caption: caption, precompressedJPEG: precompressedJPEG
+                rawImages: rawImages,
+                caption: caption,
+                precompressedJPEGs: precompressedJPEGs,
+                capabilities: capabilities,
+                usageActionId: usageActionId
             )
         } catch let error as APIError {
             guard case .httpError(let statusCode, _) = error, statusCode == 413 else {
@@ -372,7 +617,12 @@ final class HoloVisionExtractionService {
             }
             do {
                 return try await runExtractionWithServerRetry(
-                    rawImageData: rawImageData, caption: caption, precompressedJPEG: nil, aggressive: true
+                    rawImages: rawImages,
+                    caption: caption,
+                    precompressedJPEGs: nil,
+                    aggressive: true,
+                    capabilities: capabilities,
+                    usageActionId: usageActionId
                 )
             } catch APIError.httpError(413, _) {
                 throw VisionError(userMessage: String(localized: "这张图太大了，处理不了。换一张小一点的试试。"))
@@ -380,18 +630,77 @@ final class HoloVisionExtractionService {
         }
     }
 
+    /// 方案 A 一阶段快速主账单识别（仅返主账单与 hasLineItems 探针，首屏 ~2-3s）。
+    func extractFastMainBill(
+        rawImages: [Data],
+        caption: String?,
+        precompressedJPEGs: [Data]? = nil,
+        usageActionId: String
+    ) async throws -> ExtractionOutcome {
+        try await extract(
+            rawImages: rawImages,
+            caption: caption,
+            precompressedJPEGs: precompressedJPEGs,
+            capabilities: HoloVisionExtractionRequest.fastAsyncCapabilities,
+            usageActionId: usageActionId
+        )
+    }
+
+    /// 方案 A 二阶段商品明细专路（共享一阶段 usageActionId 时不重复扣额度）。
+    func extractLineItems(
+        precompressedJPEGs: [Data],
+        usageActionId: String,
+        paidTotal: Double?,
+        merchant: String?,
+        caption: String?
+    ) async throws -> HoloVisionReceiptDetail? {
+        guard !precompressedJPEGs.isEmpty else { return nil }
+        let customCategoriesHint = await MainActor.run {
+            HoloCustomCategoryPromptBuilder.currentHint(queryText: caption)
+        }
+        let encodedImages = precompressedJPEGs.map { $0.base64EncodedString() }
+        let request = APIRequest(
+            baseURL: HoloBackendEnvironment.baseURL,
+            path: "/v1/ai/vision/extract-line-items",
+            method: .post,
+            headers: [
+                "Content-Type": "application/json",
+                "X-Holo-Device-Id": HoloBackendDeviceIdentity.shared.deviceId,
+            ],
+            body: HoloVisionLineItemsRequest(
+                image: encodedImages[0],
+                images: encodedImages.count > 1 ? encodedImages : nil,
+                text: caption?.isEmpty == false ? caption : nil,
+                customCategoriesHint: customCategoriesHint,
+                paidTotal: paidTotal,
+                merchant: merchant,
+                usageActionId: usageActionId
+            ),
+            bodySizeLimitBytes: 10 * 1024 * 1024
+        )
+        let response: HoloVisionLineItemsResponse = try await apiClient.send(request)
+        return response.receiptDetail
+    }
+
     /// 服务端瞬时失败（502/503/504：上游模型偶发坏输出、网关抖动）自动重试一次。
     /// 14 天生产实测失败率 ~8%，失败单次白等 15-20s 且快捷指令场景用户只能手走全流程；
     /// 429 限流不重试（立即重打必然仍被限）。
     private func runExtractionWithServerRetry(
-        rawImageData: Data,
+        rawImages: [Data],
         caption: String?,
-        precompressedJPEG: Data?,
-        aggressive: Bool = false
+        precompressedJPEGs: [Data]?,
+        aggressive: Bool = false,
+        capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities,
+        usageActionId: String? = nil
     ) async throws -> ExtractionOutcome {
         do {
             return try await runExtraction(
-                rawImageData: rawImageData, caption: caption, precompressedJPEG: precompressedJPEG, aggressive: aggressive
+                rawImages: rawImages,
+                caption: caption,
+                precompressedJPEGs: precompressedJPEGs,
+                aggressive: aggressive,
+                capabilities: capabilities,
+                usageActionId: usageActionId
             )
         } catch let error as APIError {
             guard case .httpError(let statusCode, _) = error,
@@ -399,30 +708,42 @@ final class HoloVisionExtractionService {
                 throw error
             }
             return try await runExtraction(
-                rawImageData: rawImageData, caption: caption, precompressedJPEG: precompressedJPEG, aggressive: aggressive
+                rawImages: rawImages,
+                caption: caption,
+                precompressedJPEGs: precompressedJPEGs,
+                aggressive: aggressive,
+                capabilities: capabilities,
+                usageActionId: usageActionId
             )
         }
     }
 
     private func runExtraction(
-        rawImageData: Data,
+        rawImages: [Data],
         caption: String?,
-        precompressedJPEG: Data?,
-        aggressive: Bool
+        precompressedJPEGs: [Data]?,
+        aggressive: Bool,
+        capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities,
+        usageActionId: String? = nil
     ) async throws -> ExtractionOutcome {
-        let jpeg: Data
-        if let precompressedJPEG {
-            jpeg = precompressedJPEG
+        let jpegs: [Data]
+        if let precompressedJPEGs, !precompressedJPEGs.isEmpty {
+            jpegs = precompressedJPEGs
         } else {
-            guard let compressed = await HoloVisionImagePipeline.compressedJPEGInBackground(from: rawImageData, aggressive: aggressive) else {
+            let prepared = await HoloVisionImagePipeline.preparedVisionJPEGPayloadsInBackground(
+                from: rawImages,
+                aggressive: aggressive
+            )
+            guard !prepared.isEmpty else {
                 throw VisionError(userMessage: String(localized: "图片读取失败，请换一张试试"))
             }
-            jpeg = compressed
+            jpegs = prepared
         }
 
         let customCategoriesHint = await MainActor.run {
             HoloCustomCategoryPromptBuilder.currentHint(queryText: caption)
         }
+        let encodedImages = jpegs.map { $0.base64EncodedString() }
         let request = APIRequest(
             baseURL: HoloBackendEnvironment.baseURL,
             path: "/v1/ai/vision/extract",
@@ -432,11 +753,14 @@ final class HoloVisionExtractionService {
                 "X-Holo-Device-Id": HoloBackendDeviceIdentity.shared.deviceId,
             ],
             body: HoloVisionExtractionRequest(
-                image: jpeg.base64EncodedString(),
+                image: encodedImages[0],
+                images: encodedImages.count > 1 ? encodedImages : nil,
                 text: caption?.isEmpty == false ? caption : nil,
-                customCategoriesHint: customCategoriesHint
+                capabilities: capabilities,
+                customCategoriesHint: customCategoriesHint,
+                usageActionId: usageActionId
             ),
-            // 合法大 body：压缩图 base64（链路自带压缩纪律，10MB 防真正异常巨物）。
+            // 合法大 body：压缩图 base64（多图最多 4 张，10MB 防真正异常巨物）。
             bodySizeLimitBytes: 10 * 1024 * 1024
         )
         let response: HoloVisionExtractionResponse = try await apiClient.send(request)

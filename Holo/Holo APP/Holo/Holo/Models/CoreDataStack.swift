@@ -737,6 +737,8 @@ nonisolated class CoreDataStack: @unchecked Sendable {
         entities.append(contentsOf: CoreDataStack.createVisualAssetEntities())
         // 专注（番茄钟）会话（纯加表；ID 逻辑外键，2026-12-04）
         entities.append(contentsOf: createFocusEntities())
+        // 购物小账明细与元数据（纯加表；ID 逻辑外键关联 Transaction，零改动既有表，2026-12-20）
+        entities.append(contentsOf: createReceiptLineItemEntities())
         model.entities = entities
         return model
     }
