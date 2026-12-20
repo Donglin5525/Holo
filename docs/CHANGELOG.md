@@ -580,6 +580,7 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **测试 · 模型绊线快照补登购物小账两张新表（2026-12-21；发版收尾时发现）**：`CoreDataSchemaHistoryTests` 的 `currentEntityHashes` 漏登 1.2.4 新增的 `TransactionLineItem` / `TransactionReceiptMeta`，发版回归时绊线变红；两张表均为纯新增、既有实体零改动，按规矩「只加新表 → 只更新快照」补上指纹，10/10 恢复全绿。同批 CloudKit 生产库已部署这两张表。
 - **iOS · 修复苹果健康（HealthKit）授权失败锁死与无数据重授权兜底（2026-12-21；纯客户端，零 CoreData Schema 与后端改动）**：
   - **失败不锁死 + 启动核对系统状态**：`HealthRepository` 仅在系统授权成功完成后才持久化 `hasRequestedPermission`；无数据时通过 `statusForAuthorizationRequest` 核对核心只读类型，若系统未登记则自动复位回待授权态。
   - **健康页无数据重授权兜底与系统指引**：今日四项指标全空时，顶部主卡片直接提供「重新授权健康数据」按钮；系统允许弹窗时直接拉起授权页，系统已登记无法重复弹窗时弹出明确路径指引并支持一键跳转系统设置，切回前台自动刷新；无权限兜底页在未向系统登记过时优先提供重新授权入口。

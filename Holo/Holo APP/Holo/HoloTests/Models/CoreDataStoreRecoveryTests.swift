@@ -812,6 +812,9 @@ final class CoreDataSchemaHistoryTests: XCTestCase {
         "Topic": "a1FFJfgpbTGE899p4X+nEcRf1wS4NzNauPrGGitIsG8=",
         "Transaction": "lY9YSCU4AwLtJc1GGPrJ302xVzxHbOmQnxX4aehSWzg=",
         "TransactionAttachment": "Co2y517EKCQINYHGpWgtLECXnnXlRbznoxBv70bTITQ=",
+        // 1.2.4 购物小账明细一期：纯新增 2 张表，无既有实体改动（只更新快照）
+        "TransactionLineItem": "nLsa6Pk75E2drwT1zT8oF6gZhiEpBlekS+1JR3ExmhQ=",
+        "TransactionReceiptMeta": "yUMLCynvteMptWU6qdZdh3p/8cC1PEILV75jIdtmhqA=",
         "UserAvatarEntity": "RGNVTE+zZtYf/JzaxmJajBY2uPZUosC4XDgRpnKGkRQ=",
         "UserPreferenceEntity": "d2n0eWHrPSB5FoeLj71jqG8fF7dW6AiSeNin4WllQwY=",
         "VisualAsset": "daQBTzsv64K6znyE4VU/xGHyPg5PxW+I42yNTb7m9yw=",
