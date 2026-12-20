@@ -30,6 +30,9 @@ final class HoloBackendSpeechRecognitionProvider: SpeechRecognitionProvider {
         guard HoloAIFeatureFlags.aiDataProcessingConsentGranted else {
             throw SpeechRecognitionError.serverMessage(HoloAIDataProcessingConsent.requiredMessage)
         }
+        guard HoloAIModuleSettings.isCaptureAndVoiceAIEnabled else {
+            throw SpeechRecognitionError.serverMessage(String(localized: "已在 HoloAI 设置中关闭快捷输入与语音识别，可在 HoloAI 设置中开启。"))
+        }
 
         guard let url = URL(string: "\(baseURL)/v1/asr/transcriptions") else {
             throw SpeechRecognitionError.serverMessage(String(localized: "语音识别服务地址无效"))

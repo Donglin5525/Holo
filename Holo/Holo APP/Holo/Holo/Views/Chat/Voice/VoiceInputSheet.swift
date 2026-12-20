@@ -113,6 +113,14 @@ struct VoiceInputSheet: View {
             UIApplication.shared.isIdleTimerDisabled = true
             #endif
             if viewModel.requiresConsentBeforeRecording {
+                guard HoloAIModuleSettings.isCaptureAndVoiceAIEnabled else {
+                    HoloToastCenter.shared.show(
+                        String(localized: "已在 HoloAI 设置中关闭快捷输入与语音识别，可在 HoloAI 设置中开启"),
+                        type: .info
+                    )
+                    dismiss()
+                    return
+                }
                 let granted = await HoloAIConsentCoordinator.shared.ensureConsent()
                 guard granted else {
                     dismiss()

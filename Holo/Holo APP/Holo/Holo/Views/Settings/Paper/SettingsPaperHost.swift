@@ -16,6 +16,7 @@ struct SettingsPaperHost: View {
     @ObservedObject private var authService = AppleSignInAuthService.shared
     @ObservedObject private var iCloudSyncStatus = ICloudSyncStatusService.shared
     @ObservedObject private var aiConsent = HoloAIDataProcessingConsent.shared
+    @ObservedObject private var aiModuleCoordinator = HoloAIModuleCoordinator.shared
     @ObservedObject private var appLockSettings = AppLockSettings.shared
     @ObservedObject private var darkModeManager = DarkModeManager.shared
 
@@ -441,6 +442,7 @@ struct SettingsPaperHost: View {
             appLockValue: SettingsRowValues.appLockValue(enabled: appLockSettings.isEnabled),
             aiConsentValue: SettingsRowValues.aiConsentValue(granted: aiConsent.isGranted),
             thoughtScopeValue: SettingsRowValues.thoughtScopeValue(tagCount: excludedTagCount),
+            holoAIValue: aiModuleCoordinator.settingsSummaryText,
             versionValue: SettingsRowValues.versionValue(
                 short: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ),

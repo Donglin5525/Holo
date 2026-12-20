@@ -122,7 +122,7 @@ final class MemoryInsightScheduleSettings: ObservableObject {
         self.monthlyReminderEnabled = defaults.object(forKey: Keys.monthlyReminderEnabled) as? Bool ?? false
         self.monthlyReminderDay = defaults.object(forKey: Keys.monthlyReminderDay) as? Int ?? 1
         self.monthlyReminderHour = defaults.object(forKey: Keys.monthlyReminderHour) as? Int ?? 9
-        self.backgroundAutoGenerationEnabled = defaults.object(forKey: Keys.backgroundAutoGenerationEnabled) as? Bool ?? false
+        self.backgroundAutoGenerationEnabled = defaults.object(forKey: Keys.backgroundAutoGenerationEnabled) as? Bool ?? true
         self.weeklyAutoGenerationEnabled = defaults.object(forKey: Keys.weeklyAutoGenerationEnabled) as? Bool ?? true
 
         // init 中 didSet 不触发，需手动恢复已开启的通知

@@ -73,6 +73,7 @@ final class GoalRepository: ObservableObject {
     }
 
     func activeGoalsForAI(limit: Int) -> [Goal] {
+        guard HoloAIModuleSettings.isGoalAIEnabled else { return [] }
         let request = Goal.fetchRequest()
         request.predicate = NSPredicate(
             format: "status == %@ AND allowAIContext == YES AND deletedAt == nil",

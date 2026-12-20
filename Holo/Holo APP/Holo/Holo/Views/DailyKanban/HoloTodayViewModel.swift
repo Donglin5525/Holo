@@ -99,6 +99,10 @@ final class HoloTodayViewModel: ObservableObject {
     // MARK: - 每日编排与反馈闭环
 
     func loadDailyBriefIfNeeded(force: Bool = false, userNote: String? = nil) async {
+        guard HoloAIDataProcessingConsent.shared.isGranted && HoloAIModuleSettings.isTodayBriefEnabled else {
+            dailyBrief = nil
+            return
+        }
         guard !isLoadingBrief else { return }
         if !force,
            let existing = dailyBrief,
@@ -261,6 +265,27 @@ final class HoloTodayViewModel: ObservableObject {
                 .sink { [weak self] _ in
                     self?.invalidateSessionStateIfScopeChanged()
                     self?.scheduleDebouncedRefresh()
+                }
+                .store(in: &cancellables)
+        }
+        // HoloAI 总开关或「今天页 · 每日简报」开关变化时立刻同步显示/收起简报
+        let aiToggleNames: [Notification.Name] = [
+            .holoAIModuleSettingsDidChange,
+            .holoAIDataProcessingConsentDidChange,
+        ]
+        for name in aiToggleNames {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    let allowed = HoloAIDataProcessingConsent.shared.isGranted && HoloAIModuleSettings.isTodayBriefEnabled
+                    if !allowed {
+                        self.dailyBrief = nil
+                    } else if self.dailyBrief == nil {
+                        Task { [weak self] in
+                            await self?.loadDailyBriefIfNeeded()
+                        }
+                    }
                 }
                 .store(in: &cancellables)
         }

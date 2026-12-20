@@ -61,6 +61,7 @@ enum CategoryLearnedMapping {
         targetPrimary: String,
         targetSub: String
     ) {
+        guard HoloAIModuleSettings.isFinanceAIEnabled else { return }
         let key = makeKey(candidate: candidate, type: type, primaryCategory: primaryCategory)
         let value = "\(targetPrimary)|\(targetSub)"
 
@@ -110,6 +111,7 @@ enum CategoryLearnedMapping {
         type: TransactionType,
         primaryCategory: String = ""
     ) -> (primary: String, sub: String)? {
+        guard HoloAIModuleSettings.isFinanceAIEnabled else { return nil }
         let normalized = candidate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty else { return nil }
 
@@ -633,6 +635,7 @@ enum CategoryLearnedMapping {
         targetPrimary: String,
         targetSub: String
     ) {
+        guard HoloAIModuleSettings.isFinanceAIEnabled else { return }
         CategoryLearningStore.shared.recordManualHabitIfQualified(
             note: note,
             type: type,

@@ -60,6 +60,15 @@ final class ScreenshotCaptureCoordinator {
             await persistFailure(failure)
             return .failed(failure)
         }
+        guard HoloAIModuleSettings.isCaptureAndVoiceAIEnabled else {
+            let failure = ScreenshotCaptureFailure(
+                reason: .failureNotConfigured,
+                retryable: false,
+                userMessage: String(localized: "已在 HoloAI 设置中关闭截图捕捉与语音识别，可在 HoloAI 设置中开启。")
+            )
+            await persistFailure(failure)
+            return .failed(failure)
+        }
 
         // 后台冷启动唤醒时 HoloApp.body.task 不会执行，须先等数据库加载就绪再幂等初始化账本
         await CoreDataStack.shared.waitUntilReady()

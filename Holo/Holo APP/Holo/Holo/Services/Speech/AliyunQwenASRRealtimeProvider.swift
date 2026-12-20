@@ -28,6 +28,9 @@ final class AliyunQwenASRRealtimeProvider: StreamingSpeechRecognitionProvider {
     }
 
     func transcribe(audioFileURL: URL, locale: String?) async throws -> SpeechRecognitionResult {
+        guard HoloAIModuleSettings.isCaptureAndVoiceAIEnabled else {
+            throw SpeechRecognitionError.serverMessage(String(localized: "已在 HoloAI 设置中关闭快捷输入与语音识别，可在 HoloAI 设置中开启。"))
+        }
         guard config.isConfigured else {
             throw SpeechRecognitionError.serverMessage(String(localized: "请先配置语音识别 API Key"))
         }
@@ -62,6 +65,9 @@ final class AliyunQwenASRRealtimeProvider: StreamingSpeechRecognitionProvider {
     }
 
     func makeStreamingSession(locale: String?) async throws -> SpeechRecognitionStreamingSession {
+        guard HoloAIModuleSettings.isCaptureAndVoiceAIEnabled else {
+            throw SpeechRecognitionError.serverMessage(String(localized: "已在 HoloAI 设置中关闭快捷输入与语音识别，可在 HoloAI 设置中开启。"))
+        }
         guard config.isConfigured else {
             throw SpeechRecognitionError.serverMessage(String(localized: "请先配置语音识别 API Key"))
         }

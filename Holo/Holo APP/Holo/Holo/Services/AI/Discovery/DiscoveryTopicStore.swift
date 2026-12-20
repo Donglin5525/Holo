@@ -380,4 +380,12 @@ nonisolated final class DiscoveryTopicStore {
         let next = focusPicksToday(now: now, calendar: calendar) + 1
         defaults.set("\(dayStamp(now, calendar: calendar))|\(next)", forKey: insightFocusPicksKey)
     }
+
+    // MARK: - 重置反馈偏好
+
+    /// 清除「不太准确」（否定）与「先放一放」（冷却）偏好，不影响「一个发现」功能开关与已选范围。
+    func resetFeedbackSuppression() {
+        defaults.removeObject(forKey: rejectedKey)
+        defaults.removeObject(forKey: deferredKey)
+    }
 }

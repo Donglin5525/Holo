@@ -21,6 +21,14 @@ enum ReceiptBookingFeaturePolicy {
         guard HoloAIFeatureFlags.aiDataProcessingConsentGranted else {
             return evaluateReadiness(consentGranted: false, storeReady: false, hasActiveAccount: false)
         }
+        guard HoloAIModuleSettings.isFinanceAIEnabled else {
+            return evaluateReadiness(
+                consentGranted: true,
+                storeReady: false,
+                hasActiveAccount: false,
+                financeAIEnabled: false
+            )
+        }
         await CoreDataStack.shared.waitUntilReady()
         let storeReady = CoreDataStack.shared.isReady
         if storeReady {
@@ -41,7 +49,8 @@ enum ReceiptBookingFeaturePolicy {
         return evaluateReadiness(
             consentGranted: HoloAIFeatureFlags.aiDataProcessingConsentGranted,
             storeReady: storeReady,
-            hasActiveAccount: hasActiveAccount
+            hasActiveAccount: hasActiveAccount,
+            financeAIEnabled: HoloAIModuleSettings.isFinanceAIEnabled
         )?.reason
     }
 
@@ -49,13 +58,21 @@ enum ReceiptBookingFeaturePolicy {
     nonisolated static func evaluateReadiness(
         consentGranted: Bool,
         storeReady: Bool,
-        hasActiveAccount: Bool
+        hasActiveAccount: Bool,
+        financeAIEnabled: Bool = true
     ) -> ReceiptBookingFailure? {
         guard consentGranted else {
             return ReceiptBookingFailure(
                 reason: .failureNotConfigured,
                 retryable: false,
                 userMessage: String(localized: "请先打开 Holo 开启 AI 图片识别。")
+            )
+        }
+        guard financeAIEnabled else {
+            return ReceiptBookingFailure(
+                reason: .failureNotConfigured,
+                retryable: false,
+                userMessage: String(localized: "已在 HoloAI 设置中关闭财务 AI，前往开启后即可使用。")
             )
         }
         guard storeReady else {

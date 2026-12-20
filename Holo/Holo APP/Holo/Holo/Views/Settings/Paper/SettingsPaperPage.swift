@@ -29,6 +29,7 @@ struct SettingsPaperPage: View {
     var appLockValue: String
     var aiConsentValue: String
     var thoughtScopeValue: String?
+    var holoAIValue: String = ""
     var versionValue: String
     var isSignedIn: Bool
     var accountSubtitle: String
@@ -138,15 +139,6 @@ struct SettingsPaperPage: View {
                     HoloPropertyRow(title: String(localized: "应用锁"), value: appLockValue, action: onOpenAppLock)
                         .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "appLock"))
                         .accessibilityIdentifier("settings.appLock")
-                    HoloPropertyRow(title: String(localized: "AI 数据授权"), value: aiConsentValue, action: onOpenAIConsent)
-                        .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "aiConsent"))
-                    HoloPropertyRow(
-                        title: String(localized: "不参与 AI 的想法"),
-                        value: thoughtScopeValue ?? "",
-                        subtitle: nil,
-                        action: onOpenThoughtAIScope
-                    )
-                    .accessibilityHint(Text("按标签排除私密内容"))
                     // macOS：Mac 版没有桌面小组件，这一项没有对象
                     #if !os(macOS)
                     HoloPropertyRow(
@@ -165,11 +157,11 @@ struct SettingsPaperPage: View {
 
                 sectionLabel("AI 与记忆")
                 HoloPropertyList {
-                    HoloPropertyRow(title: String(localized: "HoloAI 设置"), action: onOpenHoloAISettings)
+                    HoloPropertyRow(title: String(localized: "HoloAI 设置"), value: holoAIValue, action: onOpenHoloAISettings)
                         .modifier(SettingsSplitRowHighlight(isSelected: selectedRouteId == "holoAI"))
-                        .accessibilityHint(Text("一个发现、记忆与周期回放"))
+                        .accessibilityHint(Text("统一管理各模块 AI 服务、数据授权与隐私边界"))
                     HoloPropertyRow(title: String(localized: "想法设置"), action: onOpenThoughtSettings)
-                        .accessibilityHint(Text("主题、标签与智能整理"))
+                        .accessibilityHint(Text("主题、标签与数据清理"))
                 }
 
                 // macOS：外观子页已承载纸张设置，主页不再重复堆一组
