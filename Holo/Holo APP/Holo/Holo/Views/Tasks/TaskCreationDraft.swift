@@ -25,6 +25,9 @@ nonisolated struct TaskCreationContext: Equatable {
     /// 计划时段预填（日历选中日/空白整点新增；§7.1 表——与任务本身一次提交）
     var plannedStart: Date? = nil
     var plannedEnd: Date? = nil
+    /// 标题/备注预填（日程跟进任务等场景统一走新建抽屉）
+    var prefilledTitle: String? = nil
+    var prefilledNote: String? = nil
 }
 
 /// 新增草稿：标题 + 两轴 + 截止 + 清单 + 描述；一次保存建任务。
@@ -57,6 +60,8 @@ final class TaskCreationDraft: ObservableObject {
 
     init(context: TaskCreationContext = TaskCreationContext(), now: Date = Date()) {
         self.context = context
+        self.title = context.prefilledTitle ?? ""
+        self.note = context.prefilledNote ?? ""
         self.importance = context.importance
         self.urgencyMode = context.urgencyMode
         self.hasDueDate = context.dueDate != nil
@@ -79,8 +84,10 @@ final class TaskCreationDraft: ObservableObject {
     /// 空白草稿：标题与备注均为空白，且所有可选字段均与初始预填上下文一致
     /// （即使用户输入后又删空、或点选后又取消，仍判定为空白，不误弹放弃确认）
     var isBlank: Bool {
-        guard title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        guard note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let initialTitle = (context.prefilledTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let initialNote = (context.prefilledNote ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard title.trimmingCharacters(in: .whitespacesAndNewlines) == initialTitle else { return false }
+        guard note.trimmingCharacters(in: .whitespacesAndNewlines) == initialNote else { return false }
         guard importance == context.importance else { return false }
         guard urgencyMode == context.urgencyMode else { return false }
         guard listID == context.listID else { return false }

@@ -19,22 +19,32 @@ struct StrongReminderToggleRow: View {
     @Binding var isEnabled: Bool
     var isDisabled: Bool = false
     var showSummaryLink: Bool = false
+    /// 若提供，则在无提醒时也允许直接拨开开关，并自动补全一条合理默认提醒
+    var onAutoEnableReminder: (() -> Void)? = nil
 
     @ObservedObject private var scheduler = StrongReminderScheduler.shared
     @ObservedObject private var store = StrongReminderStore.shared
     @State private var showAuthSheet = false
+
+    private var effectivelyDisabled: Bool {
+        onAutoEnableReminder == nil ? isDisabled : false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: HoloSpacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("强提醒")
-                        .holoText(.body)
-                        .foregroundStyle(isDisabled ? Color.holoToolTextSecondary : Color.holoToolText)
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(effectivelyDisabled ? Color.holoToolTextSecondary : Color.holoToolText)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
-                    Text("到点全屏震动响铃，穿透静音")
-                        .holoText(.metadata)
+                    Text(subtitleText)
+                        .font(.system(size: 12))
                         .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
 
                 Spacer()
@@ -46,8 +56,8 @@ struct StrongReminderToggleRow: View {
                     }
                 ))
                 .labelsHidden()
-                .tint(.holoPrimary)
-                .disabled(isDisabled)
+                .tint(.holoToolAction)
+                .disabled(effectivelyDisabled)
             }
             .frame(minHeight: 48)
 
@@ -73,6 +83,9 @@ struct StrongReminderToggleRow: View {
                     Task {
                         let granted = await scheduler.requestAuthorization()
                         if granted {
+                            if isDisabled, let onAutoEnableReminder {
+                                onAutoEnableReminder()
+                            }
                             isEnabled = true
                         }
                         showAuthSheet = false
@@ -95,11 +108,21 @@ struct StrongReminderToggleRow: View {
         }
     }
 
+    private var subtitleText: String {
+        if isDisabled && onAutoEnableReminder != nil {
+            return String(localized: "开启时自动补一个默认提醒")
+        }
+        return String(localized: "到点全屏震动响铃，穿透静音")
+    }
+
     private func handleToggle(_ newValue: Bool) {
-        guard !isDisabled else { return }
+        guard !effectivelyDisabled else { return }
         if !newValue {
             isEnabled = false
             return
+        }
+        if isDisabled, let onAutoEnableReminder {
+            onAutoEnableReminder()
         }
         scheduler.refreshAuthorizationStatus()
         if scheduler.isAuthorized {

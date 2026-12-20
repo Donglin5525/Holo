@@ -539,14 +539,15 @@ struct ScheduleDetailSheet: View {
                 OriginalEventSheet(item: item)
             }
             .sheet(isPresented: $showsFollowUpTask) {
-                TaskDetailView(
+                TaskCreationSheet(
                     repository: TodoRepository.shared,
-                    list: nil,
                     defaultDueDate: item.startDate,
+                    dueIsAllDay: item.isAllDay,
                     prefilledTitle: String(localized: "跟进：\(item.title)"),
-                    prefilledDescription: String(localized: "来源日程：\(followUpSourceText)"),
+                    prefilledNote: String(localized: "来源日程：\(followUpSourceText)"),
                     prefilledPlannedRange: item.isAllDay ? nil : (start: item.startDate, end: item.endDate)
                 )
+                .holoSheetWidth(.form)
             }
             .alert("保存失败", isPresented: $showSaveFailure) {
                 Button("确定", role: .cancel) {}

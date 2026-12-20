@@ -7,15 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		2B292125292A6B88E5DE278E /* Components/HoloStatusSignalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */; };
-		A76B72CDE25ECEB77D3139C0 /* Models/TransactionLineItemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */; };
-		A4008492C86FCB2BCF7D148A /* Models/ReplayDeliveryBackendFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */; };
-		07E8C1244A9210FB259D9CBE /* Models/ReplayDeliveryContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */; };
-		3F2993AAB299AE6043CAF015 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A914FA6BE6C83E7446F1720 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift */; };
-		B08C83491AB38915B6A5D955 /* Services/AI/SemanticV3/ThoughtRequestExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 208330907C332ADEADD3E1D0 /* Services/AI/SemanticV3/ThoughtRequestExportTests.swift */; };
-		4626F0E81EFBFE164FF83974 /* Services/AI/SemanticV3/ThoughtRateLimitContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CBF367687FE3C0CB19780E9 /* Services/AI/SemanticV3/ThoughtRateLimitContractTests.swift */; };
-		F0154DD3C2F709221A575D10 /* Services/AI/SemanticV3/ThoughtCategoryBriefBoundaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A315E12CC120CCB33649D18 /* Services/AI/SemanticV3/ThoughtCategoryBriefBoundaryTests.swift */; };
-		B8991BB2DA708CB44EC979F4 /* Services/AI/SemanticV3/ThoughtMaintenanceGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BFFB5F09BC8FF0BED227561 /* Services/AI/SemanticV3/ThoughtMaintenanceGateTests.swift */; };
+		8009B892B812A730EFFF7E78 /* TaskReminderDateSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D11879EA717F38D582423A01 /* TaskReminderDateSyncTests.swift */; };
 		0009867F6020999D115D66EB /* HoloLegacyMemoryStoreRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E45E5C115F57CB16E57702 /* HoloLegacyMemoryStoreRegressionTests.swift */; };
 		007279FB79A9BDA313BEACF5 /* Services/VisionCaptureContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61EF85EA0E5B251D3746A73 /* Services/VisionCaptureContractTests.swift */; };
 		00A6191A071E059E7CC7FBE8 /* Services/AI/LocalIntentFastPathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98784872D6B76183B8BD352A /* Services/AI/LocalIntentFastPathTests.swift */; };
@@ -24,6 +16,7 @@
 		0618B03FAEAC3042AD14DE8E /* HoloAgentEvidencePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16BC30B12BDAB62E233B4E0B /* HoloAgentEvidencePolicyTests.swift */; };
 		07078BE6373A6B6FD4390565 /* HoloAgentDebugExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC7FF785274FA44D4A16F521 /* HoloAgentDebugExporterTests.swift */; };
 		0773DB32DE0B0672FBC17769 /* GoalWorkshopModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CCB941D00AFDF85C22A3EE1 /* GoalWorkshopModels.swift */; };
+		07E8C1244A9210FB259D9CBE /* Models/ReplayDeliveryContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */; };
 		0852C01181F530C427306E6A /* Services/Auth/AppleDeviceLinkBackendFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F78B445B7C983F9102774DD /* Services/Auth/AppleDeviceLinkBackendFixtures.swift */; };
 		09DE3C186D720E5C75218253 /* HoloToolExecutorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7011419154C5089AC4D0687C /* HoloToolExecutorTests.swift */; };
 		0A42A96BA6706367F222E8B8 /* ThoughtAIClassificationPolicyStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 081616C70BE2576056656476 /* ThoughtAIClassificationPolicyStandaloneTests.swift */; };
@@ -74,6 +67,7 @@
 		2A5196EC64375FECF25AAA4C /* Services/StreamingCSVReaderLineBreakTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F17DA27A2F9B0E4F687888AA /* Services/StreamingCSVReaderLineBreakTests.swift */; };
 		2A93086BDA624E359D48A523 /* Models/ResidentScreenRouteStackStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF1A6A254BFE195DDF50D839 /* Models/ResidentScreenRouteStackStandaloneTests.swift */; };
 		2B2534D13C28FCD8CD5ACF14 /* HabitIconPresetsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EDCE631364060018D86E6FA /* HabitIconPresetsTests.swift */; };
+		2B292125292A6B88E5DE278E /* Components/HoloStatusSignalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */; };
 		2BF1143EBB574A96B9C704DB /* VisualPlacementPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA73F097FB424D30A33EC288 /* VisualPlacementPayload.swift */; };
 		2C5E8F31A6D47025B8E9F1A3 /* HoloMemoryUserControlContractStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9A2E74F5B81360C7D2E4B9 /* HoloMemoryUserControlContractStandaloneTests.swift */; };
 		2CE293B6389CEEAD4571D73B /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 930BF510C5FD7BAC8B2F1C90 /* Localizable.xcstrings */; };
@@ -97,6 +91,7 @@
 		3E49C03B7C3EC2476EA6AEF8 /* Services/AI/ThoughtOrganizationPresentationPolicyStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2432C4EDE1A1178ECBCE4B /* Services/AI/ThoughtOrganizationPresentationPolicyStandaloneTests.swift */; };
 		3E810E90A87EF5F2442B4601 /* WaveformSampleMapperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 439BD0F9196830BEB35DD79D /* WaveformSampleMapperTests.swift */; };
 		3E8A1C94D7B25F60A1174C9E /* CalendarTimelineSmokeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F9B2D85E6C37A81D20596BC /* CalendarTimelineSmokeUITests.swift */; };
+		3F2993AAB299AE6043CAF015 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A914FA6BE6C83E7446F1720 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift */; };
 		3F7BF18E2C8C2851AC559873 /* HabitPerformanceModelsStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50FB12E724759712715FAF5F /* HabitPerformanceModelsStandaloneTests.swift */; };
 		3F7DC9C460BEA9906478A67B /* HoloMemoryDecisionContractStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 668C23F8A267CEAEB3CC2B06 /* HoloMemoryDecisionContractStandaloneTests.swift */; };
 		3F9C04B6A4A90A7A96D14DAE /* HoloDomainMemoryObserverIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976992B49B18745C696A05F9 /* HoloDomainMemoryObserverIntegrationTests.swift */; };
@@ -111,6 +106,7 @@
 		45280B2121824FEFC0E7022D /* AIUserContextMessageBuilderStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCD82FD43AAF6B2667E5AD52 /* AIUserContextMessageBuilderStandaloneTests.swift */; };
 		45828129A3D4B4CFD99C6849 /* Services/Focus/FocusInsightCalculatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C95C241EE1E9AA095AABCC2 /* Services/Focus/FocusInsightCalculatorTests.swift */; };
 		45D5BE542EED8C7E17AB8966 /* HoloAgentPersistenceManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F215DFCBE8FF4A72EC6B7745 /* HoloAgentPersistenceManagerTests.swift */; };
+		4626F0E81EFBFE164FF83974 /* Services/AI/SemanticV3/ThoughtRateLimitContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CBF367687FE3C0CB19780E9 /* Services/AI/SemanticV3/ThoughtRateLimitContractTests.swift */; };
 		46A4975C16045AD617FD4D12 /* HoloAgentInputSnapshotStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7172AA6F8A3B20680429BDE /* HoloAgentInputSnapshotStandaloneTests.swift */; };
 		47338B8715C0527F76C6B9BC /* MemoryInsightRefreshQuotaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 398FCBD1E9630524A051ED67 /* MemoryInsightRefreshQuotaTests.swift */; };
 		473BE194C77CFE83895F97F2 /* Services/Focus/FocusStatsCalculatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68214315F521E781D7589B6E /* Services/Focus/FocusStatsCalculatorTests.swift */; };
@@ -397,9 +393,11 @@
 		A34DE8AF42707BBA0B9BEE03 /* MemoryObserverOutputValidatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8640CCF9881B7E86AB863E88 /* MemoryObserverOutputValidatorTests.swift */; };
 		A36C557FF16CD24F5B56B57E /* Services/Matter/HoloMatterBatchQueryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8F3FA6BD0732C0166072D67 /* Services/Matter/HoloMatterBatchQueryTests.swift */; };
 		A3F9840797E0199B7F697CDE /* Models/TaskPostponePolicyStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B7C8F1A3FDE91635B15BA51 /* Models/TaskPostponePolicyStandaloneTests.swift */; };
+		A4008492C86FCB2BCF7D148A /* Models/ReplayDeliveryBackendFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */; };
 		A49CA715754378DCA47EDB5F /* Services/AI/PersonalContext/ContextExtractorOrchestratorStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74A022B42BBAF5AD055FFA8 /* Services/AI/PersonalContext/ContextExtractorOrchestratorStandaloneTests.swift */; };
 		A6CEB161A87E1F977BD35E2B /* SemanticDomainMemorySignalsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EEA678FD3D09817A782E4F4 /* SemanticDomainMemorySignalsTests.swift */; };
 		A75D452E0F2585116BCC3BDE /* FocusSession+CoreDataClass.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A36EBEC07BB6A84859330C /* FocusSession+CoreDataClass.swift */; };
+		A76B72CDE25ECEB77D3139C0 /* Models/TransactionLineItemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */; };
 		A7B100000000000000000002 /* TaskQuadrantResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B100000000000000000001 /* TaskQuadrantResolverTests.swift */; };
 		A7B100000000000000000004 /* TaskClassificationMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B100000000000000000003 /* TaskClassificationMigrationTests.swift */; };
 		A7B100000000000000000006 /* TaskAnalyticsAggregatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B100000000000000000005 /* TaskAnalyticsAggregatorTests.swift */; };
@@ -451,6 +449,7 @@
 		AESTHTEST00000000000010 /* HoloInkStrikeTextRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AESTHTEST00000000000009 /* HoloInkStrikeTextRenderTests.swift */; };
 		AFDBE0135F44542F3E325C4C /* FinanceChartScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 295E9B51FBEA12EAC64FF25F /* FinanceChartScaleTests.swift */; };
 		B054E6B9715C3816B7B0C0B1 /* HoloInternalLogStoreStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4EA782F629EDACAFC493BF6 /* HoloInternalLogStoreStandaloneTests.swift */; };
+		B08C83491AB38915B6A5D955 /* Services/AI/SemanticV3/ThoughtRequestExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 208330907C332ADEADD3E1D0 /* Services/AI/SemanticV3/ThoughtRequestExportTests.swift */; };
 		B0C31EE4F261341972E84802 /* MarkdownAttributedStringRendererStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E5579495123C43D4699C34 /* MarkdownAttributedStringRendererStandaloneTests.swift */; };
 		B0D92AD3430519D29F054B85 /* MemoryInsightActionPromptBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B0AF2BDDC43021D85B561D3 /* MemoryInsightActionPromptBuilderTests.swift */; };
 		B188EC1CEA139D56808B0996 /* HoloMemorySchedulerStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5EA497516F5BCBB6C86D7ED /* HoloMemorySchedulerStandaloneTests.swift */; };
@@ -480,6 +479,7 @@
 		B71FE0A12F6A4C1E9D2C0002 /* HabitTypeConversionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71FE0A12F6A4C1E9D2C0001 /* HabitTypeConversionTests.swift */; };
 		B71FE0A12F6A4C1E9D2D0002 /* HighlightDetectorBatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B71FE0A12F6A4C1E9D2D0001 /* HighlightDetectorBatchTests.swift */; };
 		B823CFF61B19E8075CC1CB35 /* HoloProfileToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F5DD88C8E720D0DE219D78 /* HoloProfileToolTests.swift */; };
+		B8991BB2DA708CB44EC979F4 /* Services/AI/SemanticV3/ThoughtMaintenanceGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BFFB5F09BC8FF0BED227561 /* Services/AI/SemanticV3/ThoughtMaintenanceGateTests.swift */; };
 		BA0C6A8300D64329A236FAA0 /* CloudRepullServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 360EBE545A6C4372B98F9216 /* CloudRepullServiceTests.swift */; };
 		BAE39C31F0D49DE7B83F33C2 /* HoloMemoryClarificationStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AE4034CDDC893608CBE547C /* HoloMemoryClarificationStandaloneTests.swift */; };
 		BB14E2129FA689CCE7F8B00C /* FinanceTagTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87244E46B3A104969D847A01 /* FinanceTagTests.swift */; };
@@ -582,6 +582,7 @@
 		EC8125AD41D8261AB745C1AB /* HoloAIUserErrorMapperStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C88C107340F8CF79EB696A3 /* HoloAIUserErrorMapperStandaloneTests.swift */; };
 		EE2C665A7F36D918331F7E0E /* ImportCategoryPlannerStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 097DB427B80108FA6901D5FF /* ImportCategoryPlannerStandaloneTests.swift */; };
 		EECC8C107E3DA5F04356D687 /* HealthInsightResponseParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EF705B0F02D71A705C9A58C /* HealthInsightResponseParserTests.swift */; };
+		F0154DD3C2F709221A575D10 /* Services/AI/SemanticV3/ThoughtCategoryBriefBoundaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A315E12CC120CCB33649D18 /* Services/AI/SemanticV3/ThoughtCategoryBriefBoundaryTests.swift */; };
 		F03D65A27A93D49503AC5E87 /* ThoughtRepositoryCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E74F0933584105B92897765 /* ThoughtRepositoryCalendarTests.swift */; };
 		F0E0DC9EA6A62A06D3AE65D9 /* Services/Personal/PersonalPaperLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18ABF1A1ABC38DC2B7E23D33 /* Services/Personal/PersonalPaperLogicTests.swift */; };
 		F1121D5A8B37409D81782302 /* HoloAgentPersistenceStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C08747A667360E9485FB9443 /* HoloAgentPersistenceStoreTests.swift */; };
@@ -697,15 +698,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Components/HoloStatusSignalTests.swift; sourceTree = "<group>"; };
-		349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/TransactionLineItemTests.swift; sourceTree = "<group>"; };
-		254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ReplayDeliveryBackendFixtures.swift; sourceTree = "<group>"; };
-		A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ReplayDeliveryContractTests.swift; sourceTree = "<group>"; };
-		9A914FA6BE6C83E7446F1720 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift; sourceTree = "<group>"; };
-		208330907C332ADEADD3E1D0 /* Services/AI/SemanticV3/ThoughtRequestExportTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtRequestExportTests.swift; sourceTree = "<group>"; };
-		5CBF367687FE3C0CB19780E9 /* Services/AI/SemanticV3/ThoughtRateLimitContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtRateLimitContractTests.swift; sourceTree = "<group>"; };
-		8A315E12CC120CCB33649D18 /* Services/AI/SemanticV3/ThoughtCategoryBriefBoundaryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtCategoryBriefBoundaryTests.swift; sourceTree = "<group>"; };
-		4BFFB5F09BC8FF0BED227561 /* Services/AI/SemanticV3/ThoughtMaintenanceGateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtMaintenanceGateTests.swift; sourceTree = "<group>"; };
+		D11879EA717F38D582423A01 /* TaskReminderDateSyncTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TaskReminderDateSyncTests.swift; sourceTree = "<group>"; };
 		01D12F979B323B1B7D656B4D /* HoloMemoryConsumerPolicyIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryConsumerPolicyIntegrationTests.swift; sourceTree = "<group>"; };
 		01D1CD88D4AF51CCA9C5425C /* HoloConversationToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloConversationToolTests.swift; sourceTree = "<group>"; };
 		03A4297911D7E65E8614741C /* Services/AI/PersonalContext/ContextPlanStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/PersonalContext/ContextPlanStandaloneTests.swift; sourceTree = "<group>"; };
@@ -754,7 +747,9 @@
 		1EDCE631364060018D86E6FA /* HabitIconPresetsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HabitIconPresetsTests.swift; sourceTree = "<group>"; };
 		1EDFB5DAE7B49B5636556A99 /* CoreDataStack+FocusEntities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CoreDataStack+FocusEntities.swift"; path = "Holo/Models/CoreDataStack+FocusEntities.swift"; sourceTree = "<group>"; };
 		1F64D5CED1AC2957E7F436D0 /* Utils/HoloLayoutPolicyStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Utils/HoloLayoutPolicyStandaloneTests.swift; sourceTree = "<group>"; };
+		208330907C332ADEADD3E1D0 /* Services/AI/SemanticV3/ThoughtRequestExportTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtRequestExportTests.swift; sourceTree = "<group>"; };
 		24E327032994706FD4FC11CD /* GoalWorkshopStateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoalWorkshopStateTests.swift; sourceTree = "<group>"; };
+		254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ReplayDeliveryBackendFixtures.swift; sourceTree = "<group>"; };
 		27924A2D4093A42B2F9C9533 /* Services/Speech/HybridSpeechRecognitionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/Speech/HybridSpeechRecognitionTests.swift; sourceTree = "<group>"; };
 		279A92E436844F31851B7085 /* FocusActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FocusActivityAttributes.swift; path = Holo/Services/Focus/FocusActivityAttributes.swift; sourceTree = "<group>"; };
 		27A8CA5AB2CCAC6491B22D88 /* HoloAgentJSONStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloAgentJSONStoreTests.swift; sourceTree = "<group>"; };
@@ -777,6 +772,7 @@
 		3158B7C4C51722CA029EB52E /* HoloMemoryPromotionPolicyStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryPromotionPolicyStandaloneTests.swift; sourceTree = "<group>"; };
 		31CD3220D0C3107D2469FDA0 /* Models/GoalSecondBatchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/GoalSecondBatchTests.swift; sourceTree = "<group>"; };
 		332AD18C54757A4476C899B5 /* VoiceInputViewModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VoiceInputViewModelTests.swift; sourceTree = "<group>"; };
+		349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/TransactionLineItemTests.swift; sourceTree = "<group>"; };
 		34B5A27F34F962AF28839320 /* ThoughtOrganizationBatchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThoughtOrganizationBatchTests.swift; sourceTree = "<group>"; };
 		34F2DF19F8AC5F811DDF1D2F /* HoloHealthToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloHealthToolTests.swift; sourceTree = "<group>"; };
 		35DF3831A1CDAB1DDE30A5D8 /* HoloMemorySimulatorValidationEnvironmentTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemorySimulatorValidationEnvironmentTests.swift; sourceTree = "<group>"; };
@@ -798,6 +794,7 @@
 		436D7BF8CA5DB0D60F1129E3 /* HoloWidgetModelsStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloWidgetModelsStandaloneTests.swift; sourceTree = "<group>"; };
 		439BD0F9196830BEB35DD79D /* WaveformSampleMapperTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WaveformSampleMapperTests.swift; sourceTree = "<group>"; };
 		43C2EEC9D3908F3275B37912 /* TaskQueryAndVoiceActionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TaskQueryAndVoiceActionTests.swift; sourceTree = "<group>"; };
+		45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Components/HoloStatusSignalTests.swift; sourceTree = "<group>"; };
 		4646AB36855B6608B2EA3F90 /* Services/AI/PersonalContext/ChatTaskGroupStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/PersonalContext/ChatTaskGroupStandaloneTests.swift; sourceTree = "<group>"; };
 		4688DB6C7A128AED09DFC00F /* StrongReminderTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StrongReminderTests.swift; sourceTree = "<group>"; };
 		4745FAA4DCC31903CA6D2CD9 /* Services/Thoughts/ThoughtShareCardPolaroidLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/Thoughts/ThoughtShareCardPolaroidLayoutTests.swift; sourceTree = "<group>"; };
@@ -807,6 +804,7 @@
 		4B2BA478FB8A14E6497C2DCD /* Utils/HoloAdaptiveLayoutDecisionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Utils/HoloAdaptiveLayoutDecisionTests.swift; sourceTree = "<group>"; };
 		4B7DA35E2C86901D5E6F7A2C /* HoloMemoryUserControlServiceStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryUserControlServiceStandaloneTests.swift; sourceTree = "<group>"; };
 		4B7DEA861360427AB429CB39 /* VisualCommitCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VisualCommitCoordinator.swift; path = Holo/Services/VisualAssets/VisualCommitCoordinator.swift; sourceTree = "<group>"; };
+		4BFFB5F09BC8FF0BED227561 /* Services/AI/SemanticV3/ThoughtMaintenanceGateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtMaintenanceGateTests.swift; sourceTree = "<group>"; };
 		4C56E2AB37A815D00F57579A /* HealthInsightGenerationModelsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthInsightGenerationModelsTests.swift; sourceTree = "<group>"; };
 		4C74057222329275BA934263 /* CalendarHeatmapTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CalendarHeatmapTests.swift; sourceTree = "<group>"; };
 		4D5A142DFBC771FC23C5D2FE /* GoalWorkshopValidatorTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GoalWorkshopValidatorTests.swift; sourceTree = "<group>"; };
@@ -847,6 +845,7 @@
 		5BC9F24FA03A4472B58097FE /* ProfileChannelContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProfileChannelContractTests.swift; sourceTree = "<group>"; };
 		5BD7196A9CD6BFA044B77449 /* HoloAgentResultRendererTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloAgentResultRendererTests.swift; sourceTree = "<group>"; };
 		5C8D2A1F9E3B4760B2D8F1A3 /* HoloDeterministicAnswerComposerStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloDeterministicAnswerComposerStandaloneTests.swift; sourceTree = "<group>"; };
+		5CBF367687FE3C0CB19780E9 /* Services/AI/SemanticV3/ThoughtRateLimitContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtRateLimitContractTests.swift; sourceTree = "<group>"; };
 		5CCB941D00AFDF85C22A3EE1 /* GoalWorkshopModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GoalWorkshopModels.swift; path = Holo/Models/GoalWorkshopModels.swift; sourceTree = "<group>"; };
 		5D0ECA0000000000000000B2 /* MozeMergeRehearsalTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MozeMergeRehearsalTests.swift; sourceTree = "<group>"; };
 		5D0ECA0000000000000000C2 /* FinanceSemanticsUnificationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FinanceSemanticsUnificationTests.swift; sourceTree = "<group>"; };
@@ -943,6 +942,7 @@
 		891149341EAA2C969DEFCDAC /* Services/Auth/AppleDeviceLinkContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/Auth/AppleDeviceLinkContractTests.swift; sourceTree = "<group>"; };
 		899281F1BCAB5C4D173DDB70 /* HoloMemoryObservationApplierTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryObservationApplierTests.swift; sourceTree = "<group>"; };
 		89AF57C6FF0D5E7DF0527D25 /* HoloInsightToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloInsightToolTests.swift; sourceTree = "<group>"; };
+		8A315E12CC120CCB33649D18 /* Services/AI/SemanticV3/ThoughtCategoryBriefBoundaryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtCategoryBriefBoundaryTests.swift; sourceTree = "<group>"; };
 		8B02CFCDAD0D5AA918A480A0 /* ScheduleRankerStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScheduleRankerStandaloneTests.swift; sourceTree = "<group>"; };
 		8B2D4FA6C5E9A3B7D1F42C85 /* ActivityDistributionAnalyzerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivityDistributionAnalyzerTests.swift; sourceTree = "<group>"; };
 		8C3D4E5F6A7B8C9D0E1F2A3B /* RefundEntryWalkthroughUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefundEntryWalkthroughUITests.swift; sourceTree = "<group>"; };
@@ -967,12 +967,14 @@
 		98784872D6B76183B8BD352A /* Services/AI/LocalIntentFastPathTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/LocalIntentFastPathTests.swift; sourceTree = "<group>"; };
 		98B3946B7D8A335DC4528090 /* Services/AI/Agent/HoloClaimVerifierV2Tests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/Agent/HoloClaimVerifierV2Tests.swift; sourceTree = "<group>"; };
 		9A17C0112026112500000001 /* HoloQuantityUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HoloQuantityUnit.swift; path = Holo/Models/HoloQuantityUnit.swift; sourceTree = "<group>"; };
+		9A914FA6BE6C83E7446F1720 /* Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/SemanticV3/ThoughtErrorBackendFixtures.swift; sourceTree = "<group>"; };
 		9B2A75D9C120F64A88CCA691 /* HorizontalGestureLockTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HorizontalGestureLockTests.swift; sourceTree = "<group>"; };
 		9B397200946247EE53DCAA42 /* TopicRepositoryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TopicRepositoryTests.swift; sourceTree = "<group>"; };
 		9BAC1B981514A4A8A30C5B10 /* HoloMemorySimulatorRepositoryIsolationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemorySimulatorRepositoryIsolationTests.swift; sourceTree = "<group>"; };
 		9C7315C14FE8B2A9B387B276 /* Models/LedgerBarScaleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/LedgerBarScaleTests.swift; sourceTree = "<group>"; };
 		9D9D7062E0F40A53D5A12284 /* HoloMemoryActivationPolicyStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryActivationPolicyStandaloneTests.swift; sourceTree = "<group>"; };
 		9DC6696B2DCA973283DCF537 /* CategoryCandidateResolverStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CategoryCandidateResolverStandaloneTests.swift; sourceTree = "<group>"; };
+		A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ReplayDeliveryContractTests.swift; sourceTree = "<group>"; };
 		A0A33B577F47BDDE214CE15D /* WeeklyGridAxisProfileStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WeeklyGridAxisProfileStandaloneTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000004 /* HoloWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HoloWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000005 /* HoloWidgetModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HoloWidgetModels.swift; path = Holo/Services/Widgets/HoloWidgetModels.swift; sourceTree = "<group>"; };
@@ -1953,6 +1955,7 @@
 		8D9FDE44AC903B6747A6C03F /* HoloTests */ = {
 			isa = PBXGroup;
 			children = (
+				D11879EA717F38D582423A01 /* TaskReminderDateSyncTests.swift */,
 				45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */,
 				AA4F88AA118DEBA82B77623A /* Services/AI/HoloAIModuleSettingsTests.swift */,
 				349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */,
@@ -2671,6 +2674,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8009B892B812A730EFFF7E78 /* TaskReminderDateSyncTests.swift in Sources */,
 				2B292125292A6B88E5DE278E /* Components/HoloStatusSignalTests.swift in Sources */,
 				4C48AF6E5416E8B286F110B9 /* Services/AI/HoloAIModuleSettingsTests.swift in Sources */,
 				A76B72CDE25ECEB77D3139C0 /* Models/TransactionLineItemTests.swift in Sources */,

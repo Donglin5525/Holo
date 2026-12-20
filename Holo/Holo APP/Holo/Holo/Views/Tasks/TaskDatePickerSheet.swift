@@ -2,19 +2,16 @@
 //  TaskDatePickerSheet.swift
 //  Holo
 //
-//  任务「日期与时间」弹窗（任务详情与新建任务共用）
-//  2026-10-14 重设计（契约见 task-datetime-redesign-prototype.html，东林拍板 1:1 落实）：
-//  - 草稿确认制：打开弹窗拷一份草稿，一切改动先落草稿；「确定」整体写回，
-//    「取消」/下滑关闭整体丢弃——取消是真回滚，不再是只关窗。
-//  - 紧凑滚轮日历替代 320pt 大月历：全天 = 单列日期；关「全天」= 日期+时+分三列，
-//    同一张卡不换区；关全天的瞬间把 00:00 垫成「下一个整 15 分钟」（跨午夜落 23:59）。
-//  - 提醒区交互（行级确认制 / 按时刻去重）由 TaskReminderEditor 承担，绑草稿。
-//  - 重复区保持原有交互，同样绑草稿。
+//  统一「时间与提醒」面板（任务新建与详情共用，纸感无卡重构）：
+//  - 单一日期源：顶部定好唯一日期，下方三选一（全天 / 具体时刻 / 时间段）。
+//  - 彻底合并原「时间（截止）」与「时间段」双弹窗；日期变更时自动同步绝对提醒与时间段。
+//  - 提醒严格锚定任务日，消除第二套日期滚轮；未设提醒直接打开强提醒时自动补全默认提醒。
+//  - 草稿确认制：「确定」一次性写回，「取消」/下滑关闭完全回滚。
 //
 
 import SwiftUI
 
-/// 任务日期选择弹窗
+/// 任务统一「时间与提醒」弹窗
 struct TaskDatePickerSheet: View {
     @Environment(\.dismiss) var dismiss
 
@@ -36,11 +33,21 @@ struct TaskDatePickerSheet: View {
     @Binding var repeatEndCount: Int
     var strongReminderEnabled: Binding<Bool>?
 
-    // MARK: - 草稿 State（弹窗内的一切改动只落这里）
+    // 可选的时间段绑定（统一时间面板模式）
+    var hasPlannedRange: Binding<Bool>?
+    var plannedStart: Binding<Date>?
+    var plannedEnd: Binding<Date>?
+    var taskId: UUID? = nil
+    var taskTitle: String = ""
+    var onPendingConflictMove: ((PendingTaskConflictMove?) -> Void)? = nil
+
+    // MARK: - 草稿 State
 
     @State private var draftDueDate: Date
-    @State private var draftIsAllDay: Bool
     @State private var draftHasDueDate: Bool
+    @State private var draftTimeMode: TaskUnifiedTimeMode
+    @State private var draftPlannedStart: Date
+    @State private var draftPlannedEnd: Date
     @State private var draftReminders: Set<TaskReminder>
     @State private var draftStrongReminder: Bool
     @State private var draftHasRepeat: Bool
@@ -54,7 +61,18 @@ struct TaskDatePickerSheet: View {
     @State private var draftRepeatEndDate: Date?
     @State private var draftRepeatEndCount: Int
 
+    @State private var showFullCalendar = false
     @State private var showEndDatePicker = false
+    @State private var syncNoticeText: String? = nil
+
+    // 冲突轻提示（时间段 / 具体时刻）
+    @State private var fallbackCandidateId = UUID()
+    @State private var conflictReport: TaskConflictReport? = nil
+    @State private var draftPendingConflictMove: PendingTaskConflictMove? = nil
+    @State private var dismissedPairKey: String? = nil
+
+    private var calendar: Calendar { Calendar.current }
+    private var supportsTimeRange: Bool { hasPlannedRange != nil && plannedStart != nil && plannedEnd != nil }
 
     init(
         dueDate: Binding<Date>,
@@ -71,7 +89,13 @@ struct TaskDatePickerSheet: View {
         endConditionType: Binding<EndConditionType>,
         repeatEndDate: Binding<Date?>,
         repeatEndCount: Binding<Int>,
-        strongReminderEnabled: Binding<Bool>? = nil
+        strongReminderEnabled: Binding<Bool>? = nil,
+        hasPlannedRange: Binding<Bool>? = nil,
+        plannedStart: Binding<Date>? = nil,
+        plannedEnd: Binding<Date>? = nil,
+        taskId: UUID? = nil,
+        taskTitle: String = "",
+        onPendingConflictMove: ((PendingTaskConflictMove?) -> Void)? = nil
     ) {
         self._dueDate = dueDate
         self._isAllDay = isAllDay
@@ -88,10 +112,34 @@ struct TaskDatePickerSheet: View {
         self._repeatEndDate = repeatEndDate
         self._repeatEndCount = repeatEndCount
         self.strongReminderEnabled = strongReminderEnabled
+        self.hasPlannedRange = hasPlannedRange
+        self.plannedStart = plannedStart
+        self.plannedEnd = plannedEnd
+        self.taskId = taskId
+        self.taskTitle = taskTitle
+        self.onPendingConflictMove = onPendingConflictMove
 
-        self._draftDueDate = State(initialValue: dueDate.wrappedValue)
-        self._draftIsAllDay = State(initialValue: isAllDay.wrappedValue)
-        self._draftHasDueDate = State(initialValue: hasDueDate.wrappedValue)
+        let initialHasRange = hasPlannedRange?.wrappedValue ?? false
+        let initialDue = dueDate.wrappedValue
+        let initialMode = TaskReminderDateSync.resolveMode(
+            hasDueDate: hasDueDate.wrappedValue,
+            isAllDay: isAllDay.wrappedValue,
+            hasPlannedRange: initialHasRange
+        )
+        let cal = Calendar.current
+        let defaultRange = TaskPlannedTimeDefaults.defaultRange(
+            on: initialHasRange ? (plannedStart?.wrappedValue ?? initialDue) : initialDue,
+            from: Date(),
+            calendar: cal
+        )
+        let initStart = initialHasRange ? (plannedStart?.wrappedValue ?? defaultRange.start) : defaultRange.start
+        let initEnd = initialHasRange ? (plannedEnd?.wrappedValue ?? defaultRange.end) : defaultRange.end
+
+        self._draftDueDate = State(initialValue: initialHasRange ? initStart : initialDue)
+        self._draftHasDueDate = State(initialValue: hasDueDate.wrappedValue || initialHasRange)
+        self._draftTimeMode = State(initialValue: initialMode)
+        self._draftPlannedStart = State(initialValue: initStart)
+        self._draftPlannedEnd = State(initialValue: initEnd)
         self._draftReminders = State(initialValue: selectedReminders.wrappedValue)
         self._draftStrongReminder = State(initialValue: strongReminderEnabled?.wrappedValue ?? false)
         self._draftHasRepeat = State(initialValue: hasRepeat.wrappedValue)
@@ -111,38 +159,30 @@ struct TaskDatePickerSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color.holoBackground.ignoresSafeArea()
+                Color.holoToolBackground.ignoresSafeArea()
 
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: HoloSpacing.lg) {
-                        dateSection
-
-                        if draftHasDueDate {
-                            allDaySection
-                        }
-
-                        // 提醒：有截止日时用相对预设，无截止日时选绝对提醒时刻
+                    VStack(alignment: .leading, spacing: 0) {
+                        dateAndModeSection
+                        HoloHairlineDivider()
                         reminderSection
-
-                        // 重复：需要截止日
                         if draftHasDueDate {
+                            HoloHairlineDivider()
                             repeatSection
                         }
                     }
-                    .padding(.horizontal, HoloSpacing.lg)
-                    .padding(.top, HoloSpacing.md)
-                    .padding(.bottom, HoloSpacing.lg)
-                    // 弹层高度随截止开关/提醒/重复展开状态动态贴合，避免过空或超出 720pt
+                    .padding(.horizontal, HoloSpacing.page)
+                    .padding(.top, 4)
+                    .padding(.bottom, 28)
                     .holoContentFittedSheet(navigationBar: true)
                 }
             }
-            .navigationTitle("日期与时间")
+            .navigationTitle("时间与提醒")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             #if os(macOS)
-            // Mac：纸本弹层头
-            .holoMacSheetHeader(String(localized: "日期与时间")) {
+            .holoMacSheetHeader(String(localized: "时间与提醒")) {
                 HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
                     commitAndDismiss()
                 }
@@ -150,224 +190,526 @@ struct TaskDatePickerSheet: View {
             #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") {
-                        dismiss()
-                    }
-                    .foregroundColor(.holoTextSecondary)
+                    Button("取消") { dismiss() }
+                        .foregroundStyle(Color.holoToolTextSecondary)
                 }
-
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("确定") {
-                        commitAndDismiss()
-                    }
-                    .foregroundColor(.holoPrimary)
-                    .fontWeight(.semibold)
+                    Button("确定") { commitAndDismiss() }
+                        .foregroundStyle(Color.holoToolAction)
+                        .fontWeight(.semibold)
                 }
             }
             #endif
         }
         .presentationDragIndicator(.visible)
-        .onChange(of: draftHasDueDate) { _, isOn in
-            // 关闭截止日时，清理无效的相对提醒（只保留绝对提醒）
-            if !isOn {
-                draftReminders = draftReminders.filter { $0.isAbsolute }
-                draftHasRepeat = false
+        .onChange(of: draftReminders) { _, newValue in
+            if newValue.isEmpty && draftStrongReminder {
+                draftStrongReminder = false
             }
         }
-        .onChange(of: draftIsAllDay) { _, allDay in
-            // 关「全天」的瞬间垫时刻：00:00 已是过去时，任务会立即显示「已过期」。
-            // 非 00:00 的时刻说明用户或流程已显式选过时间，保持不动。
-            if !allDay, draftDueDate == Calendar.current.startOfDay(for: draftDueDate) {
-                draftDueDate = TaskDetailTimeDefault.timedDate(from: draftDueDate)
-            }
+        .task(id: conflictCheckKey) {
+            await refreshConflictReport()
         }
     }
 
-    /// 「确定」：草稿一次性写回宿主（「取消」/下滑关闭不经过这里 = 零影响）
+    // MARK: - 提交
+
     private func commitAndDismiss() {
-        dueDate = draftDueDate
-        isAllDay = draftIsAllDay
-        hasDueDate = draftHasDueDate
-        selectedReminders = draftReminders
-        hasRepeat = draftHasRepeat
-        repeatType = draftRepeatType
-        selectedWeekdays = draftSelectedWeekdays
-        monthDay = draftMonthDay
-        monthWeekOrdinal = draftMonthWeekOrdinal
-        monthWeekday = draftMonthWeekday
-        monthlyRepeatMode = draftMonthlyRepeatMode
-        endConditionType = draftEndConditionType
-        repeatEndDate = draftRepeatEndDate
-        repeatEndCount = draftRepeatEndCount
-        strongReminderEnabled?.wrappedValue = draftReminders.isEmpty ? false : draftStrongReminder
+        if !draftHasDueDate {
+            hasDueDate = false
+            isAllDay = true
+            hasPlannedRange?.wrappedValue = false
+            selectedReminders = draftReminders.filter { $0.isAbsolute }
+            hasRepeat = false
+            strongReminderEnabled?.wrappedValue = false
+        } else {
+            switch draftTimeMode {
+            case .allDay:
+                hasDueDate = true
+                isAllDay = true
+                dueDate = calendar.startOfDay(for: draftDueDate)
+                hasPlannedRange?.wrappedValue = false
+            case .exactTime:
+                hasDueDate = true
+                isAllDay = false
+                dueDate = draftDueDate
+                hasPlannedRange?.wrappedValue = false
+            case .timeRange:
+                let clampedEnd = min(
+                    max(draftPlannedEnd, draftPlannedStart.addingTimeInterval(15 * 60)),
+                    PlannedRangeContract.dayEnd(from: draftPlannedStart, calendar: calendar)
+                )
+                hasDueDate = true
+                isAllDay = false
+                dueDate = draftPlannedStart
+                hasPlannedRange?.wrappedValue = true
+                plannedStart?.wrappedValue = draftPlannedStart
+                plannedEnd?.wrappedValue = clampedEnd
+            }
+            selectedReminders = draftReminders
+            hasRepeat = draftHasRepeat
+            repeatType = draftRepeatType
+            selectedWeekdays = draftSelectedWeekdays
+            monthDay = draftMonthDay
+            monthWeekOrdinal = draftMonthWeekOrdinal
+            monthWeekday = draftMonthWeekday
+            monthlyRepeatMode = draftMonthlyRepeatMode
+            endConditionType = draftEndConditionType
+            repeatEndDate = draftRepeatEndDate
+            repeatEndCount = draftRepeatEndCount
+            strongReminderEnabled?.wrappedValue = draftReminders.isEmpty ? false : draftStrongReminder
+        }
+        onPendingConflictMove?(draftPendingConflictMove)
         dismiss()
     }
 
-    // MARK: - 日期卡（截止开关 + 快速选择 + 紧凑滚轮日历）
+    // MARK: - 1. 单一日期源 + 三选一形态
 
-    private var dateSection: some View {
-        VStack(spacing: HoloSpacing.sm) {
+    private var dateAndModeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: HoloSpacing.sm) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(width: 22)
-
                 Text("日期")
-                    .font(.holoBody)
-                    .foregroundColor(.holoTextPrimary)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Spacer()
 
-                Toggle("", isOn: $draftHasDueDate)
-                    .labelsHidden()
-                    .tint(.holoPrimary)
+                if draftHasDueDate {
+                    Button {
+                        HapticManager.selection()
+                        draftHasDueDate = false
+                        draftHasRepeat = false
+                        draftReminders.removeAll()
+                        draftStrongReminder = false
+                        syncNoticeText = nil
+                        conflictReport = nil
+                    } label: {
+                        Text("清除")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: 34)
+
+            // 快捷日期胶囊
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    quickDateChip(title: String(localized: "今天"), offsetDays: 0)
+                    quickDateChip(title: String(localized: "明天"), offsetDays: 1)
+                    quickDateChip(title: String(localized: "后天"), offsetDays: 2)
+                    quickDateChip(title: String(localized: "下周"), offsetDays: 7)
+                    Button {
+                        HapticManager.selection()
+                        if !draftHasDueDate {
+                            draftHasDueDate = true
+                            draftDueDate = calendar.startOfDay(for: Date())
+                        }
+                        withAnimation(HoloAnimation.quick) {
+                            showFullCalendar.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(showFullCalendar ? String(localized: "收起日历") : String(localized: "选日期"))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Image(systemName: showFullCalendar ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        .font(.system(size: 12.5, weight: showFullCalendar ? .semibold : .regular))
+                        .foregroundStyle(showFullCalendar ? Color.holoToolBackground : Color.holoToolText)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 30)
+                        .background(Capsule().fill(showFullCalendar ? Color.holoInkDeep : Color.clear))
+                        .overlay(Capsule().strokeBorder(showFullCalendar ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
 
             if draftHasDueDate {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: HoloSpacing.sm) {
-                        quickDateButton(title: String(localized: "今天"), daysFromToday: 0)
-                        quickDateButton(title: String(localized: "明天"), daysFromToday: 1)
-                        quickDateButton(title: String(localized: "本周末"), targetDate: upcomingWeekendDate)
-                        quickDateButton(title: String(localized: "下周"), daysFromToday: 7)
-                    }
+                // 近 7 天横向日期格（单手一点即改期）
+                weekStrip
+
+                if showFullCalendar {
+                    DatePicker(
+                        "",
+                        selection: Binding(
+                            get: { draftDueDate },
+                            set: { applyNewDay($0) }
+                        ),
+                        displayedComponents: .date
+                    )
+                    #if canImport(UIKit)
+                    .datePickerStyle(.graphical)
+                    #else
+                    .datePickerStyle(.automatic)
+                    #endif
+                    .tint(.holoToolAction)
+                    .environment(\.locale, Locale(identifier: "zh_CN"))
                 }
 
-                // 紧凑滚轮日历：全天 = 单列日期；关「全天」= 日期+时+分三列，同一张卡
+                // 三选一形态（全天 / 具体时刻 / 时间段）
+                timeModeSegment
+
+                if draftTimeMode == .exactTime {
+                    exactTimeControls
+                } else if draftTimeMode == .timeRange {
+                    timeRangeControls
+                }
+
+                if let pendingMove = draftPendingConflictMove {
+                    TaskConflictPendingMoveView(label: pendingMove.label) {
+                        draftPendingConflictMove = nil
+                    }
+                } else if let conflictReport {
+                    TaskConflictHintView(
+                        report: conflictReport,
+                        onSelect: handleConflictSuggestion,
+                        onKeepBoth: handleKeepBothConflict
+                    )
+                }
+            } else {
+                Text("未设日期时，任务会留在待安排中。")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .padding(.bottom, 2)
+            }
+        }
+        .padding(.vertical, 16)
+    }
+
+    private var weekStrip: some View {
+        let todayStart = calendar.startOfDay(for: Date())
+        let days: [Date] = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: todayStart) }
+        return HStack(spacing: 4) {
+            ForEach(days, id: \.self) { day in
+                let isSelected = calendar.isDate(draftDueDate, inSameDayAs: day)
+                Button {
+                    HapticManager.selection()
+                    applyNewDay(day)
+                } label: {
+                    VStack(spacing: 2) {
+                        Text(Self.weekdayShort(day))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(isSelected ? Color.holoToolBackground.opacity(0.8) : Color.holoToolTextSecondary)
+                        Text("\(calendar.component(.day, from: day))")
+                            .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolText)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(isSelected ? Color.holoInkDeep : Color.clear)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var timeModeSegment: some View {
+        let modes: [TaskUnifiedTimeMode] = supportsTimeRange
+            ? [.allDay, .exactTime, .timeRange]
+            : [.allDay, .exactTime]
+
+        return HStack(spacing: 2) {
+            ForEach(modes, id: \.self) { mode in
+                let isSelected = draftTimeMode == mode
+                Button {
+                    HapticManager.selection()
+                    switchTimeMode(to: mode)
+                } label: {
+                    Text(mode.displayTitle)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? Color.holoToolText : Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(isSelected ? Color.holoToolBackground : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(isSelected ? Color.holoToolBorder : Color.clear, lineWidth: 0.5)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.holoToolInset)
+        )
+    }
+
+    private var exactTimeControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("任务时刻")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer()
                 DatePicker(
                     "",
                     selection: $draftDueDate,
-                    displayedComponents: draftIsAllDay ? .date : [.date, .hourAndMinute]
+                    displayedComponents: .hourAndMinute
                 )
-                #if canImport(UIKit)
-                .datePickerStyle(.wheel)
-                #else
-                .datePickerStyle(.automatic)
-                #endif
                 .labelsHidden()
+                .tint(.holoToolAction)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
             }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .background(Color.holoCardBackground)
-        .cornerRadius(HoloRadius.sm)
-    }
 
-    // MARK: - 全天卡
-
-    private var allDaySection: some View {
-        HStack(spacing: HoloSpacing.sm) {
-            Image(systemName: "clock")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.holoTextSecondary)
-                .frame(width: 22)
-
-            Text("全天")
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
-
-            Spacer()
-
-            Toggle("", isOn: $draftIsAllDay)
-                .labelsHidden()
-                .tint(.holoPrimary)
-        }
-        .frame(minHeight: 44)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color.holoCardBackground)
-        .cornerRadius(HoloRadius.sm)
-    }
-
-    // MARK: - 提醒卡
-
-    /// 提醒区：共用 TaskReminderEditor（行级确认制 + 按时刻去重），绑草稿。
-    /// 带时刻 → 相对预设 chips；全天 → 锚定任务日的绝对档位（当天 09:00 等，与确认卡一致）；
-    /// 无截止日 → 绝对时刻自由添加。全天任务不给「提前15分钟」chips——全天没有截止时刻，
-    /// 「提前15分钟」等于提醒在 00:00 前几分钟，语义不成立。
-    private var reminderSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TaskReminderEditor(
-                mode: (draftHasDueDate && !draftIsAllDay) ? .relative : .absolute,
-                anchorDate: (draftHasDueDate && draftIsAllDay) ? draftDueDate : nil,
-                reminders: $draftReminders
-            )
-
-            if StrongReminderScheduler.isPlatformSupported, strongReminderEnabled != nil {
-                HoloHairlineDivider()
-                StrongReminderToggleRow(
-                    isEnabled: $draftStrongReminder,
-                    isDisabled: draftReminders.isEmpty,
-                    showSummaryLink: true
-                )
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach([9, 14, 18, 20], id: \.self) { hour in
+                        let isSelected = calendar.component(.hour, from: draftDueDate) == hour
+                            && calendar.component(.minute, from: draftDueDate) == 0
+                        Button {
+                            HapticManager.selection()
+                            if let updated = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: draftDueDate) {
+                                draftDueDate = updated
+                            }
+                        } label: {
+                            Text(String(format: "%02d:00", hour))
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                .monospacedDigit()
+                                .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolText)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 28)
+                                .background(Capsule().fill(isSelected ? Color.holoInkDeep : Color.holoToolBackground))
+                                .overlay(Capsule().strokeBorder(isSelected ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color.holoCardBackground)
-        .cornerRadius(HoloRadius.sm)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
+                .fill(Color.holoToolInset)
+        )
     }
 
-    // MARK: - 重复卡（内部交互保持原样，绑草稿）
+    private var timeRangeControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                DatePicker(
+                    "",
+                    selection: Binding(
+                        get: { draftPlannedStart },
+                        set: { newStart in
+                            let aligned = TaskReminderDateSync.combining(day: draftDueDate, time: newStart, calendar: calendar)
+                            let oldDuration = max(draftPlannedEnd.timeIntervalSince(draftPlannedStart), 15 * 60)
+                            draftPlannedStart = aligned
+                            let rawEnd = aligned.addingTimeInterval(oldDuration)
+                            draftPlannedEnd = min(rawEnd, PlannedRangeContract.dayEnd(from: aligned, calendar: calendar))
+                            draftDueDate = aligned
+                        }
+                    ),
+                    displayedComponents: .hourAndMinute
+                )
+                .labelsHidden()
+                .tint(.holoToolAction)
+                .environment(\.locale, Locale(identifier: "zh_CN"))
+
+                Text("至")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                DatePicker(
+                    "",
+                    selection: Binding(
+                        get: { draftPlannedEnd },
+                        set: { newEnd in
+                            let aligned = TaskReminderDateSync.combining(day: draftDueDate, time: newEnd, calendar: calendar)
+                            let minEnd = draftPlannedStart.addingTimeInterval(15 * 60)
+                            let dayEnd = PlannedRangeContract.dayEnd(from: draftPlannedStart, calendar: calendar)
+                            draftPlannedEnd = min(max(aligned, minEnd), dayEnd)
+                        }
+                    ),
+                    displayedComponents: .hourAndMinute
+                )
+                .labelsHidden()
+                .tint(.holoToolAction)
+                .environment(\.locale, Locale(identifier: "zh_CN"))
+
+                Spacer(minLength: 0)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach([(30, "30 分钟"), (60, "1 小时"), (90, "1.5 小时"), (120, "2 小时")], id: \.0) { mins, label in
+                        let currentMins = Int(draftPlannedEnd.timeIntervalSince(draftPlannedStart) / 60)
+                        let isSelected = currentMins == mins
+                        Button {
+                            HapticManager.selection()
+                            let rawEnd = draftPlannedStart.addingTimeInterval(TimeInterval(mins * 60))
+                            draftPlannedEnd = min(rawEnd, PlannedRangeContract.dayEnd(from: draftPlannedStart, calendar: calendar))
+                        } label: {
+                            Text(label)
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                                .monospacedDigit()
+                                .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolText)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 28)
+                                .background(Capsule().fill(isSelected ? Color.holoInkDeep : Color.holoToolBackground))
+                                .overlay(Capsule().strokeBorder(isSelected ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
+                .fill(Color.holoToolInset)
+        )
+    }
+
+    // MARK: - 2. 提醒与强提醒
+
+    private var reminderSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let notice = syncNoticeText {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(notice)
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Color.holoSuccessText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.holoSuccessLight)
+                )
+            }
+
+            if !draftHasDueDate {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("提醒")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolText)
+                    Text("提醒严格跟随任务日期，不再单独选第二套日期。")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Button {
+                        HapticManager.selection()
+                        draftHasDueDate = true
+                        draftTimeMode = .allDay
+                        draftDueDate = calendar.startOfDay(for: Date())
+                        let def = TaskReminderDateSync.defaultReminderForStrongReminder(
+                            mode: .allDay,
+                            anchorDay: draftDueDate
+                        )
+                        draftReminders.insert(def)
+                    } label: {
+                        Text("设为今天并提醒")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolBackground)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 30)
+                            .background(Capsule().fill(Color.holoInkDeep))
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                TaskReminderEditor(
+                    mode: draftTimeMode == .allDay ? .absolute : .relative,
+                    anchorDate: draftTimeMode == .timeRange ? draftPlannedStart : draftDueDate,
+                    isTimeRange: draftTimeMode == .timeRange,
+                    reminders: $draftReminders
+                )
+
+                if StrongReminderScheduler.isPlatformSupported, strongReminderEnabled != nil {
+                    HoloHairlineDivider()
+                    StrongReminderToggleRow(
+                        isEnabled: $draftStrongReminder,
+                        isDisabled: draftReminders.isEmpty,
+                        showSummaryLink: true,
+                        onAutoEnableReminder: {
+                            if draftReminders.isEmpty {
+                                let auto = TaskReminderDateSync.defaultReminderForStrongReminder(
+                                    mode: draftTimeMode,
+                                    anchorDay: draftTimeMode == .timeRange ? draftPlannedStart : draftDueDate,
+                                    calendar: calendar
+                                )
+                                draftReminders.insert(auto)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        .padding(.vertical, 16)
+    }
+
+    // MARK: - 3. 重复
 
     private var repeatSection: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            // 标题行
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: HoloSpacing.sm) {
-                Image(systemName: "repeat")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.holoTextSecondary)
-
                 Text("重复")
-                    .font(.holoBody)
-                    .foregroundColor(.holoTextPrimary)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 if draftHasRepeat {
                     Text(draftRepeatType.displayTitle)
-                        .font(.holoCaption)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 6)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.holoToolBackground)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Color.holoPrimary)
-                        .clipShape(Capsule())
+                        .background(Capsule().fill(Color.holoInkDeep))
                 }
 
                 Spacer()
 
                 Toggle("", isOn: $draftHasRepeat)
                     .labelsHidden()
-                    .tint(.holoPrimary)
+                    .tint(.holoToolAction)
             }
 
             if draftHasRepeat {
-                // 重复类型选择
                 repeatTypeSelector
-                    .padding(.top, HoloSpacing.xs)
-
-                // 自定义选项
                 if draftRepeatType == .custom {
                     customOptionsView
-                        .padding(.top, HoloSpacing.sm)
                 }
-
-                // 每月选项
                 if draftRepeatType == .monthly {
                     monthlyOptionsView
-                        .padding(.top, HoloSpacing.sm)
                 }
-
-                // 结束条件
                 endConditionView
-                    .padding(.top, HoloSpacing.sm)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color.holoCardBackground)
-        .cornerRadius(HoloRadius.sm)
+        .padding(.vertical, 16)
     }
 
     private var repeatTypeSelector: some View {
@@ -391,34 +733,22 @@ struct TaskDatePickerSheet: View {
 
     private var customOptionsView: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            // 工作日快捷按钮
             Button {
                 withAnimation(HoloAnimation.quick) {
                     let workdays: Set<Weekday> = [.monday, .tuesday, .wednesday, .thursday, .friday]
-                    if draftSelectedWeekdays == workdays {
-                        draftSelectedWeekdays = []
-                    } else {
-                        draftSelectedWeekdays = workdays
-                    }
+                    draftSelectedWeekdays = (draftSelectedWeekdays == workdays) ? [] : workdays
                 }
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: isWorkdaysSelected ? "checkmark" : "briefcase")
-                        .font(.system(size: 12, weight: .medium))
-                    Text("工作日")
-                        .font(.holoCaption)
-                }
-                .foregroundColor(isWorkdaysSelected ? .white : .holoPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    Capsule()
-                        .fill(isWorkdaysSelected ? Color.holoPrimary : Color.holoPrimary.opacity(0.15))
-                )
+                Text("工作日")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isWorkdaysSelected ? Color.holoToolBackground : Color.holoToolText)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 28)
+                    .background(Capsule().fill(isWorkdaysSelected ? Color.holoInkDeep : Color.clear))
+                    .overlay(Capsule().strokeBorder(isWorkdaysSelected ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
             }
             .buttonStyle(.plain)
 
-            // 周选择器
             HStack(spacing: HoloSpacing.xs) {
                 ForEach(weekdayOrder, id: \.self) { weekday in
                     WeekdayChip(
@@ -444,13 +774,11 @@ struct TaskDatePickerSheet: View {
     }
 
     private var isWorkdaysSelected: Bool {
-        let workdays: Set<Weekday> = [.monday, .tuesday, .wednesday, .thursday, .friday]
-        return draftSelectedWeekdays == workdays
+        draftSelectedWeekdays == Set([Weekday.monday, .tuesday, .wednesday, .thursday, .friday])
     }
 
     private var monthlyOptionsView: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
-            // 模式选择
             HStack(spacing: HoloSpacing.sm) {
                 ForEach([MonthlyRepeatMode.dayOfMonth, .nthWeekday], id: \.self) { mode in
                     Button {
@@ -462,62 +790,52 @@ struct TaskDatePickerSheet: View {
                         }
                     } label: {
                         Text(mode.displayTitle)
-                            .font(.holoCaption)
-                            .foregroundColor(draftMonthlyRepeatMode == mode ? .white : .holoTextPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(draftMonthlyRepeatMode == mode ? Color.holoPrimary : Color.holoTextSecondary.opacity(0.15))
-                            )
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(draftMonthlyRepeatMode == mode ? Color.holoToolBackground : Color.holoToolText)
+                            .padding(.horizontal, 11)
+                            .frame(minHeight: 28)
+                            .background(Capsule().fill(draftMonthlyRepeatMode == mode ? Color.holoInkDeep : Color.clear))
+                            .overlay(Capsule().strokeBorder(draftMonthlyRepeatMode == mode ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
                     }
                     .buttonStyle(.plain)
                 }
             }
 
-            // 固定日期选择
             if draftMonthlyRepeatMode == .dayOfMonth {
                 HStack(spacing: HoloSpacing.xs) {
                     Text("每月")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
                     Picker("", selection: $draftMonthDay) {
                         ForEach(1...31, id: \.self) { day in
                             Text("\(day)").tag(day)
                         }
                     }
                     .pickerStyle(.menu)
-                    .tint(.holoPrimary)
-
+                    .tint(.holoToolAction)
                     Text("日")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
                 }
-            }
-
-            // 第 N 个周 X 选择
-            if draftMonthlyRepeatMode == .nthWeekday {
+            } else {
                 HStack(spacing: HoloSpacing.xs) {
                     Text("每月第")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
                     Picker("", selection: $draftMonthWeekOrdinal) {
                         ForEach(1...5, id: \.self) { ordinal in
                             Text(ordinalText(ordinal)).tag(ordinal)
                         }
                     }
                     .pickerStyle(.menu)
-                    .tint(.holoPrimary)
-
+                    .tint(.holoToolAction)
                     Picker("", selection: $draftMonthWeekday) {
                         ForEach(weekdayOrder, id: \.self) { weekday in
                             Text(weekday.displayTitle).tag(weekday as Weekday?)
                         }
                     }
                     .pickerStyle(.menu)
-                    .tint(.holoPrimary)
+                    .tint(.holoToolAction)
                 }
             }
         }
@@ -531,8 +849,8 @@ struct TaskDatePickerSheet: View {
     private var endConditionView: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
             Text("结束条件")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Color.holoToolTextSecondary)
 
             HStack(spacing: HoloSpacing.sm) {
                 ForEach([EndConditionType.never, .onDate, .afterCount], id: \.self) { type in
@@ -540,124 +858,263 @@ struct TaskDatePickerSheet: View {
                         withAnimation(HoloAnimation.quick) {
                             draftEndConditionType = type
                             if type == .onDate && draftRepeatEndDate == nil {
-                                draftRepeatEndDate = Calendar.current.date(byAdding: .month, value: 1, to: Date())
+                                draftRepeatEndDate = calendar.date(byAdding: .month, value: 1, to: Date())
                             }
                         }
                     } label: {
                         Text(type.displayTitle)
-                            .font(.holoCaption)
-                            .foregroundColor(draftEndConditionType == type ? .white : .holoTextPrimary)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(draftEndConditionType == type ? Color.holoToolBackground : Color.holoToolText)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(
-                                Capsule()
-                                    .fill(draftEndConditionType == type ? Color.holoPrimary : Color.holoTextSecondary.opacity(0.15))
-                            )
+                            .frame(minHeight: 28)
+                            .background(Capsule().fill(draftEndConditionType == type ? Color.holoInkDeep : Color.clear))
+                            .overlay(Capsule().strokeBorder(draftEndConditionType == type ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
                     }
                     .buttonStyle(.plain)
                 }
             }
 
-            // 指定日期
             if draftEndConditionType == .onDate {
                 HStack {
                     Text(formattedEndDate)
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-
+                        .font(.system(size: 13))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolTextSecondary)
                     Spacer()
-
-                    Button {
+                    Button("选择") {
                         showEndDatePicker = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "calendar")
-                                .font(.system(size: 12, weight: .medium))
-                            Text("选择")
-                                .font(.holoCaption)
-                        }
-                        .foregroundColor(.holoPrimary)
                     }
-                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.holoToolAction)
                 }
                 .sheet(isPresented: $showEndDatePicker) {
                     endDatePickerSheet
                 }
-            }
-
-            // 重复次数
-            if draftEndConditionType == .afterCount {
+            } else if draftEndConditionType == .afterCount {
                 HStack {
                     Text("重复")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
                     Picker("", selection: $draftRepeatEndCount) {
                         ForEach(1...100, id: \.self) { count in
                             Text("\(count)").tag(count)
                         }
                     }
                     .pickerStyle(.menu)
-                    .tint(.holoPrimary)
-
+                    .tint(.holoToolAction)
                     Text("次后结束")
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.holoToolTextSecondary)
                 }
             }
         }
     }
 
-    // MARK: - 快速日期与结束日期
+    // MARK: - 日期/模式联动
 
-    private func quickDateButton(title: String, daysFromToday: Int) -> some View {
-        let targetDate = Calendar.current.date(byAdding: .day, value: daysFromToday, to: Date()) ?? Date()
-        return quickDateButton(title: title, targetDate: targetDate)
-    }
+    private func quickDateChip(title: String, offsetDays: Int) -> some View {
+        let nowStart = calendar.startOfDay(for: Date())
+        let targetDay = calendar.date(byAdding: .day, value: offsetDays, to: nowStart) ?? nowStart
+        let isSelected = draftHasDueDate && calendar.isDate(draftDueDate, inSameDayAs: targetDay)
 
-    private func quickDateButton(title: String, targetDate: Date) -> some View {
-        Button {
-            selectDatePreservingTime(targetDate)
+        return Button {
+            HapticManager.selection()
+            if !draftHasDueDate {
+                draftHasDueDate = true
+                draftDueDate = targetDay
+                let aligned = TaskReminderDateSync.alignPlannedRange(
+                    start: draftPlannedStart,
+                    end: draftPlannedEnd,
+                    to: targetDay,
+                    calendar: calendar
+                )
+                draftPlannedStart = aligned.start
+                draftPlannedEnd = aligned.end
+            } else {
+                applyNewDay(targetDay)
+            }
         } label: {
             Text(title)
-                .font(.holoCaption)
-                .foregroundColor(isSameDay(draftDueDate, targetDate) ? .white : .holoPrimary)
+                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(
-                    Capsule()
-                        .fill(isSameDay(draftDueDate, targetDate) ? Color.holoPrimary : Color.holoPrimary.opacity(0.14))
-                )
+                .frame(minHeight: 30)
+                .background(Capsule().fill(isSelected ? Color.holoInkDeep : Color.clear))
+                .overlay(Capsule().strokeBorder(isSelected ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
         }
         .buttonStyle(.plain)
     }
 
-    private func selectDatePreservingTime(_ date: Date) {
-        let calendar = Calendar.current
-        let timeComponents = calendar.dateComponents([.hour, .minute, .second], from: draftDueDate)
-        var targetComponents = calendar.dateComponents([.year, .month, .day], from: date)
-        targetComponents.hour = timeComponents.hour
-        targetComponents.minute = timeComponents.minute
-        targetComponents.second = timeComponents.second
-        draftDueDate = calendar.date(from: targetComponents) ?? date
+    private func applyNewDay(_ targetDay: Date) {
+        let oldDay = draftDueDate
+        let shiftedDate = TaskReminderDateSync.combining(day: targetDay, time: draftDueDate, calendar: calendar)
+        let dayChanged = !calendar.isDate(oldDay, inSameDayAs: targetDay)
+        draftHasDueDate = true
+        draftDueDate = shiftedDate
+
+        let aligned = TaskReminderDateSync.alignPlannedRange(
+            start: draftPlannedStart,
+            end: draftPlannedEnd,
+            to: targetDay,
+            calendar: calendar
+        )
+        draftPlannedStart = aligned.start
+        draftPlannedEnd = aligned.end
+
+        if dayChanged && !draftReminders.isEmpty {
+            draftReminders = TaskReminderDateSync.shiftAbsoluteReminders(
+                draftReminders,
+                from: oldDay,
+                to: targetDay,
+                calendar: calendar
+            )
+            syncNoticeText = String(localized: "提醒已同步至 \(Self.shortDateString(targetDay))")
+        }
     }
 
-    private func isSameDay(_ lhs: Date, _ rhs: Date) -> Bool {
-        Calendar.current.isDate(lhs, inSameDayAs: rhs)
+    private func switchTimeMode(to mode: TaskUnifiedTimeMode) {
+        guard mode != draftTimeMode else { return }
+        let oldMode = draftTimeMode
+        draftTimeMode = mode
+
+        if mode == .exactTime && oldMode == .allDay {
+            if draftDueDate == calendar.startOfDay(for: draftDueDate) {
+                draftDueDate = TaskDetailTimeDefault.timedDate(from: draftDueDate, calendar: calendar)
+            }
+        } else if mode == .timeRange {
+            if oldMode == .exactTime {
+                let rawEnd = draftDueDate.addingTimeInterval(3600)
+                draftPlannedStart = draftDueDate
+                draftPlannedEnd = min(rawEnd, PlannedRangeContract.dayEnd(from: draftDueDate, calendar: calendar))
+            } else {
+                let aligned = TaskReminderDateSync.alignPlannedRange(
+                    start: draftPlannedStart,
+                    end: draftPlannedEnd,
+                    to: draftDueDate,
+                    calendar: calendar
+                )
+                draftPlannedStart = aligned.start
+                draftPlannedEnd = aligned.end
+            }
+            draftDueDate = draftPlannedStart
+        }
+
+        // 在全天 ↔ 带时刻之间切换时清理不匹配的预设提醒，保留自定义绝对提醒
+        let hadReminders = !draftReminders.isEmpty
+        if mode == .allDay {
+            draftReminders = draftReminders.filter { $0.isAbsolute }
+        } else if oldMode == .allDay {
+            let presetKeys = Set([0, -1].flatMap { offset -> [Int] in
+                [(9, 0), (18, 0), (20, 0)].compactMap { h, m in
+                    let d = TaskReminderDateSync.anchoredCustomTriggerDate(anchorDay: draftDueDate, dayDelta: offset, hour: h, minute: m, calendar: calendar)
+                    return Int(d.timeIntervalSince1970 / 60)
+                }
+            })
+            draftReminders = draftReminders.filter { reminder in
+                guard reminder.isAbsolute, let date = reminder.triggerDate else { return true }
+                return !presetKeys.contains(Int(date.timeIntervalSince1970 / 60))
+            }
+        }
+        if (hadReminders || draftStrongReminder) && draftReminders.isEmpty {
+            let auto = TaskReminderDateSync.defaultReminderForStrongReminder(
+                mode: mode,
+                anchorDay: mode == .timeRange ? draftPlannedStart : draftDueDate,
+                calendar: calendar
+            )
+            draftReminders.insert(auto)
+        }
     }
 
-    private var upcomingWeekendDate: Date {
-        let calendar = Calendar.current
-        let today = Date()
-        let weekday = calendar.component(.weekday, from: today)
-        let daysUntilSaturday = (7 - weekday + 7) % 7
-        return calendar.date(byAdding: .day, value: daysUntilSaturday, to: today) ?? today
+    // MARK: - 冲突检测
+
+    private var conflictCheckKey: String {
+        let active = draftHasDueDate && (draftTimeMode == .exactTime || draftTimeMode == .timeRange)
+        guard active else { return "off" }
+        return "\(draftTimeMode.rawValue)|\(Int(draftDueDate.timeIntervalSince1970))|\(Int(draftPlannedStart.timeIntervalSince1970))|\(Int(draftPlannedEnd.timeIntervalSince1970))|\(draftHasRepeat)"
+    }
+
+    private func refreshConflictReport() async {
+        guard draftHasDueDate, draftTimeMode != .allDay else {
+            conflictReport = nil
+            return
+        }
+        let input = TaskTimeInput(
+            id: taskId ?? fallbackCandidateId,
+            title: taskTitle.isEmpty ? String(localized: "任务") : taskTitle,
+            dueDate: draftDueDate,
+            isAllDay: false,
+            plannedStart: draftTimeMode == .timeRange ? draftPlannedStart : nil,
+            plannedEnd: draftTimeMode == .timeRange ? draftPlannedEnd : nil,
+            timeWindow: .unspecified,
+            hasRepeatRule: draftHasRepeat
+        )
+        let fetched = await TaskConflictService.shared.report(for: input)
+        if let fetched,
+           TaskConflictDismissalStore.pairKey(fetched.candidate, fetched.conflict.other) == dismissedPairKey {
+            conflictReport = nil
+        } else {
+            conflictReport = fetched
+        }
+    }
+
+    private func handleConflictSuggestion(_ suggestion: TaskRescheduleSuggestion, label: String) {
+        let selfId = taskId ?? fallbackCandidateId
+        switch suggestion.target {
+        case .task(let id) where id == selfId:
+            if draftTimeMode == .timeRange {
+                let duration = max(draftPlannedEnd.timeIntervalSince(draftPlannedStart), 15 * 60)
+                draftPlannedStart = suggestion.newDueDate
+                draftPlannedEnd = min(
+                    suggestion.newDueDate.addingTimeInterval(duration),
+                    PlannedRangeContract.dayEnd(from: suggestion.newDueDate, calendar: calendar)
+                )
+                draftDueDate = draftPlannedStart
+            } else {
+                draftDueDate = suggestion.newDueDate
+            }
+            draftPendingConflictMove = nil
+            dismissedPairKey = nil
+        case .task(let id):
+            draftPendingConflictMove = PendingTaskConflictMove(
+                taskId: id,
+                dueDate: suggestion.newDueDate,
+                window: suggestion.window,
+                label: label
+            )
+            conflictReport = nil
+        case .calendar:
+            break
+        }
+    }
+
+    private func handleKeepBothConflict() {
+        if let report = conflictReport {
+            dismissedPairKey = TaskConflictDismissalStore.pairKey(report.candidate, report.conflict.other)
+        }
+        conflictReport = nil
+    }
+
+    // MARK: - Helpers
+
+    private static func weekdayShort(_ date: Date) -> String {
+        let symbols = ["日", "一", "二", "三", "四", "五", "六"]
+        let idx = Calendar.current.component(.weekday, from: date) - 1
+        return symbols[(idx + 7) % 7]
+    }
+
+    private static func shortDateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("M月d日")
+        return formatter.string(from: date)
     }
 
     private var formattedEndDate: String {
-        guard let date = draftRepeatEndDate else {
-            return String(localized: "未选择")
-        }
+        guard let date = draftRepeatEndDate else { return String(localized: "未选择") }
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("yMMMd")
         return formatter.string(from: date)
@@ -666,8 +1123,7 @@ struct TaskDatePickerSheet: View {
     private var endDatePickerSheet: some View {
         NavigationStack {
             ZStack {
-                Color.holoBackground.ignoresSafeArea()
-
+                Color.holoToolBackground.ignoresSafeArea()
                 DatePicker(
                     "",
                     selection: Binding(
@@ -677,9 +1133,9 @@ struct TaskDatePickerSheet: View {
                     displayedComponents: .date
                 )
                 .datePickerStyle(.graphical)
+                .tint(.holoToolAction)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
                 .padding()
-                // 图形日历 + 导航栏超出 400pt，按自然内容高度贴合避免裁切末行日期
                 .holoContentFittedSheet(navigationBar: true)
             }
             .navigationTitle("选择结束日期")
@@ -687,27 +1143,19 @@ struct TaskDatePickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             #if os(macOS)
-            // Mac：纸本弹层头（✕ 与原「取消」一致，只收起结束日期选择）
             .holoMacSheetHeader(String(localized: "选择结束日期"), onClose: { showEndDatePicker = false }) {
-                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
-                    showEndDatePicker = false
-                }
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) { showEndDatePicker = false }
             }
             #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") {
-                        showEndDatePicker = false
-                    }
-                    .foregroundColor(.holoTextSecondary)
+                    Button("取消") { showEndDatePicker = false }
+                        .foregroundStyle(Color.holoToolTextSecondary)
                 }
-
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("确定") {
-                        showEndDatePicker = false
-                    }
-                    .foregroundColor(.holoPrimary)
-                    .fontWeight(.semibold)
+                    Button("确定") { showEndDatePicker = false }
+                        .foregroundStyle(Color.holoToolAction)
+                        .fontWeight(.semibold)
                 }
             }
             #endif
@@ -716,12 +1164,8 @@ struct TaskDatePickerSheet: View {
     }
 }
 
-// MARK: - 关「全天」时的默认时刻规则（新建与详情共用，随弹窗走）
+// MARK: - 关「全天」时的默认时刻规则（新建与详情共用）
 
-/// 新建任务默认落「当天 00:00（全天）」；用户关掉全天的瞬间，00:00 已是过去时，
-/// 任务会立即显示「已过期」。这里把整点日期值垫成有意义的时刻：
-/// 当前时钟向上取整到下一个 15 分钟；若已越过午夜则落回当天 23:59。
-/// 非 00:00 的时刻说明用户或流程已显式选过时间，保持不动。
 enum TaskDetailTimeDefault {
     static func timedDate(
         from allDayDate: Date,
@@ -733,9 +1177,7 @@ enum TaskDetailTimeDefault {
         var minute = calendar.component(.minute, from: now)
         var hour = calendar.component(.hour, from: now)
         let remainder = minute % 15
-        if remainder == 0 && calendar.component(.second, from: now) == 0 {
-            // 恰好整 15 分钟倍数：直接用当前时刻
-        } else {
+        if !(remainder == 0 && calendar.component(.second, from: now) == 0) {
             minute += 15 - remainder
             if minute >= 60 {
                 minute -= 60
@@ -761,7 +1203,7 @@ enum TaskDetailTimeDefault {
         dueDate: .constant(Date()),
         isAllDay: .constant(true),
         hasDueDate: .constant(true),
-        selectedReminders: .constant([TaskReminder(offsetMinutes: 15)]),
+        selectedReminders: .constant([]),
         hasRepeat: .constant(false),
         repeatType: .constant(.daily),
         selectedWeekdays: .constant([]),

@@ -104,11 +104,12 @@ struct KanbanTaskSection: View {
             }
         }
         .sheet(isPresented: $showAddSheet) {
-            TaskDetailView(
+            TaskDetailView.makeCreationSheet(
                 repository: todoRepo,
-                list: nil,
-                defaultDueDate: Calendar.current.startOfDay(for: Date())
+                defaultDueDate: Calendar.current.startOfDay(for: Date()),
+                dueIsAllDay: true
             )
+            .holoSheetWidth(.form)
         }
         .sheet(item: $selectedTask) { selection in
             if let task = todoRepo.findTask(by: selection.id) {

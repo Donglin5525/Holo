@@ -68,6 +68,32 @@ struct TaskCreationSheet: View {
         _draft = StateObject(wrappedValue: TaskCreationDraft(context: context))
     }
 
+    /// 跨模块便捷入口（避免 DailyKanban/Schedule 额外耦合 TaskCreationContext）
+    init(
+        repository: TodoRepository,
+        defaultDueDate: Date?,
+        dueIsAllDay: Bool = true,
+        prefilledTitle: String? = nil,
+        prefilledNote: String? = nil,
+        prefilledPlannedRange: (start: Date, end: Date)? = nil,
+        onCreatedTask: ((TodoTask) -> Void)? = nil,
+        onSave: (() -> Void)? = nil
+    ) {
+        self.init(
+            repository: repository,
+            context: TaskCreationContext(
+                dueDate: defaultDueDate,
+                dueIsAllDay: dueIsAllDay,
+                plannedStart: prefilledPlannedRange?.start,
+                plannedEnd: prefilledPlannedRange?.end,
+                prefilledTitle: prefilledTitle,
+                prefilledNote: prefilledNote
+            ),
+            onCreatedTask: onCreatedTask,
+            onSave: onSave
+        )
+    }
+
     /// 两轴都已判断（任一未选 → 落待确认）
     private var bothSelected: Bool {
         draft.importance != .unknown && draft.urgencyMode.isManual

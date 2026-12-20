@@ -629,48 +629,45 @@ struct TaskDetailSourceThoughtRow: View {
     let onTap: () -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
-            Button(action: onTap) {
-                HStack(spacing: 12) {
-                    Image(systemName: "lightbulb")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Color.holoPrimary)
-                        .frame(width: 24)
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(String(localized: "来自想法"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("来自想法")
-                            .font(.holoBody)
-                            .foregroundStyle(Color.holoTextSecondary)
-                        Text(thought.firstLine ?? String(thought.content.prefix(30)))
-                            .font(.holoCaption)
-                            .foregroundStyle(Color.holoTextPrimary)
-                            .lineLimit(1)
-                    }
+                    Text(thought.firstLine ?? String(thought.content.prefix(36)))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color.holoToolText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.holoTextSecondary)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
 
-            if let snippet = sourceTextSnippet, !snippet.isEmpty {
-                Text("原文：\(snippet)")
-                    .font(.holoCaption)
-                    .foregroundStyle(Color.holoTextSecondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .background(Color.holoBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
+                if let snippet = sourceTextSnippet, !snippet.isEmpty {
+                    Text(snippet)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.holoToolInset)
+            )
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 14)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
+        .buttonStyle(.plain)
     }
 }

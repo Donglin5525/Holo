@@ -2,15 +2,12 @@
 //  TaskReminderEditor.swift
 //  Holo
 //
-//  共用提醒编辑器：AI 建任务确认卡与任务详情「日期与时间」弹窗共用。
-//  交互契约（原型 task-datetime-redesign-prototype.html，2026-10-14 东林拍板）：
-//  ① 档位 chips = 开关：橙实心 = 已设，再点即取消；已设档位不重复出现在下方列表。
-//  ② 列表只放非档位条目（自定义时刻 / 非预设提前量），带类型小标签，点行进入编辑草稿行。
-//  ③ 自定义添加 = 行级确认制：「⊕ 添加自定义时刻」展开草稿行（滚轮 + 取消/添加），
-//     点「添加」才成条、不占角标数；编辑同理（取消恢复原值）。滚轮确认前不写穿。
-//  ④ 按语义统一去重：绝对项按时刻（分钟粒度）、相对项按提前量判等，不看内部 id——
-//     从库里读回的条目 id 与预设实例不同，按 id 判等会让选中态失灵、同语义条目重复（推送双响）。
-//  ⑤ 滚轮原生高度独立成行，不压缩不叠行；同一时刻只允许一条。
+//  共用提醒编辑器（纸感无卡重构）：
+//  - 任务统一「时间与提醒」面板与 AI 建任务确认卡共用。
+//  - 严格消除第二套年月日滚轮：当锚定任务日（anchorDate != nil）时，
+//    自定义提醒仅提供「当天 / 前一天」两档切换 + 时:分选择，并明确提示锚定日期与自动同步。
+//  - 相对模式（具体时刻/时间段）和绝对模式（全天）均支持添加自定义时刻。
+//  - 全部芯片/标签/按钮强制单行防折行。
 //
 
 import SwiftUI
@@ -20,15 +17,17 @@ import SwiftUI
 struct TaskReminderEditor: View {
 
     enum Mode {
-        /// 有带时刻的截止时间：预设「截止前 N 分钟」chips 多选
+        /// 有带时刻的截止时间/时间段：预设「提前 N 分钟」chips 多选
         case relative
-        /// 全天/无截止日：锚定任务日的快捷档位 chips + 自定义提醒时刻（绝对提醒）
+        /// 全天/无截止日：锚定任务日的快捷档位 chips + 自定义提醒时刻
         case absolute
     }
 
     let mode: TaskReminderEditor.Mode
-    /// 绝对模式的默认时刻锚点（任务截止日）：添加提醒时锚定任务日 09:00，而非「现在」
+    /// 锚定任务日（非 nil 时自定义提醒仅选「当天 / 前一天 + 时:分」，不再弹出第二套日期滚轮）
     var anchorDate: Date? = nil
+    /// 时间段模式下 0 分钟偏移文案显示「开始时」
+    var isTimeRange: Bool = false
     @Binding var reminders: Set<TaskReminder>
 
     /// 行级草稿态：nil = 静息；adding = 新提醒草稿行；editing = 修改某条
@@ -37,9 +36,11 @@ struct TaskReminderEditor: View {
         case editing(id: UUID, originalDate: Date)
     }
     @State private var draft: Draft?
+    /// 仅当 anchorDate != nil 时使用（0 = 当天，-1 = 前一天）
+    @State private var draftDayDelta: Int = 0
+    /// 时刻（anchorDate != nil 时仅取 hour/minute；nil 时取完整日期+时刻）
     @State private var draftDate = Date()
 
-    /// 锚定预设档（相对任务日的天偏移 + 时刻）；点选即开关、可多选
     private struct AnchoredPreset {
         let dayOffset: Int
         let hour: Int
@@ -52,25 +53,39 @@ struct TaskReminderEditor: View {
         AnchoredPreset(dayOffset: -1, hour: 20, minute: 0, label: "前一天 20:00"),
     ]
 
+    private var calendar: Calendar { Calendar.current }
+
     // MARK: - 语义判等（去重核心）
 
-    /// 分钟粒度的时刻键：滚轮与预设档生成的都是整分时刻，键相等即同一时刻
     private static func minuteKey(_ date: Date) -> Int {
         Int(date.timeIntervalSince1970 / 60)
     }
 
-    /// 该时刻是否已被占用（编辑草稿时排除自身）
+    private var resolvedDraftDate: Date {
+        if let anchorDate {
+            let comps = calendar.dateComponents([.hour, .minute], from: draftDate)
+            return TaskReminderDateSync.anchoredCustomTriggerDate(
+                anchorDay: anchorDate,
+                dayDelta: draftDayDelta,
+                hour: comps.hour ?? 9,
+                minute: comps.minute ?? 0,
+                calendar: calendar
+            )
+        }
+        return draftDate
+    }
+
     private func isDateTaken(_ date: Date, excluding excludedId: UUID?) -> Bool {
         reminders.contains { reminder in
             reminder.id != excludedId
                 && reminder.isAbsolute
-                && Self.minuteKey(reminder.triggerDate!) == Self.minuteKey(date)
+                && reminder.triggerDate.map { Self.minuteKey($0) == Self.minuteKey(date) } == true
         }
     }
 
     private func hasAbsoluteReminder(at date: Date) -> Bool {
         reminders.contains { reminder in
-            reminder.isAbsolute && Self.minuteKey(reminder.triggerDate!) == Self.minuteKey(date)
+            reminder.isAbsolute && reminder.triggerDate.map { Self.minuteKey($0) == Self.minuteKey(date) } == true
         }
     }
 
@@ -78,9 +93,8 @@ struct TaskReminderEditor: View {
         reminders.contains { !$0.isAbsolute && $0.offsetMinutes == offsetMinutes }
     }
 
-    /// 当前锚定档位对应的时刻键集合：列表据此排除已设档位（档位只在 chips 上表达）
     private var presetDateKeys: Set<Int> {
-        guard anchorDate != nil else { return [] }
+        guard mode == .absolute, anchorDate != nil else { return [] }
         return Set(
             Self.anchoredPresets.compactMap { preset in
                 presetDate(preset).map { Self.minuteKey($0) }
@@ -91,7 +105,7 @@ struct TaskReminderEditor: View {
     // MARK: - Body
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             headerRow
 
             switch mode {
@@ -105,39 +119,53 @@ struct TaskReminderEditor: View {
 
     // MARK: - 头部行
 
-    /// 头部行：角标数字 = 当前（草稿）条目数，所见即所得
     private var headerRow: some View {
         HStack(spacing: HoloSpacing.sm) {
-            Image(systemName: "bell")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.holoTextSecondary)
-
             Text("提醒")
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(Color.holoToolText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
 
             if !reminders.isEmpty {
                 Text("\(reminders.count)")
-                    .font(.holoCaption)
-                    .foregroundColor(.white)
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolBackground)
                     .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.holoPrimary)
-                    .clipShape(Capsule())
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.holoInkDeep))
             }
 
-            Spacer()
+            Spacer(minLength: 8)
+
+            if let anchorDate {
+                Text(anchorHintText(for: anchorDate))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
         }
     }
 
-    // MARK: - 相对模式（截止前 N 分钟）
+    private func anchorHintText(for date: Date) -> String {
+        let dayText = Self.shortDateString(date)
+        if mode == .relative {
+            return String(localized: "相对 \(dayText) \(Self.timeString(date))")
+        }
+        return String(localized: "锚定 \(dayText)")
+    }
+
+    // MARK: - 相对模式（具体时刻 / 时间段）
 
     private var relativeSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            FlowLayout(spacing: HoloSpacing.sm) {
+        VStack(alignment: .leading, spacing: 8) {
+            FlowLayout(spacing: 8) {
                 ForEach(TaskReminder.presetOptions, id: \.offsetMinutes) { reminder in
                     presetChipButton(
-                        label: reminder.displayTitle,
+                        label: relativePresetLabel(reminder),
                         isSelected: hasRelativeReminder(matchingOffset: reminder.offsetMinutes),
                         isDisabled: false
                     ) {
@@ -147,32 +175,36 @@ struct TaskReminderEditor: View {
             }
 
             reminderList
-        }
-    }
-
-    // MARK: - 绝对模式（锚定任务日）
-
-    private var absoluteSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if anchorDate != nil {
-                anchoredPresetChips
-                    .padding(.top, 2)
-            } else {
-                Text("没有具体时间时，设置一个提醒时刻")
-                    .font(.holoCaption)
-                    .foregroundColor(.holoTextSecondary)
-                    .padding(.top, 2)
-            }
-
-            reminderList
-
             addReminderButton
         }
     }
 
-    /// 锚定预设 chips：选中态与已设条目按时刻联动；落在过去的档位置灰不可点
+    private func relativePresetLabel(_ reminder: TaskReminder) -> String {
+        if reminder.offsetMinutes == 0 {
+            return isTimeRange ? String(localized: "开始时") : String(localized: "准时")
+        }
+        return reminder.displayTitle
+    }
+
+    // MARK: - 绝对模式（全天 / 无截止日）
+
+    private var absoluteSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if anchorDate != nil {
+                anchoredPresetChips
+            } else {
+                Text("没有具体时间时，设置一个提醒时刻")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            }
+
+            reminderList
+            addReminderButton
+        }
+    }
+
     private var anchoredPresetChips: some View {
-        FlowLayout(spacing: HoloSpacing.sm) {
+        FlowLayout(spacing: 8) {
             ForEach(Array(Self.anchoredPresets.enumerated()), id: \.offset) { _, preset in
                 if let date = presetDate(preset) {
                     presetChipButton(
@@ -195,13 +227,18 @@ struct TaskReminderEditor: View {
     ) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.holoCaption)
-                .foregroundColor(isSelected ? .white : .holoTextPrimary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                .monospacedDigit()
+                .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 11)
+                .frame(minHeight: 30)
                 .background(
-                    Capsule()
-                        .fill(isSelected ? Color.holoPrimary : Color.holoTextSecondary.opacity(0.15))
+                    Capsule().fill(isSelected ? Color.holoInkDeep : Color.clear)
+                )
+                .overlay(
+                    Capsule().strokeBorder(isSelected ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75)
                 )
         }
         .buttonStyle(.plain)
@@ -209,10 +246,8 @@ struct TaskReminderEditor: View {
         .opacity(isDisabled ? 0.35 : 1)
     }
 
-    // MARK: - 非档位条目列表（两种模式同构）
+    // MARK: - 非档位条目列表
 
-    /// 列表只放 chips 表达不了的条目：绝对模式 = 非档位时刻的自定义提醒 + 相对残留；
-    /// 相对模式 = 绝对提醒 + 非预设提前量。绝对项在前按时刻升序，相对项在后按提前量从远到近。
     private var visibleReminders: [TaskReminder] {
         let presetKeys = presetDateKeys
         let absolute = reminders
@@ -232,42 +267,41 @@ struct TaskReminderEditor: View {
     }
 
     private var reminderList: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             ForEach(visibleReminders, id: \.id) { reminder in
                 if case .editing(let editingId, let originalDate) = draft, editingId == reminder.id {
                     draftRow(originalDate: originalDate, editingId: editingId)
+                        .padding(.vertical, 4)
                 } else {
                     reminderRow(reminder)
                 }
             }
             if case .adding = draft {
                 draftRow(originalDate: nil, editingId: nil)
+                    .padding(.vertical, 4)
             }
         }
     }
 
-    /// 条目行：⏰ + 时刻 + 类型小标签 + ✕ 删除；点行进入编辑草稿行（绝对项专属）
     private func reminderRow(_ reminder: TaskReminder) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "alarm")
-                .font(.system(size: 14))
-                .foregroundColor(.holoPrimary)
-
             Button {
                 guard let date = reminder.triggerDate else { return }
-                draftDate = date
-                draft = .editing(id: reminder.id, originalDate: date)
+                beginEditing(reminderID: reminder.id, date: date)
             } label: {
                 HStack(spacing: 6) {
-                    Text(reminder.displayTitle)
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPrimary)
+                    Text(reminderRowTitle(reminder))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolText)
+                        .lineLimit(1)
 
-                    Text(reminder.isAbsolute ? String(localized: "自定义") : String(localized: "截止前"))
-                        .font(.holoTinyLabel)
-                        .foregroundColor(.holoTextSecondary)
+                    Text(reminderRowTag(reminder))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                // contentShape 必须在 label 内：挂在外层会让整行点击识别失效（真机实锤坑）
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -281,104 +315,196 @@ struct TaskReminderEditor: View {
                 }
                 reminders.remove(reminder)
             } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundColor(.holoTextSecondary)
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "移除提醒"))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.holoPrimary.opacity(0.08))
-        .cornerRadius(HoloRadius.sm)
+        .padding(.vertical, 6)
+        .overlay(alignment: .bottom) {
+            HoloHairlineDivider()
+        }
     }
 
-    // MARK: - 草稿行（添加 / 编辑共用，行级确认制）
+    private func reminderRowTitle(_ reminder: TaskReminder) -> String {
+        if let date = reminder.triggerDate, let anchorDate {
+            let delta = calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: anchorDate),
+                to: calendar.startOfDay(for: date)
+            ).day ?? 0
+            let timeText = Self.timeString(date)
+            if delta == 0 {
+                return String(localized: "当天 \(timeText)")
+            } else if delta == -1 {
+                return String(localized: "前一天 \(timeText)")
+            }
+            return reminder.displayTitle
+        }
+        return reminder.displayTitle
+    }
 
-    /// 草稿行不是条目：不点「添加/完成」永远不进列表、不占角标数；
-    /// 点「取消」或关闭所在弹窗，什么都不留下。滚轮绑本地草稿值，确认前不写穿。
+    private func reminderRowTag(_ reminder: TaskReminder) -> String {
+        if reminder.isAbsolute {
+            return anchorDate != nil ? String(localized: "随改期同步") : String(localized: "自定义")
+        }
+        return String(localized: "提前")
+    }
+
+    // MARK: - 行级草稿（严格无第二套日期滚轮）
+
     private func draftRow(originalDate: Date?, editingId: UUID?) -> some View {
-        let taken = isDateTaken(draftDate, excluding: editingId)
-        return VStack(alignment: .leading, spacing: 6) {
+        let candidate = resolvedDraftDate
+        let taken = isDateTaken(candidate, excluding: editingId)
+        let isPast = candidate < Date()
+
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(originalDate == nil ? String(localized: "新提醒") : String(localized: "修改提醒"))
-                    .font(.holoCaption)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.holoPrimary)
-
-                Text(
-                    originalDate == nil
-                        ? draftReminderLabel(draftDate)
-                        : String(format: String(localized: "原 %@"), draftReminderLabel(originalDate!))
-                )
-                .font(.holoTinyLabel)
-                .foregroundColor(.holoTextSecondary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.holoToolText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Spacer()
 
                 Button(String(localized: "取消")) {
                     draft = nil
                 }
-                .foregroundColor(.holoTextSecondary)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
 
                 Button(originalDate == nil ? String(localized: "添加") : String(localized: "完成")) {
                     commitDraft()
                 }
-                .fontWeight(.semibold)
-                .foregroundColor(.holoPrimary)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.holoToolAction)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .opacity(taken ? 0.35 : 1)
                 .disabled(taken)
             }
 
-            DatePicker(
-                "",
-                selection: $draftDate,
-                displayedComponents: [.date, .hourAndMinute]
-            )
-            #if canImport(UIKit)
-            .datePickerStyle(.wheel)
-            #else
-            .datePickerStyle(.automatic)
-            #endif
-            .labelsHidden()
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            if anchorDate != nil {
+                // 只提供「当天 / 前一天」两档切换 + 时:分选择，彻底消除第二个日期滚轮
+                HStack(spacing: 8) {
+                    dayOffsetChip(title: String(localized: "当天"), value: 0)
+                    dayOffsetChip(title: String(localized: "前一天"), value: -1)
+                    Spacer()
+                }
+
+                DatePicker(
+                    "",
+                    selection: $draftDate,
+                    displayedComponents: .hourAndMinute
+                )
+                #if canImport(UIKit)
+                .datePickerStyle(.wheel)
+                .frame(height: 156)
+                #else
+                .datePickerStyle(.automatic)
+                #endif
+                .labelsHidden()
+                .environment(\.locale, Locale(identifier: "zh_CN"))
+
+                Text(String(localized: "将按 \(Self.shortDateTimeString(candidate)) 提醒，改期自动同步"))
+                    .font(.system(size: 11.5))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            } else {
+                // 无截止日旧路径：保留日期 + 时刻选择
+                DatePicker(
+                    "",
+                    selection: $draftDate,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                #if canImport(UIKit)
+                .datePickerStyle(.wheel)
+                #else
+                .datePickerStyle(.automatic)
+                #endif
+                .labelsHidden()
+                .environment(\.locale, Locale(identifier: "zh_CN"))
+            }
 
             if taken {
                 Text("该时刻已有提醒")
-                    .font(.holoTinyLabel)
-                    .foregroundColor(Color(red: 255 / 255, green: 179 / 255, blue: 64 / 255))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.holoToolWarning)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color(red: 255 / 255, green: 179 / 255, blue: 64 / 255).opacity(0.12))
-                    .cornerRadius(8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.holoToolWarning.opacity(0.12))
+                    )
+            } else if isPast {
+                Text("该时刻已过，保存后不会响铃")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.holoToolWarning)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.holoPrimary.opacity(0.10))
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
+                .fill(Color.holoToolInset)
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.sm)
-                .stroke(Color.holoPrimary, lineWidth: 2)
+            RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
+                .strokeBorder(Color.holoInkDeep.opacity(0.5), lineWidth: 0.75)
         )
     }
 
-    private func draftReminderLabel(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("MMMdHHmm")
-        return formatter.string(from: date)
+    private func dayOffsetChip(title: String, value: Int) -> some View {
+        let isSelected = draftDayDelta == value
+        return Button {
+            HapticManager.selection()
+            draftDayDelta = value
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 11)
+                .frame(minHeight: 28)
+                .background(Capsule().fill(isSelected ? Color.holoInkDeep : Color.holoToolBackground))
+                .overlay(Capsule().strokeBorder(isSelected ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
+        }
+        .buttonStyle(.plain)
     }
 
-    /// 确认草稿：添加/修改走同一入口，按时刻去重（编辑时排除自身）
+    private func beginEditing(reminderID: UUID, date: Date) {
+        if let anchorDate {
+            let delta = calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: anchorDate),
+                to: calendar.startOfDay(for: date)
+            ).day ?? 0
+            draftDayDelta = delta <= -1 ? -1 : 0
+        } else {
+            draftDayDelta = 0
+        }
+        draftDate = date
+        draft = .editing(id: reminderID, originalDate: date)
+    }
+
     private func commitDraft() {
+        let targetDate = resolvedDraftDate
         switch draft {
         case .adding:
-            guard !isDateTaken(draftDate, excluding: nil) else { return }
-            reminders.insert(TaskReminder(triggerDate: draftDate))
+            guard !isDateTaken(targetDate, excluding: nil) else { return }
+            reminders.insert(TaskReminder(triggerDate: targetDate))
         case .editing(let id, _):
-            guard !isDateTaken(draftDate, excluding: id) else { return }
+            guard !isDateTaken(targetDate, excluding: id) else { return }
             if reminders.contains(where: { $0.id == id }) {
                 reminders = reminders.filter { $0.id != id }
-                reminders.insert(TaskReminder(id: id, triggerDate: draftDate))
+                reminders.insert(TaskReminder(id: id, triggerDate: targetDate))
             }
         case nil:
             break
@@ -386,25 +512,26 @@ struct TaskReminderEditor: View {
         draft = nil
     }
 
-    /// 添加入口：草稿行展开期间变淡禁用（一次只有一个草稿行）
     private var addReminderButton: some View {
         Button {
-            // 锚定任务日给默认时刻（09:00/当日最近整点）：
-            // 「明天的任务」配「现在+1h」的提醒会响在任务日之前，属无效提醒
-            draftDate = TaskPendingDefaults.defaultAbsoluteTrigger(anchorDate: anchorDate)
+            HapticManager.selection()
+            let defaultDate = TaskPendingDefaults.defaultAbsoluteTrigger(anchorDate: anchorDate)
+            draftDayDelta = 0
+            draftDate = defaultDate
             draft = .adding
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 16))
-                Text("添加自定义时刻")
-                    .font(.holoBody)
-            }
-            .foregroundColor(.holoPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            Text("+ 添加自定义时刻")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.holoToolText)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.bottom, 2)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Color.holoToolBorder).frame(height: 0.75)
+                }
         }
         .buttonStyle(.plain)
+        .padding(.top, 2)
         .opacity(draft == nil ? 1 : 0.35)
         .disabled(draft != nil)
     }
@@ -421,18 +548,16 @@ struct TaskReminderEditor: View {
         )
     }
 
-    /// 点绝对档位 chip：按时刻语义 toggle——有则删净（含历史重复条目），没有则加
     private func togglePreset(_ date: Date) {
         if hasAbsoluteReminder(at: date) {
             reminders = reminders.filter { reminder in
-                !reminder.isAbsolute || Self.minuteKey(reminder.triggerDate!) != Self.minuteKey(date)
+                !reminder.isAbsolute || reminder.triggerDate.map { Self.minuteKey($0) != Self.minuteKey(date) } ?? true
             }
         } else {
             reminders.insert(TaskReminder(triggerDate: date))
         }
     }
 
-    /// 点相对档位 chip：按提前量语义 toggle——有则删净，没有则加预设实例
     private func togglePresetReminder(offsetMinutes: Int) {
         if hasRelativeReminder(matchingOffset: offsetMinutes) {
             reminders = reminders.filter { reminder in
@@ -441,6 +566,29 @@ struct TaskReminderEditor: View {
         } else if let preset = TaskReminder.presetOptions.first(where: { $0.offsetMinutes == offsetMinutes }) {
             reminders.insert(preset)
         }
+    }
+
+    // MARK: - 格式化
+
+    private static func shortDateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("M月d日")
+        return formatter.string(from: date)
+    }
+
+    private static func shortDateTimeString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.setLocalizedDateFormatFromTemplate("M月d日 HH:mm")
+        return formatter.string(from: date)
+    }
+
+    private static func timeString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
     }
 }
 
@@ -471,27 +619,21 @@ struct TaskReminderPickerSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color.holoBackground.ignoresSafeArea()
+                Color.holoToolBackground.ignoresSafeArea()
 
                 ScrollView(showsIndicators: false) {
                     TaskReminderEditor(mode: mode, anchorDate: anchorDate, reminders: $reminders)
-                        .padding(.horizontal, HoloSpacing.lg)
+                        .padding(.horizontal, HoloSpacing.page)
                         .padding(.vertical, HoloSpacing.md)
-                        .background(Color.holoCardBackground)
-                        .cornerRadius(HoloRadius.md)
-                        .padding(.horizontal, HoloSpacing.lg)
-                        .padding(.top, HoloSpacing.md)
-                        // 弹层高度随提醒条目与草稿行走，条目多时不卡在半屏
                         .holoContentFittedSheet(navigationBar: true)
                 }
             }
-            .navigationTitle(mode == .relative ? "截止前提醒" : "提醒时刻")
+            .navigationTitle(mode == .relative ? "提醒" : "提醒时刻")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             #if os(macOS)
-            // Mac：纸本弹层头（「完成」要回写提醒，保留为主动作）
-            .holoMacSheetHeader(mode == .relative ? String(localized: "截止前提醒") : String(localized: "提醒时刻")) {
+            .holoMacSheetHeader(mode == .relative ? String(localized: "提醒") : String(localized: "提醒时刻")) {
                 HoloMacSheetPrimaryButton(title: String(localized: "完成")) {
                     onDone(reminders)
                     dismiss()
@@ -499,28 +641,21 @@ struct TaskReminderPickerSheet: View {
             }
             #else
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") {
                         onDone(reminders)
                         dismiss()
                     }
-                    .foregroundColor(.holoPrimary)
+                    .foregroundStyle(Color.holoToolAction)
                     .fontWeight(.semibold)
                 }
             }
             #endif
         }
         .presentationDragIndicator(.visible)
-        .onAppear {
-            // 「提醒我…」的全天任务：打开弹层即预填一条任务日 09:00 的建议提醒。
-            // 用户原话已表达提醒诉求（AI 只是不该替他猜几点），预填=把诉求落成可见可改的值；
-            // 草稿态仅写回于「完成」，删掉或全清 = 不要提醒。仅绝对模式且尚无提醒时给一次——
-            // 相对模式（带截止时刻）已有「15 分钟前」默认，显式清空过的不再强行塞回。
-            if mode == .absolute, reminders.isEmpty, let anchorDate {
-                reminders.insert(TaskReminder(
-                    triggerDate: TaskPendingDefaults.defaultAbsoluteTrigger(anchorDate: anchorDate)
-                ))
-            }
-        }
     }
 }

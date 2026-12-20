@@ -1,0 +1,3336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Holo · 任务新建 · 详情 · 时间与提醒重构原型</title>
+<style>
+:root {
+  --page-bg: #ECE7DE;
+  --page-panel: rgba(253, 252, 248, 0.88);
+  --paper: #FDFCF8;
+  --paper-warm: #F7F1EA;
+  --surface: #FFFFFF;
+  --ink-deep: #1C1916;
+  --ink: #333333;
+  --ink-mid: #6E6E6E;
+  --ink-soft: #9A948B;
+  --rule: #E9E4DA;
+  --rule-strong: #D8D1C5;
+  --vermilion: #EA580C;
+  --vermilion-soft: rgba(234, 88, 12, 0.09);
+  --moss: #4E8C64;
+  --moss-soft: rgba(78, 140, 100, 0.11);
+  --seal: #B84A3E;
+  --seal-soft: rgba(184, 74, 62, 0.09);
+  --ai: #5B6488;
+  --ai-soft: rgba(91, 100, 136, 0.09);
+  --on-action: #FFFFFF;
+  --serif: "HoloNoteSerif", "Songti SC", "Noto Serif SC", Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: "SF Mono", "Menlo", monospace;
+}
+
+.dark-mode {
+  --page-bg: #0A0A0B;
+  --page-panel: rgba(24, 24, 27, 0.92);
+  --paper: #0E0E10;
+  --paper-warm: #222226;
+  --surface: #18181B;
+  --ink-deep: #F5F5F5;
+  --ink: #EAEAEA;
+  --ink-mid: #A8A8A8;
+  --ink-soft: #7A7A80;
+  --rule: #2C2C30;
+  --rule-strong: #424248;
+  --vermilion: #FF8A5C;
+  --vermilion-soft: rgba(255, 138, 92, 0.14);
+  --moss: #86C399;
+  --moss-soft: rgba(134, 195, 153, 0.14);
+  --seal: #EDA49B;
+  --seal-soft: rgba(237, 164, 155, 0.14);
+  --ai: #AFB6CF;
+  --ai-soft: rgba(175, 182, 207, 0.14);
+  --on-action: #1C1C1E;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--sans);
+  background: var(--page-bg);
+  color: var(--ink-deep);
+  line-height: 1.5;
+  padding: 36px 24px 96px;
+  -webkit-font-smoothing: antialiased;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.wrap { max-width: 1380px; margin: 0 auto; }
+
+/* ===== 页头导览 ===== */
+.hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.kicker {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--ink-mid);
+  margin-bottom: 8px;
+}
+h1 {
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  line-height: 1.25;
+  color: var(--ink-deep);
+}
+.lead {
+  max-width: 780px;
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--ink-mid);
+  line-height: 1.7;
+}
+.top-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+}
+.mode-toggle {
+  display: inline-flex;
+  border: 0.5px solid var(--rule-strong);
+  border-radius: 999px;
+  padding: 3px;
+  background: var(--page-panel);
+}
+.mode-toggle button {
+  border: none;
+  background: transparent;
+  color: var(--ink-mid);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.mode-toggle button.active {
+  background: var(--ink-deep);
+  color: var(--paper);
+}
+
+.principles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+.p-card {
+  border-top: 1px solid var(--rule-strong);
+  padding: 12px 4px 4px 0;
+}
+.p-card .num {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--vermilion);
+  margin-right: 6px;
+}
+.p-card b {
+  font-size: 13.5px;
+  color: var(--ink-deep);
+  display: block;
+  margin-bottom: 4px;
+}
+.p-card p {
+  font-size: 12.5px;
+  color: var(--ink-mid);
+  line-height: 1.6;
+}
+
+.toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 0.5px solid var(--rule);
+  font-size: 13px;
+}
+.toc a {
+  color: var(--ink-deep);
+  text-decoration: none;
+  border-bottom: 0.5px solid var(--rule-strong);
+  padding-bottom: 1px;
+}
+.toc a:hover { border-bottom-color: var(--vermilion); color: var(--vermilion); }
+
+/* ===== 分区 ===== */
+.sec { margin-top: 56px; }
+.sec-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ink-deep);
+  margin-bottom: 10px;
+}
+.sec-h h2 {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ink-deep);
+}
+.sec-h h2 i {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--vermilion);
+  margin-right: 10px;
+  letter-spacing: 1px;
+}
+.sec-h small { font-size: 12.5px; color: var(--ink-mid); }
+.sec-desc {
+  font-size: 13.5px;
+  color: var(--ink-mid);
+  max-width: 820px;
+  margin-bottom: 20px;
+  line-height: 1.65;
+}
+
+/* ===== 体验台布局 ===== */
+.playground {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.pg-panel {
+  border-top: 0.5px solid var(--rule-strong);
+  padding-top: 16px;
+}
+.pg-group-title {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 1.4px;
+  color: var(--ink-soft);
+  margin-bottom: 10px;
+}
+.scene-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-bottom: 22px;
+}
+.scene-btn {
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-bottom: 0.5px solid var(--rule);
+  padding: 12px 10px;
+  cursor: pointer;
+  color: var(--ink-mid);
+  transition: background 0.15s ease;
+}
+.scene-btn:first-child { border-top: 0.5px solid var(--rule); }
+.scene-btn strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-deep);
+  margin-bottom: 2px;
+}
+.scene-btn span {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-mid);
+  line-height: 1.45;
+}
+.scene-btn.active {
+  background: var(--paper);
+  border-left: 2px solid var(--vermilion);
+  padding-left: 12px;
+}
+.pg-hints {
+  font-size: 12.5px;
+  color: var(--ink-mid);
+  line-height: 1.75;
+  padding-top: 4px;
+}
+.pg-hints li {
+  margin-left: 16px;
+  margin-bottom: 6px;
+}
+.pg-hints b { color: var(--ink-deep); font-weight: 600; }
+.pg-stage {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+}
+
+/* ===== 手机框 ===== */
+.phone {
+  width: 375px;
+  height: 768px;
+  border-radius: 44px;
+  border: 8px solid #1C1B19;
+  background: var(--paper);
+  color: var(--ink);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.dark-mode .phone { border-color: #2B2B2F; }
+.phone.compact { width: 344px; height: 704px; border-radius: 40px; border-width: 7px; }
+
+.status-bar {
+  height: 40px;
+  padding: 0 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-deep);
+  flex-shrink: 0;
+}
+.status-bar .sb-icons {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ink-mid);
+  letter-spacing: 2px;
+}
+
+.phone-body {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.scroll-area {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 20px 28px;
+  scrollbar-width: none;
+}
+.scroll-area::-webkit-scrollbar { display: none; }
+
+/* ===== 底层任务列表衬景（新建抽屉下方背景） ===== */
+.bg-task-list {
+  position: absolute;
+  inset: 0;
+  padding: 10px 20px;
+  opacity: 0.34;
+  pointer-events: none;
+}
+.bg-task-list .bg-meta { font-size: 11px; color: var(--ink-soft); letter-spacing: 1px; }
+.bg-task-list .bg-title { font-family: var(--serif); font-size: 28px; font-weight: 700; color: var(--ink-deep); margin: 4px 0 14px; }
+.bg-task-row { display: flex; gap: 12px; padding: 12px 0; border-bottom: 0.5px solid var(--rule); align-items: center; }
+.bg-task-row i { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--ink-mid); display: block; flex: none; }
+.bg-task-row b { display: block; font-size: 15px; font-weight: 500; color: var(--ink-deep); }
+.bg-task-row small { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.dim-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 18, 15, 0.24);
+  z-index: 2;
+}
+.dark-mode .dim-scrim { background: rgba(0, 0, 0, 0.55); }
+
+/* ===== 底部抽屉通用 ===== */
+.sheet-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  background: var(--paper);
+  border-radius: 22px 22px 0 0;
+  border-top: 0.5px solid var(--rule-strong);
+  display: flex;
+  flex-direction: column;
+  max-height: 94%;
+}
+.sheet-dock.full { top: 20px; }
+.grabber {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rule-strong);
+  margin: 8px auto 0;
+  flex-shrink: 0;
+}
+.sheet-head {
+  height: 44px;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.sheet-head .sh-title { font-size: 14px; font-weight: 600; color: var(--ink-deep); }
+.sheet-head button, .nav-bar button {
+  background: transparent;
+  border: none;
+  color: var(--ink-mid);
+  font-size: 14px;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sheet-head button.confirm {
+  color: var(--vermilion);
+  font-weight: 600;
+}
+.sheet-head button:disabled { opacity: 0.35; cursor: not-allowed; }
+.sheet-scroll {
+  overflow-y: auto;
+  padding: 4px 20px 14px;
+  scrollbar-width: none;
+}
+.sheet-scroll::-webkit-scrollbar { display: none; }
+.sheet-footer {
+  padding: 10px 20px 20px;
+  border-top: 0.5px solid var(--rule);
+  background: var(--paper);
+  flex-shrink: 0;
+}
+
+/* ===== 细线 / 图标 / 基础组件 ===== */
+.hair { height: 0.5px; background: var(--rule); width: 100%; }
+.hair-strong { height: 0.5px; background: var(--rule-strong); width: 100%; }
+.icon-svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon-sm { width: 13px; height: 13px; }
+.icon-xs { width: 11px; height: 11px; }
+
+.primary-btn {
+  width: 100%;
+  height: 46px;
+  border-radius: 12px;
+  border: none;
+  background: var(--vermilion);
+  color: var(--on-action);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.primary-btn:disabled { opacity: 0.36; cursor: not-allowed; }
+
+/* ===== 新建任务 ===== */
+.title-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink-deep);
+  resize: none;
+  padding: 6px 0 8px;
+}
+.title-input::placeholder { color: var(--ink-soft); font-weight: 400; }
+
+.nlp-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 10px;
+  font-size: 12px;
+}
+.nlp-strip .nlp-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nlp-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  color: var(--moss);
+  flex: none;
+}
+.nlp-val {
+  color: var(--ink-deep);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1.2px solid var(--moss);
+  padding-bottom: 1px;
+}
+.nlp-clear {
+  background: none;
+  border: none;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  flex: none;
+}
+
+.chip-row {
+  display: flex;
+  gap: 8px;
+  padding: 12px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chip-row::-webkit-scrollbar { display: none; }
+.chip {
+  height: 31px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0.75px solid var(--rule-strong);
+  background: transparent;
+  color: var(--ink-mid);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+}
+.chip.selected {
+  background: var(--ink-deep);
+  border-color: var(--ink-deep);
+  color: var(--paper);
+  font-weight: 600;
+}
+.chip.accent-outline {
+  border-color: var(--vermilion);
+  color: var(--vermilion);
+  font-weight: 500;
+}
+.chip.soft-on {
+  background: var(--paper-warm);
+  border-color: var(--ink-deep);
+  color: var(--ink-deep);
+  font-weight: 600;
+}
+.chip .dot-alarm {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--vermilion);
+  display: inline-block;
+}
+.chip.selected .dot-alarm { background: var(--vermilion); }
+
+.meta-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 13.5px;
+  color: var(--ink-mid);
+}
+.axis-wrap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 0;
+  flex-wrap: nowrap;
+}
+.axis-btn {
+  border: none;
+  background: none;
+  font-size: 14px;
+  color: var(--ink-soft);
+  padding: 4px 0;
+  cursor: pointer;
+  position: relative;
+  white-space: nowrap;
+}
+.axis-btn.on {
+  color: var(--ink-deep);
+  font-weight: 600;
+}
+.axis-btn.on::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  background: var(--ink-deep);
+}
+.axis-div { width: 0.5px; height: 14px; background: var(--rule-strong); flex: none; }
+.axis-result {
+  font-size: 11.5px;
+  color: var(--ink-mid);
+  padding-bottom: 10px;
+}
+
+.list-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 13.5px;
+}
+.list-inline label { color: var(--ink-mid); }
+.inline-select {
+  border: none;
+  background: transparent;
+  color: var(--ink-deep);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: var(--sans);
+  text-align: right;
+  outline: none;
+}
+
+/* 冲突轻提示 */
+.conflict-hint {
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--seal);
+  background: var(--seal-soft);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-deep);
+}
+.conflict-hint .ch-actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+}
+.conflict-hint button {
+  background: none;
+  border: none;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+  color: var(--seal);
+  border-bottom: 0.5px solid var(--seal);
+}
+.conflict-hint button.keep {
+  color: var(--ink-mid);
+  font-weight: 500;
+  border-bottom-color: var(--rule-strong);
+}
+
+/* 底部轻工具栏（新建页） */
+.quick-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.quick-tools::-webkit-scrollbar { display: none; }
+.tool-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-mid);
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.tool-btn.active {
+  background: var(--paper-warm);
+  color: var(--ink-deep);
+  font-weight: 600;
+}
+.tool-btn .dot-sm {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink-deep);
+}
+
+.expand-box {
+  padding: 10px 0 12px;
+  border-top: 0.5px solid var(--rule);
+}
+.expand-label {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--ink-soft);
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.note-field {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--serif);
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--ink);
+  resize: none;
+}
+.note-field::placeholder { color: var(--ink-soft); font-family: var(--sans); font-size: 13.5px; }
+
+/* ===== 详情页 ===== */
+.nav-bar {
+  height: 44px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.nav-bar .nav-right { display: flex; align-items: center; gap: 10px; }
+
+.detail-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0 6px;
+}
+.check-ring {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-deep);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+  cursor: pointer;
+  flex: none;
+  color: transparent;
+  transition: all 0.15s ease;
+}
+.check-ring.done {
+  background: var(--moss);
+  border-color: var(--moss);
+  color: #FFFFFF;
+}
+.detail-title {
+  flex: 1;
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--ink-deep);
+  border: none;
+  background: transparent;
+  outline: none;
+  resize: none;
+}
+.detail-title.done { color: var(--ink-soft); text-decoration: line-through; }
+
+.detail-note-wrap { padding: 4px 0 14px 36px; }
+.source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 14px 36px;
+  padding: 6px 10px;
+  background: var(--paper-warm);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--ink-mid);
+  max-width: calc(100% - 36px);
+}
+.source-link span { white-space: nowrap; flex: none; }
+.source-link b { color: var(--ink-deep); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 核心排期无卡区 */
+.prop-group {
+  border-top: 0.5px solid var(--rule-strong);
+  border-bottom: 0.5px solid var(--rule-strong);
+  margin-bottom: 20px;
+}
+.prop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 50px;
+  padding: 10px 0;
+  border-bottom: 0.5px solid var(--rule);
+  cursor: pointer;
+}
+.prop-row:last-child { border-bottom: none; }
+.prop-key {
+  font-size: 14px;
+  color: var(--ink-mid);
+  flex: none;
+}
+.prop-val-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.prop-val {
+  font-size: 14px;
+  color: var(--ink-deep);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  line-height: 1.35;
+}
+.prop-val small {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ink-mid);
+  margin-top: 1px;
+}
+.prop-val.empty { color: var(--ink-soft); font-weight: 400; }
+.prop-val.alarm-text { color: var(--ink-deep); }
+.alarm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--vermilion);
+  margin-left: 4px;
+}
+.postpone-pill {
+  border: 0.75px solid var(--rule-strong);
+  background: transparent;
+  color: var(--ink-deep);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex: none;
+}
+
+/* 按需展开区（无卡细线） */
+.opt-section {
+  padding: 12px 0;
+  border-bottom: 0.5px solid var(--rule);
+}
+.opt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+}
+.opt-title {
+  font-size: 11.5px;
+  letter-spacing: 1px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.opt-title span {
+  font-family: var(--mono);
+  margin-left: 4px;
+  font-weight: 500;
+}
+.opt-action {
+  background: none;
+  border: none;
+  font-size: 12.5px;
+  color: var(--ink-mid);
+  cursor: pointer;
+  padding: 2px 0;
+}
+.opt-action.ai { color: var(--ai); font-weight: 500; }
+.opt-action.ink { color: var(--ink-deep); font-weight: 500; }
+
+.sub-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 0.5px solid var(--rule);
+  font-size: 14px;
+}
+.sub-row:last-child { border-bottom: none; }
+.sub-check {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.25px solid var(--ink-soft);
+  background: transparent;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: transparent;
+}
+.sub-check.done {
+  background: var(--moss);
+  border-color: var(--moss);
+  color: #fff;
+}
+.sub-text { flex: 1; color: var(--ink-deep); line-height: 1.35; }
+.sub-text.done { color: var(--ink-soft); text-decoration: line-through; }
+.sub-wait {
+  font-size: 10.5px;
+  color: var(--vermilion);
+  border: 0.5px solid var(--vermilion);
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.inline-add-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+.inline-add-sub input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--ink-deep);
+  padding: 4px 0;
+}
+.inline-add-sub input::placeholder { color: var(--ink-soft); }
+.inline-add-sub button {
+  border: none;
+  background: none;
+  color: var(--vermilion);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 附件：空态极简一行，满态横向小缩略图 */
+.att-empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  cursor: pointer;
+}
+.att-strip {
+  display: flex;
+  gap: 8px;
+  padding-top: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.att-strip::-webkit-scrollbar { display: none; }
+.att-thumb {
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  background: var(--paper-warm);
+  border: 0.5px solid var(--rule-strong);
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  color: var(--ink-mid);
+  overflow: hidden;
+}
+.att-thumb.photo-a { background: linear-gradient(145deg, #E8DFD1, #CBBFAD); color: #4A4236; }
+.att-thumb.photo-b { background: linear-gradient(145deg, #DCE4DF, #B3C2B8); color: #2E3D34; }
+.dark-mode .att-thumb.photo-a { background: linear-gradient(145deg, #3E3932, #2A2621); color: #D5CCC0; }
+.dark-mode .att-thumb.photo-b { background: linear-gradient(145deg, #2D3831, #1E2621); color: #C1D1C6; }
+.att-del {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(28, 25, 22, 0.65);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.att-add-mini {
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  border: 0.75px dashed var(--rule-strong);
+  background: transparent;
+  color: var(--ink-mid);
+  font-size: 18px;
+  cursor: pointer;
+  flex: none;
+}
+
+/* 辅助行：专注 / 帮我起个头 */
+.assist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 13.5px;
+  color: var(--ink-mid);
+  border-bottom: 0.5px solid var(--rule);
+}
+.assist-row b { color: var(--ink-deep); font-weight: 500; }
+.assist-row small { color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; margin-left: 6px; }
+.focus-history {
+  padding: 6px 0 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.focus-history div {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+}
+.autosave-foot {
+  padding: 18px 0 8px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+/* ===== 统一「时间与提醒」面板 ===== */
+.tp-sec { padding: 14px 0; border-bottom: 0.5px solid var(--rule); }
+.tp-sec:last-child { border-bottom: none; }
+.tp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.tp-head strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-deep);
+}
+.tp-head span {
+  font-size: 12px;
+  color: var(--ink-mid);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Switch 开关 */
+.switch {
+  width: 42px;
+  height: 25px;
+  border-radius: 999px;
+  background: var(--rule-strong);
+  position: relative;
+  border: none;
+  cursor: pointer;
+  transition: background 0.18s ease;
+  flex: none;
+}
+.switch::after {
+  content: "";
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.18s ease;
+}
+.switch.on { background: var(--vermilion); }
+.switch.on::after { transform: translateX(17px); }
+.switch.ink.on { background: var(--ink-deep); }
+
+/* 7 天横向日期格 */
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-top: 8px;
+}
+.day-cell {
+  border: none;
+  background: transparent;
+  padding: 6px 2px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--ink-mid);
+  font-variant-numeric: tabular-nums;
+}
+.day-cell em { font-style: normal; font-size: 10px; color: var(--ink-soft); }
+.day-cell b { font-size: 14px; font-weight: 500; color: var(--ink-deep); }
+.day-cell.active { background: var(--ink-deep); }
+.day-cell.active em, .day-cell.active b { color: var(--paper); font-weight: 600; }
+
+/* 分段三选一（全天 / 具体时刻 / 时间段） */
+.seg-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--paper-warm);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+.seg-3 button {
+  border: none;
+  background: transparent;
+  color: var(--ink-mid);
+  font-size: 12.5px;
+  font-weight: 500;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.seg-3 button.active {
+  background: var(--paper);
+  color: var(--ink-deep);
+  font-weight: 600;
+  border: 0.5px solid var(--rule);
+}
+
+.time-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--paper-warm);
+  border-radius: 10px;
+}
+.time-inline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ink-mid);
+}
+.time-select {
+  border: 0.5px solid var(--rule-strong);
+  background: var(--paper);
+  color: var(--ink-deep);
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+}
+.mini-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.mini-chip {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0.5px solid var(--rule-strong);
+  background: var(--paper);
+  color: var(--ink-mid);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.mini-chip.on {
+  background: var(--ink-deep);
+  border-color: var(--ink-deep);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+/* 同步回执 */
+.sync-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--moss-soft);
+  color: var(--moss);
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 自定义提醒行级草稿（严格无第二套日期） */
+.custom-rem-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 0.5px solid var(--rule);
+  font-size: 13px;
+  color: var(--ink-deep);
+  font-variant-numeric: tabular-nums;
+}
+.custom-rem-item small { color: var(--ink-soft); font-size: 11px; margin-left: 6px; }
+.custom-rem-item button {
+  border: none;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 15px;
+  cursor: pointer;
+}
+.rem-draft-box {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--ink-deep);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.rem-draft-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+}
+.rem-draft-head strong { color: var(--ink-deep); font-weight: 600; }
+.rem-draft-actions { display: flex; gap: 12px; }
+.rem-draft-actions button {
+  border: none;
+  background: none;
+  font-size: 12.5px;
+  cursor: pointer;
+  color: var(--ink-mid);
+}
+.rem-draft-actions button.add {
+  color: var(--vermilion);
+  font-weight: 600;
+}
+.rem-draft-actions button:disabled { opacity: 0.35; cursor: not-allowed; }
+.rem-anchor-note {
+  font-size: 11.5px;
+  color: var(--ink-mid);
+  margin-top: 8px;
+}
+.dup-warn {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--seal);
+}
+.add-rem-trigger {
+  margin-top: 8px;
+  border: none;
+  background: none;
+  color: var(--ink-deep);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 4px 0;
+  border-bottom: 0.5px solid var(--rule-strong);
+}
+
+/* 强提醒行 */
+.strong-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--rule);
+}
+.strong-row strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-deep);
+}
+.strong-row small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ink-mid);
+  margin-top: 1px;
+}
+.strong-meta {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-mid);
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Toast / Undo 提示 */
+.toast {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 18px;
+  z-index: 20;
+  background: var(--ink-deep);
+  color: var(--paper);
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.toast button {
+  border: none;
+  background: none;
+  color: var(--vermilion);
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* ===== 静态陈列行 ===== */
+.gallery-row {
+  display: flex;
+  gap: 28px;
+  overflow-x: auto;
+  padding: 6px 2px 16px;
+  align-items: flex-start;
+}
+.gallery-col { flex: 0 0 auto; width: 344px; }
+.gallery-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-deep);
+}
+.gallery-label span {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-mid);
+}
+.gallery-cap {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--ink-mid);
+  line-height: 1.6;
+}
+.gallery-cap b { color: var(--ink-deep); }
+
+/* ===== 对照表 ===== */
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  border-top: 1px solid var(--rule-strong);
+}
+.diff-table th {
+  text-align: left;
+  padding: 12px 14px 12px 0;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--ink-soft);
+  border-bottom: 0.5px solid var(--rule-strong);
+  font-weight: 600;
+}
+.diff-table td {
+  padding: 14px 14px 14px 0;
+  border-bottom: 0.5px solid var(--rule);
+  vertical-align: top;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.diff-table td:first-child { font-weight: 600; color: var(--ink-deep); width: 170px; }
+.diff-table td.old { color: var(--ink-mid); width: 38%; }
+.diff-table td.new b { color: var(--vermilion); font-weight: 600; }
+
+/* 响应式 */
+@media (max-width: 980px) {
+  .principles { grid-template-columns: repeat(2, 1fr); }
+  .playground { grid-template-columns: 1fr; }
+  .pg-stage { justify-content: flex-start; overflow-x: auto; }
+}
+@media (max-width: 560px) {
+  .principles { grid-template-columns: 1fr; }
+  body { padding: 20px 14px 64px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+<defs>
+  <symbol id="ic-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="ic-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="ic-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="ic-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="ic-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
+  <symbol id="ic-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></symbol>
+  <symbol id="ic-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 6-3 7-3 7h18s-3-1-3-7"/><path d="M13.73 20a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="ic-clip" viewBox="0 0 24 24"><path d="M21 11.5l-9.2 9.2a5 5 0 0 1-7.1-7.1L14 4.3a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.6 1.6 0 0 1-2.3-2.3l8.4-8.4"/></symbol>
+  <symbol id="ic-note" viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></symbol>
+  <symbol id="ic-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+  <symbol id="ic-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></symbol>
+</defs>
+</svg>
+
+<div class="wrap">
+  <!-- 页头导览 -->
+  <header class="hero">
+    <div>
+      <div class="kicker">HOLO · 任务模块重构交互原型 · 2026-12-21</div>
+      <h1>新建任务 · 任务详情 · 时间与提醒重构</h1>
+      <p class="lead">围绕东林拍板的三个方向重做：① 把「截止日期」和「计划时间段」合并成一个统一的「时间」入口；② 提醒严格锚定任务主日期、改期自动联动，强提醒不再置灰锁死；③ 详情页按使用频率重排，核心排期提到第一屏，空的子任务 / 附件 / 专注不再强占大块版面。全页沿用纸感无卡 + 朱砂一点红风格。</p>
+    </div>
+    <div class="top-controls">
+      <div class="mode-toggle" id="themeToggle" role="group" aria-label="外观模式">
+        <button type="button" data-theme="light" class="active">浅色纸底</button>
+        <button type="button" data-theme="dark">深色夜读</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="principles">
+    <div class="p-card">
+      <b><span class="num">01</span>单一时间真源</b>
+      <p>一个任务只有一个主日期。选好日期后三选一：全天 / 具体时刻 / 时间段，彻底告别三处日期各自打架。</p>
+    </div>
+    <div class="p-card">
+      <b><span class="num">02</span>提醒随期顺延</b>
+      <p>自定义提醒不再弹出第二个年月日滚轮，只选「当天 / 前一天 + 时刻」或「提前多久」。任务改期，提醒同步挪动。</p>
+    </div>
+    <div class="p-card">
+      <b><span class="num">03</span>强提醒一步到位</b>
+      <p>开关不再置灰锁死。未选提醒直接打开强提醒时，自动补全最合理的默认提醒时刻（准时 / 开始时 / 当天 09:00）。</p>
+    </div>
+    <div class="p-card">
+      <b><span class="num">04</span>空内容不占地</b>
+      <p>详情页排期提至标题下方第一屏；没有附件或子任务时只留一行轻入口，彻底去掉大虚线框、白卡堆叠与刺眼大按钮。</p>
+    </div>
+  </div>
+
+  <nav class="toc">
+    <a href="#s1">01 可交互体验台</a>
+    <a href="#s2">02 新建任务全态陈列</a>
+    <a href="#s3">03 时间与提醒面板三态</a>
+    <a href="#s4">04 详情页空态 vs 满态</a>
+    <a href="#s5">05 改版前后对照</a>
+  </nav>
+
+  <!-- ================= 01 可交互体验台 ================= -->
+  <section class="sec" id="s1">
+    <div class="sec-h">
+      <h2><i>01</i>可交互体验台</h2>
+      <small>所有按钮、输入、日期、提醒、强提醒、工具栏均可直接点击试用</small>
+    </div>
+    <p class="sec-desc">建议先切换左侧 4 个场景，再在手机里点开「时间与提醒」抽屉亲自试一遍：切全天/时刻/时间段、改日期看提醒自动顺延、直接拨开强提醒、添加自定义提醒。</p>
+
+    <div class="playground">
+      <aside class="pg-panel">
+        <div class="pg-group-title">切换场景</div>
+        <div class="scene-list" id="sceneList">
+          <button class="scene-btn active" data-scene="createEmpty">
+            <strong>新建 · 空白极速态</strong>
+            <span>一屏只留标题、快捷时间、轻重缓急与底部轻工具栏</span>
+          </button>
+          <button class="scene-btn" data-scene="createNlp">
+            <strong>新建 · 一句话自然语言识别</strong>
+            <span>试试直接改输入「明天下午3点」或「后天晚上8点」</span>
+          </button>
+          <button class="scene-btn" data-scene="detailEmpty">
+            <strong>详情 · 最惨空态（仅标题）</strong>
+            <span>没有附件、子任务、专注记录时，看看有多清爽</span>
+          </button>
+          <button class="scene-btn" data-scene="detailFull">
+            <strong>详情 · 丰富满态</strong>
+            <span>含时间段、强提醒、子任务、横向缩略图、专注历史</span>
+          </button>
+        </div>
+
+        <div class="pg-group-title">推荐试用路径</div>
+        <ul class="pg-hints">
+          <li>点<b>「选时间 / 时间与提醒」</b>拉起统一面板，切换<b>全天 / 具体时刻 / 时间段</b>。</li>
+          <li>在面板里已设提醒后<b>换一个日期</b>，观察提醒区顶部的苔绿同步提示。</li>
+          <li>选<b>时间段 14:00–15:30</b> 可触发日程冲突轻提示，点「顺延到空闲时段」一键避开。</li>
+          <li>在没有选提醒的状态下<b>直接拨开「强提醒」</b>，系统自动补一个默认提醒时刻。</li>
+          <li>在新建态点底栏<b>「备注 / 子任务 / 附件 / 重复」</b>，体验原地展开、不跳弹窗。</li>
+        </ul>
+      </aside>
+
+      <div class="pg-stage">
+        <div class="phone" id="livePhone">
+          <div class="status-bar">
+            <span>09:41</span>
+            <span class="sb-icons">5G  100%</span>
+          </div>
+          <div class="phone-body" id="livePhoneBody"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 02 新建任务全态陈列 ================= -->
+  <section class="sec" id="s2">
+    <div class="sec-h">
+      <h2><i>02</i>新建任务全态陈列</h2>
+      <small>全 App 统一走这一套极速新建抽屉，不再分新旧两套入口</small>
+    </div>
+    <p class="sec-desc">平时只占下半屏，打开即写；备注、子任务、附件、重复收在底栏轻工具栏，点了才在当前抽屉里原地展开。</p>
+
+    <div class="gallery-row">
+      <!-- 1 -->
+      <div class="gallery-col">
+        <div class="gallery-label">① 默认极速态 <span>COMPACT</span></div>
+        <div class="phone compact">
+          <div class="status-bar"><span>09:41</span><span class="sb-icons">5G  100%</span></div>
+          <div class="phone-body">
+            <div class="bg-task-list">
+              <div class="bg-meta">12 月 21 日 · 周一</div>
+              <div class="bg-title">今天</div>
+              <div class="bg-task-row"><i></i><div><b>提交季度复盘文档</b><small>14:00–15:30 · 工作</small></div></div>
+              <div class="bg-task-row"><i></i><div><b>整理报销单据</b><small>今天 · 工作</small></div></div>
+              <div class="bg-task-row"><i></i><div><b>给父母订高铁票</b><small>明天 09:00 · 生活</small></div></div>
+            </div>
+            <div class="dim-scrim"></div>
+            <div class="sheet-dock">
+              <div class="grabber"></div>
+              <div class="sheet-head">
+                <button type="button">关闭</button>
+                <span class="sh-title">新建任务</span>
+                <span style="width:36px"></span>
+              </div>
+              <div class="sheet-scroll">
+                <div class="title-input" style="color:var(--ink-soft);font-weight:400;padding-top:2px">要做点什么？</div>
+                <div class="hair"></div>
+                <div class="chip-row">
+                  <span class="chip">今天</span>
+                  <span class="chip">明天</span>
+                  <span class="chip">后天</span>
+                  <span class="chip">时间与提醒 ›</span>
+                </div>
+                <div class="hair"></div>
+                <div class="axis-wrap">
+                  <span class="axis-btn">重要</span>
+                  <span class="axis-btn">不重要</span>
+                  <span class="axis-div"></span>
+                  <span class="axis-btn">紧急</span>
+                  <span class="axis-btn">不紧急</span>
+                </div>
+                <div class="hair"></div>
+                <div class="list-inline">
+                  <label>清单</label>
+                  <span style="color:var(--ink-deep);font-weight:500">收件箱 ▾</span>
+                </div>
+                <div class="hair"></div>
+                <div class="quick-tools">
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-note"/></svg>备注</span>
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-list"/></svg>子任务</span>
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-clip"/></svg>附件</span>
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-repeat"/></svg>重复</span>
+                </div>
+              </div>
+              <div class="sheet-footer">
+                <button class="primary-btn" disabled>添加</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="gallery-cap"><b>零干扰第一眼</b>：打开即可输入标题；无日期、无子任务、无附件时一切收紧，一屏只露出唯一主按钮。</p>
+      </div>
+
+      <!-- 2 -->
+      <div class="gallery-col">
+        <div class="gallery-label">② 自然语言 + 工具栏展开 <span>NLP + INLINE</span></div>
+        <div class="phone compact">
+          <div class="status-bar"><span>09:41</span><span class="sb-icons">5G  100%</span></div>
+          <div class="phone-body">
+            <div class="bg-task-list">
+              <div class="bg-meta">12 月 21 日 · 周一</div>
+              <div class="bg-title">今天</div>
+            </div>
+            <div class="dim-scrim"></div>
+            <div class="sheet-dock">
+              <div class="grabber"></div>
+              <div class="sheet-head">
+                <button type="button">关闭</button>
+                <span class="sh-title">新建任务</span>
+                <span style="width:36px"></span>
+              </div>
+              <div class="sheet-scroll">
+                <div class="title-input" style="padding-top:2px">明天下午 3 点带猫去医院打疫苗</div>
+                <div class="nlp-strip">
+                  <div class="nlp-left">
+                    <span class="nlp-tag">已读懂</span>
+                    <span class="nlp-val">明天 15:00</span>
+                  </div>
+                  <button class="nlp-clear">不设时间</button>
+                </div>
+                <div class="hair"></div>
+                <div class="chip-row">
+                  <span class="chip">今天</span>
+                  <span class="chip">明天</span>
+                  <span class="chip">后天</span>
+                  <span class="chip selected">明天 15:00 · 准时 ›</span>
+                </div>
+                <div class="hair"></div>
+                <div class="axis-wrap">
+                  <span class="axis-btn on">重要</span>
+                  <span class="axis-btn">不重要</span>
+                  <span class="axis-div"></span>
+                  <span class="axis-btn">紧急</span>
+                  <span class="axis-btn on">不紧急</span>
+                </div>
+                <div class="axis-result">将放进「重要不紧急」</div>
+                <div class="hair"></div>
+                <div class="list-inline">
+                  <label>清单</label>
+                  <span style="color:var(--ink-deep);font-weight:500">生活 ▾</span>
+                </div>
+                <div class="hair"></div>
+                <div class="quick-tools">
+                  <span class="tool-btn active"><span class="dot-sm"></span>备注</span>
+                  <span class="tool-btn active"><span class="dot-sm"></span>子任务 2</span>
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-clip"/></svg>附件</span>
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-repeat"/></svg>重复</span>
+                </div>
+                <div class="expand-box">
+                  <div class="expand-label"><span>备注</span></div>
+                  <div class="note-field">带上疫苗本和上一次的体检报告。</div>
+                </div>
+                <div class="expand-box">
+                  <div class="expand-label"><span>子任务</span><span>2 项</span></div>
+                  <div class="sub-row"><span class="sub-check"></span><span class="sub-text">预约宠物医院门诊</span></div>
+                  <div class="sub-row"><span class="sub-check"></span><span class="sub-text">准备猫包和毛毯</span></div>
+                </div>
+              </div>
+              <div class="sheet-footer">
+                <button class="primary-btn">添加到「重要不紧急」</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="gallery-cap"><b>一句话直达</b>：苔绿下划线标识识别结果，底部工具栏点了才展开对应输入区，不弹窗套弹窗。</p>
+      </div>
+
+      <!-- 3 -->
+      <div class="gallery-col">
+        <div class="gallery-label">③ 时间段 + 强提醒 + 冲突 <span>TIME BLOCK</span></div>
+        <div class="phone compact">
+          <div class="status-bar"><span>09:41</span><span class="sb-icons">5G  100%</span></div>
+          <div class="phone-body">
+            <div class="bg-task-list">
+              <div class="bg-meta">12 月 21 日 · 周一</div>
+              <div class="bg-title">今天</div>
+            </div>
+            <div class="dim-scrim"></div>
+            <div class="sheet-dock">
+              <div class="grabber"></div>
+              <div class="sheet-head">
+                <button type="button">关闭</button>
+                <span class="sh-title">新建任务</span>
+                <span style="width:36px"></span>
+              </div>
+              <div class="sheet-scroll">
+                <div class="title-input" style="padding-top:2px">整理 Q4 复盘材料</div>
+                <div class="hair"></div>
+                <div class="chip-row">
+                  <span class="chip selected">今天 14:00–15:30 · 强提醒 ›</span>
+                </div>
+                <div class="conflict-hint">
+                  与日程「产品周会（14:00–15:00）」时段重叠。
+                  <div class="ch-actions">
+                    <button type="button">顺延到 15:30–17:00</button>
+                    <button type="button" class="keep">仍保留</button>
+                  </div>
+                </div>
+                <div class="hair" style="margin-top:10px"></div>
+                <div class="axis-wrap">
+                  <span class="axis-btn on">重要</span>
+                  <span class="axis-btn">不重要</span>
+                  <span class="axis-div"></span>
+                  <span class="axis-btn on">紧急</span>
+                  <span class="axis-btn">不紧急</span>
+                </div>
+                <div class="axis-result">将放进「重要紧急」</div>
+                <div class="hair"></div>
+                <div class="list-inline">
+                  <label>清单</label>
+                  <span style="color:var(--ink-deep);font-weight:500">工作 ▾</span>
+                </div>
+                <div class="hair"></div>
+                <div class="quick-tools">
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-note"/></svg>备注</span>
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-list"/></svg>子任务</span>
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-clip"/></svg>附件</span>
+                  <span class="tool-btn"><svg class="icon-svg icon-sm"><use href="#ic-repeat"/></svg>重复</span>
+                </div>
+              </div>
+              <div class="sheet-footer">
+                <button class="primary-btn">添加到「重要紧急」</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="gallery-cap"><b>状态一眼读懂</b>：日期、时间段、强提醒浓缩在一枚胶囊里；冲突只用细线提示，不拦保存。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 03 时间与提醒面板三态 ================= -->
+  <section class="sec" id="s3">
+    <div class="sec-h">
+      <h2><i>03</i>统一「时间与提醒」面板三态</h2>
+      <small>直击问题 1：去掉第二套日期滚轮，统一日期源 + 强提醒一键开</small>
+    </div>
+    <p class="sec-desc">新建页和详情页共用同一个面板：顶部定好唯一的日期，中间三选一决定形态，下面所有提醒严格锚定在这一天。</p>
+
+    <div class="gallery-row">
+      <!-- 1 全天 + 自定义草稿 -->
+      <div class="gallery-col">
+        <div class="gallery-label">① 全天 + 自定义提醒草稿 <span>NO 2ND DATE</span></div>
+        <div class="phone compact">
+          <div class="status-bar"><span>09:41</span><span class="sb-icons">5G  100%</span></div>
+          <div class="phone-body">
+            <div class="sheet-dock full" style="top:12px">
+              <div class="grabber"></div>
+              <div class="sheet-head">
+                <button type="button">取消</button>
+                <span class="sh-title">时间与提醒</span>
+                <button type="button" class="confirm">确定</button>
+              </div>
+              <div class="sheet-scroll">
+                <div class="tp-sec">
+                  <div class="tp-head">
+                    <strong>日期</strong>
+                    <button class="switch ink on" type="button"></button>
+                  </div>
+                  <div class="mini-chips" style="margin-top:0">
+                    <span class="mini-chip">今天</span>
+                    <span class="mini-chip on">明天</span>
+                    <span class="mini-chip">后天</span>
+                    <span class="mini-chip">下周</span>
+                  </div>
+                  <div class="week-strip">
+                    <div class="day-cell"><em>一</em><b>21</b></div>
+                    <div class="day-cell active"><em>二</em><b>22</b></div>
+                    <div class="day-cell"><em>三</em><b>23</b></div>
+                    <div class="day-cell"><em>四</em><b>24</b></div>
+                    <div class="day-cell"><em>五</em><b>25</b></div>
+                    <div class="day-cell"><em>六</em><b>26</b></div>
+                    <div class="day-cell"><em>日</em><b>27</b></div>
+                  </div>
+                  <div class="seg-3" style="margin-top:12px">
+                    <button class="active">全天</button>
+                    <button>具体时刻</button>
+                    <button>时间段</button>
+                  </div>
+                </div>
+                <div class="tp-sec">
+                  <div class="tp-head">
+                    <strong>提醒</strong>
+                    <span>锚定 12月22日</span>
+                  </div>
+                  <div class="mini-chips" style="margin-top:0">
+                    <span class="mini-chip on">当天 09:00</span>
+                    <span class="mini-chip">当天 18:00</span>
+                    <span class="mini-chip">前一天 20:00</span>
+                  </div>
+                  <div class="rem-draft-box">
+                    <div class="rem-draft-head">
+                      <strong>新提醒</strong>
+                      <div class="rem-draft-actions">
+                        <button type="button">取消</button>
+                        <button type="button" class="add">添加</button>
+                      </div>
+                    </div>
+                    <div class="time-inline-row">
+                      <div class="mini-chips" style="margin-top:0">
+                        <span class="mini-chip on">当天</span>
+                        <span class="mini-chip">前一天</span>
+                      </div>
+                      <span class="time-select">10:30</span>
+                    </div>
+                    <div class="rem-anchor-note">将按 12月22日 10:30 提醒，改期自动同步。</div>
+                  </div>
+                  <div class="strong-row">
+                    <div>
+                      <strong>强提醒</strong>
+                      <small>到点全屏震动响铃，穿透静音</small>
+                    </div>
+                    <button class="switch" type="button"></button>
+                  </div>
+                </div>
+                <div class="tp-sec">
+                  <div class="tp-head" style="margin-bottom:0">
+                    <strong>重复</strong>
+                    <span>不重复 ▾</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="gallery-cap"><b>告别双日期滚轮</b>：自定义提醒只选「当天 / 前一天」和「时:分」，并明确告知锚定日期与自动同步规则。</p>
+      </div>
+
+      <!-- 2 具体时刻 + 强提醒一键开启 -->
+      <div class="gallery-col">
+        <div class="gallery-label">② 具体时刻 + 强提醒开启 <span>ONE TAP ALARM</span></div>
+        <div class="phone compact">
+          <div class="status-bar"><span>09:41</span><span class="sb-icons">5G  100%</span></div>
+          <div class="phone-body">
+            <div class="sheet-dock full" style="top:12px">
+              <div class="grabber"></div>
+              <div class="sheet-head">
+                <button type="button">取消</button>
+                <span class="sh-title">时间与提醒</span>
+                <button type="button" class="confirm">确定</button>
+              </div>
+              <div class="sheet-scroll">
+                <div class="tp-sec">
+                  <div class="tp-head">
+                    <strong>日期</strong>
+                    <button class="switch ink on" type="button"></button>
+                  </div>
+                  <div class="week-strip">
+                    <div class="day-cell active"><em>一</em><b>21</b></div>
+                    <div class="day-cell"><em>二</em><b>22</b></div>
+                    <div class="day-cell"><em>三</em><b>23</b></div>
+                    <div class="day-cell"><em>四</em><b>24</b></div>
+                    <div class="day-cell"><em>五</em><b>25</b></div>
+                    <div class="day-cell"><em>六</em><b>26</b></div>
+                    <div class="day-cell"><em>日</em><b>27</b></div>
+                  </div>
+                  <div class="seg-3" style="margin-top:12px">
+                    <button>全天</button>
+                    <button class="active">具体时刻</button>
+                    <button>时间段</button>
+                  </div>
+                  <div class="time-box">
+                    <div class="time-inline-row">
+                      <span>任务时刻</span>
+                      <span class="time-select">15:00</span>
+                    </div>
+                    <div class="mini-chips">
+                      <span class="mini-chip">09:00</span>
+                      <span class="mini-chip">14:00</span>
+                      <span class="mini-chip on">15:00</span>
+                      <span class="mini-chip">18:00</span>
+                      <span class="mini-chip">20:00</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="tp-sec">
+                  <div class="tp-head">
+                    <strong>提醒</strong>
+                    <span>相对 12月21日 15:00</span>
+                  </div>
+                  <div class="mini-chips" style="margin-top:0">
+                    <span class="mini-chip on">准时</span>
+                    <span class="mini-chip">提前 15 分钟</span>
+                    <span class="mini-chip">提前 1 小时</span>
+                    <span class="mini-chip">提前 1 天</span>
+                  </div>
+                  <div class="strong-row">
+                    <div>
+                      <strong>强提醒</strong>
+                      <small>未选提醒时开启，自动补「准时」</small>
+                    </div>
+                    <button class="switch on" type="button"></button>
+                  </div>
+                  <div class="strong-meta">
+                    <span>铃声与贪睡</span>
+                    <span>清脆闹钟 · 10 分钟</span>
+                  </div>
+                </div>
+                <div class="tp-sec">
+                  <div class="tp-head" style="margin-bottom:0">
+                    <strong>重复</strong>
+                    <span>不重复 ▾</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="gallery-cap"><b>一键强提醒</b>：不再把开关置灰锁死；直接拨开强提醒，自动勾选「准时」并展示当前铃声与贪睡配置。</p>
+      </div>
+
+      <!-- 3 时间段 + 改期同步回执 -->
+      <div class="gallery-col">
+        <div class="gallery-label">③ 时间段 + 改期自动同步 <span>AUTO SYNC</span></div>
+        <div class="phone compact">
+          <div class="status-bar"><span>09:41</span><span class="sb-icons">5G  100%</span></div>
+          <div class="phone-body">
+            <div class="sheet-dock full" style="top:12px">
+              <div class="grabber"></div>
+              <div class="sheet-head">
+                <button type="button">取消</button>
+                <span class="sh-title">时间与提醒</span>
+                <button type="button" class="confirm">确定</button>
+              </div>
+              <div class="sheet-scroll">
+                <div class="tp-sec">
+                  <div class="tp-head">
+                    <strong>日期</strong>
+                    <button class="switch ink on" type="button"></button>
+                  </div>
+                  <div class="week-strip">
+                    <div class="day-cell"><em>一</em><b>21</b></div>
+                    <div class="day-cell"><em>二</em><b>22</b></div>
+                    <div class="day-cell"><em>三</em><b>23</b></div>
+                    <div class="day-cell active"><em>四</em><b>24</b></div>
+                    <div class="day-cell"><em>五</em><b>25</b></div>
+                    <div class="day-cell"><em>六</em><b>26</b></div>
+                    <div class="day-cell"><em>日</em><b>27</b></div>
+                  </div>
+                  <div class="seg-3" style="margin-top:12px">
+                    <button>全天</button>
+                    <button>具体时刻</button>
+                    <button class="active">时间段</button>
+                  </div>
+                  <div class="time-box">
+                    <div class="time-inline-row">
+                      <span class="time-select">15:30</span>
+                      <span style="color:var(--ink-soft)">至</span>
+                      <span class="time-select">17:00</span>
+                    </div>
+                    <div class="mini-chips">
+                      <span class="mini-chip">30 分钟</span>
+                      <span class="mini-chip">1 小时</span>
+                      <span class="mini-chip on">1.5 小时</span>
+                      <span class="mini-chip">2 小时</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="tp-sec">
+                  <div class="sync-banner">✓ 提醒已同步至 12月24日（15:15 提醒）</div>
+                  <div class="tp-head">
+                    <strong>提醒</strong>
+                    <span>相对 12月24日 15:30</span>
+                  </div>
+                  <div class="mini-chips" style="margin-top:0">
+                    <span class="mini-chip">开始时</span>
+                    <span class="mini-chip on">提前 15 分钟</span>
+                    <span class="mini-chip">提前 1 小时</span>
+                    <span class="mini-chip">提前 1 天</span>
+                  </div>
+                  <div class="strong-row">
+                    <div>
+                      <strong>强提醒</strong>
+                      <small>到点全屏震动响铃，穿透静音</small>
+                    </div>
+                    <button class="switch on" type="button"></button>
+                  </div>
+                  <div class="strong-meta">
+                    <span>铃声与贪睡</span>
+                    <span>清脆闹钟 · 10 分钟</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="gallery-cap"><b>同一天内选起止</b>：时间段就在同一张面板里完成；改到 12月24日 后提醒自动跟着走，并用苔绿轻提示确认。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 04 详情页空态 vs 满态 ================= -->
+  <section class="sec" id="s4">
+    <div class="sec-h">
+      <h2><i>04</i>任务详情页：最惨空态 vs 丰富满态</h2>
+      <small>核心排期上移到第一屏；空内容只留一行极简入口，绝不强占版面</small>
+    </div>
+    <p class="sec-desc">左边模拟一条刚随手建好、只有标题的极简任务；右边模拟一条信息拉满的工作任务。两态共用同一套纸感无卡骨架。</p>
+
+    <div class="gallery-row">
+      <!-- 空态 -->
+      <div class="gallery-col">
+        <div class="gallery-label">① 最惨空态（仅标题） <span>EMPTY STATE</span></div>
+        <div class="phone compact">
+          <div class="status-bar"><span>09:41</span><span class="sb-icons">5G  100%</span></div>
+          <div class="phone-body">
+            <div class="nav-bar">
+              <button type="button"><svg class="icon-svg"><use href="#ic-back"/></svg></button>
+              <div class="nav-right">
+                <button type="button"><svg class="icon-svg"><use href="#ic-mic"/></svg></button>
+                <button type="button"><svg class="icon-svg"><use href="#ic-dots"/></svg></button>
+              </div>
+            </div>
+            <div class="scroll-area">
+              <div class="detail-header">
+                <span class="check-ring"></span>
+                <div class="detail-title">给父母订春节高铁票</div>
+              </div>
+              <div class="detail-note-wrap">
+                <div class="note-field" style="color:var(--ink-soft);font-family:var(--sans);font-size:13.5px">添加备注或完成标准…</div>
+              </div>
+
+              <div class="prop-group">
+                <div class="prop-row">
+                  <span class="prop-key">时间与提醒</span>
+                  <div class="prop-val-wrap">
+                    <span class="prop-val empty">未设置</span>
+                    <svg class="icon-svg icon-sm" style="color:var(--ink-soft)"><use href="#ic-chev"/></svg>
+                  </div>
+                </div>
+                <div class="prop-row">
+                  <span class="prop-key">轻重缓急</span>
+                  <div class="prop-val-wrap">
+                    <span class="prop-val empty">待确认</span>
+                    <svg class="icon-svg icon-sm" style="color:var(--ink-soft)"><use href="#ic-chev"/></svg>
+                  </div>
+                </div>
+                <div class="prop-row">
+                  <span class="prop-key">清单 · 目标</span>
+                  <div class="prop-val-wrap">
+                    <span class="prop-val">收件箱</span>
+                    <svg class="icon-svg icon-sm" style="color:var(--ink-soft)"><use href="#ic-chev"/></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="opt-section">
+                <div class="opt-head">
+                  <span class="opt-title">子任务</span>
+                  <div style="display:flex;gap:14px">
+                    <button class="opt-action ink" type="button">+ 添加</button>
+                    <button class="opt-action ai" type="button">拆成几步</button>
+                  </div>
+                </div>
+              </div>
+              <div class="opt-section">
+                <div class="att-empty-row">
+                  <span class="opt-title">附件</span>
+                  <span class="opt-action ink">添加附件</span>
+                </div>
+              </div>
+              <div class="assist-row">
+                <div><b>专注</b><small>未专注过</small></div>
+                <button class="opt-action ink" type="button">开始 ›</button>
+              </div>
+              <div class="assist-row">
+                <div><b>卡住了？</b></div>
+                <button class="opt-action ai" type="button">帮我起个头 ›</button>
+              </div>
+              <div class="autosave-foot">改动自动保存</div>
+            </div>
+          </div>
+        </div>
+        <p class="gallery-cap"><b>呼吸感拉满</b>：不再有大虚线附件框、没有刺眼的橙色专注按钮、没有整张空的子任务白卡；排期永远在第一屏正中。</p>
+      </div>
+
+      <!-- 满态 -->
+      <div class="gallery-col">
+        <div class="gallery-label">② 丰富满态 <span>POPULATED</span></div>
+        <div class="phone compact">
+          <div class="status-bar"><span>09:41</span><span class="sb-icons">5G  100%</span></div>
+          <div class="phone-body">
+            <div class="nav-bar">
+              <button type="button"><svg class="icon-svg"><use href="#ic-back"/></svg></button>
+              <div class="nav-right">
+                <button type="button"><svg class="icon-svg"><use href="#ic-mic"/></svg></button>
+                <button type="button"><svg class="icon-svg"><use href="#ic-dots"/></svg></button>
+              </div>
+            </div>
+            <div class="scroll-area">
+              <div class="detail-header">
+                <span class="check-ring"></span>
+                <div class="detail-title">提交季度复盘文档</div>
+              </div>
+              <div class="detail-note-wrap">
+                <div class="note-field">重点讲清转化漏斗变化、下季度 3 个核心指标和预算拆分。</div>
+              </div>
+              <div class="source-link">
+                <span>来自想法</span>
+                <b>「把复盘从报流水账改成决策备忘」</b>
+              </div>
+
+              <div class="prop-group">
+                <div class="prop-row">
+                  <span class="prop-key">时间与提醒</span>
+                  <div class="prop-val-wrap">
+                    <div class="prop-val">
+                      今天 14:00–15:30
+                      <small>提前 15 分钟<span class="alarm-badge">· 强提醒</span> · 每天</small>
+                    </div>
+                    <button class="postpone-pill" type="button">延期</button>
+                  </div>
+                </div>
+                <div class="prop-row">
+                  <span class="prop-key">轻重缓急</span>
+                  <div class="prop-val-wrap">
+                    <span class="prop-val">重要紧急 <small>P1 · 紧急分 86</small></span>
+                    <svg class="icon-svg icon-sm" style="color:var(--ink-soft)"><use href="#ic-chev"/></svg>
+                  </div>
+                </div>
+                <div class="prop-row">
+                  <span class="prop-key">清单 · 目标</span>
+                  <div class="prop-val-wrap">
+                    <span class="prop-val">工作 · 年度述职准备</span>
+                    <svg class="icon-svg icon-sm" style="color:var(--ink-soft)"><use href="#ic-chev"/></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="opt-section">
+                <div class="opt-head">
+                  <span class="opt-title">子任务 <span>还剩 2 步</span></span>
+                  <button class="opt-action ai" type="button">拆成几步</button>
+                </div>
+                <div class="sub-row"><span class="sub-check done"><svg class="icon-svg icon-xs"><use href="#ic-check"/></svg></span><span class="sub-text done">拉取上季度核心数据</span></div>
+                <div class="sub-row"><span class="sub-check"></span><span class="sub-text">等设计同事补新版截图</span><span class="sub-wait">等待中</span></div>
+                <div class="sub-row"><span class="sub-check"></span><span class="sub-text">定稿并发到团队群里</span></div>
+              </div>
+
+              <div class="opt-section">
+                <div class="opt-head">
+                  <span class="opt-title">附件 <span>2</span></span>
+                </div>
+                <div class="att-strip">
+                  <div class="att-thumb photo-a"><span>漏斗图</span></div>
+                  <div class="att-thumb photo-b"><span>指标表</span></div>
+                  <button class="att-add-mini" type="button">+</button>
+                </div>
+              </div>
+
+              <div class="assist-row">
+                <div><b>专注</b><small>已 2 次 · 50 分钟</small></div>
+                <button class="opt-action ink" type="button">开始 ›</button>
+              </div>
+              <div class="focus-history">
+                <div><span>今天 09:00</span><span>25 分钟</span></div>
+                <div><span>昨天 16:20</span><span>25 分钟</span></div>
+              </div>
+              <div class="assist-row" style="border-bottom:none">
+                <div><b>卡住了？</b></div>
+                <button class="opt-action ai" type="button">帮我起个头 ›</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="gallery-cap"><b>内容多也不乱</b>：附件收成 68×68 横向小条；子任务、专注记录自然下沉，所有核心判断始终锚在顶部。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 05 改版前后对照 ================= -->
+  <section class="sec" id="s5">
+    <div class="sec-h">
+      <h2><i>05</i>改版前后逐项对照</h2>
+      <small>拍板后按此清单 1:1 落实到 iOS 工程</small>
+    </div>
+    <table class="diff-table">
+      <thead>
+        <tr>
+          <th>模块 / 问题</th>
+          <th>改造前（现状痛点）</th>
+          <th>改造后（本原型方案）</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>日期与时间段</td>
+          <td class="old">「时间（截止）」和「时间段」拆成两个独立行、两个独立弹窗，能选出互相冲突的不同日期。</td>
+          <td class="new"><b>合二为一</b>：统一进「时间与提醒」面板，单一日期源 + 三选一（全天 / 具体时刻 / 时间段）。</td>
+        </tr>
+        <tr>
+          <td>自定义提醒日期</td>
+          <td class="old">提醒区里的「自定义时刻」又弹出完整的年月日+时分滚轮，任务改期后旧提醒不会跟着挪。</td>
+          <td class="new"><b>严格对齐任务日期</b>：只选「当天 / 前一天 + 时刻」或「提前多久」；改期或延期时提醒自动顺延并提示。</td>
+        </tr>
+        <tr>
+          <td>强提醒开关</td>
+          <td class="old">没先选提醒前强提醒开关是置灰锁死的，新手不知道要先点哪里才能开启。</td>
+          <td class="new"><b>一键可用</b>：未选提醒直接打开强提醒时，自动补全合理默认时刻（当天 09:00 / 准时 / 开始时）。</td>
+        </tr>
+        <tr>
+          <td>新建任务入口</td>
+          <td class="old">任务页走轻量抽屉，看板/日程走整页旧表单，体验割裂；更多设置里套着两层弹窗。</td>
+          <td class="new"><b>全 App 统一极速抽屉</b>：默认紧凑一屏，备注 / 子任务 / 附件 / 重复放底栏，原地展开不套弹窗。</td>
+        </tr>
+        <tr>
+          <td>详情页区块顺序</td>
+          <td class="old">帮我起个头、专注大按钮、子任务卡、附件卡全堆在上面，最核心的时间排期被压到页面最底。</td>
+          <td class="new"><b>核心上移</b>：标题与轻备注正下方就是「时间与提醒（含延期）」「轻重缓急」「清单 · 目标」。</td>
+        </tr>
+        <tr>
+          <td>轻重缓急与象限</td>
+          <td class="old">属性区同时并列「轻重缓急」与「移动到象限」两行，概念重复。</td>
+          <td class="new"><b>合并为一行</b>：同时展示当前象限、P 档与紧急分，点开一次搞定分类和移动。</td>
+        </tr>
+        <tr>
+          <td>空态附件与子任务</td>
+          <td class="old">哪怕什么都没有，也会常驻大块白卡、大正方形虚线附件框和「还没有专注过」的占位区。</td>
+          <td class="new"><b>空内容不占地</b>：空附件/子任务各占一行轻入口；有内容时才展开清单与 68×68 横向缩略图条。</td>
+        </tr>
+        <tr>
+          <td>视觉与焦点克制</td>
+          <td class="old">到处套圆角白卡，专注区挂着橙色大按钮，多个颜色和卡片抢夺视线。</td>
+          <td class="new"><b>纸感无卡 + 一页一橙</b>：细线分层、衬线标题、等宽时间数字；朱砂橙仅留给主按钮与强提醒锚点。</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+(() => {
+  const DAYS = [
+    { offset: 0, week: "一", day: 21, label: "今天", full: "12月21日" },
+    { offset: 1, week: "二", day: 22, label: "明天", full: "12月22日" },
+    { offset: 2, week: "三", day: 23, label: "后天", full: "12月23日" },
+    { offset: 3, week: "四", day: 24, label: "12月24日", full: "12月24日" },
+    { offset: 4, week: "五", day: 25, label: "12月25日", full: "12月25日" },
+    { offset: 5, week: "六", day: 26, label: "12月26日", full: "12月26日" },
+    { offset: 6, week: "日", day: 27, label: "12月27日", full: "12月27日" },
+  ];
+
+  const DAY_TIME_PRESETS = [
+    { key: "same_0900", label: "当天 09:00", dayDelta: 0, time: "09:00" },
+    { key: "same_1800", label: "当天 18:00", dayDelta: 0, time: "18:00" },
+    { key: "prev_2000", label: "前一天 20:00", dayDelta: -1, time: "20:00" },
+  ];
+
+  const REL_PRESETS = [
+    { key: "rel_0", label: "准时", rangeLabel: "开始时", mins: 0 },
+    { key: "rel_15", label: "提前 15 分钟", rangeLabel: "提前 15 分钟", mins: 15 },
+    { key: "rel_60", label: "提前 1 小时", rangeLabel: "提前 1 小时", mins: 60 },
+    { key: "rel_1440", label: "提前 1 天", rangeLabel: "提前 1 天", mins: 1440 },
+  ];
+
+  const CLOCK_OPTIONS = [
+    "07:00", "08:00", "08:30", "09:00", "09:30", "10:00", "10:30",
+    "11:00", "12:00", "13:00", "13:30", "14:00", "14:30", "15:00",
+    "15:30", "16:00", "16:30", "17:00", "18:00", "18:30", "19:00",
+    "20:00", "20:30", "21:00", "22:00"
+  ];
+
+  const REPEAT_OPTIONS = ["不重复", "每天", "工作日", "每周", "每月", "每年"];
+
+  let state = {
+    scene: "createEmpty",
+    title: "",
+    note: "",
+    completed: false,
+    hasDate: false,
+    dayOffset: 0,
+    timeMode: "allDay", // allDay | clock | range
+    clockTime: "15:00",
+    rangeStart: "14:00",
+    rangeEnd: "15:30",
+    reminders: [], // [{ kind: 'preset', key } | { kind: 'custom', dayDelta: 0|-1, time: '10:30' }]
+    strongReminder: false,
+    repeat: "不重复",
+    importance: null, // 'high' | 'low' | null
+    urgency: null,    // 'high' | 'low' | null
+    listName: "收件箱",
+    goalName: "",
+    sourceThought: "",
+    subtasks: [],
+    attachments: [],
+    focusSessions: [],
+    activeTools: { note: false, sub: false, att: false, rep: false },
+    showSubAdd: false,
+    newSubText: "",
+    nlpCleared: false,
+    conflictDismissed: false,
+    toast: null,
+    // 时间面板草稿
+    tpOpen: false,
+    tpDraft: null,
+    tpSyncNotice: "",
+    tpAddingCustom: false,
+    tpCustomDelta: 0,
+    tpCustomTime: "10:30",
+    tpCustomError: "",
+  };
+
+  let toastTimer = null;
+
+  function showToast(text, undoLabel, onUndo) {
+    if (toastTimer) clearTimeout(toastTimer);
+    state.toast = { text, undoLabel, onUndo };
+    render();
+    toastTimer = setTimeout(() => {
+      state.toast = null;
+      render();
+    }, 3200);
+  }
+
+  function cloneTimeData(src) {
+    return {
+      hasDate: src.hasDate,
+      dayOffset: src.dayOffset,
+      timeMode: src.timeMode,
+      clockTime: src.clockTime,
+      rangeStart: src.rangeStart,
+      rangeEnd: src.rangeEnd,
+      reminders: src.reminders.map(r => ({ ...r })),
+      strongReminder: src.strongReminder,
+      repeat: src.repeat,
+    };
+  }
+
+  function getDayInfo(offset) {
+    return DAYS[Math.max(0, Math.min(DAYS.length - 1, offset))];
+  }
+
+  function addMinutes(timeStr, delta) {
+    const [h, m] = timeStr.split(":").map(Number);
+    let total = Math.max(0, Math.min(23 * 60 + 45, h * 60 + m + delta));
+    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  }
+
+  function diffMinutes(startStr, endStr) {
+    const [sh, sm] = startStr.split(":").map(Number);
+    const [eh, em] = endStr.split(":").map(Number);
+    return (eh * 60 + em) - (sh * 60 + sm);
+  }
+
+  function hasPresetConflict(d) {
+    if (!d.hasDate || d.timeMode !== "range") return false;
+    const s = diffMinutes("00:00", d.rangeStart);
+    const e = diffMinutes("00:00", d.rangeEnd);
+    return d.dayOffset === 0 && s < diffMinutes("00:00", "15:00") && e > diffMinutes("00:00", "14:00");
+  }
+
+  function parseNlp(text) {
+    if (!text) return null;
+    let dayOffset = null;
+    if (text.includes("今天")) dayOffset = 0;
+    else if (text.includes("明天")) dayOffset = 1;
+    else if (text.includes("后天")) dayOffset = 2;
+
+    let clock = null;
+    const m = text.match(/(上午|早上|下午|晚上)?\s*(\d{1,2})\s*[点:：]\s*(\d{1,2}|半)?/);
+    if (m) {
+      let h = Number(m[2]);
+      let min = m[3] === "半" ? 30 : (m[3] ? Number(m[3]) : 0);
+      if ((m[1] === "下午" || m[1] === "晚上") && h < 12) h += 12;
+      if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+        clock = `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+      }
+    }
+    if (dayOffset === null && !clock) return null;
+    return {
+      dayOffset: dayOffset === null ? 0 : dayOffset,
+      timeMode: clock ? "clock" : "allDay",
+      clockTime: clock || "15:00",
+    };
+  }
+
+  function getQuadrantLabel(imp, urg) {
+    if (!imp || !urg) return null;
+    if (imp === "high" && urg === "high") return "重要紧急";
+    if (imp === "high" && urg === "low") return "重要不紧急";
+    if (imp === "low" && urg === "high") return "紧急不重要";
+    return "不重要不紧急";
+  }
+
+  function formatReminderShort(rem, timeMode) {
+    if (rem.kind === "custom") {
+      return `${rem.dayDelta === -1 ? "前一天 " : ""}${rem.time}`;
+    }
+    const dayP = DAY_TIME_PRESETS.find(p => p.key === rem.key);
+    if (dayP) return dayP.label;
+    const relP = REL_PRESETS.find(p => p.key === rem.key);
+    if (relP) return timeMode === "range" ? relP.rangeLabel : relP.label;
+    return "";
+  }
+
+  function formatScheduleSummary(d) {
+    if (!d.hasDate) return { main: "未设置", sub: "" };
+    const day = getDayInfo(d.dayOffset);
+    let main = day.label;
+    if (d.timeMode === "clock") main += ` ${d.clockTime}`;
+    if (d.timeMode === "range") main += ` ${d.rangeStart}–${d.rangeEnd}`;
+
+    const parts = [];
+    if (d.reminders.length > 0) {
+      parts.push(d.reminders.length === 1
+        ? formatReminderShort(d.reminders[0], d.timeMode)
+        : `${d.reminders.length} 个提醒`);
+    }
+    if (d.strongReminder) parts.push("强提醒");
+    if (d.repeat && d.repeat !== "不重复") parts.push(d.repeat);
+    return { main, sub: parts.join(" · ") };
+  }
+
+  function formatChipLabel(d) {
+    if (!d.hasDate) return "时间与提醒 ›";
+    const s = formatScheduleSummary(d);
+    if (d.strongReminder) return `${s.main} · 强提醒 ›`;
+    if (d.reminders.length > 0) return `${s.main} · ${formatReminderShort(d.reminders[0], d.timeMode)} ›`;
+    return `${s.main} ›`;
+  }
+
+  function loadScene(name) {
+    state.scene = name;
+    state.tpOpen = false;
+    state.tpDraft = null;
+    state.tpSyncNotice = "";
+    state.tpAddingCustom = false;
+    state.tpCustomError = "";
+    state.conflictDismissed = false;
+    state.completed = false;
+    state.toast = null;
+    state.showSubAdd = false;
+    state.newSubText = "";
+    state.nlpCleared = false;
+
+    if (name === "createEmpty") {
+      Object.assign(state, {
+        title: "", note: "", hasDate: false, dayOffset: 0, timeMode: "allDay",
+        clockTime: "15:00", rangeStart: "14:00", rangeEnd: "15:30",
+        reminders: [], strongReminder: false, repeat: "不重复",
+        importance: null, urgency: null, listName: "收件箱", goalName: "",
+        sourceThought: "", subtasks: [], attachments: [], focusSessions: [],
+        activeTools: { note: false, sub: false, att: false, rep: false },
+      });
+    } else if (name === "createNlp") {
+      Object.assign(state, {
+        title: "明天下午 3 点带猫去医院打疫苗",
+        note: "带上疫苗本和上次体检单。",
+        hasDate: true, dayOffset: 1, timeMode: "clock",
+        clockTime: "15:00", rangeStart: "14:00", rangeEnd: "15:30",
+        reminders: [{ kind: "preset", key: "rel_0" }], strongReminder: false, repeat: "不重复",
+        importance: "high", urgency: "low", listName: "生活", goalName: "",
+        sourceThought: "",
+        subtasks: [{ id: 1, text: "预约宠物医院门诊", done: false }, { id: 2, text: "准备猫包和毛毯", done: false }],
+        attachments: [], focusSessions: [],
+        activeTools: { note: true, sub: true, att: false, rep: false },
+      });
+    } else if (name === "detailEmpty") {
+      Object.assign(state, {
+        title: "给父母订春节高铁票", note: "", hasDate: false, dayOffset: 0, timeMode: "allDay",
+        clockTime: "09:00", rangeStart: "14:00", rangeEnd: "15:30",
+        reminders: [], strongReminder: false, repeat: "不重复",
+        importance: null, urgency: null, listName: "收件箱", goalName: "",
+        sourceThought: "", subtasks: [], attachments: [], focusSessions: [],
+      });
+    } else if (name === "detailFull") {
+      Object.assign(state, {
+        title: "提交季度复盘文档",
+        note: "重点讲清转化漏斗变化、下季度 3 个核心指标和预算拆分。",
+        hasDate: true, dayOffset: 0, timeMode: "range",
+        clockTime: "14:00", rangeStart: "14:00", rangeEnd: "15:30",
+        reminders: [{ kind: "preset", key: "rel_15" }], strongReminder: true, repeat: "每天",
+        importance: "high", urgency: "high", listName: "工作", goalName: "年度述职准备",
+        sourceThought: "把复盘从报流水账改成决策备忘",
+        subtasks: [
+          { id: 1, text: "拉取上季度核心数据", done: true, wait: false },
+          { id: 2, text: "等设计同事补新版截图", done: false, wait: true },
+          { id: 3, text: "定稿并发到团队群里", done: false, wait: false },
+        ],
+        attachments: [
+          { id: 1, label: "漏斗图", cls: "photo-a" },
+          { id: 2, label: "指标表", cls: "photo-b" },
+        ],
+        focusSessions: [
+          { when: "今天 09:00", dur: "25 分钟" },
+          { when: "昨天 16:20", dur: "25 分钟" },
+        ],
+      });
+    }
+
+    document.querySelectorAll("#sceneList .scene-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.scene === name);
+    });
+    render();
+  }
+
+  function openTimePicker() {
+    state.tpDraft = cloneTimeData(state);
+    state.tpOpen = true;
+    state.tpSyncNotice = "";
+    state.tpAddingCustom = false;
+    state.tpCustomError = "";
+    render();
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderCreateView() {
+    const quad = getQuadrantLabel(state.importance, state.urgency);
+    const nlp = !state.nlpCleared && state.title ? parseNlp(state.title) : null;
+    const isToday = state.hasDate && state.dayOffset === 0 && state.timeMode === "allDay";
+    const isTomorrow = state.hasDate && state.dayOffset === 1 && state.timeMode === "allDay";
+    const isAfter = state.hasDate && state.dayOffset === 2 && state.timeMode === "allDay";
+    const isCustomDate = state.hasDate && !(state.timeMode === "allDay" && state.dayOffset <= 2);
+    const showConflict = !state.conflictDismissed && hasPresetConflict(state);
+
+    return `
+      <div class="bg-task-list">
+        <div class="bg-meta">12 月 21 日 · 周一</div>
+        <div class="bg-title">今天</div>
+        <div class="bg-task-row"><i></i><div><b>提交季度复盘文档</b><small>14:00–15:30 · 工作</small></div></div>
+        <div class="bg-task-row"><i></i><div><b>整理报销单据</b><small>今天 · 工作</small></div></div>
+        <div class="bg-task-row"><i></i><div><b>给父母订高铁票</b><small>明天 09:00 · 生活</small></div></div>
+      </div>
+      <div class="dim-scrim"></div>
+      <div class="sheet-dock">
+        <div class="grabber"></div>
+        <div class="sheet-head">
+          <button type="button" data-action="noop-close">关闭</button>
+          <span class="sh-title">新建任务</span>
+          <span style="width:36px"></span>
+        </div>
+        <div class="sheet-scroll">
+          <textarea id="createTitleInput" class="title-input" rows="2" placeholder="要做点什么？">${escapeHtml(state.title)}</textarea>
+          ${nlp ? `
+            <div class="nlp-strip">
+              <div class="nlp-left">
+                <span class="nlp-tag">已读懂</span>
+                <span class="nlp-val">${getDayInfo(nlp.dayOffset).label}${nlp.timeMode === "clock" ? " " + nlp.clockTime : ""}</span>
+              </div>
+              <button type="button" class="nlp-clear" data-action="clear-nlp">不设时间</button>
+            </div>
+          ` : ""}
+          <div class="hair"></div>
+          <div class="chip-row">
+            <button type="button" class="chip ${isToday ? "selected" : ""}" data-action="quick-day" data-day="0">今天</button>
+            <button type="button" class="chip ${isTomorrow ? "selected" : ""}" data-action="quick-day" data-day="1">明天</button>
+            <button type="button" class="chip ${isAfter ? "selected" : ""}" data-action="quick-day" data-day="2">后天</button>
+            <button type="button" class="chip ${isCustomDate ? "selected" : ""}" data-action="open-tp">${isCustomDate ? escapeHtml(formatChipLabel(state)) : "时间与提醒 ›"}</button>
+          </div>
+          ${showConflict ? `
+            <div class="conflict-hint">
+              与日程「产品周会（14:00–15:00）」时段重叠。
+              <div class="ch-actions">
+                <button type="button" data-action="resolve-conflict">顺延到 15:30–17:00</button>
+                <button type="button" class="keep" data-action="keep-conflict">仍保留</button>
+              </div>
+            </div>
+          ` : ""}
+          <div class="hair"></div>
+          <div class="axis-wrap">
+            <button type="button" class="axis-btn ${state.importance === "high" ? "on" : ""}" data-action="axis-imp" data-val="high">重要</button>
+            <button type="button" class="axis-btn ${state.importance === "low" ? "on" : ""}" data-action="axis-imp" data-val="low">不重要</button>
+            <span class="axis-div"></span>
+            <button type="button" class="axis-btn ${state.urgency === "high" ? "on" : ""}" data-action="axis-urg" data-val="high">紧急</button>
+            <button type="button" class="axis-btn ${state.urgency === "low" ? "on" : ""}" data-action="axis-urg" data-val="low">不紧急</button>
+          </div>
+          ${quad ? `<div class="axis-result">将放进「${quad}」</div>` : ""}
+          <div class="hair"></div>
+          <div class="list-inline">
+            <label for="createListSel">清单</label>
+            <select id="createListSel" class="inline-select">
+              ${["收件箱", "工作", "生活", "学习"].map(l => `<option value="${l}" ${state.listName === l ? "selected" : ""}>${l}</option>`).join("")}
+            </select>
+          </div>
+          <div class="hair"></div>
+          <div class="quick-tools">
+            <button type="button" class="tool-btn ${state.activeTools.note ? "active" : ""}" data-action="toggle-tool" data-tool="note">
+              ${state.activeTools.note ? '<span class="dot-sm"></span>' : '<svg class="icon-svg icon-sm"><use href="#ic-note"/></svg>'}备注
+            </button>
+            <button type="button" class="tool-btn ${state.activeTools.sub ? "active" : ""}" data-action="toggle-tool" data-tool="sub">
+              ${state.activeTools.sub ? '<span class="dot-sm"></span>' : '<svg class="icon-svg icon-sm"><use href="#ic-list"/></svg>'}子任务${state.subtasks.length ? ` ${state.subtasks.length}` : ""}
+            </button>
+            <button type="button" class="tool-btn ${state.activeTools.att ? "active" : ""}" data-action="toggle-tool" data-tool="att">
+              ${state.activeTools.att ? '<span class="dot-sm"></span>' : '<svg class="icon-svg icon-sm"><use href="#ic-clip"/></svg>'}附件${state.attachments.length ? ` ${state.attachments.length}` : ""}
+            </button>
+            <button type="button" class="tool-btn ${state.activeTools.rep ? "active" : ""}" data-action="toggle-tool" data-tool="rep">
+              ${state.activeTools.rep ? '<span class="dot-sm"></span>' : '<svg class="icon-svg icon-sm"><use href="#ic-repeat"/></svg>'}重复${state.repeat !== "不重复" ? ` · ${state.repeat}` : ""}
+            </button>
+          </div>
+          ${state.activeTools.note ? `
+            <div class="expand-box">
+              <div class="expand-label"><span>备注</span></div>
+              <textarea id="createNoteInput" class="note-field" rows="2" placeholder="补充一点备注（选填）">${escapeHtml(state.note)}</textarea>
+            </div>
+          ` : ""}
+          ${state.activeTools.sub ? `
+            <div class="expand-box">
+              <div class="expand-label"><span>子任务</span><span>${state.subtasks.length} 项</span></div>
+              ${state.subtasks.map(st => `
+                <div class="sub-row">
+                  <span class="sub-check"></span>
+                  <span class="sub-text">${escapeHtml(st.text)}</span>
+                  <button type="button" class="opt-action" data-action="del-sub" data-id="${st.id}">移除</button>
+                </div>
+              `).join("")}
+              <div class="inline-add-sub">
+                <input id="inlineSubInput" type="text" placeholder="输入一步并回车…" value="${escapeHtml(state.newSubText)}">
+                <button type="button" data-action="add-sub">添加</button>
+              </div>
+            </div>
+          ` : ""}
+          ${state.activeTools.att ? `
+            <div class="expand-box">
+              <div class="expand-label"><span>附件</span><span>${state.attachments.length} / 9</span></div>
+              <div class="att-strip">
+                ${state.attachments.map(a => `
+                  <div class="att-thumb ${a.cls}">
+                    <span>${escapeHtml(a.label)}</span>
+                    <button type="button" class="att-del" data-action="del-att" data-id="${a.id}">×</button>
+                  </div>
+                `).join("")}
+                <button type="button" class="att-add-mini" data-action="add-att">+</button>
+              </div>
+            </div>
+          ` : ""}
+          ${state.activeTools.rep ? `
+            <div class="expand-box">
+              <div class="expand-label"><span>重复周期</span></div>
+              <div class="mini-chips" style="margin-top:0">
+                ${REPEAT_OPTIONS.map(opt => `
+                  <button type="button" class="mini-chip ${state.repeat === opt ? "on" : ""}" data-action="set-repeat" data-val="${opt}">${opt}</button>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+        </div>
+        <div class="sheet-footer">
+          <button type="button" class="primary-btn" data-action="submit-create" ${state.title.trim() ? "" : "disabled"}>
+            ${quad ? `添加到「${quad}」` : "添加"}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderDetailView() {
+    const sched = formatScheduleSummary(state);
+    const quad = getQuadrantLabel(state.importance, state.urgency);
+    const remainingSubs = state.subtasks.filter(s => !s.done).length;
+    const totalFocusMins = state.focusSessions.length * 25;
+    const showConflict = !state.conflictDismissed && hasPresetConflict(state);
+
+    return `
+      <div class="nav-bar">
+        <button type="button" data-action="back-tip"><svg class="icon-svg"><use href="#ic-back"/></svg></button>
+        <div class="nav-right">
+          <button type="button" data-action="voice-tip"><svg class="icon-svg"><use href="#ic-mic"/></svg></button>
+          <button type="button" data-action="more-tip"><svg class="icon-svg"><use href="#ic-dots"/></svg></button>
+        </div>
+      </div>
+      <div class="scroll-area">
+        <div class="detail-header">
+          <button type="button" class="check-ring ${state.completed ? "done" : ""}" data-action="toggle-complete">
+            <svg class="icon-svg icon-sm"><use href="#ic-check"/></svg>
+          </button>
+          <textarea id="detailTitleInput" class="detail-title ${state.completed ? "done" : ""}" rows="1">${escapeHtml(state.title)}</textarea>
+        </div>
+        <div class="detail-note-wrap">
+          <textarea id="detailNoteInput" class="note-field" rows="${state.note ? 2 : 1}" placeholder="添加备注或完成标准…">${escapeHtml(state.note)}</textarea>
+        </div>
+        ${state.sourceThought ? `
+          <div class="source-link">
+            <span>来自想法</span>
+            <b>「${escapeHtml(state.sourceThought)}」</b>
+          </div>
+        ` : ""}
+
+        <div class="prop-group">
+          <div class="prop-row" data-action="open-tp">
+            <span class="prop-key">时间与提醒</span>
+            <div class="prop-val-wrap">
+              <div class="prop-val ${state.hasDate ? "" : "empty"}">
+                ${escapeHtml(sched.main)}
+                ${sched.sub ? `<small>${escapeHtml(sched.sub).replace("强提醒", '<span class="alarm-badge">强提醒</span>')}</small>` : ""}
+              </div>
+              ${state.hasDate ? `<button type="button" class="postpone-pill" data-action="postpone-day">延期</button>` : `<svg class="icon-svg icon-sm" style="color:var(--ink-soft)"><use href="#ic-chev"/></svg>`}
+            </div>
+          </div>
+          ${showConflict ? `
+            <div class="conflict-hint" style="margin:0 0 10px">
+              与日程「产品周会（14:00–15:00）」时段重叠。
+              <div class="ch-actions">
+                <button type="button" data-action="resolve-conflict">顺延到 15:30–17:00</button>
+                <button type="button" class="keep" data-action="keep-conflict">仍保留</button>
+              </div>
+            </div>
+          ` : ""}
+          <div class="prop-row" data-action="cycle-quadrant">
+            <span class="prop-key">轻重缓急</span>
+            <div class="prop-val-wrap">
+              <span class="prop-val ${quad ? "" : "empty"}">${quad ? `${quad} <small>${state.importance === "high" ? "P1" : "P3"} · 点按切换</small>` : "待确认"}</span>
+              <svg class="icon-svg icon-sm" style="color:var(--ink-soft)"><use href="#ic-chev"/></svg>
+            </div>
+          </div>
+          <div class="prop-row" data-action="cycle-list">
+            <span class="prop-key">清单 · 目标</span>
+            <div class="prop-val-wrap">
+              <span class="prop-val">${escapeHtml(state.listName)}${state.goalName ? ` · ${escapeHtml(state.goalName)}` : ""}</span>
+              <svg class="icon-svg icon-sm" style="color:var(--ink-soft)"><use href="#ic-chev"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="opt-section">
+          <div class="opt-head">
+            <span class="opt-title">子任务 ${state.subtasks.length ? `<span>${remainingSubs === 0 ? "全部完成" : `还剩 ${remainingSubs} 步`}</span>` : ""}</span>
+            <div style="display:flex;gap:14px">
+              ${state.subtasks.length ? "" : `<button type="button" class="opt-action ink" data-action="open-sub-add">+ 添加</button>`}
+              <button type="button" class="opt-action ai" data-action="ai-split">拆成几步</button>
+            </div>
+          </div>
+          ${state.subtasks.map(st => `
+            <div class="sub-row">
+              <button type="button" class="sub-check ${st.done ? "done" : ""}" data-action="toggle-sub" data-id="${st.id}">
+                <svg class="icon-svg icon-xs"><use href="#ic-check"/></svg>
+              </button>
+              <span class="sub-text ${st.done ? "done" : ""}">${escapeHtml(st.text)}</span>
+              ${st.wait && !st.done ? `<span class="sub-wait">等待中</span>` : ""}
+            </div>
+          `).join("")}
+          ${state.subtasks.length || state.showSubAdd ? `
+            <div class="inline-add-sub">
+              <input id="inlineSubInput" type="text" placeholder="添加一步…" value="${escapeHtml(state.newSubText)}">
+              <button type="button" data-action="add-sub">添加</button>
+            </div>
+          ` : ""}
+        </div>
+
+        <div class="opt-section">
+          ${state.attachments.length === 0 ? `
+            <div class="att-empty-row" data-action="add-att">
+              <span class="opt-title">附件</span>
+              <span class="opt-action ink">添加附件</span>
+            </div>
+          ` : `
+            <div class="opt-head">
+              <span class="opt-title">附件 <span>${state.attachments.length}</span></span>
+            </div>
+            <div class="att-strip">
+              ${state.attachments.map(a => `
+                <div class="att-thumb ${a.cls}">
+                  <span>${escapeHtml(a.label)}</span>
+                  <button type="button" class="att-del" data-action="del-att" data-id="${a.id}">×</button>
+                </div>
+              `).join("")}
+              <button type="button" class="att-add-mini" data-action="add-att">+</button>
+            </div>
+          `}
+        </div>
+
+        <div class="assist-row">
+          <div><b>专注</b><small>${state.focusSessions.length ? `已 ${state.focusSessions.length} 次 · ${totalFocusMins} 分钟` : "未专注过"}</small></div>
+          <button type="button" class="opt-action ink" data-action="start-focus">开始 ›</button>
+        </div>
+        ${state.focusSessions.length ? `
+          <div class="focus-history">
+            ${state.focusSessions.map(f => `<div><span>${f.when}</span><span>${f.dur}</span></div>`).join("")}
+          </div>
+        ` : ""}
+        <div class="assist-row" style="border-bottom:none">
+          <div><b>卡住了？</b></div>
+          <button type="button" class="opt-action ai" data-action="starter-tip">帮我起个头 ›</button>
+        </div>
+        <div class="autosave-foot">改动自动保存</div>
+      </div>
+    `;
+  }
+
+  function renderTimePickerOverlay() {
+    const d = state.tpDraft;
+    if (!d) return "";
+    const day = getDayInfo(d.dayOffset);
+    const conflict = hasPresetConflict(d);
+    const customReminders = d.reminders.filter(r => r.kind === "custom");
+
+    const hasPreset = (key) => d.reminders.some(r => r.kind === "preset" && r.key === key);
+    const isDuplicateCustom = () => d.reminders.some(r => {
+      if (r.kind === "custom") return r.dayDelta === state.tpCustomDelta && r.time === state.tpCustomTime;
+      const p = DAY_TIME_PRESETS.find(x => x.key === r.key);
+      return p && p.dayDelta === state.tpCustomDelta && p.time === state.tpCustomTime;
+    });
+
+    return `
+      <div class="dim-scrim" style="z-index:10" data-action="tp-cancel"></div>
+      <div class="sheet-dock full" style="z-index:11;top:14px">
+        <div class="grabber"></div>
+        <div class="sheet-head">
+          <button type="button" data-action="tp-cancel">取消</button>
+          <span class="sh-title">时间与提醒</span>
+          <button type="button" class="confirm" data-action="tp-commit">确定</button>
+        </div>
+        <div class="sheet-scroll">
+          <div class="tp-sec">
+            <div class="tp-head">
+              <strong>日期</strong>
+              <button type="button" class="switch ink ${d.hasDate ? "on" : ""}" data-action="tp-toggle-date"></button>
+            </div>
+            ${d.hasDate ? `
+              <div class="mini-chips" style="margin-top:0">
+                ${[{ o: 0, t: "今天" }, { o: 1, t: "明天" }, { o: 2, t: "后天" }, { o: 6, t: "周日" }].map(q => `
+                  <button type="button" class="mini-chip ${d.dayOffset === q.o ? "on" : ""}" data-action="tp-set-day" data-day="${q.o}">${q.t}</button>
+                `).join("")}
+              </div>
+              <div class="week-strip">
+                ${DAYS.map(item => `
+                  <button type="button" class="day-cell ${d.dayOffset === item.offset ? "active" : ""}" data-action="tp-set-day" data-day="${item.offset}">
+                    <em>${item.week}</em><b>${item.day}</b>
+                  </button>
+                `).join("")}
+              </div>
+              <div class="seg-3" style="margin-top:12px">
+                <button type="button" class="${d.timeMode === "allDay" ? "active" : ""}" data-action="tp-set-mode" data-mode="allDay">全天</button>
+                <button type="button" class="${d.timeMode === "clock" ? "active" : ""}" data-action="tp-set-mode" data-mode="clock">具体时刻</button>
+                <button type="button" class="${d.timeMode === "range" ? "active" : ""}" data-action="tp-set-mode" data-mode="range">时间段</button>
+              </div>
+              ${d.timeMode === "clock" ? `
+                <div class="time-box">
+                  <div class="time-inline-row">
+                    <span>任务时刻</span>
+                    <select id="tpClockSel" class="time-select">
+                      ${CLOCK_OPTIONS.map(t => `<option value="${t}" ${d.clockTime === t ? "selected" : ""}>${t}</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="mini-chips">
+                    ${["09:00", "14:00", "18:00", "20:00"].map(t => `
+                      <button type="button" class="mini-chip ${d.clockTime === t ? "on" : ""}" data-action="tp-quick-clock" data-val="${t}">${t}</button>
+                    `).join("")}
+                  </div>
+                </div>
+              ` : ""}
+              ${d.timeMode === "range" ? `
+                <div class="time-box">
+                  <div class="time-inline-row">
+                    <select id="tpStartSel" class="time-select">
+                      ${CLOCK_OPTIONS.map(t => `<option value="${t}" ${d.rangeStart === t ? "selected" : ""}>${t}</option>`).join("")}
+                    </select>
+                    <span style="color:var(--ink-soft)">至</span>
+                    <select id="tpEndSel" class="time-select">
+                      ${CLOCK_OPTIONS.map(t => `<option value="${t}" ${d.rangeEnd === t ? "selected" : ""}>${t}</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="mini-chips">
+                    ${[{ m: 30, t: "30 分钟" }, { m: 60, t: "1 小时" }, { m: 90, t: "1.5 小时" }, { m: 120, t: "2 小时" }].map(dur => `
+                      <button type="button" class="mini-chip ${diffMinutes(d.rangeStart, d.rangeEnd) === dur.m ? "on" : ""}" data-action="tp-set-dur" data-mins="${dur.m}">${dur.t}</button>
+                    `).join("")}
+                  </div>
+                  ${conflict ? `
+                    <div class="conflict-hint" style="margin-top:10px">
+                      与日程「产品周会（14:00–15:00）」时段重叠。
+                      <div class="ch-actions">
+                        <button type="button" data-action="tp-shift-conflict">顺延到 15:30–17:00</button>
+                      </div>
+                    </div>
+                  ` : ""}
+                </div>
+              ` : ""}
+            ` : `
+              <div style="font-size:12.5px;color:var(--ink-soft);padding-top:2px">暂不限定日期，任务会留在待安排中。</div>
+            `}
+          </div>
+
+          <div class="tp-sec">
+            ${state.tpSyncNotice ? `<div class="sync-banner">✓ ${escapeHtml(state.tpSyncNotice)}</div>` : ""}
+            <div class="tp-head">
+              <strong>提醒</strong>
+              <span>${d.hasDate ? (d.timeMode === "allDay" ? `锚定 ${day.full}` : `相对 ${day.full} ${d.timeMode === "clock" ? d.clockTime : d.rangeStart}`) : "需先选日期"}</span>
+            </div>
+            ${!d.hasDate ? `
+              <div style="font-size:12.5px;color:var(--ink-mid);line-height:1.6">
+                提醒会严格跟随任务日期，不再单独选第二套日期。
+                <div style="margin-top:8px">
+                  <button type="button" class="mini-chip on" data-action="tp-enable-today-rem">设为今天并提醒</button>
+                </div>
+              </div>
+            ` : `
+              <div class="mini-chips" style="margin-top:0">
+                ${(d.timeMode === "allDay" ? DAY_TIME_PRESETS : REL_PRESETS).map(p => `
+                  <button type="button" class="mini-chip ${hasPreset(p.key) ? "on" : ""}" data-action="tp-toggle-preset" data-key="${p.key}">
+                    ${d.timeMode === "range" ? p.rangeLabel : p.label}
+                  </button>
+                `).join("")}
+              </div>
+              ${customReminders.map((r, idx) => `
+                <div class="custom-rem-item">
+                  <span>${r.dayDelta === -1 ? "前一天" : "当天"} ${r.time}<small>随 ${day.full} 同步</small></span>
+                  <button type="button" data-action="tp-del-custom" data-idx="${idx}">×</button>
+                </div>
+              `).join("")}
+              ${state.tpAddingCustom ? `
+                <div class="rem-draft-box">
+                  <div class="rem-draft-head">
+                    <strong>新提醒</strong>
+                    <div class="rem-draft-actions">
+                      <button type="button" data-action="tp-cancel-custom">取消</button>
+                      <button type="button" class="add" data-action="tp-add-custom" ${isDuplicateCustom() ? "disabled" : ""}>添加</button>
+                    </div>
+                  </div>
+                  <div class="time-inline-row">
+                    <div class="mini-chips" style="margin-top:0">
+                      <button type="button" class="mini-chip ${state.tpCustomDelta === 0 ? "on" : ""}" data-action="tp-custom-delta" data-val="0">当天</button>
+                      <button type="button" class="mini-chip ${state.tpCustomDelta === -1 ? "on" : ""}" data-action="tp-custom-delta" data-val="-1">前一天</button>
+                    </div>
+                    <select id="tpCustomTimeSel" class="time-select">
+                      ${CLOCK_OPTIONS.map(t => `<option value="${t}" ${state.tpCustomTime === t ? "selected" : ""}>${t}</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="rem-anchor-note">将按 ${state.tpCustomDelta === -1 ? (d.dayOffset > 0 ? getDayInfo(d.dayOffset - 1).full : "前一天") : day.full} ${state.tpCustomTime} 提醒，没有第二套日期滚轮。</div>
+                  ${isDuplicateCustom() ? `<div class="dup-warn">该时刻已有提醒，换个时间试试。</div>` : ""}
+                </div>
+              ` : `
+                <button type="button" class="add-rem-trigger" data-action="tp-open-custom">+ 添加自定义时刻</button>
+              `}
+              <div class="strong-row">
+                <div>
+                  <strong>强提醒</strong>
+                  <small>${d.reminders.length === 0 ? "直接开启将自动补一个默认提醒" : "到点全屏震动响铃，穿透静音"}</small>
+                </div>
+                <button type="button" class="switch ${d.strongReminder ? "on" : ""}" data-action="tp-toggle-strong"></button>
+              </div>
+              ${d.strongReminder ? `
+                <div class="strong-meta">
+                  <span>铃声与贪睡</span>
+                  <span>清脆闹钟 · 10 分钟</span>
+                </div>
+              ` : ""}
+            `}
+          </div>
+
+          ${d.hasDate ? `
+            <div class="tp-sec">
+              <div class="tp-head">
+                <strong>重复</strong>
+                <span>${d.repeat}</span>
+              </div>
+              <div class="mini-chips" style="margin-top:0">
+                ${REPEAT_OPTIONS.map(opt => `
+                  <button type="button" class="mini-chip ${d.repeat === opt ? "on" : ""}" data-action="tp-set-repeat" data-val="${opt}">${opt}</button>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    const body = document.getElementById("livePhoneBody");
+    const isCreate = state.scene.startsWith("create");
+    const activeId = document.activeElement?.id;
+    const selStart = document.activeElement?.selectionStart;
+
+    body.innerHTML = (isCreate ? renderCreateView() : renderDetailView())
+      + (state.tpOpen ? renderTimePickerOverlay() : "")
+      + (state.toast ? `
+          <div class="toast">
+            <span>${escapeHtml(state.toast.text)}</span>
+            ${state.toast.undoLabel ? `<button type="button" data-action="toast-undo">${escapeHtml(state.toast.undoLabel)}</button>` : ""}
+          </div>
+        ` : "");
+
+    bindDynamicInputs();
+
+    if (activeId) {
+      const el = document.getElementById(activeId);
+      if (el) {
+        el.focus();
+        if (typeof selStart === "number" && el.setSelectionRange) {
+          el.setSelectionRange(selStart, selStart);
+        }
+      }
+    }
+  }
+
+  function bindDynamicInputs() {
+    const titleIn = document.getElementById("createTitleInput");
+    if (titleIn) {
+      titleIn.addEventListener("input", e => {
+        state.title = e.target.value;
+        state.nlpCleared = false;
+        const parsed = parseNlp(state.title);
+        if (parsed) {
+          state.hasDate = true;
+          state.dayOffset = parsed.dayOffset;
+          state.timeMode = parsed.timeMode;
+          state.clockTime = parsed.clockTime;
+        }
+        render();
+      });
+    }
+
+    const dTitle = document.getElementById("detailTitleInput");
+    if (dTitle) {
+      dTitle.addEventListener("input", e => { state.title = e.target.value; });
+    }
+
+    const cNote = document.getElementById("createNoteInput");
+    if (cNote) {
+      cNote.addEventListener("input", e => { state.note = e.target.value; });
+    }
+    const dNote = document.getElementById("detailNoteInput");
+    if (dNote) {
+      dNote.addEventListener("input", e => { state.note = e.target.value; });
+    }
+
+    const listSel = document.getElementById("createListSel");
+    if (listSel) {
+      listSel.addEventListener("change", e => { state.listName = e.target.value; });
+    }
+
+    const subIn = document.getElementById("inlineSubInput");
+    if (subIn) {
+      subIn.addEventListener("input", e => { state.newSubText = e.target.value; });
+      subIn.addEventListener("keydown", e => {
+        if (e.key === "Enter" && state.newSubText.trim()) {
+          e.preventDefault();
+          state.subtasks.push({ id: Date.now(), text: state.newSubText.trim(), done: false, wait: false });
+          state.newSubText = "";
+          render();
+        }
+      });
+    }
+
+    const tpClock = document.getElementById("tpClockSel");
+    if (tpClock) tpClock.addEventListener("change", e => { state.tpDraft.clockTime = e.target.value; render(); });
+
+    const tpStart = document.getElementById("tpStartSel");
+    if (tpStart) tpStart.addEventListener("change", e => {
+      const oldDur = Math.max(30, diffMinutes(state.tpDraft.rangeStart, state.tpDraft.rangeEnd));
+      state.tpDraft.rangeStart = e.target.value;
+      state.tpDraft.rangeEnd = addMinutes(e.target.value, oldDur);
+      render();
+    });
+
+    const tpEnd = document.getElementById("tpEndSel");
+    if (tpEnd) tpEnd.addEventListener("change", e => {
+      if (diffMinutes(state.tpDraft.rangeStart, e.target.value) <= 0) {
+        state.tpDraft.rangeEnd = addMinutes(state.tpDraft.rangeStart, 30);
+      } else {
+        state.tpDraft.rangeEnd = e.target.value;
+      }
+      render();
+    });
+
+    const tpCustomTime = document.getElementById("tpCustomTimeSel");
+    if (tpCustomTime) tpCustomTime.addEventListener("change", e => { state.tpCustomTime = e.target.value; render(); });
+  }
+
+  function handleAction(action, el) {
+    const d = state.tpDraft;
+    switch (action) {
+      case "noop-close":
+        showToast("已演示关闭手势（空白直关，有内容弹底锚定确认）");
+        break;
+      case "back-tip":
+      case "voice-tip":
+      case "more-tip":
+        showToast("保持现有导航操作不变");
+        break;
+      case "clear-nlp":
+        state.nlpCleared = true;
+        state.hasDate = false;
+        state.reminders = [];
+        state.strongReminder = false;
+        render();
+        break;
+      case "quick-day": {
+        const day = Number(el.dataset.day);
+        if (state.hasDate && state.timeMode === "allDay" && state.dayOffset === day) {
+          state.hasDate = false;
+          state.reminders = [];
+          state.strongReminder = false;
+        } else {
+          state.hasDate = true;
+          state.timeMode = "allDay";
+          state.dayOffset = day;
+          state.nlpCleared = true;
+        }
+        render();
+        break;
+      }
+      case "axis-imp":
+        state.importance = state.importance === el.dataset.val ? null : el.dataset.val;
+        render();
+        break;
+      case "axis-urg":
+        state.urgency = state.urgency === el.dataset.val ? null : el.dataset.val;
+        render();
+        break;
+      case "toggle-tool": {
+        const t = el.dataset.tool;
+        state.activeTools[t] = !state.activeTools[t];
+        render();
+        break;
+      }
+      case "set-repeat":
+        state.repeat = el.dataset.val;
+        if (state.repeat !== "不重复" && !state.hasDate) state.hasDate = true;
+        render();
+        break;
+      case "add-sub":
+        if (state.newSubText.trim()) {
+          state.subtasks.push({ id: Date.now(), text: state.newSubText.trim(), done: false, wait: false });
+          state.newSubText = "";
+          render();
+        }
+        break;
+      case "open-sub-add":
+        state.showSubAdd = true;
+        render();
+        document.getElementById("inlineSubInput")?.focus();
+        break;
+      case "del-sub":
+        state.subtasks = state.subtasks.filter(x => x.id !== Number(el.dataset.id));
+        render();
+        break;
+      case "toggle-sub": {
+        const target = state.subtasks.find(x => x.id === Number(el.dataset.id));
+        if (target) target.done = !target.done;
+        render();
+        break;
+      }
+      case "add-att": {
+        if (state.attachments.length >= 9) return;
+        const idx = state.attachments.length + 1;
+        state.attachments.push({ id: Date.now(), label: `图片 ${idx}`, cls: idx % 2 === 1 ? "photo-a" : "photo-b" });
+        render();
+        break;
+      }
+      case "del-att":
+        state.attachments = state.attachments.filter(x => x.id !== Number(el.dataset.id));
+        render();
+        break;
+      case "submit-create": {
+        const q = getQuadrantLabel(state.importance, state.urgency);
+        showToast(`已创建「${state.title.trim().slice(0, 10)}」${q ? " → " + q : ""}`);
+        break;
+      }
+      case "toggle-complete":
+        state.completed = !state.completed;
+        if (state.completed) {
+          showToast("已完成，可撤销", "撤销", () => { state.completed = false; state.toast = null; render(); });
+        } else {
+          render();
+        }
+        break;
+      case "postpone-day": {
+        const prev = state.dayOffset;
+        state.dayOffset = Math.min(DAYS.length - 1, state.dayOffset + 1);
+        const msg = state.reminders.length
+          ? `已延期到${getDayInfo(state.dayOffset).label}，提醒已同步`
+          : `已延期到${getDayInfo(state.dayOffset).label}`;
+        showToast(msg, "撤销", () => { state.dayOffset = prev; state.toast = null; render(); });
+        break;
+      }
+      case "resolve-conflict":
+        state.rangeStart = "15:30";
+        state.rangeEnd = "17:00";
+        state.conflictDismissed = false;
+        showToast("已顺延到 15:30–17:00");
+        break;
+      case "keep-conflict":
+        state.conflictDismissed = true;
+        render();
+        break;
+      case "cycle-quadrant":
+        if (!state.importance || !state.urgency) { state.importance = "high"; state.urgency = "high"; }
+        else if (state.importance === "high" && state.urgency === "high") { state.importance = "high"; state.urgency = "low"; }
+        else if (state.importance === "high" && state.urgency === "low") { state.importance = "low"; state.urgency = "high"; }
+        else { state.importance = null; state.urgency = null; }
+        render();
+        break;
+      case "cycle-list": {
+        const lists = ["收件箱", "工作", "生活", "学习"];
+        state.listName = lists[(lists.indexOf(state.listName) + 1) % lists.length];
+        render();
+        break;
+      }
+      case "ai-split":
+        if (!state.subtasks.length) {
+          state.subtasks = [
+            { id: Date.now() + 1, text: "确认出行日期和车次", done: false, wait: false },
+            { id: Date.now() + 2, text: "核对父母身份证信息", done: false, wait: false },
+            { id: Date.now() + 3, text: "下单并把车次发到家庭群", done: false, wait: false },
+          ];
+          showToast("已拆好 3 步");
+        } else {
+          showToast("已有子任务，点击继续补充步骤");
+        }
+        break;
+      case "start-focus":
+        state.focusSessions.unshift({ when: "刚刚", dur: "25 分钟" });
+        showToast("已演示记录一次专注（25 分钟）");
+        break;
+      case "starter-tip":
+        showToast("可以先花 2 分钟把第一步写下来");
+        break;
+      case "open-tp":
+        openTimePicker();
+        break;
+      case "tp-cancel":
+        state.tpOpen = false;
+        state.tpDraft = null;
+        render();
+        break;
+      case "tp-commit":
+        Object.assign(state, cloneTimeData(d));
+        state.nlpCleared = true;
+        state.conflictDismissed = false;
+        state.tpOpen = false;
+        state.tpDraft = null;
+        showToast("时间与提醒已更新");
+        break;
+      case "tp-toggle-date":
+        d.hasDate = !d.hasDate;
+        if (!d.hasDate) {
+          d.reminders = [];
+          d.strongReminder = false;
+          d.repeat = "不重复";
+          state.tpAddingCustom = false;
+        }
+        render();
+        break;
+      case "tp-set-day": {
+        const newDay = Number(el.dataset.day);
+        if (newDay !== d.dayOffset && d.reminders.length > 0) {
+          state.tpSyncNotice = `提醒已同步至 ${getDayInfo(newDay).full}`;
+        }
+        d.dayOffset = newDay;
+        render();
+        break;
+      }
+      case "tp-set-mode": {
+        const nextMode = el.dataset.mode;
+        if (nextMode !== d.timeMode) {
+          // 切换形态时把预设提醒映射到等价默认，不留无语义孤儿提醒
+          const hadRem = d.reminders.length > 0;
+          if (nextMode === "allDay") {
+            d.reminders = d.reminders.filter(r => r.kind === "custom");
+            if (hadRem && d.reminders.length === 0) d.reminders = [{ kind: "preset", key: "same_0900" }];
+          } else {
+            d.reminders = d.reminders.filter(r => r.kind === "custom");
+            if (hadRem && d.reminders.length === 0) d.reminders = [{ kind: "preset", key: "rel_0" }];
+          }
+          d.timeMode = nextMode;
+        }
+        render();
+        break;
+      }
+      case "tp-quick-clock":
+        d.clockTime = el.dataset.val;
+        render();
+        break;
+      case "tp-set-dur":
+        d.rangeEnd = addMinutes(d.rangeStart, Number(el.dataset.mins));
+        render();
+        break;
+      case "tp-shift-conflict":
+        d.rangeStart = "15:30";
+        d.rangeEnd = "17:00";
+        render();
+        break;
+      case "tp-enable-today-rem":
+        d.hasDate = true;
+        d.dayOffset = 0;
+        d.timeMode = "allDay";
+        d.reminders = [{ kind: "preset", key: "same_0900" }];
+        render();
+        break;
+      case "tp-toggle-preset": {
+        const key = el.dataset.key;
+        const exists = d.reminders.some(r => r.kind === "preset" && r.key === key);
+        if (exists) {
+          d.reminders = d.reminders.filter(r => !(r.kind === "preset" && r.key === key));
+          if (d.reminders.length === 0) d.strongReminder = false;
+        } else {
+          d.reminders.push({ kind: "preset", key });
+        }
+        render();
+        break;
+      }
+      case "tp-open-custom":
+        state.tpAddingCustom = true;
+        state.tpCustomDelta = 0;
+        state.tpCustomTime = "10:30";
+        render();
+        break;
+      case "tp-cancel-custom":
+        state.tpAddingCustom = false;
+        render();
+        break;
+      case "tp-custom-delta":
+        state.tpCustomDelta = Number(el.dataset.val);
+        render();
+        break;
+      case "tp-add-custom":
+        d.reminders.push({ kind: "custom", dayDelta: state.tpCustomDelta, time: state.tpCustomTime });
+        state.tpAddingCustom = false;
+        render();
+        break;
+      case "tp-del-custom": {
+        const targetIdx = Number(el.dataset.idx);
+        let seen = -1;
+        d.reminders = d.reminders.filter(r => {
+          if (r.kind !== "custom") return true;
+          seen += 1;
+          return seen !== targetIdx;
+        });
+        if (d.reminders.length === 0) d.strongReminder = false;
+        render();
+        break;
+      }
+      case "tp-toggle-strong":
+        d.strongReminder = !d.strongReminder;
+        if (d.strongReminder && d.reminders.length === 0) {
+          d.reminders.push({ kind: "preset", key: d.timeMode === "allDay" ? "same_0900" : "rel_0" });
+        }
+        render();
+        break;
+      case "tp-set-repeat":
+        d.repeat = el.dataset.val;
+        render();
+        break;
+      case "toast-undo":
+        if (state.toast?.onUndo) state.toast.onUndo();
+        break;
+    }
+  }
+
+  document.getElementById("livePhoneBody").addEventListener("click", e => {
+    const target = e.target.closest("[data-action]");
+    if (!target) return;
+    e.stopPropagation();
+    handleAction(target.dataset.action, target);
+  });
+
+  document.getElementById("sceneList").addEventListener("click", e => {
+    const btn = e.target.closest(".scene-btn");
+    if (!btn) return;
+    loadScene(btn.dataset.scene);
+  });
+
+  document.getElementById("themeToggle").addEventListener("click", e => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const isDark = btn.dataset.theme === "dark";
+    document.body.classList.toggle("dark-mode", isDark);
+    document.querySelectorAll("#themeToggle button").forEach(b => b.classList.toggle("active", b === btn));
+  });
+
+  loadScene("createEmpty");
+})();
+</script>
+</body>
+</html>

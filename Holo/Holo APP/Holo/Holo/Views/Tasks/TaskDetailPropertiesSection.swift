@@ -2,8 +2,10 @@
 //  TaskDetailPropertiesSection.swift
 //  Holo
 //
-//  任务详情属性区（时间 / 时间段 / 清单 / 轻重缓急 / 象限 / 状态 / 目标）——
-//  2026-10-24 随真机主线程栈溢出排险从 TaskDetailView 拆出（纯搬移，界面/行为零变化）。
+//  任务详情核心排期与归属区（纸感无卡重构）：
+//  - 上移到标题正下方第一屏，精简为 3 个核心行：时间与提醒（含延期）、轻重缓急、清单（已关联目标时追加目标行）。
+//  - 合并原「时间」+「时间段」双行，合并原「轻重缓急」+「移动到象限」重复行。
+//  - 所有前缀标签、状态徽章与动作胶囊严格单行防折行。
 //
 
 import SwiftUI
@@ -13,6 +15,7 @@ struct TaskDetailPropertiesSection: View {
     let existingTask: TodoTask?
     var isCompletionPending: Bool = false
     let selectedListName: String
+    var isStrongReminder: Bool = false
     @Binding var taskStatus: TaskStatus
     @Binding var showTimeSheet: Bool
     @Binding var showPostponeSheet: Bool
@@ -41,103 +44,75 @@ struct TaskDetailPropertiesSection: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // 时间（日期/全天/提醒/重复合并在同一入口）+ 延期快捷入口
-            HStack(spacing: 0) {
+            HoloHairlineDivider()
+
+            // 1. 时间与提醒（合并原「时间」与「时间段」）+ 延期快捷胶囊
+            HStack(spacing: 8) {
                 Button {
                     showTimeSheet = true
                 } label: {
-                    HStack(spacing: HoloSpacing.sm) {
-                        rowIcon("calendar")
-
-                        Text("时间")
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextPrimary)
-
-                        Spacer(minLength: HoloSpacing.md)
-
-                        Text(timeSummaryText)
-                            .font(.holoCaption)
-                            .foregroundColor(hasDueDate ? timeValueColor : .holoTextSecondary)
+                    HStack(spacing: 12) {
+                        Text(String(localized: "时间与提醒"))
+                            .font(.system(size: 14.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: true, vertical: false)
 
-                        rowChevron
+                        Spacer(minLength: 8)
+
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(primaryTimeText)
+                                .font(.system(size: 14.5, weight: hasAnySchedule ? .medium : .regular))
+                                .monospacedDigit()
+                                .foregroundStyle(hasAnySchedule ? primaryTimeColor : Color.holoToolTextSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+
+                            if let sub = secondaryTimeSummary {
+                                Text(sub)
+                                    .font(.system(size: 11.5))
+                                    .monospacedDigit()
+                                    .foregroundStyle(isStrongReminder ? Color.holoToolAction : Color.holoToolTextSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+
+                        if !canPostponeExistingTask {
+                            rowChevron
+                        }
                     }
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 50)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
 
-                // 延期：与时间行同层而非嵌套（避免按钮嵌按钮的误触）；有截止日期的非重复任务才出现
                 if canPostponeExistingTask {
                     Button {
                         showPostponeSheet = true
                     } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("延期")
-                                .font(.system(size: 12, weight: .bold))
-                        }
-                        .foregroundColor(.holoPrimaryDark)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(Color.holoPrimary.opacity(0.12)))
-                        .contentShape(Capsule())
+                        Text(String(localized: "延期"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.holoToolText)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 28)
+                            .background(Capsule().fill(Color.clear))
+                            .overlay(Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.75))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .padding(.trailing, 12)
                 }
             }
-
-            Divider().padding(.horizontal, 12)
-
-            // 计划时间段（时间块）：打算做事的时段，与「时间」（截止）语义分离
-            Button {
-                showPlannedRangeSheet = true
-            } label: {
-                HStack(spacing: HoloSpacing.sm) {
-                    rowIcon("clock")
-
-                    Text("时间段")
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPrimary)
-
-                    Spacer(minLength: HoloSpacing.md)
-
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(plannedRangeSummaryText)
-                            .font(.holoCaption)
-                            .foregroundColor(hasPlannedRange ? .holoPrimary : .holoTextSecondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .multilineTextAlignment(.trailing)
-
-                        if let actualText {
-                            Text(actualText)
-                                .font(.system(size: 10))
-                                .foregroundColor(.holoTextSecondary)
-                        }
-                    }
-
-                    rowChevron
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-            .buttonStyle(.plain)
+            .padding(.vertical, 4)
 
             if conflictCheckEnabled || pendingConflictMove.wrappedValue != nil {
                 TaskFormConflictBanner(
                     candidateId: conflictCandidateId,
                     title: conflictTitle,
                     dueDate: hasDueDate ? dueDate : nil,
-                    isAllDay: hasDueDate && !hasTime,
+                    isAllDay: hasDueDate && !hasTime && !hasPlannedRange,
                     plannedStart: hasPlannedRange ? plannedStart : nil,
                     plannedEnd: hasPlannedRange ? plannedEnd : nil,
                     timeWindow: conflictTimeWindow,
@@ -147,135 +122,172 @@ struct TaskDetailPropertiesSection: View {
                     pendingMove: pendingConflictMove,
                     onMoveSelf: { suggestion in onMoveSelfConflict?(suggestion) }
                 )
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.bottom, 8)
             }
 
-            Divider().padding(.horizontal, 12)
+            HoloHairlineDivider()
 
-            // 清单
-            Button {
-                showListPicker = true
-            } label: {
-                HStack(spacing: HoloSpacing.sm) {
-                    rowIcon("folder")
-
-                    Text("清单")
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPrimary)
-
-                    Spacer(minLength: HoloSpacing.md)
-
-                    Text(selectedListName)
-                        .font(.holoCaption)
-                        .foregroundColor(.holoTextSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .multilineTextAlignment(.trailing)
-
-                    rowChevron
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-            .buttonStyle(.plain)
-
-            Divider().padding(.horizontal, 12)
-
-            // 轻重缓急（§6.2-2）：当前象限/待确认 + 判断方式；点击编辑两个维度
+            // 2. 轻重缓急（合并原「轻重缓急」与「移动到象限」）
             Button {
                 showClassificationSheet = true
             } label: {
-                HStack(spacing: HoloSpacing.sm) {
-                    rowIcon("square.grid.2x2")
-
-                    Text("轻重缓急")
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPrimary)
-
-                    Spacer(minLength: HoloSpacing.md)
-
-                    Text(classificationSummaryText)
-                        .font(.holoCaption)
-                        .foregroundColor(classificationImportance == .unknown ? .holoTextSecondary : .holoPrimary)
+                HStack(spacing: 12) {
+                    Text(String(localized: "轻重缓急"))
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Spacer(minLength: 8)
+
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(quadrantPrimaryText)
+                            .font(.system(size: 14.5, weight: classificationImportance == .unknown ? .regular : .medium))
+                            .foregroundStyle(classificationImportance == .unknown ? Color.holoToolTextSecondary : Color.holoToolText)
+                            .lineLimit(1)
+
+                        if let detail = classificationDetailText {
+                            Text(detail)
+                                .font(.system(size: 11.5))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                                .lineLimit(1)
+                        }
+                    }
 
                     rowChevron
                 }
-                .frame(minHeight: 44)
+                .frame(minHeight: 50)
                 .contentShape(Rectangle())
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
             }
             .buttonStyle(.plain)
 
-            // 移动到象限（多视图方案 §7/§6.3-10：非拖动的完整等价路径）
-            if existingTask != nil {
-                Divider().padding(.horizontal, 12)
+            HoloHairlineDivider()
+
+            // 3. 清单
+            Button {
+                showListPicker = true
+            } label: {
+                HStack(spacing: 12) {
+                    Text(String(localized: "清单"))
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Spacer(minLength: 8)
+
+                    Text(selectedListName)
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(Color.holoToolText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    rowChevron
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // 仅在已关联目标时显示目标行（未关联时可从顶部 ⋯ 菜单添加，减少空行噪音）
+            if let goal = existingTask?.goal {
+                HoloHairlineDivider()
                 Button {
-                    showMoveToQuadrantSheet = true
+                    showGoalPicker = true
                 } label: {
-                    HStack(spacing: HoloSpacing.sm) {
-                        rowIcon("arrow.up.and.down.and.sparkles")
-
-                        Text("移动到象限")
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextPrimary)
-
-                        Spacer(minLength: HoloSpacing.md)
-
-                        Text(currentQuadrantLabel)
-                            .font(.holoCaption)
-                            .foregroundColor(.holoTextSecondary)
+                    HStack(spacing: 12) {
+                        Text(String(localized: "目标"))
+                            .font(.system(size: 14.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        Spacer(minLength: 8)
+
+                        Text(goal.title)
+                            .font(.system(size: 14.5, weight: .medium))
+                            .foregroundStyle(goal.goalDomain.badgeColor)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
 
                         rowChevron
                     }
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
                 }
                 .buttonStyle(.plain)
             }
 
-
-            // 状态（编辑模式）
-            if existingTask != nil {
-                Divider().padding(.horizontal, 12)
-                statusRow
-            }
-
-            // 目标归属（可改：弹单选目标 sheet，由 GoalRepository 落库）
-            if existingTask != nil {
-                Divider().padding(.horizontal, 12)
-                goalRow
-            }
+            HoloHairlineDivider()
         }
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
     }
 
-    private var timeValueColor: Color {
-        guard hasDueDate else { return .holoTextSecondary }
-        if let task = existingTask, dueDate < Date(), !task.completed,
-           !Calendar.current.isDateInToday(dueDate) {
-            return .holoError
-        }
-        return Calendar.current.isDateInToday(dueDate) ? .holoPrimary : .holoTextPrimary
+    private var rowChevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
+            .fixedSize(horizontal: true, vertical: false)
     }
 
-    /// 移动到象限行摘要：当前实时解析格（未判断=待确认，多视图 §7）
-    private var currentQuadrantLabel: String {
+    // MARK: - 摘要计算
+
+    private var hasAnySchedule: Bool {
+        hasDueDate || hasPlannedRange || !selectedReminders.isEmpty || hasRepeat
+    }
+
+    private var primaryTimeColor: Color {
+        guard hasDueDate || hasPlannedRange else { return Color.holoToolTextSecondary }
+        let targetDate = hasPlannedRange ? plannedStart : dueDate
+        if let task = existingTask, targetDate < Date(), !task.completed,
+           !Calendar.current.isDateInToday(targetDate) {
+            return Color.holoToolError
+        }
+        return Color.holoToolText
+    }
+
+    private var primaryTimeText: String {
+        if hasPlannedRange {
+            let dayText = Self.dayLabel(plannedStart)
+            return "\(dayText) \(Self.timeString(plannedStart))–\(Self.timeString(plannedEnd))"
+        }
+        if hasDueDate {
+            let dayText = Self.dayLabel(dueDate)
+            return hasTime ? "\(dayText) \(Self.timeString(dueDate))" : dayText
+        }
+        if let abs = selectedReminders.first(where: { $0.isAbsolute }) {
+            return abs.displayTitle
+        }
+        return String(localized: "未设置")
+    }
+
+    private var secondaryTimeSummary: String? {
+        var parts: [String] = []
+        if !selectedReminders.isEmpty {
+            if selectedReminders.count == 1, let only = selectedReminders.first {
+                if hasDueDate || hasPlannedRange {
+                    parts.append(only.displayTitle)
+                }
+            } else {
+                parts.append(String(localized: "\(selectedReminders.count) 个提醒"))
+            }
+        }
+        if isStrongReminder && !selectedReminders.isEmpty {
+            parts.append(String(localized: "强提醒"))
+        }
+        if hasRepeat {
+            parts.append(repeatType.displayTitle)
+        }
+        if let actual = existingTask?.actualDurationMinutes?.intValue {
+            parts.append(String(localized: "实际 \(ActualDurationSheet.durationText(actual))"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var quadrantPrimaryText: String {
         let effectiveDue = TodoTaskDatePolicy.effectiveDueDate(
             dueDate: hasDueDate ? dueDate : nil,
-            isAllDay: !hasTime
+            isAllDay: !hasTime && !hasPlannedRange
         )
         return TaskQuadrantResolver.quadrant(
             importance: classificationImportance,
@@ -286,21 +298,12 @@ struct TaskDetailPropertiesSection: View {
         ).displayTitle
     }
 
-    /// 轻重缓急行摘要：P 档 · 紧急分 · 去向（未判断=待确认）（2026-10-07 紧急分体系）
-    private var classificationSummaryText: String {        let effectiveDue = TodoTaskDatePolicy.effectiveDueDate(
+    private var classificationDetailText: String? {
+        guard classificationImportance != .unknown else { return nil }
+        let effectiveDue = TodoTaskDatePolicy.effectiveDueDate(
             dueDate: hasDueDate ? dueDate : nil,
-            isAllDay: !hasTime
+            isAllDay: !hasTime && !hasPlannedRange
         )
-        let quadrant = TaskQuadrantResolver.quadrant(
-            importance: classificationImportance,
-            mode: classificationUrgencyMode,
-            effectiveDue: effectiveDue,
-            now: Date(),
-            calendar: TaskAnalyticsPeriod.makeCalendar()
-        )
-        guard classificationImportance != .unknown else {
-            return "\(quadrant.displayTitle) · \(String(localized: "未判断"))"
-        }
         let score = TaskQuadrantResolver.urgencyScore(
             importance: classificationImportance,
             mode: classificationUrgencyMode,
@@ -308,34 +311,9 @@ struct TaskDetailPropertiesSection: View {
             now: Date(),
             calendar: TaskAnalyticsPeriod.makeCalendar()
         ).map { "\($0)" } ?? "—"
-        return "\(classificationImportance.displayTitle) · \(String(localized: "紧急分")) \(score) · \(quadrant.displayTitle)"
+        return "\(classificationImportance.displayTitle) · \(String(localized: "紧急分")) \(score)"
     }
 
-    /// 时间段行右侧摘要：「今天 10:00–12:00」；非今明用「M/d」
-    private var plannedRangeSummaryText: String {
-        guard hasPlannedRange else { return String(localized: "未设置") }
-        let calendar = Calendar.current
-        let dayFormatter = DateFormatter()
-        dayFormatter.dateFormat = "M/d"
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateFormat = "HH:mm"
-        let dayText = calendar.isDateInToday(plannedStart)
-            ? String(localized: "今天")
-            : (calendar.isDateInTomorrow(plannedStart) ? String(localized: "明天") : dayFormatter.string(from: plannedStart))
-        return "\(dayText) \(timeFormatter.string(from: plannedStart))–\(timeFormatter.string(from: plannedEnd))"
-    }
-
-    /// 时间段行副行：实际 vs 计划对比（已记录实际用时时显示）
-    private var actualText: String? {
-        guard let actual = existingTask?.actualDurationMinutes?.intValue,
-              let planned = existingTask?.plannedDurationMinutes else { return nil }
-        let actualText = ActualDurationSheet.durationText(actual)
-        let plannedText = ActualDurationSheet.durationText(planned)
-        return actual == planned ? String(localized: "实际 \(actualText)") : String(localized: "实际 \(actualText)（计划 \(plannedText)）")
-    }
-
-    /// 延期入口条件：编辑模式 + 有截止日期 + 未完成 + 非重复（重复任务一期不接延期）。
-    /// 显隐跟编辑态走：时间弹窗里关掉截止日期/打开重复后立即消失，不必等保存重进。
     private var canPostponeExistingTask: Bool {
         guard let task = existingTask else { return false }
         return TaskPostponePolicy.canPostpone(
@@ -345,148 +323,20 @@ struct TaskDetailPropertiesSection: View {
         )
     }
 
-    private var isCompletedDisplay: Bool {
-        (existingTask?.completed == true) || isCompletionPending
+    private static func dayLabel(_ date: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return String(localized: "今天") }
+        if cal.isDateInTomorrow(date) { return String(localized: "明天") }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.setLocalizedDateFormatFromTemplate("M月d日")
+        return f.string(from: date)
     }
 
-    private var statusRow: some View {
-        let displayStatus: TaskStatus = isCompletedDisplay ? .completed : taskStatus
-        return HStack(spacing: HoloSpacing.sm) {
-            rowIcon(displayStatus.iconName)
-
-            Text("状态")
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
-
-            Spacer()
-
-            if isCompletedDisplay {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(TaskStatus.completed.color)
-                        .frame(width: 8, height: 8)
-                    Text(TaskStatus.completed.displayTitle)
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPrimary)
-                }
-            } else {
-                Menu {
-                    ForEach(TaskStatus.allCases, id: \.self) { status in
-                        Button {
-                            taskStatus = status
-                        } label: {
-                            HStack {
-                                Text(status.displayTitle)
-                                if taskStatus == status {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(taskStatus.color)
-                            .frame(width: 8, height: 8)
-                        Text(taskStatus.displayTitle)
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextPrimary)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(.holoTextSecondary)
-                    }
-                }
-            }
-        }
-        .frame(minHeight: 44)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-    }
-
-    private var goalRow: some View {
-        Button {
-            showGoalPicker = true
-        } label: {
-            HStack(spacing: HoloSpacing.sm) {
-                rowIcon(existingTask?.goal?.goalDomain.icon ?? "target")
-
-                Text("目标")
-                    .font(.holoBody)
-                    .foregroundColor(.holoTextPrimary)
-
-                Spacer(minLength: HoloSpacing.md)
-
-                Text(existingTask?.goal?.title ?? String(localized: "无"))
-                    .font(.holoCaption)
-                    .foregroundColor(existingTask?.goal.map { $0.goalDomain.badgeColor } ?? .holoTextSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .multilineTextAlignment(.trailing)
-
-                rowChevron
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func rowIcon(_ systemName: String) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 15, weight: .medium))
-            .foregroundColor(.holoTextSecondary)
-            .frame(width: 22)
-    }
-
-    private var rowChevron: some View {
-        Image(systemName: "chevron.right")
-            .font(.system(size: 12, weight: .medium))
-            .foregroundColor(.holoTextSecondary)
-    }
-
-    // MARK: - 时间摘要
-
-    /// 是否全天（由 hasTime 反向推导）
-    private var isAllDay: Bool { !hasTime }
-
-    private var timeSummaryText: String {
-        var parts: [String] = []
-        if hasDueDate {
-            parts.append(hasTime ? "\(formattedDueDateSummary) \(formattedTime)" : "\(formattedDueDateSummary)")
-        }
-        if !selectedReminders.isEmpty {
-            let absoluteCount = selectedReminders.filter { $0.isAbsolute }.count
-            if hasDueDate {
-                parts.append(String(localized: "提醒\(selectedReminders.count)项"))
-            } else {
-                // 无截止日时，摘要直接展示绝对提醒时刻
-                let reminder = selectedReminders.first(where: { $0.isAbsolute })
-                if let reminder = reminder {
-                    parts.append("⏰ \(reminder.displayTitle)")
-                    if absoluteCount > 1 {
-                        parts[parts.count - 1] += String(localized: " 等\(absoluteCount)项")
-                    }
-                }
-            }
-        }
-        if hasRepeat {
-            parts.append(String(localized: "重复\(repeatType.displayTitle)"))
-        }
-        return parts.isEmpty ? String(localized: "设置时间、提醒") : parts.joined(separator: " · ")
-    }
-
-    private var formattedDueDateSummary: String {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("MMMdE")
-        return formatter.string(from: dueDate)
-    }
-
-    private var formattedTime: String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: dueDate)
+    private static func timeString(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "HH:mm"
+        return f.string(from: date)
     }
 }
