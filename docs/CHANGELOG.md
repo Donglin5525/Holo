@@ -574,6 +574,11 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS · 修复苹果健康（HealthKit）授权失败锁死与无数据重授权兜底（2026-12-21；纯客户端，零 CoreData Schema 与后端改动）**：
+  - **失败不锁死 + 启动核对系统状态**：`HealthRepository` 仅在系统授权成功完成后才持久化 `hasRequestedPermission`；无数据时通过 `statusForAuthorizationRequest` 核对核心只读类型，若系统未登记则自动复位回待授权态。
+  - **健康页无数据重授权兜底与系统指引**：今日四项指标全空时，顶部主卡片直接提供「重新授权健康数据」按钮；系统允许弹窗时直接拉起授权页，系统已登记无法重复弹窗时弹出明确路径指引并支持一键跳转系统设置，切回前台自动刷新；无权限兜底页在未向系统登记过时优先提供重新授权入口。
+  - **修正使用引导文案**：更新「如何使用 Holo」健康模块说明，明确 iPhone 计步、Apple Watch 与运动手环等写入苹果健康的数据均可同步分析。
+  - **验证**：`HealthDashboardStateTests` 16/16 全绿（含新增 4 项授权状态机测试）；审美与模块耦合守门 0 新增违例（真实系统授权弹窗留待真机验收）。
 - **iOS / iPadOS / macOS · 全局修复统计分类明细与 AI 财务分析退款扣减口径（2026-12-20；纯客户端，零 CoreData Schema 改动）**：
   - **统一退款统计底座**：在 `Transaction` 沉淀 `matchesStatisticsCategory(_:)`、`statisticsTotals()` 与 `categoryStatisticsTotal()` 公共口径（按方案 A 退款到账日负支出冲减、排除对账调整、不计入收入），消除各页面与 AI 上下文各自手写原始类型/正数求和导致的口径漂移。
   - **7 处界面口径与净退回日展示修复**：修复统计「总览 → 分类明细页」（`FinanceAnalysisState` / `DetailTabView`）误按原始流向滤掉退款笔导致总数/柱状图/当日小计未扣减及跨月退款漏「已退」标签的问题；修复分类占比弹窗（`CategoryDetailSheet`）与账户/项目下钻分类明细（`ScopeCategoryDrillDownView`）顶部合计把退款当正数叠加的缺陷；修复分类预算明细（`BudgetCategoryDetailSheet`）净退回日显示红色双负号（`--¥X`）；为账本与上述各明细页日期栏统一补齐净退回日绿色「退 ¥X」展示；同步修复 AI 账单依据复核页（`FinanceEvidenceReviewView`）漏滤退款与对账调整的问题。

@@ -210,4 +210,75 @@ final class HealthDashboardStateTests: XCTestCase {
         XCTAssertNil(HealthMetricSnapshot(type: .standHours, value: 12, availability: .available).gapText)
     }
 
+    // MARK: - 授权状态机（防止授权失败后永久锁死）
+
+    func testAuthorizationRequestSuccessMarksRequestedAndConnected() {
+        let resolved = HealthRepository.resolveAuthorizationRequestResult(
+            success: true,
+            hasError: false,
+            wasRequested: false,
+            hasAnyFetchedData: false,
+            currentState: .notRequested
+        )
+
+        XCTAssertTrue(resolved.hasRequestedPermission)
+        XCTAssertTrue(resolved.isAuthorized)
+        XCTAssertEqual(resolved.dataSourceState, .connected)
+        XCTAssertTrue(resolved.shouldFetch)
+    }
+
+    func testAuthorizationRequestFailureDoesNotLockPermissionFlag() {
+        let resolved = HealthRepository.resolveAuthorizationRequestResult(
+            success: false,
+            hasError: true,
+            wasRequested: false,
+            hasAnyFetchedData: false,
+            currentState: .notRequested
+        )
+
+        XCTAssertFalse(resolved.hasRequestedPermission)
+        XCTAssertFalse(resolved.isAuthorized)
+        XCTAssertEqual(resolved.dataSourceState, .denied)
+        XCTAssertFalse(resolved.shouldFetch)
+    }
+
+    func testAuthorizationRequestFailurePreservesConnectedStateWhenDataExists() {
+        let resolved = HealthRepository.resolveAuthorizationRequestResult(
+            success: false,
+            hasError: true,
+            wasRequested: true,
+            hasAnyFetchedData: true,
+            currentState: .partiallyConnected
+        )
+
+        XCTAssertTrue(resolved.hasRequestedPermission)
+        XCTAssertTrue(resolved.isAuthorized)
+        XCTAssertEqual(resolved.dataSourceState, .partiallyConnected)
+        XCTAssertFalse(resolved.shouldFetch)
+    }
+
+    func testAuthorizationCheckResetsStaleFlagWhenSystemSaysShouldRequest() {
+        let reset = HealthRepository.resolveAuthorizationCheck(
+            requestStatus: .shouldRequest,
+            wasRequested: true,
+            hasAnyFetchedData: false,
+            currentState: .connected
+        )
+
+        XCTAssertFalse(reset.hasRequestedPermission)
+        XCTAssertFalse(reset.isAuthorized)
+        XCTAssertEqual(reset.dataSourceState, .notRequested)
+
+        let kept = HealthRepository.resolveAuthorizationCheck(
+            requestStatus: .unnecessary,
+            wasRequested: true,
+            hasAnyFetchedData: false,
+            currentState: .notRequested
+        )
+
+        XCTAssertTrue(kept.hasRequestedPermission)
+        XCTAssertTrue(kept.isAuthorized)
+        XCTAssertEqual(kept.dataSourceState, .connected)
+    }
+
 }

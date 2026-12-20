@@ -52,6 +52,7 @@ struct HealthView: View {
     /// 近期作息回顾（周期区，锚定今天不随切日变化）
     @State private var routineReview: HealthRoutineReview?
     @State private var showRoutineDetail = false
+    @State private var showHealthSettingsGuide = false
     /// 日期数据加载代数（R10，2026-10-04 体检）：快速切天时旧请求不得覆盖新日期
     @State private var dateLoadGeneration = 0
 
@@ -146,7 +147,7 @@ struct HealthView: View {
             await refreshAll()
         }
         .onChange(of: motionScenePhase) { _, phase in
-            if phase == .active && (shouldShowUnavailableView || shouldShowPermissionView) {
+            if phase == .active && (shouldShowUnavailableView || shouldShowPermissionView || showsTodayReauthorizePrompt) {
                 Task { await refreshAll() }
             }
         }
@@ -156,6 +157,12 @@ struct HealthView: View {
         .sheet(isPresented: $showRoutineDetail) {
             HealthRoutineReviewDetailSheet(review: routineReview)
         }
+        .alert("请在苹果「健康」中开启权限", isPresented: $showHealthSettingsGuide) {
+            Button("打开系统设置") { openSystemSettings() }
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("系统已记录过 Holo 的授权请求，无法重复弹窗。请打开「健康」App →「共享」→「App」→「Holo」（或前往「设置 → App → 健康 → 数据访问与设备」），确认读取开关已开启。")
+        }
     }
 
     private var shouldShowPermissionView: Bool {
@@ -164,6 +171,24 @@ struct HealthView: View {
 
     private var shouldShowUnavailableView: Bool {
         repository.dataSourceState == .denied || repository.dataSourceState == .unavailable
+    }
+
+    private var showsTodayReauthorizePrompt: Bool {
+        Calendar.current.isDateInToday(selectedDate)
+            && snapshot.metrics.allSatisfy { $0.availability != .available }
+            && !isRefreshing
+    }
+
+    private func openSystemSettings() {
+        #if canImport(UIKit)
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+        #else
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
+            NSWorkspace.shared.open(url)
+        }
+        #endif
     }
 
     private var healthContent: some View {
@@ -443,6 +468,33 @@ struct HealthView: View {
             .padding(HoloSpacing.md)
             .accessibilityElement(children: .combine)
 
+            if showsTodayReauthorizePrompt {
+                Button {
+                    Task {
+                        let outcome = await repository.requestOrCheckAuthorization()
+                        if outcome == .openSystemSettings {
+                            showHealthSettingsGuide = true
+                        } else {
+                            await loadDateData(for: selectedDate)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("重新授权健康数据")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .holoText(.supporting)
+                    .foregroundColor(.holoPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.bottom, HoloSpacing.sm)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("health.reauthorize")
+            }
+
             Rectangle()
                 .fill(Color.holoToolBorder)
                 .frame(height: 0.5)
@@ -641,15 +693,7 @@ struct HealthView: View {
         .onTapGesture {
             // 部分连接时点按跳转系统设置，引导用户补全健康权限
             guard !daySwipeState.isSwiping, repository.dataSourceState == .partiallyConnected else { return }
-            #if canImport(UIKit)
-            if let url = URL(string: UIApplication.openSettingsURLString) {
-                UIApplication.shared.open(url)
-            }
-            #else
-            if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
-                NSWorkspace.shared.open(url)
-            }
-            #endif
+            openSystemSettings()
         }
     }
 
@@ -854,16 +898,16 @@ struct HealthView: View {
 
             if repository.dataSourceState == .denied {
                 VStack(spacing: HoloSpacing.sm) {
+                    if !repository.hasRequestedPermission {
+                        Button("重新授权 Apple Health") {
+                            requestPermission()
+                        }
+                        .holoText(.body)
+                        .foregroundColor(.holoPrimary)
+                    }
+
                     Button("打开系统设置") {
-                        #if canImport(UIKit)
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                        #else
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
-                            NSWorkspace.shared.open(url)
-                        }
-                        #endif
+                        openSystemSettings()
                     }
                     .holoText(.body)
                     .foregroundColor(.holoPrimary)

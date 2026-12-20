@@ -110,6 +110,11 @@ nonisolated struct HealthStandHourAggregator {
     }
 }
 
+enum HealthReauthorizeOutcome: Equatable {
+    case prompted
+    case openSystemSettings
+}
+
 // MARK: - HealthRepository
 
 /// 健康数据仓库
@@ -210,6 +215,106 @@ class HealthRepository: ObservableObject {
 
     // MARK: - 权限管理
 
+    nonisolated struct AuthorizationResolution: Equatable {
+        let hasRequestedPermission: Bool
+        let isAuthorized: Bool
+        let dataSourceState: HealthDataSourceState
+        let shouldFetch: Bool
+    }
+
+    nonisolated static func resolveAuthorizationRequestResult(
+        success: Bool,
+        hasError: Bool,
+        wasRequested: Bool,
+        hasAnyFetchedData: Bool,
+        currentState: HealthDataSourceState
+    ) -> AuthorizationResolution {
+        if success && !hasError {
+            return AuthorizationResolution(
+                hasRequestedPermission: true,
+                isAuthorized: true,
+                dataSourceState: .connected,
+                shouldFetch: true
+            )
+        }
+        if hasAnyFetchedData {
+            return AuthorizationResolution(
+                hasRequestedPermission: wasRequested,
+                isAuthorized: true,
+                dataSourceState: currentState,
+                shouldFetch: false
+            )
+        }
+        return AuthorizationResolution(
+            hasRequestedPermission: wasRequested,
+            isAuthorized: false,
+            dataSourceState: .denied,
+            shouldFetch: false
+        )
+    }
+
+    nonisolated static func resolveAuthorizationCheck(
+        requestStatus: HKAuthorizationRequestStatus?,
+        wasRequested: Bool,
+        hasAnyFetchedData: Bool,
+        currentState: HealthDataSourceState
+    ) -> AuthorizationResolution {
+        if requestStatus == .shouldRequest && !hasAnyFetchedData {
+            return AuthorizationResolution(
+                hasRequestedPermission: false,
+                isAuthorized: false,
+                dataSourceState: .notRequested,
+                shouldFetch: false
+            )
+        }
+        if wasRequested || hasAnyFetchedData {
+            let nextState: HealthDataSourceState =
+                (currentState == .notRequested || currentState == .denied) ? .connected : currentState
+            return AuthorizationResolution(
+                hasRequestedPermission: wasRequested,
+                isAuthorized: true,
+                dataSourceState: nextState,
+                shouldFetch: false
+            )
+        }
+        return AuthorizationResolution(
+            hasRequestedPermission: false,
+            isAuthorized: false,
+            dataSourceState: .notRequested,
+            shouldFetch: false
+        )
+    }
+
+    private func applyAuthorizationResolution(_ resolved: AuthorizationResolution) {
+        if hasRequestedPermission != resolved.hasRequestedPermission {
+            hasRequestedPermission = resolved.hasRequestedPermission
+        }
+        isAuthorized = resolved.isAuthorized
+        dataSourceState = resolved.dataSourceState
+    }
+
+    private func performHealthAuthorizationRequest() async -> AuthorizationResolution {
+        let (success, error): (Bool, Error?) = await withCheckedContinuation { continuation in
+            healthStore.requestAuthorization(toShare: nil, read: Set(readTypes)) { success, error in
+                continuation.resume(returning: (success, error))
+            }
+        }
+        let resolved = Self.resolveAuthorizationRequestResult(
+            success: success,
+            hasError: error != nil,
+            wasRequested: hasRequestedPermission,
+            hasAnyFetchedData: hasAnyFetchedData,
+            currentState: dataSourceState
+        )
+        applyAuthorizationResolution(resolved)
+        if resolved.shouldFetch {
+            errorMessage = nil
+        } else {
+            errorMessage = error?.localizedDescription ?? String(localized: "未能发起 Apple Health 授权，请重试")
+        }
+        return resolved
+    }
+
     /// 检查授权状态
     func checkAuthorizationStatus() async {
         if useMockData {
@@ -225,18 +330,23 @@ class HealthRepository: ObservableObject {
             return
         }
 
-        // HealthKit deliberately does not expose reliable read-authorization
-        // status. Once the read request has completed, keep the module in a
-        // connected state and let fetch results decide per-metric availability.
-        if hasRequestedPermission || hasAnyFetchedData {
-            isAuthorized = true
-            if dataSourceState == .notRequested || dataSourceState == .denied {
-                dataSourceState = .connected
-            }
+        let requestStatus: HKAuthorizationRequestStatus?
+        if hasRequestedPermission && !hasAnyFetchedData {
+            requestStatus = try? await healthStore.statusForAuthorizationRequest(
+                toShare: [],
+                read: Set(coreReadTypes)
+            )
         } else {
-            isAuthorized = false
-            dataSourceState = .notRequested
+            requestStatus = nil
         }
+
+        let resolved = Self.resolveAuthorizationCheck(
+            requestStatus: requestStatus,
+            wasRequested: hasRequestedPermission,
+            hasAnyFetchedData: hasAnyFetchedData,
+            currentState: dataSourceState
+        )
+        applyAuthorizationResolution(resolved)
     }
 
     /// 请求 HealthKit 授权
@@ -259,26 +369,43 @@ class HealthRepository: ObservableObject {
             return
         }
 
-        // 调用 HealthKit 授权（异步回调，不会阻塞主线程）
-        healthStore.requestAuthorization(toShare: nil, read: Set(readTypes)) { [weak self] success, error in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.hasRequestedPermission = true
-                if let error = error {
-                    self.errorMessage = error.localizedDescription
-                    self.dataSourceState = .denied
-                    self.isAuthorized = false
-                } else {
-                    self.dataSourceState = .connected
-                    self.isAuthorized = true
-                }
-                Task {
-                    if success {
-                        await self.fetchTodayData()
-                    }
-                }
+        Task {
+            let resolved = await performHealthAuthorizationRequest()
+            if resolved.shouldFetch {
+                await fetchTodayData()
             }
         }
+    }
+
+    /// 兜底重授权入口：若系统仍允许弹窗则拉起授权页，否则告知界面引导用户前往系统设置
+    func requestOrCheckAuthorization() async -> HealthReauthorizeOutcome {
+        if useMockData {
+            isAuthorized = true
+            hasRequestedPermission = true
+            dataSourceState = .connected
+            await fetchTodayData()
+            return .prompted
+        }
+
+        guard HKHealthStore.isHealthDataAvailable() else {
+            dataSourceState = .unavailable
+            isAuthorized = false
+            return .openSystemSettings
+        }
+
+        let status = try? await healthStore.statusForAuthorizationRequest(
+            toShare: [],
+            read: Set(readTypes)
+        )
+        if status == .unnecessary {
+            return .openSystemSettings
+        }
+
+        let resolved = await performHealthAuthorizationRequest()
+        if resolved.shouldFetch {
+            await fetchTodayData()
+        }
+        return .prompted
     }
 
     /// 刷新授权和今日数据
@@ -1982,6 +2109,15 @@ class HealthRepository: ObservableObject {
             current = next
         }
         return results
+    }
+
+    /// 核心只读类型，用于核对系统是否登记过基础健康权限，避免因版本新增冷门指标而把老用户退回引导页
+    private var coreReadTypes: [HKObjectType] {
+        [
+            HKObjectType.quantityType(forIdentifier: .stepCount),
+            HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
+            HKObjectType.workoutType()
+        ].compactMap { $0 }
     }
 
     private var readTypes: [HKObjectType] {
