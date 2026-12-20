@@ -227,9 +227,6 @@ struct TaskExperienceView: View {
             isMatrix: isMatrix,
             activeViewMode: effectiveViewMode,
             onSelectViewMode: { mode in
-                if mode == .calendar {
-                    session.calendarMode = .day
-                }
                 viewModeBinding.wrappedValue = mode
             },
             onToggleScope: {
@@ -608,6 +605,15 @@ struct TaskExperienceView: View {
         if effectiveViewMode == .matrix {
             return String(localized: "任务")
         }
+        if effectiveViewMode == .calendar {
+            return TaskCalendarHeaderHelper.masthead(
+                mode: session.calendarMode,
+                day: session.selectedDay,
+                isToday: session.isTodaySelected,
+                isCurrentWeek: session.isCurrentWeekSelected,
+                calendar: model.calendar
+            ).title
+        }
         if effectiveViewMode == .list && TaskPaperFlag.isEnabled && model.scope == .todayDue {
             return String(localized: "今天")
         }
@@ -616,24 +622,31 @@ struct TaskExperienceView: View {
 
     private var headerView: some View {
         // 2026-11-30 风格统一：刊头式大标题（日期小字 + 衬线标题 + 细线）。
-        // 四象限沿用左侧栏按钮与浮岛侧栏；列表/时间轴走标题原生下拉菜单一键切维度与清单。
+        // 四象限沿用左侧栏按钮与浮岛侧栏；列表走标题原生下拉菜单；
+        // 日历保持同一刊头骨架，右侧嵌入零胶囊「日 周 月」。
         let isMatrix = effectiveViewMode == .matrix
+        let isCalendar = effectiveViewMode == .calendar
+        let cfg = TaskCalendarHeaderHelper.config(isCalendar: isCalendar, session: session, repository: repository, calendar: model.calendar)
         return TaskExperienceHeader(
             title: headerTitle,
-            showsTitleChevron: !isMatrix,
+            showsTitleChevron: !isMatrix && !isCalendar,
             showsSidebarButton: isMatrix,
-            usesNativeScopeMenu: !isMatrix,
+            usesNativeScopeMenu: !isMatrix && !isCalendar,
             scopeLabel: isMatrix ? model.scopeTitle : nil,
-            countText: headerCountText,
-            pendingCount: model.unclassifiedCount,
+            countText: isCalendar ? nil : headerCountText,
+            pendingCount: isCalendar ? 0 : model.unclassifiedCount,
             trailingHint: nil,
             activeViewMode: effectiveViewMode,
-            onSelectViewMode: { mode in
-                if mode == .calendar {
-                    session.calendarMode = .day
-                }
-                viewModeBinding.wrappedValue = mode
-            },
+            onSelectViewMode: { mode in viewModeBinding.wrappedValue = mode },
+            customKicker: cfg.kicker,
+            onStepBackward: cfg.onStepBackward,
+            onStepForward: cfg.onStepForward,
+            activeCalendarMode: cfg.activeMode,
+            onSelectCalendarMode: cfg.onSelectMode,
+            showsBackToToday: cfg.showsBackToToday,
+            onGoToday: cfg.onGoToday,
+            calendarFilterLabel: cfg.filterLabel,
+            onClearCalendarFilter: cfg.onClearFilter,
             accessibilityScopeTitle: model.scopeTitle,
             onBack: onBack,
             onToggleScope: {
@@ -765,6 +778,8 @@ struct TaskExperienceView: View {
                 Label(String(localized: "新建清单"), systemImage: "folder.badge.plus")
             }
             if session.viewMode == .calendar && !model.scope.isHistorical {
+                TaskCalendarFilterMenu(repository: repository, session: session)
+
                 Toggle(String(localized: "显示已完成"), isOn: Binding(
                     get: { session.calendarShowsCompleted },
                     set: { session.calendarShowsCompleted = $0 }

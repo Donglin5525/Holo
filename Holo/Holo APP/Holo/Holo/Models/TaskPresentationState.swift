@@ -61,10 +61,21 @@ enum TaskViewMode: String, CaseIterable, Identifiable {
 
 // MARK: - 日历二级模式
 
-/// 日历内部模式：月览 / 单日日程（独立偏好，跨会话记住上次，首次月览）
-enum TaskCalendarMode: String {
-    case month
+/// 日历内部模式：日 / 周 / 月（独立偏好，跨会话记住上次，首次月览）
+enum TaskCalendarMode: String, CaseIterable, Identifiable {
     case day
+    case week
+    case month
+
+    var id: String { rawValue }
+
+    var displayTitle: String {
+        switch self {
+        case .day: return String(localized: "日")
+        case .week: return String(localized: "周")
+        case .month: return String(localized: "月")
+        }
+    }
 
     static let preferenceKey = "taskPresentation.v1.calendarMode"
 
@@ -75,6 +86,13 @@ enum TaskCalendarMode: String {
     func persist() {
         UserDefaults.standard.set(rawValue, forKey: Self.preferenceKey)
     }
+}
+
+/// 日历视图独立的清单筛选（不跟四象限/列表的「今天」「逾期」耦合）
+enum TaskCalendarListFilter: Equatable, Hashable {
+    case all
+    case inbox
+    case list(UUID)
 }
 
 // MARK: - 会话对象
@@ -102,6 +120,9 @@ final class TaskPresentationSession: ObservableObject {
     @Published var calendarShowsCompleted: Bool {
         didSet { UserDefaults.standard.set(calendarShowsCompleted, forKey: Self.showsCompletedKey) }
     }
+
+    /// 日历独立的清单筛选（默认全部，通过 `···` 菜单切换）
+    @Published var calendarListFilter: TaskCalendarListFilter = .all
 
     /// 会话是否已离开日历视图又回来（V02：日期按会话规则恢复，由本对象天然承载）
     private let startOfToday: Date
@@ -152,6 +173,13 @@ final class TaskPresentationSession: ObservableObject {
         displayedMonth = selectedDay
     }
 
+    /// 单日前后箭头：每次一天（±1 个日历日），跨月同步年月
+    func shiftDay(direction: Int) {
+        guard let shifted = calendar.date(byAdding: .day, value: direction, to: selectedDay) else { return }
+        selectedDay = calendar.startOfDay(for: shifted)
+        displayedMonth = selectedDay
+    }
+
     /// 「今天」：回真实今天并切对应月
     func goToday() {
         selectedDay = startOfToday
@@ -167,6 +195,36 @@ final class TaskPresentationSession: ObservableObject {
 
     var isTodaySelected: Bool {
         calendar.isDate(selectedDay, inSameDayAs: startOfToday)
+    }
+
+    /// 选中日与真实今天是否处于同一自然周（周一为一周之始）
+    var isCurrentWeekSelected: Bool {
+        let selectedWeekStart = startOfWeek(containing: selectedDay)
+        let todayWeekStart = startOfWeek(containing: startOfToday)
+        return calendar.isDate(selectedWeekStart, inSameDayAs: todayWeekStart)
+    }
+
+    /// 选中日与真实今天是否处于同一自然月
+    var isCurrentMonthSelected: Bool {
+        let s = calendar.dateComponents([.year, .month], from: selectedDay)
+        let t = calendar.dateComponents([.year, .month], from: startOfToday)
+        return s.year == t.year && s.month == t.month
+    }
+
+    /// 按当前日历尺度判断是否需要显示「回今天」
+    var needsBackToToday: Bool {
+        switch calendarMode {
+        case .day: return !isTodaySelected
+        case .week: return !isCurrentWeekSelected
+        case .month: return !isCurrentMonthSelected
+        }
+    }
+
+    private func startOfWeek(containing date: Date) -> Date {
+        let dayStart = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: dayStart)
+        let leading = (weekday + 5) % 7
+        return calendar.date(byAdding: .day, value: -leading, to: dayStart) ?? dayStart
     }
 }
 

@@ -92,7 +92,7 @@ struct TaskMacSubHeader<ScopeMenu: View>: View {
         let items: [(mode: TaskViewMode, title: String)] = [
             (.matrix, String(localized: "四象限")),
             (.list, String(localized: "列表")),
-            (.calendar, String(localized: "时间轴"))
+            (.calendar, String(localized: "日历"))
         ]
         return HStack(spacing: 2) {
             ForEach(items, id: \.mode) { item in

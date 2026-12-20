@@ -139,6 +139,64 @@ nonisolated enum TaskCalendarProjection {
         return result
     }
 
+    /// 整月/整周单次扫描批量投影：避免 42 格或 7 列逐格全量扫描
+    /// 同任务同日同时有计划与截止时，只进 plannedMembers（与 dayProjection 一致）
+    static func dayProjections(
+        days: [Date],
+        members: [TaskRecordSnapshot],
+        now: Date,
+        calendar: Calendar
+    ) -> [Date: DayProjection] {
+        var plannedBuckets: [Date: [TaskRecordSnapshot]] = [:]
+        var dueBuckets: [Date: [TaskRecordSnapshot]] = [:]
+        var seenByDay: [Date: Set<UUID>] = [:]
+
+        for snapshot in members {
+            let pDay = plannedDay(of: snapshot, calendar: calendar)
+            let dDay = dueDay(of: snapshot, calendar: calendar)
+
+            if let pDay {
+                if seenByDay[pDay, default: []].insert(snapshot.id).inserted {
+                    plannedBuckets[pDay, default: []].append(snapshot)
+                }
+            }
+            if let dDay, dDay != pDay {
+                if seenByDay[dDay, default: []].insert(snapshot.id).inserted {
+                    dueBuckets[dDay, default: []].append(snapshot)
+                }
+            }
+        }
+
+        var result: [Date: DayProjection] = [:]
+        for day in days {
+            let dayStart = calendar.startOfDay(for: day)
+            let plannedSorted = (plannedBuckets[dayStart] ?? []).sorted { lhs, rhs in
+                let lStart = lhs.plannedStart ?? .distantPast
+                let rStart = rhs.plannedStart ?? .distantPast
+                if lStart != rStart { return lStart < rStart }
+                let lEnd = lhs.plannedEnd ?? .distantFuture
+                let rEnd = rhs.plannedEnd ?? .distantFuture
+                if lEnd != rEnd { return lEnd < rEnd }
+                return TaskRecordSnapshot.defaultOrder(lhs, rhs, now: now, calendar: calendar)
+            }
+            let dueSorted = (dueBuckets[dayStart] ?? []).sorted { lhs, rhs in
+                let lDue = lhs.effectiveDue(calendar: calendar) ?? .distantFuture
+                let rDue = rhs.effectiveDue(calendar: calendar) ?? .distantFuture
+                if lDue != rDue { return lDue < rDue }
+                return TaskRecordSnapshot.defaultOrder(lhs, rhs, now: now, calendar: calendar)
+            }
+            let unionRanges = plannedSorted.compactMap { validPlannedRange(of: $0) }
+            result[dayStart] = DayProjection(
+                day: dayStart,
+                members: plannedSorted + dueSorted,
+                plannedMembers: plannedSorted,
+                dueOnlyMembers: dueSorted,
+                occupiedMinutes: unionMinutes(unionRanges, calendar: calendar)
+            )
+        }
+        return result
+    }
+
     // MARK: - 待安排 / 逾期（§5.3）
 
     /// 待安排：无合法计划时段（与有无截止无关；有效但已过去的计划仍算安排过）

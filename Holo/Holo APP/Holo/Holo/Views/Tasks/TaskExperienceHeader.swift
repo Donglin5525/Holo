@@ -27,9 +27,19 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     let pendingCount: Int
     /// 范围行右侧轻解释（未传视图切换时兜底）
     let trailingHint: String?
-    /// 范围行右侧极简视图切换（四象限 / 列表 / 时间轴）
+    /// 范围行右侧极简视图切换（四象限 / 列表 / 日历）
     var activeViewMode: TaskViewMode? = nil
     var onSelectViewMode: ((TaskViewMode) -> Void)? = nil
+    /// 日历刊头定制（nil/false 时四象限与列表完全保持原样）
+    var customKicker: String? = nil
+    var onStepBackward: (() -> Void)? = nil
+    var onStepForward: (() -> Void)? = nil
+    var activeCalendarMode: TaskCalendarMode? = nil
+    var onSelectCalendarMode: ((TaskCalendarMode) -> Void)? = nil
+    var showsBackToToday: Bool = false
+    var onGoToday: (() -> Void)? = nil
+    var calendarFilterLabel: String? = nil
+    var onClearCalendarFilter: (() -> Void)? = nil
     let accessibilityScopeTitle: String
     let onBack: () -> Void
     let onToggleScope: () -> Void
@@ -123,12 +133,39 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
             #if !os(macOS)
             // macOS：日期刊头小字不显示（侧边栏品牌区已有今天的日期）
             if !dynamicTypeSize.isAccessibilitySize {
-                Text(HoloPageHeaderKicker.date(Date()))
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(HoloIssueKickerMetrics.tracking)
-                    .foregroundStyle(Color.holoToolTextSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                HStack(spacing: 6) {
+                    Text(customKicker ?? HoloPageHeaderKicker.date(Date()))
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(HoloIssueKickerMetrics.tracking)
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .monospacedDigit()
+
+                    if let onStepBackward, let onStepForward {
+                        HStack(spacing: 0) {
+                            Button(action: onStepBackward) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.holoInkSoft)
+                                    .frame(width: 28, height: 24)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(String(localized: "上一周期"))
+
+                            Button(action: onStepForward) {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.holoInkSoft)
+                                    .frame(width: 28, height: 24)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(String(localized: "下一周期"))
+                        }
+                    }
+                }
             }
             #endif
             titleControl
@@ -141,7 +178,26 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
 
     @ViewBuilder
     private var titleControl: some View {
-        if usesNativeScopeMenu {
+        if let activeCalendarMode, let onSelectCalendarMode {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(title)
+                    .font(.holoEditorialSerif(size: HoloPageHeaderMetrics.titleSize, bold: true))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .tracking(0.8)
+                    .foregroundColor(.holoToolText)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("tasks.calendarTitle")
+
+                Spacer(minLength: 4)
+
+                calendarScaleStrip(active: activeCalendarMode, onSelect: onSelectCalendarMode)
+                    .layoutPriority(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        } else if usesNativeScopeMenu {
             Menu {
                 scopeMenu()
             } label: {
@@ -159,6 +215,40 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityLabel(String(localized: "查看范围，当前\(accessibilityScopeTitle)"))
             .accessibilityIdentifier("tasks.scope")
+        }
+    }
+
+    /// 零胶囊纯纸本尺度切换（日 / 周 / 月）：暖墨下划线，与大标题底线齐平
+    private func calendarScaleStrip(
+        active: TaskCalendarMode,
+        onSelect: @escaping (TaskCalendarMode) -> Void
+    ) -> some View {
+        HStack(spacing: 16) {
+            ForEach(TaskCalendarMode.allCases) { mode in
+                let isSelected = active == mode
+                Button {
+                    onSelect(mode)
+                } label: {
+                    Text(mode.displayTitle)
+                        .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? Color.holoInkDeep : Color.holoInkSoft)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.bottom, 4)
+                        .overlay(alignment: .bottom) {
+                            if isSelected {
+                                Rectangle()
+                                    .fill(Color.holoInkDeep)
+                                    .frame(height: 1.5)
+                            }
+                        }
+                        .frame(minWidth: 24, minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("tasks.calendarMode.\(mode.rawValue)")
+            }
         }
     }
 
@@ -224,6 +314,39 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
                     .accessibilityLabel(String(localized: "查看范围与待确认，当前\(accessibilityScopeTitle)"))
                 }
 
+                if showsBackToToday, let onGoToday {
+                    Button(action: onGoToday) {
+                        Text(String(localized: "回今天"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.holoToolAction)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tasks.calendar.goToday")
+                }
+
+                if let calendarFilterLabel, let onClearCalendarFilter {
+                    Button(action: onClearCalendarFilter) {
+                        HStack(spacing: 4) {
+                            Text(String(localized: "只看\(calendarFilterLabel)"))
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                            Text("·")
+                                .foregroundStyle(Color.holoInkSoft)
+                            Text(String(localized: "全部"))
+                                .foregroundStyle(Color.holoInkDeep)
+                                .underline()
+                        }
+                        .font(.system(size: 11.5))
+                        .lineLimit(1)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 if pendingCount > 0 {
                     Button(action: onTapPending ?? onToggleScope) {
                         pendingStamp
@@ -253,12 +376,12 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
-    /// 极简纸感三段切换（四象限 / 列表 / 时间轴）：暖墨下划线选中态，零胶囊零橙色
+    /// 极简纸感三段切换（四象限 / 列表 / 日历）：暖墨下划线选中态，零胶囊零橙色
     private func viewModeStrip(active: TaskViewMode, onSelect: @escaping (TaskViewMode) -> Void) -> some View {
         let items: [(mode: TaskViewMode, title: String)] = [
             (.matrix, String(localized: "四象限")),
             (.list, String(localized: "列表")),
-            (.calendar, String(localized: "时间轴"))
+            (.calendar, String(localized: "日历"))
         ]
         return HStack(spacing: 12) {
             ForEach(items, id: \.mode) { item in
