@@ -619,15 +619,9 @@ class FinanceAnalysisState: ObservableObject {
         selectedChartDate = nil
     }
 
-    /// 判断交易是否命中当前分类筛选
+    /// 判断交易是否命中当前分类筛选（退款笔按负支出归入原消费分类，排除对账调整）
     func transaction(_ transaction: Transaction, matchesDetailCategory category: Category) -> Bool {
-        guard transaction.transactionType == category.transactionType else { return false }
-        guard let transactionCategory = transaction.category else { return false }
-
-        if category.isTopLevel {
-            return transactionCategory.id == category.id || transactionCategory.parentId == category.id
-        }
-        return transactionCategory.id == category.id
+        transaction.matchesStatisticsCategory(category)
     }
 
     // MARK: - 私有方法

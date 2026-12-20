@@ -167,15 +167,15 @@ struct FinanceAnalysisContextBuilder {
             guard let category = tx.category else { continue }
             let parentName = parentCategoryName(for: category, topLevelNameMap: topLevelNameMap)
             if isFixedNecessaryExpense(categoryName: category.name, parentName: parentName) {
-                fixedMap[category.name, default: 0] += tx.amount.decimalValue
-                fixedTotal += tx.amount.decimalValue
+                fixedMap[category.name, default: 0] += tx.statisticsAmount
+                fixedTotal += tx.statisticsAmount
             }
             if isTransportExpense(categoryName: category.name, parentName: parentName) {
                 transportTransactions.append(tx)
             }
         }
 
-        let totalExpense = expenses.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+        let totalExpense = expenses.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
         let fixedCategories = fixedMap
             .sorted { $0.value > $1.value }
             .map { name, amount in
@@ -204,21 +204,24 @@ struct FinanceAnalysisContextBuilder {
         var longDistanceAmount: Decimal = 0
         var longDistanceCount = 0
         var totalAmount: Decimal = 0
+        var consumptionCount = 0
 
         for tx in transactions {
             guard let category = tx.category else { continue }
-            let amount = tx.amount.decimalValue
+            let amount = tx.statisticsAmount
             totalAmount += amount
+            let isConsumption = !tx.isRefund
+            if isConsumption { consumptionCount += 1 }
             switch category.name {
             case "打车":
                 taxiAmount += amount
-                taxiCount += 1
+                if isConsumption { taxiCount += 1 }
             case "地铁", "公交", "单车":
                 publicTransitAmount += amount
-                publicTransitCount += 1
+                if isConsumption { publicTransitCount += 1 }
             case "火车", "机票", "旅行":
                 longDistanceAmount += amount
-                longDistanceCount += 1
+                if isConsumption { longDistanceCount += 1 }
             default:
                 break
             }
@@ -230,7 +233,7 @@ struct FinanceAnalysisContextBuilder {
 
         return TransportSpendingSummary(
             totalAmount: totalAmount,
-            transactionCount: transactions.count,
+            transactionCount: consumptionCount,
             taxiAmount: taxiAmount,
             taxiCount: taxiCount,
             publicTransitAmount: publicTransitAmount,
@@ -320,8 +323,10 @@ struct FinanceAnalysisContextBuilder {
 
         for tx in expenses {
             let day = calendar.startOfDay(for: tx.date)
-            dailyTotals[day, default: 0] += tx.amount.decimalValue
-            dailyCounts[day, default: 0] += 1
+            dailyTotals[day, default: 0] += tx.statisticsAmount
+            if !tx.isRefund {
+                dailyCounts[day, default: 0] += 1
+            }
         }
 
         let anomalies = dailyTotals.filter { $0.value > threshold }
@@ -414,11 +419,11 @@ struct FinanceAnalysisContextBuilder {
                 guard let category = tx.category else { continue }
                 let catId = category.id
                 var entry = subCategoryMap[catId] ?? (name: category.name, amount: 0)
-                entry.amount += tx.amount.decimalValue
+                entry.amount += tx.statisticsAmount
                 subCategoryMap[catId] = entry
             }
 
-            let parentTotal = subExpenses.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+            let parentTotal = subExpenses.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
 
             let sorted = subCategoryMap.sorted { $0.value.amount > $1.value.amount }
                 .prefix(5)
@@ -466,7 +471,7 @@ struct FinanceAnalysisContextBuilder {
             } else {
                 continue
             }
-            compCategoryMap[parentName, default: 0] += tx.amount.decimalValue
+            compCategoryMap[parentName, default: 0] += tx.statisticsAmount
         }
 
         // 用户可建出与默认分类同名的一级分类，同名金额相加合并，不能按唯一键建字典
@@ -516,8 +521,10 @@ struct FinanceAnalysisContextBuilder {
         for tx in expenses {
             let weekday = calendar.component(.weekday, from: tx.date)
             let dayStart = calendar.startOfDay(for: tx.date)
-            dayOfWeekTotals[weekday, default: 0] += tx.amount.decimalValue
-            dayOfWeekDates[weekday, default: []].insert(dayStart)
+            dayOfWeekTotals[weekday, default: 0] += tx.statisticsAmount
+            if !tx.isRefund {
+                dayOfWeekDates[weekday, default: []].insert(dayStart)
+            }
         }
 
         let dayAverages: [(weekday: Int, average: Decimal)] = dayOfWeekTotals.compactMap { weekday, total in
@@ -556,8 +563,10 @@ struct FinanceAnalysisContextBuilder {
         for tx in expenses {
             guard let category = tx.category else { continue }
             var entry = categoryCountMap[category.name] ?? (count: 0, total: 0)
-            entry.count += 1
-            entry.total += tx.amount.decimalValue
+            if !tx.isRefund {
+                entry.count += 1
+            }
+            entry.total += tx.statisticsAmount
             categoryCountMap[category.name] = entry
         }
 

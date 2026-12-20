@@ -132,9 +132,8 @@ struct CategoryDetailSheet: View {
         }
         cachedDayGroups = grouped.keys.sorted(by: >).compactMap { date in
             guard let dayTxns = grouped[date], !dayTxns.isEmpty else { return nil }
-            let expense = dayTxns.filter { $0.statisticsType == .expense }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            let income = dayTxns.filter { $0.statisticsType == .income }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            return (date: date, label: Self.dayHeaderFormatter.string(from: date), expense: expense, income: income, items: dayTxns)
+            let totals = dayTxns.statisticsTotals()
+            return (date: date, label: Self.dayHeaderFormatter.string(from: date), expense: totals.expense, income: totals.income, items: dayTxns)
         }
         let expenseIDs = transactions.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
         cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
@@ -186,6 +185,13 @@ struct CategoryDetailSheet: View {
                     .foregroundColor(.holoToolError)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+            } else if expense < 0 {
+                Text(String(localized: "退 \(NumberFormatter.compactCurrency(-expense))"))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundColor(.holoSuccess)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             if income > 0 {
                 Text("+\(NumberFormatter.compactCurrency(income))")
@@ -217,7 +223,6 @@ struct CategoryDetailSheet: View {
     // MARK: - Computed
 
     private var totalFormattedAmount: String {
-        let total = transactions.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
-        return NumberFormatter.compactCurrency(total)
+        NumberFormatter.compactCurrency(transactions.categoryStatisticsTotal())
     }
 }

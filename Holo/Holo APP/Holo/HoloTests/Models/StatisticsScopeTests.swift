@@ -512,3 +512,147 @@ final class BillRefundParserTests: XCTestCase {
         XCTAssertNil(BillRefundParser.candidate(row: ["", "x", "10"], mapping: mapping, date: nil))
     }
 }
+
+// MARK: - 退款分类明细与排行一致性
+
+@MainActor
+final class RefundCategoryConsistencyTests: XCTestCase {
+
+    private var context: NSManagedObjectContext!
+    private var repo: FinanceRepository!
+    private var account: Account!
+    private var otherParent: Holo.Category!
+    private var otherSub: Holo.Category!
+    private var incomeParent: Holo.Category!
+    private var incomeSub: Holo.Category!
+
+    override func setUp() async throws {
+        context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, ["Transaction", "Category", "Account", "Budget", "FinanceProject"])
+
+        repo = FinanceRepository(context: context)
+        account = try repo.addAccount(name: "测试账户", type: .bank, initialBalance: 5000)
+
+        otherParent = Holo.Category.create(
+            in: context, name: "其他", icon: "circle", color: "#8E8E93",
+            type: TransactionType.expense.rawValue
+        )
+        otherSub = Holo.Category.create(
+            in: context, name: "宠物医疗", icon: "pawprint", color: "#8E8E93",
+            type: TransactionType.expense.rawValue, parentId: otherParent.id
+        )
+        incomeParent = Holo.Category.create(
+            in: context, name: "其他收入", icon: "circle", color: "#34C759",
+            type: TransactionType.income.rawValue
+        )
+        incomeSub = Holo.Category.create(
+            in: context, name: "工资", icon: "banknote", color: "#34C759",
+            type: TransactionType.income.rawValue, parentId: incomeParent.id
+        )
+        try? context.save()
+    }
+
+    override func tearDown() async throws {
+        context = nil
+        repo = nil
+    }
+
+    func test_matchesDetailCategory_includesRefundAndExcludesReconciliation() async throws {
+        let day = Date().addingTimeInterval(-3600)
+        let petTx = try await repo.addTransaction(
+            amount: 1659, type: .expense, category: otherSub, account: account, date: day, note: "大福治病"
+        )
+        _ = try await repo.addTransaction(
+            amount: 235, type: .expense, category: otherSub, account: account, date: day, note: "兴悦超市"
+        )
+        _ = try await repo.addTransaction(
+            amount: 135, type: .expense, category: otherSub, account: account, date: day, note: "初心宠物医院"
+        )
+        let refundTx = try await repo.addRefundTransaction(
+            original: petTx, amount: 1343, date: day, account: account, remark: "部分退款"
+        )
+        let reconTx = try repo.adjustBalance(account: account, newBalance: 4000, note: "对账调整")
+
+        let state = FinanceAnalysisState()
+        XCTAssertTrue(state.transaction(petTx, matchesDetailCategory: otherParent))
+        XCTAssertTrue(state.transaction(refundTx, matchesDetailCategory: otherParent), "退款笔必须归入原消费一级分类明细")
+        XCTAssertTrue(state.transaction(refundTx, matchesDetailCategory: otherSub), "退款笔必须归入原消费二级分类明细")
+        XCTAssertFalse(state.transaction(reconTx, matchesDetailCategory: otherParent), "对账调整流水不得进入分类统计明细")
+    }
+
+    func test_categoryStatisticsTotal_equalsTopLevelAggregation_withSameDayAndCrossDayRefund() async throws {
+        let cal = Calendar.current
+        // 统一落在已发生的历史窗口内：前 5 天与前 2 天，避免未来时间被 occurredPredicate 排除
+        let spendDay = cal.startOfDay(for: Date()).addingTimeInterval(-5 * 86400 + 3600)
+        let laterRefundDay = cal.startOfDay(for: Date()).addingTimeInterval(-2 * 86400 + 3600)
+        let windowStart = spendDay.addingTimeInterval(-3600)
+        let windowEnd = laterRefundDay.addingTimeInterval(3600)
+
+        // 场景 1：同日部分退款
+        let petSameDay = try await repo.addTransaction(
+            amount: 1659, type: .expense, category: otherSub, account: account, date: spendDay, note: "大福治病"
+        )
+        _ = try await repo.addTransaction(
+            amount: 235, type: .expense, category: otherSub, account: account, date: spendDay, note: "兴悦超市"
+        )
+        _ = try await repo.addTransaction(
+            amount: 135, type: .expense, category: otherSub, account: account, date: spendDay, note: "初心宠物医院"
+        )
+        _ = try await repo.addRefundTransaction(
+            original: petSameDay, amount: 1343, date: spendDay, account: account, remark: "同日退款"
+        )
+
+        let sameDayTxns = try await repo.getTransactions(from: windowStart, to: windowEnd)
+        let sameDayMatched = sameDayTxns.filter { $0.matchesStatisticsCategory(otherParent) }
+        let sameDayTotals = sameDayMatched.statisticsTotals()
+        let sameDayAggs = try await repo.getTopLevelCategoryAggregations(
+            from: windowStart, to: windowEnd, type: .expense
+        )
+
+        XCTAssertEqual(sameDayMatched.categoryStatisticsTotal(), 686)
+        XCTAssertEqual(sameDayTotals.expense, 686)
+        XCTAssertEqual(sameDayTotals.income, 0)
+        XCTAssertEqual(sameDayAggs.first?.amount, 686, "同日退款场景：分类明细总额必须与分类排行完全一致")
+
+        // 场景 2：隔日退款（清空重造）
+        try CoreDataTestSupport.clearEntities(context, ["Transaction"])
+        let petCrossDay = try await repo.addTransaction(
+            amount: 1659, type: .expense, category: otherSub, account: account, date: spendDay, note: "大福治病"
+        )
+        _ = try await repo.addTransaction(
+            amount: 235, type: .expense, category: otherSub, account: account, date: spendDay, note: "兴悦超市"
+        )
+        _ = try await repo.addTransaction(
+            amount: 135, type: .expense, category: otherSub, account: account, date: spendDay, note: "初心宠物医院"
+        )
+        _ = try await repo.addRefundTransaction(
+            original: petCrossDay, amount: 1343, date: laterRefundDay, account: account, remark: "隔日退款"
+        )
+
+        let crossDayTxns = try await repo.getTransactions(from: windowStart, to: windowEnd)
+        let crossDayMatched = crossDayTxns.filter { $0.matchesStatisticsCategory(otherParent) }
+        let spendDayOnly = crossDayMatched.filter { cal.isDate($0.date, inSameDayAs: spendDay) }
+        let refundDayOnly = crossDayMatched.filter { cal.isDate($0.date, inSameDayAs: laterRefundDay) }
+        let crossDayAggs = try await repo.getTopLevelCategoryAggregations(
+            from: windowStart, to: windowEnd, type: .expense
+        )
+
+        XCTAssertEqual(spendDayOnly.statisticsTotals().expense, 2029, "消费日小计保持原支出总额")
+        XCTAssertEqual(refundDayOnly.statisticsTotals().expense, -1343, "纯退款日小计为负支出（净退回日）")
+        XCTAssertEqual(crossDayMatched.categoryStatisticsTotal(), 686)
+        XCTAssertEqual(crossDayAggs.first?.amount, 686, "隔日退款场景：周期内分类明细总额必须与分类排行完全一致")
+    }
+
+    func test_categoryStatisticsTotal_forIncomeCategory_remainsPositive() async throws {
+        let day = Date().addingTimeInterval(-3600)
+        let salary = try await repo.addTransaction(
+            amount: 5000, type: .income, category: incomeSub, account: account, date: day, note: "工资"
+        )
+
+        XCTAssertTrue(salary.matchesStatisticsCategory(incomeParent))
+        XCTAssertTrue(salary.matchesStatisticsCategory(incomeSub))
+        XCTAssertEqual([salary].categoryStatisticsTotal(), 5000)
+        XCTAssertEqual([salary].statisticsTotals().income, 5000)
+        XCTAssertEqual([salary].statisticsTotals().expense, 0)
+    }
+}

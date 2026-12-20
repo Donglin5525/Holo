@@ -78,6 +78,8 @@ struct LedgerDayHeader: View {
 
                 if dayExpense > 0 {
                     totalLabel("−\(money(dayExpense))", color: .holoToolTextSecondary)
+                } else if dayExpense < 0 {
+                    totalLabel(String(localized: "退 \(money(-dayExpense))"), color: .holoSuccess)
                 }
                 if dayIncome > 0 {
                     totalLabel("+\(money(dayIncome))", color: .holoSuccess)

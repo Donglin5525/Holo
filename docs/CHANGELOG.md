@@ -537,6 +537,11 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS / iPadOS / macOS · 全局修复统计分类明细与 AI 财务分析退款扣减口径（2026-12-20；纯客户端，零 CoreData Schema 改动）**：
+  - **统一退款统计底座**：在 `Transaction` 沉淀 `matchesStatisticsCategory(_:)`、`statisticsTotals()` 与 `categoryStatisticsTotal()` 公共口径（按方案 A 退款到账日负支出冲减、排除对账调整、不计入收入），消除各页面与 AI 上下文各自手写原始类型/正数求和导致的口径漂移。
+  - **7 处界面口径与净退回日展示修复**：修复统计「总览 → 分类明细页」（`FinanceAnalysisState` / `DetailTabView`）误按原始流向滤掉退款笔导致总数/柱状图/当日小计未扣减及跨月退款漏「已退」标签的问题；修复分类占比弹窗（`CategoryDetailSheet`）与账户/项目下钻分类明细（`ScopeCategoryDrillDownView`）顶部合计把退款当正数叠加的缺陷；修复分类预算明细（`BudgetCategoryDetailSheet`）净退回日显示红色双负号（`--¥X`）；为账本与上述各明细页日期栏统一补齐净退回日绿色「退 ¥X」展示；同步修复 AI 账单依据复核页（`FinanceEvidenceReviewView`）漏滤退款与对账调整的问题。
+  - **2 处 AI 财务分析上下文修复**：`FinanceAnalysisContextBuilder` 下游子分类/交通/异常日/环比/消费规律与 `MemoryInsightContextBuilder` 收支总额/周月基线/大额事件全部统一为 `statisticsType` / `statisticsAmount` 负冲口径，退款不再被反相加成支出或误计为收入与消费次数。
+  - **验证**：新增 `RefundCategoryConsistencyTests` 3/3 锁定同日与隔日退款下「分类明细总额 = 分类排行总额」，连同 `StatisticsScopeTests` 27/27、`FinanceReconciliationTests` 23/23、`BudgetRepositoryTests` 21/21、`MemoryInsightContextBuilderPeriodRangeTests` 4/4 共 78/78 全部真绿；审美、右滑返回、模块耦合与 ForEach 托管对象守门 0 新增违例。
 - **iOS / iPadOS / macOS · 对话创建日程的凌晨时间识别、标题清理与强提醒生效修复（2026-12-20；纯客户端，零 CoreData Schema 与后端改动）**：
   - **凌晨 12 点换算与次日顺延**：修复 `NLDateParser` 将口语「凌晨/午夜/半夜 12:xx」误算成中午 `12:xx` 的问题，并补齐「深夜 8–11 点」换算；对提醒类未来意图新增 `adjustEarlyMorningFutureRollover`，傍晚/夜间说「今天凌晨……」落入已过去钟点时自动顺延至次日凌晨（保留「昨天凌晨」等过去日期原义）；本地快通道不再静默创建已过期钟点的提醒。
   - **标题剥离与强提醒放行 AI**：`LocalIntentFastPath` 补全「凌晨 / 午夜 / 半夜 / 深夜 / 清晨 / 黎明」时间词剥离，并将含「强提醒 / 闹钟提醒 / 响铃提醒 / 全屏提醒 / 设个闹钟 / 叫醒我」等诉求的句子放行云端 AI；`TaskPendingDefaults` 与 `ChatAgentLocalWriteAdapter` 统一剥离标题首尾残留的强提醒指令词。

@@ -218,4 +218,39 @@ extension Transaction {
     func netExpenseAmount(refunded: Decimal) -> Decimal {
         RefundNetting.net(gross: amountAsDecimal, refunded: refunded)
     }
+
+    /// 判断交易是否命中某分类的统计/明细归属（排除对账调整；退款笔按 statisticsType = .expense 归入原消费分类）
+    func matchesStatisticsCategory(_ target: Category) -> Bool {
+        guard !isReconciliationAdjustment else { return false }
+        guard statisticsType == target.transactionType else { return false }
+        guard let txCategory = category else { return false }
+        if target.isTopLevel {
+            return txCategory.id == target.id || txCategory.parentId == target.id
+        }
+        return txCategory.id == target.id
+    }
+}
+
+extension Sequence where Element == Transaction {
+    /// 统计口径收支汇总（排除对账调整；退款笔以负支出冲减支出侧，不计入收入）
+    func statisticsTotals() -> (expense: Decimal, income: Decimal) {
+        var expense: Decimal = 0
+        var income: Decimal = 0
+        for tx in self where !tx.isReconciliationAdjustment {
+            if tx.statisticsType == .expense {
+                expense += tx.statisticsAmount
+            } else {
+                income += tx.statisticsAmount
+            }
+        }
+        return (expense, income)
+    }
+
+    /// 单一分类下（同属支出类或收入类）的统计口径净总额（排除对账调整；退款笔负冲）
+    func categoryStatisticsTotal() -> Decimal {
+        reduce(Decimal(0)) { sum, tx in
+            guard !tx.isReconciliationAdjustment else { return sum }
+            return sum + tx.statisticsAmount
+        }
+    }
 }

@@ -236,10 +236,14 @@ struct BudgetCategoryDetailSheet: View {
                 .font(.holoCaption)
                 .foregroundColor(.holoTextSecondary)
             Spacer()
-            if net != 0 {
+            if net > 0 {
                 Text("-\(NumberFormatter.currency.string(from: NSDecimalNumber(decimal: net)) ?? "")")
                     .font(.system(size: 12))
                     .foregroundColor(.holoToolError)
+            } else if net < 0 {
+                Text(String(localized: "退 \(NumberFormatter.currency.string(from: NSDecimalNumber(decimal: -net)) ?? "")"))
+                    .font(.system(size: 12))
+                    .foregroundColor(.holoSuccess)
             }
         }
         .padding(.horizontal, HoloSpacing.xs)

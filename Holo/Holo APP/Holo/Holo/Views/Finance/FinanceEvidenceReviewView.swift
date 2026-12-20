@@ -361,7 +361,7 @@ struct FinanceEvidenceReviewView: View {
     private func comparisonInput(_ transaction: Transaction) -> CategoryComparisonInput {
         CategoryComparisonInput(
             categoryID: transaction.category?.id,
-            amount: transaction.amount.decimalValue
+            amount: transaction.statisticsAmount
         )
     }
 
@@ -387,11 +387,11 @@ struct FinanceEvidenceReviewView: View {
         errorMessage = nil
         do {
             FinanceRepository.shared.setup()
-            let current = try await FinanceRepository.shared.getTransactions(from: link.start, to: link.end)
+            let current = try await FinanceRepository.shared.getStatisticsTransactions(from: link.start, to: link.end)
             currentTransactions = filteredTransactions(current)
 
             if let baselineStart = link.baselineStart, let baselineEnd = link.baselineEnd {
-                let baseline = try await FinanceRepository.shared.getTransactions(from: baselineStart, to: baselineEnd)
+                let baseline = try await FinanceRepository.shared.getStatisticsTransactions(from: baselineStart, to: baselineEnd)
                 baselineTransactions = filteredTransactions(baseline)
             } else {
                 baselineTransactions = []
@@ -423,7 +423,7 @@ struct FinanceEvidenceReviewView: View {
     private func filteredTransactions(_ transactions: [Transaction]) -> [Transaction] {
         transactions
             .filter { transaction in
-                guard transaction.transactionType == .expense else { return false }
+                guard transaction.statisticsType == .expense else { return false }
                 guard let keyword = normalizedKeyword else { return true }
                 return searchableText(for: transaction).localizedCaseInsensitiveContains(keyword)
             }
@@ -442,7 +442,7 @@ struct FinanceEvidenceReviewView: View {
     }
 
     private func totalAmount(_ transactions: [Transaction]) -> Decimal {
-        transactions.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+        transactions.categoryStatisticsTotal()
     }
 
     private func currency(_ amount: Decimal) -> String {

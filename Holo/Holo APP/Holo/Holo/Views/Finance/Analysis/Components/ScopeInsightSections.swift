@@ -61,12 +61,9 @@ struct CategoryDrillDownPayload {
     let category: Category
     let transactions: [Transaction]
 
-    /// 一级分类入口：交易含直挂一级与全部二级（口径与旧流水联动 filter 一致）
+    /// 一级分类入口：交易含直挂一级与全部二级（统计口径：退款笔按负支出归入原分类，排除对账调整）
     static func top(_ category: Category, transactions: [Transaction]) -> CategoryDrillDownPayload {
-        let txns = transactions.filter { tx in
-            guard let c = tx.category else { return false }
-            return c.id == category.id || c.parentId == category.id
-        }
+        let txns = transactions.filter { $0.matchesStatisticsCategory(category) }
         return CategoryDrillDownPayload(category: category, transactions: txns)
     }
 }
@@ -180,7 +177,7 @@ struct ScopeCategoryDrillDownView: View {
     }
 
     private var totalAmount: Decimal {
-        payload.transactions.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+        payload.transactions.categoryStatisticsTotal()
     }
 
     // MARK: 二级科目构成（静态展示）
@@ -256,9 +253,8 @@ struct ScopeCategoryDrillDownView: View {
         }
         cachedDayGroups = grouped.keys.sorted(by: >).compactMap { date in
             guard let dayTxns = grouped[date], !dayTxns.isEmpty else { return nil }
-            let expense = dayTxns.filter { $0.statisticsType == .expense }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            let income = dayTxns.filter { $0.statisticsType == .income }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            return (date: date, label: Self.dayHeaderFormatter.string(from: date), expense: expense, income: income, items: dayTxns)
+            let totals = dayTxns.statisticsTotals()
+            return (date: date, label: Self.dayHeaderFormatter.string(from: date), expense: totals.expense, income: totals.income, items: dayTxns)
         }
         let expenseIDs = payload.transactions.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
         cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
@@ -313,6 +309,13 @@ struct ScopeCategoryDrillDownView: View {
                     .font(.system(size: 12))
                     .monospacedDigit()
                     .foregroundColor(.holoToolError)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            } else if expense < 0 {
+                Text(String(localized: "退 \(NumberFormatter.compactCurrency(-expense))"))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundColor(.holoSuccess)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
