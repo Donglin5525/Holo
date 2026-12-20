@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html data-zcode-design lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holo 财务 · 标签与对象：统计、管理页、截图记账三处调整（2026-12-19 原型）</title>
+<style>
+  :root {
+    /* 展示台（画板外的底台与说明） */
+    --board-bg: #F3EFE7;
+    --board-card: #FAF7F1;
+    --board-border: #E4DDD0;
+    --board-ink: #26231F;
+    --board-muted: #6C655C;
+    /* App 财务工具页纸本调色（Holo Tool 色板） */
+    --tool-bg: #FDFCF8;
+    --tool-surface: #FFFFFF;
+    --tool-border: #E9E4DA;
+    --tool-inset: #F7F1EA;
+    --tool-text: #333333;
+    --tool-text-secondary: #6E6E6E;
+    --primary: #F46D38;
+    --action: #EA580C;
+    --action-tint: rgba(234, 88, 12, 0.08);
+    --primary-tint: rgba(244, 109, 56, 0.08);
+    --primary-stroke: rgba(244, 109, 56, 0.38);
+    --error: #C9483B;
+    /* 构成图色板（与类别页同一套） */
+    --c1: #DB6A3A; --c2: #40546B; --c3: #CF9F45; --c4: #93799F; --c5: #5E9C98; --c6: #C2847A;
+    --c-stone: #BDB5A8;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --font-serif: "New York", "Iowan Old Style", Georgia, "Songti SC", serif;
+    --space-page: 18px;
+    --radius-sm: 8px;
+    --radius-phone: 44px;
+    --motion-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    --phone-bezel: #1E1C1A;
+    --phone-shadow: 0 24px 60px rgba(34, 26, 18, 0.14), 0 4px 16px rgba(34, 26, 18, 0.06);
+  }
+
+  [data-theme="dark"] {
+    --board-bg: #141416; --board-card: #1C1C1F; --board-border: #2C2C30; --board-ink: #F3EFE8; --board-muted: #9E9990;
+    --tool-bg: #0E0E10; --tool-surface: #2C2C2E; --tool-border: #48484A; --tool-inset: #3A3A3C;
+    --tool-text: #F5F5F5; --tool-text-secondary: #A8A8A8;
+    --primary-tint: rgba(244, 109, 56, 0.14); --primary-stroke: rgba(244, 109, 56, 0.45);
+    --action: #FF8A5C; --action-tint: rgba(255, 138, 92, 0.14);
+    --error: #E8776A;
+    --c1: #F08A5B; --c2: #8FA8C4; --c3: #E2B866; --c4: #B9A0C6; --c5: #86C2BE; --c6: #D9A39A;
+    --c-stone: #7A746C;
+    --phone-bezel: #050506;
+    --phone-shadow: 0 26px 64px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+  [hidden] { display: none !important; }
+  body { font-family: var(--font-sans); background: var(--board-bg); color: var(--board-ink); line-height: 1.5; transition: background var(--motion-fast), color var(--motion-fast); }
+  button { font-family: inherit; line-height: inherit; cursor: pointer; }
+  .num { font-variant-numeric: tabular-nums; }
+  .ico { width: 1em; height: 1em; display: inline-block; vertical-align: -0.14em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ===== 展示台页头 ===== */
+  .studio-header { max-width: 1360px; margin: 0 auto; padding: 28px 28px 18px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--board-border); }
+  .studio-title { font-family: var(--font-serif); font-size: 26px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; }
+  .studio-sub { margin-top: 6px; font-size: 14px; color: var(--board-muted); max-width: 760px; }
+  .studio-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .studio-nav a { font-size: 13px; color: var(--board-ink); text-decoration: none; padding: 5px 11px; border: 0.5px solid var(--board-border); border-radius: 999px; background: var(--board-card); }
+  .studio-nav a:hover { border-color: var(--board-muted); }
+  .group, .decisions { scroll-margin-top: 16px; }
+  .theme-toggle { display: inline-flex; padding: 3px; background: var(--board-card); border: 1px solid var(--board-border); border-radius: 10px; gap: 2px; }
+  .theme-toggle button { border: 0.5px solid transparent; background: transparent; color: var(--board-muted); font-size: 13px; padding: 6px 12px; border-radius: 7px; }
+  .theme-toggle button.active { background: var(--tool-surface); color: var(--tool-text); border-color: var(--tool-border); font-weight: 600; }
+
+  .group { max-width: 1360px; margin: 0 auto; padding: 30px 28px 6px; }
+  .group + .group { border-top: 1px solid var(--board-border); }
+  .group-head { margin-bottom: 20px; }
+  .group-kicker { font-size: 13px; font-weight: 600; color: var(--board-muted); letter-spacing: 0.04em; }
+  .group-title { font-family: var(--font-serif); font-size: 21px; font-weight: 600; margin-top: 4px; }
+  .group-desc { margin-top: 8px; font-size: 14.5px; color: var(--board-muted); max-width: 860px; }
+
+  .stage { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; align-items: start; }
+  @media (max-width: 1320px) { .stage { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } .group, .studio-header { padding-left: 16px; padding-right: 16px; } }
+
+  .board { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .board-cap { width: 100%; padding: 14px 16px; background: var(--board-card); border: 1px solid var(--board-border); border-radius: 14px; }
+  .board-name { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .board-tag { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .board-tag.new { background: var(--primary-tint); color: var(--board-ink); border: 0.5px solid var(--primary-stroke); }
+  .board-tag.old { color: var(--board-muted); border: 0.5px solid var(--board-border); }
+  .board-tag.rec { background: var(--board-ink); color: var(--board-bg); border: 0.5px solid var(--board-ink); }
+  .board-tag.alt { color: var(--board-ink); border: 0.5px solid var(--board-border); }
+  .board-note { margin-top: 6px; font-size: 14px; color: var(--board-muted); line-height: 1.6; }
+  .board-note b { color: var(--board-ink); font-weight: 600; }
+  .board-note ul { margin: 6px 0 0 18px; }
+  .board-note li { margin-top: 3px; }
+  .try { display: inline-block; margin-top: 8px; font-size: 13px; color: var(--board-ink); background: var(--board-bg); border: 1px dashed var(--board-border); border-radius: 8px; padding: 4px 10px; }
+
+  @media (max-width: 440px) { .phone-shell { zoom: 0.86; } }
+
+  /* ===== 手机壳 ===== */
+  .phone-shell { width: 390px; max-width: 100%; background: var(--phone-bezel); border-radius: var(--radius-phone); padding: 10px; box-shadow: var(--phone-shadow); }
+  .phone-screen { position: relative; height: 790px; background: var(--tool-bg); color: var(--tool-text); border-radius: 35px; overflow: hidden; }
+  .scr { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--tool-bg); }
+  .scr.push { box-shadow: -12px 0 28px rgba(0, 0, 0, 0.10); }
+
+  .statusbar { height: 46px; padding: 14px 26px 0; display: flex; align-items: center; justify-content: space-between; flex: none; position: relative; }
+  .sb-time { font-size: 14px; font-weight: 600; }
+  .sb-island { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: 104px; height: 28px; border-radius: 18px; background: #0B0B0C; }
+  .sb-icons { display: flex; align-items: center; gap: 5px; }
+
+  /* ===== 统计页骨架 ===== */
+  .nav { height: 46px; padding: 4px 12px 2px; display: flex; align-items: center; justify-content: space-between; flex: none; }
+  .nav-btn { width: 36px; height: 36px; border-radius: 50%; background: var(--tool-surface); border: 0.5px solid var(--tool-border); display: inline-flex; align-items: center; justify-content: center; color: var(--tool-text); font-size: 16px; }
+  .date-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--tool-surface); border: 0.5px solid var(--tool-border); font-size: 13px; font-weight: 600; color: var(--tool-text); }
+  .date-pill .ico { color: var(--tool-text-secondary); font-size: 11px; }
+  .tabs { display: grid; grid-template-columns: repeat(6, 1fr); padding: 2px 14px 0; flex: none; }
+  .tab { position: relative; text-align: center; padding: 9px 0 10px; font-size: 13.5px; font-weight: 500; color: var(--tool-text-secondary); user-select: none; }
+  .tab.active { color: var(--tool-text); font-weight: 600; }
+  .tab.active::after { content: ""; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 28px; height: 2px; border-radius: 999px; background: var(--primary); }
+  .hairline { height: 0.5px; background: var(--tool-border); width: 100%; flex: none; }
+  .scroll { flex: 1; overflow-y: auto; padding: 0 var(--space-page) 28px; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+
+  .seg { display: inline-flex; align-items: center; padding: 2.5px; background: var(--tool-inset); border-radius: 8px; gap: 1px; }
+  .filter-row { display: flex; align-items: center; padding: 14px 0 6px; }
+
+  .sec-head { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 0 10px; }
+  .sec-title { font-size: 15px; font-weight: 600; }
+  .sec-sub { font-size: 12px; color: var(--tool-text-secondary); }
+  .hero-num { font-family: var(--font-serif); font-size: 28px; font-weight: 600; line-height: 1.2; }
+  .cover-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--tool-text-secondary); }
+  .cover-legend .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .cover-bar { display: flex; gap: 2px; height: 10px; margin-top: 8px; }
+  .cover-bar span { height: 10px; border-radius: 5px; }
+  .cover-bar .on { background: var(--tool-text); }
+  .cover-bar .off { background: var(--tool-inset); border: 0.5px solid var(--tool-border); }
+  .foot { margin-top: 8px; font-size: 12px; color: var(--tool-text-secondary); }
+
+  /* 构成列表行（与类别页图例行同一规格） */
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 0; border: 0; background: transparent; color: var(--tool-text); text-align: left; }
+  .ava { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; flex: none; }
+  .row .main { display: block; flex: 1; min-width: 0; }
+  .row .l1 { display: flex; align-items: baseline; gap: 6px; }
+  .row .name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .cnt { font-size: 12px; color: var(--tool-text-secondary); }
+  .row .amt { margin-left: auto; font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .row .l2 { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .row .track { flex: 1; height: 3px; border-radius: 2px; background: var(--tool-inset); overflow: hidden; }
+  .row .track i { display: block; height: 3px; border-radius: 2px; }
+  .row .pct { font-size: 12px; color: var(--tool-text-secondary); min-width: 34px; text-align: right; }
+  .row.untagged .ava { background: transparent; border: 1px dashed var(--tool-border); color: var(--tool-text-secondary); font-size: 15px; }
+  .row.untagged .name { color: var(--tool-text-secondary); }
+  .row.untagged .track i { background: var(--c-stone); }
+  .row .chev { color: var(--tool-text-secondary); font-size: 12px; margin-left: 2px; }
+  .div44 { height: 0.5px; background: var(--tool-border); margin-left: 44px; }
+
+  /* 明细页（推入） */
+  .subnav { height: 46px; padding: 4px 12px 2px; display: flex; align-items: center; justify-content: space-between; flex: none; }
+  .subnav .title { font-size: 16px; font-weight: 600; }
+  .subnav .back { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--action); font-size: 14px; padding: 6px 4px; }
+  .subnav .edit { border: 0; background: transparent; color: var(--tool-text); font-size: 15px; padding: 6px 4px; }
+  .subnav .del { border: 0; background: transparent; color: var(--error); font-size: 15px; padding: 6px 4px; }
+  .range-line { display: flex; justify-content: center; padding: 6px 0 2px; }
+  .detail-hero { padding: 18px 0 16px; }
+  .detail-hero .lab { font-size: 12px; color: var(--tool-text-secondary); }
+  .detail-hero .big { font-family: var(--font-serif); font-size: 34px; font-weight: 700; line-height: 1.25; }
+  .detail-hero .meta { display: flex; gap: 14px; margin-top: 4px; font-size: 12.5px; color: var(--tool-text-secondary); }
+  .bars6 { display: flex; align-items: flex-end; gap: 12px; height: 92px; margin-top: 8px; border-bottom: 0.5px solid var(--tool-border); }
+  .bars6 div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; }
+  .bars6 i { display: block; width: 100%; max-width: 24px; border-radius: 3px; background: color-mix(in srgb, var(--tool-text) 22%, transparent); }
+  .bars6 .cur i { background: var(--primary); }
+  .bars6 b { font-weight: 400; font-size: 12px; color: var(--tool-text-secondary); }
+  .list-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 0 4px; font-size: 13px; font-weight: 600; color: var(--tool-text-secondary); }
+  .list-head .link { display: inline-flex; align-items: center; gap: 3px; border: 0; background: transparent; color: var(--action); font-size: 13px; }
+  .day { display: flex; justify-content: space-between; padding: 14px 0 6px; font-size: 12px; color: var(--tool-text-secondary); }
+  .tx { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 0.5px solid var(--tool-border); }
+  .tx .t { flex: 1; min-width: 0; }
+  .tx .n { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tx .s { font-size: 12px; color: var(--tool-text-secondary); margin-top: 2px; }
+  .tx .a { font-size: 15px; font-weight: 600; }
+  .tx .a.in { color: #4E8C64; }
+  .tip { margin-top: 12px; font-size: 13px; line-height: 1.6; color: var(--tool-text-secondary); background: var(--tool-inset); border-radius: var(--radius-sm); padding: 10px 12px; }
+  .tip b { color: var(--tool-text); font-weight: 600; }
+
+  /* ===== 类别页：环形图 / 换尺子菜单 ===== */
+  .stage.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sec-head { position: relative; }
+  .sec-head-l { display: inline-flex; align-items: center; gap: 8px; }
+  .ruler-btn { display: inline-flex; align-items: center; gap: 3px; border: 0; background: transparent; color: var(--tool-text-secondary); font-family: var(--font-sans); font-size: 12px; font-weight: 500; padding: 4px 2px; }
+  .ruler-btn .ico { font-size: 10px; }
+  .ruler-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; min-width: 136px; padding: 6px; background: var(--tool-surface); border: 0.5px solid var(--tool-border); border-radius: 12px; }
+  .ruler-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; border: 0; background: transparent; color: var(--tool-text); font-family: var(--font-sans); font-size: 14px; padding: 9px 10px; border-radius: 8px; text-align: left; }
+  .ruler-item.on { font-weight: 600; background: var(--tool-inset); }
+  .ruler-check { color: var(--action); font-size: 12px; }
+  .donut-wrap { position: relative; width: 170px; height: 170px; margin: 12px auto 6px; }
+  .donut { width: 170px; height: 170px; display: block; }
+  .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+  .dc-label { font-size: 12px; color: var(--tool-text-secondary); }
+  .dc-value { font-family: var(--font-serif); font-size: 22px; font-weight: 600; line-height: 1.25; }
+  .dc-sub { font-size: 12px; color: var(--tool-text-secondary); }
+  .donut-hint { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--tool-text-secondary); margin-top: 4px; }
+  .chip-amt { font-size: 12px; color: var(--tool-text-secondary); margin-left: 3px; }
+  .chip.sel .chip-amt { color: inherit; opacity: 0.85; }
+  .sec-sub { white-space: nowrap; }
+  .sec-link { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--tool-text-secondary); font-size: 12px; padding: 4px 0; }
+  .sec-link .ico { font-size: 10px; }
+  .ava-row { display: flex; gap: 16px; overflow-x: auto; padding: 4px 2px 14px; scrollbar-width: none; }
+  .ava-row::-webkit-scrollbar { display: none; }
+  .ava-item { display: flex; flex-direction: column; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--tool-text); padding: 0; flex: none; min-width: 64px; }
+  .ava-big { width: 48px; height: 48px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600; }
+  .ava-name { font-size: 13px; font-weight: 500; }
+  .ava-amt { font-size: 12px; color: var(--tool-text-secondary); }
+  /* ===== 筛选弹层 / 已生效筛选条 ===== */
+  .seg > * { border: 0.5px solid transparent; background: transparent; color: var(--tool-text-secondary); font-family: var(--font-sans); font-size: 12px; font-weight: 500; padding: 0 12px; height: 27px; border-radius: 6px; white-space: nowrap; display: inline-flex; align-items: center; transition: background-color var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast); }
+  .seg > .active { background: var(--tool-surface); color: var(--tool-text); border-color: var(--tool-border); font-weight: 600; }
+  .tabs .tab { background: none; border: 0; font-family: inherit; }
+  .tabs button.tab { cursor: pointer; }
+  .nav-btn.has-badge { position: relative; background: color-mix(in srgb, var(--primary) 9%, transparent); border-color: color-mix(in srgb, var(--primary) 34%, transparent); }
+  .nav-badge { position: absolute; top: -4px; right: -5px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 999px; background: var(--primary); color: #FFFFFF; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--tool-bg); }
+  .fbar { display: flex; align-items: center; gap: 6px; padding: 8px 12px 8px 16px; background: color-mix(in srgb, var(--tool-inset) 65%, transparent); border-bottom: 0.5px solid var(--tool-border); flex: none; }
+  .fbar-scroll { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+  .fbar-scroll::-webkit-scrollbar { display: none; }
+  .fchip { display: inline-flex; align-items: center; padding: 4px 6px 4px 0; border-radius: 999px; background: var(--tool-surface); border: 0.5px solid color-mix(in srgb, var(--action) 34%, transparent); white-space: nowrap; flex: none; }
+  .fchip-label { border: 0; background: transparent; color: var(--action); font-size: 12px; font-weight: 500; padding: 0 5px 0 10px; white-space: nowrap; }
+  .fchip-x { border: 0; background: color-mix(in srgb, var(--action) 12%, transparent); color: var(--action); width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 8.5px; }
+  .fclear { border: 0; background: transparent; color: var(--tool-text-secondary); font-size: 12px; font-weight: 500; padding: 4px; flex: none; }
+  .fsheet { position: absolute; left: 0; right: 0; bottom: 0; height: 87%; display: flex; flex-direction: column; background: var(--tool-bg); border-radius: 24px 24px 0 0; box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.16); }
+  .fs-grab { width: 36px; height: 5px; border-radius: 3px; background: var(--tool-border); margin: 8px auto 0; flex: none; }
+  .fs-head { display: flex; align-items: center; justify-content: space-between; padding: 10px var(--space-page) 12px; flex: none; }
+  .fs-title { font-size: 16px; font-weight: 600; }
+  .fs-close { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--tool-inset); color: var(--tool-text-secondary); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+  .fs-body { flex: 1; overflow-y: auto; padding: 0 var(--space-page) 12px; scrollbar-width: none; }
+  .fs-body::-webkit-scrollbar { display: none; }
+  .fdim { padding: 14px 0 8px; }
+  .fdim + .fdim { border-top: 0.5px solid var(--tool-border); }
+  .fdim-head { display: flex; align-items: center; justify-content: space-between; }
+  .fdim-title { font-size: 14px; font-weight: 600; }
+  .fseg { display: inline-flex; padding: 2px; background: var(--tool-inset); border-radius: 9px; gap: 2px; }
+  .fseg button { border: 0.5px solid transparent; background: transparent; color: var(--tool-text-secondary); font-family: var(--font-sans); font-size: 12px; padding: 5px 11px; border-radius: 7px; white-space: nowrap; }
+  .fseg button.active { background: var(--tool-surface); color: var(--tool-text); border-color: var(--tool-border); font-weight: 600; }
+  .fdim-sub { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+  .fdim-desc { font-size: 12px; line-height: 1.5; color: var(--tool-text-secondary); }
+  .fsel { border: 0; background: transparent; color: var(--tool-text-secondary); font-size: 12px; font-weight: 500; padding: 2px 0 2px 10px; white-space: nowrap; flex: none; }
+  .frows { margin-top: 4px; border-top: 0.5px solid var(--tool-border); }
+  .frow { display: flex; align-items: center; gap: 11px; width: 100%; padding: 12px 0; border: 0; border-bottom: 0.5px solid var(--tool-border); background: transparent; color: var(--tool-text); text-align: left; }
+  .fbox { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--tool-border); background: var(--tool-surface); display: inline-flex; align-items: center; justify-content: center; color: #FFFFFF; font-size: 11px; flex: none; }
+  .frow.on .fbox { background: var(--primary); border-color: var(--primary); }
+  .frow .n { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; }
+  .frow .a { font-size: 12.5px; color: var(--tool-text-secondary); }
+  .fchips { margin-top: 10px; gap: 8px; }
+  .fs-foot { display: flex; gap: 10px; padding: 12px var(--space-page) 22px; border-top: 0.5px solid var(--tool-border); background: var(--tool-bg); flex: none; }
+  .btn-ghost { width: 96px; height: 44px; border-radius: 12px; border: 0.5px solid var(--tool-border); background: var(--tool-surface); color: var(--tool-text); font-size: 14px; font-weight: 500; }
+  .btn-apply { flex: 1; height: 44px; border-radius: 12px; border: 0; background: var(--action); color: #FFFFFF; font-size: 14.5px; font-weight: 600; }
+
+  /* ===== 标签与对象 管理页 ===== */
+  .inline-nav { height: 46px; padding: 4px 16px 2px; display: flex; align-items: center; justify-content: space-between; flex: none; }
+  .inline-nav .title { font-size: 16px; font-weight: 600; }
+  .page-sub { font-size: 13px; line-height: 1.6; color: var(--tool-text-secondary); padding: 10px 0 6px; }
+  .mg-sec { padding-top: 14px; }
+  .mg-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 2px; }
+  .mg-title { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+  .mg-title .obj { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
+  .mg-title .ico { color: var(--tool-text-secondary); font-size: 14px; }
+  .text-btn { border: 0; background: transparent; color: var(--action); font-size: 13px; padding: 6px 0 6px 10px; }
+  .mg-hint { font-size: 12px; color: var(--tool-text-secondary); padding-bottom: 6px; }
+  .mg-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0; border: 0; border-bottom: 0.5px solid var(--tool-border); background: transparent; color: var(--tool-text); text-align: left; }
+  .mg-row .n { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mg-row .c { font-size: 13px; color: var(--tool-text-secondary); }
+  .mg-row .chev { color: var(--tool-text-secondary); font-size: 12px; }
+  .mg-row.static { cursor: default; }
+  .util { padding-top: 18px; }
+  .util-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 13px 0; border: 0; border-bottom: 0.5px solid var(--tool-border); background: transparent; color: var(--tool-text); text-align: left; }
+  .util-row .t { display: block; flex: 1; min-width: 0; font-size: 14.5px; }
+  .util-row .d { display: block; font-size: 12px; color: var(--tool-text-secondary); margin-top: 1px; }
+  .util-row .chev { color: var(--tool-text-secondary); font-size: 12px; }
+  .arch { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 4px; font-size: 13px; font-weight: 600; color: var(--tool-text-secondary); }
+
+  /* 现状标注 */
+  .mk { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--board-ink); color: var(--board-bg); font-size: 12px; font-weight: 700; flex: none; }
+  .old-nav-btn { border: 0; background: transparent; color: var(--tool-text); font-size: 14px; padding: 6px 0; }
+  .old-add { border: 0; background: transparent; color: var(--action); font-size: 13px; padding: 6px 0 6px 10px; }
+  .old-del { border: 0; background: transparent; color: var(--error); font-size: 12.5px; padding: 6px 0 6px 10px; }
+  .old-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 0.5px solid var(--tool-border); }
+  .old-row .t { flex: 1; min-width: 0; }
+  .old-row .n { font-size: 15px; font-weight: 500; }
+  .old-row .al { font-size: 12px; color: var(--tool-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .old-row .c { font-size: 13px; color: var(--tool-text-secondary); }
+  .old-row .more { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; color: var(--tool-text-secondary); font-size: 15px; }
+  .issues { margin: 8px 0 0; padding: 0; list-style: none; }
+  .issues li { display: flex; gap: 9px; font-size: 14px; line-height: 1.6; color: var(--board-muted); margin-top: 7px; }
+  .issues .mk { margin-top: 2px; }
+
+  /* ===== 编辑标签页 ===== */
+  .form { padding: 4px 0 12px; }
+  .f-block { padding: 14px 0 6px; }
+  .f-label { font-size: 12.5px; color: var(--tool-text-secondary); }
+  .f-help { font-size: 13px; line-height: 1.6; color: var(--tool-text-secondary); margin-top: 3px; }
+  .f-input { width: 100%; border: 0; border-bottom: 0.5px solid var(--tool-border); background: transparent; color: var(--tool-text); font-family: inherit; font-size: 16px; padding: 8px 0; outline: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: 999px; border: 0.6px solid var(--tool-border); background: transparent; color: var(--tool-text); font-size: 13px; white-space: nowrap; }
+  .chip .odot { width: 5px; height: 5px; border-radius: 50%; background: var(--tool-text-secondary); }
+  .chip.obj { border-color: color-mix(in srgb, var(--tool-text) 35%, transparent); }
+  .chip.sel { background: var(--tool-text); border-color: var(--tool-text); color: var(--tool-bg); }
+  .chip.sel .odot { background: var(--primary); }
+  .chip.dashed { color: var(--action); border: 0.8px dashed var(--action); background: var(--action-tint); }
+  .chip.dashed .odot { background: var(--action); }
+  .chip.compact { font-size: 12px; padding: 5px 9px; }
+  .chip .x { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: -4px -6px -4px 0; border: 0; border-radius: 50%; background: transparent; color: var(--tool-text-secondary); }
+  .chip .x::before { content: ""; position: absolute; inset: 3.5px; border-radius: 50%; background: var(--tool-inset); }
+  .chip .x .ico { position: relative; font-size: 9px; }
+  .archive-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 0; border: 0; border-bottom: 0.5px solid var(--tool-border); background: transparent; color: var(--tool-text); text-align: left; }
+  .archive-row .tt { flex: 1; min-width: 0; }
+  .archive-row .t { font-size: 14.5px; }
+  .archive-row .d { font-size: 12px; color: var(--tool-text-secondary); margin-top: 2px; }
+  .archive-row .chev { color: var(--tool-text-secondary); font-size: 12px; }
+  .bottom-bar { flex: none; padding: 10px var(--space-page) 22px; border-top: 0.5px solid var(--tool-border); background: var(--tool-bg); }
+  .primary-btn { width: 100%; height: 48px; border: 0; border-radius: 12px; background: var(--primary); color: #FFFFFF; font-size: 15.5px; font-weight: 600; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 20px 26px; background: var(--tool-surface); border-radius: 24px 24px 0 0; box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.14); }
+  .sheet h4 { font-size: 16px; font-weight: 600; }
+  .sheet p { margin-top: 6px; font-size: 14px; line-height: 1.6; color: var(--tool-text-secondary); }
+  .sheet .acts { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+  .sheet .acts button { height: 46px; border-radius: 12px; border: 0; font-size: 15px; font-weight: 600; background: var(--tool-bg); color: var(--tool-text); }
+  .sheet .acts .danger { background: var(--error); color: #FFFFFF; }
+  .scrim { position: absolute; inset: 0; background: rgba(20, 16, 12, 0.38); }
+
+  /* ===== 截图记账确认卡 ===== */
+  .rv-wrap { padding: 14px var(--space-page) 28px; }
+  .rv-card { background: var(--tool-surface); border: 0.5px solid var(--tool-border); border-radius: 18px; padding: 18px 18px 16px; }
+  .rv-thumb-row { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; }
+  .rv-thumb { width: 44px; height: 44px; border-radius: 9px; background: var(--tool-inset); display: inline-flex; align-items: center; justify-content: center; color: var(--tool-text-secondary); font-size: 18px; }
+  .rv-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+  .rv-switch { width: 44px; height: 26px; border-radius: 13px; background: var(--primary); position: relative; }
+  .rv-switch::after { content: ""; position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+  .rv-amt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .rv-amt { display: flex; align-items: baseline; gap: 3px; }
+  .rv-amt .cur { font-family: var(--font-serif); font-size: 22px; font-weight: 700; }
+  .rv-amt .v { font-family: var(--font-serif); font-size: 34px; font-weight: 700; line-height: 1.2; }
+  .rv-dir { display: inline-flex; padding: 2.5px; background: var(--tool-inset); border-radius: 8px; gap: 1px; }
+  .rv-dir span { font-size: 12px; padding: 0 12px; height: 27px; display: inline-flex; align-items: center; border-radius: 6px; color: var(--tool-text-secondary); border: 0.5px solid transparent; }
+  .rv-dir .on { background: var(--tool-bg); color: var(--tool-text); border-color: var(--tool-border); font-weight: 600; }
+  .rv-name { display: flex; align-items: center; gap: 10px; padding: 10px 0 8px; border-bottom: 0.5px solid var(--tool-border); font-size: 16px; }
+  .rv-name .k { font-size: 15px; color: var(--tool-text-secondary); }
+  .rv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; padding: 14px 0 4px; }
+  .rv-grid .top { font-size: 12px; color: var(--tool-text-secondary); }
+  .rv-grid .val { font-size: 15px; margin-top: 3px; }
+  .rv-grid .val .ico { color: var(--tool-text-secondary); font-size: 11px; margin-left: 3px; }
+  .rv-tag { padding: 10px 0 2px; border-top: 0.5px solid var(--tool-border); margin-top: 8px; }
+  .rv-tag-h { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--tool-text-secondary); }
+  .rv-tag-h .hint { color: var(--tool-text-secondary); }
+  .warn { display: flex; gap: 8px; margin-top: 14px; font-size: 13px; line-height: 1.6; color: var(--tool-text); background: color-mix(in srgb, var(--error) 9%, transparent); border-radius: var(--radius-sm); padding: 10px 12px; }
+  .ok { display: flex; gap: 8px; margin-top: 14px; font-size: 13px; line-height: 1.6; color: var(--tool-text); background: var(--tool-inset); border-radius: var(--radius-sm); padding: 10px 12px; }
+  .swatch { width: 14px; height: 14px; border-radius: 50%; flex: none; margin-top: 3px; }
+  .warn > span:last-child, .ok > span:last-child { flex: 1; }
+  .warn b, .ok b { font-weight: 600; }
+  .board-cap.flash { outline: 3px solid var(--primary-stroke); outline-offset: 3px; }
+  .toast { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); background: var(--tool-text); color: var(--tool-bg); font-size: 13.5px; padding: 9px 16px; border-radius: 999px; white-space: nowrap; }
+  .swatch.red { background: var(--error); }
+  .swatch.ink { background: var(--tool-text); }
+
+  /* ===== 拍板点 ===== */
+  .decisions { max-width: 1360px; margin: 0 auto; padding: 30px 28px 60px; border-top: 1px solid var(--board-border); }
+  .decisions ol { list-style: none; counter-reset: d; margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 860px) { .decisions ol { grid-template-columns: minmax(0, 1fr); } }
+  .decisions li { counter-increment: d; background: var(--board-card); border: 1px solid var(--board-border); border-radius: 14px; padding: 16px 18px 16px 52px; position: relative; font-size: 14.5px; line-height: 1.65; color: var(--board-muted); }
+  .decisions li::before { content: counter(d); position: absolute; left: 18px; top: 16px; width: 22px; height: 22px; border-radius: 50%; background: var(--board-ink); color: var(--board-bg); font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+  .decisions li:first-child { grid-column: 1 / -1; }
+  .decisions li b { display: block; color: var(--board-ink); font-weight: 600; margin-bottom: 2px; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-left" viewBox="0 0 16 16"><path d="M10 3.5 5.5 8 10 12.5"/></symbol>
+  <symbol id="i-right" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M4 6.5 8 10.5 12 6.5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2.5 5h11M4.5 8h7M6.5 11h3"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 16 16"><path d="M2.5 7.6V3.1c0-.35.28-.62.62-.62h4.5c.17 0 .33.07.45.19l5.65 5.65a.62.62 0 0 1 0 .88l-4.5 4.5a.62.62 0 0 1-.88 0L2.69 7.99a.62.62 0 0 1-.19-.39Z"/><circle cx="5.4" cy="5.4" r="1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></symbol>
+  <symbol id="i-image" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1.6"/><path d="M2.8 11.2 6.4 8l3 2.6 1.9-1.6 2.2 2"/><circle cx="10.6" cy="6" r="1"/></symbol>
+</svg>
+
+<header class="studio-header">
+  <div>
+    <div class="studio-title">标签与对象 · 三处调整</div>
+    <div class="studio-sub">Holo 财务模块 · 2026-12-19 · 演示数据均为虚构。第三组已实现，供对照验收；前两组待拍板后落地。</div>
+  </div>
+  <nav class="studio-nav" aria-label="页面导航">
+    <a href="#g1">① 统计页</a>
+    <a href="#g2">② 标签与对象页</a>
+    <a href="#g3">③ 截图记账确认页</a>
+    <a href="#dct">拍板点</a>
+  </nav>
+  <div class="theme-toggle" role="group" aria-label="外观切换">
+    <button type="button" class="active" data-theme-btn="light">浅色</button>
+    <button type="button" data-theme-btn="dark">深色</button>
+  </div>
+</header>
+
+<main>
+
+<section class="group" id="g1">
+  <div class="group-head">
+    <div class="group-kicker">第一组 · 对应「统计分类要加上标签和对象」</div>
+    <div class="group-title">统计页：筛选加上标签，标签页去掉那排切换</div>
+    <div class="group-desc">「标签」页签<b>保留</b>，页内不再放那排切换，两段就叫「对象」和「标签」；右上角的筛选按你指的位置加上「对象」「标签」两个条件，选了之后所有页签都只算符合条件的账。原型里「类别」「标签」两个页签可以点，其余页签没画内容。</div>
+  </div>
+  <div class="stage">
+    <figure class="board" data-stats data-layout="stack"></figure>
+    <figure class="board" data-stats data-layout="avatars"></figure>
+    <figure class="board" data-stats data-layout="stack" data-sheet></figure>
+    <figure class="board" data-stats data-layout="stack" data-filter="mom"></figure>
+    <figure class="board" data-stats data-layout="stack" data-open="detail"></figure>
+  </div>
+</section>
+
+<section class="group" id="g2">
+  <div class="group-head">
+    <div class="group-kicker">第二组 · 对应「对象和标签的页面看不明白、点了没法编辑」</div>
+    <div class="group-title">「标签与对象」页：点一行就是编辑，术语都配一句人话</div>
+    <div class="group-desc">病根是主次放反了：点一行是去看统计，编辑却藏在右边一个灰色小图标里。改法：<b>点一行 = 进入编辑页</b>（不再是弹窗）；「对象」「标签」各配一句解释；「识别词」挪进编辑页；「分组」收到页面下方。分组名沿用东林的叫法「对象」「标签」。</div>
+  </div>
+  <div class="stage">
+    <figure class="board">
+      <div class="board-cap">
+        <div class="board-name">⑥ 现在的「标签与对象」页 <span class="board-tag old">现状</span></div>
+        <ul class="issues">
+          <li><span class="mk">1</span><span>「对象」两个字没有任何解释，第一次看不知道指什么。</span></li>
+          <li><span class="mk">2</span><span>页面叫「标签与对象」，里面又有一组叫「标签」，同一个词两个意思。</span></li>
+          <li><span class="mk">3</span><span>「识别词」是什么、有什么用，没说。</span></li>
+          <li><span class="mk">4</span><span>点一行标签是去看统计，不是编辑；真正的编辑藏在右边的灰色「···」里。</span></li>
+          <li><span class="mk">5</span><span>「+ 分组」「删组」是用不太到的进阶功能，却占着最显眼的位置。</span></li>
+        </ul>
+      </div>
+      <div class="phone-shell"><div class="phone-screen">
+        <section class="scr">
+          <div class="statusbar" aria-hidden="true"><span class="sb-time num">9:41</span><span class="sb-island"></span><span class="sb-icons" data-sb></span></div>
+          <div class="inline-nav"><span class="title">标签与对象 <span class="mk">2</span></span><span class="old-nav-btn">+ 分组 <span class="mk">5</span></span></div>
+          <div class="scroll" style="padding-top:14px">
+            <div class="mg-head"><span class="mg-title">对象 <span class="mk">1</span></span><span class="old-add">+ 添加</span></div>
+            <div class="old-row"><div class="t"><div class="n">妈妈</div><div class="al">识别词：老妈 <span class="mk">3</span></div></div><span class="c num">12 笔</span><span class="more">··· <span class="mk">4</span></span></div>
+            <div class="old-row"><div class="t"><div class="n">孩子</div></div><span class="c num">8 笔</span><span class="more">···</span></div>
+            <div class="mg-head" style="padding-top:14px"><span class="mg-title">标签 <span class="mk">2</span></span><span class="old-add">+ 添加</span></div>
+            <div class="old-row"><div class="t"><div class="n">星巴克</div><div class="al">识别词：Starbucks</div></div><span class="c num">15 笔</span><span class="more">···</span></div>
+            <div class="old-row"><div class="t"><div class="n">出差</div></div><span class="c num">6 笔</span><span class="more">···</span></div>
+            <div class="util">
+              <div class="util-row"><span class="t">从旧账单整理常用标签</span><span class="chev">›</span></div>
+              <div class="util-row"><span class="t">合并重复标签</span><span class="chev">›</span></div>
+            </div>
+          </div>
+        </section>
+      </div></div>
+    </figure>
+
+    <figure class="board" data-mgmt></figure>
+    <figure class="board" data-mgmt data-open="sbux"></figure>
+  </div>
+</section>
+
+<section class="group" id="g3">
+  <div class="group-head">
+    <div class="group-kicker">第三组 · 对应「自动记账不要默认带标签」</div>
+    <div class="group-title">截图记账确认页：标签只提示不自动带</div>
+    <div class="group-desc">这一组<b>已经实现</b>（构建与单测已过），画在这里方便对照验收。账单识别出来的标签不再自动勾上，改为虚线摆在标签区，点哪个带哪个；不点，这笔账就不带标签。补充一个事实：截图后「不经确认直接入账」的通道目前总开关是关着的，这次也同步改成不带标签，防止将来一开闸就复发。</div>
+  </div>
+  <div class="stage">
+    <figure class="board" data-review="before"></figure>
+    <figure class="board" data-review="after"></figure>
+  </div>
+</section>
+
+</main>
+
+<section class="decisions" aria-labelledby="dct">
+  <div class="group-kicker">还需要东林定的几件事</div>
+  <div class="group-title" id="dct">看完原型，请逐条回复</div>
+  <ol>
+    <li><b>「标签」页里的两种排法选哪个</b>两段依次排（推荐，和这个页签现在的结构一样，改动最小）；或者「对象」做成头像横排、标签在下面排行。页签本身不动，两段的名字暂定「对象」「标签」，东林想到更好的再改。</li>
+    <li><b>排行条不用饼图</b>一笔账可以同时带好几个标签，饼图会把同一笔钱重复算进几块。改成排行条，占比统一按「本期总支出」算，并在段内说明。</li>
+    <li><b>筛选条件怎么组合</b>三个条件之间是「且」：选了项目「日本行」、又选对象「妈妈」，就只算既在项目里、又是花给妈妈的钱。同一个条件里多选是「或」。项目保持整行勾选，「对象」「标签」用点选胶囊并带本期金额。</li>
+    <li><b>点标签 = 进编辑页</b>编辑从弹窗改成推入的页面；要看某个标签下有哪些账，只在统计页看。管理页不再承担「看统计」。</li>
+    <li><b>账单导入要不要一起改</b>现在导入 CSV 账单时，也会按名称自动贴标签。你这次没点名它，我没动。按同样的道理它也可能贴错——要不要也改成不自动贴？</li>
+    <li><b>先做哪一个</b>建议顺序：筛选（你已指了位置，改动最小）→ 「标签」页去掉切换 → 第二组管理页（点标签进编辑页，现在最卡人的地方）。</li>
+  </ol>
+</section>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var ico = function (id) { return '<svg class="ico" aria-hidden="true"><use href="#i-' + id + '"></use></svg>'; };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var money = function (n) { return '¥' + n.toLocaleString('en-US'); };
+  var money2 = function (n) { return money(n) + '.00'; };
+
+  /* ---------- 外观切换 ---------- */
+  $$('[data-theme-btn]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.documentElement.dataset.theme = btn.dataset.themeBtn;
+      $$('[data-theme-btn]').forEach(function (b) { b.classList.toggle('active', b === btn); });
+    });
+  });
+
+  /* ---------- 公共零件 ---------- */
+  var SB_ICONS = '<svg width="18" height="11" viewBox="0 0 18 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="6" rx="1"/><rect x="10" y="2.5" width="3" height="8.5" rx="1"/><rect x="15" y="0" width="3" height="11" rx="1"/></svg><svg width="16" height="11" viewBox="0 0 16 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 4a9.5 9.5 0 0 1 13 0M4 6.8a6 6 0 0 1 8 0M6.5 9.4a2.4 2.4 0 0 1 3 0"/></svg><svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="8" rx="1.6" fill="currentColor"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".4"/></svg>';
+  $$('[data-sb]').forEach(function (el) { el.innerHTML = SB_ICONS; });
+  var STATUS = '<div class="statusbar" aria-hidden="true"><span class="sb-time num">9:41</span><span class="sb-island"></span><span class="sb-icons">' + SB_ICONS + '</span></div>';
+  var MONTHS = ['7月', '8月', '9月', '10月', '11月', '12月'];
+
+  function show(screen, name) {
+    $$('.scr', screen).forEach(function (s) { s.hidden = s.dataset.scr !== name; });
+  }
+  function toast(screen, text) {
+    var old = $('.toast', screen); if (old) old.remove();
+    var el = document.createElement('div');
+    el.className = 'toast'; el.setAttribute('role', 'status'); el.textContent = text;
+    screen.appendChild(el);
+    setTimeout(function () { el.remove(); }, 1600);
+  }
+
+  /* =====================================================================
+   * 第一组：不加页签的三个方向（换把尺子 / 顺流而下 / 看谁就筛谁）
+   * ===================================================================== */
+  // 演示账单（2026 年 12 月，虚构）：[日, 金额, 一级科目, 名称, 账户, 对象, 标签, 项目]
+  var RAW_TX = [
+    // 花给自己
+    [19, 38, '餐饮', '星巴克（国贸店）', '微信零钱', '自己', ['星巴克']],
+    [18, 41, '餐饮', '星巴克（国贸店）', '微信零钱', '自己', ['星巴克']],
+    [17, 45, '餐饮', '星巴克（望京店）', '微信零钱', '自己', ['星巴克']],
+    [16, 32, '交通', '高德打车', '微信零钱', '自己', ['打车']],
+    [16, 28, '交通', '滴滴出行', '支付宝', '自己', ['打车']],
+    [15, 126, '购物', '盒马鲜生', '微信零钱', '自己', ['买菜']],
+    [15, 88, '购物', '叮咚买菜', '微信零钱', '自己', ['买菜']],
+    [14, 74, '购物', '超市', '微信零钱', '自己', ['买菜']],
+    [14, 60, '餐饮', '午餐', '微信零钱', '自己', []],
+    [13, 1199, '购物', '跑鞋', '微信零钱', '自己', []],
+    [12, 299, '生活', '理发', '微信零钱', '自己', []],
+    [11, 181, '通讯', '手机话费', '支付宝', '自己', []],
+    [10, 199, '娱乐', '电影票', '支付宝', '自己', []],
+    [16, 1280, '交通', '高铁票 · 上海虹桥', '招商银行 · 1060', '自己', ['出差']],
+    [15, 860, '居住', '酒店 · 上海', '支付宝', '自己', ['出差']],
+    [14, 320, '交通', '打车去车站', '微信零钱', '自己', ['出差', '打车']],
+    [15, 58, '餐饮', '午餐 · 上海', '微信零钱', '自己', ['出差']],
+    [16, 45, '餐饮', '星巴克（虹桥站）', '微信零钱', '自己', ['出差', '星巴克']],
+    [9, 2400, '交通', '机票 · 东京', '招商银行 · 1060', '自己', ['旅行'], 'P1'],
+    [10, 860, '居住', '酒店 · 东京', '支付宝', '自己', ['旅行'], 'P1'],
+    [11, 420, '餐饮', '晚餐 · 筑地', '微信零钱', '自己', ['旅行'], 'P1'],
+    [12, 1500, '购物', '免税店', '招商银行 · 1060', '自己', ['旅行'], 'P1'],
+    // 花给妈妈
+    [18, 620, '购物', '给妈妈买羽绒服', '微信零钱', '妈妈', []],
+    [14, 280, '购物', '陪妈妈买菜', '微信零钱', '妈妈', ['买菜']],
+    [9, 1200, '医疗', '妈妈体检费', '招商银行 · 1060', '妈妈', []],
+    [3, 1440, '购物', '给妈妈的零花钱', '支付宝', '妈妈', []],
+    [5, 96, '购物', '给妈妈买水果', '微信零钱', '妈妈', ['买菜']],
+    [7, 380, '购物', '给妈妈买的护膝', '微信零钱', '妈妈', []],
+    [1, 200, '餐饮', '和妈妈吃饭', '微信零钱', '妈妈', []],
+    [11, 68, '餐饮', '陪妈妈吃早饭', '微信零钱', '妈妈', []],
+    [16, 156, '购物', '给妈妈买补品', '微信零钱', '妈妈', ['买菜']],
+    [20, 88, '交通', '送妈妈回家', '微信零钱', '妈妈', ['打车']],
+    [13, 320, '购物', '妈妈的围巾', '微信零钱', '妈妈', []],
+    [2, 45, '餐饮', '和妈妈喝咖啡', '微信零钱', '妈妈', ['星巴克']],
+    // 花给孩子
+    [17, 480, '购物', '孩子的冬装', '微信零钱', '孩子', []],
+    [12, 680, '购物', '给孩子带的手办', '招商银行 · 1060', '孩子', ['旅行'], 'P1'],
+    [12, 360, '教育', '孩子兴趣班', '招商银行 · 1060', '孩子', []],
+    [5, 1370, '教育', '孩子学费', '支付宝', '孩子', []],
+    [15, 220, '餐饮', '给孩子买零食', '微信零钱', '孩子', []],
+    [8, 168, '购物', '孩子的绘本', '微信零钱', '孩子', []],
+    [19, 300, '教育', '孩子的教材', '支付宝', '孩子', []],
+    [10, 52, '餐饮', '孩子的早餐', '微信零钱', '孩子', []],
+    // 花给爸妈
+    [15, 690, '购物', '给爸妈买按摩仪', '微信零钱', '爸妈', []],
+    [6, 240, '餐饮', '和爸妈吃饭', '微信零钱', '爸妈', []],
+    [13, 180, '购物', '给爸妈买菜', '微信零钱', '爸妈', ['买菜']],
+    [20, 399, '购物', '给爸妈买血压计', '支付宝', '爸妈', []],
+    // 没有标对象
+    [1, 4200, '居住', '12 月房租', '招商银行 · 1060', null, []],
+    [2, 286, '居住', '水电燃气', '支付宝', null, []],
+    [3, 210, '居住', '物业费', '微信零钱', null, []],
+    [4, 99, '通讯', '宽带', '支付宝', null, []],
+    [6, 260, '宠物', '猫粮', '微信零钱', null, ['猫咪']],
+    [9, 180, '宠物', '猫砂', '微信零钱', null, ['猫咪']],
+    [12, 420, '宠物', '猫咪疫苗', '微信零钱', null, ['猫咪']],
+    [18, 110, '餐饮', '晚餐', '微信零钱', null, []],
+    [17, 56, '餐饮', '午餐', '微信零钱', null, []],
+    [16, 48, '餐饮', '早餐', '微信零钱', null, []],
+    [15, 1380, '居住', '浴室五金', '招商银行 · 1060', null, [], 'P2'],
+    [10, 2650, '居住', '乳胶漆', '招商银行 · 1060', null, [], 'P2'],
+    [7, 880, '居住', '灯具', '支付宝', null, [], 'P2'],
+    [13, 36, '交通', '地铁充值', '支付宝', null, []],
+    [11, 320, '娱乐', '音乐会门票', '支付宝', null, []],
+    [20, 298, '购物', '日用洗护', '微信零钱', null, []],
+    [19, 76, '餐饮', '水果', '微信零钱', null, ['买菜']],
+    [8, 1500, '医疗', '洗牙', '招商银行 · 1060', null, []],
+    [5, 26, '餐饮', '瑞幸咖啡', '微信零钱', null, []],
+    [4, 328, '购物', '衬衫', '微信零钱', null, []],
+    [2, 79, '娱乐', '游戏充值', '支付宝', null, []]
+  ];
+  var TX = RAW_TX.map(function (r, i) {
+    return { id: i, day: r[0], amt: r[1], top: r[2], note: r[3], acct: r[4], obj: r[5], tags: r[6], proj: r[7] };
+  });
+  var PROJECTS = [{ id: 'P1', name: '日本行' }, { id: 'P2', name: '装修' }];
+  var OBJECTS = ['妈妈', '孩子', '自己', '爸妈'];
+  var TAG_NAMES = ['出差', '旅行', '买菜', '星巴克', '打车', '猫咪'];
+  var KIND_TITLE = { who: '对象', tag: '标签' };
+
+  // 筛选的三个条件。条件之间是「且」；同一条件里多选是「或」
+  var FDIMS = [
+    { key: 'proj', title: '项目', kind: 'rows',
+      desc: { include: '仅统计勾选项目内的消费，不含未挂项目的日常消费', exclude: '勾选的项目将从所有统计中排除，保留其余消费' },
+      prefix: { include: '仅看项目：', exclude: '排除项目：' },
+      options: PROJECTS.map(function (p) { return p.name; }),
+      valuesOf: function (t) { return t.proj ? [PROJECTS.filter(function (p) { return p.id === t.proj; })[0].name] : []; } },
+    { key: 'who', title: '对象', kind: 'chips', isObj: true,
+      desc: { include: '只统计标了这些对象的账', exclude: '把标了这些对象的账排除，看其余的花费' },
+      prefix: { include: '仅看对象：', exclude: '排除对象：' },
+      options: OBJECTS,
+      valuesOf: function (t) { return t.obj ? [t.obj] : []; } },
+    { key: 'tag', title: '标签', kind: 'chips',
+      desc: { include: '只统计带了这些标签的账', exclude: '把带这些标签的账排除，看其余的花费' },
+      prefix: { include: '仅看标签：', exclude: '排除标签：' },
+      options: TAG_NAMES,
+      valuesOf: function (t) { return t.tags; } }
+  ];
+  function emptyFilter() {
+    return { proj: { mode: 'include', ids: [] }, who: { mode: 'include', ids: [] }, tag: { mode: 'include', ids: [] } };
+  }
+  function cloneFilter(f) { return JSON.parse(JSON.stringify(f)); }
+  function applyFilter(f) {
+    return TX.filter(function (t) {
+      return FDIMS.every(function (d) {
+        var sel = f[d.key];
+        if (!sel.ids.length) { return true; }
+        var hit = d.valuesOf(t).some(function (v) { return sel.ids.indexOf(v) >= 0; });
+        return sel.mode === 'exclude' ? !hit : hit;
+      });
+    });
+  }
+  function activeCount(f) { return FDIMS.filter(function (d) { return f[d.key].ids.length > 0; }).length; }
+  function usage(dim, name) {
+    return TX.filter(function (t) { return dim.valuesOf(t).indexOf(name) >= 0; }).reduce(function (a, t) { return a + t.amt; }, 0);
+  }
+  function stats(txs) {
+    var s = { total: 0, count: txs.length, cat: {}, catN: {}, who: {}, whoN: {}, tag: {}, tagN: {}, whoCovered: 0, tagCovered: 0, whoNone: 0, tagNone: 0 };
+    txs.forEach(function (t) {
+      s.total += t.amt;
+      s.cat[t.top] = (s.cat[t.top] || 0) + t.amt; s.catN[t.top] = (s.catN[t.top] || 0) + 1;
+      if (t.obj) { s.who[t.obj] = (s.who[t.obj] || 0) + t.amt; s.whoN[t.obj] = (s.whoN[t.obj] || 0) + 1; s.whoCovered += t.amt; } else { s.whoNone += 1; }
+      if (t.tags.length) { s.tagCovered += t.amt; } else { s.tagNone += 1; }
+      t.tags.forEach(function (g) { s.tag[g] = (s.tag[g] || 0) + t.amt; s.tagN[g] = (s.tagN[g] || 0) + 1; });
+    });
+    return s;
+  }
+  function rank(map, counts, total, order) {
+    return Object.keys(map).sort(function (a, b) { return order ? order.indexOf(a) - order.indexOf(b) : map[b] - map[a]; })
+      .map(function (name, i) { return { name: name, amt: map[name], cnt: counts[name], pct: total ? Math.round(map[name] / total * 100) : 0, c: 'c' + (i % 6 + 1) }; });
+  }
+  function pctOf(part, total) { return total ? Math.round(part / total * 100) : 0; }
+  function compactMoney(n) { return n >= 10000 ? '¥' + (n / 10000).toFixed(2) + '万' : money(n); }
+
+  // 类别：占比不到 4% 的并成「其他」，前 6 类用色板、之后退石灰色（与 App 现状一致）
+  function catRows(s) {
+    var all = rank(s.cat, s.catN, s.total, null);
+    var big = all.filter(function (r) { return r.pct >= 4; });
+    var rest = all.filter(function (r) { return r.pct < 4; });
+    if (rest.length) {
+      var o = rest.reduce(function (a, r) { return { amt: a.amt + r.amt, cnt: a.cnt + r.cnt }; }, { amt: 0, cnt: 0 });
+      big.push({ name: '其他', amt: o.amt, cnt: o.cnt, pct: pctOf(o.amt, s.total) });
+    }
+    return big.map(function (r, i) { r.c = i < 6 ? 'c' + (i + 1) : 'c-stone'; r.ava = r.name.charAt(0); return r; });
+  }
+
+  // 列表行（与类别页图例行同一规格）
+  function legendRow(item, opt) {
+    var tint = 'background:color-mix(in srgb,var(--' + item.c + ') 13%,transparent);color:var(--tool-text);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--' + item.c + ') 70%,transparent)';
+    var ava = opt.untagged
+      ? '<span class="ava">' + ico('tag') + '</span>'
+      : '<span class="ava" style="' + tint + '">' + (item.ava || ico('tag')) + '</span>';
+    var inner = ava + '<span class="main"><span class="l1"><span class="name">' + esc(item.name) + '</span><span class="cnt num">' + item.cnt + ' 笔</span><span class="amt num">' + (opt.untagged ? '<span style="color:var(--tool-text-secondary);font-weight:500">' + money(item.amt) + '</span>' : money(item.amt)) + '</span></span>' +
+      '<span class="l2"><span class="track"><i style="width:' + item.pct + '%;' + (opt.untagged ? '' : 'background:var(--' + item.c + ')') + '"></i></span><span class="pct num">' + item.pct + '%</span></span></span>';
+    if (opt.detail) {
+      return '<button type="button" class="row' + (opt.untagged ? ' untagged' : '') + '" data-detail="' + opt.detail + '">' + inner + (opt.untagged ? '<span class="chev">' + ico('right') + '</span>' : '') + '</button>';
+    }
+    return '<div class="row static">' + inner + '</div>';
+  }
+  function joinRows(rows) { return rows.map(function (r) { return r.html; }).join('<div class="div44"></div>'); }
+
+  // 类别环形图（与 App 现状同款：环 + 中心衬线数字 + 底部轻提示）
+  function donutBlock(s) {
+    var rows = catRows(s), top = rows[0];
+    var r = 62, C = 2 * Math.PI * r, off = 0;
+    var segs = rows.map(function (row) {
+      var len = Math.max(row.pct / 100 * C - 2, 1);
+      var el = '<circle cx="85" cy="85" r="' + r + '" fill="none" stroke="var(--' + row.c + ')" stroke-width="18" stroke-dasharray="' + len.toFixed(2) + ' ' + (C - len).toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '" transform="rotate(-90 85 85)"></circle>';
+      off += row.pct / 100 * C;
+      return el;
+    }).join('');
+    return '<div class="donut-wrap"><svg class="donut" viewBox="0 0 170 170" role="img" aria-label="类别占比环形图">' + segs + '</svg>' +
+      '<div class="donut-center"><span class="dc-label">本期支出</span><span class="dc-value num">' + compactMoney(s.total) + '</span><span class="dc-sub num">共 ' + s.count + ' 笔</span></div></div>' +
+      '<div class="donut-hint"><span class="num">最大项：' + top.name + ' 占 ' + top.pct + '%</span><span>点击扇区看占比</span></div>';
+  }
+  function categoryList(s) {
+    return '<div style="margin-top:6px">' + joinRows(catRows(s).map(function (r) { return { html: legendRow(r, {}) }; })) + '</div>';
+  }
+
+  // 按人 / 按标签的排行数据（非互斥：占比按本期总支出算，用排行条不用饼图）
+  function rankParts(s, kind) {
+    var p = {};
+    if (kind === 'who') {
+      p.list = rank(s.who, s.whoN, s.total, null);
+      p.offAmt = s.total - s.whoCovered; p.offPct = pctOf(p.offAmt, s.total); p.onAmt = s.whoCovered; p.onPct = 100 - p.offPct;
+      p.onLabel = '标了对象';
+      p.offRow = { name: '没有标对象的账', amt: p.offAmt, cnt: s.whoNone, pct: p.offPct, c: 'c-stone' };
+      p.foot = '占比按本期总支出来算。一笔账同时标了几个对象时，会在每个对象里各算一次。';
+      p.optOf = function (r) { r.ava = r.name.charAt(0); return { html: legendRow(r, { detail: 'who:' + r.name }) }; };
+    } else {
+      p.list = rank(s.tag, s.tagN, s.total, null);
+      p.offAmt = s.total - s.tagCovered; p.offPct = pctOf(p.offAmt, s.total); p.onAmt = s.tagCovered; p.onPct = 100 - p.offPct;
+      p.onLabel = '至少带一个标签';
+      p.offRow = { name: '没有带标签的账', amt: p.offAmt, cnt: s.tagNone, pct: p.offPct, c: 'c-stone' };
+      p.foot = '占比按本期总支出来算。一笔账可以带多个标签，会在每个标签里各算一次，所以各行加起来会超过 100%。';
+      p.optOf = function (r) { return { html: legendRow(r, { detail: 'tag:' + r.name }) }; };
+    }
+    return p;
+  }
+
+  // 「标签」页里的一段：标题 + 右侧小结 + 进度条 + 说明 + 排行 + 「没有标」一行
+  function sectionBlock(s, kind) {
+    var p = rankParts(s, kind);
+    var rows = p.list.map(p.optOf);
+    var head = '<div class="sec-head"><span class="sec-title">' + KIND_TITLE[kind] + '</span><span class="sec-sub num">' + p.onLabel + ' ' + money(p.onAmt) + ' · ' + p.onPct + '%</span></div>' +
+      '<div class="cover-bar" role="img" aria-label="' + p.onLabel + ' ' + p.onPct + '%，没标 ' + p.offPct + '%"><span class="on" style="width:' + Math.max(p.onPct, 1) + '%"></span><span class="off" style="flex:1"></span></div>' +
+      '<div class="foot">' + p.foot + '</div>';
+    var body = rows.length
+      ? '<div style="margin-top:6px">' + joinRows(rows) + '</div>'
+      : '<div class="tip">这个范围内还没有标过「' + (kind === 'who' ? '对象' : '标签') + '」的账。</div>';
+    if (rows.length && p.offRow.cnt) { body += '<div class="hairline"></div>' + legendRow(p.offRow, { untagged: true, detail: kind + '-x' }); }
+    return head + body;
+  }
+
+  // 「对象」的另一种摆法：通常不多，横排一排头像
+  function avatarSection(s) {
+    var p = rankParts(s, 'who');
+    var head = '<div class="sec-head"><span class="sec-title">对象</span>' +
+      (p.offRow.cnt ? '<button type="button" class="sec-link" data-detail="who-x">没标 ' + p.offPct + '%' + ico('right') + '</button>' : '') + '</div>';
+    var items = p.list.map(function (r) {
+      var tint = 'background:color-mix(in srgb,var(--' + r.c + ') 13%,transparent);color:var(--tool-text);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--' + r.c + ') 70%,transparent)';
+      return '<button type="button" class="ava-item" data-detail="who:' + r.name + '"><span class="ava-big" style="' + tint + '">' + r.name.charAt(0) + '</span><span class="ava-name">' + esc(r.name) + '</span><span class="ava-amt num">' + money(r.amt) + '</span></button>';
+    }).join('');
+    return head + '<div class="ava-row">' + items + '</div>';
+  }
+
+  // 类别页的标题行（现状，不动）
+  function categoryTitle() {
+    return '<div class="sec-head"><span class="sec-title">支出构成</span><div class="seg" aria-hidden="true"><span class="active">饼图</span><span>比例条</span></div></div>';
+  }
+
+  function emptyPane() {
+    return '<div class="tip" style="margin-top:20px">当前筛选条件下没有账单。可以点右上角调整筛选。</div>';
+  }
+
+  function detailHTML(d, filter) {
+    var txs = applyFilter(filter).filter(function (t) {
+      if (d.kind === 'who') { return t.obj === d.name; }
+      if (d.kind === 'tag') { return t.tags.indexOf(d.name) >= 0; }
+      if (d.kind === 'who-x') { return !t.obj; }
+      return !t.tags.length;
+    });
+    var total = txs.reduce(function (a, t) { return a + t.amt; }, 0);
+    var isX = d.kind.indexOf('-x') > 0;
+    var h = 0; for (var i = 0; i < d.name.length; i++) { h = (h * 31 + d.name.charCodeAt(i)) % 997; }
+    var head = isX
+      ? '<div class="tip">这些账<b>' + (d.kind === 'who-x' ? '没有标对象' : '没有带任何标签') + '</b>。打开任意一笔，在标签里选一下，这里就会相应减少。</div>'
+      : '<div class="detail-hero"><div class="lab">净支出</div><div class="big num">' + money2(total) + '</div><div class="meta"><span>共 ' + txs.length + ' 笔</span>' + (txs.length ? '<span>均单 ' + money2(Math.round(total / txs.length)) + '</span>' : '') + '</div></div>' +
+        '<div class="bars6">' + [0, 1, 2, 3, 4].map(function (k) { return '<div><i style="height:' + (28 + (h >> (k * 2)) % 52) + 'px"></i><b class="num">' + MONTHS[k] + '</b></div>'; }).join('') + '<div class="cur"><i style="height:64px"></i><b class="num">12月</b></div></div>';
+    var listHead = '<div class="list-head"><span>' + (isX ? '账单' : '关联账单') + '</span>' + (isX ? '' : '<span class="link">从历史补标' + ico('right') + '</span>') + '</div>';
+    var days = {};
+    txs.forEach(function (t) { (days[t.day] = days[t.day] || []).push(t); });
+    var list = Object.keys(days).sort(function (a, b) { return b - a; }).map(function (day) {
+      var items = days[day], sum = items.reduce(function (a, t) { return a + t.amt; }, 0);
+      return '<div class="day"><span>12月' + day + '日</span><span class="num">' + money2(sum) + '</span></div>' +
+        items.map(function (t) { return '<div class="tx"><div class="t"><div class="n">' + esc(t.note) + '</div><div class="s">' + esc(t.acct) + '</div></div><span class="a num">-' + money2(t.amt) + '</span></div>'; }).join('');
+    }).join('');
+    var right = isX ? '<span style="width:30px"></span>' : '<button type="button" class="edit" data-goto-edit>编辑</button>';
+    return STATUS + '<div class="subnav"><button type="button" class="back" data-back>' + ico('left') + '返回</button><span class="title">' + esc(d.name) + '</span>' + right + '</div>' +
+      '<div class="range-line"><span class="date-pill">2026年12月' + ico('down') + '</span></div>' +
+      '<div class="scroll">' + (txs.length ? head + listHead + list : emptyPane()) + '</div>';
+  }
+
+  // 筛选弹层（「对象」「标签」的胶囊后面带本期金额，按金额从多到少排）
+  function dimHTML(dim, sel) {
+    var allOn = dim.options.length > 0 && dim.options.every(function (n) { return sel.ids.indexOf(n) >= 0; });
+    var head = '<div class="fdim-head"><span class="fdim-title">' + dim.title + '</span><div class="fseg" role="group" aria-label="' + dim.title + '的筛选方式">' +
+      ['include', 'exclude'].map(function (m) {
+        return '<button type="button" data-fmode="' + dim.key + '" data-mode="' + m + '"' + (sel.mode === m ? ' class="active" aria-pressed="true"' : ' aria-pressed="false"') + '>' + (m === 'include' ? '仅看所选' : '排除所选') + '</button>';
+      }).join('') + '</div></div>' +
+      '<div class="fdim-sub"><span class="fdim-desc" data-desc>' + dim.desc[sel.mode] + '</span><button type="button" class="fsel" data-fall="' + dim.key + '">' + (allOn ? '清空' : '全选') + '</button></div>';
+    var ordered = dim.options.slice().sort(function (a, b) { return usage(dim, b) - usage(dim, a); });
+    var body;
+    if (dim.kind === 'rows') {
+      body = '<div class="frows">' + ordered.map(function (name) {
+        var on = sel.ids.indexOf(name) >= 0, spent = usage(dim, name);
+        return '<button type="button" class="frow' + (on ? ' on' : '') + '" data-fopt="' + dim.key + ':' + name + '" aria-pressed="' + on + '"><span class="fbox">' + (on ? ico('check') : '') + '</span><span class="n">' + esc(name) + '</span><span class="a num">' + (spent > 0 ? money(spent) : '本期 ¥0.00') + '</span></button>';
+      }).join('') + '</div>';
+    } else {
+      body = '<div class="chips fchips">' + ordered.map(function (name) {
+        var on = sel.ids.indexOf(name) >= 0;
+        return '<button type="button" class="chip' + (dim.isObj ? ' obj' : '') + (on ? ' sel' : '') + '" data-fopt="' + dim.key + ':' + name + '" aria-pressed="' + on + '">' + (dim.isObj ? '<span class="odot"></span>' : '') + esc(name) + '<span class="chip-amt num">¥' + usage(dim, name).toLocaleString('en-US') + '</span></button>';
+      }).join('') + '</div>';
+    }
+    return '<section class="fdim">' + head + body + '</section>';
+  }
+  function sheetHTML(d) {
+    return '<div class="fs-grab" aria-hidden="true"></div>' +
+      '<div class="fs-head"><span class="fs-title">筛选条件</span><button type="button" class="fs-close" data-fclose aria-label="关闭">' + ico('x') + '</button></div>' +
+      '<div class="fs-body">' + FDIMS.map(function (dim) { return dimHTML(dim, d[dim.key]); }).join('') + '</div>' +
+      '<div class="fs-foot"><button type="button" class="btn-ghost" data-freset>重置</button><button type="button" class="btn-apply" data-fapply>应用</button></div>';
+  }
+  function barHTML(f) {
+    var chips = FDIMS.filter(function (d) { return f[d.key].ids.length > 0; }).map(function (d) {
+      var sel = f[d.key];
+      return '<span class="fchip"><button type="button" class="fchip-label" data-open-filter>' + d.prefix[sel.mode] + (sel.ids.length <= 2 ? sel.ids.join('、') : sel.ids.length + ' 个') + '</button><button type="button" class="fchip-x" data-fremove="' + d.key + '" aria-label="移除此筛选条件">' + ico('x') + '</button></span>';
+    });
+    return '<div class="fbar"><div class="fbar-scroll">' + chips.join('') + '</div><button type="button" class="fclear" data-fclear>清空</button></div>';
+  }
+
+  var TABS = ['总览', '明细', '类别', '标签', '项目', '账户'];
+  var CAPS = {
+    stack: '<div class="board-name">① 「标签」页：两段依次排，不放切换 <span class="board-tag rec">推荐</span></div><div class="board-note">页签栏不动，「标签」页签保留。页内不再放那排切换：「对象」和「标签」各自成一段，从上往下排，和这个页签现在的结构一样，只是每段做完整——一条进度条说明有多少钱标了对象，下面按金额排行、带占总支出的百分比，点一行看明细。<br><span class="try">可以点：点行进明细、右上角筛选</span></div>',
+    avatars: '<div class="board-name">② 「标签」页：对象做成头像横排 <span class="board-tag alt">备选</span></div><div class="board-note">对象通常不多，横排一排头像更直观：名字加金额，点头像看明细；标签可能很多，下面照常用排行。两段样子本来就不同，不需要切换来区分。<br><span class="try">可以点：点头像、点标签行</span></div>',
+    sheet: '<div class="board-name">③ 点右上角筛选 <span class="board-tag new">按你指的位置加</span></div><div class="board-note">「筛选条件」里在「项目」下面新增<b>「对象」</b>和<b>「标签」</b>两块，名字后面带本期金额、按金额从多到少排；各自可选「仅看所选／排除所选」。<br><span class="try">可以点：点「妈妈」再点「应用」</span></div>',
+    applied: '<div class="board-name">④ 应用之后：只算花给妈妈的钱 <span class="board-tag new">改版</span></div><div class="board-note">页签栏下面多一条状态条「仅看对象：妈妈」，点 × 或「清空」可取消；右上角筛选按钮亮起角标。这时所有页签都只算这些账。<br><span class="try">可以点：点「类别」页签、点状态条上的 ×</span></div>',
+    detail: '<div class="board-name">⑤ 点「妈妈」那一行进入的明细页 <span class="board-tag new">改版</span></div><div class="board-note">和现在比有两处不同：时间范围<b>跟着统计页走</b>（现在是另算一套「本月／今年／全部」），并且只列当前筛选范围内的账；右上角直接是<b>「编辑」</b>。<br><span class="try">可以点：左上「返回」、右上「编辑」跳到第⑧块</span></div>'
+  };
+  var PRESET = { mom: { proj: { mode: 'include', ids: [] }, who: { mode: 'include', ids: ['妈妈'] }, tag: { mode: 'include', ids: [] } } };
+
+  $$('[data-stats]').forEach(function (fig) {
+    var st = { tab: 'tag', layout: fig.dataset.layout === 'avatars' ? 'avatars' : 'stack', filter: emptyFilter(), sheet: fig.dataset.sheet !== undefined, detail: null };
+    var draft = emptyFilter(), capKey = st.layout;
+    if (fig.dataset.filter && PRESET[fig.dataset.filter]) { st.filter = cloneFilter(PRESET[fig.dataset.filter]); capKey = 'applied'; }
+    if (fig.dataset.sheet !== undefined) { capKey = 'sheet'; }
+    if (fig.dataset.open === 'detail') { st.detail = { kind: 'who', name: '妈妈' }; capKey = 'detail'; }
+
+    fig.innerHTML = '<div class="board-cap">' + CAPS[capKey] + '</div>' +
+      '<div class="phone-shell"><div class="phone-screen">' +
+      '<section class="scr" data-scr="home"></section><section class="scr push" data-scr="detail" hidden></section>' +
+      '<div class="scrim" data-fscrim hidden></div><section class="fsheet" data-fsheet hidden aria-label="筛选条件"></section></div></div>';
+    var screen = $('.phone-screen', fig), home = $('[data-scr="home"]', screen), detailSec = $('[data-scr="detail"]', screen);
+    var scrim = $('[data-fscrim]', screen), fsheet = $('[data-fsheet]', screen);
+
+    function homeHTML() {
+      var n = activeCount(st.filter), s = stats(applyFilter(st.filter));
+      var tabs = TABS.map(function (t) {
+        var key = t === '类别' ? 'cat' : (t === '标签' ? 'tag' : null);
+        return key
+          ? '<button type="button" class="tab' + (key === st.tab ? ' active' : '') + '" data-tab="' + key + '"' + (key === st.tab ? ' aria-current="page"' : '') + '>' + t + '</button>'
+          : '<span class="tab">' + t + '</span>';
+      }).join('');
+      var segRow = '<div class="filter-row"><div class="seg" aria-hidden="true"><span class="active">支出</span><span>收入</span></div></div>';
+      var body;
+      if (!s.count) {
+        body = emptyPane();
+      } else if (st.tab === 'cat') {
+        body = segRow + categoryTitle() + donutBlock(s) + categoryList(s);
+      } else if (st.layout === 'avatars') {
+        body = avatarSection(s) + '<div class="hairline"></div>' + sectionBlock(s, 'tag');
+      } else {
+        body = sectionBlock(s, 'who') + '<div class="hairline"></div>' + sectionBlock(s, 'tag');
+      }
+      return STATUS + '<div class="nav"><span class="nav-btn" aria-hidden="true">' + ico('left') + '</span><span class="date-pill">2026年12月' + ico('down') + '</span>' +
+        '<button type="button" class="nav-btn' + (n ? ' has-badge' : '') + '" data-open-filter aria-label="筛选条件' + (n ? '，已选 ' + n + ' 项' : '') + '">' + ico('filter') + (n ? '<span class="nav-badge num" aria-hidden="true">' + n + '</span>' : '') + '</button></div>' +
+        '<div class="tabs">' + tabs + '</div><div class="hairline"></div>' +
+        (n ? barHTML(st.filter) : '') +
+        '<div class="scroll">' + body + '</div>';
+    }
+    function render() {
+      home.innerHTML = homeHTML();
+      if (st.detail) { detailSec.innerHTML = detailHTML(st.detail, st.filter); }
+      var front = st.detail ? 'detail' : 'home';
+      $$('.scr', screen).forEach(function (x) { x.hidden = x.dataset.scr !== front; });
+      scrim.hidden = !st.sheet; fsheet.hidden = !st.sheet;
+      if (st.sheet) { fsheet.innerHTML = sheetHTML(draft); }
+    }
+    function refreshDim(key) {
+      var dim = FDIMS.filter(function (d) { return d.key === key; })[0], sel = draft[key];
+      var sec = $('[data-fmode="' + key + '"]', fsheet).closest('.fdim');
+      $('[data-desc]', sec).textContent = dim.desc[sel.mode];
+      $$('[data-fmode="' + key + '"]', sec).forEach(function (b) {
+        var on = b.dataset.mode === sel.mode;
+        b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      var allOn = dim.options.every(function (n) { return sel.ids.indexOf(n) >= 0; });
+      $('[data-fall="' + key + '"]', sec).textContent = allOn ? '清空' : '全选';
+    }
+
+    render();
+
+    fig.addEventListener('click', function (e) {
+      var t = e.target;
+      var tabBtn = t.closest('[data-tab]');
+      if (tabBtn) { st.tab = tabBtn.dataset.tab; render(); return; }
+      if (t.closest('[data-open-filter]')) { draft = cloneFilter(st.filter); st.sheet = true; render(); return; }
+      if (t.closest('[data-fclose]') || t.closest('[data-fscrim]')) { st.sheet = false; render(); return; }
+      var modeBtn = t.closest('[data-fmode]');
+      if (modeBtn) { draft[modeBtn.dataset.fmode].mode = modeBtn.dataset.mode; refreshDim(modeBtn.dataset.fmode); return; }
+      var optBtn = t.closest('[data-fopt]');
+      if (optBtn) {
+        var parts = optBtn.dataset.fopt.split(':'), key = parts[0], name = parts.slice(1).join(':'), sel = draft[key];
+        var idx = sel.ids.indexOf(name), on = idx < 0;
+        if (on) { sel.ids.push(name); } else { sel.ids.splice(idx, 1); }
+        optBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (sel === draft.proj) {
+          optBtn.classList.toggle('on', on);
+          $('.fbox', optBtn).innerHTML = on ? ico('check') : '';
+        } else {
+          optBtn.classList.toggle('sel', on);
+        }
+        refreshDim(key);
+        return;
+      }
+      var allBtn = t.closest('[data-fall]');
+      if (allBtn) {
+        var k = allBtn.dataset.fall, d0 = FDIMS.filter(function (d) { return d.key === k; })[0];
+        var wasAll = d0.options.every(function (n) { return draft[k].ids.indexOf(n) >= 0; });
+        draft[k].ids = wasAll ? [] : d0.options.slice();
+        fsheet.innerHTML = sheetHTML(draft);
+        return;
+      }
+      if (t.closest('[data-freset]')) { draft = emptyFilter(); fsheet.innerHTML = sheetHTML(draft); return; }
+      if (t.closest('[data-fapply]')) { st.filter = cloneFilter(draft); st.sheet = false; st.detail = null; render(); return; }
+      var rm = t.closest('[data-fremove]');
+      if (rm) { st.filter[rm.dataset.fremove].ids = []; render(); return; }
+      if (t.closest('[data-fclear]')) { st.filter = emptyFilter(); render(); return; }
+      var row = t.closest('[data-detail]');
+      if (row) {
+        var p = row.dataset.detail.split(':'), kind = p[0];
+        st.detail = { kind: kind, name: kind === 'who' ? p[1] : (kind === 'tag' ? p[1] : (kind === 'who-x' ? '没标对象的账' : '没带标签的账')) };
+        render();
+        return;
+      }
+      if (t.closest('[data-back]')) { st.detail = null; render(); return; }
+      if (t.closest('[data-goto-edit]')) {
+        var target = $('[data-mgmt][data-open]');
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          var cap = $('.board-cap', target);
+          cap.classList.add('flash');
+          setTimeout(function () { cap.classList.remove('flash'); }, 1500);
+        }
+      }
+    });
+  });
+
+  /* =====================================================================
+   * 第二组：标签与对象 管理页 + 编辑页
+   * ===================================================================== */
+  var TAGS = {
+    mom: { name: '妈妈', type: 'who', kws: ['老妈', '母亲'], cnt: 12 },
+    kid: { name: '孩子', type: 'who', kws: [], cnt: 8 },
+    me: { name: '自己', type: 'who', kws: ['我'], cnt: 15 },
+    sbux: { name: '星巴克', type: 'tag', kws: ['Starbucks', '星巴克咖啡'], cnt: 15 },
+    trip: { name: '出差', type: 'tag', kws: ['差旅'], cnt: 6 },
+    grocery: { name: '买菜', type: 'tag', kws: [], cnt: 12 },
+    luggage: { name: '行李箱', type: 'gear', kws: [], cnt: 2 }
+  };
+  var GROUPS = [
+    { id: 'who', name: '对象', hint: '这笔钱花给某个人时用它，比如妈妈、孩子', obj: true, tags: ['mom', 'kid', 'me'] },
+    { id: 'tag', name: '标签', hint: '商铺、场景、爱好都可以，比如星巴克、出差', tags: ['sbux', 'trip', 'grocery'] },
+    { id: 'gear', name: '旅行装备', hint: '', custom: true, tags: ['luggage'] }
+  ];
+  var MGMT_CAPS = {
+    list: '<div class="board-name">⑦ 改版后的页面 <span class="board-tag new">改版</span></div><div class="board-note">点任意一行就是编辑；每个分组名下面一句话说明它是干什么的；「识别词」不再铺在列表上；「新建分组」收到下面，自己建的分组才出现「改名或删除」。<br><span class="try">可以点：点「妈妈」那一行进编辑页，再点右上「删除」看确认弹层</span></div>',
+    edit: '<div class="board-name">⑧ 编辑页（点「星巴克」进来） <span class="board-tag new">改版</span></div><div class="board-note">三件事按重要性排：改名字、换类型、管识别词。识别词那里写明了「只是提示，不会自动带上」。「归档」和「删除」分开，并说明区别。<br><span class="try">可以点：点类型切换、点「×」去掉识别词、点「保存」回到列表</span></div>'
+  };
+
+  function mgmtListHTML() {
+    var secs = GROUPS.map(function (g) {
+      var title = '<span class="mg-title">' + (g.obj ? '<span class="obj"></span>' : ico('tag')) + g.name + '</span>';
+      var action = '<span class="text-btn">' + (g.custom ? '改名或删除' : '+ 新建') + '</span>';
+      var rows = g.tags.filter(function (k) { return TAGS[k]; }).map(function (k) {
+        var t = TAGS[k];
+        var ava = g.obj
+          ? '<span class="ava" style="background:var(--tool-inset)">' + esc(t.name.charAt(0)) + '</span>'
+          : '<span class="ava" style="background:var(--tool-inset);color:var(--tool-text-secondary)">' + ico('tag') + '</span>';
+        return '<button type="button" class="mg-row" data-edit="' + k + '">' + ava + '<span class="n">' + esc(t.name) + '</span><span class="c num">' + t.cnt + ' 笔</span><span class="chev">' + ico('right') + '</span></button>';
+      }).join('');
+      return '<div class="mg-sec"><div class="mg-head">' + title + action + '</div>' + (g.hint ? '<div class="mg-hint">' + g.hint + '</div>' : '') + rows + '</div>';
+    }).join('');
+    function util(title, desc) {
+      return '<div class="util-row"><span class="t">' + title + (desc ? '<span class="d">' + desc + '</span>' : '') + '</span><span class="chev">' + ico('right') + '</span></div>';
+    }
+    return STATUS + '<div class="inline-nav"><span class="nav-btn" style="width:32px;height:32px" aria-hidden="true">' + ico('left') + '</span><span class="title">标签与对象</span><span style="width:32px"></span></div>' +
+      '<div class="scroll"><div class="page-sub">给账单做个标记，之后可以按人、按事查看花了多少。</div>' + secs +
+      '<div class="util">' + util('从旧账单里找标签', '把常出现的商铺一键变成标签') + util('合并重复的标签', '') + util('新建分组', '用不太到，需要时再建') + '</div>' +
+      '<div class="arch"><span>已归档（2）</span>' + ico('down') + '</div></div>';
+  }
+
+  function editorHTML(key) {
+    var t = TAGS[key];
+    var types = GROUPS.map(function (g) {
+      return '<button type="button" class="chip' + (g.obj ? ' obj' : '') + (t.type === g.id ? ' sel' : '') + '" data-type="' + g.id + '"' + (t.type === g.id ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + (g.obj ? '<span class="odot"></span>' : '') + g.name + '</button>';
+    }).join('');
+    var kws = t.kws.map(function (k) {
+      return '<span class="chip">' + esc(k) + '<button type="button" class="x" data-kw="' + esc(k) + '" aria-label="删除识别词 ' + esc(k) + '">' + ico('x') + '</button></span>';
+    }).join('');
+    return STATUS + '<div class="subnav"><button type="button" class="back" data-back>' + ico('left') + '返回</button><span class="title">编辑标签</span><button type="button" class="del" data-del="' + key + '">删除</button></div>' +
+      '<div class="scroll"><div class="form">' +
+      '<div class="f-block"><div class="f-label">名称</div><input class="f-input" data-name value="' + esc(t.name) + '" aria-label="名称"></div>' +
+      '<div class="f-block"><div class="f-label">类型</div><div class="f-help">决定它出现在「对象」还是「标签」那一组。</div><div class="chips">' + types + '</div></div>' +
+      '<div class="f-block"><div class="f-label">自动识别</div><div class="f-help">记账时，名称里出现这些词，就会提示带上这个标签。只是提示，不会自动带上。</div><div class="chips">' + kws + '<span class="chip dashed">+ 添加</span></div></div>' +
+      '<div class="f-block" style="padding-top:10px;padding-bottom:0"><div class="archive-row"><div class="tt"><div class="t">先收起来（归档）</div><div class="d">不想在列表里看到它时用，账单上的标签会保留</div></div><span class="chev">' + ico('right') + '</span></div></div>' +
+      '</div></div>' +
+      '<div class="bottom-bar"><button type="button" class="primary-btn" data-save>保存</button></div>' +
+      '<div class="scrim" data-scrim hidden></div>' +
+      '<div class="sheet" data-sheet hidden><h4 data-sheet-title></h4><p data-sheet-body></p><div class="acts"><button type="button" class="danger" data-del-yes>去掉标签</button><button type="button" data-del-no>先不删</button></div></div>';
+  }
+
+  $$('[data-mgmt]').forEach(function (fig) {
+    var open = fig.dataset.open, current = open || 'mom', screen;
+    fig.innerHTML = '<div class="board-cap">' + MGMT_CAPS[open ? 'edit' : 'list'] + '</div>' +
+      '<div class="phone-shell"><div class="phone-screen">' +
+      '<section class="scr" data-scr="list"></section><section class="scr push" data-scr="edit" hidden></section></div></div>';
+    screen = $('.phone-screen', fig);
+    $('[data-scr="list"]', screen).innerHTML = mgmtListHTML();
+    if (open) { $('[data-scr="edit"]', screen).innerHTML = editorHTML(open); show(screen, 'edit'); }
+
+    function closeSheet() { $('[data-scrim]', screen).hidden = true; $('[data-sheet]', screen).hidden = true; }
+
+    fig.addEventListener('click', function (e) {
+      var editSec = $('[data-scr="edit"]', screen);
+      var row = e.target.closest('[data-edit]');
+      if (row) {
+        current = row.dataset.edit;
+        editSec.innerHTML = editorHTML(current);
+        show(screen, 'edit');
+        return;
+      }
+      if (e.target.closest('[data-back]')) { show(screen, 'list'); return; }
+      var typeBtn = e.target.closest('[data-type]');
+      if (typeBtn) {
+        $$('[data-type]', editSec).forEach(function (b) {
+          var on = b === typeBtn;
+          b.classList.toggle('sel', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        return;
+      }
+      var kw = e.target.closest('[data-kw]');
+      if (kw) {
+        var tag = TAGS[current];
+        tag.kws = tag.kws.filter(function (k) { return k !== kw.dataset.kw; });
+        kw.parentElement.remove();
+        return;
+      }
+      if (e.target.closest('[data-del]')) {
+        var name = TAGS[current].name;
+        $('[data-sheet-title]', screen).textContent = '删除「' + name + '」？';
+        $('[data-sheet-body]', screen).textContent = '会从 ' + TAGS[current].cnt + ' 笔账单上去掉这个标签。账单本身不受影响。';
+        $('[data-scrim]', screen).hidden = false;
+        $('[data-sheet]', screen).hidden = false;
+        return;
+      }
+      if (e.target.closest('[data-del-no]') || e.target.closest('[data-scrim]')) { closeSheet(); return; }
+      if (e.target.closest('[data-del-yes]')) {
+        var removed = TAGS[current].name;
+        delete TAGS[current];
+        closeSheet();
+        $('[data-scr="list"]', screen).innerHTML = mgmtListHTML();
+        show(screen, 'list');
+        toast(screen, '已去掉「' + removed + '」');
+        return;
+      }
+      if (e.target.closest('[data-save]')) {
+        var val = $('[data-name]', editSec).value.trim();
+        if (val) { TAGS[current].name = val; }
+        $('[data-scr="list"]', screen).innerHTML = mgmtListHTML();
+        show(screen, 'list');
+        toast(screen, '已保存');
+      }
+    });
+  });
+
+  /* =====================================================================
+   * 第三组：截图记账确认页 · 标签区（已实现）
+   * ===================================================================== */
+  var RV_CAPS = {
+    before: '<div class="board-name">⑨ 改之前 <span class="board-tag old">现状</span></div><div class="board-note">下面的说明是这块的问题所在。</div>',
+    after: '<div class="board-name">⑩ 改之后 <span class="board-tag new">已实现</span></div><div class="board-note">默认一个都不带，识别到的用虚线摆出来。<br><span class="try">可以点：点虚线胶囊带上它；点已带上的胶囊取消</span></div>'
+  };
+
+  $$('[data-review]').forEach(function (fig) {
+    var before = fig.dataset.review === 'before';
+    var chips = before
+      ? '<span class="chip compact sel">星巴克</span><span class="chip compact sel">国贸</span><span class="chip compact">+ 添加</span>'
+      : '<button type="button" class="chip compact dashed" data-sugg="星巴克">+ 星巴克</button><button type="button" class="chip compact dashed" data-sugg="国贸">+ 国贸</button><span class="chip compact">+ 添加</span>';
+    var hint = before ? '' : '<span class="hint" data-hint>识别到，点一下带上</span>';
+    var note = before
+      ? '<div class="warn"><span class="swatch red"></span><span>这两个标签是系统<b>自动勾上</b>的——名称里只要出现「国贸」就会带上「国贸」。不看一眼直接点确认，就带错了。</span></div>'
+      : '<div class="ok"><span class="swatch ink"></span><span>默认一个都不带。识别到的以虚线摆出来，<b>点哪个带哪个</b>；不点，这笔账就没有标签。</span></div>';
+    var fields = [['科目', '餐饮 · 饮品'], ['账户', '微信零钱'], ['项目', '不挂项目'], ['日期', '12月19日']];
+    fig.innerHTML = '<div class="board-cap">' + RV_CAPS[before ? 'before' : 'after'] + '</div>' +
+      '<div class="phone-shell"><div class="phone-screen"><section class="scr">' + STATUS +
+      '<div class="subnav"><button type="button" class="back" data-rv-back>' + ico('left') + '返回</button><span class="title">确认这笔账</span><span style="width:30px"></span></div>' +
+      '<div class="scroll"><div class="rv-wrap"><div class="rv-card">' +
+      '<div class="rv-thumb-row"><span class="rv-thumb">' + ico('image') + '</span><span class="rv-toggle">记这笔<span class="rv-switch"></span></span></div>' +
+      '<div class="rv-amt-row"><span class="rv-amt"><span class="cur">¥</span><span class="v num">38.00</span></span><span class="rv-dir"><span class="on">支出</span><span>收入</span></span></div>' +
+      '<div class="rv-name">星巴克（国贸店）</div>' +
+      '<div class="rv-grid">' + fields.map(function (f) { return '<div><div class="top">' + f[0] + '</div><div class="val">' + f[1] + '</div></div>'; }).join('') + '</div>' +
+      '<div class="rv-tag"><div class="rv-tag-h">标签' + hint + '</div><div class="chips" data-chips>' + chips + '</div></div>' +
+      '</div>' + note + '</div></div></section></div></div>';
+
+    if (before) return;
+    var screen = $('.phone-screen', fig);
+    $('[data-chips]', fig).addEventListener('click', function (e) {
+      var c = e.target.closest('.chip');
+      if (!c || !c.dataset.sugg) return;
+      if (c.classList.contains('dashed')) {
+        c.classList.remove('dashed');
+        c.classList.add('sel');
+        c.textContent = c.dataset.sugg;
+        var wrap = $('[data-chips]', fig);
+        wrap.removeChild(c);
+        wrap.insertBefore(c, wrap.lastElementChild);
+      } else {
+        c.remove();
+      }
+      if (!$('.chip.dashed', $('[data-chips]', fig))) { $('[data-hint]', fig).hidden = true; }
+    });
+    $('[data-rv-back]', fig).addEventListener('click', function () { toast(screen, '演示页：返回后回到截图记账的复核列表'); });
+  });
+})();
+</script>
+</main>
+</body>
+</html>
