@@ -525,6 +525,9 @@ enum LocalIntentFastPath {
     // MARK: - P1-C 简单建任务
 
     private static let repeatTaskTokens = ["每天", "每日", "每周", "每月", "每年", "工作日", "每隔", "重复"]
+    private static let strongReminderTokens = [
+        "强提醒", "闹钟提醒", "设个闹钟", "定个闹钟", "响铃提醒", "全屏提醒", "叫醒我", "闹钟"
+    ]
     private static let blockedCreateTaskTokens = [
         "安排一下", "帮我安排", "规划", "计划一下", "有什么", "有哪些", "看看", "查一下",
         "昨天", "前天", "刚才", "刚刚", "已经", "花了", "买了", "消费", "付了", "收入", "报销", "退款", "¥", "￥", "块钱"
@@ -542,6 +545,7 @@ enum LocalIntentFastPath {
 
     private static func matchCreateTask(_ text: String, snapshot: LocalIntentFastPathSnapshot) -> AIParseItem? {
         guard !repeatTaskTokens.contains(where: { text.contains($0) }) else { return nil }
+        guard !strongReminderTokens.contains(where: { text.contains($0) }) else { return nil }
         guard !blockedCreateTaskTokens.contains(where: { text.contains($0) }) else { return nil }
 
         // 1. 检查是否有显式提醒/待办前缀
@@ -563,9 +567,16 @@ enum LocalIntentFastPath {
         }
 
         // 2. 解析时间表达与模糊时段
-        let parsedDate = NLDateParser.parse(body, referenceDate: snapshot.referenceDate)
+        var parsedDate = NLDateParser.parse(body, referenceDate: snapshot.referenceDate)
         let timeWindow = TaskTimeWindow.detect(in: body)
         let hasExplicitClock = NLDateParser.hasExplicitClock(body)
+        if hasExplicitClock, let date = parsedDate {
+            parsedDate = NLDateParser.adjustEarlyMorningFutureRollover(
+                date: date,
+                originalInput: body,
+                referenceDate: snapshot.referenceDate
+            )
+        }
 
         // 若没有显式前缀，必须同时有明确的未来/今日日期或时段，避免把普通陈述句误建成任务；
         // 且「今天/今日/今早/今晚」无具体钟点时多为打卡/心情/陈述，必须回退云端 AI 结合习惯目录判断。
@@ -576,10 +587,15 @@ enum LocalIntentFastPath {
             }
         }
 
-        // 若解析出了日期，必须不早于今天 00:00（防过去时间陈述句）
+        // 日期校验：具体钟点必须严格晚于当前时刻（绝不在本地快通道静默建出已过期提醒）；
+        // 全天日期保持不早于今天 00:00。
         if let date = parsedDate {
-            let startOfToday = Calendar.current.startOfDay(for: snapshot.referenceDate)
-            guard date >= startOfToday else { return nil }
+            if hasExplicitClock {
+                guard date > snapshot.referenceDate else { return nil }
+            } else {
+                let startOfToday = Calendar.current.startOfDay(for: snapshot.referenceDate)
+                guard date >= startOfToday else { return nil }
+            }
         }
 
         // 3. 剥离时间表达，提取干净的任务标题
@@ -637,9 +653,9 @@ enum LocalIntentFastPath {
     private static func stripTimeExpression(from text: String) -> String {
         var result = text
         let patterns = [
-            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])?\s*(?:今早|明早|今晚|明晚|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?:\#(NLDateParser.colonClockPattern)|\#(NLDateParser.pointClockPattern)|[一二两三四五六七八九十]{1,3}\s*点(?:\s*半)?)"#,
-            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])\s*(?:早上|上午|中午|下午|傍晚|晚上|夜里)?"#,
-            #"(?:今早|明早|今晚|明晚|早上|上午|中午|下午|傍晚|晚上|夜里)"#
+            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])?\s*(?:今早|明早|今晚|明晚|凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?:\#(NLDateParser.colonClockPattern)|\#(NLDateParser.pointClockPattern)|[一二两三四五六七八九十]{1,3}\s*点(?:\s*半)?)"#,
+            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])\s*(?:凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)?"#,
+            #"(?:今早|明早|今晚|明晚|凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)"#
         ]
 
         for pattern in patterns {

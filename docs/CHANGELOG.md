@@ -537,6 +537,11 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS / iPadOS / macOS · 对话创建日程的凌晨时间识别、标题清理与强提醒生效修复（2026-12-20；纯客户端，零 CoreData Schema 与后端改动）**：
+  - **凌晨 12 点换算与次日顺延**：修复 `NLDateParser` 将口语「凌晨/午夜/半夜 12:xx」误算成中午 `12:xx` 的问题，并补齐「深夜 8–11 点」换算；对提醒类未来意图新增 `adjustEarlyMorningFutureRollover`，傍晚/夜间说「今天凌晨……」落入已过去钟点时自动顺延至次日凌晨（保留「昨天凌晨」等过去日期原义）；本地快通道不再静默创建已过期钟点的提醒。
+  - **标题剥离与强提醒放行 AI**：`LocalIntentFastPath` 补全「凌晨 / 午夜 / 半夜 / 深夜 / 清晨 / 黎明」时间词剥离，并将含「强提醒 / 闹钟提醒 / 响铃提醒 / 全屏提醒 / 设个闹钟 / 叫醒我」等诉求的句子放行云端 AI；`TaskPendingDefaults` 与 `ChatAgentLocalWriteAdapter` 统一剥离标题首尾残留的强提醒指令词。
+  - **双轨强提醒真正生效与去重**：新旧两条对话建任务通道（自由对话 `ChatAgentLocalWriteAdapter` 与传统 `IntentRouter`）均支持强提醒开关识别（排除「不要强提醒」等否定句）、缺省准点提醒兜底、首次未授权时触发系统闹钟授权申请，以及 `TodoRepository.createTask` 先落开关再调度与排期成功后取消重复普通推送，避免静默失效或重复提醒。
+  - **验证**：`LocalIntentFastPathTests`、`TaskPendingEditTests`、`StrongReminderTests`、`ChatAgentContractTests` 共 74/74 真绿，审美与手势守门 0 新增违例（注：`TaskChatCard.swift` 的已确认回执权限条补丁保留在工作区，随并行会话的 A+C 卡片瘦身一并提交）。
 - **iOS / macOS · 快捷指令冷启动误报「请先打开 Holo 完成设置」修复与新动作确认页拉起补齐（2026-12-20；纯客户端，零 CoreData Schema 改动）**：
   - **冷启动等待数据库就绪**：「识别图片并记账」「用 Holo 识别图片」以及快捷指令「账户 / 项目」参数查询统一在读库前等待 CoreData 存储异步加载就绪并执行幂等账本初始化，根治 Holo 被系统回收或划掉后台后运行快捷指令误报「请先打开 Holo 完成设置。」的问题。
   - **区分就绪失败原因文案**：将未开 AI 图片识别授权、本地数据未加载就绪与无可用账户拆分为明确指引文案，避免用户无从排查。

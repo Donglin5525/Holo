@@ -199,7 +199,22 @@ enum ChatAgentLocalWriteAdapter {
             )
         }
 
-        var fields = buildManageTasksFields(action: action, args: args)
+        var effectiveArgs = args
+        if action == "create",
+           effectiveArgs["strong_reminder"] == nil,
+           TaskPendingDefaults.requestsStrongReminder(in: originalInput) {
+            effectiveArgs["strong_reminder"] = true
+        }
+        let wantsStrong = (effectiveArgs["strong_reminder"] as? Bool) == true
+
+        var fields = buildManageTasksFields(action: action, args: effectiveArgs)
+        if action == "create" {
+            fields = sanitizeTaskCreateFields(
+                fields,
+                originalInput: originalInput,
+                strongReminderRequested: wantsStrong
+            )
+        }
 
         // modify_items 需提前解析目标任务 ID（IntentRouter.handleModifyTaskItems 强依赖 taskId）
         if action == "modify_items", fields["taskId"] == nil {
@@ -241,7 +256,7 @@ enum ChatAgentLocalWriteAdapter {
            let taskIdStr = baseOutput.writtenAction?.linkedEntityId,
            let taskId = UUID(uuidString: taskIdStr),
            let task = TodoRepository.shared.findTask(by: taskId) {
-            let extras = await applyTaskAdvancedAttributes(task: task, action: action, args: args)
+            let extras = await applyTaskAdvancedAttributes(task: task, action: action, args: effectiveArgs)
             if !extras.notes.isEmpty || !extras.cardRenderPatch.isEmpty {
                 let mergedSummary = (baseOutput.writtenAction?.summaryText ?? "") + (extras.notes.isEmpty ? "" : "（" + extras.notes.joined(separator: "，") + "）")
                 var resultDict: [String: Any] = [
@@ -370,6 +385,10 @@ enum ChatAgentLocalWriteAdapter {
                         }
                         try? todoRepo.updateTask(task, reminders: [fallback])
                     }
+                    StrongReminderScheduler.shared.refreshAuthorizationStatus()
+                    if StrongReminderScheduler.shared.authorizationStatus == .notDetermined {
+                        await StrongReminderScheduler.shared.requestAuthorization()
+                    }
                     StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
                     let scheduled = await StrongReminderScheduler.shared.scheduleTaskAlarms(
                         taskID: task.id,
@@ -381,6 +400,7 @@ enum ChatAgentLocalWriteAdapter {
                     metadata["strong_reminder_scheduled"] = scheduled
                     cardRenderPatch["strongReminderEnabled"] = "true"
                     if scheduled {
+                        await TodoNotificationService.shared.cancelReminders(for: task)
                         notes.append("已开启强提醒")
                     } else if !StrongReminderScheduler.shared.isAuthorized {
                         notes.append("已开启强提醒开关，需在系统设置中授权闹钟权限后生效")
@@ -688,6 +708,39 @@ enum ChatAgentLocalWriteAdapter {
         let lower = name.lowercased()
         return lists.first(where: { $0.name.lowercased() == lower })
             ?? lists.first(where: { $0.name.lowercased().contains(lower) })
+    }
+
+    /// 对 `manage_tasks(action: "create")` 映射后的字段执行确定性清洗：
+    /// - 强提醒标记与标题指令剥离
+    /// - 「凌晨/午夜/半夜 12 点」与「今天凌晨」次日顺延
+    nonisolated static func sanitizeTaskCreateFields(
+        _ fields: [String: String],
+        originalInput: String?,
+        strongReminderRequested: Bool,
+        referenceDate: Date = Date()
+    ) -> [String: String] {
+        var out = fields
+        if strongReminderRequested {
+            out["strongReminderEnabled"] = "true"
+            if let title = out["title"] {
+                out["title"] = TaskPendingDefaults.stripStrongReminderDirective(from: title)
+            }
+        }
+        for key in ["dueDate", "reminderDate"] {
+            if let raw = out[key],
+               NLDateParser.containsTimeComponent(raw),
+               let parsed = NLDateParser.parse(raw, referenceDate: referenceDate) {
+                let rolled = NLDateParser.adjustEarlyMorningFutureRollover(
+                    date: parsed,
+                    originalInput: originalInput,
+                    referenceDate: referenceDate
+                )
+                if rolled != parsed {
+                    out[key] = DateFormatter.holoUserDueDateTime.string(from: rolled)
+                }
+            }
+        }
+        return out
     }
 
     /// 将 `manage_tasks` 工具参数映射为 `IntentRouter` 字段。

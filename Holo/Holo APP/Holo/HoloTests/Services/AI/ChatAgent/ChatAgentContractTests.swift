@@ -2855,4 +2855,23 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
         XCTAssertEqual(alreadyOut.stepDetail, "已有进行中专注")
         XCTAssertFalse(alreadyOut.didApplyWrite)
     }
+
+    func testSanitizeTaskCreateFieldsFixesEarlyMorningAndStrongReminder() {
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 18, minute: 13))!
+        let raw: [String: String] = [
+            "title": "下楼充电强提醒",
+            "dueDate": "2026-12-20 12:20",
+            "reminderDate": "2026-12-20 12:20"
+        ]
+        let cleaned = ChatAgentLocalWriteAdapter.sanitizeTaskCreateFields(
+            raw,
+            originalInput: "提醒我今天凌晨 12:20 下楼充电强提醒",
+            strongReminderRequested: true,
+            referenceDate: now
+        )
+        XCTAssertEqual(cleaned["title"], "下楼充电")
+        XCTAssertEqual(cleaned["dueDate"], "2026-12-21 00:20")
+        XCTAssertEqual(cleaned["reminderDate"], "2026-12-21 00:20")
+        XCTAssertEqual(cleaned["strongReminderEnabled"], "true")
+    }
 }

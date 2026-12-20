@@ -605,9 +605,15 @@ final class IntentRouter {
 
     private func handleCreateTask(_ result: ParsedResult, originalInput: String? = nil) throws -> RouteResult {
         guard let data = result.extractedData,
-              let title = data["title"], !title.isEmpty else {
+              let titleRaw = data["title"], !titleRaw.isEmpty else {
             return RouteResult(text: result.responseText ?? "请告诉我任务内容")
         }
+
+        let wantsStrongReminder = (data["strongReminderEnabled"] == "true")
+            || (data["strongReminderEnabled"] != "false" && TaskPendingDefaults.requestsStrongReminder(in: originalInput))
+        let title = wantsStrongReminder
+            ? TaskPendingDefaults.stripStrongReminderDirective(from: titleRaw)
+            : titleRaw
 
         let todoRepo = TodoRepository.shared
 
@@ -619,7 +625,17 @@ final class IntentRouter {
         let checkItemTitles = TaskPendingDefaults.effectiveSubtasks(data: data)
 
         // 提醒：用户改过（含显式清空）优先；否则 AI 绝对提醒；有截止时刻默认提前 15 分钟
-        let reminders = TaskPendingDefaults.effectiveReminders(data: data, dueDate: dueDate, hasTime: hasTime)
+        let baseReminders = TaskPendingDefaults.effectiveReminders(data: data, dueDate: dueDate, hasTime: hasTime)
+        let reminders: Set<TaskReminder>?
+        if wantsStrongReminder, (baseReminders == nil || baseReminders?.isEmpty == true) {
+            if dueDate != nil {
+                reminders = [TaskReminder(offsetMinutes: 0)]
+            } else {
+                reminders = [TaskReminder(triggerDate: Date().addingTimeInterval(3600))]
+            }
+        } else {
+            reminders = baseReminders
+        }
 
         if originalInput != nil && dueDate != nil && hasTime {
             logger.info("任务时间解析（含兜底）：dueDate=\(dueDate.map { String(describing: $0) } ?? "nil") hasTime=\(hasTime)")
@@ -664,7 +680,8 @@ final class IntentRouter {
             isAllDay: !hasTime,
             reminders: reminders,
             checkItemTitles: checkItemTitles.isEmpty ? nil : checkItemTitles,
-            timeWindow: TaskPendingDefaults.effectiveTimeWindow(data: data)
+            timeWindow: TaskPendingDefaults.effectiveTimeWindow(data: data),
+            strongReminder: wantsStrongReminder
         )
         let conflictMoveNote = applyPendingConflictMove(data: data, repository: todoRepo)
 
@@ -2228,6 +2245,52 @@ nonisolated enum TaskPendingDefaults {
     /// 用户改过子条目：换行分隔（单项合法；AI 通道 subtasks 沿用「≥2 项才算清单」约定）
     static let userSubtasksKey = "userSubtasks"
 
+    // MARK: - 强提醒指令识别与标题清洗
+
+    /// 判断原话是否明确请求开启强提醒（排除否定表达）。
+    static func requestsStrongReminder(in text: String?) -> Bool {
+        guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return false
+        }
+        let negations = [
+            "不要强提醒", "不用强提醒", "别强提醒", "关闭强提醒", "关掉强提醒",
+            "取消强提醒", "不需要强提醒", "别用强提醒", "不用闹钟", "不要闹钟"
+        ]
+        if negations.contains(where: { raw.contains($0) }) {
+            return false
+        }
+        let positives = ["强提醒", "闹钟提醒", "响铃提醒", "全屏提醒", "设个闹钟", "定个闹钟"]
+        return positives.contains(where: { raw.contains($0) })
+    }
+
+    /// 剥离标题首尾残留的「强提醒 / 闹钟提醒 / 响铃提醒 / 全屏提醒」修饰短语；
+    /// 若剥离后为空串则回退保留原标题（去首尾空白）。
+    static func stripStrongReminderDirective(from title: String) -> String {
+        let original = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !original.isEmpty else { return original }
+        var cleaned = original
+        let wrapSeparators = #"[\s,，:：、\-—–（）()\[\]【】]*"#
+        let directiveGroup = #"(?:强提醒|闹钟提醒|响铃提醒|全屏提醒)"#
+        let leadingPattern = #"^\#(wrapSeparators)\#(directiveGroup)\#(wrapSeparators)"#
+        let trailingPattern = #"\#(wrapSeparators)\#(directiveGroup)\#(wrapSeparators)$"#
+        if let regex = try? NSRegularExpression(pattern: leadingPattern) {
+            cleaned = regex.stringByReplacingMatches(
+                in: cleaned,
+                range: NSRange(cleaned.startIndex..., in: cleaned),
+                withTemplate: ""
+            )
+        }
+        if let regex = try? NSRegularExpression(pattern: trailingPattern) {
+            cleaned = regex.stringByReplacingMatches(
+                in: cleaned,
+                range: NSRange(cleaned.startIndex..., in: cleaned),
+                withTemplate: ""
+            )
+        }
+        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: " ,，:：、-—–"))
+        return cleaned.isEmpty ? original : cleaned
+    }
+
     // MARK: - 时段词未来下限
 
     /// 时段词未来下限（2026-10-19）：用户没报具体钟点、只说「今晚/晚上」这类时段词时，
@@ -2241,27 +2304,60 @@ nonisolated enum TaskPendingDefaults {
         originalInput: String,
         now: Date = Date()
     ) -> AIParseBatch {
-        if NLDateParser.hasExplicitClock(originalInput) { return batch }
+        let hasExplicitClock = NLDateParser.hasExplicitClock(originalInput)
         let floor = now.addingTimeInterval(3600)
+        let wantsStrongInInput = requestsStrongReminder(in: originalInput)
         let items = batch.items.map { item -> AIParseItem in
             guard item.intent == .createTask || item.intent == .updateTask,
                   var data = item.extractedData else { return item }
+
+            // 先对「凌晨/午夜/半夜 12 点」与「今天凌晨」做确定性规范化（无论是否有显式钟点都执行）
             for key in ["dueDate", "reminderDate"] {
-                if let floored = futureFlooredString(data[key], floor: floor) {
-                    data[key] = floored
+                if let rolled = rolloverEarlyMorningString(data[key], originalInput: originalInput, now: now) {
+                    data[key] = rolled
                 }
             }
             if let multi = data["reminderDates"] {
                 data["reminderDates"] = multi.components(separatedBy: ",")
-                    .map { futureFlooredString($0, floor: floor) ?? $0.trimmingCharacters(in: .whitespaces) }
+                    .map {
+                        rolloverEarlyMorningString($0, originalInput: originalInput, now: now)
+                            ?? $0.trimmingCharacters(in: .whitespaces)
+                    }
                     .joined(separator: ",")
             }
-            // 模型漏填时间、但原话带时段词（「提醒我今晚买猫砂」只回了标题）：
-            // 在这里解析并冻结顺延值——否则路由/卡片各自从原话兜底解析出过期时刻且冻结不住
-            if data["dueDate"] == nil && data["reminderDate"] == nil && data["reminderDates"] == nil,
-               NLDateParser.containsTimeComponent(originalInput),
-               let parsed = NLDateParser.parse(originalInput, referenceDate: now) {
-                data["dueDate"] = DateFormatter.holoUserDueDateTime.string(from: max(parsed, floor))
+
+            if item.intent == .createTask,
+               data["strongReminderEnabled"] == nil,
+               wantsStrongInInput {
+                data["strongReminderEnabled"] = "true"
+                if let currentTitle = data["title"] {
+                    data["title"] = stripStrongReminderDirective(from: currentTitle)
+                }
+            }
+
+            if !hasExplicitClock {
+                for key in ["dueDate", "reminderDate"] {
+                    if let floored = futureFlooredString(data[key], floor: floor) {
+                        data[key] = floored
+                    }
+                }
+                if let multi = data["reminderDates"] {
+                    data["reminderDates"] = multi.components(separatedBy: ",")
+                        .map { futureFlooredString($0, floor: floor) ?? $0.trimmingCharacters(in: .whitespaces) }
+                        .joined(separator: ",")
+                }
+                // 模型漏填时间、但原话带时段词（「提醒我今晚买猫砂」只回了标题）：
+                // 在这里解析并冻结顺延值——否则路由/卡片各自从原话兜底解析出过期时刻且冻结不住
+                if data["dueDate"] == nil && data["reminderDate"] == nil && data["reminderDates"] == nil,
+                   NLDateParser.containsTimeComponent(originalInput),
+                   let parsed = NLDateParser.parse(originalInput, referenceDate: now) {
+                    let rolled = NLDateParser.adjustEarlyMorningFutureRollover(
+                        date: parsed,
+                        originalInput: originalInput,
+                        referenceDate: now
+                    )
+                    data["dueDate"] = DateFormatter.holoUserDueDateTime.string(from: max(rolled, floor))
+                }
             }
             return AIParseItem(
                 id: item.id,
@@ -2280,6 +2376,21 @@ nonisolated enum TaskPendingDefaults {
             clarificationQuestion: batch.clarificationQuestion,
             fallbackResponseText: batch.fallbackResponseText
         )
+    }
+
+    private static func rolloverEarlyMorningString(_ raw: String?, originalInput: String, now: Date) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty,
+              NLDateParser.containsTimeComponent(trimmed),
+              let date = NLDateParser.parse(trimmed, referenceDate: now) else { return nil }
+        let rolled = NLDateParser.adjustEarlyMorningFutureRollover(
+            date: date,
+            originalInput: originalInput,
+            referenceDate: now
+        )
+        guard rolled != date else { return nil }
+        return DateFormatter.holoUserDueDateTime.string(from: rolled)
     }
 
     /// 单个时间字符串的未来下限：带时刻且早于 floor 时改写为 floor（yyyy-MM-dd HH:mm）；

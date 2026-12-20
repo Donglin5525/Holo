@@ -324,7 +324,8 @@ class TodoRepository: ObservableObject {
         sourceTextSnippet: String? = nil,
         plannedStart: Date? = nil,
         plannedEnd: Date? = nil,
-        timeWindow: TaskTimeWindow = .unspecified
+        timeWindow: TaskTimeWindow = .unspecified,
+        strongReminder: Bool = false
     ) throws -> TodoTask {
         if plannedStart != nil || plannedEnd != nil {
             // R06（2026-10-04 体检）：非法时段抛可捕获错误——precondition 是进程终止，catch 接不住
@@ -357,9 +358,20 @@ class TodoRepository: ObservableObject {
         // 模糊时段只对带钟点的截止时间有意义（全天任务不参与冲突判定）
         task.timeWindowRaw = (dueDate != nil && !isAllDay) ? timeWindow.rawValue : 0
 
+        // 若创建时已明确开启强提醒，先落库开关再调度，避免后台 Task 抢先排普通推送造成重复提醒
+        if strongReminder && StrongReminderScheduler.isPlatformSupported {
+            StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
+        }
+
         // 调度提醒通知（绝对提醒不需要截止日期，scheduleReminder 内部按模式分别处理）
         if let reminders = reminders, !reminders.isEmpty {
             Task {
+                if strongReminder && StrongReminderScheduler.isPlatformSupported {
+                    StrongReminderScheduler.shared.refreshAuthorizationStatus()
+                    if StrongReminderScheduler.shared.authorizationStatus == .notDetermined {
+                        await StrongReminderScheduler.shared.requestAuthorization()
+                    }
+                }
                 try? await TodoNotificationService.shared.scheduleReminder(for: task, reminders: Array(reminders))
             }
         }
