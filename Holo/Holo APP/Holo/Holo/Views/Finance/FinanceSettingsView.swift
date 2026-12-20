@@ -11,6 +11,7 @@ struct FinanceSettingsView: View {
     let onBack: () -> Void
     @ObservedObject private var displaySettings = FinanceDisplaySettings.shared
     @ObservedObject private var periodSettings = FinancePeriodSettings.shared
+    @Environment(\.holoContentWidth) private var holoContentWidth
     @State private var showClearFinanceSheet = false
     /// 图片自动记账待复核数量（§11 角标）
     @State private var receiptDraftCount = 0
@@ -232,6 +233,16 @@ private extension FinanceSettingsView {
 
 private extension FinanceSettingsView {
 
+    /// 窄屏 iPhone 上模块底部页签栏占住的高度：导航栈里的推入页看不到模块级 safeAreaInset，
+    /// 带贴底主按钮的子页（标签与对象）要自己让出这一段；宽屏时页签栏上移到顶部，Mac 并入顶栏
+    var moduleTabBarInset: CGFloat {
+        #if os(macOS)
+        return 0
+        #else
+        return HoloAdaptiveLayout.isExpandedWidth(holoContentWidth) ? 0 : HoloModuleTabBarMetrics.height
+        #endif
+    }
+
     var categorySection: some View {
         HoloSettingsSection(title: "分类管理") {
             NavigationLink {
@@ -246,7 +257,7 @@ private extension FinanceSettingsView {
             HoloSettingsDivider()
 
             NavigationLink {
-                FinanceTagManagementView()
+                FinanceTagManagementView(bottomBarInset: moduleTabBarInset)
             } label: {
                 HoloSettingsRow(icon: "tag.fill", title: String(localized: "标签与对象")) {
                     HoloSettingsChevron()

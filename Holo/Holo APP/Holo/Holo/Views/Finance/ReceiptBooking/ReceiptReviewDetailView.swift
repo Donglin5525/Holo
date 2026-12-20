@@ -674,22 +674,27 @@ struct ReceiptReviewDetailView: View {
                projects.contains(where: { $0.id == projectID }) {
                 state.selectedProjectID = projectID
             }
-            // 标签自动匹配：仅自动预选已有标签；未入库的清晰商户/转账对象提供虚线一键采纳
+            // 标签只提示不预选（2026-12-19 东林口径：自动预选容易误伤）：
+            // 命中的已有标签与未入库的清晰商户/转账对象都进候选虚线胶囊，点了才带上
             let tagCatalog = FinanceTagRepository.shared.catalog
             let matched = FinanceTagMatcher.matchExistingTags(
                 in: [draft.merchant, item.note, item.transferCounterparty],
                 catalog: tagCatalog
-            ).map(\.name)
-            state.selectedTags = matched
+            )
+            var suggestions = matched.map {
+                ReceiptSuggestedTag(name: $0.name, isObject: tagCatalog.isObjectTag($0), isNew: false)
+            }
             if let candidate = FinanceTagMatcher.suggestAdoptableCandidate(
                 merchant: draft.merchant,
                 counterparty: item.transferCounterparty,
-                alreadyMatchedNames: Set(matched),
+                alreadyMatchedNames: Set(matched.map(\.name)),
                 catalog: tagCatalog
             ) {
-                state.adoptableTagName = candidate.name
-                state.adoptableTagIsObject = candidate.isObject
+                suggestions.append(
+                    ReceiptSuggestedTag(name: candidate.name, isObject: candidate.isObject, isNew: true)
+                )
             }
+            state.suggestedTags = suggestions
             return state
         }
 

@@ -3,17 +3,31 @@
 //  Holo
 //
 //  财务标签详情页：轻量复盘视图（净支出、笔数、均单、月度趋势、关联流水、历史补标）
+//  从统计页「标签」页签推入（2026-12-19 原型 ⑤）：时间范围与筛选范围跟着统计页走，
+//  自绘顶栏（返回 + 编辑）；「没有标对象 / 没有带标签」的明细只列账单，不出净支出与月度柱图
+//  （「标签与对象」管理页点行直接进编辑页，不再进本页看统计）
 //
 
 import SwiftUI
 
 struct FinanceTagDetailView: View {
     let initialTagName: String
-    var showsCloseButton: Bool = false
+    /// 本页展示的目标：某个对象 / 标签的账，或「没有标」的那批账
+    private let target: FinanceTagDetailTarget
+    /// 跟随统计页的时间范围与筛选范围
+    private let statistics: StatisticsContext
 
-    @Environment(\.dismiss) private var dismiss
+    /// 从统计页推入时跟随的上下文
+    struct StatisticsContext {
+        /// 统计页当前时间范围（上界排他，与 FinanceAnalysisState.currentDateRange 一致）
+        let dateRange: ClosedRange<Date>
+        /// 统计页顶栏时间胶囊的文案：明细页原样显示，表明范围跟着统计页走
+        let rangeLabel: String
+        let scope: StatisticsScope
+        let onBack: () -> Void
+    }
+
     @State private var tagName: String
-    @State private var scope: TagDetailScope = .year
     @State private var transactions: [Transaction] = []
     @State private var monthlyPoints: [FinanceTagMonthPoint] = []
     @State private var cachedNetExpense: Decimal = 0
@@ -23,88 +37,45 @@ struct FinanceTagDetailView: View {
     @State private var cachedDayGroups: [(dayKey: Date, dayLabel: String, dayNet: Decimal, items: [Transaction])] = []
     @State private var showBackfillSheet = false
     @State private var showEditSheet = false
+    /// 取数闸门：时间范围 / 筛选连续变化时只允许最后一次选择落页
+    @State private var loadGate = FinanceAnalysisLoadGate()
+    @Environment(\.holoContentWidth) private var holoContentWidth
 
-    private enum TagDetailScope: String, CaseIterable, Identifiable {
-        case month = "本月"
-        case year = "今年"
-        case all = "全部"
-        var id: String { rawValue }
+    /// 窄屏 iPhone 上财务模块的底部页签栏浮在导航栈之上，会盖住推入页的底部，
+    /// 滚到底时最后一行要能完整露出；宽屏时页签栏上移到顶部、Mac 并入顶栏，不用让
+    private var bottomBarInset: CGFloat {
+        #if os(macOS)
+        return 0
+        #else
+        return HoloAdaptiveLayout.isExpandedWidth(holoContentWidth) ? 0 : HoloModuleTabBarMetrics.height
+        #endif
     }
 
-    init(tagName: String, showsCloseButton: Bool = false) {
-        self.initialTagName = tagName
-        self.showsCloseButton = showsCloseButton
-        _tagName = State(initialValue: tagName)
+    /// 统计页「标签」页签推入
+    init(target: FinanceTagDetailTarget, statistics: StatisticsContext) {
+        self.initialTagName = target.title
+        self.target = target
+        self.statistics = statistics
+        _tagName = State(initialValue: target.title)
     }
 
-    private var dateRange: ClosedRange<Date>? {
-        let cal = Calendar.current
-        let now = Date()
-        switch scope {
-        case .month:
-            guard let interval = cal.dateInterval(of: .month, for: now) else { return nil }
-            return interval.start...interval.end
-        case .year:
-            guard let interval = cal.dateInterval(of: .year, for: now) else { return nil }
-            return interval.start...interval.end
-        case .all:
-            return nil
-        }
+    /// 当前目标：标签在明细里被改名后跟着新名字走
+    private var currentTarget: FinanceTagDetailTarget {
+        target.isUntagged ? target : .tag(tagName)
     }
+
+    private var isUntagged: Bool { target.isUntagged }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                scopeBar
-                heroSection
-
-                if monthlyPoints.contains(where: { $0.amount > 0 }) {
-                    monthlyBars
-                }
-
-                listHeader
-
-                if cachedDayGroups.isEmpty {
-                    Text("该时段暂无记录")
-                        .font(.custom("HoloNoteSerif-Regular", size: 15))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                        .padding(.vertical, 36)
-                } else {
-                    ForEach(cachedDayGroups, id: \.dayKey) { section in
-                        daySection(dayLabel: section.dayLabel, dayNet: section.dayNet, items: section.items)
-                    }
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
+        VStack(spacing: 0) {
+            pushedHeader(onBack: statistics.onBack)
+            rangePill(label: statistics.rangeLabel)
+            content
         }
         .background(Color.holoToolBackground.ignoresSafeArea())
-        .navigationTitle(tagName)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        #if os(macOS)
-        // Mac：从标签管理推入时系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头；
-        // 从分析区以弹层打开（showsCloseButton）时是弹层根页，保留原工具栏
-        .financeTagDetailMacChrome(isPushed: !showsCloseButton) { pushed in
-            pushed.holoMacSubpage(tagName) {
-                if FinanceTagRepository.shared.tag(named: tagName) != nil {
-                    HoloMacHeaderGhostButton(
-                        title: String(localized: "编辑"),
-                        foregroundColor: .holoToolText
-                    ) {
-                        showEditSheet = true
-                    }
-                }
-            }
-        } sheetRoot: { root in
-            root.toolbar { tagToolbarContent }
-        }
-        #else
-        .toolbar { tagToolbarContent }
-        #endif
         .onAppear { reload() }
-        .onChange(of: scope) { _, _ in reload() }
+        .onChange(of: statistics.dateRange) { _, _ in reload() }
+        .onChange(of: statistics.scope) { _, _ in reload() }
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in reload() }
         .onReceive(NotificationCenter.default.publisher(for: .financeTagsDidChange)) { _ in reload() }
         .sheet(isPresented: $showBackfillSheet) {
@@ -124,50 +95,130 @@ struct FinanceTagDetailView: View {
         }
     }
 
-    /// 标签详情导航栏动作（iOS；Mac 仅弹层根页使用）
-    @ToolbarContentBuilder
-    private var tagToolbarContent: some ToolbarContent {
-        if showsCloseButton {
-            ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .medium))
+    /// 滚动内容；「没有标」的明细用一句提示顶替净支出与月度柱图
+    private var content: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if isUntagged {
+                    untaggedTip
+                } else {
+                    heroSection
+
+                    if monthlyPoints.contains(where: { $0.amount > 0 }) {
+                        monthlyBars
+                    }
+                }
+
+                listHeader
+
+                if cachedDayGroups.isEmpty {
+                    Text("该时段暂无记录")
+                        .font(.custom("HoloNoteSerif-Regular", size: 15))
                         .foregroundStyle(Color.holoToolTextSecondary)
+                        .padding(.vertical, 36)
+                } else {
+                    ForEach(cachedDayGroups, id: \.dayKey) { section in
+                        daySection(dayLabel: section.dayLabel, dayNet: section.dayNet, items: section.items)
+                    }
                 }
             }
-        }
-        ToolbarItem(placement: .confirmationAction) {
-            if FinanceTagRepository.shared.tag(named: tagName) != nil {
-                Button("编辑") { showEditSheet = true }
-                    .foregroundStyle(Color.holoToolText)
-            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32 + bottomBarInset)
         }
     }
 
-    private var scopeBar: some View {
-        HStack(spacing: 20) {
-            ForEach(TagDetailScope.allCases) { item in
-                Button {
-                    scope = item
-                } label: {
-                    VStack(spacing: 6) {
-                        Text(item.rawValue)
-                            .font(.system(size: 14, weight: scope == item ? .semibold : .regular))
-                            .foregroundStyle(scope == item ? Color.holoToolText : Color.holoToolTextSecondary)
-                        Rectangle()
-                            .fill(scope == item ? Color.holoToolText : Color.clear)
-                            .frame(height: 2)
+    /// 统计页模式的顶栏：‹ 返回 + 居中标题 + 右上「编辑」。
+    /// 「没有标」的明细没有可编辑的标签，右侧留空占位保持标题居中
+    private func pushedHeader(onBack: @escaping () -> Void) -> some View {
+        let showsEdit = !isUntagged && FinanceTagRepository.shared.tag(named: tagName) != nil
+        return ZStack {
+            Text(tagName)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.holoToolText)
+                .lineLimit(1)
+                .padding(.horizontal, 72)
+            HStack {
+                Button(action: onBack) {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 14, weight: .medium))
+                        Text("返回")
+                            .font(.system(size: 14))
                     }
-                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(Color.holoToolAction)
+                    .padding(.horizontal, 4)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("analysis.tagDetail.back")
+
+                Spacer()
+
+                if showsEdit {
+                    Button {
+                        showEditSheet = true
+                    } label: {
+                        Text("编辑")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color.holoToolText)
+                            .padding(.horizontal, 4)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("analysis.tagDetail.edit")
+                } else {
+                    Color.clear.frame(width: 30, height: 30)
+                }
             }
-            Spacer()
+            .frame(height: 40)
         }
-        .padding(.top, 12)
-        .overlay(alignment: .bottom) { HoloHairlineDivider() }
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 2)
+    }
+
+    /// 范围胶囊：只读，与统计页顶栏的时间胶囊同一文案
+    private func rangePill(label: String) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.holoToolText)
+                .lineLimit(1)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.holoToolTextSecondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(
+            Capsule()
+                .fill(Color.holoToolSurface)
+                .overlay(Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.5))
+        )
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 「没有标」明细的顶部提示：粗体点明这批账缺什么，后半句告诉用户怎么补
+    private var untaggedTip: some View {
+        let key: LocalizedStringKey = target == .noObject
+            ? "这些账**没有标对象**。打开任意一笔，在标签里选一下，这里就会相应减少。"
+            : "这些账**没有带任何标签**。打开任意一笔，在标签里选一下，这里就会相应减少。"
+        return Text(key)
+            .font(.system(size: 13))
+            .lineSpacing(5)
+            .foregroundStyle(Color.holoToolTextSecondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.holoToolInset)
+            )
+            .padding(.top, 12)
     }
 
     private var heroSection: some View {
@@ -221,24 +272,27 @@ struct FinanceTagDetailView: View {
         .overlay(alignment: .bottom) { HoloHairlineDivider() }
     }
 
+    /// 列表标题：「没有标」的明细只叫「账单」，也没有「从历史补标」可点
     private var listHeader: some View {
         HStack {
-            Text("关联账单")
+            Text(isUntagged ? String(localized: "账单") : String(localized: "关联账单"))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Color.holoToolTextSecondary)
             Spacer()
-            Button {
-                showBackfillSheet = true
-            } label: {
-                HStack(spacing: 3) {
-                    Text("从历史补标")
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+            if !isUntagged {
+                Button {
+                    showBackfillSheet = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("从历史补标")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.holoToolAction)
                 }
-                .font(.system(size: 13))
-                .foregroundStyle(Color.holoToolAction)
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(.top, 16)
         .padding(.bottom, 4)
@@ -306,12 +360,35 @@ struct FinanceTagDetailView: View {
         return formatter
     }()
 
+    /// 按统计口径取数，跟随统计页的时间范围与筛选范围
     private func reload() {
-        let repo = FinanceTagRepository.shared
-        let fetched = repo.transactions(forTag: tagName, in: dateRange)
-        transactions = fetched
-        monthlyPoints = repo.monthlySeries(forTag: tagName, months: 6)
+        let generation = loadGate.begin()
+        let (start, end) = (statistics.dateRange.lowerBound, statistics.dateRange.upperBound)
+        let scope = statistics.scope
+        let target = currentTarget
+        Task {
+            let repository = FinanceTagRepository.shared
+            let fetched = await repository.statisticsDetailTransactions(for: target, from: start, to: end, scope: scope)
+            let points = target.isUntagged
+                ? []
+                : await repository.statisticsMonthlySeries(
+                    forTag: tagName, anchor: Self.barAnchor(for: statistics.dateRange), scope: scope
+                )
+            // 范围 / 筛选可能在等待期间又变了；只允许最后一次取数落页
+            guard loadGate.accepts(generation) else { return }
+            transactions = fetched
+            monthlyPoints = points
+            applyDerived(from: fetched)
+        }
+    }
 
+    /// 月度柱图的「当前月」：范围含今天取今天；历史周期取范围里的最后一个月，未来周期取第一个月
+    static func barAnchor(for range: ClosedRange<Date>) -> Date {
+        min(max(Date(), range.lowerBound), range.upperBound.addingTimeInterval(-1))
+    }
+
+    /// 由取回的交易刷新净支出 / 笔数 / 均单与按日分组
+    private func applyDerived(from fetched: [Transaction]) {
         let expenses = fetched.filter { $0.statisticsType == .expense }
         let net = max(0, expenses.reduce(Decimal(0)) { $0 + $1.statisticsAmount })
         let nonRefund = expenses.filter { !$0.isRefund }.count
@@ -488,21 +565,3 @@ struct FinanceTagBackfillSheet: View {
         Self.fullDateFormatter.string(from: date)
     }
 }
-
-#if os(macOS)
-fileprivate extension View {
-    /// 标签详情在 Mac 上按呈现方式二选一：被推入走纸本子页头，弹层根页保留原工具栏
-    @ViewBuilder
-    func financeTagDetailMacChrome<Pushed: View, SheetRoot: View>(
-        isPushed: Bool,
-        @ViewBuilder pushed: (Self) -> Pushed,
-        @ViewBuilder sheetRoot: (Self) -> SheetRoot
-    ) -> some View {
-        if isPushed {
-            pushed(self)
-        } else {
-            sheetRoot(self)
-        }
-    }
-}
-#endif

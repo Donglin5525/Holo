@@ -204,10 +204,10 @@ private struct AccountInsightView: View {
 
     private var scope: StatisticsScope {
         let projectFilter = state.globalFilter.projectFilter
-        return StatisticsScope(
+        return state.applyingGlobalTagFilters(to: StatisticsScope(
             accountId: account.id,
             projectFilter: projectFilter.isEmpty ? nil : projectFilter
-        )
+        ))
     }
 
     private var reloadKey: String {

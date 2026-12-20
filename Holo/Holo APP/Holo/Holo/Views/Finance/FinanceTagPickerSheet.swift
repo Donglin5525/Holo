@@ -70,8 +70,9 @@ struct FinanceTagPickerSheet: View {
             reload()
         }
         .sheet(isPresented: $showManagementSheet) {
+            // 管理页里点行要推入编辑页，必须自带导航栈；作弹层根页打开时左上带「关闭」
             NavigationStack {
-                FinanceTagManagementView()
+                FinanceTagManagementView(showsCloseButton: true)
             }
         }
     }

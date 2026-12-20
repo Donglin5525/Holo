@@ -81,6 +81,8 @@
         }
       }
     },
+    "• %@" : {},
+    "¥ 请输入" : {},
     " " : {
       "extractionState" : "stale",
       "localizations" : {
@@ -98,6 +100,36 @@
         }
       }
     },
+    "%@ %@ · %@%%" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@ · %3$@%%"
+          }
+        }
+      }
+    },
+    "%@ / 9" : {},
+    "+ 新建" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ New"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ 新增"
+          }
+        }
+      }
+    },
+    "+ 添加自定义时刻" : {},
+    "-¥%@" : {},
   "3 个" : {
     "localizations" : {
       "en" : {
@@ -709,6 +741,8 @@
         }
       }
     },
+    "35%" : {},
+    "WEEK 51 · 本周观察" : {},
   "一次一个，结束再建下一个" : {
     "localizations" : {
       "en" : {
@@ -741,6 +775,24 @@
       }
     }
   },
+    "上午适合收尾方案，晚上 7 点记得留出聚餐时间。" : {},
+    "不想在列表里看到它时用，账单上的标签会保留" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use this when you don't want to see it in the list; the tag stays on your bills"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不想在列表裡看到它時用，帳單上的標籤會保留"
+          }
+        }
+      }
+    },
+    "不自动打主题，也不关联历史记录" : {},
   "不限" : {
     "localizations" : {
       "en" : {
@@ -773,6 +825,130 @@
       }
     }
   },
+    "主题、标签与数据清理" : {},
+    "习惯打卡 2 项" : {},
+    "仅展示基础进度，无 AI 提醒或拆解建议" : {},
+    "仅看对象" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only people"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅看對象"
+          }
+        }
+      }
+    },
+    "仅看所选" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only selected"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅看所選"
+          }
+        }
+      }
+    },
+    "仅看标签" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only tags"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅看標籤"
+          }
+        }
+      }
+    },
+    "今日简报" : {},
+    "仍可随时手动记账、建待办、写想法" : {},
+    "从旧账单里找标签" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find tags in past bills"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從舊帳單裡找標籤"
+          }
+        }
+      }
+    },
+    "任务时刻" : {},
+    "会从 %lld 笔账单上去掉这个标签。账单本身不受影响。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This tag will be removed from %lld bills. The bills themselves aren't affected."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會從 %lld 筆帳單上去掉這個標籤。帳單本身不受影響。"
+          }
+        }
+      }
+    },
+    "先不删" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not now"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先不刪"
+          }
+        }
+      }
+    },
+    "先收起来（归档）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Put away (archive)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先收起來（歸檔）"
+          }
+        }
+      }
+    },
   "免费版一次只能进行一个分期，「%@」还剩 %lld 期，全部到期后就能建下一个。" : {
     "localizations" : {
       "en" : {
@@ -837,6 +1013,26 @@
       }
     }
   },
+    "入睡偏晚" : {},
+    "关联旧想法 · 2 周前「现金流笔记」" : {},
+    "关闭演示卡" : {},
+    "决定它出现在「对象」还是「标签」那一组。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decides whether it shows up under \"People\" or \"Tags\"."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "決定它出現在「對象」還是「標籤」那一組。"
+          }
+        }
+      }
+    },
   "分期个数不限" : {
     "localizations" : {
       "en" : {
@@ -869,6 +1065,58 @@
       }
     }
   },
+    "分组名" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group name"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分組名稱"
+          }
+        }
+      }
+    },
+    "刚刚保存" : {},
+    "删除「%@」？" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete \"%@\"?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除「%@」？"
+          }
+        }
+      }
+    },
+    "删除识别词 %@" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove keyword %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除識別詞 %@"
+          }
+        }
+      }
+    },
   "升级后可同时进行多个分期" : {
     "localizations" : {
       "en" : {
@@ -885,6 +1133,111 @@
       }
     }
   },
+    "占比按本期总支出来算。一笔账可以带多个标签，会在每个标签里各算一次，所以各行加起来会超过 100%。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Percentages are based on total spending this period. A bill can carry several tags and counts once under each, so the rows add up to more than 100%."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "佔比按本期總支出來算。一筆帳可以帶多個標籤，會在每個標籤裡各算一次，所以各行加起來會超過 100%。"
+          }
+        }
+      }
+    },
+    "占比按本期总支出来算。一笔账同时标了几个对象时，会在每个对象里各算一次。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Percentages are based on total spending this period. If a bill is tagged with several people, it counts once under each of them."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "佔比按本期總支出來算。一筆帳同時標了幾個對象時，會在每個對象裡各算一次。"
+          }
+        }
+      }
+    },
+    "原始记录" : {},
+    "去掉标签" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove tag"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去掉標籤"
+          }
+        }
+      }
+    },
+    "参考记忆 · 周六习惯慢跑 · 偏好燕麦拿铁" : {},
+    "只统计带了这些标签的账" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only count bills carrying these tags"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只統計帶了這些標籤的帳"
+          }
+        }
+      }
+    },
+    "只统计标了这些对象的账" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only count bills tagged with these people"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只統計標了這些對象的帳"
+          }
+        }
+      }
+    },
+    "可以考虑去公园散步、看场电影，或者找家喜欢的咖啡店坐坐。" : {},
+    "合并重复的标签" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge duplicate tags"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合併重複的標籤"
+          }
+        }
+      }
+    },
   "含预算、自定义周期及不限张数信用卡与订阅提醒" : {
     "localizations" : {
       "en" : {
@@ -901,6 +1254,63 @@
       }
     }
   },
+    "周六早上想放松一下，有建议吗？" : {},
+    "商铺、场景、爱好都可以，比如星巴克、出差" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shops, occasions and hobbies all work, e.g. Starbucks or business trips"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "商鋪、場景、愛好都可以，比如星巴克、出差"
+          }
+        }
+      }
+    },
+    "对话页顶部保持安静" : {},
+    "对象" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對象"
+          }
+        }
+      }
+    },
+    "小票识别" : {},
+    "已 9 天未推进 · 本周留出两次 20 分钟阅读可赶上节奏" : {},
+    "已关闭 HoloAI 总开关，下方全部 %@ 个模块的 AI 服务均已暂停；你的原始记录不会被删除。" : {},
+    "已归档（%@）" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived (%@)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已歸檔（%@）"
+          }
+        }
+      }
+    },
+    "已暂停截屏识别与语音转写" : {},
   "已有的分期随时可以查看和修改" : {
     "localizations" : {
       "en" : {
@@ -917,6 +1327,45 @@
       }
     }
   },
+    "已经有叫这个名字的标签了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A tag with this name already exists."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已經有叫這個名字的標籤了"
+          }
+        }
+      }
+    },
+    "已隐藏简报 · 仅展示基础待办" : {},
+    "年底读完 12 本书" : {},
+    "开启 HoloAI" : {},
+    "当前筛选条件下没有账单" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No bills under the current filters"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當前篩選條件下沒有帳單"
+          }
+        }
+      }
+    },
+    "总开关；关闭后全部 AI 服务暂停，不影响本地记录。" : {},
+    "手动记账" : {},
+    "手动选择分类 ›" : {},
   "批量导入账单文件、每周 5 件发现与预算工具" : {
     "localizations" : {
       "en" : {
@@ -949,6 +1398,420 @@
       }
     }
   },
+    "把带这些标签的账排除，看其余的花费" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclude bills carrying these tags and see the rest of your spending"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把帶這些標籤的帳排除，看其餘的花費"
+          }
+        }
+      }
+    },
+    "把常出现的商铺一键变成标签" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn shops that show up often into tags in one tap"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把常出現的商家一鍵變成標籤"
+          }
+        }
+      }
+    },
+    "把标了这些对象的账排除，看其余的花费" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclude bills tagged with these people and see the rest of your spending"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把標了這些對象的帳排除，看其餘的花費"
+          }
+        }
+      }
+    },
+    "排除对象" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclude people"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排除對象"
+          }
+        }
+      }
+    },
+    "排除所选" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclude selected"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排除所選"
+          }
+        }
+      }
+    },
+    "排除标签" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclude tags"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排除標籤"
+          }
+        }
+      }
+    },
+    "提醒严格跟随任务日期，不再单独选第二套日期。" : {},
+    "改名或删除" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename or delete"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改名或刪除"
+          }
+        }
+      }
+    },
+    "效果演示卡" : {},
+    "整理下周产品评审提纲" : {},
+    "新建标签" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New tag"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增標籤"
+          }
+        }
+      }
+    },
+    "早起打卡 5/7 天，周末消费比上周少了一半。" : {},
+    "暂无新的高频商户" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No new frequent merchants"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫無新的高頻商家"
+          }
+        }
+      }
+    },
+    "有需要时直接提问即可" : {},
+    "未自动汇总" : {},
+    "未设日期时，任务会留在待安排中。" : {},
+    "查看 ›" : {},
+    "标了对象" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With people tagged"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標了對象"
+          }
+        }
+      }
+    },
+    "标签与对象" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags & People"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤與對象"
+          }
+        }
+      }
+    },
+    "标签名" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag name"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤名稱"
+          }
+        }
+      }
+    },
+    "标签名称" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag name"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤名稱"
+          }
+        }
+      }
+    },
+    "标签已合并" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags merged"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤已合併"
+          }
+        }
+      }
+    },
+    "次日外卖增多" : {},
+    "没有带标签的账" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bills without tags"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有帶標籤的帳"
+          }
+        }
+      }
+    },
+    "没有标对象的账" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bills without people"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有標對象的帳"
+          }
+        }
+      }
+    },
+    "点击任意一行可弹出演示卡，直观查看开启与关闭的实际差异" : {},
+    "点此看演示 ›" : {},
+    "瑞幸咖啡 · ¥32.00" : {},
+    "用不太到，需要时再建" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rarely needed. Create one only when you need it"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用不太到，需要時再建立"
+          }
+        }
+      }
+    },
+    "系统已记录过 Holo 的授权请求，无法重复弹窗。请打开「健康」App →「共享」→「App」→「Holo」（或前往「设置 → App → 健康 → 数据访问与设备」），确认读取开关已开启。" : {},
+    "纯时间线" : {},
+    "组里的标签会移到「标签」里" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags in this group will move to \"Tags\""
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "組裡的標籤會移到「標籤」裡"
+          }
+        }
+      }
+    },
+    "给账单做个标记，之后可以按人、按事查看花了多少。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag your bills so you can later see how much you spent on a person or a purpose."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "給帳單做個標記，之後可以按人、按事查看花了多少。"
+          }
+        }
+      }
+    },
+    "统一管理各模块 AI 服务、数据授权与隐私边界" : {},
+    "自动填入账本草稿" : {},
+    "至" : {},
+    "至少带一个标签" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With at least one tag"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "至少帶一個標籤"
+          }
+        }
+      }
+    },
+    "节奏稳下来的一周" : {},
+    "记账 3 笔 · 想法 1 条" : {},
+    "记账时，名称里出现这些词，就会提示带上这个标签。只是提示，不会自动带上。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you add a bill, if its name contains one of these words you'll be prompted to add this tag. It's only a prompt, nothing is added automatically."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記帳時，名稱裡出現這些詞，就會提示帶上這個標籤。只是提示，不會自動帶上。"
+          }
+        }
+      }
+    },
+    "设为今天并提醒" : {},
+    "识别中 · 一图自动拆分" : {},
+    "识别到，点一下带上" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recognized — tap to add"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "識別到，點一下帶上"
+          }
+        }
+      }
+    },
+    "识别词" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keyword"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "識別詞"
+          }
+        }
+      }
+    },
+    "该时刻已过，保存后不会响铃" : {},
+    "语音转文字与摘要已就绪" : {},
+    "读完《置身事内》第三章，感觉地方财政和个人账本挺像…" : {},
   "账单分期" : {
     "localizations" : {
       "en" : {
@@ -113168,6 +114031,7 @@
     "近 %lld 次均值" : {
 
     },
+    "近 3 周有 4 次同时出现，点开可核对原记录" : {},
     "近 4 周 %lld 笔 · 前 4 周 %lld 笔" : {
       "localizations" : {
         "zh-Hans" : {
@@ -114493,6 +115357,40 @@
     "还没有" : {
 
     },
+    "还没有，点「+ 新建」添加" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None yet. Tap \"+ New\" to add one"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有，點「+ 新增」新增"
+          }
+        }
+      }
+    },
+    "还没有，编辑标签时把「类型」选成这一组就会出现在这里" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None yet. Pick this group as the \"Type\" when editing a tag and it will show up here"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有，編輯標籤時把「型別」選成這一組就會出現在這裡"
+          }
+        }
+      }
+    },
     "还没有专注记录。完成第一次专注后，这里会长出你的走势。" : {
       "localizations" : {
         "en" : {
@@ -114829,6 +115727,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "還沒有明確下一步"
+          }
+        }
+      }
+    },
+    "还没有标签，记一笔时可以添加" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tags yet. You can add them when recording a bill"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有標籤，記一筆時可以添加"
           }
         }
       }
@@ -116020,6 +116935,40 @@
         }
       }
     },
+    "这个范围内还没有标过「对象」的账。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No bills in this range are tagged with people yet."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個範圍內還沒有標過「對象」的帳。"
+          }
+        }
+      }
+    },
+    "这个范围内还没有标过「标签」的账。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No bills in this range carry tags yet."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個範圍內還沒有標過「標籤」的帳。"
+          }
+        }
+      }
+    },
     "这个范围还没有可统计的周。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -116217,6 +117166,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這些理解還拿不準，"
+          }
+        }
+      }
+    },
+    "这些账**没有带任何标签**。打开任意一笔，在标签里选一下，这里就会相应减少。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These bills **carry no tags at all**. Open any bill and pick a tag — this list will shrink accordingly."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些帳**沒有帶任何標籤**。打開任意一筆，在標籤裡選一下，這裡就會相應減少。"
+          }
+        }
+      }
+    },
+    "这些账**没有标对象**。打开任意一笔，在标签里选一下，这里就会相应减少。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These bills **have no people tagged**. Open any bill and pick a tag — this list will shrink accordingly."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些帳**沒有標對象**。打開任意一筆，在標籤裡選一下，這裡就會相應減少。"
           }
         }
       }
@@ -116954,6 +117937,7 @@
         }
       }
     },
+    "这周睡得偏晚，明天慢跑放缓到 3 公里，跑完顺路去那家买杯热燕麦拿铁吧。" : {},
     "这周过得比较随意" : {
       "localizations" : {
         "en" : {
@@ -118791,6 +119775,23 @@
     },
     "这笔退的是哪笔消费？" : {
 
+    },
+    "这笔钱花给某个人时用它，比如妈妈、孩子" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use this when the money is spent on someone, e.g. Mom or your kid"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這筆錢花給某個人時用它，比如媽媽、孩子"
+          }
+        }
+      }
     },
     "这笔需要你确认" : {
       "extractionState" : "stale",
@@ -125414,6 +126415,7 @@
         }
       }
     },
+    "顺路寄出退货包裹" : {},
     "预算" : {
       "localizations" : {
         "en" : {

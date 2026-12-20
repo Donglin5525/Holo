@@ -13,6 +13,8 @@ struct FinanceTagChip: View {
     var isSelected: Bool = false
     var isDashed: Bool = false
     var compact: Bool = false
+    /// 名字后面的辅助小字（如统计筛选里的本期金额）；nil 不显示
+    var amountText: String? = nil
     var onTap: (() -> Void)? = nil
 
     var body: some View {
@@ -36,6 +38,14 @@ struct FinanceTagChip: View {
             Text(title)
                 .font(.system(size: compact ? 12 : 13, weight: isSelected ? .medium : .regular))
                 .lineLimit(1)
+            if let amountText {
+                Text(amountText)
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .foregroundStyle(isSelected ? Color.holoToolBackground.opacity(0.85) : Color.holoToolTextSecondary)
+                    .padding(.leading, 3)
+            }
         }
         .foregroundStyle(foregroundColor)
         .padding(.horizontal, compact ? 9 : 11)

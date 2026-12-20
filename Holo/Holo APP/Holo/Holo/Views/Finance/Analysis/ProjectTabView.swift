@@ -265,14 +265,18 @@ private struct ProjectInsightView: View {
     @State private var totalIncome: Decimal = 0
     @State private var spanDays: Int?
 
+    /// 项目自身限定 + 全局对象 / 标签条件（不带全局项目条件：单项目视图与之无关，沿用现状）
     private var scope: StatisticsScope {
-        StatisticsScope(accountId: nil, financeProjectId: project.id)
+        state.applyingGlobalTagFilters(to: StatisticsScope(accountId: nil, financeProjectId: project.id))
     }
 
-    /// 重载键：项目 + 当前时间范围（含排他上界），任一变化即重取
+    /// 重载键：项目 + 当前时间范围（含排他上界）+ 全局对象 / 标签条件，任一变化即重取。
+    /// 两个哈希值分开拼进字符串：全范围整数相加会溢出，一进项目子视图就崩（2026-12-20 走查实锤）
     private var reloadKey: String {
         let (start, end) = state.currentDateRange
-        return "\(project.id.uuidString)|\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)"
+        let objectFilter = state.globalFilter.objectFilter.hashValue
+        let tagFilter = state.globalFilter.tagFilter.hashValue
+        return "\(project.id.uuidString)|\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)|\(objectFilter)|\(tagFilter)"
     }
 
     var body: some View {

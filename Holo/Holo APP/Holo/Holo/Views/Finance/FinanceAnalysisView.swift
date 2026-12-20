@@ -28,11 +28,17 @@ struct FinanceAnalysisView: View {
     /// 分类明细 push 覆盖层：总览点分类不再切页签，而是推入明细页。
     /// 底层各页签子树全程在场不被销毁，返回时列表位置原样保留（2026-10-16 东林需求）。
     @State private var pushedCategory: Category?
-    /// 账户/项目子视图的分类下钻 push（子视图上报请求，本层统一渲染，
-    /// 与 pushedCategory 同层保证盖住整个分析页头部）
+    /// 账户 / 项目页签子视图的分类下钻 push（子视图上报请求，本层统一渲染，
+    /// 与分类明细同层保证盖住整个分析页头部）
     @State private var pushedScopeDrillDown: ScopeDrillDownRequest?
     /// 左右滑动切换时段的实时手势状态（与账本共用同一个滑动容器）
     @State private var periodSwipeState = DaySwipeGestureState()
+
+    /// 分类明细 / 分类下钻是否在场。这两个状态类型属于界面层，留在视图里；
+    /// 是否要让模块级右滑手势让位，经 state.hasCategoryPushedPage 告诉财务模块根视图
+    private var hasCategoryPushedPage: Bool {
+        pushedCategory != nil || pushedScopeDrillDown != nil
+    }
 
     init(
         state: FinanceAnalysisState,
@@ -105,10 +111,11 @@ struct FinanceAnalysisView: View {
             // （2026-10-16 走查实锤）。底层子树全程在场不被替换，返回即回原位。
             if let category = pushedCategory {
                 CategoryDetailPushPage(state: state, category: category) {
-                    state.selectDetailCategory(nil)
-                    withAnimation(HoloAnimation.standard) {
-                        pushedCategory = nil
-                    }
+                    popCategoryDetail(animated: true)
+                }
+                .swipeBackToDismiss {
+                    // 右滑收尾时整页已滑出屏幕，直接摘除；再叠一次推入转场会多闪一帧
+                    popCategoryDetail(animated: false)
                 }
                 .transition(pushTransition)
             }
@@ -120,9 +127,31 @@ struct FinanceAnalysisView: View {
                     scope: drill.scope,
                     dateRange: { state.currentDateRange }
                 ) {
-                    withAnimation(HoloAnimation.standard) {
-                        pushedScopeDrillDown = nil
-                    }
+                    popScopeDrillDown(animated: true)
+                }
+                .swipeBackToDismiss {
+                    popScopeDrillDown(animated: false)
+                }
+                .transition(pushTransition)
+            }
+
+            // 「标签」页签点行推入的明细（某个对象 / 标签，或「没有标」的那批账）：
+            // 同层渲染，同一全屏覆盖语义。三个推入页都自带右滑返回；推入状态放在 state 上，
+            // 财务模块根视图的模块级右滑手势据此让位（见 FinanceView）
+            if let target = state.pushedTagDetail {
+                let range = state.currentDateRange
+                FinanceTagDetailView(
+                    target: target,
+                    statistics: .init(
+                        dateRange: range.start...range.end,
+                        rangeLabel: tagDetailRangeLabel,
+                        scope: state.globalFilter.statisticsScope,
+                        onBack: popTagDetail
+                    )
+                )
+                .swipeBackToDismiss {
+                    // 右滑收尾时整页已滑出屏幕，直接摘除；再叠一次推入转场会多闪一帧
+                    state.pushedTagDetail = nil
                 }
                 .transition(pushTransition)
             }
@@ -156,12 +185,22 @@ struct FinanceAnalysisView: View {
             // 每次出现都主动对齐一次，保证「记一笔 → 切到统计」看到的是新数据。
             state.refresh()
             applyExternalDeepLinkIfNeeded()
+            state.hasCategoryPushedPage = hasCategoryPushedPage
+        }
+        .onChange(of: hasCategoryPushedPage) { _, isPushed in
+            state.hasCategoryPushedPage = isPushed
         }
         .onDisappear {
-            // 离开统计页自动恢复默认全部，防止隔几天再打开统计页误看旧筛选结果
+            // 离开统计页自动恢复默认全部，防止隔几天再打开统计页误看旧筛选结果；
+            // 推入的标签明细跟着筛选范围走，筛选清了它也一并收起
             if state.globalFilter.isActive {
                 state.clearGlobalFilter()
             }
+            // 离开统计页时三个推入页一并收起（标签明细的状态跨页签存活，挂在 state 上）
+            pushedCategory = nil
+            pushedScopeDrillDown = nil
+            state.pushedTagDetail = nil
+            state.hasCategoryPushedPage = false
         }
         .onChange(of: externalDeepLink) { _, _ in
             applyExternalDeepLinkIfNeeded()
@@ -174,9 +213,18 @@ struct FinanceAnalysisView: View {
         withAnimation(HoloAnimation.standard) {
             pushedCategory = nil
             pushedScopeDrillDown = nil
+            state.pushedTagDetail = nil
         }
         state.applyDeepLink(link)
         externalDeepLink = nil
+    }
+
+    /// 推入明细顶部的范围胶囊文案：与顶栏时间胶囊同一口径（年档带记账年 / 自然年口径小字）
+    private var tagDetailRangeLabel: String {
+        let (start, end) = state.currentDateRange
+        let label = TimeRange.pillLabel(timeRange: state.timeRange, start: start, end: end)
+        guard state.timeRange == .year, state.yearBasisSwitchAvailable else { return label }
+        return "\(label) · \(state.yearBasis.displayName)"
     }
 
     // MARK: - 顶部栏
@@ -303,13 +351,8 @@ struct FinanceAnalysisView: View {
             CategoryTabView(state: state)
         case .tag:
             ScrollView {
-                let range = state.currentDateRange
-                FinanceTagAnalysisSection(
-                    dateRange: range.start...range.end,
-                    scope: state.globalFilter.statisticsScope
-                )
+                FinanceTagAnalysisSection(state: state, onOpenDetail: pushTagDetail)
                     .padding(.horizontal, 20)
-                    .padding(.top, 16)
                     .padding(.bottom, 100)
                     .holoDashboardColumn()
             }
@@ -323,6 +366,33 @@ struct FinanceAnalysisView: View {
     private func pushScopeDrillDown(_ request: ScopeDrillDownRequest) {
         withAnimation(HoloAnimation.standard) {
             pushedScopeDrillDown = request
+        }
+    }
+
+    private func pushTagDetail(_ target: FinanceTagDetailTarget) {
+        withAnimation(HoloAnimation.standard) {
+            state.pushedTagDetail = target
+        }
+    }
+
+    private func popTagDetail() {
+        withAnimation(HoloAnimation.standard) {
+            state.pushedTagDetail = nil
+        }
+    }
+
+    /// 收起分类明细：顶栏返回带推入转场；右滑返回时页面已在屏外，直接摘除
+    private func popCategoryDetail(animated: Bool) {
+        state.selectDetailCategory(nil)
+        withAnimation(animated ? HoloAnimation.standard : nil) {
+            pushedCategory = nil
+        }
+    }
+
+    /// 收起分类下钻（animated 的含义同 popCategoryDetail）
+    private func popScopeDrillDown(animated: Bool) {
+        withAnimation(animated ? HoloAnimation.standard : nil) {
+            pushedScopeDrillDown = nil
         }
     }
 

@@ -117,11 +117,43 @@ struct FinanceTagStat: Identifiable, Equatable, Sendable {
 }
 
 /// 标签月度趋势柱点
-struct FinanceTagMonthPoint: Identifiable, Equatable, Sendable {
+nonisolated struct FinanceTagMonthPoint: Identifiable, Equatable, Sendable {
     var id: String { label }
     let label: String
     let amount: Decimal
     let isCurrent: Bool
+}
+
+/// 保存标签的结果（`FinanceTagRepository.updateTag`）
+nonisolated enum FinanceTagSaveOutcome: Equatable, Sendable {
+    /// 这次保存已了结（已写入；或标签已不在目录里，无从再写）
+    case saved
+    /// 新名字与另一个标签完全相同：整次没写，需要用户改名字
+    case duplicateName
+}
+
+/// 统计页「标签」页签点行进入的明细：某个对象 / 标签的账，或「没有标」的那批账
+nonisolated enum FinanceTagDetailTarget: Equatable, Hashable, Sendable {
+    case tag(String)
+    /// 没有标对象的账
+    case noObject
+    /// 没有带标签的账
+    case noTag
+
+    /// 明细页标题
+    var title: String {
+        switch self {
+        case .tag(let name): return name
+        case .noObject: return String(localized: "没有标对象的账")
+        case .noTag: return String(localized: "没有带标签的账")
+        }
+    }
+
+    /// 是否「没有标」的那批账（这种明细没有可编辑的标签，也不出净支出与月度柱图）
+    var isUntagged: Bool {
+        if case .tag = self { return false }
+        return true
+    }
 }
 
 // MARK: - 纯函数匹配与清洗引擎（线程安全，供后台截图记账与单测直接调用）
@@ -446,12 +478,18 @@ final class FinanceTagRepository {
     static let cloudPreferenceKey = "financeTagCatalogV1"
     private nonisolated static let localDefaultsKey = "holo_finance_tag_catalog_v1"
 
-    private var context: NSManagedObjectContext { CoreDataStack.shared.viewContext }
+    private let context: NSManagedObjectContext
 
     private(set) var catalog: FinanceTagCatalog
 
-    private init() {
-        self.catalog = Self.loadInitialCatalog()
+    /// 默认走全局库与已持久化的目录；单测可注入独立上下文与内存目录
+    ///（注入后不读也不写 UserDefaults 与云端偏好，除非调用增删改方法）
+    init(
+        context: NSManagedObjectContext = CoreDataStack.shared.viewContext,
+        catalog: FinanceTagCatalog? = nil
+    ) {
+        self.context = context
+        self.catalog = catalog ?? Self.loadInitialCatalog()
         self.catalog.ensureBuiltInGroups()
     }
 
@@ -536,6 +574,12 @@ final class FinanceTagRepository {
         catalog.isObjectTagName(name)
     }
 
+    /// 对象组内的全部标签名（含已归档；口径与 tagStats 的 isObject 一致）。
+    /// 「标了对象」= tags 与它有交集，「带了标签」= tags 里有它以外的名字
+    var objectTagNames: Set<String> {
+        Set(catalog.tags.filter { catalog.isObjectTag($0) }.map(\.name))
+    }
+
     @discardableResult
     func createGroup(name: String) -> FinanceTagGroup? {
         let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -613,25 +657,30 @@ final class FinanceTagRepository {
         return item
     }
 
+    /// 改标签。
+    /// 返回 `.duplicateName` 表示这次保存整次被拒、什么都没写：新名字与另一个标签完全相同
+    ///（重名请走 mergeTags 合并）。只改了类型 / 识别词、名字没动的不算重名。
+    @discardableResult
     func updateTag(
         id: UUID,
         name: String? = nil,
         groupId: String? = nil,
         aliases: [String]? = nil,
         isArchived: Bool? = nil
-    ) {
-        guard let idx = catalog.tags.firstIndex(where: { $0.id == id }) else { return }
+    ) -> FinanceTagSaveOutcome {
+        guard let idx = catalog.tags.firstIndex(where: { $0.id == id }) else { return .saved }
         let oldName = catalog.tags[idx].name
 
         if let rawName = name {
             let cleaned = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
             if !cleaned.isEmpty, cleaned != oldName {
-                // 不允许重名为其他已有标签（合并请走 mergeTags）
-                let conflict = catalog.tags.contains { $0.id != id && $0.name == cleaned }
-                if !conflict {
-                    catalog.tags[idx].name = cleaned
-                    replaceTagNameInTransactions(from: oldName, to: cleaned)
+                // 不允许重名为其他已有标签（合并请走 mergeTags）。重名时整次保存都不写：
+                // 只落下类型 / 识别词的话，用户看到报错后选「放弃」，其实已经改了一半
+                guard !catalog.tags.contains(where: { $0.id != id && $0.name == cleaned }) else {
+                    return .duplicateName
                 }
+                catalog.tags[idx].name = cleaned
+                replaceTagNameInTransactions(from: oldName, to: cleaned)
             }
         }
         if let groupId, catalog.groups.contains(where: { $0.id == groupId }) {
@@ -645,6 +694,7 @@ final class FinanceTagRepository {
         }
         catalog.tags[idx].updatedAt = Date()
         persistCatalog()
+        return .saved
     }
 
     func deleteTag(id: UUID, removeFromTransactions: Bool = true) {
@@ -1018,26 +1068,16 @@ final class FinanceTagRepository {
         }.count
     }
 
-    func transactions(forTag tagName: String, in range: ClosedRange<Date>? = nil) -> [Transaction] {
-        fetchActiveTransactions().filter { tx in
-            guard !tx.isTransfer, !tx.isReconciliationAdjustment else { return false }
-            guard (tx.tags ?? []).contains(tagName) else { return false }
-            if let range {
-                return range.contains(tx.date)
-            }
-            return true
-        }
-    }
-
     /// 计算时间范围内所有有流水的标签统计（严格按净支出：退款自动负冲，支持统计页全局筛选 scope）
+    /// range 上界按统计页口径为排他上界（与 getStatisticsTransactions 的半开区间一致）
     func tagStats(in range: ClosedRange<Date>? = nil, scope: StatisticsScope = .all) -> [FinanceTagStat] {
         syncOrphanTagsFromTransactions()
         let txs = fetchActiveTransactions().filter { tx in
             guard !tx.isTransfer, !tx.isReconciliationAdjustment else { return false }
             guard tx.statisticsType == .expense else { return false }
-            guard scope.matches(accountId: tx.account?.id, projectId: tx.financeProjectId) else { return false }
+            guard scope.matches(accountId: tx.account?.id, projectId: tx.financeProjectId, tags: tx.tags ?? []) else { return false }
             if let range {
-                return range.contains(tx.date)
+                return tx.date >= range.lowerBound && tx.date < range.upperBound
             }
             return true
         }
@@ -1080,10 +1120,53 @@ final class FinanceTagRepository {
         }
     }
 
-    /// 近 N 个月该标签的月度净支出柱图序列
-    func monthlySeries(forTag tagName: String, months: Int = 6, anchor: Date = Date()) -> [FinanceTagMonthPoint] {
+    /// 统计页标签明细的月度柱图：同一标签截至 anchor 所在月的近 N 个月净支出，
+    /// 取数跟随统计口径与全局筛选范围（与明细列表同一批账）
+    func statisticsMonthlySeries(
+        forTag tagName: String,
+        months: Int = 6,
+        anchor: Date,
+        scope: StatisticsScope
+    ) async -> [FinanceTagMonthPoint] {
+        let calendar = Calendar.current
+        guard let anchorMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: anchor)),
+              let windowStart = calendar.date(byAdding: .month, value: -(months - 1), to: anchorMonth),
+              let windowEnd = calendar.date(byAdding: .month, value: 1, to: anchorMonth) else {
+            return []
+        }
+        let txs = await statisticsDetailTransactions(for: .tag(tagName), from: windowStart, to: windowEnd, scope: scope)
+        return Self.monthPoints(of: txs, months: months, anchor: anchor)
+    }
+
+    /// 统计页标签明细：本期命中该目标的支出侧交易（统计口径，退款笔按负支出留在列表里）。
+    /// from/to 为半开区间；对象 / 标签条件由 getStatisticsTransactions 取数后统一过滤
+    func statisticsDetailTransactions(
+        for target: FinanceTagDetailTarget,
+        from start: Date,
+        to end: Date,
+        scope: StatisticsScope
+    ) async -> [Transaction] {
+        let transactions = (try? await FinanceRepository.shared.getStatisticsTransactions(
+            from: start, to: end, scope: scope
+        )) ?? []
+        let objectNames = objectTagNames
+        return transactions.filter { tx in
+            guard tx.statisticsType == .expense else { return false }
+            let tags = tx.tags ?? []
+            switch target {
+            case .tag(let name):
+                return tags.contains(name)
+            case .noObject:
+                return objectNames.isDisjoint(with: tags)
+            case .noTag:
+                return tags.allSatisfy { objectNames.contains($0) }
+            }
+        }
+    }
+
+    /// 把一批支出侧交易按自然月聚成月度净支出柱点（截至 anchor 所在月的近 months 个月）
+    private static func monthPoints(of txs: [Transaction], months: Int, anchor: Date) -> [FinanceTagMonthPoint] {
         let cal = Calendar.current
-        let txs = transactions(forTag: tagName).filter { $0.statisticsType == .expense }
         var points: [FinanceTagMonthPoint] = []
 
         for offset in stride(from: -(months - 1), through: 0, by: 1) {

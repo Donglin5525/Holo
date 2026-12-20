@@ -53,48 +53,87 @@ nonisolated struct ProjectScopeFilter: Equatable, Hashable, Sendable {
     }
 }
 
+/// 标签维度筛选条件（「对象」「标签」两个条件共用；支持多选 + 包含/排除）
+/// - `.include`：只保留 tags 与 names 有交集的交易
+/// - `.exclude`：排除 tags 与 names 有交集的交易
+/// - `names` 为空时等价于不筛选
+/// Transaction.tags 是 Transformable，进不了 CoreData 谓词，只能在取数后内存过滤（见 StatisticsScope.matches）
+nonisolated struct TagScopeFilter: Equatable, Hashable, Sendable {
+    var mode: ProjectFilterMode = .include
+    var names: Set<String> = []
+
+    var isEmpty: Bool { names.isEmpty }
+
+    func matches(tags: [String]) -> Bool {
+        guard !names.isEmpty else { return true }
+        let hit = !names.isDisjoint(with: tags)
+        return mode == .include ? hit : !hit
+    }
+}
+
 /// 统计页全局筛选条件容器（可扩展：后续新增账户/分类/金额区间等维度直接在此追加字段）
 nonisolated struct FinanceAnalysisFilter: Equatable, Hashable, Sendable {
     var projectFilter: ProjectScopeFilter = ProjectScopeFilter(mode: .exclude, projectIds: [])
+    /// 「对象」条件：筛选弹层里选中的对象组标签名
+    var objectFilter: TagScopeFilter = TagScopeFilter()
+    /// 「标签」条件：筛选弹层里选中的普通标签名。
+    /// 两个条件各是一组标签名，彼此之间、与项目条件之间都是「且」
+    var tagFilter: TagScopeFilter = TagScopeFilter()
 
     static let empty = FinanceAnalysisFilter()
 
     var isActive: Bool {
-        !projectFilter.isEmpty
+        !projectFilter.isEmpty || !objectFilter.isEmpty || !tagFilter.isEmpty
     }
 
     /// 当前生效的维度数量（用于右上角筛选按钮角标）
     var activeConditionCount: Int {
         var count = 0
         if !projectFilter.isEmpty { count += 1 }
+        if !objectFilter.isEmpty { count += 1 }
+        if !tagFilter.isEmpty { count += 1 }
         return count
     }
 
-    /// 转为仓储层查询范围
+    /// 转为仓储层查询范围（空条件由 StatisticsScope 归一成 nil）
     var statisticsScope: StatisticsScope {
         StatisticsScope(
             accountId: nil,
-            projectFilter: projectFilter.isEmpty ? nil : projectFilter
+            projectFilter: projectFilter,
+            objectFilter: objectFilter,
+            tagFilter: tagFilter
         )
     }
 
     mutating func reset() {
         projectFilter.projectIds = []
+        objectFilter.names = []
+        tagFilter.names = []
     }
 }
 
-/// 统计维度筛选：账户/项目切片（统计分析页全局筛选与下钻共用）。
+/// 统计维度筛选：账户/项目/对象/标签切片（统计分析页全局筛选与下钻共用）。
 /// nil = 该维度不筛选取全部；多维度同时设置时取交集。
 /// 所有取数函数默认 .all，既有消费点（日历/看板/Widget/AI）行为不变。
 nonisolated struct StatisticsScope: Equatable, Hashable, Sendable {
     var accountId: UUID?
     var projectFilter: ProjectScopeFilter?
+    /// 对象 / 标签条件： CoreData 谓词表达不了，取数后在内存里过滤
+    var objectFilter: TagScopeFilter?
+    var tagFilter: TagScopeFilter?
 
     static let all = StatisticsScope()
 
-    init(accountId: UUID? = nil, projectFilter: ProjectScopeFilter? = nil) {
+    init(
+        accountId: UUID? = nil,
+        projectFilter: ProjectScopeFilter? = nil,
+        objectFilter: TagScopeFilter? = nil,
+        tagFilter: TagScopeFilter? = nil
+    ) {
         self.accountId = accountId
         self.projectFilter = (projectFilter?.isEmpty == true) ? nil : projectFilter
+        self.objectFilter = (objectFilter?.isEmpty == true) ? nil : objectFilter
+        self.tagFilter = (tagFilter?.isEmpty == true) ? nil : tagFilter
     }
 
     /// 兼容既有单项目切片调用形态
@@ -108,18 +147,37 @@ nonisolated struct StatisticsScope: Equatable, Hashable, Sendable {
     }
 
     var isUnfiltered: Bool {
-        accountId == nil && (projectFilter?.isEmpty ?? true)
+        accountId == nil && (projectFilter?.isEmpty ?? true) && !hasTagFilters
     }
 
-    /// 内存级判断（标签统计等非 CoreData 谓词路径共用同一口径）
-    func matches(accountId txAccountId: UUID?, projectId txProjectId: UUID?) -> Bool {
+    /// 是否带对象 / 标签条件（带了对应用路径必须在取数后内存过滤）
+    var hasTagFilters: Bool {
+        !(objectFilter?.isEmpty ?? true) || !(tagFilter?.isEmpty ?? true)
+    }
+
+    /// 内存级判断（标签统计等非 CoreData 谓词路径共用同一口径）。
+    /// tags 传 nil 表示该调用方不按标签过滤（只看账户 / 项目维度）。
+    func matches(accountId txAccountId: UUID?, projectId txProjectId: UUID?, tags: [String]?) -> Bool {
         if let accountId, txAccountId != accountId {
             return false
         }
         if let projectFilter, !projectFilter.matches(projectId: txProjectId) {
             return false
         }
+        if let tags {
+            if let objectFilter, !objectFilter.matches(tags: tags) {
+                return false
+            }
+            if let tagFilter, !tagFilter.matches(tags: tags) {
+                return false
+            }
+        }
         return true
+    }
+
+    /// 只按账户 / 项目维度判断（不带标签维度的调用方沿用）
+    func matches(accountId txAccountId: UUID?, projectId txProjectId: UUID?) -> Bool {
+        matches(accountId: txAccountId, projectId: txProjectId, tags: nil)
     }
 
     /// 维度谓词：叠加在统一统计口径（已发生 + 排对账 + 排软删）之上
@@ -196,7 +254,16 @@ extension FinanceRepository {
         // 调用方逐笔读分类与账户；不预取会触发每笔一次的关系惰性加载（N+1 查询），
         // 百余笔交易的区间查询会在主线程额外多出几百次小查询。
         request.relationshipKeyPathsForPrefetching = ["category", "account"]
-        return DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
+        return Self.applyingTagFilters(DuplicateRowFilter.deduplicatingCopies(try context.fetch(request)), scope: scope)
+    }
+
+    /// 标签条件进不了 CoreData 谓词（Transaction.tags 是 Transformable）：
+    /// 带标签条件的取数在 fetch 去重后统一走这一处内存过滤
+    private static func applyingTagFilters(_ transactions: [Transaction], scope: StatisticsScope) -> [Transaction] {
+        guard scope.hasTagFilters else { return transactions }
+        return transactions.filter {
+            scope.matches(accountId: $0.account?.id, projectId: $0.financeProjectId, tags: $0.tags ?? [])
+        }
     }
 
     /// 统计口径基础谓词（半开区间 + 已发生 + 排对账调整 + 排软删）：
@@ -223,7 +290,7 @@ extension FinanceRepository {
             Self.statisticsBasePredicate(from: startDate, to: endDate) + scope.predicates)
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: true)]
         request.relationshipKeyPathsForPrefetching = ["category", "account"]
-        return DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
+        return Self.applyingTagFilters(DuplicateRowFilter.deduplicatingCopies(try context.fetch(request)), scope: scope)
     }
 
     /// 统计口径交易计数（同步轻量版，与 getStatisticsTransactions 同谓词同去重）：

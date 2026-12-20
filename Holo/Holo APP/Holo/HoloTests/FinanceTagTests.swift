@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import CoreData
 @testable import Holo
 
 final class FinanceTagTests: XCTestCase {
@@ -134,5 +135,46 @@ final class FinanceTagTests: XCTestCase {
         XCTAssertTrue(FinanceTagMatcher.hasCohesiveCategoryDistribution(["food", "food", "food", "shopping"]))
         // 仅跨 2 个大类（如购物 + 餐饮）-> 保留
         XCTAssertTrue(FinanceTagMatcher.hasCohesiveCategoryDistribution(["shopping", "shopping", "food"]))
+    }
+
+    /// 新名字与另一个标签完全相同时整次保存被拒：名字、类型、识别词、归档都不写。
+    /// 重名路径在落盘之前就返回，不碰 UserDefaults 与云端偏好。
+    /// 必须是 async：同步的 @MainActor 测试方法会被 XCTest 直接在测试线程调用，
+    /// 仓库对象在错误线程上析构会崩（swift_task_deinitOnExecutorMainActorBackDeploy）
+    @MainActor
+    func testUpdateTagDuplicateNameRejectsWholeSave() async throws {
+        let now = Date()
+        var catalog = FinanceTagCatalog.makeDefault(now: now)
+        catalog.tags = [
+            FinanceTagItem(
+                id: UUID(), name: "出差", groupId: FinanceTagGroup.generalGroupId,
+                aliases: [], isArchived: false, sortOrder: 0, createdAt: now, updatedAt: now
+            ),
+            FinanceTagItem(
+                id: UUID(), name: "咖啡", groupId: FinanceTagGroup.generalGroupId,
+                aliases: [], isArchived: false, sortOrder: 1, createdAt: now, updatedAt: now
+            )
+        ]
+        let repository = FinanceTagRepository(
+            context: CoreDataTestSupport.sharedTestContainer.viewContext,
+            catalog: catalog
+        )
+        let trip = catalog.tags[0]
+
+        let outcome = repository.updateTag(
+            id: trip.id,
+            name: "咖啡",
+            groupId: FinanceTagGroup.objectGroupId,
+            aliases: ["差旅"],
+            isArchived: true
+        )
+
+        XCTAssertEqual(outcome, .duplicateName)
+        let unchanged = repository.tag(named: "出差")
+        XCTAssertEqual(unchanged?.id, trip.id, "原名应保留")
+        XCTAssertEqual(unchanged?.groupId, trip.groupId, "重名被拒时类型不应写入")
+        XCTAssertEqual(unchanged?.aliases, [], "重名被拒时识别词不应写入")
+        XCTAssertEqual(unchanged?.isArchived, false, "重名被拒时归档不应写入")
+        XCTAssertEqual(repository.tag(named: "咖啡")?.id, catalog.tags[1].id, "撞名的那个标签不受影响")
     }
 }

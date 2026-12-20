@@ -2,11 +2,12 @@
 //  StatisticsScopeTests.swift
 //  HoloTests
 //
-//  统计维度筛选（账户/项目下钻）数据层单测：
+//  统计维度筛选（账户/项目/对象/标签下钻）数据层单测：
 //  - scope 谓词：单账户 / 单项目 / 交集 / 默认全量（既有消费点零回归）
 //  - 归档账户可选可筛（历史交易不消失）
 //  - 账户/项目排行聚合：降序、占比、退款负冲、已删项目剔除
 //  - 单账户累计余额（账户维度余额线起点）
+//  - 对象 / 标签条件：TagScopeFilter 包含与排除、空选择不筛、与项目条件取「且」、取数后内存过滤、tagStats 带 scope
 //
 
 import XCTest
@@ -55,11 +56,12 @@ final class StatisticsScopeTests: XCTestCase {
         _ amount: Decimal,
         account: Account,
         project: FinanceProject? = nil,
-        date: Date = Date()
+        date: Date = Date(),
+        tags: [String]? = nil
     ) async throws -> Transaction {
         try await repo.addTransaction(
             amount: amount, type: .expense, category: lunchCategory,
-            account: account, date: date, note: nil, financeProject: project
+            account: account, date: date, note: nil, tags: tags, financeProject: project
         )
     }
 
@@ -427,6 +429,160 @@ final class StatisticsScopeTests: XCTestCase {
         filter.reset()
         XCTAssertFalse(filter.isActive)
         XCTAssertEqual(filter.activeConditionCount, 0)
+    }
+
+    // MARK: - 全局筛选：对象 / 标签条件（2026-12-19）
+
+    func test_tagScopeFilter_includeExcludeAndEmpty() {
+        let include = TagScopeFilter(mode: .include, names: ["妈妈", "孩子"])
+        XCTAssertFalse(include.isEmpty)
+        XCTAssertTrue(include.matches(tags: ["妈妈", "出差"]), "仅看：带任一所选标签即命中")
+        XCTAssertFalse(include.matches(tags: ["出差"]))
+        XCTAssertFalse(include.matches(tags: []), "仅看：没带标签的账不算")
+
+        let exclude = TagScopeFilter(mode: .exclude, names: ["妈妈", "孩子"])
+        XCTAssertFalse(exclude.matches(tags: ["妈妈", "出差"]), "排除：带任一所选标签即剔除")
+        XCTAssertTrue(exclude.matches(tags: ["出差"]))
+        XCTAssertTrue(exclude.matches(tags: []), "排除：没带标签的账保留")
+
+        // names 为空：两种模式都不筛
+        XCTAssertTrue(TagScopeFilter(mode: .include).isEmpty)
+        XCTAssertTrue(TagScopeFilter(mode: .include).matches(tags: []))
+        XCTAssertTrue(TagScopeFilter(mode: .exclude).matches(tags: ["妈妈"]))
+    }
+
+    func test_statisticsScope_tagFiltersNormalizeAndMatch() {
+        // 空选择归一成 nil：等价于不筛选
+        XCTAssertTrue(StatisticsScope().isUnfiltered)
+        let emptySelected = StatisticsScope(
+            objectFilter: TagScopeFilter(mode: .include, names: []),
+            tagFilter: TagScopeFilter(mode: .exclude, names: [])
+        )
+        XCTAssertNil(emptySelected.objectFilter)
+        XCTAssertNil(emptySelected.tagFilter)
+        XCTAssertFalse(emptySelected.hasTagFilters)
+        XCTAssertEqual(emptySelected, .all)
+
+        let scoped = StatisticsScope(objectFilter: TagScopeFilter(names: ["妈妈"]))
+        XCTAssertFalse(scoped.isUnfiltered)
+        XCTAssertTrue(scoped.hasTagFilters)
+        XCTAssertTrue(scoped.matches(accountId: nil, projectId: nil, tags: ["妈妈"]))
+        XCTAssertFalse(scoped.matches(accountId: nil, projectId: nil, tags: ["出差"]))
+        // tags 传 nil（及两参旧写法）：该调用方不按标签过滤
+        XCTAssertTrue(scoped.matches(accountId: nil, projectId: nil, tags: nil))
+        XCTAssertTrue(scoped.matches(accountId: nil, projectId: nil))
+    }
+
+    func test_financeAnalysisFilter_tagDimensionsCountResetAndScope() {
+        var filter = FinanceAnalysisFilter.empty
+        filter.objectFilter.names = ["妈妈"]
+        XCTAssertTrue(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 1, "对象条件算一个维度")
+
+        filter.tagFilter.names = ["出差"]
+        filter.projectFilter.projectIds = [UUID()]
+        XCTAssertEqual(filter.activeConditionCount, 3, "项目 / 对象 / 标签各算一个维度")
+
+        XCTAssertEqual(filter.statisticsScope.objectFilter, TagScopeFilter(mode: .include, names: ["妈妈"]))
+        XCTAssertEqual(filter.statisticsScope.tagFilter, TagScopeFilter(mode: .include, names: ["出差"]))
+        XCTAssertNotNil(filter.statisticsScope.projectFilter)
+
+        filter.reset()
+        XCTAssertFalse(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 0)
+        XCTAssertEqual(filter.statisticsScope, .all, "清空后三个维度都归一成 nil")
+    }
+
+    func test_transactions_respectTagFilterIncludeAndExclude() async throws {
+        let trip = try await addExpense(100, account: cashAccount, tags: ["出差", "旅行"])
+        let grocery = try await addExpense(50, account: cashAccount, tags: ["买菜"])
+        let plain = try await addExpense(30, account: cashAccount)
+        let w = window
+
+        // 仅看「出差 / 买菜」：带其中任一标签的账才算，没带标签的不算
+        let include = StatisticsScope(tagFilter: TagScopeFilter(mode: .include, names: ["出差", "买菜"]))
+        let included = try await repo.getStatisticsTransactions(from: w.start, to: w.end, scope: include)
+        XCTAssertEqual(Set(included.map(\.id)), [trip.id, grocery.id])
+
+        // 排除「出差」：带出差的账去掉，其余（含没带标签的）保留
+        let exclude = StatisticsScope(tagFilter: TagScopeFilter(mode: .exclude, names: ["出差"]))
+        let kept = try await repo.getStatisticsTransactions(from: w.start, to: w.end, scope: exclude)
+        XCTAssertEqual(Set(kept.map(\.id)), [grocery.id, plain.id])
+
+        // 两个条件之间是「且」：只看「出差」且排除「旅行」→ 带出差的账同时带了旅行，一笔不剩
+        let both = StatisticsScope(
+            objectFilter: TagScopeFilter(mode: .include, names: ["出差"]),
+            tagFilter: TagScopeFilter(mode: .exclude, names: ["旅行"])
+        )
+        let intersected = try await repo.getStatisticsTransactions(from: w.start, to: w.end, scope: both)
+        XCTAssertTrue(intersected.isEmpty)
+
+        // 明细口径入口同样过滤（统计页当前交易集合走它）
+        let ledger = try await repo.getTransactions(from: w.start, to: w.end, scope: include)
+        XCTAssertEqual(Set(ledger.map(\.id)), [trip.id, grocery.id])
+    }
+
+    func test_scope_projectAndTagFilters_intersect() async throws {
+        let project = try projectRepo.create(name: "日本行", icon: "🗾", color: "#FF9500")
+        let inProjectWithTag = try await addExpense(100, account: cashAccount, project: project, tags: ["出差"])
+        let inProjectOtherTag = try await addExpense(80, account: cashAccount, project: project, tags: ["买菜"])
+        let outProjectWithTag = try await addExpense(60, account: cashAccount, tags: ["出差"])
+
+        let scope = StatisticsScope(
+            accountId: nil,
+            projectFilter: ProjectScopeFilter(mode: .include, projectIds: [project.id]),
+            tagFilter: TagScopeFilter(mode: .include, names: ["出差"])
+        )
+        let ids = try await statisticsIds(scope: scope)
+        XCTAssertEqual(Set(ids), [inProjectWithTag.id], "项目条件与标签条件同时生效是「且」：只算既在项目里、又带了出差的账")
+        XCTAssertFalse(ids.contains(inProjectOtherTag.id), "在项目里但没带出差的账不算")
+        XCTAssertFalse(ids.contains(outProjectWithTag.id), "带了出差但不在项目里的账不算")
+    }
+
+    func test_tagStats_respectsProjectAndTagScope() async throws {
+        let project = try projectRepo.create(name: "日本行", icon: "🗾", color: "#FF9500")
+        let now = Date()
+        var catalog = FinanceTagCatalog.makeDefault()
+        catalog.tags = [
+            FinanceTagItem(
+                id: UUID(), name: "妈妈", groupId: FinanceTagGroup.objectGroupId,
+                aliases: [], isArchived: false, sortOrder: 0, createdAt: now, updatedAt: now
+            ),
+            FinanceTagItem(
+                id: UUID(), name: "出差", groupId: FinanceTagGroup.generalGroupId,
+                aliases: [], isArchived: false, sortOrder: 0, createdAt: now, updatedAt: now
+            )
+        ]
+        // 独立上下文 + 内存目录：不碰 UserDefaults 与云端偏好
+        let tagRepository = FinanceTagRepository(context: context, catalog: catalog)
+
+        _ = try await addExpense(100, account: cashAccount, project: project, tags: ["妈妈"])
+        _ = try await addExpense(60, account: cashAccount, tags: ["妈妈"])
+        _ = try await addExpense(80, account: cashAccount, project: project, tags: ["出差"])
+        _ = try await addExpense(20, account: cashAccount)
+
+        // 项目切片：只算挂「日本行」的账（妈妈 100、出差 80）
+        let projectScope = StatisticsScope(accountId: nil, financeProjectId: project.id)
+        var stats = tagRepository.tagStats(scope: projectScope)
+        XCTAssertEqual(stats.first { $0.name == "妈妈" }?.netExpense, 100)
+        XCTAssertEqual(stats.first { $0.name == "妈妈" }?.isObject, true)
+        XCTAssertEqual(stats.first { $0.name == "出差" }?.netExpense, 80)
+
+        // 标签条件：只看「出差」→ 那笔账上只有出差一个标签，排行只剩出差一行
+        let onlyTrip = StatisticsScope(tagFilter: TagScopeFilter(mode: .include, names: ["出差"]))
+        stats = tagRepository.tagStats(scope: onlyTrip)
+        XCTAssertEqual(stats.map(\.name), ["出差"])
+        XCTAssertEqual(stats.first?.netExpense, 80)
+
+        // 排除对象「妈妈」：妈妈名下的账都不算
+        let noMom = StatisticsScope(objectFilter: TagScopeFilter(mode: .exclude, names: ["妈妈"]))
+        stats = tagRepository.tagStats(scope: noMom)
+        XCTAssertEqual(stats.map(\.name), ["出差"])
+
+        // 不带条件：按净额从多到少
+        stats = tagRepository.tagStats()
+        XCTAssertEqual(stats.map(\.name), ["妈妈", "出差"])
+        XCTAssertEqual(stats.first?.netExpense, 160)
     }
 }
 

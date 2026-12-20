@@ -114,6 +114,21 @@ class FinanceAnalysisState: ObservableObject {
     /// 本期全量各项目支出聚合（不受项目筛选影响，供全局筛选面板展示各项目本期花费）
     @Published private(set) var allPeriodProjectAggregations: [FinanceProjectAggregation] = []
 
+    // MARK: - 统计页推入页
+
+    /// 「标签」页签点行推入的明细（某个对象 / 标签，或「没有标」的那批账）。
+    @Published var pushedTagDetail: FinanceTagDetailTarget?
+
+    /// 分类明细 / 分类下钻这两个推入页是否在场。它们的状态类型属于界面层，放不进状态层
+    ///（非界面层不得依赖功能界面），由 FinanceAnalysisView 在推入 / 收起时同步过来
+    @Published var hasCategoryPushedPage = false
+
+    /// 是否有推入页在场。财务模块根视图的模块级右滑手势据此整层让位——推入页自带右滑返回，
+    /// 外层不让的话左缘触摸会被它截留，右滑越过推入页直接关掉整个财务模块（见 FinanceView）
+    var hasPushedPage: Bool {
+        hasCategoryPushedPage || pushedTagDetail != nil
+    }
+
     // MARK: - 统计页全局筛选（2026-12-16 东林拍板：升级为全页可扩展全局筛选，联动全部页签）
 
     /// 全局筛选条件（在统计页内切页签、滑月份保持生效；离开统计页或重启自动回到默认全部）
@@ -467,6 +482,31 @@ class FinanceAnalysisState: ObservableObject {
         var next = globalFilter
         next.projectFilter.projectIds = []
         applyGlobalFilter(next)
+    }
+
+    /// 清除对象维度筛选
+    func clearObjectFilter() {
+        var next = globalFilter
+        next.objectFilter.names = []
+        applyGlobalFilter(next)
+    }
+
+    /// 清除标签维度筛选
+    func clearTagFilter() {
+        var next = globalFilter
+        next.tagFilter.names = []
+        applyGlobalFilter(next)
+    }
+
+    /// 把全局对象 / 标签条件并入任意维度 scope（项目、账户页签子视图用：
+    /// 保留调用方自己的账户 / 项目限定，只叠加对象 / 标签条件）
+    func applyingGlobalTagFilters(to scope: StatisticsScope) -> StatisticsScope {
+        StatisticsScope(
+            accountId: scope.accountId,
+            projectFilter: scope.projectFilter,
+            objectFilter: globalFilter.objectFilter,
+            tagFilter: globalFilter.tagFilter
+        )
     }
 
     /// 清空全部全局筛选条件

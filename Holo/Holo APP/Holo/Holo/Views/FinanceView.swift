@@ -125,7 +125,10 @@ struct FinanceView: View {
                 onBack: { close() },
                 externalDeepLink: $analysisDeepLink
             )
-            .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
+            // 统计页的推入页（分类明细 / 分类下钻 / 标签明细）各自带右滑返回：
+            // 推入页在场时模块级手势整层让位，否则左缘触摸被外层截留，
+            // 右滑会越过推入页直接关掉整个财务模块
+            .swipeBackToDismiss(isEnabled: !analysisState.hasPushedPage, isResidentScreenRoot: true) { close() }
         case .ledger:
             FinanceLedgerView(
                 calendarState: calendarState,

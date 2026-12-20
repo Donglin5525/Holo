@@ -29,11 +29,18 @@ struct ReceiptReviewItemEditState: Identifiable {
     var selectedCategoryID: UUID?
     var suggestedCategoryTitle = ""
     var suggestedCategoryTask: Task<Void, Never>?
-    /// 已选财务标签（含自动命中的已有标签）
+    /// 已选财务标签（默认为空：识别结果只进 suggestedTags 提示，用户点了才带上）
     var selectedTags: [String] = []
-    /// 未入库但清晰的候选新标签（虚线胶囊一键采纳）
-    var adoptableTagName: String? = nil
-    var adoptableTagIsObject: Bool = false
+    /// 识别到的候选标签（虚线胶囊点了才带上；2026-12-19 东林口径：自动预选容易误伤）
+    var suggestedTags: [ReceiptSuggestedTag] = []
+}
+
+/// 复核页识别到、但尚未带上的一个候选标签
+struct ReceiptSuggestedTag: Equatable {
+    let name: String
+    let isObject: Bool
+    /// 尚未入库的候选（清晰商户/转账对象）：带上时先建标签
+    let isNew: Bool
 }
 
 struct ReceiptReviewItemEditorBlock: View {
@@ -174,9 +181,16 @@ struct ReceiptReviewItemEditorBlock: View {
 
     private var tagSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("标签")
-                .font(.system(size: 12))
-                .foregroundStyle(Color.holoToolTextSecondary)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("标签")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                if !pendingSuggestions.isEmpty {
+                    Text(String(localized: "识别到，点一下带上"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+            }
 
             FinanceTagFlowLayout(spacing: 7, lineSpacing: 7) {
                 ForEach(state.selectedTags, id: \.self) { name in
@@ -190,23 +204,14 @@ struct ReceiptReviewItemEditorBlock: View {
                     }
                 }
 
-                if let candidate = state.adoptableTagName,
-                   !state.selectedTags.contains(candidate) {
+                ForEach(pendingSuggestions, id: \.name) { suggestion in
                     FinanceTagChip(
-                        title: "+ \(candidate)",
-                        isObject: state.adoptableTagIsObject,
+                        title: "+ \(suggestion.name)",
+                        isObject: suggestion.isObject,
                         isDashed: true,
                         compact: true
                     ) {
-                        let groupId = state.adoptableTagIsObject
-                            ? FinanceTagGroup.objectGroupId
-                            : FinanceTagGroup.generalGroupId
-                        if let created = FinanceTagRepository.shared.createTag(name: candidate, groupId: groupId) {
-                            if !state.selectedTags.contains(created.name) {
-                                state.selectedTags.append(created.name)
-                            }
-                        }
-                        state.adoptableTagName = nil
+                        adopt(suggestion)
                     }
                 }
 
@@ -220,13 +225,38 @@ struct ReceiptReviewItemEditorBlock: View {
         }
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) { HoloHairlineDivider() }
-        .sheet(isPresented: $showTagPicker) {
+            .sheet(isPresented: $showTagPicker) {
             FinanceTagPickerSheet(
                 selectedTags: $state.selectedTags,
                 noteHint: state.note.isEmpty ? nil : state.note
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// 还没带上的候选（用户经选择器手动选了同名的，候选随之消失）
+    private var pendingSuggestions: [ReceiptSuggestedTag] {
+        state.suggestedTags.filter { !state.selectedTags.contains($0.name) }
+    }
+
+    /// 采纳一个候选：已有标签直接带上；未入库的先建标签再带上
+    private func adopt(_ suggestion: ReceiptSuggestedTag) {
+        let name: String
+        if suggestion.isNew {
+            let groupId = suggestion.isObject
+                ? FinanceTagGroup.objectGroupId
+                : FinanceTagGroup.generalGroupId
+            guard let created = FinanceTagRepository.shared.createTag(name: suggestion.name, groupId: groupId) else {
+                return
+            }
+            name = created.name
+        } else {
+            name = suggestion.name
+        }
+        state.suggestedTags.removeAll { $0.name == suggestion.name }
+        if !state.selectedTags.contains(name) {
+            state.selectedTags.append(name)
         }
     }
 
