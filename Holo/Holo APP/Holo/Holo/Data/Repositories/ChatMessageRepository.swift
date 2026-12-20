@@ -41,6 +41,8 @@ final class ChatMessageRepository: ObservableObject {
     /// 仅在当前没有任何消息时重拉当前会话，避免用户正在浏览时整体替换列表打断浏览；
     /// 已有本地消息的设备上，新消息本就由本地写入链路刷新，无需整体重载。
     private var cloudSyncObserver: NSObjectProtocol?
+    /// 后台预热历史 AI 回复排版缓存的回调（由 Views/Chat 注入，保持非界面层单向依赖）
+    var responsePrewarmer: (@Sendable ([String]) -> Void)?
 
     private func registerCloudSyncRefreshIfNeeded() {
         guard cloudSyncObserver == nil else { return }
@@ -291,15 +293,24 @@ final class ChatMessageRepository: ObservableObject {
             var snapshots = sessionSnapshots
             let linked = Self.collectLinkedEntityIDs(from: snapshots, idFilter: nil)
             let metadataIDs = snapshots.filter { $0.metadataState == .unloaded }.map(\.id)
+            let prewarmTexts = snapshots
+                .suffix(12)
+                .filter { $0.role != "user" && !$0.isStreaming && !$0.content.isEmpty }
+                .map(\.content)
+            let prewarmer = self.responsePrewarmer
             async let existing = Self.fetchExistingEntityIDs(
                 finance: linked.finance,
                 tasks: linked.tasks,
                 anniversaries: linked.anniversaries
             )
             async let metadataPayloads = Self.fetchMetadataPayloads(for: metadataIDs)
+            async let prewarmDone: Void = Task.detached(priority: .userInitiated) {
+                prewarmer?(prewarmTexts)
+            }.value
             let existingIDs = await existing
             // 元数据取数失败不阻断首屏：留给行 onAppear 的懒加载通道兜底
             let metadata = (try? await metadataPayloads) ?? [:]
+            _ = await prewarmDone
 
             Self.applyDeletionStates(to: &snapshots, linked: linked, existing: existingIDs)
             for index in snapshots.indices {
@@ -404,6 +415,14 @@ final class ChatMessageRepository: ObservableObject {
                 }
                 return .loaded(0, hasEarlierMessages: hasEarlierSessions)
             }
+
+            let earlierPrewarmTexts = uniqueNew
+                .filter { $0.role != "user" && !$0.isStreaming && !$0.content.isEmpty }
+                .map(\.content)
+            let prewarmer = self.responsePrewarmer
+            await Task.detached(priority: .utility) {
+                prewarmer?(earlierPrewarmTexts)
+            }.value
 
             messages = uniqueNew + messages
             oldestLoadedTimestamp = uniqueNew.first?.timestamp

@@ -344,7 +344,11 @@ enum HabitPresentationProjector {
             allowsTodayRecord: lifecycle == .active,
             folderID: habit.folderID,
             prefersQuantityInput: habit.prefersQuantityInput?.boolValue ?? false,
-            unit: habit.unit ?? (kind == .count ? String(localized: "次") : "")
+            unit: habit.unit ?? (kind == .count ? String(localized: "次") : ""),
+            isSoloReminder: habit.habitReminderMode == .solo,
+            soloReminderTimeText: habit.habitReminderMode == .solo
+                ? String(format: "%02d:%02d", habit.reminderTime.hour, habit.reminderTime.minute)
+                : nil
         )
     }
 

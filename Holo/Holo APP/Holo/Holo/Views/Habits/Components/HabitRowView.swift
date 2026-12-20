@@ -33,6 +33,8 @@ struct HabitRowView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(HoloMotionRollout.completionKey) private var completionMotionEnabled = true
+    @ObservedObject private var strongStore = StrongReminderStore.shared
+    @ObservedObject private var strongScheduler = StrongReminderScheduler.shared
 
     /// 灯动效是否允许（完成动效开关 + 系统减弱动态效果）
     private var lampMotionAllowed: Bool {
@@ -182,6 +184,17 @@ struct HabitRowView: View {
                     .allowsHitTesting(false)
             }
 
+            if !habitSignalState.signals.isEmpty {
+                HoloStatusSignalStrip(
+                    signals: habitSignalState.signals,
+                    leadingInset: 34 + HoloSpacing.md,
+                    actionTitle: habitSignalState.needsAuth ? String(localized: "去授权") : nil,
+                    onAction: habitSignalState.needsAuth ? { requestStrongReminderAuthorization() } : nil
+                )
+                .padding(.top, -2)
+                .padding(.bottom, 6)
+            }
+
             // 当月缝线：只读积累摘要（不承担导航，V2 §5.1）
             trailStitches
                 .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
@@ -195,6 +208,65 @@ struct HabitRowView: View {
             Rectangle()
                 .fill(Color.holoToolBorder.opacity(0.6))
                 .frame(height: 0.5)
+        }
+    }
+
+    private var habitSignalState: (signals: [HoloStatusSignal], needsAuth: Bool) {
+        var list: [HoloStatusSignal] = []
+        var needsAuth = false
+
+        if isOverLimit {
+            list.append(
+                HoloStatusSignal(
+                    id: "overLimit",
+                    priority: .p0Exception,
+                    tone: .error,
+                    iconName: "exclamationmark.triangle",
+                    text: String(localized: "已超限")
+                )
+            )
+        }
+
+        if snapshot.lifecycle == .active && snapshot.isSoloReminder && strongStore.isHabitEnabled(snapshot.id) {
+            if let strong = HoloStatusSignalFormatter.strongReminderSignal(
+                enabled: true,
+                authStatusIsAuthorized: strongScheduler.authorizationStatus == .authorized,
+                isPlatformSupported: StrongReminderScheduler.isPlatformSupported,
+                timeSuffix: snapshot.soloReminderTimeText
+            ) {
+                list.append(strong.signal)
+                needsAuth = strong.needsAuthorizationAction
+            }
+        }
+
+        if snapshot.lifecycle == .paused {
+            list.append(
+                HoloStatusSignal(
+                    id: "paused",
+                    priority: .p1Active,
+                    tone: .neutral,
+                    iconName: "pause.circle",
+                    text: String(localized: "已暂停")
+                )
+            )
+        }
+
+        return (list, needsAuth)
+    }
+
+    private func requestStrongReminderAuthorization() {
+        HapticManager.selection()
+        Task { @MainActor in
+            let ok = await strongScheduler.requestAuthorization()
+            if ok {
+                await strongScheduler.rescheduleAllActiveAlarms()
+            } else {
+                #if canImport(UIKit)
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    await UIApplication.shared.open(url)
+                }
+                #endif
+            }
         }
     }
 

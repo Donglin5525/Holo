@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2B292125292A6B88E5DE278E /* Components/HoloStatusSignalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */; };
 		A76B72CDE25ECEB77D3139C0 /* Models/TransactionLineItemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */; };
 		A4008492C86FCB2BCF7D148A /* Models/ReplayDeliveryBackendFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */; };
 		07E8C1244A9210FB259D9CBE /* Models/ReplayDeliveryContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */; };
@@ -696,6 +697,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Components/HoloStatusSignalTests.swift; sourceTree = "<group>"; };
 		349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/TransactionLineItemTests.swift; sourceTree = "<group>"; };
 		254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ReplayDeliveryBackendFixtures.swift; sourceTree = "<group>"; };
 		A01EA91EF60BA5EC765322C4 /* Models/ReplayDeliveryContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ReplayDeliveryContractTests.swift; sourceTree = "<group>"; };
@@ -1951,6 +1953,7 @@
 		8D9FDE44AC903B6747A6C03F /* HoloTests */ = {
 			isa = PBXGroup;
 			children = (
+				45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */,
 				AA4F88AA118DEBA82B77623A /* Services/AI/HoloAIModuleSettingsTests.swift */,
 				349A52FA304933CB1F7420F0 /* Models/TransactionLineItemTests.swift */,
 				254BFA3A9B87A276F9F6F3A2 /* Models/ReplayDeliveryBackendFixtures.swift */,
@@ -2668,6 +2671,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2B292125292A6B88E5DE278E /* Components/HoloStatusSignalTests.swift in Sources */,
 				4C48AF6E5416E8B286F110B9 /* Services/AI/HoloAIModuleSettingsTests.swift in Sources */,
 				A76B72CDE25ECEB77D3139C0 /* Models/TransactionLineItemTests.swift in Sources */,
 				A4008492C86FCB2BCF7D148A /* Models/ReplayDeliveryBackendFixtures.swift in Sources */,

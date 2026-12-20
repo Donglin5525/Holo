@@ -225,6 +225,62 @@ struct TransactionRowView: View {
         return account.name
     }
 
+    /// 账本行统一轻标注信号（方向二：无框字标；退款/分期/明细/财务项目同源收口，最多 2 枚 + +N）
+    private var rowSignals: [HoloStatusSignal] {
+        guard !transaction.isTransfer else { return [] }
+        var list: [HoloStatusSignal] = []
+
+        if let label = transaction.installmentLabel, !label.isEmpty {
+            list.append(
+                HoloStatusSignal(
+                    id: "installment",
+                    priority: .p1Active,
+                    tone: .info,
+                    text: label
+                )
+            )
+        }
+
+        if let refundBadgeText, !refundBadgeText.isEmpty {
+            list.append(
+                HoloStatusSignal(
+                    id: "refund",
+                    priority: .p1Active,
+                    tone: .success,
+                    iconName: "arrow.uturn.backward",
+                    text: refundBadgeText
+                )
+            )
+        }
+
+        if !isCompact && !showsDate, let itemCount = preloadedLineItemCount, itemCount > 0 {
+            list.append(
+                HoloStatusSignal(
+                    id: "lineItems",
+                    priority: .p1Active,
+                    tone: .info,
+                    iconName: "list.bullet",
+                    text: String(localized: "\(itemCount)件明细")
+                )
+            )
+        }
+
+        if !isCompact && !showsDate, let tag = FinanceProjectTagCache.lookup(transaction.financeProjectId) {
+            list.append(
+                HoloStatusSignal(
+                    id: "financeProject",
+                    priority: .p1Active,
+                    tone: .neutral,
+                    iconName: "folder",
+                    text: tag.name,
+                    maxWidth: 88
+                )
+            )
+        }
+
+        return list
+    }
+
     /// 标题下方的退款族徽章：退款笔「退款」/ 原交易「已退 ¥X」。
     /// 独立成行不与标题挤同一行（徽章带金额太长会把科目名挤成省略号）
     private var refundBadgeText: String? {
@@ -350,12 +406,6 @@ struct TransactionRowView: View {
                                 )
                                 .fixedSize()
                         }
-
-                        // 分期期数胶囊，如 "3/12期"
-                        if let label = transaction.installmentLabel {
-                            CardBadge(text: label, color: .holoPrimary)
-                                .fixedSize()
-                        }
                     }
 
                     // 分类路径（父级 > 分类）：转账行展示简洁转账副标题，不走普通分类路径
@@ -366,19 +416,6 @@ struct TransactionRowView: View {
                             .lineLimit(1)
                     } else if !isCompact || hasRemark {
                         TransactionCategoryPathView(presentation: categoryPresentation)
-                    }
-
-                    // 退款标记排在分类之后，保持分类路径的固定位置。
-                    if let refundBadgeText {
-                        Text(refundBadgeText)
-                            .font(.holoTinyLabel)
-                            .foregroundColor(.holoSuccessDark)
-                            .lineLimit(1)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2.5)
-                            .background(Color.holoSuccessDark.opacity(0.12))
-                            .clipShape(Capsule())
-                            .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if isCompact {
@@ -393,30 +430,18 @@ struct TransactionRowView: View {
                             .font(.holoLabel)
                             .foregroundColor(.holoToolTextSecondary)
                             .lineLimit(1)
-                    } else {
-                        // 一期 M3：带购物小账的账单在副标题克制追加件数（普通账单零显示）
-                        if let itemCount = preloadedLineItemCount, itemCount > 0 {
-                            Text(String(localized: "含 \(itemCount) 件明细"))
-                                .font(subtitleFont)
-                                .foregroundColor(.holoToolInfo)
-                                .lineLimit(1)
-                        }
-
+                    } else if hasRemark, let remark = transaction.remark {
                         // 副标题：有备注显示备注，无备注不显示副标题
-                        if hasRemark, let remark = transaction.remark {
-                            Text(remark)
-                                .font(subtitleFont)
-                                .foregroundColor(.holoToolTextSecondary)
-                                .lineLimit(1)
-                        }
+                        Text(remark)
+                            .font(subtitleFont)
+                            .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
+                    }
 
-                        // 挂靠的财务项目（如东京旅行）
-                        if let tag = FinanceProjectTagCache.lookup(transaction.financeProjectId) {
-                            Text("\(tag.icon) \(tag.name)")
-                                .font(subtitleFont)
-                                .foregroundColor(.holoToolTextSecondary.opacity(0.7))
-                                .lineLimit(1)
-                        }
+                    // 统一功能生效状态轻标注轨（方向二：与 HoloAI 对话回执同源，最多 2 枚 + +N）
+                    if !transaction.isTransfer && !rowSignals.isEmpty {
+                        HoloStatusSignalStrip(signals: rowSignals)
+                            .padding(.top, 1)
                     }
                 }
 

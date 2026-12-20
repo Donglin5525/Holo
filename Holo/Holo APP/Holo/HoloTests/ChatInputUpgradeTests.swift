@@ -8,6 +8,7 @@
 //  - 用户气泡重新编辑态与已停止/失败消息重试用户原话解析
 //
 
+import Combine
 import XCTest
 @testable import Holo
 
@@ -291,6 +292,64 @@ final class ChatInputUpgradeTests: XCTestCase {
         XCTAssertTrue(ChatInputLongTextPolicy.shouldShowExpandButton(for: "第一行\n第二行\n第三行\n第四行"))
         // 达到 80 字触发
         XCTAssertTrue(ChatInputLongTextPolicy.shouldShowExpandButton(for: String(repeating: "记", count: 80)))
+    }
+
+    // MARK: - 2026-12-20 性能与交互体验根治回归
+
+    func testComposerStoreIsolationDoesNotTriggerViewModelObjectWillChange() async {
+        let vm = ChatViewModel()
+        var changeCount = 0
+        let cancellable = vm.objectWillChange.sink { _ in
+            changeCount += 1
+        }
+        defer { cancellable.cancel() }
+
+        vm.inputText = "你好，测试逐字输入不触发整页重绘"
+        vm.inputText = "你好，测试逐字输入不触发整页重绘 @预算"
+        vm.attachImageData(Data([0x01, 0x02, 0x03]))
+        vm.selectMentionCandidate(ChatMentionCandidate(id: "m1", kind: .budget, title: "餐饮预算", subtitle: "", entityId: nil))
+        vm.inputText = ""
+
+        XCTAssertEqual(changeCount, 0, "输入草稿/挂图/@ 锚点变动不应触发 ChatViewModel.objectWillChange")
+    }
+
+    func testMentionQueryParserIgnoresEmailAddresses() {
+        XCTAssertNil(ChatMentionQueryParser.activeQuery(in: "test@gmail.com"))
+        XCTAssertNil(ChatMentionQueryParser.activeQuery(in: "发给 a.b_c@foo.io"))
+        XCTAssertNil(ChatMentionQueryParser.activeQuery(in: "user+tag@example.org"))
+        XCTAssertEqual(ChatMentionQueryParser.removingTrailingMentionTrigger(from: "发给 test@gmail.com"), "发给 test@gmail.com")
+
+        XCTAssertEqual(ChatMentionQueryParser.activeQuery(in: "@预算"), "预算")
+        XCTAssertEqual(ChatMentionQueryParser.activeQuery(in: "帮我看看 @预算"), "预算")
+        XCTAssertEqual(ChatMentionQueryParser.activeQuery(in: "看看@预算"), "预算")
+    }
+
+    func testEnqueueImageDuringStreamingQueuesCleanly() async {
+        let vm = ChatViewModel()
+        vm.isStreaming = true
+        vm.inputText = "午饭小票"
+        vm.attachImageData(Data([0xFF, 0xD8, 0xFF]))
+
+        await vm.enqueueOrSendMessage()
+
+        XCTAssertTrue(vm.pendingAttachments.isEmpty)
+        XCTAssertEqual(vm.pendingImageQueue.count, 1)
+        XCTAssertEqual(vm.totalQueuedCount, 1)
+        XCTAssertEqual(vm.nextQueuedMessage, "[图片] 午饭小票")
+
+        vm.removeQueuedMessage(at: 0)
+        XCTAssertEqual(vm.totalQueuedCount, 0)
+        XCTAssertNil(vm.nextQueuedMessage)
+    }
+
+    func testStreamingTextSplitKeepsStablePrefixAndActiveTail() {
+        let single = AIReadableResponseView.splitStreamingText("只有一段正在吐字的内容")
+        XCTAssertEqual(single.stablePrefix, "")
+        XCTAssertEqual(single.activeTail, "只有一段正在吐字的内容")
+
+        let multi = AIReadableResponseView.splitStreamingText("第一段结论\n\n第二段要点\n\n正在吐字")
+        XCTAssertEqual(multi.stablePrefix, "第一段结论\n\n第二段要点")
+        XCTAssertEqual(multi.activeTail, "正在吐字")
     }
 
     private func makeMessage(

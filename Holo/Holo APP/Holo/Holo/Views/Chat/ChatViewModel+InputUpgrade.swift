@@ -10,11 +10,32 @@
 
 import Foundation
 
+/// 生成中排队待发的图片识别消息
+struct ChatQueuedImageTurn: Identifiable, Sendable {
+    let id = UUID()
+    let images: [Data]
+    let caption: String
+}
+
 extension ChatViewModel {
 
-    /// 首条待发送的排队消息（输入舱顶部单行轻胶囊展示）
+    /// 排队总数（文本队列 + 图片队列）
+    var totalQueuedCount: Int {
+        pendingQueue.count + pendingImageQueue.count
+    }
+
+    /// 首条待发送的排队消息（输入舱顶部单行轻胶囊展示；优先文本，其次图片）
     var nextQueuedMessage: String? {
-        pendingQueue.first
+        if let firstText = pendingQueue.first {
+            return firstText
+        }
+        if let firstImg = pendingImageQueue.first {
+            if firstImg.caption.isEmpty {
+                return String(localized: "[图片 ×\(firstImg.images.count)] 待发送")
+            }
+            return "[图片] \(firstImg.caption)"
+        }
+        return nil
     }
 
     /// 触发输入舱聚焦（重新编辑、长按语音左滑转文字时调用）
@@ -35,16 +56,22 @@ extension ChatViewModel {
         )
 
         if !pendingAttachments.isEmpty {
-            guard !isStreaming else { return }
             let imagesToSend = pendingAttachments
             pendingAttachments = []
             selectedMentions = []
             inputText = ""
+            composerStore.cancelScheduledDraftSave()
             ChatInputDraftStore.clear()
             if let lastAiId = messages.last(where: { $0.role != "user" })?.id {
                 consumedFollowUpMessageId = lastAiId
             }
             freshFollowUpTargetMessageId = nil
+            if isStreaming {
+                pendingImageQueue.append(
+                    ChatQueuedImageTurn(images: imagesToSend.map(\.data), caption: composedText)
+                )
+                return
+            }
             if imagesToSend.count > 1 {
                 await sendVisionMessages(rawImages: imagesToSend.map(\.data), caption: composedText)
             } else if let first = imagesToSend.first {
@@ -59,12 +86,14 @@ extension ChatViewModel {
             pendingQueue.append(composedText)
             selectedMentions = []
             inputText = ""
+            composerStore.cancelScheduledDraftSave()
             ChatInputDraftStore.clear()
             return
         }
 
         inputText = composedText
         selectedMentions = []
+        composerStore.cancelScheduledDraftSave()
         ChatInputDraftStore.clear()
         if let lastAiId = messages.last(where: { $0.role != "user" })?.id {
             consumedFollowUpMessageId = lastAiId
@@ -72,31 +101,61 @@ extension ChatViewModel {
         await sendMessage()
     }
 
-    /// 撤回指定位置的排队消息（默认队首）
+    /// 撤回指定位置的排队消息（默认队首；文本队列空时移除图片队列）
     func removeQueuedMessage(at index: Int = 0) {
-        guard pendingQueue.indices.contains(index) else { return }
-        pendingQueue.remove(at: index)
+        if pendingQueue.indices.contains(index) {
+            pendingQueue.remove(at: index)
+            return
+        }
+        let imgIndex = index - pendingQueue.count
+        if pendingImageQueue.indices.contains(imgIndex) {
+            pendingImageQueue.remove(at: imgIndex)
+        }
     }
 
     /// 立即插话：优雅中止当前流式生成，并立刻以队首消息启动新一轮对话。
     func interruptAndSendQueuedMessage() async {
-        guard !pendingQueue.isEmpty else { return }
-        let nextText = pendingQueue.removeFirst()
+        guard totalQueuedCount > 0 else { return }
+        if !pendingQueue.isEmpty {
+            let nextText = pendingQueue.removeFirst()
+            if isStreaming || hasActiveStreamingMessage {
+                cancelStreaming()
+            }
+            inputText = nextText
+            await sendMessage()
+            return
+        }
+        let nextImg = pendingImageQueue.removeFirst()
         if isStreaming || hasActiveStreamingMessage {
             cancelStreaming()
         }
-        inputText = nextText
-        await sendMessage()
+        if nextImg.images.count > 1 {
+            await sendVisionMessages(rawImages: nextImg.images, caption: nextImg.caption)
+        } else if let first = nextImg.images.first {
+            await sendVisionMessage(rawImageData: first, caption: nextImg.caption)
+        }
     }
 
     /// 当前轮流式自然结束后自动无缝取出队首发起下一轮。
     func drainPendingQueueIfNeeded() {
-        guard !isStreaming, !pendingQueue.isEmpty else { return }
-        let nextText = pendingQueue.removeFirst()
+        guard !isStreaming, totalQueuedCount > 0 else { return }
+        if !pendingQueue.isEmpty {
+            let nextText = pendingQueue.removeFirst()
+            Task { @MainActor [weak self] in
+                guard let self, !self.isStreaming else { return }
+                self.inputText = nextText
+                await self.sendMessage()
+            }
+            return
+        }
+        let nextImg = pendingImageQueue.removeFirst()
         Task { @MainActor [weak self] in
             guard let self, !self.isStreaming else { return }
-            self.inputText = nextText
-            await self.sendMessage()
+            if nextImg.images.count > 1 {
+                await self.sendVisionMessages(rawImages: nextImg.images, caption: nextImg.caption)
+            } else if let first = nextImg.images.first {
+                await self.sendVisionMessage(rawImageData: first, caption: nextImg.caption)
+            }
         }
     }
 
@@ -164,13 +223,15 @@ extension ChatViewModel {
 
     // MARK: - P1-5：图片先挂缩略图预览（最多 3 张）
 
-    /// 将选图 / 拍照 / 剪贴板截屏挂入待发送缩略图区（最多 3 张）
+    /// 将选图 / 拍照 / 剪贴板截屏挂入待发送缩略图区（最多 3 张），并立即后台降采样预热缩略图缓存
     func attachImageData(_ data: Data) {
         guard !data.isEmpty else { return }
         if pendingAttachments.count >= 3 {
             return
         }
-        pendingAttachments.append(ChatPendingImageAttachment(data: data))
+        let attachment = ChatPendingImageAttachment(data: data)
+        pendingAttachments.append(attachment)
+        ChatPendingAttachmentThumbCache.prewarm(id: attachment.id, data: data)
     }
 
     /// 移除指定待发送缩略图
@@ -180,24 +241,29 @@ extension ChatViewModel {
 
     // MARK: - P1-6：动态上下文轻追问建议
 
-    /// 当前应展示的轻追问短胶囊：
-    /// 仅对「本次会话刚完成生成的最新 AI 回复」露出（冷启动/历史旧消息绝不翻旧账），
-    /// 且紧贴在该 AI 气泡下方展示，不占输入舱；用户开始打字或发新消息时自动收起。
-    var activeFollowUpSuggestions: [String] {
+    /// 当前会话刚完成的最新 AI 回复候选追问（不依赖 composerStore，供叶子视图自行门控显隐）
+    var freshFollowUpSuggestions: [String] {
         guard !isStreaming,
               let freshId = freshFollowUpTargetMessageId,
-              inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              pendingAttachments.isEmpty,
-              selectedMentions.isEmpty else {
-            return []
-        }
-        guard let latestMessage = messages.last,
+              let latestMessage = messages.last,
               latestMessage.role != "user",
               latestMessage.id == freshId,
               latestMessage.id != consumedFollowUpMessageId else {
             return []
         }
         return ChatFollowUpSuggester.suggestions(for: latestMessage)
+    }
+
+    /// 当前应展示的轻追问短胶囊：
+    /// 仅对「本次会话刚完成生成的最新 AI 回复」露出（冷启动/历史旧消息绝不翻旧账），
+    /// 且紧贴在该 AI 气泡下方展示，不占输入舱；用户开始打字或发新消息时自动收起。
+    var activeFollowUpSuggestions: [String] {
+        guard inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              pendingAttachments.isEmpty,
+              selectedMentions.isEmpty else {
+            return []
+        }
+        return freshFollowUpSuggestions
     }
 
     /// 点击动态追问短胶囊直接发送
@@ -213,7 +279,7 @@ extension ChatViewModel {
 
     // MARK: - P2-1：输入草稿自动保存与恢复
 
-    /// 进入或切回聊天页时恢复未发送的草稿（不覆盖已有输入或重新编辑态）
+    /// 进入或切回聊天页时恢复未发送的草稿（不覆盖已有输入或重新编辑态；一次性迁移旧 key）
     func restoreInputDraftIfNeeded(defaults: UserDefaults = .standard) {
         guard editingMessageId == nil,
               inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -222,10 +288,32 @@ extension ChatViewModel {
         let saved = ChatInputDraftStore.load(defaults: defaults)
         if !saved.isEmpty {
             inputText = saved
+            return
+        }
+        if defaults === UserDefaults.standard {
+            let legacyKey = "holo_chat_inputDraft"
+            if let legacy = defaults.string(forKey: legacyKey),
+               !legacy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ChatInputDraftStore.save(legacy, defaults: defaults)
+                defaults.removeObject(forKey: legacyKey)
+                inputText = legacy
+            } else {
+                defaults.removeObject(forKey: legacyKey)
+            }
         }
     }
 
-    /// 随输入实时保存草稿（重新编辑旧消息时不覆盖正常草稿）
+    /// 随输入防抖保存草稿（450ms，避免逐字同步写 UserDefaults）
+    func scheduleInputDraftSave(_ text: String, defaults: UserDefaults = .standard) {
+        composerStore.scheduleDraftSave(defaults: defaults)
+    }
+
+    /// 页面退后台/离开时立即落盘未保存草稿
+    func flushPendingInputDraft(defaults: UserDefaults = .standard) {
+        composerStore.flushDraftNow(defaults: defaults)
+    }
+
+    /// 同步保存草稿（供单元测试与明确时机调用；重新编辑旧消息时不覆盖正常草稿）
     func persistInputDraft(_ text: String, defaults: UserDefaults = .standard) {
         guard editingMessageId == nil else { return }
         ChatInputDraftStore.save(text, defaults: defaults)

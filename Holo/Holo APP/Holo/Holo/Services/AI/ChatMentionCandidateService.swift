@@ -50,10 +50,21 @@ nonisolated struct ChatPendingImageAttachment: Identifiable, Equatable, Sendable
 /// @ 触发词解析与消息上下文拼装（纯函数，单测直接覆盖）
 nonisolated enum ChatMentionQueryParser {
 
+    /// 判定 `@` 前一个字符是否构成合法引用边界：排除邮箱地址（如 `test@gmail.com` / `a.b@foo.io`）。
+    private static func isValidMentionBoundary(before atIndex: String.Index, in text: String) -> Bool {
+        guard atIndex > text.startIndex else { return true }
+        let prev = text[text.index(before: atIndex)]
+        if prev.isASCII && (prev.isLetter || prev.isNumber || prev == "." || prev == "_" || prev == "-" || prev == "+") {
+            return false
+        }
+        return true
+    }
+
     /// 检查输入框末尾是否处于 `@` 或 `@关键词` 触发态；
-    /// 遇到空白/换行时退出触发态返回 nil。
+    /// 遇到空白/换行或前接 ASCII 邮箱字符时退出触发态返回 nil。
     static func activeQuery(in text: String) -> String? {
         guard let atIndex = text.lastIndex(of: "@") else { return nil }
+        guard isValidMentionBoundary(before: atIndex, in: text) else { return nil }
         let afterAt = text[text.index(after: atIndex)...]
         if afterAt.contains(where: { $0.isWhitespace || $0.isNewline }) {
             return nil
@@ -64,6 +75,7 @@ nonisolated enum ChatMentionQueryParser {
     /// 选中候选对象后移除末尾的 `@关键词` 触发片段
     static func removingTrailingMentionTrigger(from text: String) -> String {
         guard let atIndex = text.lastIndex(of: "@") else { return text }
+        guard isValidMentionBoundary(before: atIndex, in: text) else { return text }
         let afterAt = text[text.index(after: atIndex)...]
         if afterAt.contains(where: { $0.isWhitespace || $0.isNewline }) {
             return text
@@ -88,10 +100,64 @@ nonisolated enum ChatMentionQueryParser {
 @MainActor
 final class ChatMentionCandidateService {
     static let shared = ChatMentionCandidateService()
-    private init() {}
+
+    private var cachedPool: [ChatMentionCandidate] = []
+    private var cachedAt: Date?
+    private let cacheTTL: TimeInterval = 30
+    private var saveObserver: NSObjectProtocol?
+
+    private init() {
+        saveObserver = NotificationCenter.default.addObserver(
+            forName: NSNotification.Name.NSManagedObjectContextDidSave,
+            object: CoreDataStack.shared.viewContext,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            let userInfo = notification.userInfo
+            let changed: [NSManagedObject] =
+                Array((userInfo?[NSInsertedObjectsKey] as? Set<NSManagedObject>) ?? [])
+                + Array((userInfo?[NSUpdatedObjectsKey] as? Set<NSManagedObject>) ?? [])
+                + Array((userInfo?[NSDeletedObjectsKey] as? Set<NSManagedObject>) ?? [])
+            let affectsCandidates = changed.contains {
+                $0 is TodoTask || $0 is Goal || $0 is Budget || $0 is Category || $0 is Thought
+            }
+            if affectsCandidates {
+                MainActor.assumeIsolated {
+                    self.invalidateCache()
+                }
+            }
+        }
+    }
+
+    func invalidateCache() {
+        cachedAt = nil
+    }
 
     func loadCandidates(query: String, limit: Int = 5) -> [ChatMentionCandidate] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let pool: [ChatMentionCandidate]
+        if let cachedAt, Date().timeIntervalSince(cachedAt) < cacheTTL {
+            pool = cachedPool
+        } else {
+            pool = fetchFreshPool()
+            cachedPool = pool
+            cachedAt = Date()
+        }
+
+        // 按关键词过滤；无关键词时四类各优先露 1~2 条，保证多样性
+        if keyword.isEmpty {
+            return Self.balancedSelection(from: pool, limit: limit)
+        }
+
+        let filtered = pool.filter {
+            $0.title.lowercased().contains(keyword)
+                || $0.kind.displayLabel.lowercased().contains(keyword)
+                || $0.subtitle.lowercased().contains(keyword)
+        }
+        return Array(filtered.prefix(limit))
+    }
+
+    private func fetchFreshPool() -> [ChatMentionCandidate] {
         var pool: [ChatMentionCandidate] = []
 
         // 1. 近期未完成任务（过滤已完成与软删）
@@ -196,17 +262,7 @@ final class ChatMentionCandidateService {
             }
         }
 
-        // 按关键词过滤；无关键词时四类各优先露 1~2 条，保证多样性
-        if keyword.isEmpty {
-            return Self.balancedSelection(from: pool, limit: limit)
-        }
-
-        let filtered = pool.filter {
-            $0.title.lowercased().contains(keyword)
-                || $0.kind.displayLabel.lowercased().contains(keyword)
-                || $0.subtitle.lowercased().contains(keyword)
-        }
-        return Array(filtered.prefix(limit))
+        return pool
     }
 
     /// 无搜索词时四类对象轮流优先露面，避免单一类型霸屏

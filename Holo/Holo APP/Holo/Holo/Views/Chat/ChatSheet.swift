@@ -38,6 +38,10 @@ enum ChatSheet: Identifiable {
     case categoryEdit(message: ChatMessageViewData, itemID: String?, prefill: PendingTransactionPrefill)
     /// 待确认任务卡编辑会话（原 pendingTaskEdit）
     case taskEdit(PendingTaskEdit)
+    /// 聊天态 → 详情态轻浮层（2026-12-20 拍板：弹轻浮层 + 允许跳完整详情页）
+    case quickTransactionPreview(transactionID: UUID, messageID: UUID, cardData: TransactionCardData)
+    case quickTaskPreview(taskID: UUID, cardData: TaskCardData)
+    case quickAnniversaryPreview(anniversaryID: UUID, cardData: AnniversaryChatCardData)
 
     var id: String {
         switch self {
@@ -71,6 +75,12 @@ enum ChatSheet: Identifiable {
             return "categoryEdit-\(message.id)-\(itemID ?? "nil")"
         case .taskEdit(let edit):
             return "taskEdit-\(edit.messageID.uuidString)-\(edit.itemID ?? "nil")-\(edit.kind)"
+        case .quickTransactionPreview(let txID, let msgID, _):
+            return "quickTx-\(msgID.uuidString)-\(txID.uuidString)"
+        case .quickTaskPreview(let taskID, _):
+            return "quickTask-\(taskID.uuidString)"
+        case .quickAnniversaryPreview(let anniversaryID, _):
+            return "quickAnniversary-\(anniversaryID.uuidString)"
         }
     }
 }

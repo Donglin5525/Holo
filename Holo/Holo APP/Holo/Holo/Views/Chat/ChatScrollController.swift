@@ -15,6 +15,12 @@ import UIKit
 #endif
 import Combine
 
+/// 无 @Published 属性的轻量持有盒：供 ChatView 用 @StateObject 稳定保活滚动控制器，
+/// 彻底切断 viewport 翻转对 ChatView / ChatContentColumn 整页的无效重绘。
+final class ChatScrollControllerHolder: ObservableObject {
+    let controller = ChatScrollController()
+}
+
 #if canImport(UIKit)
 final class ChatScrollController: ObservableObject {
 

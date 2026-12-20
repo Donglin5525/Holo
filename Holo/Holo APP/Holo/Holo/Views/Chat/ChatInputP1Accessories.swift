@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import ImageIO
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -151,7 +152,7 @@ struct ChatInputP1AttachmentBar: View {
                 HStack(spacing: 8) {
                     ForEach(attachments) { item in
                         ZStack(alignment: .topTrailing) {
-                            ChatThumbnailImage(data: item.data)
+                            ChatThumbnailImage(id: item.id, data: item.data)
                                 .frame(width: 48, height: 48)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .overlay(
@@ -336,26 +337,132 @@ struct ChatInputFullscreenEditorSheet: View {
     }
 }
 
-/// 跨端缩略图解码渲染器（iOS / macOS 兼容）
+/// 叶子视图：仅观察 composerStore，避免打字期间牵连整个消息列表重绘
+struct ChatFollowUpSuggestionsRow: View {
+    @ObservedObject var composerStore: ChatComposerStore
+    let suggestions: [String]
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        if !suggestions.isEmpty,
+           composerStore.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           composerStore.pendingAttachments.isEmpty,
+           composerStore.selectedMentions.isEmpty {
+            ChatFollowUpChipsBar(chips: suggestions, onSelect: onSelect)
+                .padding(.top, 2)
+                .transition(.opacity)
+        }
+    }
+}
+
+/// 待发图片缩略图降采样内存缓存（避免逐字重绘时在主线程反复全图解码）
+nonisolated enum ChatPendingAttachmentThumbCache {
+    #if canImport(UIKit)
+    typealias PlatformImage = UIImage
+    #elseif canImport(AppKit)
+    typealias PlatformImage = NSImage
+    #endif
+
+    #if canImport(UIKit) || canImport(AppKit)
+    private static let cache: NSCache<NSUUID, PlatformImage> = {
+        let c = NSCache<NSUUID, PlatformImage>()
+        c.countLimit = 32
+        return c
+    }()
+
+    static func cachedImage(for id: UUID) -> PlatformImage? {
+        cache.object(forKey: id as NSUUID)
+    }
+
+    static func downsample(data: Data, maxPixel: CGFloat = 160) -> PlatformImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        #if canImport(UIKit)
+        return UIImage(cgImage: cgImage)
+        #else
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        #endif
+    }
+
+    static func prewarm(id: UUID, data: Data) {
+        if cachedImage(for: id) != nil { return }
+        Task.detached(priority: .userInitiated) {
+            guard let img = downsample(data: data) else { return }
+            cache.setObject(img, forKey: id as NSUUID)
+        }
+    }
+
+    static func loadOrCache(id: UUID, data: Data) -> PlatformImage? {
+        if let hit = cachedImage(for: id) { return hit }
+        guard let img = downsample(data: data) else { return nil }
+        cache.setObject(img, forKey: id as NSUUID)
+        return img
+    }
+    #endif
+}
+
+/// 跨端缩略图降采样渲染器（命中内存缓存零解码，未命中时后台降采样）
 private struct ChatThumbnailImage: View {
+    let id: UUID
     let data: Data
+    #if canImport(UIKit)
+    @State private var loadedImage: UIImage?
+    #elseif canImport(AppKit)
+    @State private var loadedImage: NSImage?
+    #endif
 
     var body: some View {
         #if canImport(UIKit)
-        if let uiImage = UIImage(data: data) {
-            Image(uiImage: uiImage)
-                .resizable()
-                .scaledToFill()
-        } else {
-            Color.holoToolInset
+        Group {
+            if let image = loadedImage ?? ChatPendingAttachmentThumbCache.cachedImage(for: id) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color.holoToolInset
+            }
+        }
+        .task(id: id) {
+            if let cached = ChatPendingAttachmentThumbCache.cachedImage(for: id) {
+                loadedImage = cached
+                return
+            }
+            let raw = data
+            let key = id
+            let decoded = await Task.detached(priority: .userInitiated) {
+                ChatPendingAttachmentThumbCache.loadOrCache(id: key, data: raw)
+            }.value
+            loadedImage = decoded
         }
         #elseif canImport(AppKit)
-        if let nsImage = NSImage(data: data) {
-            Image(nsImage: nsImage)
-                .resizable()
-                .scaledToFill()
-        } else {
-            Color.holoToolInset
+        Group {
+            if let image = loadedImage ?? ChatPendingAttachmentThumbCache.cachedImage(for: id) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color.holoToolInset
+            }
+        }
+        .task(id: id) {
+            if let cached = ChatPendingAttachmentThumbCache.cachedImage(for: id) {
+                loadedImage = cached
+                return
+            }
+            let raw = data
+            let key = id
+            let decoded = await Task.detached(priority: .userInitiated) {
+                ChatPendingAttachmentThumbCache.loadOrCache(id: key, data: raw)
+            }.value
+            loadedImage = decoded
         }
         #else
         Color.holoToolInset

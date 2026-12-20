@@ -87,6 +87,10 @@ struct MessageBubbleView: View {
     var onLifePlanUndo: ((LifePlanSnapshot) -> Void)? = nil
     /// 规划运行卡停止按钮（实施方案 §6.3：取消具体 run，不是取消全局流式）。
     var onPlanningRunCancel: ((ChatMessageViewData) -> Void)? = nil
+    /// 同轮多动作合并容器：批量确认 / 批量取消 / 取消单项 / 重新打开已取消草稿
+    var onConfirmAllPending: ((ChatMessageViewData) -> Void)? = nil
+    var onCancelAllPending: ((ChatMessageViewData) -> Void)? = nil
+    var onReopenCancelled: ((ChatMessageViewData, String?) -> Void)? = nil
 
     private var displayText: String {
         streamingText ?? message.content
@@ -191,9 +195,10 @@ struct MessageBubbleView: View {
                             planningBadge
                         }
                         continuationBadge
-                        if let thumbURL = VisionImageStore.thumbnailURL(for: message.id) {
-                            VisionChatThumbnail(url: thumbURL)
-                            if !isImageOnlyCaption {
+                        let thumbURLs = VisionImageStore.thumbnailURLs(for: message.id)
+                        if !thumbURLs.isEmpty {
+                            ChatCompactVisionStrip(urls: thumbURLs)
+                            if !isImageOnlyCaption && message.content != String(localized: "[图片 ×\(thumbURLs.count)]") {
                                 messageContent
                             }
                         } else {
@@ -203,7 +208,7 @@ struct MessageBubbleView: View {
                     userAvatar
                 }
             } else {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
                     if showsAIHeader {
                         aiHeader
                     }
@@ -626,23 +631,29 @@ struct MessageBubbleView: View {
     }
 
     private var aiHeader: some View {
-        HStack(spacing: 9) {
-            aiAvatar
+        HStack(spacing: 6) {
+            Circle()
+                .fill(Color.holoToolAI)
+                .frame(width: 6, height: 6)
 
             Text("Holo")
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(.holoToolText)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color.holoToolText)
 
             Text("AI")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.holoToolAI)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.holoToolAI.opacity(0.12))
-                .clipShape(Capsule())
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(Color.holoToolAI)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+                }
 
             Spacer(minLength: 0)
         }
+        .frame(height: 22)
+        .padding(.leading, 2)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(String(localized: "Holo，AI 生成"))
     }
@@ -759,33 +770,31 @@ struct MessageBubbleView: View {
 
     // MARK: - Card View
 
-    /// 多卡片渲染（自由对话上方已有自然回复时隐藏固定汇总头，纯本地/旧引擎批处理保留汇总头）
+    /// 多卡片渲染：已落纸项无卡紧贴上方，待确认/失败项合并进同一个焦点纸笺
     @ViewBuilder
     private func multiCardView(
         cards: [ChatCardData],
         textItems: [AIExecutionItem],
         showSummaryHeader: Bool = true
     ) -> some View {
-        let pendingCards = cards.filter(\.isPendingConfirmation).count
-        let pendingCount = pendingCards + textItems.filter { $0.status == .skipped }.count
-        let handledCount = cards.count - pendingCards + textItems.filter(\.didExecute).count
-        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-            if showSummaryHeader {
-                Text(summaryHeaderText(handledCount: handledCount, pendingCount: pendingCount))
-                    .holoText(.metadata)
-                    .foregroundStyle(Color.holoToolTextSecondary)
-            }
-
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
-                    if isRecordReceipt(card) {
-                        if index > 0, isRecordReceipt(cards[index - 1]) {
-                            HoloHairlineDivider()
-                        }
-                        cardView(for: card)
-                    } else {
-                        cardView(for: card)
-                            .padding(.vertical, HoloSpacing.xs)
+        VStack(alignment: .leading, spacing: 6) {
+            let hasGroupedActionable = cards.contains { ChatMultiActionGroupCard<EmptyView>.isGroupedPendingOrFailed($0) }
+            if hasGroupedActionable {
+                ChatMultiActionGroupCard(
+                    cards: cards,
+                    message: message,
+                    onTapCard: { card in handleGroupedCardTap(card) },
+                    onCancelCard: { card in handleGroupedCardCancel(card) },
+                    onConfirmAll: { onConfirmAllPending?(message) },
+                    onCancelAll: { onCancelAllPending?(message) },
+                    settledRowBuilder: { card, isFirst in
+                        cardView(for: card, showsTopDivider: isFirst)
+                    }
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
+                        cardView(for: card, showsTopDivider: index == 0)
                     }
                 }
             }
@@ -800,100 +809,136 @@ struct MessageBubbleView: View {
         }
     }
 
-    private func isRecordReceipt(_ card: ChatCardData) -> Bool {
+    private func handleGroupedCardTap(_ card: ChatCardData) {
         switch card {
-        case .habitCheckIn, .weight: return true
-        default: return false
+        case .transaction(let txData):
+            onTransactionModifyCategory?(message, txData)
+        case .task(let taskData):
+            onTaskEditContent?(message, taskData)
+        case .budget(let budgetData):
+            onBudgetConfirm?(message, budgetData)
+        case .anniversary(let annData):
+            onAnniversaryConfirm?(message, annData)
+        default:
+            onCardTap?(message, card)
         }
     }
 
-    /// 汇总话术与真实状态对齐：没执行完的不说「已处理」。
-    private func summaryHeaderText(handledCount: Int, pendingCount: Int) -> String {
-        if handledCount == 0 {
-            return String(localized: "识别到 \(pendingCount) 项，待你确认")
+    private func handleGroupedCardCancel(_ card: ChatCardData) {
+        switch card {
+        case .transaction(let txData):
+            onTransactionCancel?(message, txData)
+        case .task(let taskData):
+            onTaskCancel?(message, taskData)
+        case .budget(let budgetData):
+            onBudgetCancel?(message, budgetData)
+        case .anniversary(let annData):
+            onAnniversaryCancel?(message, annData)
+        default:
+            break
         }
-        if pendingCount > 0 {
-            return String(localized: "已处理 \(handledCount) 项，\(pendingCount) 项待确认")
-        }
-        return String(localized: "已为你处理 \(handledCount) 件事")
     }
 
     /// 根据卡片数据渲染对应领域的卡片视图
     @ViewBuilder
-    private func cardView(for data: ChatCardData, showTaskQueryLeadCaption: Bool = true) -> some View {
+    private func cardView(for data: ChatCardData, showTaskQueryLeadCaption: Bool = true, showsTopDivider: Bool = true) -> some View {
         switch data {
         case .transaction(let txData):
-            VStack(alignment: .leading, spacing: 6) {
-                TransactionChatCard(data: txData, isDeleted: message.isEntityDeleted(for: .finance)) {
+            TransactionChatCard(
+                data: txData,
+                messageID: message.id,
+                isDeleted: message.isEntityDeleted(for: .finance),
+                showsTopDivider: showsTopDivider,
+                onTap: {
                     onCardTap?(message, data)
-                } onConfirm: {
+                },
+                onConfirm: {
                     onTransactionConfirm?(message, txData)
-                } onCancel: {
+                },
+                onCancel: {
                     onTransactionCancel?(message, txData)
-                } onModifyCategory: {
+                },
+                onModifyCategory: {
                     onTransactionModifyCategory?(message, txData)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, txData.itemID)
                 }
-                if (txData.receiptLineItemsStatus == "loading" || txData.receiptItemCount >= 2)
-                    && !message.isEntityDeleted(for: .finance)
-                    && !txData.isCancelled {
-                    ChatReceiptLineItemsStrip(
-                        messageID: message.id,
-                        transactionID: txData.entityID.flatMap(UUID.init(uuidString:)),
-                        status: txData.receiptLineItemsStatus,
-                        itemCount: txData.receiptItemCount,
-                        categorySummary: txData.receiptCategorySummary,
-                        needsReviewCount: txData.receiptNeedsReviewCount,
-                        warningReason: txData.receiptWarningReason,
-                        merchantTitle: txData.note ?? txData.displayTitle,
-                        amountText: txData.amount,
-                        parentCategoryName: txData.categoryPath,
-                        dateText: txData.date
-                    )
-                }
-            }
+            )
         case .task(let taskData):
-            TaskChatCard(data: taskData, isDeleted: message.isEntityDeleted(for: .task)) {
-                onCardTap?(message, data)
-            } onConfirm: {
-                onTaskConfirm?(message, taskData)
-            } onCancel: {
-                onTaskCancel?(message, taskData)
-            } onFollowUp: {
-                onTaskFollowUp?(message, taskData)
-            } onEditDueDate: {
-                onTaskEditDueDate?(message, taskData)
-            } onEditReminders: {
-                onTaskEditReminders?(message, taskData)
-            } onEditList: {
-                onTaskEditList?(message, taskData)
-            } onEditContent: {
-                onTaskEditContent?(message, taskData)
-            } onConflictPatch: { patch in
-                onTaskConflictPatch?(message, taskData, patch)
-            }
+            TaskChatCard(
+                data: taskData,
+                isDeleted: message.isEntityDeleted(for: .task),
+                showsTopDivider: showsTopDivider,
+                onTap: {
+                    onCardTap?(message, data)
+                },
+                onConfirm: {
+                    onTaskConfirm?(message, taskData)
+                },
+                onCancel: {
+                    onTaskCancel?(message, taskData)
+                },
+                onFollowUp: {
+                    onTaskFollowUp?(message, taskData)
+                },
+                onEditDueDate: {
+                    onTaskEditDueDate?(message, taskData)
+                },
+                onEditReminders: {
+                    onTaskEditReminders?(message, taskData)
+                },
+                onEditList: {
+                    onTaskEditList?(message, taskData)
+                },
+                onEditContent: {
+                    onTaskEditContent?(message, taskData)
+                },
+                onConflictPatch: { patch in
+                    onTaskConflictPatch?(message, taskData, patch)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, taskData.itemID)
+                }
+            )
         case .budget(let budgetData):
-            BudgetChatCard(data: budgetData) {
-                onBudgetConfirm?(message, budgetData)
-            } onCancel: {
-                onBudgetCancel?(message, budgetData)
-            }
+            BudgetChatCard(
+                data: budgetData,
+                showsTopDivider: showsTopDivider,
+                onConfirm: {
+                    onBudgetConfirm?(message, budgetData)
+                },
+                onCancel: {
+                    onBudgetCancel?(message, budgetData)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, budgetData.itemID)
+                }
+            )
         case .anniversary(let anniversaryData):
-            AnniversaryChatCard(data: anniversaryData, isDeleted: message.isEntityDeleted(for: .anniversary)) {
-                onCardTap?(message, data)
-            } onConfirm: {
-                onAnniversaryConfirm?(message, anniversaryData)
-            } onCancel: {
-                onAnniversaryCancel?(message, anniversaryData)
-            }
+            AnniversaryChatCard(
+                data: anniversaryData,
+                isDeleted: message.isEntityDeleted(for: .anniversary),
+                showsTopDivider: showsTopDivider,
+                onTap: {
+                    onCardTap?(message, data)
+                },
+                onConfirm: {
+                    onAnniversaryConfirm?(message, anniversaryData)
+                },
+                onCancel: {
+                    onAnniversaryCancel?(message, anniversaryData)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, anniversaryData.itemID)
+                }
+            )
         case .habitCheckIn(let habitData):
-            // 当前习惯打卡卡片没有详情跳转入口，保持展示态，避免出现可点击但无动作的假交互。
-            HabitCheckInChatCard(data: habitData)
+            HabitCheckInChatCard(data: habitData, showsTopDivider: showsTopDivider)
         case .mood(let moodData):
-            // 心情卡片当前只展示记录结果，暂未提供想法详情跳转。
             MoodChatCard(data: moodData)
         case .weight(let weightData):
-            // 体重记录当前只展示结果，暂未提供习惯详情跳转。
-            WeightChatCard(data: weightData)
+            WeightChatCard(data: weightData, showsTopDivider: showsTopDivider)
         case .analysisSummary(let summaryData):
             AnalysisSummaryChatCard(data: summaryData)
         case .analysisTrend(let trendData):
@@ -918,6 +963,9 @@ struct MessageBubbleView: View {
                 },
                 onCancel: {
                     onGoalChoiceCancel?(message, choiceData)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, choiceData.itemID)
                 }
             )
         case .taskQuery(let payload):
@@ -1031,6 +1079,7 @@ extension MessageBubbleView: Equatable {
             && lhs.activeThinkingTrace == rhs.activeThinkingTrace
             && lhs.goalDraftForReview == rhs.goalDraftForReview
             && lhs.showsAIHeader == rhs.showsAIHeader
+            && lhs.isLatestAssistantMessage == rhs.isLatestAssistantMessage
     }
 }
 

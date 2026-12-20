@@ -26,7 +26,9 @@ struct ChatView: View {
     /// 统一关闭入口：优先 holoDismiss，否则 dismiss。
     private var close: () -> Void { holoDismiss ?? { dismiss() } }
     @StateObject private var viewModel = ChatViewModel()
-    @StateObject private var scrollController = ChatScrollController()
+    /// 非 @ObservedObject 持有滚动控制器：切断 viewport 翻转对 ChatView 整页的无效重绘
+    @StateObject private var scrollControllerHolder = ChatScrollControllerHolder()
+    private var scrollController: ChatScrollController { scrollControllerHolder.controller }
     /// AI 数据处理授权状态：未授权时首屏给出准确引导，授权后实时切回对话页
     @ObservedObject private var consent = HoloAIDataProcessingConsent.shared
     @State private var activeSheet: ChatSheet?
@@ -115,6 +117,8 @@ struct ChatView: View {
     var inputFocusTrigger: Binding<Int> = .constant(0)
     /// 嵌入式桌面工作台（如 Mac 侧边栏直达 AI 页）无需左上角关闭钮
     var showsCloseButton: Bool = true
+    /// ZStack 常驻页活性标记：隐藏时暂停键盘监听、8s 轮询对账与 CoreData 刷新
+    var isScreenActive: Bool = true
 
     private var internalLogAction: ((ChatMessageViewData) -> Void)? {
         #if DEBUG || INTERNAL_DIAGNOSTICS
@@ -135,13 +139,15 @@ struct ChatView: View {
         prefillText: String? = nil,
         opensVoiceInputOnAppear: Bool = false,
         inputFocusTrigger: Binding<Int> = .constant(0),
-        showsCloseButton: Bool = true
+        showsCloseButton: Bool = true,
+        isScreenActive: Bool = true
     ) {
         self._goalPlanningRequest = goalPlanningRequest
         self.prefillText = prefillText
         self.opensVoiceInputOnAppear = opensVoiceInputOnAppear
         self.inputFocusTrigger = inputFocusTrigger
         self.showsCloseButton = showsCloseButton
+        self.isScreenActive = isScreenActive
     }
 
     var body: some View {
@@ -203,6 +209,7 @@ struct ChatView: View {
         .task {
             // 打开链路分段计时起点（首屏 reveal 处收尾落盘，见 revealInitialConversationIfReady）
             ChatOpenPerfProbe.shared.beginOpen()
+            viewModel.setScreenActive(isScreenActive)
             await viewModel.setup()
             ChatOpenPerfProbe.shared.mark("setupDone")
             await viewModel.refreshDiscoveryState()
@@ -261,6 +268,12 @@ struct ChatView: View {
             guard let request else { return }
             viewModel.startGoalPlanning(seedText: request.seedText)
             goalPlanningRequest = nil
+        }
+        .onChange(of: isScreenActive) { _, active in
+            viewModel.setScreenActive(active)
+            if !active && keyboardOverlap != 0 {
+                keyboardOverlap = 0
+            }
         }
         #if DEBUG || INTERNAL_DIAGNOSTICS
         #if canImport(UIKit)
@@ -408,14 +421,7 @@ struct ChatView: View {
                 ChatUnconfiguredView(isGranted: false, onOpenConsent: { HoloAIConsentCoordinator.shared.present() })
             } else if viewModel.isConfigured || !viewModel.hasFinishedSetup || viewModel.didTimeoutLoadingConfig {
                 // 已连接、正在检查中、或检查超时：都允许先进入对话页面，避免首屏卡死
-                #if !os(macOS)
-                ChatPageTabBar(
-                    selectedTab: $selectedPageTab,
-                    showsReportDot: reportViewModel.hasUnreadReport,
-                    onSelectReport: { switchToReportTab() },
-                    onSelectChat: { reportViewModel.markHidden() }
-                )
-                #endif
+                // iOS 顶栏已于 2026-12-20 合并「对话 / 报告」双页签至 ChatNavBar 正中（省出 42–52pt）
                 ChatMemoryNoticeBar(
                     snapshot: memoryInboxSnapshot,
                     memoryNotice: viewModel.memoryNotice,
@@ -735,6 +741,7 @@ struct ChatView: View {
     #if canImport(UIKit)
     /// 根据键盘目标 frame 计算其遮挡内容区的高度，并跟随键盘动画曲线更新。
     private func updateKeyboardOverlap(_ note: Notification) {
+        guard isScreenActive, selectedPageTab == .chat else { return }
         guard let endFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
 
         let window = UIApplication.shared.connectedScenes
@@ -826,21 +833,23 @@ struct ChatView: View {
                 .flatMap(UUID.init(uuidString:))
                 ?? message.resolveLinkedEntityId(for: .finance)
             if let transactionId {
-                let transaction = FinanceRepository.shared.findTransaction(by: transactionId)
-                activeSheet = transaction.map { .editTransaction($0) }
+                activeSheet = .quickTransactionPreview(
+                    transactionID: transactionId,
+                    messageID: message.id,
+                    cardData: txData
+                )
             }
         case .task(let taskData):
             // 任务卡确认后 taskId 直接写在卡片数据里，优先于消息级缓存
             let taskId = taskData.taskId ?? message.resolveLinkedEntityId(for: .task)
             if let taskId {
-                // HomeView 监听 deepLinkState 变化后自动切换 activeScreen。
-                DeepLinkState.shared.navigate(to: .taskDetail(taskId: taskId))
+                activeSheet = .quickTaskPreview(taskID: taskId, cardData: taskData)
             }
         case .anniversary(let anniversaryData):
-            // 确认创建后纪念日 ID 回写在卡片数据里
+            // 确认创建后先弹轻详情浮层，再由浮层跳转完整纪念日详情（与任务/账单闭环一致）
             if let anniversaryId = anniversaryData.anniversaryId.flatMap(UUID.init(uuidString:))
                 ?? message.resolveLinkedEntityId(for: .anniversary) {
-                DeepLinkState.shared.navigate(to: .anniversaryDetail(anniversaryId: anniversaryId))
+                activeSheet = .quickAnniversaryPreview(anniversaryID: anniversaryId, cardData: anniversaryData)
             }
         case .habitCheckIn, .mood, .weight:
             break
@@ -940,6 +949,44 @@ struct ChatView: View {
             }
         case .taskEdit(let edit):
             ChatTaskEditSheet(viewModel: viewModel, edit: edit)
+        case .quickTransactionPreview(let transactionID, let messageID, let cardData):
+            ChatTransactionQuickSheet(
+                transactionID: transactionID,
+                messageID: messageID,
+                cardData: cardData,
+                onOpenFullDetail: { transaction in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        activeSheet = .editTransaction(transaction)
+                    }
+                },
+                onDelete: { entityId, description in
+                    pendingDelete = PendingCardDelete(category: .finance, entityId: entityId, description: description)
+                    executePendingDelete()
+                }
+            )
+        case .quickTaskPreview(let taskID, let cardData):
+            ChatTaskQuickSheet(
+                taskID: taskID,
+                cardData: cardData,
+                onFollowUp: {
+                    viewModel.startTaskFollowUp(cardData)
+                },
+                onOpenFullDetail: { id in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        DeepLinkState.shared.navigate(to: .taskDetail(taskId: id))
+                    }
+                }
+            )
+        case .quickAnniversaryPreview(let anniversaryID, let cardData):
+            ChatAnniversaryQuickSheet(
+                anniversaryID: anniversaryID,
+                cardData: cardData,
+                onOpenFullDetail: { id in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        DeepLinkState.shared.navigate(to: .anniversaryDetail(anniversaryId: id))
+                    }
+                }
+            )
         }
     }
 
@@ -981,7 +1028,7 @@ struct ChatView: View {
 
         pendingVoiceTranscriptToSend = nil
         viewModel.inputText = transcript
-        Task { await viewModel.sendMessage() }
+        Task { await viewModel.enqueueOrSendMessage() }
     }
 
     #if os(macOS)
@@ -1096,7 +1143,8 @@ struct ChatView: View {
 /// 对话内容列：连接横幅 + 消息区（空态/列表）+ 能力条 + 场景面板 + 输入栏
 private struct ChatContentColumn: View {
     @ObservedObject var viewModel: ChatViewModel
-    @ObservedObject var scrollController: ChatScrollController
+    /// 非 @ObservedObject 持有：滚动中途 viewport 翻转只通知角落叶子按钮
+    let scrollController: ChatScrollController
     let initialPresentationStartedAt: Date
 
     @Binding var isInitialConversationVisible: Bool
@@ -1145,6 +1193,11 @@ private struct ChatContentColumn: View {
             .opacity(isInitialConversationVisible ? 1 : 0)
             .allowsHitTesting(isInitialConversationVisible)
             .accessibilityHidden(!isInitialConversationVisible)
+            // 微信式收键盘：点消息区的任意位置（含气泡间的空白）即收起键盘。
+            // 用 simultaneous 不抢卡片/按钮自己的点击，二者同时生效。
+            .simultaneousGesture(TapGesture().onEnded {
+                ChatKeyboardDismissal.resignFirstResponder()
+            })
 
             // 目标规划收集期常驻横幅：此期间普通输入会被规划会话消费，
             // 必须可见可退，不能让用户无感地「发了没反应」（2026-09-19 事故）
@@ -1187,24 +1240,11 @@ private struct ChatContentColumn: View {
                     .transition(.opacity)
             }
 
-            // 场景预填来源提示：场景绑定随预填建立，改写问句仍按该场景分析；
-            // 清空输入框或发送后自动消失（见 VM 计算属性）
-            if let scenarioTitle = viewModel.activeScenarioPrefillTitle {
-                HStack(spacing: 5) {
-                    Image(systemName: "smallcircle.filled.circle")
-                        .font(.system(size: 10, weight: .semibold))
-                    Text("将按「\(scenarioTitle)」场景分析 · 可改写问句，确认后发送")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .foregroundColor(Color.holoToolAI.opacity(0.95))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5)
-                .background(Color.holoToolAI.opacity(0.08), in: Capsule())
-                .overlay(Capsule().stroke(Color.holoToolAI.opacity(0.22), lineWidth: 0.8))
-                .padding(.horizontal, 16)
-                .padding(.bottom, 4)
-                .transition(.opacity)
-            }
+            // 场景预填来源提示（独立叶子视图观察 composerStore，打字不牵连整列重绘）
+            ChatScenarioPrefillBanner(
+                composerStore: viewModel.composerStore,
+                scenarioTitle: viewModel.pendingScenarioTitle
+            )
 
             // 输入栏
             ChatInputView(
@@ -1229,7 +1269,7 @@ private struct ChatContentColumn: View {
         .animation(HoloAnimation.standard, value: viewModel.streamingStatusHint)
         .animation(HoloAnimation.standard, value: viewModel.isGoalPlanningCollecting)
         .animation(HoloAnimation.standard, value: viewModel.showAnalysisScenarioPanel)
-        .animation(HoloAnimation.standard, value: viewModel.activeScenarioPrefillTitle)
+        .animation(HoloAnimation.standard, value: viewModel.pendingScenarioTitle)
         .onChange(of: viewModel.showAnalysisScenarioPanel) { _, isOpen in
             // 面板展开时收起键盘，保证场景目录完整可见
             if isOpen {
@@ -1337,9 +1377,7 @@ private struct ChatContentColumn: View {
         }
         guard !Task.isCancelled else { return }
 
-        var transaction = SwiftUI.Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
             isInitialConversationVisible = true
         }
         // 首屏 reveal = 一次「打开」的终点，探针在此落盘本轮分段耗时
@@ -1424,61 +1462,69 @@ private struct ChatNavBar: View {
     }
 
     private var standardNavBar: some View {
-        HStack {
-            if showsCloseButton {
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(Color.holoToolTextSecondary.opacity(0.1))
-                        .cornerRadius(16)
+        ZStack {
+            // 绝对居中：合并「对话 / 报告」双页签替代静态「HOLO AI」，省出独立第二行 42–52pt
+            if showsPageTabs {
+                ChatPageTabBar(
+                    selectedTab: $selectedPageTab,
+                    showsReportDot: showsReportDot,
+                    onSelectReport: onSelectReport,
+                    onSelectChat: onSelectChat
+                )
+            } else {
+                Text("HOLO AI")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.holoToolText)
+            }
+
+            HStack {
+                if showsCloseButton {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.holoToolTextSecondary)
+                            .frame(width: 30, height: 30)
+                            .background(Color.holoToolInset)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+
+                Spacer()
+
+                // 降噪去橙：「记忆」收敛为暖墨主文字色，保持 44pt 热区与可发现性
+                Button(action: onOpenMemory) {
+                    Text("记忆")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.holoToolText)
+                        .frame(minWidth: 38, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            } else {
-                // 保持中间「HOLO AI」标题在对称居中位置
-                Color.clear.frame(width: 76, height: 32)
+                .accessibilityLabel(Text("记忆"))
+                .accessibilityIdentifier("chat.nav.memoryCenter")
+
+                Button(action: onOpenSettings) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 30, height: 30)
+                        .background(Color.holoToolInset)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chat.nav.aiSettings")
+                .accessibilityLabel(Text("HoloAI 设置"))
             }
-
-            Spacer()
-
-            Text("HOLO AI")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.holoToolText)
-
-            Spacer()
-
-            // 2026-10-25 M08：聊天页「记忆」入口（方案 §3.1；文字按钮+44pt 热区，
-            // 大字体拥挤时设置齿轮保持本行，记忆入口不移除以保证可发现性）
-            Button(action: onOpenMemory) {
-                Text("记忆")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.holoToolAction)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("记忆"))
-            .accessibilityIdentifier("chat.nav.memoryCenter")
-
-            // 2026-10-23「一个发现」统一设置：正式 HoloAI 用户页入口，Debug/Release 都可见
-            //（01 §4 正式入口一；开发者 AI 调试入口已移入该页 Debug 区）
-            Button(action: onOpenSettings) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.holoToolTextSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.holoToolTextSecondary.opacity(0.1))
-                    .cornerRadius(16)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chat.nav.aiSettings")
-            .accessibilityLabel(Text("HoloAI 设置"))
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 14)
+        .frame(height: 46)
         .background(Color.holoToolBackground)
+        .overlay(alignment: .bottom) {
+            HoloHairlineDivider()
+        }
         .zIndex(1)
     }
 }
@@ -1588,11 +1634,12 @@ private struct ChatPageTabBar: View {
             pageTabButton(.chat, title: String(localized: "对话"), showsDot: false)
             pageTabButton(.report, title: String(localized: "报告"), showsDot: showsReportDot)
         }
-        .frame(width: 190)
-        .padding(3)
-        .background(Color.holoToolTextSecondary.opacity(0.09), in: Capsule())
-        .padding(.top, 2)
-        .padding(.bottom, 6)
+        .frame(width: 126)
+        .padding(2.5)
+        .background(Color.holoToolInset, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+        }
     }
 
     private func pageTabButton(_ tab: ChatPageTab, title: String, showsDot: Bool) -> some View {
@@ -1611,10 +1658,10 @@ private struct ChatPageTabBar: View {
             }
         } label: {
             Text(title)
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
                 .foregroundColor(isSelected ? .holoToolText : .holoToolTextSecondary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.vertical, 5)
                 .background {
                     if isSelected {
                         Capsule().fill(Color.holoToolSurface)
@@ -1630,9 +1677,9 @@ private struct ChatPageTabBar: View {
                 .overlay(alignment: .topTrailing) {
                     if showsDot {
                         Circle()
-                            .fill(Color.holoPrimary)
-                            .frame(width: 7, height: 7)
-                            .offset(x: -6, y: 3)
+                            .fill(Color.holoToolAction)
+                            .frame(width: 5, height: 5)
+                            .offset(x: -8, y: 3)
                     }
                 }
         }

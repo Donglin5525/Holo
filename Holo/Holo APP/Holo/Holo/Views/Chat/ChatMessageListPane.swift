@@ -82,17 +82,17 @@ struct ChatMessageListPane: View {
                     historyLoadingHeader
                 }
 
+                let latestAssistantMessageID = viewModel.messages.last(where: { $0.role != "user" })?.id
                 ForEach(viewModel.messages, id: \.id) { message in
-                    messageRow(for: message, proxy: proxy)
+                    messageRow(for: message, proxy: proxy, latestAssistantMessageID: latestAssistantMessageID)
                 }
 
-                // P1-6：紧贴本轮刚生成的最新 AI 气泡正下方，随列表滚动，绝不与输入舱能力条叠层
-                if !viewModel.activeFollowUpSuggestions.isEmpty {
-                    ChatFollowUpChipsBar(chips: viewModel.activeFollowUpSuggestions) { suggestion in
-                        Task { await viewModel.sendFollowUpSuggestion(suggestion) }
-                    }
-                    .padding(.top, 2)
-                    .transition(.opacity)
+                // P1-6：紧贴本轮刚生成的最新 AI 气泡正下方，叶子视图自行观察 composerStore
+                ChatFollowUpSuggestionsRow(
+                    composerStore: viewModel.composerStore,
+                    suggestions: viewModel.freshFollowUpSuggestions
+                ) { suggestion in
+                    Task { await viewModel.sendFollowUpSuggestion(suggestion) }
                 }
             }
             .padding(.horizontal, 16)
@@ -147,18 +147,8 @@ struct ChatMessageListPane: View {
         }
         .onChange(of: viewModel.isStreaming) { _, streaming in
             guard streaming else { return }
-            // AI 开始回复时收起键盘；是否跟随到底部由当前视口决定，不打断历史浏览。
-#if canImport(UIKit)
-            UIApplication.shared.sendAction(
-                #selector(UIResponder.resignFirstResponder),
-                to: nil, from: nil, for: nil
-            )
-            #else
-            NSApp.keyWindow?.firstResponder?.tryToPerform(
-                #selector(NSResponder.resignFirstResponder),
-                with: nil
-            )
-            #endif
+            // 保留键盘以配合「生成中继续打字排队发送」的连续对话体验（用户可随时下拉收起）；
+            // 是否跟随到底部仅由当前视口决定，不打断历史浏览。
             if scrollController.viewport.isNearBottom {
                 scrollController.scrollToBottom(animated: false)
             }
@@ -219,7 +209,11 @@ struct ChatMessageListPane: View {
     /// 从 body 原样拆出：ChatMessageListPane 的 body 表达式已在类型检查上限边缘，
     /// 往 ForEach 内联的巨型初始化里再加参数会触发 "unable to type-check in reasonable time"。
     @ViewBuilder
-    private func messageRow(for message: ChatMessageViewData, proxy: ScrollViewProxy) -> some View {
+    private func messageRow(
+        for message: ChatMessageViewData,
+        proxy: ScrollViewProxy,
+        latestAssistantMessageID: UUID?
+    ) -> some View {
         if message.showsTimestampSeparator {
             ChatTimeStampSeparator(date: message.timestamp)
         }
@@ -301,7 +295,7 @@ struct ChatMessageListPane: View {
             onOpenTasksTab: {
                 DeepLinkState.shared.navigate(to: .tasks)
             },
-            isLatestAssistantMessage: message.role != "user" && message.id == viewModel.messages.last(where: { $0.role != "user" })?.id,
+            isLatestAssistantMessage: message.role != "user" && message.id == latestAssistantMessageID,
             onTaskConsultWriteBack: { msg in
                 guard let consult = DeepLinkState.shared.pendingTaskConsult,
                       consult.kind == .task else { return }
@@ -416,6 +410,15 @@ struct ChatMessageListPane: View {
             },
             onPlanningRunCancel: { msg in
                 viewModel.cancelPlanningRun(msg.id)
+            },
+            onConfirmAllPending: { msg in
+                viewModel.confirmAllPendingCards(from: msg)
+            },
+            onCancelAllPending: { msg in
+                viewModel.cancelAllPendingCards(from: msg)
+            },
+            onReopenCancelled: { msg, itemID in
+                viewModel.reopenCancelledCard(from: msg, itemID: itemID)
             }
         )
         .equatable()
@@ -606,6 +609,21 @@ struct ChatMessageListPane: View {
             return .screenshotCapture
         }
         return .holoAI
+    }
+}
+
+/// 收起当前第一响应者（键盘随输入框一起落下）。iOS / macOS 双端同一入口。
+enum ChatKeyboardDismissal {
+    static func resignFirstResponder() {
+#if canImport(UIKit)
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+        )
+#else
+        NSApp.keyWindow?.firstResponder?.tryToPerform(
+            #selector(NSResponder.resignFirstResponder), with: nil
+        )
+#endif
     }
 }
 

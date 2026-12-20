@@ -2,7 +2,11 @@
 //  TransactionChatCard.swift
 //  Holo
 //
-//  记账卡片视图（支出/收入）
+//  记账卡片视图（支出/收入）—— 2026-12-20 A+C 融合三态自动伸缩：
+//  - 待确认 / 确认中 / 失败：ChatFocusCardShell（~156pt 焦点纸笺，内嵌商品明细微胶囊）
+//  - 已确认（未删）：ChatSlimReceiptRow（54pt 无卡发丝线回执，含件数微角标）
+//  - 已取消：ChatFoldedStatusRow（34pt 无框灰字，可重新打开草稿）
+//  - 已删除：ChatFoldedStatusRow（34pt 无框灰字，无假恢复按钮）
 //
 
 import SwiftUI
@@ -10,159 +14,348 @@ import SwiftUI
 struct TransactionChatCard: View {
 
     let data: TransactionCardData
+    var messageID: UUID? = nil
     var isDeleted: Bool = false
+    var showsTopDivider: Bool = true
     var onTap: (() -> Void)?
     var onConfirm: (() -> Void)?
     var onCancel: (() -> Void)?
     var onModifyCategory: (() -> Void)?
+    var onReopen: (() -> Void)? = nil
 
-    /// 金额主字号走 .amount 角色 token，随动态字体缩放（¥ 符号按 0.62 倍派生）
-    @ScaledMetric(relativeTo: .largeTitle) private var heroAmountSize = HoloTextRole.amount.size
+    @State private var showLineItemsSheet = false
+    @State private var localItemCount: Int? = nil
+    @State private var localNeedsReviewCount: Int? = nil
+
+    private var effectiveItemCount: Int { localItemCount ?? data.receiptItemCount }
+    private var effectiveNeedsReviewCount: Int { localNeedsReviewCount ?? data.receiptNeedsReviewCount }
+
+    private var isLineItemsLoading: Bool {
+        data.receiptLineItemsStatus == "loading" && effectiveItemCount < 2
+    }
 
     var body: some View {
-        // 已取消的记账没有关联实体，可点但无动作等于假交互：与待确认态一并禁点
-        ChatCardView(isDeleted: isDeleted, onTap: data.requiresConfirmation || data.isCancelled ? nil : onTap) {
-            if isConfirmed {
-                confirmedCard
-            } else {
-                CardHeaderView(
-                    icon: data.requiresConfirmation ? "yensign.circle" : data.categoryIcon,
-                    title: headerTitle,
-                    badge: badge,
-                    subtitle: headerSubtitle,
-                    isDeleted: isDeleted
+        Group {
+            if isDeleted {
+                ChatFoldedStatusRow(
+                    text: String(localized: "已删除 · \(data.displayTitle) ¥\(data.amount)")
                 )
-
-                // 金额
-                Text(formattedAmount)
-                    .holoText(.amount)
-                    .monospacedDigit()
-                    .foregroundColor(.holoToolText)
-                    .minimumScaleFactor(0.75)
-                    .lineLimit(1)
-                    .strikethrough(isDeleted || data.isCancelled)
-
-                // 备注
-                if let note = data.note, !note.isEmpty {
-                    Text(note)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .strikethrough(isDeleted)
-                }
-
-                // 分类 + 记录日期
-                categoryDateRow
-
-                // 账户行：用户话中点名账户且命中时显示（未点名走默认账户，不显示保持卡片干净）
-                if data.requiresConfirmation || data.isFailed,
-                   let accountName = data.accountName, !accountName.isEmpty {
-                    accountRow(accountName)
-                }
-
-                // 退款关联信息（确认后冲减原支出）
-                if data.isRefundCandidate, data.requiresConfirmation {
-                    refundCandidateInfo
-                }
-
-                // 分期信息
-                if data.isInstallment, data.requiresConfirmation {
-                    installmentInfo
-                }
-
-                if data.requiresConfirmation {
-                    if !data.isInstallment && !data.isConfirming {
-                        modifyCategoryLink
-                    }
-                    pendingActions
-                } else if data.isCancelled {
-                    cancelledInfo
-                } else if data.isFailed {
-                    failedInfo
-                }
+            } else if data.isCancelled {
+                ChatFoldedStatusRow(
+                    text: String(localized: "已取消 · \(data.displayTitle) ¥\(data.amount)"),
+                    onReopen: onReopen
+                )
+            } else if data.requiresConfirmation || data.isFailed {
+                focusPendingCard
+            } else {
+                confirmedReceiptRow
             }
         }
         .accessibilityLabel(accessibilityText)
+        .chatReceiptLineItemsSheet(
+            isPresented: $showLineItemsSheet,
+            messageID: messageID,
+            transactionID: data.entityID.flatMap(UUID.init(uuidString:)),
+            merchantTitle: data.note ?? data.displayTitle,
+            amountText: data.amount,
+            parentCategoryName: data.categoryPath,
+            dateText: data.date,
+            onChanged: refreshDraftSnapshot
+        )
     }
 
-    // MARK: - Confirmed（已入账终态：金额主角卡）
+    // MARK: - 1. 待确认 / 失败态（方向 C 焦点纸笺）
 
-    /// 已入账终态：正常确认完成（待确认 / 已取消 / 失败态走原有布局）
-    private var isConfirmed: Bool {
-        !data.requiresConfirmation && !data.isCancelled && !data.isFailed
-    }
-
-    /// 金额主角卡：金额做主视觉，标题与分类合并一行，底部日期 + 状态胶囊。
-    /// 整卡可点进详情（外层 ChatCardView 的 Button 已覆盖），不再单独渲染「查看明细」入口。
-    private var confirmedCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Hero 行：金额左对齐 + 分类图标右上角
-            HStack(alignment: .top) {
-                heroAmount
-                Spacer(minLength: 12)
-                categoryIconGlyph(data.categoryIcon, size: 11, color: .holoPrimary)
-                    .frame(width: 24, height: 24)
-                    .background(Color.holoPrimary.opacity(0.12))
-                    .clipShape(Circle())
+    private var focusPendingCard: some View {
+        ChatFocusCardShell(
+            headerTitle: focusHeaderTitle,
+            headerTint: focusHeaderTint,
+            borderColor: data.isFailed ? .holoToolError.opacity(0.65) : .holoToolBorder,
+            headerBackground: data.isFailed ? .holoErrorLight : .holoToolInset,
+            headerTrailing: {
+                ChatFocusMetaLabel(
+                    text: focusHeaderTrailing,
+                    color: data.isFailed ? .holoToolError : .holoToolTextSecondary
+                )
             }
+        ) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(data.displayTitle)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
 
-            // 标题 · 分类（与金额行间距 4pt）
-            metadataRow
-                .padding(.top, 4)
+                    HStack(spacing: 6) {
+                        Text(data.categoryPath ?? String(localized: "未分类"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
 
-            // hairline 分隔线
-            Rectangle()
-                .fill(Color.holoDivider.opacity(0.6))
-                .frame(height: 0.5)
-                .padding(.top, 12)
+                        inlineLineItemsPill
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            // 底行：记账日期 + 状态胶囊
-            bottomRow
-                .padding(.top, 12)
-        }
-    }
-
-    /// 金额主视觉：¥ 符号缩至 0.62 倍字号、与数字 baseline 对齐；
-    /// fixedSize + lineLimit 保证「-¥12,345.67」级样例单行不换行不裁切（金额不靠缩字号适配）
-    private var heroAmount: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(data.isExpense ? "-" : "+")
-            Text("¥")
-                .font(.system(size: heroAmountSize * 0.62, weight: .semibold))
-            Text(data.amount)
-                .monospacedDigit()
-        }
-        .font(.system(size: heroAmountSize, weight: .semibold))
-        .foregroundColor(.holoToolText)
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
-        .strikethrough(isDeleted)
-    }
-
-    /// 「标题 · 分类」单行：空间不足时优先保分类完整（layoutPriority 给分类，先截标题尾部）
-    private var metadataRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(metadataTitle)
-                .holoText(.supporting)
-                .fontWeight(.medium)
-                .foregroundColor(.holoToolText)
-                .lineLimit(1)
-                .strikethrough(isDeleted)
-
-            if let category = data.categoryPath {
-                Text("·")
-                    .holoText(.metadata)
-                    .foregroundColor(.holoToolTextSecondary)
-                Text(category)
-                    .holoText(.metadata)
-                    .foregroundColor(.holoToolTextSecondary)
+                Text(formattedAmount)
+                    .font(.holoHeroNumber(size: 24))
+                    .monospacedDigit()
+                    .foregroundStyle(data.isRefundCandidate ? Color.holoToolSuccess : Color.holoToolText)
                     .lineLimit(1)
-                    .layoutPriority(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            if data.isRefundCandidate {
+                refundCompactRow
+            } else if data.isInstallment {
+                installmentCompactRow
+            }
+
+            if data.isFailed, let error = data.confirmationError, !error.isEmpty {
+                Text(error)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.holoToolError)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if data.isFailed {
+                ChatFocusActionBar(
+                    cancelTitle: nil,
+                    adjustTitle: data.isInstallment ? nil : String(localized: "改分类"),
+                    confirmTitle: String(localized: "重试"),
+                    isDisabled: data.isConfirming,
+                    onAdjust: onModifyCategory,
+                    onConfirm: { onConfirm?() }
+                )
+            } else {
+                ChatFocusActionBar(
+                    cancelTitle: String(localized: "取消"),
+                    adjustTitle: data.isInstallment ? nil : String(localized: "调整"),
+                    confirmTitle: confirmButtonTitle,
+                    isDisabled: data.isConfirming,
+                    onCancel: onCancel,
+                    onAdjust: onModifyCategory,
+                    onConfirm: { onConfirm?() }
+                )
             }
         }
     }
 
-    /// 标题位文本：备注与派生标题同文（常态，displayTitle 即备注）时直接用标题；
-    /// 不同文时用备注顶标题位，避免信息丢失
+    // MARK: - 内嵌购物明细微胶囊（避免卡外叠加 62pt 独立条）
+
+    @ViewBuilder
+    private var inlineLineItemsPill: some View {
+        if isLineItemsLoading {
+            HStack(spacing: 4) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text(String(localized: "拆解明细中…"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.holoToolInset, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+            }
+        } else if effectiveItemCount >= 2 {
+            let warn = effectiveNeedsReviewCount > 0 || data.receiptWarningReason == "partial_receipt_residual"
+            Button {
+                HapticManager.selection()
+                showLineItemsSheet = true
+            } label: {
+                Text(lineItemsPillText)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(warn ? Color.holoToolWarning : Color.holoToolInfo)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.holoToolInset, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var lineItemsPillText: String {
+        if data.receiptWarningReason == "partial_receipt_residual" {
+            return String(localized: "\(effectiveItemCount)件明细 · 待核 ›")
+        }
+        if effectiveNeedsReviewCount > 0 {
+            return String(localized: "\(effectiveItemCount)件明细 · \(effectiveNeedsReviewCount)待核 ›")
+        }
+        return String(localized: "\(effectiveItemCount)件明细 ›")
+    }
+
+    // MARK: - 退款 / 分期单行紧凑槽位
+
+    private var refundCompactRow: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.system(size: 10, weight: .semibold))
+            Text(refundSummaryText)
+                .font(.system(size: 11.5))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.holoToolSuccess)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(Color.holoSuccessLight, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private var refundSummaryText: String {
+        var parts = [String(localized: "关联")]
+        if let date = data.refundCandidateDate, !date.isEmpty { parts.append(date) }
+        if let title = data.refundCandidateTitle, !title.isEmpty { parts.append(title) }
+        if let amount = data.refundCandidateAmount, !amount.isEmpty { parts.append("¥\(amount)") }
+        return parts.joined(separator: " ")
+    }
+
+    private var installmentCompactRow: some View {
+        HStack(spacing: 5) {
+            Text(installmentSummaryText)
+                .font(.system(size: 11.5, weight: .medium))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.holoToolAction)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(Color.holoToolAction.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private var installmentSummaryText: String {
+        if let periods = data.installmentPeriods, periods > 0,
+           let totalStr = data.installmentTotalAmount,
+           let total = Decimal(string: totalStr) {
+            let perPeriod = total / Decimal(periods)
+            let feePart: String
+            if let fee = data.installmentFeePerPeriod, fee != "0" {
+                feePart = String(localized: " · 手续费 ¥\(fee)/期")
+            } else {
+                feePart = String(localized: " · 免手续费")
+            }
+            return String(localized: "每期 ¥\(NSDecimalNumber(decimal: perPeriod).stringValue) × \(periods) 期") + feePart
+        }
+        return data.installmentSummary ?? String(localized: "按月分期")
+    }
+
+    // MARK: - 2. 已确认态（方向 A：54pt 无卡发丝线回执 + 方向二外层轻标注）
+
+    private var confirmedReceiptRow: some View {
+        let parts = [data.categoryPath, data.accountName, relativeDateText].compactMap { $0 }.filter { !$0.isEmpty }
+        let subtitle = parts.isEmpty ? String(localized: "已入账") : parts.joined(separator: " · ") + String(localized: " · 已入账")
+        return ChatSlimReceiptRow(
+            dotColor: data.isExpense ? .holoToolAction : .holoToolSuccess,
+            title: metadataTitle,
+            subtitle: subtitle,
+            signals: confirmedSignals,
+            trailingText: formattedAmount,
+            trailingColor: data.isExpense ? .holoToolText : .holoToolSuccess,
+            trailingIsMonospaced: true,
+            showsCheckmark: true,
+            showsTopDivider: showsTopDivider,
+            showsBottomDivider: true,
+            onTap: onTap
+        )
+    }
+
+    private var confirmedSignals: [HoloStatusSignal] {
+        var list: [HoloStatusSignal] = []
+        let liveTx = data.entityID.flatMap(UUID.init(uuidString:)).flatMap { FinanceRepository.shared.findTransaction(by: $0) }
+        let hasWarning = effectiveItemCount >= 2 && (effectiveNeedsReviewCount > 0 || data.receiptWarningReason == "partial_receipt_residual")
+
+        if hasWarning {
+            let warnText: String
+            if effectiveNeedsReviewCount > 0 {
+                warnText = String(localized: "\(effectiveItemCount)件·\(effectiveNeedsReviewCount)待核")
+            } else {
+                warnText = String(localized: "\(effectiveItemCount)件·待核")
+            }
+            list.append(
+                HoloStatusSignal(
+                    id: "receiptReview",
+                    priority: .p0Exception,
+                    tone: .warning,
+                    iconName: "exclamationmark.triangle",
+                    text: warnText
+                )
+            )
+        }
+
+        if data.isInstallment || (liveTx?.isInstallment == true) {
+            let label: String
+            if let periods = data.installmentPeriods, periods > 0 {
+                label = String(localized: "分\(periods)期")
+            } else if let liveLabel = liveTx?.installmentLabel, !liveLabel.isEmpty {
+                label = liveLabel
+            } else {
+                label = String(localized: "分期")
+            }
+            list.append(
+                HoloStatusSignal(
+                    id: "installment",
+                    priority: .p1Active,
+                    tone: .info,
+                    text: label
+                )
+            )
+        }
+
+        if data.isRefundCandidate || (liveTx?.isRefund == true) {
+            list.append(
+                HoloStatusSignal(
+                    id: "refund",
+                    priority: .p1Active,
+                    tone: .success,
+                    iconName: "arrow.uturn.backward",
+                    text: String(localized: "退款冲抵")
+                )
+            )
+        }
+
+        let projectName: String? = {
+            if let name = data.financeProjectName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                return name
+            }
+            if let projectId = liveTx?.financeProjectId, let tag = FinanceProjectTagCache.lookup(projectId) {
+                return tag.name
+            }
+            return nil
+        }()
+        if let projectName, !projectName.isEmpty {
+            list.append(
+                HoloStatusSignal(
+                    id: "financeProject",
+                    priority: .p1Active,
+                    tone: .neutral,
+                    iconName: "folder",
+                    text: projectName,
+                    maxWidth: 88
+                )
+            )
+        }
+
+        if effectiveItemCount >= 2 && !hasWarning {
+            list.append(
+                HoloStatusSignal(
+                    id: "receiptCount",
+                    priority: .p1Active,
+                    tone: .info,
+                    iconName: "list.bullet",
+                    text: String(localized: "\(effectiveItemCount)件明细")
+                )
+            )
+        }
+
+        return list
+    }
+
     private var metadataTitle: String {
         if let note = data.note, !note.isEmpty, note != data.displayTitle {
             return note
@@ -170,303 +363,52 @@ struct TransactionChatCard: View {
         return data.displayTitle
     }
 
-    /// 底行：左记账日期（沿用 relativeDateText 友好口径，今天补既有「今天」词条）+ 右状态胶囊
-    private var bottomRow: some View {
-        HStack {
-            HStack(spacing: 4) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 11))
-                Text(confirmedDateText)
-                    .holoText(.metadata)
-                    .fontWeight(.medium)
-                    .strikethrough(isDeleted)
-            }
-            .foregroundColor(.holoToolTextSecondary)
+    // MARK: - 文案与辅助
 
-            Spacer()
-
-            statusCapsule
+    private var focusHeaderTitle: String {
+        if data.isFailed { return String(localized: "入账失败") }
+        if data.isRefundCandidate { return String(localized: "退款待确认 · 冲减原支出") }
+        let prefix = data.isInstallment
+            ? String(localized: "分期支出")
+            : (data.isExpense ? String(localized: "支出待确认") : String(localized: "收入待确认"))
+        if let account = data.accountName, !account.isEmpty {
+            return "\(prefix) · \(account)"
         }
+        return prefix
     }
 
-    /// 终态卡日期：relativeDateText 今天返回 nil（旧口径为省空间不占位），
-    /// 终态卡日期有专属槽位，用项目既有「今天」词条补齐
-    private var confirmedDateText: String {
-        relativeDateText ?? String(localized: "今天")
+    private var focusHeaderTint: Color {
+        if data.isFailed { return .holoToolError }
+        if data.isRefundCandidate { return .holoToolSuccess }
+        return .holoToolAction
     }
 
-    /// 右端状态胶囊：已删除回溯态沿用「已删除」灰胶囊，正常态「已入账」绿胶囊
-    @ViewBuilder private var statusCapsule: some View {
-        if isDeleted {
-            Text("已删除")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.holoToolTextSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.holoToolTextSecondary.opacity(0.12)))
-        } else {
-            HStack(spacing: 3) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 10))
-                Text(String(localized: "已入账"))
-                    .font(.system(size: 11, weight: .semibold))
-            }
-            .foregroundColor(.holoToolSuccess)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(Color.holoSuccess.opacity(0.1)))
+    private var focusHeaderTrailing: String {
+        if data.isFailed { return String(localized: "需处理") }
+        if data.isRefundCandidate { return String(localized: "不计入收入") }
+        if data.isInstallment, let periods = data.installmentPeriods, periods > 0 {
+            return String(localized: "共 \(periods) 期")
         }
+        return relativeDateText ?? String(localized: "刚刚")
     }
 
-    /// 无障碍朗读：终态完整读出金额、标题、分类、日期、已入账；其余分支维持原口径
-    private var accessibilityText: String {
-        if isConfirmed {
-            let category = data.categoryPath ?? String(localized: "未分类")
-            return String(localized: "记账卡片：\(data.displayTitle)，\(data.isExpense ? "支出" : "收入")\(data.amount)元，分类\(category)，\(confirmedDateText)，已入账")
-        }
-        return String(localized: "记账卡片：\(data.displayTitle)，\(data.isExpense ? "支出" : "收入")\(data.amount)元")
-    }
-
-    // MARK: - Header
-
-    private var headerTitle: String {
-        if data.requiresConfirmation {
-            return data.isExpense ? String(localized: "支出待确认") : String(localized: "收入待确认")
-        }
-        return data.displayTitle
-    }
-
-    private var headerSubtitle: String? {
-        if data.requiresConfirmation {
-            return nil
-        }
-        return data.categoryPath
-    }
-
-    private var badge: CardBadge? {
-        if data.requiresConfirmation {
-            return CardBadge(text: String(localized: "待确认"), color: .holoPrimary)
-        }
-        if data.isCancelled {
-            return CardBadge(text: String(localized: "已取消"), color: .holoToolTextSecondary)
-        }
-        return nil
-    }
-
-    // MARK: - Refund Candidate Info
-
-    /// 退款关联块：显示将冲减的原支出，确认前让用户核对关联对象
-    private var refundCandidateInfo: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 11))
-                Text(String(localized: "退款 · 关联原支出"))
-                    .font(.system(size: 13, weight: .medium))
-            }
-            .foregroundColor(.holoSuccessDark)
-
-            if let title = data.refundCandidateTitle {
-                let amountText = data.refundCandidateAmount.map { " · ¥\($0)" } ?? ""
-                let dateText = data.refundCandidateDate.map { " · \($0)" } ?? ""
-                Text("\(title)\(amountText)\(dateText)")
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundColor(.holoToolTextSecondary)
-            }
-
-            Text(String(localized: "确认后自动冲减该笔支出，不计入收入"))
-                .font(.system(size: 12, weight: .regular))
-                .foregroundColor(.holoToolTextSecondary)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.holoSuccess.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    // MARK: - Installment Info
-
-    private var installmentInfo: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Image(systemName: "calendar.badge.clock")
-                    .font(.system(size: 11))
-                Text(data.installmentSummary ?? String(localized: "按月分期"))
-                    .font(.system(size: 13, weight: .medium))
-            }
-            .foregroundColor(.holoPrimary)
-
-            if let periods = data.installmentPeriods, periods > 0,
-               let totalStr = data.installmentTotalAmount,
-               let total = Decimal(string: totalStr) {
-                let perPeriod = total / Decimal(periods)
-                Text("每期 ¥\(perPeriod.description) × \(periods) 期")
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundColor(.holoToolTextSecondary)
-            }
-
-            if let fee = data.installmentFeePerPeriod, fee != "0" {
-                Text("手续费 ¥\(fee)/期")
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundColor(.holoToolTextSecondary)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.holoPrimary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    // MARK: - Modify Category Link
-
-    private var modifyCategoryLink: some View {
-        Button {
-            onModifyCategory?()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "pencil")
-                    .font(.system(size: 10, weight: .medium))
-                Text("分类不准？点击修改")
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .foregroundColor(.holoPrimary)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Pending Actions
-
-    private var pendingActions: some View {
-        HStack(spacing: 12) {
-            Button {
-                onCancel?()
-            } label: {
-                Text("取消")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.holoToolTextSecondary)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 44)
-                    .background(Color.holoToolTextSecondary.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(data.isConfirming)
-
-            Button {
-                onConfirm?()
-            } label: {
-                Text(data.isConfirming ? String(localized: "正在记录…") : String(localized: "确认"))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.holoToolOnAction)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 44)
-                    .background(data.isConfirming ? Color.holoToolAction.opacity(0.5) : Color.holoToolAction)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(data.isConfirming)
-        }
-    }
-
-    // MARK: - Cancelled State
-
-    private var cancelledInfo: some View {
-        HStack {
-            Text("已取消记账")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.holoToolTextSecondary)
-            Spacer()
-        }
-    }
-
-    // MARK: - Failed State
-
-    private var failedInfo: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let error = data.confirmationError, !error.isEmpty {
-                Text(error)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundColor(.holoToolError)
-            }
-
-            // 与待确认卡同款修改分类入口：重试救不回来的失败（如「记账必须选择
-            // 二级分类」），用户改分类手动入账是唯一活路；分期卡不显示（同 pending 态）
-            if !data.isInstallment {
-                modifyCategoryLink
-            }
-
-            HStack {
-                Spacer()
-                Button {
-                    onConfirm?()
-                } label: {
-                    Text("重试")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.holoToolOnAction)
-                        .padding(.horizontal, 20)
-                        .frame(minHeight: 44)
-                        .background(Color.holoToolAction)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    // MARK: - Formatting
-
-    /// 待确认卡的账户提示行：与分类行同构（图标 + 文本，次级色）
-    private func accountRow(_ name: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "creditcard")
-                .font(.system(size: 11))
-            Text(String(localized: "记入 \(name)"))
-                .font(.system(size: 13, weight: .medium))
-        }
-        .foregroundColor(.holoToolTextSecondary)
+    private var confirmButtonTitle: String {
+        if data.isConfirming { return String(localized: "正在记录…") }
+        if data.isRefundCandidate { return String(localized: "确认冲减") }
+        if data.isInstallment { return String(localized: "确认分期") }
+        return String(localized: "确认入账")
     }
 
     private var formattedAmount: String {
-        if data.isExpense {
-            return "-¥\(data.amount)"
-        }
-        return "+¥\(data.amount)"
+        data.isExpense ? "-¥\(data.amount)" : "+¥\(data.amount)"
     }
 
-    /// 分类 + 记录日期行
-    /// 分类始终展示；仅当日期非今天时在右侧露出（今天记账是常态，不占位）
-    @ViewBuilder private var categoryDateRow: some View {
-        let path = data.categoryPath
-        let dateText = relativeDateText
-        if path != nil || dateText != nil {
-            HStack(spacing: 6) {
-                if let path {
-                    HStack(spacing: 4) {
-                        Image(systemName: "folder")
-                            .font(.system(size: 11))
-                        Text(path)
-                            .font(.system(size: 13, weight: .medium))
-                            .strikethrough(isDeleted)
-                    }
-                }
-
-                Spacer()
-
-                if let dateText {
-                    HStack(spacing: 4) {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 11))
-                        Text(dateText)
-                            .font(.system(size: 13, weight: .medium))
-                            .strikethrough(isDeleted)
-                    }
-                }
-            }
-            .foregroundColor(.holoToolTextSecondary)
-        }
+    private var accessibilityText: String {
+        let category = data.categoryPath ?? String(localized: "未分类")
+        let kind = data.isExpense ? String(localized: "支出") : String(localized: "收入")
+        return String(localized: "记账：\(data.displayTitle)，\(kind)\(data.amount)元，分类\(category)")
     }
 
-    /// 把 data.date 解析为相对文本：今天 → nil（不显示），昨天/前天/历史日期 → 友好文本
     private var relativeDateText: String? {
         guard let raw = data.date?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
               let parsed = NLDateParser.parse(raw) else { return nil }
@@ -483,4 +425,14 @@ struct TransactionChatCard: View {
         formatter.setLocalizedDateFormatFromTemplate("MMMd")
         return formatter
     }()
+
+    private func refreshDraftSnapshot() {
+        guard data.entityID == nil,
+              let msgID = messageID,
+              let draft = ReceiptLineItemDraftStore.shared.load(forMessageID: msgID) else {
+            return
+        }
+        localItemCount = draft.items.count
+        localNeedsReviewCount = draft.items.filter(\.needsReview).count
+    }
 }

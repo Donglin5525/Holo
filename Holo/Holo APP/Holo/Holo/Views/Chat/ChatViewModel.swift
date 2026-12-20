@@ -26,15 +26,12 @@ final class ChatViewModel: ObservableObject {
     // MARK: - Published State
 
     @Published var messages: [ChatMessageViewData] = []
-    @Published var inputText: String = "" {
-        didSet {
-            UserDefaults.standard.set(inputText, forKey: Self.inputDraftKey)
-            // 场景绑定随输入清空解除：用户删光预填文字=放弃该场景，
-            // 下一次发送回退到常规意图识别
-            if inputText.isEmpty {
-                pendingScenarioIntent = nil
-            }
-        }
+    /// 隔离的输入状态容器（2026-12-20）：打字/挂图/@ 锚点仅通知 ChatInputView 叶子视图，
+    /// 彻底切断逐字输入对整页 ChatView 与历史消息列表的重绘风暴。
+    let composerStore = ChatComposerStore()
+    var inputText: String {
+        get { composerStore.text }
+        set { composerStore.text = newValue }
     }
     @Published var isStreaming: Bool = false
     /// 云端异步规划的轮询任务表（messageID → Task）：运行卡停止按钮可精准取消。
@@ -86,14 +83,28 @@ final class ChatViewModel: ObservableObject {
     @Published var insightFollowUpDraft: HoloInsightFollowUpContext?
     /// 生成中排队待发消息队列（P0-2：AI 思考/输出中不锁死输入框，按序接棒或立即插话）
     @Published var pendingQueue: [String] = []
-    /// 当前正在重新编辑的用户消息 ID（P0-3：长按用户气泡「重新编辑并重发」）
-    @Published var editingMessageId: UUID?
-    /// 主动请求输入框落焦的递增信号（重新编辑 / 语音左滑转文字）
-    @Published var inputFocusRequestNonce: Int = 0
-    /// P1-4：已选中的 @ 生活对象锚点（最多 3 个，发送后清空）
-    @Published var selectedMentions: [ChatMentionCandidate] = []
-    /// P1-5：待发送的图片缩略图队列（最多 3 张，支持先挂预览 + 配话同发）
-    @Published var pendingAttachments: [ChatPendingImageAttachment] = []
+    /// 生成中排队待发的图片识别消息（修复挂图排队静默失效）
+    @Published var pendingImageQueue: [ChatQueuedImageTurn] = []
+    /// 当前正在重新编辑的用户消息 ID（转发至隔离容器 composerStore）
+    var editingMessageId: UUID? {
+        get { composerStore.editingMessageId }
+        set { composerStore.editingMessageId = newValue }
+    }
+    /// 主动请求输入框落焦的递增信号（转发至隔离容器 composerStore）
+    var inputFocusRequestNonce: Int {
+        get { composerStore.inputFocusRequestNonce }
+        set { composerStore.inputFocusRequestNonce = newValue }
+    }
+    /// P1-4：已选中的 @ 生活对象锚点（转发至隔离容器 composerStore）
+    var selectedMentions: [ChatMentionCandidate] {
+        get { composerStore.selectedMentions }
+        set { composerStore.selectedMentions = newValue }
+    }
+    /// P1-5：待发送的图片缩略图队列（转发至隔离容器 composerStore）
+    var pendingAttachments: [ChatPendingImageAttachment] {
+        get { composerStore.pendingAttachments }
+        set { composerStore.pendingAttachments = newValue }
+    }
     /// P1-6：用户手动或发消息后已消费追问建议的最新 AI 消息 ID
     @Published var consumedFollowUpMessageId: UUID?
     /// P1-6：本次会话刚完成生成的 AI 消息 ID（历史冷启动为 nil，不翻旧账弹追问）
@@ -107,8 +118,6 @@ final class ChatViewModel: ObservableObject {
     private let logger = Logger(subsystem: "com.holo.app", category: "ChatViewModel")
     /// 首屏只装载足够覆盖约 3～5 屏的内容，降低复杂卡片首次布局的尖峰。
     private let initialHistoryLimit = 24
-    /// 输入草稿持久化 key（退出界面再回来恢复未发送的文字）
-    private static let inputDraftKey = "holo_chat_inputDraft"
     private var chatRepo: ChatMessageRepository?
     private var currentTask: Task<Void, Never>?
     /// 当前请求对应的占位消息；用于停止时立即关闭持久化 streaming 状态，
@@ -125,8 +134,14 @@ final class ChatViewModel: ObservableObject {
     private var metadataLoadTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     private var streamingWatchdogTask: Task<Void, Never>?
-    private let usesInjectedProvider: Bool
+    private var usesInjectedProvider: Bool
     private var coreDataObserver: NSObjectProtocol?
+    /// 常驻页可见性标记：隐藏时暂停 8s 轮询对账与 CoreData 卡片刷新，恢复可见后合并补刷
+    private var isScreenActive: Bool = true
+    private var deferredAffectedMessageIDs: Set<UUID> = []
+    private var deferredFinanceRefreshIDs: Set<UUID> = []
+    private var deferredTaskRefreshIDs: Set<UUID> = []
+    private var deferredAnniversaryRefreshIDs: Set<UUID> = []
 
     // MARK: - Capability Launchpad
 
@@ -265,6 +280,9 @@ final class ChatViewModel: ObservableObject {
     /// 最近一次场景预填（用于输入框上方的来源提示；用户改动问句后提示自然消失）
     private(set) var lastScenarioPrefill: (title: String, question: String)?
 
+    /// 当前待生效的显式分析场景标题（仅场景绑定变化时发布，供 ChatScenarioPrefillBanner 消费）
+    @Published private(set) var pendingScenarioTitle: String? = nil
+
     /// 预填来源提示：场景绑定存续期间展示（含用户改写问句时——改写仍按该
     /// 场景分析）；清空输入框或发送后绑定解除，提示自然消失。
     var activeScenarioPrefillTitle: String? {
@@ -288,7 +306,12 @@ final class ChatViewModel: ObservableObject {
     /// 发送时消费显式场景意图：绑定存续期间发送任意非空文本均按该场景深度
     /// 分析（改写自由）；长期模式不占额度，发送即按普通对话处理。发送后绑定解除。
     func consumeExplicitScenarioIntent(for text: String) -> AnalysisScenario? {
-        defer { pendingScenarioIntent = nil }
+        defer {
+            pendingScenarioIntent = nil
+            if pendingScenarioTitle != nil {
+                pendingScenarioTitle = nil
+            }
+        }
         guard let scenario = pendingScenarioIntent,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               scenario.consumesAnalysisQuota else { return nil }
@@ -321,6 +344,7 @@ final class ChatViewModel: ObservableObject {
         inputText = scenario.question
         showAnalysisScenarioPanel = false
         pendingScenarioIntent = scenario
+        pendingScenarioTitle = scenario.title
         lastScenarioPrefill = (title: scenario.title, question: scenario.question)
         // 用户点开场景即关注额度余量，顺手刷新一次（面板经 @ObservedObject 实时更新）
         Task {
@@ -347,8 +371,14 @@ final class ChatViewModel: ObservableObject {
         if KeychainService.hasCachedAIConfig {
             isConfigured = true
         }
-        // 恢复未发送的输入草稿
-        inputText = UserDefaults.standard.string(forKey: Self.inputDraftKey) ?? ""
+        composerStore.onTextBecameEmpty = { [weak self] in
+            guard let self else { return }
+            self.pendingScenarioIntent = nil
+            if self.pendingScenarioTitle != nil {
+                self.pendingScenarioTitle = nil
+            }
+        }
+        // 草稿恢复统一交由 ChatInputView.onAppear 的 restoreInputDraftIfNeeded 处理（单一真源 + 兼容旧 key 迁移）
     }
 
     /// 在 .task 中调用，延迟初始化仓库和加载配置
@@ -387,8 +417,49 @@ final class ChatViewModel: ObservableObject {
     /// 对账循环每 8 秒都会扫到同一条非终态消息，没有守卫会叠出并发补领。
     private var planningRecoveryInFlight = Set<UUID>()
 
+    func setScreenActive(_ active: Bool) {
+        isScreenActive = active
+        if !active {
+            analysisReconcileTask?.cancel()
+            analysisReconcileTask = nil
+            return
+        }
+        if hasFinishedSetup {
+            startAnalysisReconcileLoop()
+        }
+        flushDeferredCoreDataRefreshes()
+    }
+
+    private func flushDeferredCoreDataRefreshes() {
+        guard !deferredAffectedMessageIDs.isEmpty
+                || !deferredFinanceRefreshIDs.isEmpty
+                || !deferredTaskRefreshIDs.isEmpty
+                || !deferredAnniversaryRefreshIDs.isEmpty else { return }
+        let affected = deferredAffectedMessageIDs
+        let financeIDs = deferredFinanceRefreshIDs
+        let taskIDs = deferredTaskRefreshIDs
+        let anniversaryIDs = deferredAnniversaryRefreshIDs
+        deferredAffectedMessageIDs.removeAll()
+        deferredFinanceRefreshIDs.removeAll()
+        deferredTaskRefreshIDs.removeAll()
+        deferredAnniversaryRefreshIDs.removeAll()
+
+        for messageID in affected {
+            chatRepo?.refreshDeletionState(for: messageID, affectedCategories: [.finance, .task, .anniversary])
+        }
+        for transactionId in financeIDs {
+            chatRepo?.refreshTransactionCard(transactionId: transactionId)
+        }
+        for taskId in taskIDs {
+            chatRepo?.refreshTaskCard(taskId: taskId)
+        }
+        for anniversaryId in anniversaryIDs {
+            chatRepo?.refreshAnniversaryCard(anniversaryId: anniversaryId)
+        }
+    }
+
     private func startAnalysisReconcileLoop() {
-        guard analysisReconcileTask == nil else { return }
+        guard isScreenActive, analysisReconcileTask == nil else { return }
         analysisReconcileTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(8))
@@ -616,6 +687,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         guard chatRepo !== repo else { return }
 
         chatRepo = repo
+        repo.responsePrewarmer = { texts in
+            AIResponseParsedContentCache.prewarm(texts: texts)
+        }
         repoMessagesCancellable = repo.$messages
             .receive(on: DispatchQueue.main)
             .sink { [weak self] messages in
@@ -949,9 +1023,10 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         await sendVisionMessages(rawImages: [rawImageData], caption: rawCaption)
     }
 
-    /// 多图合单 / 长图自动切片识别（支持 1~4 张，方案 A 两阶段异步提速，彻底去除二段意图 LLM）
+    /// 截图识别多图合单入口（一期 M2）：1~4 张连续小票或超长截图合并为 1 次识别请求，不重复记账、不重复扣额度。
     func sendVisionMessages(rawImages: [Data], caption rawCaption: String) async {
-        guard !isStreaming, let rawImageData = rawImages.first else { return }
+        guard !rawImages.isEmpty, !isStreaming else { return }
+        let rawImageData = rawImages[0]
         await retryConfigurationLoadIfNeeded()
         await ensureChatRepositoryReady()
         guard let chatRepo = chatRepo else { return }
@@ -964,14 +1039,19 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
         // 1. 压缩先行（后台线程，重活不占主线程）：完成后再落用户消息+缩略图，
         //    保持「缩略图先于气泡渲染存在」的既有时序（气泡探测不到文件=不显示图）
-        let thumbnailJPEG = await HoloVisionImagePipeline.compressedJPEGInBackground(from: rawImageData)
+        var thumbnailJPEGs: [Data] = []
+        for raw in rawImages.prefix(3) {
+            if let compressed = await HoloVisionImagePipeline.compressedJPEGInBackground(from: raw) {
+                thumbnailJPEGs.append(compressed)
+            }
+        }
         let defaultLabel = rawImages.count > 1
             ? String(localized: "[图片 ×\(rawImages.count)]")
             : String(localized: "[图片]")
         let displayText = caption.isEmpty ? defaultLabel : caption
         let userMessageId = chatRepo.addMessage(role: "user", content: displayText)
-        if let thumbnailJPEG {
-            VisionImageStore.save(thumbnailJPEG, messageID: userMessageId)
+        if !thumbnailJPEGs.isEmpty {
+            VisionImageStore.saveAll(thumbnailJPEGs, messageID: userMessageId)
         }
 
         // 2. AI 占位 + 流式状态（停止键/watchdog 复用既有机制）
@@ -1123,6 +1203,10 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     }
 
     /// 方案 A 二阶段：后台异步拆解购物小账商品明细（与主账单确认解耦）。
+    /// - 卡片仍待确认：落盘至 ReceiptLineItemDraftStore，回填「含 N 件 · 核对明细 ›」；
+    /// - 用户已抢先确认入账：直接挂回已建主账单，刷新卡片为「查看明细 ›」；
+    /// - 用户已取消/删除：静默丢弃；
+    /// - 识别无明细或失败：收起「正在拆解…」状态条，不打扰主账单。
     private func launchAsyncLineItemsEnrichment(
         forMessageID messageID: UUID,
         jpegs: [Data],
@@ -2685,6 +2769,14 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             }
         }
 
+        if !isScreenActive {
+            deferredAffectedMessageIDs.formUnion(affectedMessageIDs)
+            deferredFinanceRefreshIDs.formUnion(financeRefreshIDs)
+            deferredTaskRefreshIDs.formUnion(taskRefreshIDs)
+            deferredAnniversaryRefreshIDs.formUnion(anniversaryRefreshIDs)
+            return
+        }
+
         for messageID in affectedMessageIDs {
             chatRepo?.refreshDeletionState(for: messageID, affectedCategories: [.finance, .task, .anniversary])
         }
@@ -2773,7 +2865,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
     /// 把消息里指定 item 的确认状态持久化（基于重读的最新 batch 按 itemId 定位）。
     /// 状态机：pending → confirming（路由执行前落库）→ confirmed / failed / cancelled。
     /// confirming 中间态 + 实体上的 AI 来源标记，构成「确认中途 App 被杀」后的对账依据。
-    private func persistConfirmationStatus(messageId: UUID, itemId: String, status: String) {
+    func persistConfirmationStatus(messageId: UUID, itemId: String, status: String) {
         guard let msg = messages.first(where: { $0.id == messageId }),
               let batch = msg.executionBatch,
               let index = batch.items.firstIndex(where: { $0.id == itemId }),
@@ -4019,7 +4111,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         )
     }
 
-    private func latestExecutionBatch(for messageId: UUID) -> AIExecutionBatch? {
+    func latestExecutionBatch(for messageId: UUID) -> AIExecutionBatch? {
         guard let msg = (chatRepo?.messages ?? messages).first(where: { $0.id == messageId }) else { return nil }
         return msg.executionBatch
     }

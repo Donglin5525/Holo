@@ -813,7 +813,8 @@ struct HomeView: View {
                 goalPlanningRequest: $pendingGoalPlanningRequest,
                 prefillText: chatPrefillText,
                 opensVoiceInputOnAppear: openChatVoiceInput,
-                inputFocusTrigger: $chatFocusTrigger
+                inputFocusTrigger: $chatFocusTrigger,
+                isScreenActive: activeScreen == .ai
             )
             .preferredColorScheme(DarkModeManager.shared.colorScheme)
 

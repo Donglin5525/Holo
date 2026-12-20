@@ -17,6 +17,8 @@ import UniformTypeIdentifiers
 struct ChatInputView: View {
 
     @ObservedObject var viewModel: ChatViewModel
+    /// 隔离订阅输入草稿容器：逐字打字仅重绘 ChatInputView 自身
+    @ObservedObject private var composerStore: ChatComposerStore
     /// 点击输入框代表回到当前对话；由父视图在键盘出现前立即回到最新消息。
     let onInputActivated: () -> Void
     let onVoiceInputTap: () -> Void
@@ -58,6 +60,7 @@ struct ChatInputView: View {
         inputFocusTrigger: Binding<Int> = .constant(0)
     ) {
         self.viewModel = viewModel
+        self.composerStore = viewModel.composerStore
         self.onInputActivated = onInputActivated
         self.onVoiceInputTap = onVoiceInputTap
         self.onImagePicked = onImagePicked
@@ -92,7 +95,7 @@ struct ChatInputView: View {
                 .transition(draftBannerTransition)
             } else if hasClipboardImageHint,
                       !holdVoice.isActive,
-                      viewModel.pendingAttachments.count < 3 {
+                      composerStore.pendingAttachments.count < 3 {
                 ChatClipboardImageHintBar(
                     onPaste: {
                         HapticManager.light()
@@ -201,7 +204,7 @@ struct ChatInputView: View {
             if let queued = viewModel.nextQueuedMessage {
                 ChatInputQueueBanner(
                     queuedText: queued,
-                    queueCount: viewModel.pendingQueue.count,
+                    queueCount: viewModel.totalQueuedCount,
                     onInterruptNow: {
                         HapticManager.light()
                         Task { await viewModel.interruptAndSendQueuedMessage() }
@@ -215,7 +218,7 @@ struct ChatInputView: View {
             }
 
             // 重新编辑提示条（P0-3：长按用户气泡重新编辑并重发）
-            if viewModel.editingMessageId != nil {
+            if composerStore.editingMessageId != nil {
                 ChatInputEditingBanner {
                     viewModel.cancelEditingUserMessage()
                 }
@@ -223,11 +226,11 @@ struct ChatInputView: View {
             }
 
             // 舱内顶部：@ 生活对象锚点 + 48×48 图片缩略图预览区（P1-4 / P1-5）
-            if (!viewModel.selectedMentions.isEmpty || !viewModel.pendingAttachments.isEmpty),
+            if (!composerStore.selectedMentions.isEmpty || !composerStore.pendingAttachments.isEmpty),
                !holdVoice.isActive {
                 ChatInputP1AttachmentBar(
-                    mentions: viewModel.selectedMentions,
-                    attachments: viewModel.pendingAttachments,
+                    mentions: composerStore.selectedMentions,
+                    attachments: composerStore.pendingAttachments,
                     onRemoveMention: { item in
                         viewModel.removeMentionCandidate(item)
                     },
@@ -255,7 +258,7 @@ struct ChatInputView: View {
             } else {
             #if canImport(UIKit)
             ZStack(alignment: .topTrailing) {
-                TextField(inputPlaceholder, text: $viewModel.inputText, axis: .vertical)
+                TextField(inputPlaceholder, text: $composerStore.text, axis: .vertical)
                     .focused($isInputFocused)
                     .lineLimit(1...6)
                     .textFieldStyle(.plain)
@@ -294,8 +297,8 @@ struct ChatInputView: View {
             // 以隐藏 Text 作为布局底座（1...6 行），TextEditor 放进 overlay 严格锁在底座边界内，
             // 防止 macOS TextEditor 贪婪撑满剩余半屏高度。
             let sizingText: String = {
-                if viewModel.inputText.isEmpty { return " " }
-                return viewModel.inputText.hasSuffix("\n") ? viewModel.inputText + " " : viewModel.inputText
+                if composerStore.text.isEmpty { return " " }
+                return composerStore.text.hasSuffix("\n") ? composerStore.text + " " : composerStore.text
             }()
             Text(sizingText)
                 .holoText(.body)
@@ -308,7 +311,7 @@ struct ChatInputView: View {
                 .accessibilityHidden(true)
                 .overlay(alignment: .topLeading) {
                     ZStack(alignment: .topLeading) {
-                        if viewModel.inputText.isEmpty {
+                        if composerStore.text.isEmpty {
                             Text(String(localized: "告诉 Holo 发生了什么…（↩ 发送 · ⇧↩ 换行）"))
                                 .holoText(.body)
                                 .foregroundColor(.holoToolTextSecondary.opacity(0.65))
@@ -317,7 +320,7 @@ struct ChatInputView: View {
                                 .allowsHitTesting(false)
                         }
 
-                        TextEditor(text: $viewModel.inputText)
+                        TextEditor(text: $composerStore.text)
                             .focused($isInputFocused)
                             .holoText(.body)
                             .scrollContentBackground(.hidden)
@@ -371,7 +374,7 @@ struct ChatInputView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        guard !holdVoice.isActive, !viewModel.isStreaming else { return }
+                        guard !holdVoice.isActive else { return }
                         onVoiceInputTap()
                     }
                     .simultaneousGesture(
@@ -422,7 +425,6 @@ struct ChatInputView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(viewModel.isStreaming)
                 .accessibilityLabel(String(localized: "语音输入"))
                 #endif
 
@@ -522,10 +524,10 @@ struct ChatInputView: View {
         .animation(HoloAnimation.standard, value: viewModel.continuationDraft != nil)
         .animation(HoloAnimation.standard, value: viewModel.insightFollowUpDraft != nil)
         .animation(HoloAnimation.standard, value: viewModel.nextQueuedMessage != nil)
-        .animation(HoloAnimation.standard, value: viewModel.editingMessageId != nil)
+        .animation(HoloAnimation.standard, value: composerStore.editingMessageId != nil)
         .animation(HoloAnimation.standard, value: isMentionPopoverVisible)
-        .animation(HoloAnimation.standard, value: viewModel.pendingAttachments.count)
-        .animation(HoloAnimation.standard, value: viewModel.selectedMentions.count)
+        .animation(HoloAnimation.standard, value: composerStore.pendingAttachments.count)
+        .animation(HoloAnimation.standard, value: composerStore.selectedMentions.count)
         .animation(HoloAnimation.quick, value: holdVoice.isActive)
         .animation(HoloAnimation.quick, value: holdVoice.zone)
         #if !os(macOS)
@@ -552,7 +554,7 @@ struct ChatInputView: View {
         .photosPicker(
             isPresented: $showPhotoPicker,
             selection: $pickedItems,
-            maxSelectionCount: max(1, 3 - viewModel.pendingAttachments.count),
+            maxSelectionCount: max(1, 3 - composerStore.pendingAttachments.count),
             matching: .images,
             photoLibrary: .shared()
         )
@@ -590,7 +592,7 @@ struct ChatInputView: View {
         #endif
         .onChange(of: pickedItems) { _, newItems in
             guard !newItems.isEmpty else { return }
-            let itemsToLoad = Array(newItems.prefix(max(1, 3 - viewModel.pendingAttachments.count)))
+            let itemsToLoad = Array(newItems.prefix(max(1, 3 - composerStore.pendingAttachments.count)))
             pickedItems = []
             for item in itemsToLoad {
                 loadAndForward(item: item)
@@ -605,15 +607,17 @@ struct ChatInputView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 checkPasteboardForRecentImage()
+            } else {
+                viewModel.flushPendingInputDraft()
             }
         }
-        .onChange(of: viewModel.inputText) { _, newValue in
-            viewModel.persistInputDraft(newValue)
+        .onChange(of: composerStore.text) { _, newValue in
+            viewModel.scheduleInputDraftSave(newValue)
             refreshMentionCandidates(for: newValue)
         }
         .sheet(isPresented: $showFullscreenEditor) {
             ChatInputFullscreenEditorSheet(
-                text: $viewModel.inputText,
+                text: $composerStore.text,
                 canSend: canSend,
                 isStreaming: viewModel.isStreaming,
                 onSend: {
@@ -626,11 +630,12 @@ struct ChatInputView: View {
             #endif
         }
         .onChange(of: inputFocusTrigger) { _, _ in consumeInputFocusSignal() }
-        .onChange(of: viewModel.inputFocusRequestNonce) { _, _ in
+        .onChange(of: composerStore.inputFocusRequestNonce) { _, _ in
             onInputActivated()
             isInputFocused = true
         }
         .onDisappear {
+            viewModel.flushPendingInputDraft()
             if holdVoice.isActive {
                 holdVoice.forceCancel()
             }
@@ -641,7 +646,7 @@ struct ChatInputView: View {
     private func consumeInputFocusSignal() {
         guard inputFocusTrigger > 0 else { return }
         inputFocusTrigger = 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
             isInputFocused = true
         }
     }
@@ -665,19 +670,19 @@ struct ChatInputView: View {
 
     /// 有非空白文字、待发缩略图或 @ 引用对象即允许发送；驱动发送键「置灰 ↔ 亮橙」两态
     private var canSend: Bool {
-        !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !viewModel.pendingAttachments.isEmpty
-            || !viewModel.selectedMentions.isEmpty
+        !composerStore.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !composerStore.pendingAttachments.isEmpty
+            || !composerStore.selectedMentions.isEmpty
     }
 
     private var shouldShowExpandEditorButton: Bool {
-        !holdVoice.isActive && ChatInputLongTextPolicy.shouldShowExpandButton(for: viewModel.inputText)
+        !holdVoice.isActive && ChatInputLongTextPolicy.shouldShowExpandButton(for: composerStore.text)
     }
 
     private var isMentionPopoverVisible: Bool {
         !holdVoice.isActive
             && !isMentionMenuDismissed
-            && ChatMentionQueryParser.activeQuery(in: viewModel.inputText) != nil
+            && ChatMentionQueryParser.activeQuery(in: composerStore.text) != nil
     }
 
     private func refreshMentionCandidates(for text: String) {
