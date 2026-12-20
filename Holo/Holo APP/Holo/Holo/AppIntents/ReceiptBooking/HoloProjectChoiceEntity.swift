@@ -64,6 +64,8 @@ struct HoloProjectChoiceQuery: EntityStringQuery {
         }
         guard !realProjectIDs.isEmpty else { return result }
 
+        await CoreDataStack.shared.waitUntilReady()
+        guard CoreDataStack.shared.isReady else { return result }
         let requestedProjectIDs = realProjectIDs
         let matched = await MainActor.run {
             let projects = FinanceProjectRepository.shared.allProjects()
@@ -88,6 +90,8 @@ struct HoloProjectChoiceQuery: EntityStringQuery {
 
     func suggestedEntities() async throws -> [HoloProjectChoiceEntity] {
         var suggestions: [HoloProjectChoiceEntity] = [.noProject, .explicitTextMatch]
+        await CoreDataStack.shared.waitUntilReady()
+        guard CoreDataStack.shared.isReady else { return suggestions }
         let projectEntities = await MainActor.run {
             FinanceProjectRepository.shared.activeProjects().map { project in
                 HoloProjectChoiceEntity(

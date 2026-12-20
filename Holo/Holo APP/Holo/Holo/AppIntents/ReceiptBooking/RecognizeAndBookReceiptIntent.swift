@@ -76,13 +76,11 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
     @MainActor
     // 默认模式在后台完成；用户明确选“始终先确认”时，才打开 Holo 的复核页。
     func perform() async throws -> IntentResultContainer<String, OpenReviewIntent, Never, Never> {
-        // 1. 运行资格
-        if let notReady = ReceiptBookingFeaturePolicy.readinessReason() {
+        // 1. 运行资格（先等异步数据库加载就绪并幂等初始化账本，避免后台冷启动误判为未设置）
+        if let failure = await ReceiptBookingFeaturePolicy.ensureReady() {
             // 修复（模拟器崩溃二分 2026-09-15）：IntentDialog(stringLiteral:) 传运行时字符串
             // 会在系统 snippet 渲染时触发断言崩溃——dialog 一律用编译期字面量
-            return Self.backgroundResult(Self.text(for: .failed(ReceiptBookingFailure(
-                reason: notReady, retryable: false, userMessage: ""
-            ))))
+            return Self.backgroundResult(Self.text(for: .failed(failure)))
         }
 
         // 2. 图片（IntentFile 系统显式传入；不读取照片库；空 data 时对文件型 fileURL 做安全作用域读取兜底）
@@ -271,7 +269,9 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
         case .failureCancelled:
             return String(localized: "已取消，未入账。")
         case .failureNotConfigured:
-            return String(localized: "请先打开 Holo 完成设置。")
+            return failure.userMessage.isEmpty
+                ? String(localized: "请先打开 Holo 完成设置。")
+                : failure.userMessage
         default:
             return String(localized: "没有入账，请稍后重试。")
         }

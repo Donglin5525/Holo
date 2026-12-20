@@ -61,6 +61,19 @@ final class ScreenshotCaptureCoordinator {
             return .failed(failure)
         }
 
+        // 后台冷启动唤醒时 HoloApp.body.task 不会执行，须先等数据库加载就绪再幂等初始化账本
+        await CoreDataStack.shared.waitUntilReady()
+        guard CoreDataStack.shared.isReady else {
+            let failure = ScreenshotCaptureFailure(
+                reason: .failureNotConfigured,
+                retryable: true,
+                userMessage: String(localized: "请先打开 Holo 完成数据加载后再试。")
+            )
+            await persistFailure(failure)
+            return .failed(failure)
+        }
+        FinanceRepository.shared.setup()
+
         let jpeg = await HoloVisionImagePipeline.compressedJPEGInBackground(from: request.rawImageData)
         guard let jpeg else {
             let message = ScreenshotCaptureReason.rejectInvalidImage.userMessage

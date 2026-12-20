@@ -211,13 +211,9 @@ final class ReceiptBookingCoordinator {
         jpeg: Data?,
         sourceKey: String
     ) async -> ReceiptBookingOutcome {
-        // 1. 运行资格（授权/账本初始化）
-        if let notReady = ReceiptBookingFeaturePolicy.readinessReason() {
-            return .failed(ReceiptBookingFailure(
-                reason: notReady,
-                retryable: false,
-                userMessage: String(localized: "请先打开 Holo 完成设置")
-            ))
+        // 1. 运行资格（授权/数据库加载就绪/账本初始化）
+        if let failure = await ReceiptBookingFeaturePolicy.ensureReady() {
+            return .failed(failure)
         }
 
         // 2. 图片不可解码（未收到图片 / 非图片数据，如快捷指令误传文本）

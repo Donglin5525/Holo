@@ -1230,4 +1230,51 @@ final class ReceiptBookingKernelTests: XCTestCase {
         XCTAssertTrue(text.contains("快捷指令"), "应引导排查快捷指令连接：\(text)")
         XCTAssertFalse(text.contains("没认出可靠的金额"), "不得与 AI 拒识金额文案混淆：\(text)")
     }
+
+    // MARK: - 快捷指令冷启动就绪检查与提示区分
+
+    func testReadinessEvaluationDistinguishesConsentStoreAndAccounts() {
+        // 1. 未开启 AI 数据处理授权 → 明确提示开启 AI 图片识别，不可重试
+        let noConsent = ReceiptBookingFeaturePolicy.evaluateReadiness(
+            consentGranted: false, storeReady: true, hasActiveAccount: true
+        )
+        XCTAssertEqual(noConsent?.reason, .failureNotConfigured)
+        XCTAssertEqual(noConsent?.retryable, false)
+        XCTAssertTrue(noConsent?.userMessage.contains("AI 图片识别") == true, "应明确提示 AI 授权：\(String(describing: noConsent?.userMessage))")
+
+        // 2. 数据库尚未就绪 → 提示完成数据加载，可重试
+        let storeNotReady = ReceiptBookingFeaturePolicy.evaluateReadiness(
+            consentGranted: true, storeReady: false, hasActiveAccount: false
+        )
+        XCTAssertEqual(storeNotReady?.reason, .failureNotConfigured)
+        XCTAssertEqual(storeNotReady?.retryable, true)
+        XCTAssertTrue(storeNotReady?.userMessage.contains("数据加载") == true, "应明确提示数据加载：\(String(describing: storeNotReady?.userMessage))")
+
+        // 3. 数据库已就绪但没有可用账户 → 提示完成设置，不可重试
+        let noAccount = ReceiptBookingFeaturePolicy.evaluateReadiness(
+            consentGranted: true, storeReady: true, hasActiveAccount: false
+        )
+        XCTAssertEqual(noAccount?.reason, .failureNotConfigured)
+        XCTAssertEqual(noAccount?.retryable, false)
+        XCTAssertTrue(noAccount?.userMessage.contains("完成设置") == true, "应提示完成设置：\(String(describing: noAccount?.userMessage))")
+
+        // 4. 三项均就绪 → 放行
+        XCTAssertNil(ReceiptBookingFeaturePolicy.evaluateReadiness(
+            consentGranted: true, storeReady: true, hasActiveAccount: true
+        ))
+
+        // 5. Intent 文案展示：非空 userMessage 原样保留；空字符串回落到默认文案
+        XCTAssertEqual(
+            RecognizeAndBookReceiptIntent.text(for: .failed(noConsent!)),
+            noConsent!.userMessage
+        )
+        XCTAssertEqual(
+            RecognizeAndBookReceiptIntent.text(for: .failed(storeNotReady!)),
+            storeNotReady!.userMessage
+        )
+        let emptyFallback = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
+            reason: .failureNotConfigured, retryable: false, userMessage: ""
+        )))
+        XCTAssertEqual(emptyFallback, "请先打开 Holo 完成设置。")
+    }
 }
