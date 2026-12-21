@@ -19,6 +19,7 @@ final class FakeCloudTaskAPI: HoloCloudAnalysisTaskAPI {
     var ackError: Error?
     var cancelError: Error?
     private(set) var fetchCount = 0
+    private(set) var outcomes: [CloudResultOutcome] = []
     private(set) var ackCalls: [String] = []
     private(set) var cancelCalls: [String] = []
 
@@ -33,7 +34,8 @@ final class FakeCloudTaskAPI: HoloCloudAnalysisTaskAPI {
         return try statusProvider()
     }
 
-    func ackResult(taskId: String) async throws {
+    func ackResult(taskId: String, outcome: CloudResultOutcome) async throws {
+        outcomes.append(outcome)
         ackCalls.append(taskId)
         if let ackError { throw ackError }
     }
@@ -74,12 +76,12 @@ final class CloudTaskDeliveryTests: XCTestCase {
     // MARK: - 辅助
 
     /// 预置一条「云端深度分析中」的追问消息与已登记任务，模拟冷启动/回前台前的状态
-    private func registerPendingTask(taskId: String) -> UUID {
+    private func registerPendingTask(taskId: String, type: String = "deep_analysis") -> UUID {
         let repo = ChatMessageRepository.shared
         let messageID = repo.addMessage(role: "assistant", content: "云端深度分析中…", intent: "query_analysis")
         createdMessageIDs.append(messageID)
         let payload: [String: [String: String]] = [
-            taskId: ["messageID": messageID.uuidString, "question": "那餐饮呢？", "taskType": "deep_analysis"],
+            taskId: ["messageID": messageID.uuidString, "question": "那餐饮呢？", "taskType": type],
         ]
         defaults.set(payload, forKey: HoloCloudAnalysisService.activeTasksDefaultsKey)
         return messageID
@@ -106,6 +108,95 @@ final class CloudTaskDeliveryTests: XCTestCase {
     }
 
     // MARK: - 用例
+
+    func testStoppedMessageDiscardsLateResult() async {
+        let id = UUID().uuidString
+        let message = registerPendingTask(taskId: id)
+        ChatMessageRepository.shared.finishStreaming(message, finalContent: "已停止", messageType: .userCancelled)
+        let api = FakeCloudTaskAPI()
+        api.statusProvider = { try FakeCloudTaskAPI.status("completed", withResult: true) }
+        let service = makeService(api)
+        service.recoverIfNeeded()
+        await service.awaitPollingForTesting()
+        XCTAssertEqual(api.outcomes, [.discarded])
+        XCTAssertTrue(ChatMessageRepository.shared.isUserCancelled(message))
+    }
+
+    func testReplayInvalidOutputIsDiscarded() async {
+        let id = UUID().uuidString
+        let message = registerPendingTask(taskId: id, type: "period_replay")
+        let job = HoloPeriodReplayJob(periodType: .weekly, periodStart: Date().addingTimeInterval(-604800), periodEnd: Date())
+        ChatMessageRepository.shared.updatePeriodReplayJob(message, job: job)
+        let api = FakeCloudTaskAPI()
+        api.statusProvider = { try FakeCloudTaskAPI.status("completed", withResult: true) }
+        let service = makeService(api)
+        service.periodReplayFinalizer = { context, result in
+            HoloPeriodReplayCoordinator.shared.finalizeCloudReplay(context: context, result: result)
+        }
+        service.recoverIfNeeded()
+        await service.awaitPollingForTesting()
+        XCTAssertEqual(api.outcomes, [.discarded])
+        XCTAssertEqual(ChatMessageRepository.shared.periodReplayJob(messageId: message)?.state, .failed)
+        XCTAssertNil(ChatMessageRepository.shared.committedInsightResultJSON(message))
+    }
+
+    func testReplayAckRetryAfterRelaunchDoesNotFinalizeAgainOrHoldSlot() async {
+        for outcome in [CloudResultOutcome.persisted, .discarded] {
+            let id = UUID().uuidString
+            let message = registerPendingTask(taskId: id, type: "period_replay")
+            let api = FakeCloudTaskAPI()
+            api.statusProvider = { try FakeCloudTaskAPI.status("completed", withResult: true) }
+            api.ackError = URLError(.networkConnectionLost)
+            let service = makeService(api)
+            var released = 0
+            service.cloudTaskSlotReleasedHandler = { released += 1 }
+            service.periodReplayFinalizer = { _, _ in outcome }
+            service.recoverIfNeeded()
+            await service.awaitPollingForTesting()
+            XCTAssertEqual(persistedTaskIDs(), [id])
+            XCTAssertFalse(service.hasActiveTask)
+            XCTAssertFalse(service.isActiveTask(forMessageID: message))
+            XCTAssertEqual(released, 1)
+            api.ackError = nil
+            let restored = makeService(api)
+            restored.periodReplayFallbackHandler = { _ in XCTFail("已处置的回放不能再报失败") }
+            restored.periodReplayFinalizer = { _, _ in XCTFail("不能重复落卡"); return nil }
+            restored.cloudTaskSlotReleasedHandler = { XCTFail("补回执不能再次让出任务位") }
+            restored.recoverIfNeeded()
+            await restored.awaitPollingForTesting()
+            XCTAssertEqual(api.fetchCount, 1)
+            XCTAssertEqual(api.outcomes, [outcome, outcome])
+            XCTAssertTrue(persistedTaskIDs().isEmpty)
+        }
+    }
+
+    func testReplayUnconfirmedWriteKeepsTaskUntilRealSave() async throws {
+        let id = UUID().uuidString
+        let message = registerPendingTask(taskId: id, type: "period_replay")
+        let repo = ChatMessageRepository.shared
+        let job = HoloPeriodReplayJob(periodType: .weekly, periodStart: Date().addingTimeInterval(-604800), periodEnd: Date())
+        repo.updatePeriodReplayJob(message, job: job)
+        let api = FakeCloudTaskAPI()
+        api.statusProvider = {
+            let step = ReplayDeliveryBackendFixtures.step("replay_completed_with_result")
+            return try JSONDecoder().decode(HoloCloudAnalysisClient.StatusResponse.self, from: Data(step.body.utf8))
+        }
+        let service = makeService(api)
+        service.periodReplayFinalizer = { _, _ in nil }
+        service.recoverIfNeeded()
+        await service.awaitPollingForTesting()
+        XCTAssertTrue(api.outcomes.isEmpty)
+        XCTAssertEqual(persistedTaskIDs(), [id])
+        service.periodReplayFinalizer = { context, result in
+            HoloPeriodReplayCoordinator.shared.finalizeCloudReplay(context: context, result: result)
+        }
+        service.resumePolling()
+        await service.awaitPollingForTesting()
+        XCTAssertNotNil(repo.committedInsightResultJSON(message))
+        XCTAssertEqual(api.outcomes, [.persisted])
+        XCTAssertTrue(persistedTaskIDs().isEmpty)
+    }
+
 
     /// 事故主路径：本轮等待到上限只停查询，不发 DELETE，任务与恢复记录保留
     func test_waitTimeout_keepsTaskAndNeverCancels() async {
@@ -137,6 +228,7 @@ final class CloudTaskDeliveryTests: XCTestCase {
         await service.awaitPollingForTesting()
 
         XCTAssertEqual(ChatMessageRepository.shared.messageIdForAgentJobID("cloud-\(taskId)"), messageID)
+        XCTAssertEqual(api.outcomes, [.persisted])
         XCTAssertEqual(api.ackCalls, [taskId])
         XCTAssertTrue(api.cancelCalls.isEmpty)
         XCTAssertFalse(service.hasActiveTask)

@@ -85,6 +85,24 @@ final class ThoughtRateLimitContractTests: XCTestCase {
         XCTAssertNil(cooldown.scope, "同一证据冷却只影响这一个对象，没有设备级作用范围")
     }
 
+    // 真源为 backgroundCostGuard.js 和 errors.js，修改任一端须同步对拍。
+    func testInvalidOutputAndScopedCooldown() async throws {
+        let path = "/v1/thoughts/semantic-relate"
+        let fixtures = ThoughtErrorBackendFixtures.items
+        let bad = try XCTUnwrap(fixtures.first { $0.response.name == "model_output_invalid" }).response
+        let invalid = try await send(bad.body, status: bad.status, path: path)
+        XCTAssertEqual(ThoughtSemanticRetryPolicy.relateDelay(invalid, attempt: 1), 86400)
+        XCTAssertEqual(ThoughtSemanticRetryPolicy.delay(invalid, attempt: 1), 60)
+        for kind in ["semantic_relate", "category_brief"] {
+            let pause = try XCTUnwrap(fixtures.first { $0.response.name == "pause_" + kind }).response
+            let paused = try await send(pause.body, status: pause.status,
+                                        path: kind == "semantic_relate" ? path : "/v1/thoughts/category-brief")
+            let wait = try details(paused)
+            XCTAssertEqual(wait.scope, kind)
+            XCTAssertEqual(wait.resetAt, Self.utc("2026-12-19T09:21:30.000Z"))
+        }
+    }
+
     func testLegacyBackendWithoutReasonOrTimeIsTolerated() async throws {
         let legacy = try details(try await send(Self.legacy))
         XCTAssertEqual(legacy.code, "RATE_LIMITED")
@@ -107,6 +125,14 @@ final class ThoughtRateLimitContractTests: XCTestCase {
         // 想法路径上的当日限流保留原有映射
         let daily = try await send(#"{"error":{"code":"BUDGET_EXCEEDED","reason":"daily_limit","message":"请求较频繁"}}"#)
         guard case .backendError(429, "DAILY_RATE_LIMITED", _, _) = daily else { return XCTFail("当日限流应保持 DAILY_RATE_LIMITED，实际 \(daily)") }
+    }
+
+    func testThoughtDayLimitPreservesServerResetAcrossDecoding() async throws {
+        // 真源 HoloBackend/src/thoughts/thoughtRequestGate.js:91–93,167–169。
+        let error = try await send(#"{"error":{"code":"RATE_LIMITED","message":"今天的 AI 使用次数已达上限，稍后再试","reason":"daily_limit","resetAt":"2026-12-20T00:00:00.000Z"}}"#)
+        let daily = try details(error)
+        XCTAssertEqual(daily.reason, "daily_limit")
+        XCTAssertEqual(daily.resetAt, Self.utc("2026-12-20T00:00:00.000Z"))
     }
 
     func testBackoffPrefersServerResetAtAndFallsBackByKnownBucket() {

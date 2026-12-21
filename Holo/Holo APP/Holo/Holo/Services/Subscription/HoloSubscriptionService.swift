@@ -10,6 +10,20 @@ import Foundation
 import OSLog
 import StoreKit
 
+/// 绑定确认前代次为 0，旧账号的网络响应不能跨过退出或换号。
+struct AppleMembershipContext: Equatable {
+    let epoch: Int
+    let generation: Int
+
+    func acceptsPlus(origin: String?, verifiedLocal: Bool) -> Bool {
+        switch origin {
+        case "direct": return true
+        case "shared": return generation > 0
+        default: return verifiedLocal || generation > 0
+        }
+    }
+}
+
 @MainActor
 final class HoloSubscriptionService: ObservableObject {
     static let shared = HoloSubscriptionService(entitlementState: .shared)
@@ -50,7 +64,7 @@ final class HoloSubscriptionService: ObservableObject {
     /// - 本机有可证明的直购凭证：保留，直购不随 Apple 登录状态变化。
     /// - 没有：当前的 Plus 只可能来自与上一账号共享，先降为免费并清快照，
     ///   再由前台链路重取服务端状态对账；对账前不展示未确认的共享权益。
-    func isolateSharedEntitlementOnAccountChange() async {
+    func isolateSharedEntitlementOnAccountChange() {
         #if DEBUG
         // 截图摆拍 / Plus 验收通道下权益由本地置为 Plus，不参与账号隔离
         if HoloAppStoreScreenshotSeeder.isRequested
@@ -59,8 +73,17 @@ final class HoloSubscriptionService: ObservableObject {
         }
         #endif
         guard entitlementState.isPlusActive, entitlementState.source == .backend else { return }
-        if await localPurchaseProof() { return }
+        guard !entitlementState.hasDirectPurchase else { return }
         entitlementState.isolateBackendPlusForAccountChange()
+        HoloWidgetSnapshotService.shared.refreshEntitlementSnapshot(isPlusActive: false, source: "backend")
+        // 旧版缓存不区分来源，先撤回共享快照，再用本机验签凭证恢复直购。
+        let context = AppleSignInAuthService.shared.membershipContext
+        Task { @MainActor in
+            guard await localPurchaseProof(), context == AppleSignInAuthService.shared.membershipContext,
+                  !entitlementState.isPlusActive, entitlementState.source == .backend else { return }
+            entitlementState.restoreVerifiedLocalPurchase()
+            HoloWidgetSnapshotService.shared.refreshEntitlementSnapshot(isPlusActive: true, source: "backend")
+        }
     }
 
     private static func hasVerifiedPlusTransaction() async -> Bool {
@@ -85,6 +108,7 @@ final class HoloSubscriptionService: ObservableObject {
         }
         #endif
         entitlementState.setRefreshing(true)
+        let context = AppleSignInAuthService.shared.membershipContext
         // 一次刷新到此为止：成败都算「已落定」，冷启动空窗期等待的门禁据此放行
         defer {
             entitlementState.setRefreshing(false)
@@ -92,24 +116,32 @@ final class HoloSubscriptionService: ObservableObject {
         }
 
         do {
-            let fetched = try await fetchStatus()
-            var status = fetched
+            var (status, origin) = try await fetchStatus()
+            guard context == AppleSignInAuthService.shared.membershipContext else { return }
             // 权益自愈（2026-11-24）：服务端权益只在购买 / 恢复购买 / Transaction.updates 推送
             // 时更新，订阅到期到新交易回传之间会落后于 Apple 侧事实（判免费）——这个「免费」
             // 还会落盘成快照，之后每次冷启动都先把会员当免费版（东林实报：已开通 Plus 却
             // 处处弹付费墙）。本机 Apple 签发的有效凭证才是事实源：两边不一致就先把凭证
             // 回传再重取，把空档挡在用户看不见的地方。
-            if !fetched.isPlusActive, await syncCurrentEntitlements() {
-                status = try await fetchStatus()
+            if !status.isPlusActive, await syncCurrentEntitlements() {
+                guard context == AppleSignInAuthService.shared.membershipContext else { return }
+                (status, origin) = try await fetchStatus()
                 Self.logger.notice("权益自愈：服务端判免费但本机有有效凭证，已回传并重取，plus=\(status.isPlusActive ? 1 : 0)")
             }
-            entitlementState.apply(status: status)
+            var verifiedLocal = false
+            if status.isPlusActive, status.source != "acceptance" {
+                if origin == nil { verifiedLocal = await localPurchaseProof() }
+                guard context.acceptsPlus(origin: origin, verifiedLocal: verifiedLocal) else { return }
+            }
+            guard context == AppleSignInAuthService.shared.membershipContext else { return }
+            entitlementState.apply(status: status, directPurchase: origin == "direct" || verifiedLocal, sharingGeneration: context.generation)
             HoloServerFeatureFlags.apply(status.featureFlags)
             HoloWidgetSnapshotService.shared.refreshEntitlementSnapshot(
                 isPlusActive: status.isPlusActive,
                 source: status.source ?? "backend"
             )
         } catch {
+            guard context == AppleSignInAuthService.shared.membershipContext else { return }
             let message = (error as? URLError)?.code == .badServerResponse
                 ? String(localized: "会员服务尚未接通，当前按免费版展示")
                 : String(localized: "会员状态刷新失败，当前按最近状态展示")
@@ -120,7 +152,7 @@ final class HoloSubscriptionService: ObservableObject {
     private static let logger = Logger(subsystem: "com.holo.app", category: "Subscription")
 
     /// 取服务端会员状态；非 2xx 抛 badServerResponse（与解码/网络失败区分开文案）
-    private func fetchStatus() async throws -> HoloSubscriptionStatusResponse {
+    private func fetchStatus() async throws -> (HoloSubscriptionStatusResponse, String?) {
         guard let url = URL(string: "\(baseURL)/v1/subscription/status") else {
             throw URLError(.badURL)
         }
@@ -137,7 +169,8 @@ final class HoloSubscriptionService: ObservableObject {
               (200...299).contains(httpResponse.statusCode) else {
             throw URLError(.badServerResponse)
         }
-        return try JSONDecoder().decode(HoloSubscriptionStatusResponse.self, from: data)
+        return (try JSONDecoder().decode(HoloSubscriptionStatusResponse.self, from: data),
+                httpResponse.value(forHTTPHeaderField: "x-holo-plus-origin"))
     }
 
     func loadProducts() async {
@@ -218,6 +251,7 @@ final class HoloSubscriptionService: ObservableObject {
         isRestoring = true
         defer { isRestoring = false }
         do {
+            await AppleSignInAuthService.shared.restoreDeviceLink()
             try await AppStore.sync()
             // AppStore.sync 之后必须把 Apple 侧有效凭证逐笔回传服务器：
             // 服务器权益按 deviceId 归属，重装/换设备后 deviceId 变更时，
@@ -263,6 +297,7 @@ final class HoloSubscriptionService: ObservableObject {
     }
 
     private func updateAcceptance(path: String, body: [String: String]) async {
+        let context = AppleSignInAuthService.shared.membershipContext
         guard let token = HoloInternalAccessService.shared.session?.token else {
             entitlementState.setError(String(localized: "请先用内部验收账号登录，再切换真机权益"))
             return
@@ -279,6 +314,7 @@ final class HoloSubscriptionService: ObservableObject {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(deviceIdProvider(), forHTTPHeaderField: "X-Holo-Device-Id")
             request.setValue(APIRequest.quotaModeCreditsValue, forHTTPHeaderField: APIRequest.quotaModeHeader)
+            request.setValue(String(context.generation), forHTTPHeaderField: "x-holo-sharing-generation")
             request.httpBody = try JSONEncoder().encode(body)
 
             let (data, response) = try await session.data(for: request)
@@ -293,7 +329,11 @@ final class HoloSubscriptionService: ObservableObject {
             }
 
             let status = try JSONDecoder().decode(HoloSubscriptionStatusResponse.self, from: data)
-            entitlementState.apply(status: status)
+            guard context == AppleSignInAuthService.shared.membershipContext else { return }
+            let origin = httpResponse.value(forHTTPHeaderField: "x-holo-plus-origin")
+            guard !status.isPlusActive || status.source == "acceptance" ||
+                context.acceptsPlus(origin: origin, verifiedLocal: false) else { return }
+            entitlementState.apply(status: status, directPurchase: origin == "direct", sharingGeneration: context.generation)
             HoloWidgetSnapshotService.shared.refreshEntitlementSnapshot(
                 isPlusActive: status.isPlusActive,
                 source: status.source ?? "acceptance"

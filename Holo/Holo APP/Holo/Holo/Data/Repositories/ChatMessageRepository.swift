@@ -981,8 +981,15 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 周期回放结果 JSON 回读：云端回放 ack 前的落库校验，确认 insightResultJSON 已持久化再销毁云端副本。
-    func insightResultJSON(_ messageId: UUID) -> String? {
-        messageForUpdate(messageId)?.insightResultJSON
+    func committedInsightResultJSON(_ messageId: UUID) -> String? {
+        // 只读存储快照。保存失败时主上下文仍可能持有刚写入的内容。
+        let request = NSFetchRequest<NSDictionary>(entityName: "ChatMessage")
+        request.resultType = .dictionaryResultType
+        request.includesPendingChanges = false
+        request.propertiesToFetch = ["insightResultJSON"]
+        request.fetchLimit = 1
+        request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", messageId as NSUUID)
+        return (try? context.fetch(request))?.first?["insightResultJSON"] as? String
     }
 
     /// 检查消息是否已被用户手动停止，防止云端迟到结果覆盖复活。

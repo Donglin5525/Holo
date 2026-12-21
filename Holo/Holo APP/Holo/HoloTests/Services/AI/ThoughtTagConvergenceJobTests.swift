@@ -160,7 +160,7 @@ final class ThoughtTagConvergenceJobTests: XCTestCase {
 
     // MARK: - rateLimited
 
-    func test_AI抛rateLimited_状态failed配额() async throws {
+    func test_AI抛rateLimited_不误报月额度() async throws {
         let ctx = try makeContext()
         _ = try seedThought(tag: "coding", ctx: ctx)
         _ = try seedThought(tag: "coding", ctx: ctx)
@@ -172,7 +172,14 @@ final class ThoughtTagConvergenceJobTests: XCTestCase {
         guard case .failed(let message) = job.state else {
             return XCTFail("期望 failed，实际 \(job.state)")
         }
-        XCTAssertTrue(message.contains("配额"))
+        XCTAssertEqual(message, APIError.rateLimited(nil).localizedDescription)
+        XCTAssertFalse(message.contains("下月"))
+
+        let daily = APIError.thoughtRateLimited(code: "BUDGET_EXCEEDED", reason: nil, scope: "subject_day", resetAt: nil, message: nil)
+        let limited = makeJob(aiCall: { _ in throw daily }, ctx: ctx)
+        await limited.run()
+        guard case .failed(let reason) = limited.state else { return XCTFail("日限流应停止本轮") }
+        XCTAssertEqual(reason, String(localized: "今天的自动整理额度已用完，明天会自动恢复"))
     }
 
     // MARK: - 重试耗尽

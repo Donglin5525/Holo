@@ -117,6 +117,7 @@ final class AppleSignInAuthService: ObservableObject {
     }
 
     private func observeLinkState() {
+        crossDeviceLinkState = linkCoordinator.state
         linkCoordinator.onStateChange = { [weak self] state in
             self?.crossDeviceLinkState = state
         }
@@ -140,6 +141,21 @@ final class AppleSignInAuthService: ObservableObject {
 
     var isSignedIn: Bool {
         status == .signedIn && session != nil
+    }
+
+    /// 绑定状态和账号代次一并比较，防止 A → B → C 时旧网络回调写入新账号。
+    var membershipContext: AppleMembershipContext {
+        AppleMembershipContext(epoch: linkCoordinator.sessionEpoch,
+            generation: linkCoordinator.sharingGeneration(for: isSignedIn ? session?.identityToken : nil))
+    }
+
+    func restoreDeviceLink() async {
+        if let token = session?.identityToken, !token.isEmpty, isSignedIn {
+            if membershipContext.generation == 0 { await linkCoordinator.userRestore(identityToken: token) }
+        } else {
+            linkCoordinator.retryPendingUnlink()
+        }
+        await linkCoordinator.drainQueue()
     }
 
     var statusText: String {
@@ -186,16 +202,16 @@ final class AppleSignInAuthService: ObservableObject {
                 session = authSession
                 status = .signedIn
                 errorMessage = nil
+                // 同一主线程轮次内先作废旧代次并入队，网络写入由协调器串行执行。
+                // 不在登录回调中跨 await 再提交，避免迟到的 B 覆盖 C。
+                if isAccountSwitch { linkCoordinator.signOut() }
                 if let token = authSession.identityToken, !token.isEmpty {
-                    let coordinator = linkCoordinator
-                    Task { @MainActor in
-                        if isAccountSwitch {
-                            await HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
-                            coordinator.signOut()
-                            await coordinator.drainQueue()
-                        }
-                        coordinator.newAuthorization(identityToken: token)
-                    }
+                    linkCoordinator.newAuthorization(identityToken: token)
+                } else if !isAccountSwitch {
+                    linkCoordinator.signOut()
+                }
+                if isAccountSwitch || previousUserID == nil {
+                    HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
                 }
                 #if DEBUG || INTERNAL_DIAGNOSTICS
                 Task {
@@ -246,7 +262,9 @@ final class AppleSignInAuthService: ObservableObject {
         }
 
         do {
+            let epoch = linkCoordinator.sessionEpoch
             let state = try await credentialState(forUserID: session.userIdentifier)
+            guard epoch == linkCoordinator.sessionEpoch, self.session == session else { return }
             switch state {
             case .authorized, .transferred:
                 status = .signedIn
@@ -279,16 +297,8 @@ final class AppleSignInAuthService: ObservableObject {
         session = nil
         status = .signedOut
         errorMessage = nil
-        let coordinator = linkCoordinator
-        coordinator.signOut()
-        Task { @MainActor in
-            // 先隔离共享权益（本机有直购凭证的保留），再等服务端确认解绑；解绑未确认时对账一次
-            await HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
-            await coordinator.drainQueue()
-            if coordinator.state != .idle {
-                await HoloSubscriptionService.shared.refreshStatus()
-            }
-        }
+        linkCoordinator.signOut()
+        HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
     }
 
     private func handleCredentialNoLongerValid() async {
@@ -299,13 +309,9 @@ final class AppleSignInAuthService: ObservableObject {
         session = nil
         status = .credentialRevoked
         errorMessage = String(localized: "Apple 登录已失效，请重新登录")
-        let coordinator = linkCoordinator
-        coordinator.credentialRevoked()
-        await HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
-        await coordinator.drainQueue()
-        if coordinator.state != .idle {
-            await HoloSubscriptionService.shared.refreshStatus()
-        }
+        linkCoordinator.credentialRevoked()
+        HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
+        await linkCoordinator.drainQueue()
     }
 
     /// 标记账号删除完成，将状态设为已注销。
@@ -317,12 +323,14 @@ final class AppleSignInAuthService: ObservableObject {
 
         let coordinator = linkCoordinator
         coordinator.accountDeleted()
-        await HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
+        let epoch = coordinator.sessionEpoch
+        HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
         await coordinator.drainQueue()
         if let identityToken, !identityToken.isEmpty {
             await revokeAppleCredential(identityToken: identityToken)
         }
 
+        guard coordinator.sessionEpoch == epoch else { return }
         if let error = tryDeleteSession() {
             authLogger.warning("删除登录态失败（不阻断删除）：\(error.localizedDescription)")
         }

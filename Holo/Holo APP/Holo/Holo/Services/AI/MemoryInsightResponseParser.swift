@@ -60,7 +60,7 @@ enum MemoryInsightResponseParser {
             return .success(payload)
         }
 
-        logger.error("洞察 JSON 解析全部失败，原始响应前 200 字：\(raw.prefix(200))")
+        logger.error("洞察 JSON 解析失败")
         return .failure(.invalidJSON)
     }
 
@@ -83,7 +83,18 @@ enum MemoryInsightResponseParser {
             .data(using: .utf8) else {
             return nil
         }
-        return try? JSONDecoder().decode(MemoryInsightPayload.self, from: data)
+        let decoder = JSONDecoder()
+        if let payload = try? decoder.decode(MemoryInsightPayload.self, from: data) { return payload }
+        // 旧云任务可能省略空列表。仅补缺失的两个列表，字段类型错误和缺失正文仍拒绝。
+        guard var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var cards = object["cards"] as? [[String: Any]] else { return nil }
+        if object["suggestedQuestions"] == nil { object["suggestedQuestions"] = [String]() }
+        for index in cards.indices where cards[index]["evidence"] == nil {
+            cards[index]["evidence"] = [Any]()
+        }
+        object["cards"] = cards
+        guard let normalized = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        return try? decoder.decode(MemoryInsightPayload.self, from: normalized)
     }
 
     // MARK: - Extract Code Block

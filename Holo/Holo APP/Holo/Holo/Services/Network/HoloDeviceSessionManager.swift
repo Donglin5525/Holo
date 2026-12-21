@@ -58,6 +58,8 @@ nonisolated final class HoloDeviceSessionManager {
         guard request.value(forHTTPHeaderField: "Authorization") == nil,
               request.url?.host == URL(string: baseURL)?.host else { return }
         let deviceId = HoloBackendDeviceIdentity.shared.deviceId
+        let generation = await AppleSignInAuthService.shared.membershipContext.generation
+        request.setValue(String(generation), forHTTPHeaderField: "x-holo-sharing-generation")
         if let header = await authorizationHeader(deviceId: deviceId) {
             request.setValue(header, forHTTPHeaderField: "Authorization")
         }

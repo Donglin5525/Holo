@@ -4,11 +4,16 @@
 //
 //  云端异步分析（二期 M2b）——服务端任务接口的设备侧客户端。
 //  start → 上传快照 → （云端执行）→ 轮询状态/领取结果 / 取消销毁。
-//  结果是「回传一次即焚」的密文交付：本客户端 GET 拿到的 result 即唯一副本。
+//  结果允许重复领取，签收后服务端才销毁副本。
 //
 
 import Foundation
 import os.log
+
+/// 回执只传处置结果。兼容旧服务端，尚无写盘证据时不发送结论。
+enum CloudResultOutcome: String, Sendable {
+    case persisted, discarded, unknown
+}
 
 /// 云端任务生命周期接口（深度分析/追问/目标复盘/周期回放共用）。
 /// HoloCloudAnalysisService 只依赖这五个动作，测试注入假实现覆盖轮询、签收与取消分支。
@@ -23,7 +28,7 @@ protocol HoloCloudAnalysisTaskAPI: AnyObject {
     ) async throws -> HoloCloudAnalysisClient.StartResponse
     func uploadSnapshot(taskId: String, snapshotJSON: Data) async throws
     func fetchStatus(taskId: String) async throws -> HoloCloudAnalysisClient.StatusResponse
-    func ackResult(taskId: String) async throws
+    func ackResult(taskId: String, outcome: CloudResultOutcome) async throws
     func cancel(taskId: String) async throws
 }
 
@@ -381,14 +386,16 @@ final class HoloCloudAnalysisClient {
         return try await apiClient.send(request)
     }
 
-    /// 结果领取确认（R1）：结果已落地本地后回执，服务端销毁密文副本
-    func ackResult(taskId: String) async throws {
+    /// 结果领取确认（R1）：结果已处置后回执，服务端销毁密文副本
+    func ackResult(taskId: String, outcome: CloudResultOutcome) async throws {
         struct AckResponse: Decodable { let ok: Bool }
+        var headers = ["X-Holo-Device-Id": deviceIdProvider()]
+        if outcome != .unknown { headers["X-Holo-Result-Outcome"] = outcome.rawValue }
         let request = APIRequest(
             baseURL: baseURL,
             path: "/v1/ai/agent/cloud/\(taskId)/ack",
             method: .post,
-            headers: ["X-Holo-Device-Id": deviceIdProvider()],
+            headers: headers,
             body: AckBody()
         )
         let _: AckResponse = try await apiClient.send(request)

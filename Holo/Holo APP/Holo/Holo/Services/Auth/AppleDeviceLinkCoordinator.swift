@@ -51,7 +51,7 @@ enum AppleDeviceLinkState: Equatable {
 }
 
 /// 落盘的同步进度。只存令牌的不可逆指纹与退避计划——不复制持久化任何令牌。
-struct AppleDeviceLinkProgress: Equatable, Codable {
+nonisolated struct AppleDeviceLinkProgress: Equatable, Codable {
     /// 写入代次：同一设备每个绑定 / 解绑请求递增一次，随请求上送
     var linkGeneration = 0
     /// 最近一次服务端确认绑定的凭证指纹
@@ -139,7 +139,15 @@ final class AppleDeviceLinkCoordinator {
     var onStateChange: ((AppleDeviceLinkState) -> Void)?
     private var progress: AppleDeviceLinkProgress
     /// 登录代次：新登录 / 退出 / 撤销 / 删除时递增。旧代次的回调一律作废
-    private var sessionEpoch = 0
+    private(set) var sessionEpoch = 0
+
+    /// 0 表示本机直购可用、禁止从设备历史关联继承会员。
+    func sharingGeneration(for token: String?) -> Int {
+        guard acceptsResume, let token, state == .linked,
+              progress.pendingUnlinkSource == nil,
+              progress.linkedTokenFingerprint == Self.fingerprint(of: token) else { return 0 }
+        return progress.linkGeneration
+    }
     /// 当前登录代次等待同步的凭证。仅驻留内存；持久化的只有它的指纹
     private var pendingToken: String?
     /// 是否处于已登录状态（可以接受恢复入口的凭证）。退出 / 撤销 / 删除后关闭，
@@ -183,6 +191,8 @@ final class AppleDeviceLinkCoordinator {
         sessionEpoch += 1
         acceptsResume = true
         progress.signedOut = false
+        progress.pendingUnlinkSource = nil
+        progress.linkedTokenFingerprint = nil
         pendingToken = identityToken
         autoRetryTask?.cancel()
         // 同一张被拒过的令牌不再提交：必须真正重新授权拿到新凭证
@@ -195,18 +205,29 @@ final class AppleDeviceLinkCoordinator {
         progress.nextEligibleAt = nil
         progress.exhausted = false
         progress.rejectedTokenFingerprint = nil
-        progress.linkedTokenFingerprint = nil
         persist()
         state = .syncing
         enqueue(.link(identityToken: identityToken, source: .newAuthorization), epoch: sessionEpoch)
+    }
+
+    /// 用户主动恢复时，已退出的设备只能重试解绑，绝不重放旧登录。
+    func retryPendingUnlink() {
+        guard progress.signedOut, progress.pendingUnlinkSource != nil, state != .syncing else { return }
+        clearRetry()
+        resumePendingWrites()
     }
 
     /// 冷启动 / 回前台：补发因临时故障搁置的解绑。与登录态无关——
     /// 设备离线时退出，恢复联网后服务端绑定必须被解掉，共享权益才会失效。
     func resumePendingWrites() {
         guard let source = progress.pendingUnlinkSource,
-              case .deferred(let until) = state, now() >= until,
+              progress.signedOut, !progress.exhausted, state != .syncing,
               let linkSource = AppleDeviceLinkSource(rawValue: source) else { return }
+        if let until = progress.nextEligibleAt, now() < until {
+            // 冷启动可能在退避中；即使一直留在前台也要在到期时自动恢复。
+            scheduleAutoRetry(at: until)
+            return
+        }
         state = .syncing
         enqueue(.unlink(source: linkSource), epoch: sessionEpoch)
     }
@@ -224,6 +245,7 @@ final class AppleDeviceLinkCoordinator {
     /// 不绕过固定拒绝——被服务端拒过的同一张凭证仍需重新授权。
     func userRestore(identityToken: String) async {
         guard acceptsResume else { return }
+        guard state != .syncing else { return }
         pendingToken = identityToken
         if progress.rejectedTokenFingerprint == Self.fingerprint(of: identityToken)
             || Self.isLocallyExpired(identityToken, now: now()) {
@@ -233,8 +255,10 @@ final class AppleDeviceLinkCoordinator {
         progress.retryAttempt = 0
         progress.nextEligibleAt = nil
         progress.exhausted = false
+        autoRetryTask?.cancel()
         persist()
-        await resumeIfNeeded()
+        state = .syncing
+        enqueue(.link(identityToken: identityToken, source: .userRestore), epoch: sessionEpoch)
     }
 
     /// 主动退出登录：解绑本机。本地立即视为未同步，不等服务端确认。
@@ -272,16 +296,21 @@ final class AppleDeviceLinkCoordinator {
     }
 
     private func resumeIfNeeded() async {
+        if progress.signedOut {
+            resumePendingWrites()
+            return
+        }
         guard let token = pendingToken else { return }
         if state == .syncing { return }
         let fingerprint = Self.fingerprint(of: token)
 
-        if progress.rejectedTokenFingerprint == fingerprint || Self.isLocallyExpired(token, now: now()) {
-            state = .needsReauthorization
-            return
-        }
+        // 已绑定凭证过期只影响再次提交，不会撤销已核验的关联。
         if progress.linkedTokenFingerprint == fingerprint {
             state = .linked
+            return
+        }
+        if progress.rejectedTokenFingerprint == fingerprint || Self.isLocallyExpired(token, now: now()) {
+            state = .needsReauthorization
             return
         }
         if progress.exhausted {
@@ -289,6 +318,7 @@ final class AppleDeviceLinkCoordinator {
             return
         }
         if case .deferred(let until) = state, now() < until {
+            scheduleAutoRetry(at: until)
             return
         }
         state = .syncing
@@ -316,8 +346,6 @@ final class AppleDeviceLinkCoordinator {
 
         do {
             try await send(operation, generation)
-        } catch is CancellationError {
-            return
         } catch {
             // 旧代次的失败不写入新状态
             guard epoch == sessionEpoch else { return }
@@ -366,9 +394,13 @@ final class AppleDeviceLinkCoordinator {
                 enqueue(operation, epoch: epoch)
             } else {
                 // 连续冲突：以服务端状态为准，停止重发，交由前台链路重取权益状态对账
-                progress.pendingUnlinkSource = nil
+                if case .unlink = operation {
+                    progress.exhausted = true
+                    state = .exhausted
+                } else {
+                    state = .idle
+                }
                 persist()
-                state = .idle
             }
 
         default:

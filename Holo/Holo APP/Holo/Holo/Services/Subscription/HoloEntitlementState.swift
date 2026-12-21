@@ -29,6 +29,8 @@ final class HoloEntitlementState: ObservableObject {
     /// 刷新落定再判，别拿过期快照把会员拦在付费墙外。
     var hasSettledStatus = false
 
+    private(set) var hasDirectPurchase = false
+
     private static let cacheKey = "holo.entitlement.snapshot.v1"
     private static let logger = Logger(subsystem: "com.holo.app", category: "Subscription")
 
@@ -36,7 +38,10 @@ final class HoloEntitlementState: ObservableObject {
         // 冷启动先恢复上次成功刷新的权益快照：断网/弱网冷启动时 Plus 用户
         // 不被误当免费版（付费墙误弹、语音 60 秒截断）。正式权益仍以服务端校验为准。
         if let data = UserDefaults.standard.data(forKey: Self.cacheKey),
-           let cached = try? JSONDecoder().decode(CachedEntitlementSnapshot.self, from: data) {
+           let cached = try? JSONDecoder().decode(CachedEntitlementSnapshot.self, from: data),
+           !cached.isPlusActive || cached.directPurchase == true ||
+             Self.canRestoreSharedCache(cached) {
+            hasDirectPurchase = cached.directPurchase == true
             tier = HoloSubscriptionTier(rawValue: cached.tier) ?? .free
             isPlusActive = cached.isPlusActive
             productId = cached.productId
@@ -48,7 +53,28 @@ final class HoloEntitlementState: ObservableObject {
         Self.logger.log("权益冷启动快照 plus=\(self.isPlusActive ? 1 : 0)")
     }
 
-    func apply(status: HoloSubscriptionStatusResponse) {
+    // 此文件同时编入小组件，仅读取绑定进度中的非敏感字段，不引入登录服务。
+    private struct LinkSnapshot: Decodable {
+        let linkGeneration: Int
+        let signedOut: Bool
+        let linkedTokenFingerprint: String?
+        let pendingUnlinkSource: String?
+    }
+
+    private static func canRestoreSharedCache(_ snapshot: CachedEntitlementSnapshot) -> Bool {
+        guard let data = UserDefaults.standard.data(forKey: "holo.appleDeviceLink.progress") else {
+            return snapshot.sharingGeneration == nil
+        }
+        guard let progress = try? JSONDecoder().decode(LinkSnapshot.self, from: data),
+              !progress.signedOut, progress.pendingUnlinkSource == nil else { return false }
+        if let saved = snapshot.sharingGeneration {
+            return saved > 0 && progress.linkGeneration == saved && progress.linkedTokenFingerprint != nil
+        }
+        return progress.linkGeneration == 0 || progress.linkedTokenFingerprint != nil
+    }
+
+    func apply(status: HoloSubscriptionStatusResponse, directPurchase: Bool = false, sharingGeneration: Int = 0) {
+        hasDirectPurchase = directPurchase && status.isPlusActive
         let wasPlusActive = isPlusActive
         tier = HoloSubscriptionTier(rawValue: status.tier) ?? .free
         isPlusActive = status.isPlusActive
@@ -59,7 +85,7 @@ final class HoloEntitlementState: ObservableObject {
         acceptanceMode = HoloAcceptanceMode(rawValue: status.acceptanceMode ?? "")
             ?? (source == .acceptance ? (tier == .plus ? .plus : .free) : .followPurchase)
         lastErrorMessage = nil
-        persistSnapshotIfBackend()
+        persistSnapshotIfBackend(sharingGeneration: sharingGeneration)
         if wasPlusActive != isPlusActive {
             // 档位翻转留痕：真机上「会员被当免费版」取证靠这一行
             Self.logger.log("权益档位变化 plus=\(wasPlusActive ? 1 : 0) → \(self.isPlusActive ? 1 : 0)，来源 \(String(describing: self.source), privacy: .public)")
@@ -80,7 +106,7 @@ final class HoloEntitlementState: ObservableObject {
     }
 
     /// 仅缓存正式权益；内部验收态（acceptance）不落盘，避免验收残留污染正式启动
-    private func persistSnapshotIfBackend() {
+    private func persistSnapshotIfBackend(sharingGeneration: Int = 0) {
         guard source == .backend else { return }
         let snapshot = CachedEntitlementSnapshot(
             tier: tier.rawValue,
@@ -88,7 +114,9 @@ final class HoloEntitlementState: ObservableObject {
             productId: productId,
             expiresAt: expiresAt,
             quotas: quotas,
-            acceptanceModeRaw: acceptanceMode.rawValue
+            acceptanceModeRaw: acceptanceMode.rawValue,
+            directPurchase: hasDirectPurchase,
+            sharingGeneration: sharingGeneration
         )
         if let data = try? JSONEncoder().encode(snapshot) {
             UserDefaults.standard.set(data, forKey: Self.cacheKey)
@@ -117,12 +145,9 @@ final class HoloEntitlementState: ObservableObject {
     }
 
     /// 切换或退出 Apple 账号时立即隔离共享来源的会员权益（B1，2026-12-19）。
-    /// 订阅状态接口不下发「这份 Plus 是本机直购还是与上一账号共享」；调用方已确认本机
-    /// 没有可证明的直购凭证时，服务端来源的 Plus 只可能来自共享——先按免费处理并清掉
-    /// 落盘快照，防止上一账号的会员缓存给新账号放行；随后由状态刷新按服务端事实对账。
-    /// 内部验收态与本地摆拍态不经过服务端，不受影响。
+    /// 本机直购独立于登录态，共享来源必须同步清除快照。
     func isolateBackendPlusForAccountChange() {
-        guard source == .backend, isPlusActive else { return }
+        guard source == .backend, isPlusActive, !hasDirectPurchase else { return }
         tier = .free
         isPlusActive = false
         productId = nil
@@ -130,6 +155,15 @@ final class HoloEntitlementState: ObservableObject {
         quotas = Self.acceptanceQuotas(for: .free)
         UserDefaults.standard.removeObject(forKey: Self.cacheKey)
         Self.logger.log("切换 Apple 账号：已隔离共享来源的会员权益，等待服务端对账")
+    }
+
+    /// 旧缓存没有来源时，仅凭 StoreKit 当前有效交易恢复，不复制旧主体的积分余额。
+    func restoreVerifiedLocalPurchase() {
+        tier = .plus
+        isPlusActive = true
+        hasDirectPurchase = true
+        quotas = Self.acceptanceQuotas(for: .plus)
+        persistSnapshotIfBackend()
     }
 
     /// 统一月度 AI 积分池（优先读服务端下发的 quotas["credits"]，冷启动/离线兜底按档位 60/1,000）
@@ -204,6 +238,8 @@ private struct CachedEntitlementSnapshot: Codable {
     let expiresAt: Date?
     let quotas: [String: HoloQuotaSnapshot]
     let acceptanceModeRaw: String?
+    let directPurchase: Bool?
+    let sharingGeneration: Int?
 }
 
 struct HoloQuotaSnapshot: Codable, Equatable {

@@ -176,6 +176,75 @@ final class ThoughtMaintenanceGateTests: XCTestCase {
         var values: [Int] { seen }
     }
 
+    func testDiscoverySkipsTwoRejectedClustersAndScansPastEightAfterRestart() async {
+        var gate = makeGate()
+        var sent: [Int] = []
+        for round in 0..<10 {
+            if round == 3 { gate = makeGate() }
+            let picks = await ThoughtRunnablePicker.first(Array(1...9), limit: 2) { n -> Int? in
+                guard n <= 2 || n == 9 else { return nil }
+                return gate.shouldAttemptCluster(String(n), digest: "v1") ? n : nil
+            }
+            for (n, _) in picks {
+                sent.append(n)
+                if n <= 2 {
+                    gate.recordClusterFailure(String(n), digest: "v1", error: APIError.httpError(statusCode: 400, message: "invalid"))
+                }
+            }
+        }
+        XCTAssertEqual(sent.filter { $0 <= 2 }, [1, 2])
+        XCTAssertEqual(sent.dropFirst(2).first, 9)
+        XCTAssertTrue(gate.shouldAttemptCluster("1", digest: "v2"))
+    }
+
+    func testBudgetPersistsAcrossRestartButEvidenceCooldownOnlyAffectsItsInput() {
+        let gate = makeGate()
+        let reset = clock.addingTimeInterval(120)
+        gate.recordClusterFailure("a", digest: "same", error: APIError.thoughtRateLimited(
+            code: "BACKGROUND_RETRY_DEFERRED", reason: nil, scope: nil, resetAt: reset, message: nil))
+        XCTAssertFalse(gate.shouldAttemptCluster("a", digest: "same"))
+        XCTAssertTrue(gate.shouldAttemptCluster("b", digest: "same"))
+        gate.pauseIfLimited(APIError.thoughtRateLimited(code: "RATE_LIMITED", reason: "minute_limit",
+            scope: nil, resetAt: reset, message: nil), bucket: .relation)
+        XCTAssertFalse(makeGate().shouldAttempt(topicID: topicB, digest: "changed"))
+        XCTAssertTrue(gate.shouldAttemptCluster("b", digest: "same"))
+        gate.pauseIfLimited(APIError.thoughtRateLimited(code: "BACKGROUND_BUDGET_EXCEEDED", reason: nil,
+            scope: "global_day", resetAt: reset, message: nil), bucket: .relation)
+        XCTAssertFalse(makeGate().shouldAttemptCluster("b", digest: "changed"))
+        clock.addTimeInterval(121)
+        XCTAssertTrue(makeGate().shouldAttemptCluster("a", digest: "same"))
+        XCTAssertTrue(makeGate().shouldAttempt(topicID: topicB, digest: "changed"))
+    }
+
+    func testInvalidOutputPauseIsIsolatedAndSurvivesRestart() {
+        let gate = makeGate()
+        let reset = clock.addingTimeInterval(900)
+        func pause(_ scope: String?) -> APIError {
+            .thoughtRateLimited(code: "BACKGROUND_RETRY_DEFERRED", reason: nil, scope: scope, resetAt: reset, message: nil)
+        }
+        XCTAssertFalse(gate.pauseIfLimited(pause(nil), bucket: .relate))
+        XCTAssertTrue(gate.pauseIfLimited(pause("category_brief"), bucket: .brief))
+        XCTAssertFalse(makeGate().shouldAttempt(topicID: topicB, digest: "new"))
+        XCTAssertFalse(makeGate().isPaused(.relate))
+        XCTAssertTrue(gate.pauseIfLimited(pause("semantic_relate"), bucket: .relate))
+        XCTAssertTrue(makeGate().isPaused(.relate))
+        XCTAssertFalse(makeGate().isPaused(.naming))
+        clock.addTimeInterval(901)
+        XCTAssertFalse(makeGate().isPaused(.relate))
+        XCTAssertTrue(makeGate().shouldAttempt(topicID: topicB, digest: "new"))
+    }
+
+    func testTransientFailureStopsAfterThreeAutomaticRetries() {
+        for _ in 0..<4 {
+            let gate = makeGate()
+            XCTAssertTrue(gate.shouldAttemptCluster("a", digest: "same"))
+            gate.recordClusterFailure("a", digest: "same", error: APIError.networkUnavailable)
+            clock.addTimeInterval(3600)
+        }
+        XCTAssertFalse(makeGate().shouldAttemptCluster("a", digest: "same"))
+        XCTAssertTrue(makeGate().shouldAttemptCluster("a", digest: "new"))
+    }
+
     func testStaleRejectionsArePrunedOnLoad() {
         var gate = makeGate()
         gate.recordRejected(topicID: topicA, digest: "old", reason: "server:400")

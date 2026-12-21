@@ -56,7 +56,9 @@ nonisolated final class ThoughtCategoryBriefMaintainer: @unchecked Sendable {
 
     /// 每个节拍最多维护一个主题；任何失败都不阻塞队列其他工作。
     /// 失败按类别记忆（见 ThoughtMaintenanceGate）：确定性错误不再重发同一份输入，临时性失败推迟到明确时刻。
-    func process(store: ThoughtSemanticStore, gate: ThoughtMaintenanceGate = .shared) async {
+    func process(store: ThoughtSemanticStore, gate supplied: ThoughtMaintenanceGate? = nil) async {
+        let gate = supplied ?? store.maintenanceGate
+        guard !gate.isPaused(.brief) else { return }
         // 已有维护在跑（心跳与手动加速同时到达）：直接返回，不排队
         guard let leave = singleFlight.enter() else { return }
         defer { leave() }
@@ -98,6 +100,7 @@ nonisolated final class ThoughtCategoryBriefMaintainer: @unchecked Sendable {
             gate.recordSuccess(topicID: need.topicID)
             logger.notice("类别理解已维护 mode=\(need.mode.rawValue, privacy: .public) topic=\(need.topicID.uuidString, privacy: .public) v\(saved.version)")
         } catch {
+            guard !gate.pauseIfLimited(error, bucket: .brief) else { return }
             let outcome = Self.outcome(of: error, now: Date())
             if let until = outcome.deferredUntil {
                 gate.recordDeferred(topicID: need.topicID, digest: need.inputDigest, reason: outcome.reason, until: until)
@@ -119,11 +122,12 @@ nonisolated final class ThoughtCategoryBriefMaintainer: @unchecked Sendable {
             return ("deferred:http_\(status)", now.addingTimeInterval(15 * 60))
         case .rateLimited:
             return ("deferred:rate_limited", now.addingTimeInterval(60 * 60))
-        case .thoughtRateLimited(let code, _, _, let resetAt, _):
+        case .thoughtRateLimited(let code, let reason, let scope, let resetAt, _):
             // 服务端给了恢复时间就等到那一刻；没给则按已知桶回退，有界
-            let until = resetAt.flatMap { $0 > now ? $0 : nil } ?? now.addingTimeInterval(15 * 60)
+            let until = now.addingTimeInterval(ThoughtSemanticRetryPolicy.waitLimitDelay(
+                code: code, reason: reason, scope: scope, resetAt: resetAt, attempt: 1, now: now))
             return ("deferred:\(code)", until)
-        case .backendError(_, let code, _, _) where code == "MODEL_OUTPUT_INVALID":
+        case .backendError(_, let code, _, _) where code == "MODEL_OUTPUT_INVALID" || code == "EMPTY_MODEL_RESPONSE":
             // 服务端已对该证据进入 24 小时冷却，客户端同步推迟
             return ("deferred:model_output_invalid", now.addingTimeInterval(24 * 3600))
         case .backendError(let status, _, _, _):

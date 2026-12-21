@@ -69,6 +69,8 @@ final class HoloCloudAnalysisService {
         var replayPeriodEnd: TimeInterval? = nil
         /// Agent 步骤外显实时轨迹（2026-12-12 方案 A）：随任务持久化，杀 App 冷启动恢复不丢失数据清单与计时
         var executionTrace: HoloAgentExecutionTrace? = nil
+        /// 已处理完的结果只需补回执，重启后不再领正文或重复落卡。
+        var pendingAck: CloudResultOutcome? = nil
     }
 
     /// 进行中的云端任务。回前台恢复轮询用；同步持久化（杀 App 后冷启动恢复领取
@@ -92,8 +94,8 @@ final class HoloCloudAnalysisService {
     /// 云端轮询的进度文案与结果落卡由回放侧接管（job 状态机制与深度分析的消息
     /// 进度机制不同；恢复场景据此重建处理路径）。
     var periodReplayProgressHandler: ((UUID, _ title: String, _ detail: String) -> Void)?
-    /// 云端周期回放终态落库：返回 true 表示已确认落库（洞察档案/消息），调用方据此发 ackResult 销毁云端副本
-    var periodReplayFinalizer: ((_ context: TaskContext, _ result: HoloCloudAnalysisClient.StatusResponse.CloudResult) -> Bool)?
+    /// 云端回放落库或明确丢弃才签收；nil 表示未确认写盘，保留副本待重领。
+    var periodReplayFinalizer: ((_ context: TaskContext, _ result: HoloCloudAnalysisClient.StatusResponse.CloudResult) -> CloudResultOutcome?)?
     /// 云端回放失败/超时收口入口（Coordinator 负责更新用户消息为失败卡或静默记入自动尝试账本）
     var periodReplayFallbackHandler: ((_ context: TaskContext) -> Void)?
     /// 云端任务位释放（poll 结束、任务位清空）后触发：Coordinator 唤醒因
@@ -155,6 +157,10 @@ final class HoloCloudAnalysisService {
                 "question": context.question,
                 "taskType": context.taskType,
             ]
+            if let outcome = context.pendingAck {
+                return ["messageID": context.messageID.uuidString, "taskType": context.taskType,
+                        "question": "", "pendingAck": outcome.rawValue]
+            }
             if let snapshotHash = context.snapshotHash {
                 dict["snapshotHash"] = snapshotHash
             }
@@ -212,7 +218,8 @@ final class HoloCloudAnalysisService {
                 replayPeriodTypeRaw: dict["replayPeriodTypeRaw"],
                 replayPeriodStart: dict["replayPeriodStart"].flatMap(TimeInterval.init),
                 replayPeriodEnd: dict["replayPeriodEnd"].flatMap(TimeInterval.init),
-                executionTrace: HoloAgentExecutionTrace.decode(from: dict["executionTrace"])
+                executionTrace: HoloAgentExecutionTrace.decode(from: dict["executionTrace"]),
+                pendingAck: dict["pendingAck"].flatMap(CloudResultOutcome.init(rawValue:))
             )
         }
         activeTasks = restored
@@ -240,10 +247,10 @@ final class HoloCloudAnalysisService {
     ) async -> HoloCloudAttemptOutcome {
         guard HoloAIFeatureFlags.cloudDeepAnalysisEnabled else { return .unavailable(.featureDisabled) }
         guard Self.privacyConsented else { return .unavailable(.needsConsent) }
-        if !activeTasks.isEmpty, !hasActiveUserTask {
+        if hasActiveTask, !hasActiveUserTask {
             await preemptSilentTasksIfNeeded()
         }
-        guard activeTasks.isEmpty else {
+        guard !hasActiveTask else {
             // 同一时间只承载一个云端任务；云端独占语义下不排队、也不回落本地。
             // 已停查的在途任务顺手补查一次：其实已到终态的会被领取并释放任务位
             resumePolling()
@@ -404,10 +411,10 @@ final class HoloCloudAnalysisService {
     ) async -> Bool {
         guard HoloAIFeatureFlags.cloudDeepAnalysisEnabled else { return false }
         guard Self.privacyConsented else { return false }
-        if !isSilent, !activeTasks.isEmpty, !hasActiveUserTask {
+        if !isSilent, hasActiveTask, !hasActiveUserTask {
             await preemptSilentTasksIfNeeded()
         }
-        guard activeTasks.isEmpty else { return false }
+        guard !hasActiveTask else { return false }
 
         if !isSilent {
             periodReplayProgressHandler?(
@@ -424,7 +431,7 @@ final class HoloCloudAnalysisService {
             let (context, snapshotHash) = await builder.build(periodType: periodType, start: start, end: end)
             try Task.checkCancellation()
             // 聚合素材耗时期间若有用户主动任务进场，静默任务立即让位，禁止并发写 activeTasks
-            if isSilent, !activeTasks.isEmpty {
+            if isSilent, hasActiveTask {
                 logger.info("静默回放构建素材期间已有活跃云端任务，主动让位")
                 return false
             }
@@ -477,9 +484,8 @@ final class HoloCloudAnalysisService {
 
     /// 云端已终局（领取/失败/过期/停止）：释放任务位与恢复记录。
     private func finishTask(_ taskId: String) {
-        guard activeTasks[taskId] != nil else { return }
-        activeTasks[taskId] = nil
-        cloudTaskSlotReleasedHandler?()
+        guard let context = activeTasks.removeValue(forKey: taskId) else { return }
+        if context.pendingAck == nil { cloudTaskSlotReleasedHandler?() }
     }
 
     /// 轮询一轮。只有云端明确终态或用户停止才结束任务；等待超时、后台挂起、
@@ -490,6 +496,10 @@ final class HoloCloudAnalysisService {
         while true {
             // 任务已被用户停止或被用户任务抢占移除：退出
             guard let liveContext = activeTasks[taskId], !Task.isCancelled else { return }
+            if let outcome = liveContext.pendingAck {
+                await acknowledgeAndFinish(taskId: taskId, outcome: outcome)
+                return
+            }
             do {
                 let status = try await client.fetchStatus(taskId: taskId)
                 guard let currentContext = activeTasks[taskId], !Task.isCancelled else { return }
@@ -553,9 +563,7 @@ final class HoloCloudAnalysisService {
         case "completed":
             if stoppedByUser {
                 // 用户已停止：不复活已停止的消息，销毁云端副本
-                try? await client.ackResult(taskId: taskId)
-                logger.info("用户已停止任务，忽略迟到云端结果并销毁副本 taskId=\(taskId, privacy: .public)")
-                finishTask(taskId)
+                await acknowledgeAndFinish(taskId: taskId, outcome: .discarded)
                 return true
             }
             var finalTrace = mergedTrace(from: context, status: status, taskId: taskId)
@@ -614,16 +622,15 @@ final class HoloCloudAnalysisService {
                 return
             }
             // 回放由 Coordinator 落库与核验（insightResultJSON/洞察档案）
-            if periodReplayFinalizer?(context, result) ?? false {
-                try? await client.ackResult(taskId: taskId)
+            if let outcome = periodReplayFinalizer?(context, result) {
+                await acknowledgeAndFinish(taskId: taskId, outcome: outcome)
             } else {
-                logger.error("云端回放落库校验失败，云端副本保留至过期 taskId=\(taskId, privacy: .public)")
+                logger.error("云端回放未确认写盘，保留任务和副本待重领")
             }
-            finishTask(taskId)
             return
         }
         if hasPersistedReport(taskId: taskId, messageID: context.messageID) {
-            await acknowledgeAndFinish(taskId: taskId)
+            await acknowledgeAndFinish(taskId: taskId, outcome: .persisted)
             return
         }
         guard let result else {
@@ -635,7 +642,7 @@ final class HoloCloudAnalysisService {
         if repository.messageType(for: context.messageID) == nil {
             // 原消息已被删除：没有可写入的位置，销毁云端副本并释放任务位
             logger.info("云端结果的原消息已删除，销毁云端副本 taskId=\(taskId, privacy: .public)")
-            await acknowledgeAndFinish(taskId: taskId)
+            await acknowledgeAndFinish(taskId: taskId, outcome: .discarded)
             return
         }
         let saved = finalizeCloudResult(
@@ -647,7 +654,7 @@ final class HoloCloudAnalysisService {
             executionTrace: executionTrace
         )
         if saved, hasPersistedReport(taskId: taskId, messageID: context.messageID) {
-            await acknowledgeAndFinish(taskId: taskId)
+            await acknowledgeAndFinish(taskId: taskId, outcome: .persisted)
         } else {
             // 未确认写盘：不签收、保留任务，回前台/冷启动时重新领取保存
             logger.error("云端结果写盘未确认，保留任务待重领 taskId=\(taskId, privacy: .public) messageId=\(context.messageID, privacy: .public)")
@@ -666,9 +673,15 @@ final class HoloCloudAnalysisService {
     }
 
     /// 签收成功才释放任务；签收回包丢失时保留任务，下次恢复按「本地已有报告」只补签收
-    private func acknowledgeAndFinish(taskId: String) async {
+    private func acknowledgeAndFinish(taskId: String, outcome: CloudResultOutcome) async {
+        guard let current = activeTasks[taskId] else { return }
+        if current.pendingAck == nil {
+            // 先持久化，再让出任务位。回执断网不应阻止下一份用户报告。
+            activeTasks[taskId]?.pendingAck = outcome
+            cloudTaskSlotReleasedHandler?()
+        }
         do {
-            try await client.ackResult(taskId: taskId)
+            try await client.ackResult(taskId: taskId, outcome: outcome)
             finishTask(taskId)
         } catch let error as APIError {
             if case .httpError(let statusCode, _) = error, statusCode == 404 {
@@ -744,18 +757,18 @@ final class HoloCloudAnalysisService {
 
     /// 是否有云端任务在途（深度分析或回放）。
     var hasActiveTask: Bool {
-        !activeTasks.isEmpty
+        activeTasks.values.contains { $0.pendingAck == nil }
     }
 
     /// 是否有用户主动发起的云端任务在途（静默自动回放不计入，用户主动请求可抢占让位）。
     var hasActiveUserTask: Bool {
-        activeTasks.values.contains { !$0.isSilent }
+        activeTasks.values.contains { $0.pendingAck == nil && !$0.isSilent }
     }
 
     /// 是否有同周期的静默云端回放在途。
     func hasActiveSilentReplay(periodType: MemoryInsightPeriodType, start: Date, end: Date) -> Bool {
         activeTasks.values.contains { ctx in
-            ctx.isSilent
+            ctx.pendingAck == nil && ctx.isSilent
                 && ctx.taskType == "period_replay"
                 && ctx.replayPeriodTypeRaw == periodType.rawValue
                 && ctx.replayPeriodStart == start.timeIntervalSince1970
@@ -767,20 +780,20 @@ final class HoloCloudAnalysisService {
     /// HoloAgentAnalysisService 的对账兜底据此豁免：云端轨道刻意不落本地 job、
     /// 真实耗时可达 6-10 分钟，不能按「无 job 超 90s」误判为「没真正开始」。
     func isActiveTask(forMessageID messageID: UUID) -> Bool {
-        activeTasks.values.contains { $0.messageID == messageID }
+        activeTasks.values.contains { $0.pendingAck == nil && $0.messageID == messageID }
     }
 
     /// 云端轨道快查（不触发上云）：flag 开启 + 隐私 v2 已同意 + 无并发冲突任务。
     /// 用户主动任务（forSilent = false）允许抢占静默后台回放；静默任务要求完全空闲。
     func canTakeCloudTask(forSilent: Bool = false) -> Bool {
-        let slotAvailable = forSilent ? activeTasks.isEmpty : !hasActiveUserTask
+        let slotAvailable = forSilent ? !hasActiveTask : !hasActiveUserTask
         return HoloAIFeatureFlags.cloudDeepAnalysisEnabled && Self.privacyConsented && slotAvailable
     }
 
     /// 用户点击停止时取消对应消息的在途云端任务，切断“已停止后又被云端迟到结果复活”的竞态。
     func cancelActiveTasks(forMessageIDs messageIDs: Set<UUID>) {
         guard !messageIDs.isEmpty else { return }
-        let matched = activeTasks.filter { messageIDs.contains($0.value.messageID) }.map(\.key)
+        let matched = activeTasks.filter { $0.value.pendingAck == nil && messageIDs.contains($0.value.messageID) }.map(\.key)
         guard !matched.isEmpty else { return }
         for taskId in matched {
             pollingTasks[taskId]?.task.cancel()
@@ -793,7 +806,7 @@ final class HoloCloudAnalysisService {
 
     /// 用户主动请求到来时，取消在途的后台静默回放，让出唯一云端任务位。
     private func preemptSilentTasksIfNeeded() async {
-        let silentTaskIDs = activeTasks.filter { $0.value.isSilent }.map(\.key)
+        let silentTaskIDs = activeTasks.filter { $0.value.pendingAck == nil && $0.value.isSilent }.map(\.key)
         guard !silentTaskIDs.isEmpty else { return }
         for taskId in silentTaskIDs {
             pollingTasks[taskId]?.task.cancel()

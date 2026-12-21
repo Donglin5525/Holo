@@ -387,7 +387,8 @@ nonisolated final class APIClient {
             // 想法后台路径的 429 一律走下面的结构化分支（带作用范围与恢复时间）；
             // 当日限流（daily_limit）保留原有映射，其余路径行为不变。
             let isThoughtPath = httpResponse.url?.path.hasPrefix("/v1/thoughts/") == true
-            if backendError?.reason == "daily_limit" || (backendError?.code == "BUDGET_EXCEEDED" && !isThoughtPath) {
+            if (backendError?.reason == "daily_limit" && (!isThoughtPath || backendError?.resetAt == nil)) ||
+                (backendError?.code == "BUDGET_EXCEEDED" && !isThoughtPath) {
                 let fallbackMessage = backendError?.code == "BUDGET_EXCEEDED"
                     ? String(localized: "本月 AI 积分已用完")
                     : String(localized: "当前请求较频繁，请稍后重试")

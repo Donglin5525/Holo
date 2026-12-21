@@ -47,6 +47,13 @@ nonisolated enum ThoughtSemanticRetryPolicy {
         if case APIError.decodingError = error { return true }
         return false
     }
+    /// 关联与简报的无效输出已按证据冷却一天，其他用途沿用各自的重试节奏。
+    static func relateDelay(_ error: Error, attempt: Int) -> TimeInterval {
+        if case APIError.backendError(502, let code, _, _) = error,
+           code == "MODEL_OUTPUT_INVALID" || code == "EMPTY_MODEL_RESPONSE" { return 24 * 3600 }
+        return delay(error, attempt: attempt)
+    }
+
     static func delay(_ error: Error, attempt: Int) -> TimeInterval {
         if case APIError.thoughtRateLimited(let code, let reason, let scope, let resetAt, _) = error {
             return waitLimitDelay(code: code, reason: reason, scope: scope, resetAt: resetAt, attempt: attempt)
@@ -78,6 +85,7 @@ nonisolated enum ThoughtSemanticRetryPolicy {
             let delta = resetAt.timeIntervalSince(now)
             if delta > 0, delta <= 32 * 24 * 3600 { return delta }
         }
+        if reason == "daily_limit" { return secondsUntilNextDay(offsetFromGMT: 0, now: now) }
         switch scope {
         case "subject_day", "global_day": return secondsUntilNextDay(offsetFromGMT: 8 * 3_600, now: now)
         case "subject_month", "global_month": return secondsUntilNextMonth(now: now)

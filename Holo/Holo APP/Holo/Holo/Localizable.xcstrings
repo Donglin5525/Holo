@@ -1828,6 +1828,22 @@
       }
     }
   },
+    "跨设备会员尚未同步，请重新验证 Apple 账号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cross-device Plus isn't synced yet. Please verify your Apple Account again."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跨裝置會員尚未同步，請重新驗證 Apple 帳號"
+          }
+        }
+      }
+    },
     "，一点就记账。" : {
 
     },
@@ -9399,7 +9415,20 @@
 
     },
     "+ 添加" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ Add"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ 新增"
+          }
+        }
+      }
     },
     "+%@" : {
       "localizations" : {
@@ -35977,7 +36006,20 @@
       }
     },
     "删除分组" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete group"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除分組"
+          }
+        }
+      }
     },
     "删除分组「%@」" : {
       "localizations" : {
@@ -35996,7 +36038,20 @@
       }
     },
     "删除分组「%@」？" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the group \"%@\"?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除分組「%@」？"
+          }
+        }
+      }
     },
     "删除分组「%@」· %lld 个子分类已迁移" : {
       "localizations" : {
@@ -72825,7 +72880,20 @@
       }
     },
     "新建分组" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New group"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增分組"
+          }
+        }
+      }
     },
     "新建分组…" : {
 
@@ -110367,7 +110435,20 @@
       }
     },
     "账单" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bills"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帳單"
+          }
+        }
+      }
     },
     "账单不含余额列，无法自动核对" : {
       "extractionState" : "manual",
@@ -123049,7 +123130,20 @@
       }
     },
     "重命名分组" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename group"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名分組"
+          }
+        }
+      }
     },
     "重命名失败" : {
       "localizations" : {
@@ -127742,7 +127836,22 @@
     "会员状态还在同步，过几分钟再打开看看。" : {},
     "你好，我是 Holo。" : {},
     "你看过的发现都会按时间留在这里。" : {},
-    "保留的目标标签" : {},
+    "保留的目标标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag to keep"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留的目標標籤"
+          }
+        }
+      }
+    },
     "停在第 %@ 步" : {},
     "停止本次深度分析" : {},
     "允许通知后，其他已启用的提醒和回顾也会生效。可在「设置 → 通知」中调整。" : {},
@@ -127840,7 +127949,22 @@
     "匹配条件" : {},
     "去整理" : {},
     "只用于生成这一次的起头草稿，不修改原任务标题。" : {},
-    "合并标签" : {},
+    "合并标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge tags"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "合併標籤"
+          }
+        }
+      }
+    },
     "合并重复标签" : {},
     "和 Holo 说说今天发生的事。" : {},
     "在具体任务或习惯的提醒设置里开启即可" : {},
@@ -127988,7 +128112,22 @@
     "管理分组与标签" : {},
     "系统闹钟权限" : {},
     "纠正 AI 分类或重复手动记账时会自动沉淀；\n也可以直接手动添加「包含关键词」规则。" : {},
-    "编辑标签" : {},
+    "编辑标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit tag"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯標籤"
+          }
+        }
+      }
+    },
     "腊月" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -128008,7 +128147,22 @@
     },
     "自动识别词（顿号或逗号分隔）" : {},
     "补充一句背景" : {},
-    "要合并进去的标签" : {},
+    "要合并进去的标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags to merge in"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要合併進去的標籤"
+          }
+        }
+      }
+    },
     "记录已保存，提醒没有设置成功。" : {},
     "试试名称、金额或分类关键词" : {},
     "该时段暂无记录" : {},

@@ -76,7 +76,7 @@ final class HoloPeriodReplayCoordinator {
             )
         }
         cloud.periodReplayFinalizer = { [weak self] context, result in
-            self?.finalizeCloudReplay(context: context, result: result) ?? false
+            self?.finalizeCloudReplay(context: context, result: result)
         }
         cloud.periodReplayFallbackHandler = { [weak self] context in
             guard let self else { return }
@@ -118,11 +118,11 @@ final class HoloPeriodReplayCoordinator {
     /// 解析失败如实落失败卡（云端额度已消耗，不自动重跑本地避免双扣）。
     /// 成功时同步落洞察档案并发 memoryInsightDidGenerate——与本地轨道同一真相源
     /// （此后再次发起同周期回放会命中档案复用；摘要归纳/记忆候选提取同样吃到）。
-    /// - Returns: true 表示结果已确认持久化，调用方可安全发 ackResult 销毁云端副本。
-    private func finalizeCloudReplay(
+    /// - Returns: nil 表示本地尚未保存，不能销毁服务端副本。
+    func finalizeCloudReplay(
         context: HoloCloudAnalysisService.TaskContext,
         result: HoloCloudAnalysisClient.StatusResponse.CloudResult
-    ) -> Bool {
+    ) -> CloudResultOutcome? {
         let messageId = context.messageID
         let snapshotHash = context.snapshotHash
         let output = result.output ?? ""
@@ -134,7 +134,7 @@ final class HoloPeriodReplayCoordinator {
                   let startTS = context.replayPeriodStart,
                   let endTS = context.replayPeriodEnd else {
                 logger.error("[silent-cloud-missing-period] message=\(messageId.uuidString)")
-                return true
+                return .discarded
             }
             let start = Date(timeIntervalSince1970: startTS)
             let end = Date(timeIntervalSince1970: endTS)
@@ -164,16 +164,16 @@ final class HoloPeriodReplayCoordinator {
                     HoloInsightAutoAttemptLedger().reset(periodKey: periodKey)
                     logger.info("[silent-cloud-completed] period=\(periodType.rawValue)")
                 }
-                return archived
+                return archived ? .persisted : nil
             case .failure(let failure):
                 HoloInsightAutoAttemptLedger().recordFailure(periodKey: periodKey)
                 logger.error("[silent-cloud-parse-failed] period=\(periodType.rawValue) \(String(describing: failure), privacy: .public)")
                 // 解析失败属于终态，应 ack 清理云端，避免下次重启重复拉取同一份坏结果
-                return true
+                return .discarded
             }
         }
 
-        guard var job = repository.periodReplayJob(messageId: messageId) else { return true }
+        guard var job = repository.periodReplayJob(messageId: messageId) else { return .discarded }
         switch MemoryInsightResponseParser.parseResult(output) {
         case .success(let parsed):
             job.attemptCount += 1
@@ -191,14 +191,15 @@ final class HoloPeriodReplayCoordinator {
                 )
             }
             _ = persistCloudInsight(job: job, payload: processed, rawResponse: output, snapshotHash: snapshotHash)
-            finalizeSuccess(messageId: messageId, job: &job, payload: processed)
+            let expected = finalizeSuccess(messageId: messageId, job: &job, payload: processed)
             if job.isSilent {
                 HoloInsightAutoAttemptLedger().reset(
                     periodKey: HoloInsightAutoAttemptLedger.periodKey(job.periodType, start: job.periodStart)
                 )
             }
             logger.info("[cloud-completed] message=\(messageId.uuidString)")
-            return repository.insightResultJSON(messageId) != nil
+            guard let expected, repository.committedInsightResultJSON(messageId) == expected else { return nil }
+            return .persisted
         case .failure(let failure):
             if job.isSilent {
                 discardSilentJob(messageId: messageId, job: job)
@@ -211,7 +212,7 @@ final class HoloPeriodReplayCoordinator {
                 )
             }
             logger.error("[cloud-parse-failed] message=\(messageId.uuidString) \(String(describing: failure), privacy: .public)")
-            return true
+            return .discarded
         }
     }
 
@@ -765,11 +766,12 @@ final class HoloPeriodReplayCoordinator {
         )
     }
 
+    @discardableResult
     func finalizeSuccess(
         messageId: UUID,
         job: inout HoloPeriodReplayJob,
         payload: MemoryInsightPayload
-    ) {
+    ) -> String? {
         job.state = .completed
         job.lastErrorCategory = nil
         job.updatedAt = Date()
@@ -790,6 +792,7 @@ final class HoloPeriodReplayCoordinator {
         )
         let completedAttemptCount = job.attemptCount
         logger.info("[completed] message=\(messageId.uuidString) attempts=\(completedAttemptCount)")
+        return payloadJSON
     }
 
     /// 额度终态的错误分类标记（errorCategory 专用），markFailed 据此切换文案。

@@ -157,7 +157,8 @@ final class ThoughtTagConvergenceJob: ObservableObject {
             state = .failed(String(localized: "本月 AI 积分已用完，下月 1 日重置后可继续"))
         } catch let error as APIError {
             if error.isRateLimited {
-                state = .failed(String(localized: "本月 AI 积分已用完，下月 1 日重置后可继续"))
+                // 只有明确的月额度错误才提示下月重置。沿用接口给出的限流范围。
+                state = .failed(error.localizedDescription)
             } else {
                 state = .failed(String(localized: "AI 整理失败，请稍后重试"))
             }

@@ -228,7 +228,7 @@ struct SettingsPaperPage: View {
                     Text("Apple 账号")
                         .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(Color.holoInkDeep)
-                    Text(accountSubtitle)
+                    Text(isSignedIn && authService.crossDeviceLinkState.needsUserAction ? String(localized: "跨设备会员尚未同步，请重新验证 Apple 账号") : accountSubtitle)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.holoInkSoft)
                         .lineSpacing(3)
@@ -241,7 +241,7 @@ struct SettingsPaperPage: View {
                     }
                 }
                 Spacer(minLength: 8)
-                if !isSignedIn {
+                if !isSignedIn || authService.crossDeviceLinkState.needsUserAction {
                     let isDark = (darkModeManager.colorScheme ?? systemColorScheme) == .dark
                     SignInWithAppleButton(.signIn) { request in
                         AppleSignInAuthService.shared.configureSignInRequest(request)

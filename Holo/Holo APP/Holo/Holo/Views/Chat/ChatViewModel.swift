@@ -4560,7 +4560,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         // 结果留云端 7 天，由重进对账补领恢复）。2026-11-02：改读「已提交存储」——
         // 主上下文对象在 save 失败时仍带内存值，据此 ack 会把云端唯一副本销毁掉。
         if let landed = await chatRepo?.committedContextPlanDraftJSON(messageID), !landed.isEmpty {
-            try? await client.ackResult(taskId: start.cloudTaskID)
+            try? await client.ackResult(taskId: start.cloudTaskID, outcome: .persisted)
             logger.info("PLAN-DIAG 云端方案已落卡并确认领取：task=\(start.cloudTaskID)")
             return true
         }

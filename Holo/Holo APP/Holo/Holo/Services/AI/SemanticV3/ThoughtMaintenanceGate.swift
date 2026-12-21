@@ -21,7 +21,7 @@
 import Foundation
 
 /// 一条输入被拒 / 被推迟的记录
-struct ThoughtMaintenanceRejection: Codable, Equatable {
+nonisolated struct ThoughtMaintenanceRejection: Codable, Equatable {
     /// 实际规范化后的证据摘要：证据变了它就变
     let digest: String
     /// 固定枚举原因：`local:<本地不合规>`、`server:<状态码>`、`deferred:<类别>`，不含任何内容
@@ -31,6 +31,8 @@ struct ThoughtMaintenanceRejection: Codable, Equatable {
     let recordedAt: Date
     /// 非 nil 表示这是有明确到期时间的推迟；nil 表示确定性拒绝
     let deferredUntil: Date?
+    // 兼容旧记录。首次失败后允许 3 次自动补发，第 4 次失败封停同输入。
+    var attempts: Int? = nil
 }
 
 nonisolated protocol ThoughtMaintenanceRejectionStore: AnyObject {
@@ -93,7 +95,8 @@ nonisolated final class ThoughtMaintenanceGate: @unchecked Sendable {
         self.ruleVersion = ruleVersion
         // 加载时丢弃过期的记录
         let current = now()
-        for (key, record) in store.loadAll() where current.timeIntervalSince(record.recordedAt) > Self.retention {
+        for (key, record) in store.loadAll() where current.timeIntervalSince(record.recordedAt) > Self.retention &&
+                (record.deferredUntil ?? .distantPast) <= current {
             store.removeValue(forKey: key)
         }
     }
@@ -104,10 +107,12 @@ nonisolated final class ThoughtMaintenanceGate: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let key = topicID.uuidString
+        let records = store.loadAll()
+        guard !isPaused(.brief, records: records) else { return false }
 
         if let localViolation {
             let reason = "local:\(localViolation)"
-            if let existing = store.loadAll()[key], existing.reason == reason,
+            if let existing = records[key], existing.reason == reason,
                existing.ruleVersion == ruleVersion, existing.digest == digest {
                 return false
             }
@@ -116,23 +121,98 @@ nonisolated final class ThoughtMaintenanceGate: @unchecked Sendable {
             return false
         }
 
-        guard let record = store.loadAll()[key] else { return true }
-        // 规则或证据变了：放行一次验证
-        guard record.ruleVersion == ruleVersion, record.digest == digest else { return true }
-        // 有明确到期时间的推迟：到期后放行
-        if let until = record.deferredUntil { return now() >= until }
-        // 确定性拒绝：同一份输入不再外发
-        return false
+        return allows(records[key], digest: digest)
+    }
+
+    private func allows(_ record: ThoughtMaintenanceRejection?, digest: String) -> Bool {
+        guard let record, record.ruleVersion == ruleVersion, record.digest == digest else { return true }
+        return record.deferredUntil.map { now() >= $0 } ?? false
+    }
+
+    // 关联和简报共享入口限流，但模型输出连续失败时按各自用途暂停。
+    enum Bucket: String { case relation, naming, brief = "category_brief", relate = "semantic_relate" }
+
+    private func isPaused(_ bucket: Bucket, records: [String: ThoughtMaintenanceRejection]) -> Bool {
+        let current = now()
+        var keys = ["limit.all", "limit." + bucket.rawValue]
+        if bucket == .brief || bucket == .relate { keys.append("limit.relation") }
+        return keys.contains {
+            (records[$0]?.deferredUntil ?? .distantPast) > current
+        }
+    }
+
+    func isPaused(_ bucket: Bucket) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return isPaused(bucket, records: store.loadAll())
+    }
+
+    /// 证据冷却只影响当前输入。分钟/日次数按接口桶，后台总预算覆盖全部自动整理。
+    @discardableResult
+    func pauseIfLimited(_ error: Error, bucket: Bucket) -> Bool {
+        let delay: TimeInterval
+        let all: Bool
+        var target = bucket == .brief || bucket == .relate ? Bucket.relation : bucket
+        let current = now()
+        switch error as? APIError {
+        case .thoughtRateLimited(let code, let reason, let scope, let resetAt, _):
+            if code == "BACKGROUND_RETRY_DEFERRED" {
+                // 不带用途的冷却只约束当前证据，继续处理下一条。
+                guard (bucket == .brief || bucket == .relate), scope == bucket.rawValue else { return false }
+                target = bucket
+            }
+            all = code == "BACKGROUND_BUDGET_EXCEEDED" || (scope != nil && code == "BUDGET_EXCEEDED" && reason != "daily_limit")
+            delay = ThoughtSemanticRetryPolicy.waitLimitDelay(code: code, reason: reason, scope: scope,
+                                                               resetAt: resetAt, attempt: 1, now: current)
+        case .backendError(429, let code, _, _):
+            all = code == "BACKGROUND_BUDGET_EXCEEDED" || code == "BUDGET_EXCEEDED"
+            delay = ThoughtSemanticRetryPolicy.secondsUntilNextDay(offsetFromGMT: all ? 28800 : 0, now: current)
+        case .rateLimited:
+            all = false
+            delay = 60
+        default: return false
+        }
+        let key = all ? "limit.all" : "limit." + target.rawValue
+        lock.lock()
+        defer { lock.unlock() }
+        let until = max(store.loadAll()[key]?.deferredUntil ?? .distantPast, current.addingTimeInterval(delay))
+        store.save(.init(digest: "", reason: "rate_limit", ruleVersion: ruleVersion,
+                         recordedAt: current, deferredUntil: until), forKey: key)
+        return true
+    }
+
+    func shouldAttemptCluster(_ fingerprint: String, digest: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let records = store.loadAll()
+        return !isPaused(.naming, records: records) && allows(records["cluster." + fingerprint], digest: digest)
+    }
+
+    func recordClusterFailure(_ fingerprint: String, digest: String, error: Error) {
+        guard !pauseIfLimited(error, bucket: .naming) else { return }
+        let outcome = ThoughtCategoryBriefMaintainer.outcome(of: error, now: now())
+        put(key: "cluster." + fingerprint, digest: digest, reason: outcome.reason, deferredUntil: outcome.deferredUntil)
+    }
+
+    func deferClusterForReview(_ fingerprint: String, digest: String) {
+        put(key: "cluster." + fingerprint, digest: digest, reason: "deferred:review",
+            deferredUntil: now().addingTimeInterval(24 * 3600))
+    }
+
+    func clearCluster(_ fingerprint: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        store.removeValue(forKey: "cluster." + fingerprint)
     }
 
     /// 确定性拒绝（本地不合规、服务端 400 / 413 / 422）：同一份输入不再外发
     func recordRejected(topicID: UUID, digest: String, reason: String) {
-        put(topicID: topicID, digest: digest, reason: reason, deferredUntil: nil)
+        put(key: topicID.uuidString, digest: digest, reason: reason, deferredUntil: nil)
     }
 
     /// 临时性失败：只推迟到指定时刻，到期后即使输入没变也放行一次
     func recordDeferred(topicID: UUID, digest: String, reason: String, until: Date) {
-        put(topicID: topicID, digest: digest, reason: reason, deferredUntil: until)
+        put(key: topicID.uuidString, digest: digest, reason: reason, deferredUntil: until)
     }
 
     func recordSuccess(topicID: UUID) {
@@ -158,11 +238,19 @@ nonisolated final class ThoughtMaintenanceGate: @unchecked Sendable {
         lock.unlock()
     }
 
-    private func put(topicID: UUID, digest: String, reason: String, deferredUntil: Date?) {
+    private func put(key: String, digest: String, reason: String, deferredUntil: Date?) {
         lock.lock()
         defer { lock.unlock() }
+        let prior = store.loadAll()[key]
+        let same = prior?.ruleVersion == ruleVersion && prior?.digest == digest
+        let attempts = (same ? prior?.attempts ?? 0 : 0) + 1
+        let current = now()
+        var next = attempts > 3 ? nil : deferredUntil
+        if next != nil && (reason == "deferred:transient" || reason.hasPrefix("deferred:http_5")) {
+            next = current.addingTimeInterval([60.0, 300, 1800][attempts - 1])
+        }
         store.save(.init(digest: digest, reason: reason, ruleVersion: ruleVersion,
-                         recordedAt: now(), deferredUntil: deferredUntil), forKey: topicID.uuidString)
+                         recordedAt: current, deferredUntil: next, attempts: attempts), forKey: key)
     }
 }
 

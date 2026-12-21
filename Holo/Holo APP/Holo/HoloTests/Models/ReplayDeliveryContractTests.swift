@@ -20,9 +20,11 @@ final class ReplayDeliveryContractTests: XCTestCase {
     private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         static var body = ""
         static var status = 200
+        static var outcome: String?
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func startLoading() {
+            Self.outcome = request.value(forHTTPHeaderField: "X-Holo-Result-Outcome")
             let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: nil)!
             let data = Data(Self.body.utf8)
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -39,6 +41,48 @@ final class ReplayDeliveryContractTests: XCTestCase {
 
     private func decode<T: Decodable>(_ type: T.Type, _ step: AppleDeviceLinkBackendResponse) throws -> T {
         try JSONDecoder().decode(type, from: Data(step.body.utf8))
+    }
+
+    @MainActor
+    func testResultOutcomeUsesControlledHeaderAndUnchangedResponse() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        let fixture = ReplayDeliveryBackendFixtures.step("replay_ack")
+        StubURLProtocol.body = fixture.body
+        StubURLProtocol.status = fixture.status
+        let client = HoloCloudAnalysisClient(baseURL: "https://contract.local",
+            apiClient: APIClient(urlSession: URLSession(configuration: configuration)), deviceIdProvider: { "test-device" })
+        for outcome in [CloudResultOutcome.persisted, .discarded, .unknown] {
+            try await client.ackResult(taskId: "test", outcome: outcome)
+            XCTAssertEqual(StubURLProtocol.outcome, outcome == .unknown ? nil : outcome.rawValue)
+        }
+    }
+
+    func testLegacyReplayWithoutEmptyListsCanRenderButInvalidCardsCannot() throws {
+        let step = ReplayDeliveryBackendFixtures.step("replay_completed_with_result")
+        let response = try decode(HoloCloudAnalysisClient.StatusResponse.self, step)
+        let output = try XCTUnwrap(response.result?.output)
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+        var cards = try XCTUnwrap(payload["cards"] as? [[String: Any]])
+        payload.removeValue(forKey: "suggestedQuestions")
+        cards[0].removeValue(forKey: "evidence")
+        payload["cards"] = cards
+        let oldOutput = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+        let legacy = try MemoryInsightResponseParser.parseResult(oldOutput).get()
+        XCTAssertEqual(legacy.cards.count, 1)
+        XCTAssertTrue(legacy.cards[0].evidence.isEmpty)
+        XCTAssertTrue(legacy.suggestedQuestions.isEmpty)
+        for (key, value) in [("evidence", "bad"), ("body", ""), ("type", "unknown")] {
+            var bad = cards[0]
+            bad[key] = value
+            payload["cards"] = [bad]
+            let raw = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+            XCTAssertNil(MemoryInsightResponseParser.parse(raw))
+        }
+        cards[0]["evidence"] = [["id": "e1", "label": "合成证据"]]
+        payload["cards"] = cards
+        let valid = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+        XCTAssertEqual(MemoryInsightResponseParser.parse(valid)?.cards.first?.evidence.first?.id, "e1")
     }
 
     func testEveryLifecycleStepIsDecodedAsTheClientExpects() throws {
@@ -66,11 +110,13 @@ final class ReplayDeliveryContractTests: XCTestCase {
         let output = try XCTUnwrap(completed.result?.output)
         let report = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
         XCTAssertEqual(report["title"] as? String, "平稳的一周")
-        XCTAssertNotNil(report["cards"])
+        XCTAssertEqual(report["suggestedQuestions"] as? [String], [])
+        let cards = try XCTUnwrap(report["cards"] as? [[String: Any]])
+        XCTAssertEqual(cards.first?["evidence"] as? [String], [])
         XCTAssertNotNil(completed.stageTrace, "步骤轨迹随状态下发")
         XCTAssertEqual(completed.stageTrace?.map(\.status), ["done", "done", "done", "done"])
 
-        // 回执后再领取：仍是 completed，但不再带 result —— 这不是失败，是「已交付」
+        // 回执后再领取：仍是 completed，但不再带 result —— 仅表示服务端已清理
         let afterAck = try decode(HoloCloudAnalysisClient.StatusResponse.self, step("replay_completed_after_ack"))
         XCTAssertEqual(afterAck.status, "completed")
         XCTAssertNil(afterAck.result)

@@ -76,6 +76,7 @@ final class CloudNarrativeContractTests: XCTestCase {
     /// let+默认值字段不进 memberwise 参数，且解码本身就是被锁定的契约。
     private func claimJSON(
         body: String,
+        title: String? = nil,
         type: String? = nil,
         confidence: Double? = nil,
         interpretation: String? = nil
@@ -84,6 +85,7 @@ final class CloudNarrativeContractTests: XCTestCase {
             "\"displayText\": \"\(body)\"",
             "\"evidenceIDs\": []",
         ]
+        if let title { fields.append("\"claimTitle\": \"\(title)\"") }
         if let type { fields.append("\"type\": \"\(type)\"") }
         if let confidence { fields.append("\"confidence\": \(confidence)") }
         if let interpretation { fields.append("\"interpretation\": \"\(interpretation)\"") }
@@ -137,7 +139,7 @@ final class CloudNarrativeContractTests: XCTestCase {
         XCTAssertEqual(composed.title, "深度分析")
     }
 
-    func test_编排_section标题不再使用发现N_走语义短标题且claim字段透传() throws {
+    func test_编排_缺少独立标题不截正文且claim字段透传() throws {
         let result = try makeResult(claims: [
             claimJSON(
                 body: "本月餐饮支出合计 102 元，全部来自晚间时段",
@@ -149,7 +151,7 @@ final class CloudNarrativeContractTests: XCTestCase {
         let composed = HoloCloudAnalysisService.composedCloudNarrative(from: result)
         XCTAssertEqual(composed.sections.count, 1)
         let section = composed.sections[0]
-        XCTAssertEqual(section.title, "本月餐饮支出合计 102 元")
+        XCTAssertEqual(section.title, "", "未提供独立标题时不截取正文")
         XCTAssertFalse(section.title.hasPrefix("发现"))
         XCTAssertEqual(section.body, "本月餐饮支出合计 102 元，全部来自晚间时段")
         XCTAssertEqual(section.kind, "change")
@@ -157,14 +159,14 @@ final class CloudNarrativeContractTests: XCTestCase {
         XCTAssertEqual(section.interpretation, "像是下班后不想做饭的节奏")
     }
 
-    func test_编排_同前缀claim标题重名退数据解读() throws {
+    func test_编排_采用独立标题且不重复显示() throws {
         let result = try makeResult(claims: [
-            claimJSON(body: "晚间外卖变多了，比上月多 8 次"),
-            claimJSON(body: "晚间外卖变多了，集中在工作日"),
+            claimJSON(body: "晚间外卖变多了，比上月多 8 次", title: "下班后的选择"),
+            claimJSON(body: "晚间外卖变多了，集中在工作日", title: "下班后的选择"),
         ])
         let composed = HoloCloudAnalysisService.composedCloudNarrative(from: result)
-        XCTAssertEqual(composed.sections[0].title, "晚间外卖变多了")
-        XCTAssertEqual(composed.sections[1].title, "数据解读")
+        XCTAssertEqual(composed.sections[0].title, "下班后的选择")
+        XCTAssertEqual(composed.sections[1].title, "")
     }
 
     func test_编排_含内部token的叙事字段被防线拒绝并回退() throws {

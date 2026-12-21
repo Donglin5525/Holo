@@ -374,7 +374,8 @@ final class HoloBackendAIProvider: AIProvider {
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
             ]),
-            body: body
+            body: body,
+            transportRetriesEnabled: false
         )
         return try await apiClient.send(request)
     }
@@ -391,7 +392,8 @@ final class HoloBackendAIProvider: AIProvider {
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
             ],
-            body: body
+            body: body,
+            transportRetriesEnabled: false
         )
         return try await apiClient.send(request)
     }
@@ -443,7 +445,8 @@ final class HoloBackendAIProvider: AIProvider {
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
             ]),
-            body: body
+            body: body,
+            transportRetriesEnabled: false
         )
         return try await apiClient.send(request)
     }

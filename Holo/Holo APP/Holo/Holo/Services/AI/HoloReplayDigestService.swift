@@ -410,8 +410,8 @@ final class HoloReplayDigestService {
                     try? await client.cancel(taskId: started.taskId)
                     throw APIError.serverError("云端摘要结果为空")
                 }
-                // R1 确认制：结果已落地本地，回执服务端销毁密文副本
-                try? await client.ackResult(taskId: started.taskId)
+                // R1 确认制：摘要此时还在内存中，清理副本但不宣称已落库
+                try? await client.ackResult(taskId: started.taskId, outcome: .unknown)
                 Self.logger.info("云端摘要已领取并回执销毁 taskId=\(started.taskId, privacy: .public)")
                 return output
             case "failed", "cancelled", "expired":

@@ -23,7 +23,12 @@ final class ThoughtGestureGateUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
+        // 入口测试从首页开始，避免把首次安装引导误判为侧栏或编辑器故障。
+        app.launchEnvironment["HOLO_BACKEND_URL"] = "http://127.0.0.1:9"
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-holoHomeTemplateStyle", "moonPhase",
+            "-holo_onboarding_lightweight_v1_completed", "YES", "-holo_first_step_card_dismissed_v1", "YES"]
         app.launch()
+        XCTAssertTrue(app.buttons["想法"].firstMatch.waitForExistence(timeout: 15))
     }
 
     // MARK: - 定位工具
@@ -41,12 +46,20 @@ final class ThoughtGestureGateUITests: XCTestCase {
     /// 首页 → 想法模块（以「打开导航侧栏」按钮出现为达位判据，侧栏形态特有）
     @discardableResult
     private func openThoughtModule() -> XCUIElement {
-        let tile = button(labelContains: ["想法"])
+        let tile = app.buttons["想法"].firstMatch
         _ = tile.waitForExistence(timeout: 15)
         tile.tap()
         let sidebarButton = button(labelContains: ["打开导航侧栏"])
         _ = sidebarButton.waitForExistence(timeout: 12)
         return sidebarButton
+    }
+
+    /// 菜单已经移到右上角，闭合时横坐标也超过 100。左上角返回按钮随整个内容层平移。
+    private var contentLeadingX: CGFloat {
+        let back = app.buttons["返回 Holo"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(back.frame.width, 0)
+        return back.frame.minX - app.frame.minX
     }
 
     private func sidebarOpenButton() -> XCUIElement {
@@ -128,7 +141,7 @@ final class ThoughtGestureGateUITests: XCTestCase {
         // 点菜单开侧栏
         sidebarOpenButton().tap()
         sleep(1)
-        XCTAssertTrue(sidebarOpenButton().frame.minX > 100, "前置：侧栏应已开启")
+        XCTAssertTrue(contentLeadingX > 100, "前置：侧栏应已开启")
 
         // 侧栏开着时在内容层左滑（历史上会 100% 带出归档/删除）
         swipeCardLeft()
@@ -137,7 +150,7 @@ final class ThoughtGestureGateUITests: XCTestCase {
         // 关侧栏（点内容层遮罩区）
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
         sleep(1)
-        XCTAssertLessThan(sidebarOpenButton().frame.minX, 100, "侧栏应已关闭")
+        XCTAssertLessThan(contentLeadingX, 100, "侧栏应已关闭")
 
         // 门控断言（2026-09-26 R1 修正判别通道）：闭合态幽灵按钮（opacity 0）在 iOS 26
         // XCUITest automation 树里常驻且 isHittable 不可靠（exists+hittable 双真，见当日 dump），
@@ -210,9 +223,14 @@ final class ThoughtGestureGateUITests: XCTestCase {
         XCTAssertTrue(anyElement(labelContains: ["我的 #标签"]).exists, "默认进入标签树")
 
         topics.tap()
-        XCTAssertTrue(anyElement(labelContains: ["管理主题"]).exists, "切换主题后应显示主题列表")
+        let topicHeader = anyElement(labelContains: ["Holo 串起的长期方向"])
+        XCTAssertTrue(topicHeader.waitForExistence(timeout: 5), "切换主题后应显示主题分组")
+        XCTAssertTrue(topics.isSelected)
+        XCTAssertFalse(tags.isSelected)
         tags.tap()
-        XCTAssertTrue(anyElement(labelContains: ["我的 #标签"]).exists, "返回标签树不用重滚长列表")
+        XCTAssertTrue(anyElement(labelContains: ["我的 #标签"]).waitForExistence(timeout: 5), "返回标签树不用重滚长列表")
+        XCTAssertTrue(tags.isSelected)
+        XCTAssertFalse(topics.isSelected)
     }
 
     // MARK: - G8 标签树纵向滚动与侧栏左滑关闭分开
@@ -220,18 +238,18 @@ final class ThoughtGestureGateUITests: XCTestCase {
     func test_g8_sidebarVerticalScrollStaysOpen_horizontalDragCloses() throws {
         let sidebarButton = openThoughtModule()
         sidebarButton.tap()
-        XCTAssertGreaterThan(sidebarButton.frame.minX, 100)
+        XCTAssertGreaterThan(contentLeadingX, 100)
 
         let verticalStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.7))
         let verticalEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35))
         verticalStart.press(forDuration: 0.05, thenDragTo: verticalEnd)
-        XCTAssertGreaterThan(sidebarButton.frame.minX, 100, "滚动标签树不应误关侧栏")
+        XCTAssertGreaterThan(contentLeadingX, 100, "滚动标签树不应误关侧栏")
 
         let horizontalStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.55))
         let horizontalEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.55))
         horizontalStart.press(forDuration: 0.05, thenDragTo: horizontalEnd)
         sleep(1)
-        XCTAssertLessThan(sidebarButton.frame.minX, 100, "在侧栏内左滑应关闭侧栏")
+        XCTAssertLessThan(contentLeadingX, 100, "在侧栏内左滑应关闭侧栏")
     }
 
     // MARK: - G5 左缘短划未过阈值时不退出模块
@@ -282,8 +300,8 @@ final class ThoughtGestureGateUITests: XCTestCase {
         sleep(1)
 
         XCTAssertGreaterThan(
-            sidebarOpenButton().frame.minX, 100,
-            "中部右滑应把标签树侧栏拉出并停靠（按钮随内容层右移）")
+            contentLeadingX, 100,
+            "中部右滑应把标签树侧栏拉出并停靠（返回按钮随内容层右移）")
     }
 
     /// G10 侧栏停靠开时左缘右滑一步直达首页（不得只收侧栏），且再进模块侧栏已重置
@@ -291,7 +309,7 @@ final class ThoughtGestureGateUITests: XCTestCase {
         let sidebarButton = openThoughtModule()
         sidebarButton.tap()
         sleep(1)
-        XCTAssertGreaterThan(sidebarButton.frame.minX, 100, "前置：侧栏应已停靠开")
+        XCTAssertGreaterThan(contentLeadingX, 100, "前置：侧栏应已停靠开")
 
         edgeSwipeRight()
         sleep(2)
@@ -301,12 +319,12 @@ final class ThoughtGestureGateUITests: XCTestCase {
         XCTAssertTrue(home.isHittable, "返回后首页应可操作")
 
         // 退场重置：再进想法模块（点首页「想法」磁贴），侧栏是收起的（干净的想法流）
-        let tile = button(labelContains: ["想法"])
+        let tile = app.buttons["想法"].firstMatch
         _ = tile.waitForExistence(timeout: 8)
         tile.tap()
         let reopened = sidebarOpenButton()
         XCTAssertTrue(reopened.waitForExistence(timeout: 12), "再次进入想法模块")
-        XCTAssertLessThan(reopened.frame.minX, 100, "再次进入侧栏应为收起态（退场重置）")
+        XCTAssertLessThan(contentLeadingX, 100, "再次进入侧栏应为收起态（退场重置）")
     }
 
     /// 反复选择「全部想法」后，侧栏左边界仍应固定在屏幕左侧。
@@ -357,7 +375,7 @@ final class ThoughtGestureGateUITests: XCTestCase {
         sleep(1)
 
         XCTAssertLessThan(
-            sidebarOpenButton().frame.minX, 100,
+            contentLeadingX, 100,
             "在横向滚动的筛选 chips 上右滑应让容器自己滚，不拉出侧栏")
     }
 
@@ -371,7 +389,7 @@ final class ThoughtGestureGateUITests: XCTestCase {
         sleep(1)
 
         XCTAssertLessThan(
-            sidebarOpenButton().frame.minX, 100,
+            contentLeadingX, 100,
             "纵向滚动列表不应把侧栏拉出（轴向锁）")
     }
 
@@ -394,7 +412,7 @@ final class ThoughtGestureGateUITests: XCTestCase {
 
         XCTAssertFalse(revealedArchive.exists, "右滑应收起操作按钮")
         XCTAssertLessThan(
-            sidebarOpenButton().frame.minX, 100,
+            contentLeadingX, 100,
             "卡片展开态右滑只收按钮，不应同时拉出侧栏（防双动让位）")
     }
 

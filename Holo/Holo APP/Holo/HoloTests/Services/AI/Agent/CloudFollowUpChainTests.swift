@@ -214,6 +214,7 @@ final class CloudFollowUpChainTests: XCTestCase {
 
     @MainActor
     func test_habitRows_carryGoalTypeUnit() async throws {
+        await CoreDataStack.shared.waitUntilReady()
         let repo = HabitRepository.shared
         let stamp = UUID().uuidString.prefix(6)
         // 计数型：目标 3 次，今天只记 1 次 → value=1, goal=3, type=count
@@ -227,7 +228,7 @@ final class CloudFollowUpChainTests: XCTestCase {
             name: "测试晨读\(stamp)", icon: "book", color: "#4A90D9", type: .checkIn
         )
         _ = try repo.toggleCheckIn(for: checkin)
-        // 打卡型：不打卡 → value=0 行保留
+        // 整个窗口没有记录的休眠习惯应省略；活跃习惯的空白日另测。
         let idle = try repo.createHabit(
             name: "测试冥想\(stamp)", icon: "moon", color: "#4A90D9", type: .checkIn
         )
@@ -240,11 +241,13 @@ final class CloudFollowUpChainTests: XCTestCase {
             repo.loadActiveHabits()
         }
 
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: today))
         let rows = await HoloDefaultCrossDomainDataSource().rows(
-            source: "habit.daily",
-            timeRange: HoloAgentTimeRange(label: "test", start: Calendar.current.startOfDay(for: Date()), end: Date().addingTimeInterval(86_400))
+            source: "habit.daily", timeRange: HoloAgentTimeRange(label: "test", start: yesterday, end: tomorrow)
         )
-        let today = Calendar.current.startOfDay(for: Date())
         func todayRow(_ name: String) -> HoloQueryRow? {
             rows.first { row in
                 row.fields["habit"]?.textValue == name && Calendar.current.startOfDay(for: row.occurredAt) == today
@@ -264,10 +267,12 @@ final class CloudFollowUpChainTests: XCTestCase {
         XCTAssertEqual(checkRow?.fields["type"]?.textValue, "check")
         XCTAssertNil(checkRow?.fields["goal"], "打卡型未设目标时 goal 不应出现")
 
-        let idleRow = todayRow("测试冥想\(stamp)")
-        XCTAssertNotNil(idleRow, "没打卡的打卡型习惯必须保留 value=0 行（真实语义）")
-        XCTAssertEqual(idleRow?.fields["value"]?.numberValue, 0)
-        XCTAssertEqual(idleRow?.fields["type"]?.textValue, "check")
+        XCTAssertFalse(rows.contains { $0.fields["habit"]?.textValue == idle.name }, "休眠习惯不能占用快照行数")
+        let blank = rows.first { row in
+            row.fields["habit"]?.textValue == checkin.name && calendar.isDate(row.occurredAt, inSameDayAs: yesterday)
+        }
+        XCTAssertEqual(blank?.fields["value"]?.numberValue, 0, "活跃习惯未打卡日仍是已知零值")
+        XCTAssertEqual(blank?.fields["type"]?.textValue, "check")
     }
 
     // MARK: - 4. 存量旧文案清洗（修复前落库的报告带英文残留）

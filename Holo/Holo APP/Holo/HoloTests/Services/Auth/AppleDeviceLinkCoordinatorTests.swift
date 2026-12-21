@@ -409,6 +409,70 @@ final class AppleDeviceLinkCoordinatorTests: XCTestCase {
 
     // MARK: - 凭证工具
 
+    func testPendingUnlinkSurvivesTerminationBeforeFirstResponse() async {
+        store.stored.signedOut = true
+        store.stored.pendingUnlinkSource = AppleDeviceLinkSource.signOut.rawValue
+        let restarted = makeCoordinator()
+        restarted.resumePendingWrites()
+        restarted.resumePendingWrites()
+        await restarted.drainQueue()
+        XCTAssertEqual(transport.sent.map(\.isLink), [false])
+        XCTAssertNil(store.stored.pendingUnlinkSource)
+    }
+
+    func testOfflineLogoutBlocksSharedStatusAndNewLoginSupersedesUnlink() async {
+        let coordinator = makeCoordinator()
+        let a = token(expiringIn: 300)
+        coordinator.newAuthorization(identityToken: a)
+        await coordinator.drainQueue()
+        let old = AppleMembershipContext(epoch: coordinator.sessionEpoch, generation: coordinator.sharingGeneration(for: a))
+        XCTAssertTrue(old.acceptsPlus(origin: "shared", verifiedLocal: false))
+        transport.outcomes = [.failure(APIError.networkUnavailable)]
+        coordinator.signOut()
+        await coordinator.drainQueue()
+        let current = AppleMembershipContext(epoch: coordinator.sessionEpoch, generation: coordinator.sharingGeneration(for: a))
+        XCTAssertNotEqual(current, old)
+        XCTAssertFalse(current.acceptsPlus(origin: "shared", verifiedLocal: false))
+        XCTAssertFalse(current.acceptsPlus(origin: nil, verifiedLocal: false))
+        XCTAssertTrue(current.acceptsPlus(origin: "direct", verifiedLocal: false))
+        XCTAssertTrue(current.acceptsPlus(origin: nil, verifiedLocal: true))
+        let b = token(expiringIn: 300)
+        coordinator.newAuthorization(identityToken: b)
+        await coordinator.drainQueue()
+        clock.addTimeInterval(61)
+        coordinator.resumePendingWrites()
+        await coordinator.drainQueue()
+        XCTAssertNil(store.stored.pendingUnlinkSource)
+        XCTAssertEqual(coordinator.sharingGeneration(for: a), 0)
+        XCTAssertEqual(coordinator.sharingGeneration(for: b), 3)
+        XCTAssertEqual(transport.sent.map(\.isLink), [true, false, true])
+    }
+
+    func testUserRestoreRetriesTransientLinkWithoutWaitingOrDuplicating() async {
+        let coordinator = makeCoordinator()
+        let credential = token(expiringIn: 300)
+        transport.outcomes = [.failure(APIError.networkUnavailable)]
+        coordinator.newAuthorization(identityToken: credential)
+        await coordinator.drainQueue()
+        await coordinator.userRestore(identityToken: credential)
+        await coordinator.drainQueue()
+        XCTAssertEqual(transport.sent.map(\.source), [.newAuthorization, .userRestore])
+        XCTAssertEqual(coordinator.state, .linked)
+    }
+
+    func testExhaustedUnlinkRequiresExplicitRecovery() async {
+        store.stored.signedOut = true
+        store.stored.pendingUnlinkSource = AppleDeviceLinkSource.accountDeletion.rawValue
+        store.stored.exhausted = true
+        let coordinator = makeCoordinator()
+        coordinator.resumePendingWrites()
+        XCTAssertEqual(coordinator.state, .exhausted)
+        coordinator.retryPendingUnlink()
+        await coordinator.drainQueue()
+        XCTAssertEqual(transport.sent.map(\.source), [.accountDeletion])
+        XCTAssertNil(store.stored.pendingUnlinkSource)
+    }
+
     func testFingerprintIsStableOpaqueAndDistinct() {
         let token = self.token(expiringIn: 300, marker: "fingerprint-me")
         let fingerprint = AppleDeviceLinkCoordinator.fingerprint(of: token)
