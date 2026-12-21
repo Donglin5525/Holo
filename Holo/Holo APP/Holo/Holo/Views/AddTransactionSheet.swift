@@ -555,7 +555,7 @@ struct AddTransactionSheet: View {
                     displayedComponents: [.date]
                 )
                 .datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
                 .padding(.horizontal, HoloSpacing.lg)
                 .navigationTitle("复制到")
                 #if canImport(UIKit)
@@ -1103,7 +1103,7 @@ struct RefundEntrySheet: View {
                     displayedComponents: .date
                 )
                 .labelsHidden()
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
             }
             .padding(HoloSpacing.md)
 

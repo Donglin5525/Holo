@@ -174,10 +174,6 @@ private struct NoteEvidenceCard: View {
     }()
 
     private static var noteLocale: Locale {
-        switch SeedLanguage.current {
-        case .simplifiedChinese: return Locale(identifier: "zh_CN")
-        case .traditionalChinese: return Locale(identifier: "zh_TW")
-        case .english: return Locale(identifier: "en_US")
-        }
+        SeedLanguage.current.displayLocale
     }
 }

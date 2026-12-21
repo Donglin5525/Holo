@@ -397,7 +397,7 @@ struct RepeatPicker: View {
                         displayedComponents: .date
                     )
                     .datePickerStyle(.graphical)
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    .environment(\.locale, SeedLanguage.current.displayLocale)
                     .padding()
 
                 }

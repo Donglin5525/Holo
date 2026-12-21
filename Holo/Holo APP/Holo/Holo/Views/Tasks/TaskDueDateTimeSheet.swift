@@ -120,7 +120,7 @@ struct TaskDueDateTimeSheet: View {
                 displayedComponents: .date
             )
             .datePickerStyle(.graphical)
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, SeedLanguage.current.displayLocale)
             .labelsHidden()
             .frame(minHeight: 320)
         }
@@ -168,7 +168,7 @@ struct TaskDueDateTimeSheet: View {
 
                     DatePicker("", selection: $date, displayedComponents: .hourAndMinute)
                         .datePickerStyle(.compact)
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                        .environment(\.locale, SeedLanguage.current.displayLocale)
                         .labelsHidden()
                         .tint(.holoPrimary)
                 }

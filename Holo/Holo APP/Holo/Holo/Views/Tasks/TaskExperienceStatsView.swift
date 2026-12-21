@@ -330,7 +330,7 @@ struct TaskExperienceStatsView: View {
                 .datePickerStyle(.compact)
                 .labelsHidden()
                 .fixedSize(horizontal: true, vertical: false)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

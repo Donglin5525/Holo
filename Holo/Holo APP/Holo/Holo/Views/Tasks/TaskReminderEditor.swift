@@ -411,7 +411,7 @@ struct TaskReminderEditor: View {
                 .datePickerStyle(.automatic)
                 #endif
                 .labelsHidden()
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
 
                 Text(String(localized: "将按 \(Self.shortDateTimeString(candidate)) 提醒，改期自动同步"))
                     .font(.system(size: 11.5))
@@ -430,7 +430,7 @@ struct TaskReminderEditor: View {
                 .datePickerStyle(.automatic)
                 #endif
                 .labelsHidden()
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
             }
 
             if taken {

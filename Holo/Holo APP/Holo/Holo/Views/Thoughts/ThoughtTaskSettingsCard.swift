@@ -332,7 +332,7 @@ private struct ThoughtTaskCustomDatePickerSheet: View {
                             displayedComponents: .date
                         )
                         .datePickerStyle(.graphical)
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                        .environment(\.locale, SeedLanguage.current.displayLocale)
                         .labelsHidden()
                     }
                     .padding(HoloSpacing.md)
@@ -361,7 +361,7 @@ private struct ThoughtTaskCustomDatePickerSheet: View {
                                 Spacer()
                                 DatePicker("", selection: $draftDate, displayedComponents: .hourAndMinute)
                                     .datePickerStyle(.compact)
-                                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                                    .environment(\.locale, SeedLanguage.current.displayLocale)
                                     .labelsHidden()
                                     .tint(.holoPrimary)
                             }

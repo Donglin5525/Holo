@@ -170,11 +170,7 @@ struct HealthDateNavigator: View {
     }()
 
     private static var appLocale: Locale {
-        switch SeedLanguage.current {
-        case .simplifiedChinese: return Locale(identifier: "zh_CN")
-        case .traditionalChinese: return Locale(identifier: "zh_TW")
-        case .english: return Locale(identifier: "en_US")
-        }
+        SeedLanguage.current.displayLocale
     }
 
     private func navigateDate(_ direction: Int) {

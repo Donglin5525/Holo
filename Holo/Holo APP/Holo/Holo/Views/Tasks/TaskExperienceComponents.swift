@@ -396,10 +396,10 @@ struct TaskDueQuickEditSheet: View {
                         Toggle(String(localized: "全天"), isOn: $isAllDay)
                         if isAllDay {
                             DatePicker(String(localized: "截止日期"), selection: $dueDate, displayedComponents: [.date])
-                                .environment(\.locale, Locale(identifier: "zh_CN"))
+                                .environment(\.locale, SeedLanguage.current.displayLocale)
                         } else {
                             DatePicker(String(localized: "截止时间"), selection: $dueDate)
-                                .environment(\.locale, Locale(identifier: "zh_CN"))
+                                .environment(\.locale, SeedLanguage.current.displayLocale)
                         }
                     }
                     if let errorMessage {
@@ -540,11 +540,11 @@ struct TaskPlannedRangeQuickSheet: View {
                     }
                     Section {
                         DatePicker(String(localized: "计划日期"), selection: dateBinding, displayedComponents: [.date])
-                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                            .environment(\.locale, SeedLanguage.current.displayLocale)
                         DatePicker(String(localized: "开始"), selection: $start, displayedComponents: [.hourAndMinute])
-                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                            .environment(\.locale, SeedLanguage.current.displayLocale)
                         DatePicker(String(localized: "结束"), selection: $end, displayedComponents: [.hourAndMinute])
-                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                            .environment(\.locale, SeedLanguage.current.displayLocale)
                         if !isValid {
                             Label(String(localized: "结束时间需晚于开始时间，且安排在同一天。"), systemImage: "exclamationmark.triangle")
                                 .font(.holoCaption)

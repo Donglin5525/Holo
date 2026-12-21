@@ -92,6 +92,7 @@ struct FeatureButtonContent: View {
                 .font(.holoEditorialSerif(size: 12, bold: false))
                 .kerning(1.0)
                 .foregroundStyle(Color.holoAlmanacInk.opacity(0.78))
+                .lineLimit(1)
         }
         .frame(minWidth: 52, minHeight: 68)
     }
@@ -119,6 +120,7 @@ struct FeatureButtonContent: View {
         Text(config.title)
             .font(.holoLabel)
             .foregroundColor(.holoToolTextSecondary)
+            .lineLimit(1)
     }
 }
 
@@ -155,7 +157,7 @@ extension FeatureButtonConfig {
     static let task = FeatureButtonConfig(
         id: "task",
         icon: "checklist",
-        title: "任务",
+        title: String(localized: "任务"),
         color: .holoPrimary
     )
     
@@ -163,7 +165,7 @@ extension FeatureButtonConfig {
     static let finance = FeatureButtonConfig(
         id: "finance",
         icon: "wallet.pass",
-        title: "财务",
+        title: String(localized: "财务"),
         color: .holoSuccess
     )
     
@@ -171,7 +173,7 @@ extension FeatureButtonConfig {
     static let health = FeatureButtonConfig(
         id: "health",
         icon: "heart.fill",
-        title: "健康",
+        title: String(localized: "健康"),
         color: .holoInfo
     )
     
@@ -179,7 +181,7 @@ extension FeatureButtonConfig {
     static let thoughts = FeatureButtonConfig(
         id: "thoughts",
         icon: "lightbulb.fill",
-        title: "想法",
+        title: String(localized: "想法"),
         color: .holoPurple
     )
     
@@ -187,7 +189,7 @@ extension FeatureButtonConfig {
     static let habit = FeatureButtonConfig(
         id: "habit",
         icon: "checkmark.circle",
-        title: "习惯",
+        title: String(localized: "习惯"),
         color: .holoInfo
     )
 

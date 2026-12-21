@@ -2,27 +2,35 @@
 //  SeedLocalization.swift
 //  Holo
 //
-//  种子数据三语词表：新用户首启时按系统语言（zh-Hans / zh-Hant / en）种植对应语言的默认数据。
+//  种子数据双语词表：新用户首启时按系统语言（zh-Hans / en）种植对应语言的默认数据。
 //
 //  原则：
 //  1. 落库值跟语言走——分类名这类数据会被展示和搜索，英文用户落 "Food & Drink"、
-//     繁体用户落「餐飲」。取值方式是按 preferredLocalization 选三语常量，
+//     简体用户落「餐饮」。取值方式是按 preferredLocalization 选双语常量，
 //     不用 String(localized:)（那是 UI 查表，落库值会随系统语言漂移导致老数据错乱——
 //     种下去那一刻是什么就是什么）。
 //  2. 已落库的数据绝不重写：种子入口都有去重判断，已有就跳过。
+//  3. 历史繁体值仅保留在 legacyHant 中供跨语言匹配旧库分类，不再作为可选语言输出。
 //
 
 import Foundation
 
 // MARK: - 种子语言
 
-/// App 声明的本地化语言（对应工程 knownRegions：zh-Hans / zh-Hant / en）
+/// App 声明的本地化语言（对应工程 knownRegions：zh-Hans / en）
 nonisolated enum SeedLanguage: String, CaseIterable, Sendable {
     case simplifiedChinese = "zh-Hans"
-    case traditionalChinese = "zh-Hant"
     case english = "en"
 
     private static let seedLanguageKey = "holo.seed.language.v1"
+
+    /// 界面日期/选择器显示 Locale（跟当前 App 语言走，不再写死 zh_CN）
+    var displayLocale: Locale {
+        switch self {
+        case .simplifiedChinese: return Locale(identifier: "zh_CN")
+        case .english: return Locale(identifier: "en_US")
+        }
+    }
 
     /// 当前首选语言：preferredLocalizations 已在 App 声明的语言里按用户系统偏好
     /// 选好第一个；取不到或不认识时回退简体
@@ -44,11 +52,17 @@ nonisolated enum SeedLanguage: String, CaseIterable, Sendable {
     /// 判定并固化种子语言（整个安装生命周期只判一次）：
     /// - 库里已有种子数据的老用户：其数据是简体种的，固化简体——
     ///   否则补种逻辑会按新语言把整套分类/账户再铺一遍（名字去重跨语言失效）；
+    /// - 曾固化为已下线繁体（zh-Hant）的老用户：平滑迁移至简体并回写；
     /// - 空库的新用户：按当前 App 语言固化，种下去那一刻是什么语言就是什么语言。
     static func resolveSeedLanguage(hasExistingSeedData: Bool) -> SeedLanguage {
-        if let stored = UserDefaults.standard.string(forKey: seedLanguageKey),
-           let language = SeedLanguage(rawValue: stored) {
-            return language
+        if let stored = UserDefaults.standard.string(forKey: seedLanguageKey) {
+            if stored == "zh-Hant" {
+                UserDefaults.standard.set(SeedLanguage.simplifiedChinese.rawValue, forKey: seedLanguageKey)
+                return .simplifiedChinese
+            }
+            if let language = SeedLanguage(rawValue: stored) {
+                return language
+            }
         }
         let resolved: SeedLanguage = hasExistingSeedData ? .simplifiedChinese : .current
         UserDefaults.standard.set(resolved.rawValue, forKey: seedLanguageKey)
@@ -56,18 +70,23 @@ nonisolated enum SeedLanguage: String, CaseIterable, Sendable {
     }
 }
 
-// MARK: - 三语词条
+// MARK: - 双语词条
 
-/// 一条会落库的种子词条：三语各一份，按语言取值
+/// 一条会落库的种子词条：简/英两份，按语言取值；legacyHant 仅用于兼容匹配历史繁体存量数据
 nonisolated struct SeedTerm: Sendable {
     let hans: String
-    let hant: String
+    let legacyHant: String?
     let english: String
+
+    init(hans: String, hant: String? = nil, english: String) {
+        self.hans = hans
+        self.legacyHant = hant
+        self.english = english
+    }
 
     func value(for language: SeedLanguage) -> String {
         switch language {
         case .simplifiedChinese: return hans
-        case .traditionalChinese: return hant
         case .english: return english
         }
     }
@@ -77,8 +96,13 @@ nonisolated struct SeedTerm: Sendable {
     /// 否则切换系统语言后会按新语言重复种植、按新名字查旧数据双双失配。
     var currentValue: String { value(for: SeedLanguage.seedLanguage) }
 
-    /// 三语取值集合（按名字跨语言匹配用，如快速记账模板匹配用户库里的分类）
-    var allValues: Set<String> { [hans, hant, english] }
+    /// 多语取值集合（按名字跨语言匹配用，保留 legacyHant 兼容已落库的旧繁体分类）
+    var allValues: Set<String> {
+        if let legacyHant {
+            return [hans, legacyHant, english]
+        }
+        return [hans, english]
+    }
 }
 
 // MARK: - 财务种子词表

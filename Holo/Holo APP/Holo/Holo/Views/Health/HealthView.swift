@@ -809,11 +809,7 @@ struct HealthView: View {
     /// 「MMMd」按 App 语言取模板（沿用既有种子语言做法）
     private static let routineDayFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        switch SeedLanguage.current {
-        case .simplifiedChinese: formatter.locale = Locale(identifier: "zh_CN")
-        case .traditionalChinese: formatter.locale = Locale(identifier: "zh_TW")
-        case .english: formatter.locale = Locale(identifier: "en_US")
-        }
+        formatter.locale = SeedLanguage.current.displayLocale
         formatter.setLocalizedDateFormatFromTemplate("MMMd")
         return formatter
     }()

@@ -375,7 +375,7 @@ struct HoloDateOptionSheet: View {
                 DatePicker("", selection: $draftDate, displayedComponents: .date)
                     .datePickerStyle(.graphical)
                     .labelsHidden()
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    .environment(\.locale, SeedLanguage.current.displayLocale)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, HoloSpacing.md)
                     .padding(.top, HoloSpacing.sm)

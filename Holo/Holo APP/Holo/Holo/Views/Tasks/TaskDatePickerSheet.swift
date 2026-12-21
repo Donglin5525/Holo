@@ -351,7 +351,7 @@ struct TaskDatePickerSheet: View {
                     .datePickerStyle(.automatic)
                     #endif
                     .tint(.holoToolAction)
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    .environment(\.locale, SeedLanguage.current.displayLocale)
                 }
 
                 // 三选一形态（全天 / 具体时刻 / 时间段）
@@ -469,7 +469,7 @@ struct TaskDatePickerSheet: View {
                 )
                 .labelsHidden()
                 .tint(.holoToolAction)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -526,7 +526,7 @@ struct TaskDatePickerSheet: View {
                 )
                 .labelsHidden()
                 .tint(.holoToolAction)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
 
                 Text("至")
                     .font(.system(size: 13))
@@ -548,7 +548,7 @@ struct TaskDatePickerSheet: View {
                 )
                 .labelsHidden()
                 .tint(.holoToolAction)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
 
                 Spacer(minLength: 0)
             }
@@ -1134,7 +1134,7 @@ struct TaskDatePickerSheet: View {
                 )
                 .datePickerStyle(.graphical)
                 .tint(.holoToolAction)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
                 .padding()
                 .holoContentFittedSheet(navigationBar: true)
             }

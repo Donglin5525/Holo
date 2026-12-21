@@ -300,7 +300,7 @@ struct AccountDetailView: View {
                     displayedComponents: [.date]
                 )
                 .datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
                 .padding(.horizontal, HoloSpacing.lg)
                 .navigationTitle("复制到")
                 #if canImport(UIKit)
@@ -1545,7 +1545,7 @@ private extension AccountDetailView {
             NavigationStack {
                 DatePicker("", selection: $copyTargetDate, displayedComponents: [.date])
                     .datePickerStyle(.graphical)
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    .environment(\.locale, SeedLanguage.current.displayLocale)
                     .padding(.horizontal, HoloSpacing.lg)
                     .navigationTitle("复制到")
                     // Mac：纸本弹层头（✕ = 原「取消」，右侧「确认」）

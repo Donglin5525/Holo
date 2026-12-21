@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		8009B892B812A730EFFF7E78 /* TaskReminderDateSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D11879EA717F38D582423A01 /* TaskReminderDateSyncTests.swift */; };
 		0009867F6020999D115D66EB /* HoloLegacyMemoryStoreRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E45E5C115F57CB16E57702 /* HoloLegacyMemoryStoreRegressionTests.swift */; };
 		007279FB79A9BDA313BEACF5 /* Services/VisionCaptureContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61EF85EA0E5B251D3746A73 /* Services/VisionCaptureContractTests.swift */; };
 		00A6191A071E059E7CC7FBE8 /* Services/AI/LocalIntentFastPathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98784872D6B76183B8BD352A /* Services/AI/LocalIntentFastPathTests.swift */; };
@@ -224,6 +223,7 @@
 		7D89A2C742C34B9589F5338D /* ChatMessageRepositoryCacheRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D89A2C842C34B9589F5338D /* ChatMessageRepositoryCacheRecoveryTests.swift */; };
 		7D89B1F145C35A01A1E5338E /* ChatMessageContinuationLineageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D89B1F245C35A01A1E5338E /* ChatMessageContinuationLineageTests.swift */; };
 		7FB1A441BC43259A4CC0186C /* HoloMemoryQualityMetricsStandaloneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA18CA468ECF7AC6A1458EE2 /* HoloMemoryQualityMetricsStandaloneTests.swift */; };
+		8009B892B812A730EFFF7E78 /* TaskReminderDateSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D11879EA717F38D582423A01 /* TaskReminderDateSyncTests.swift */; };
 		803D0D877989B00946354154 /* TopicRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B397200946247EE53DCAA42 /* TopicRepositoryTests.swift */; };
 		805C161C83908F103AD3D220 /* HoloAgentResponseParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53D13BB9A969837DFE63D4C0 /* HoloAgentResponseParserTests.swift */; };
 		82266AD72C24B0348ED065FE /* Models/GoalThirdBatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D90A936686E2D36D173728 /* Models/GoalThirdBatchTests.swift */; };
@@ -698,7 +698,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		D11879EA717F38D582423A01 /* TaskReminderDateSyncTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TaskReminderDateSyncTests.swift; sourceTree = "<group>"; };
 		01D12F979B323B1B7D656B4D /* HoloMemoryConsumerPolicyIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryConsumerPolicyIntegrationTests.swift; sourceTree = "<group>"; };
 		01D1CD88D4AF51CCA9C5425C /* HoloConversationToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloConversationToolTests.swift; sourceTree = "<group>"; };
 		03A4297911D7E65E8614741C /* Services/AI/PersonalContext/ContextPlanStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/PersonalContext/ContextPlanStandaloneTests.swift; sourceTree = "<group>"; };
@@ -1232,6 +1231,7 @@
 		CTORGA000000000000000A2 /* ThoughtOrganizationContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThoughtOrganizationContractTests.swift; sourceTree = "<group>"; };
 		D10A26012026121300000002 /* HoloStrongReminderLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoloStrongReminderLiveActivity.swift; sourceTree = "<group>"; };
 		D10A26012026121300000004 /* StrongReminderAlarmMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StrongReminderAlarmMetadata.swift; path = Holo/Services/Notifications/StrongReminderAlarmMetadata.swift; sourceTree = "<group>"; };
+		D11879EA717F38D582423A01 /* TaskReminderDateSyncTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TaskReminderDateSyncTests.swift; sourceTree = "<group>"; };
 		D1A1000000000000000000E2 /* DiscoveryTopicServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiscoveryTopicServiceTests.swift; sourceTree = "<group>"; };
 		D1A1000000000000000000E4 /* DiscoveryInsightBuilderTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiscoveryInsightBuilderTests.swift; sourceTree = "<group>"; };
 		D1A1000000000000000000E6 /* DiscoveryInsightContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DiscoveryInsightContractTests.swift; sourceTree = "<group>"; };
@@ -1364,7 +1364,6 @@
 				HoloApp.swift,
 				LaunchScreen.storyboard,
 				LaunchScreenV2.storyboard,
-				Localizable.xcstrings,
 				Preview/DailyKanbanIconPreview.swift,
 				PrivacyInfo.xcprivacy,
 				"Resources/ThoughtFonts/hand-OFL.txt",
@@ -2579,7 +2578,6 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				"zh-Hans",
-				"zh-Hant",
 				en,
 				Base,
 			);

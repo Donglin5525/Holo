@@ -96,7 +96,7 @@ struct HoloTimeStepper: View {
             .datePickerStyle(.wheel)
             #endif
             .labelsHidden()
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, SeedLanguage.current.displayLocale)
 
             Button("完成") {
                 showPickerSheet = false
