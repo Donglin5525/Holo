@@ -488,4 +488,67 @@ final class HoloProductAnalyticsTests: XCTestCase {
     func testDiagnosticReportKindContractMatchesBackendWhitelist() {
         XCTAssertEqual(Set(HoloDiagnosticReportKind.allCases.map(\.rawValue)), ["crash", "hang"])
     }
+
+    // MARK: - 上传节奏器（2026-12-21 后端深度排查 5.1：埋点 429）
+
+    /// 滚动一分钟预算：默认 8 次（服务端分钟限额 10，留 2 次余量），用尽后必须等旧请求滑出窗口
+    func testUploadPacerCapsRequestsPerRollingMinute() {
+        var pacer = HoloAnalyticsUploadPacer()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        for second in 0..<8 {
+            XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(TimeInterval(second))), "第 \(second + 1) 次应放行")
+        }
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(8)), "第 9 次超出预算")
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(59)), "窗口内一直不放行")
+        // 第 1 次请求（t0）滑出 60 秒窗口后才有新名额
+        XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(60.5)), "t0 滑出 → 1 个新名额")
+        // 第 2 次请求（t0+1）也滑出 → 再得 1 个名额
+        XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(61)), "t0+1 滑出 → 再 1 个名额")
+        // 窗口内已满 8 个（t0+2…t0+7、60.5、61）→ 不放行
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(61.5)), "窗口内重新满额")
+    }
+
+    /// 模拟线上形态：积压 20 批 + 4 批诊断，同一分钟内连续两次前台化 → 修后只发 8 次，不再撞服务端 10 次限额
+    func testUploadPacerSimulatesBacklogWithRepeatedForegrounding() {
+        var pacer = HoloAnalyticsUploadPacer()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var sent = 0
+        for _ in 0..<2 {           // 两次前台化各触发一轮冲刷
+            for _ in 0..<14 {      // 每轮最多 4 诊断 + 10 事件
+                if pacer.tryAcquire(now: t0.addingTimeInterval(TimeInterval(sent))) { sent += 1 }
+            }
+        }
+        XCTAssertEqual(sent, 8, "一分钟内最多发预算内的次数")
+    }
+
+    /// 429 冷却：分钟限额冷却 60 秒；冷却期结束自动恢复
+    func testUploadPacerCooldownAfterRateLimit() {
+        var pacer = HoloAnalyticsUploadPacer()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(pacer.tryAcquire(now: t0))
+        pacer.noteRateLimited(now: t0, dailyLimit: false)
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(59)), "冷却期内不再发")
+        XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(61)), "冷却结束后恢复")
+        XCTAssertEqual(pacer.requestTimes.count, 1, "冷却清空旧计数，恢复后从新窗口重新累计")
+    }
+
+    /// 日限额 429：冷却 15 分钟（不是一分钟一撞）
+    func testUploadPacerDailyLimitCooldownIsLonger() {
+        var pacer = HoloAnalyticsUploadPacer()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        pacer.noteRateLimited(now: t0, dailyLimit: true)
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(14 * 60)))
+        XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(15 * 60 + 1)))
+    }
+
+    /// 429 识别：rateLimited / thoughtRateLimited / HTTP 429 都算；网络错误与 5xx 不算
+    func testUploadRateLimitDetection() {
+        XCTAssertTrue(HoloProductAnalytics.isUploadRateLimit(.rateLimited(nil)))
+        XCTAssertTrue(HoloProductAnalytics.isUploadRateLimit(.thoughtRateLimited(code: "RATE_LIMITED", reason: nil, scope: nil, resetAt: nil, message: nil)))
+        XCTAssertTrue(HoloProductAnalytics.isUploadRateLimit(.httpError(statusCode: 429, message: "x")))
+        XCTAssertTrue(HoloProductAnalytics.isUploadRateLimit(.backendError(statusCode: 429, code: "DAILY_RATE_LIMITED", message: "x", requestId: nil)))
+        XCTAssertFalse(HoloProductAnalytics.isUploadRateLimit(.networkUnavailable))
+        XCTAssertFalse(HoloProductAnalytics.isUploadRateLimit(.backendError(statusCode: 503, code: "MODEL_UNAVAILABLE", message: "x", requestId: nil)))
+        XCTAssertFalse(HoloProductAnalytics.isUploadRateLimit(.httpError(statusCode: 400, message: "x")))
+    }
 }

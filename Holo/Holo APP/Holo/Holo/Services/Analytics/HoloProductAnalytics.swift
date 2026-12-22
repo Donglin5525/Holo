@@ -431,6 +431,12 @@ nonisolated final class HoloProductAnalytics {
     private let maxBatchSize = 100
     /// 单次 flush 最多 10 批：极端积压（换机/长期关开关后恢复）不阻塞前台化链路
     private let maxBatchesPerFlush = 10
+    /// 上传节奏器（2026-12-21 后端深度排查 5.1）：服务端对埋点与崩溃诊断共用
+    /// 「每设备每分钟 10 次、每天 500 次」的额度；冷启动 / 前后台切换 / 每 5 分钟循环各自触发
+    /// 整轮冲刷（单轮最多 14 次请求），有积压时同一分钟内很容易超过 10 次被 429。
+    /// 这里在客户端做滚动一分钟的请求预算（默认 8 次，留 2 次余量），诊断排在事件之前；
+    /// 收到 429 后整轮停止并进入冷却，而不是每次前台化都再撞一次。队列照旧保留，不丢数据。
+    private let uploadPacer = OSAllocatedUnfairLock(initialState: HoloAnalyticsUploadPacer())
     private let firstLaunchDefaultsKey = "holo.analytics.firstLaunchDone"
 
     init(
@@ -695,12 +701,35 @@ nonisolated final class HoloProductAnalytics {
         foregroundFlushTask = nil
     }
 
+    /// 取一次上传名额：滚动一分钟预算用尽或处于 429 冷却期 → false（本轮到此为止，数据保留）
+    private func acquireUploadSlot() -> Bool {
+        uploadPacer.withLock { $0.tryAcquire(now: Date()) }
+    }
+
+    /// 收到 429：进入冷却。日限额（DAILY_RATE_LIMITED）冷却更久，分钟限额一分钟后再续。
+    private func noteUploadRateLimited(_ error: APIError) {
+        let daily: Bool
+        if case .backendError(_, let code, _, _) = error, code == "DAILY_RATE_LIMITED" { daily = true } else { daily = false }
+        uploadPacer.withLock { $0.noteRateLimited(now: Date(), dailyLimit: daily) }
+    }
+
+    /// 是否为「被服务端限流」（rateLimited / HTTP 429）。静态纯函数，便于单测直接断言。
+    static func isUploadRateLimit(_ error: APIError) -> Bool {
+        switch error {
+        case .rateLimited, .thoughtRateLimited: return true
+        case .httpError(let statusCode, _), .backendError(let statusCode, _, _, _): return statusCode == 429
+        default: return false
+        }
+    }
+
     /// 增量上报（冷启动/前台化/进后台调用）；无新事件/失败均静默，下次再试。
     func uploadIfNeeded() async {
         guard Self.isCollecting else { return }
         // 诊断报告先于事件补报：上一次崩溃的报告是这批数据里最要紧的一份
         await uploadPendingDiagnosticsIfNeeded()
+        guard Self.isCollecting else { return }
         for _ in 0..<maxBatchesPerFlush {
+            guard acquireUploadSlot() else { return }
             let batch = await queue.prefix(maxBatchSize)
             guard !batch.isEmpty else { return }
 
@@ -730,8 +759,13 @@ nonisolated final class HoloProductAnalytics {
                     await trackFlushFailureOnce(reason: "4xx", dropped: dropped.count)
                     if dropped.count < batch.count { continue }
                 } else {
-                    logger.error("埋点上报失败（下次前台化重试）：\(String(describing: error), privacy: .public)")
-                    await trackFlushFailureOnce(reason: "network", dropped: 0)
+                    if Self.isUploadRateLimit(error) {
+                        noteUploadRateLimited(error)
+                        logger.info("埋点上报被限流，进入冷却后重试")
+                    } else {
+                        logger.error("埋点上报失败（下次前台化重试）：\(String(describing: error), privacy: .public)")
+                    }
+                    await trackFlushFailureOnce(reason: Self.isUploadRateLimit(error) ? "rate_limited" : "network", dropped: 0)
                 }
                 return
             } catch {
@@ -827,6 +861,7 @@ nonisolated final class HoloProductAnalytics {
     func uploadPendingDiagnosticsIfNeeded() async {
         guard Self.isCollecting else { return }
         for _ in 0..<4 {
+            guard acquireUploadSlot() else { return }
             let batch = Self.diagnosticStore.prefix(maxDiagnosticBatchSize)
             guard !batch.isEmpty else { return }
 
@@ -847,7 +882,12 @@ nonisolated final class HoloProductAnalytics {
                     Self.diagnosticStore.remove(ids: Set(batch.map(\.id)))
                     logger.error("诊断报告被 4xx 拒绝，丢弃本批：\(error.errorDescription ?? "", privacy: .public)")
                 } else {
-                    logger.error("诊断报告上报失败（下次冲刷重试）：\(String(describing: error), privacy: .public)")
+                    if Self.isUploadRateLimit(error) {
+                        noteUploadRateLimited(error)
+                        logger.info("诊断报告上报被限流，进入冷却后重试")
+                    } else {
+                        logger.error("诊断报告上报失败（下次冲刷重试）：\(String(describing: error), privacy: .public)")
+                    }
                 }
                 return
             } catch {
@@ -928,5 +968,47 @@ nonisolated final class HoloProductAnalytics {
         let ok: Bool
         let accepted: Int?
         let disabled: Bool?
+    }
+}
+
+// MARK: - 上传节奏器（2026-12-21 后端深度排查 5.1）
+
+/// 埋点与崩溃诊断上传共用的客户端节奏器（纯逻辑，便于单测）。
+/// - 滚动 `window` 秒内最多 `maxRequestsPerWindow` 次请求（服务端分钟限额 10，默认留 2 次余量）；
+/// - 收到 429 后进入冷却：分钟限额冷却 `rateLimitCooldown`，日限额（dailyLimit）冷却 `dailyLimitCooldown`；
+/// - 冷却期内与预算用尽时 `tryAcquire` 返回 false，调用方本轮停止，数据留在队列里下次再传。
+struct HoloAnalyticsUploadPacer: Equatable {
+    var maxRequestsPerWindow: Int
+    var window: TimeInterval
+    var rateLimitCooldown: TimeInterval
+    var dailyLimitCooldown: TimeInterval
+    private(set) var requestTimes: [Date] = []
+    private(set) var blockedUntil: Date?
+
+    init(
+        maxRequestsPerWindow: Int = 8,
+        window: TimeInterval = 60,
+        rateLimitCooldown: TimeInterval = 60,
+        dailyLimitCooldown: TimeInterval = 15 * 60
+    ) {
+        self.maxRequestsPerWindow = maxRequestsPerWindow
+        self.window = window
+        self.rateLimitCooldown = rateLimitCooldown
+        self.dailyLimitCooldown = dailyLimitCooldown
+        requestTimes = []
+        blockedUntil = nil
+    }
+
+    mutating func tryAcquire(now: Date) -> Bool {
+        requestTimes.removeAll { now.timeIntervalSince($0) >= window }
+        if let blockedUntil, now < blockedUntil { return false }
+        guard requestTimes.count < maxRequestsPerWindow else { return false }
+        requestTimes.append(now)
+        return true
+    }
+
+    mutating func noteRateLimited(now: Date, dailyLimit: Bool) {
+        blockedUntil = now.addingTimeInterval(dailyLimit ? dailyLimitCooldown : rateLimitCooldown)
+        requestTimes.removeAll()
     }
 }
