@@ -95,6 +95,8 @@ export function publicMessage(code) {
     UNKNOWN_PURPOSE: "请求的 AI 功能暂不可用",
 
     // 频率限制
+    // 想法按需洞察 / 主题摘要 / 脉络核对：服务端自己的业务截止（不是客户端取消，也不是 5xx）
+    THOUGHT_DEADLINE_EXCEEDED: "这次生成用时过长，请稍后重试",
     RATE_LIMITED: "今天的 AI 使用次数已达上限，稍后再试",
     REPORT_RATE_LIMITED: "举报提交过于频繁，请稍后再试",
     QUOTA_EXCEEDED: "当前会员额度已用完",
@@ -175,4 +177,16 @@ export function publicMessage(code) {
   };
 
   return messages[code] ?? "服务暂时不可用，请稍后重试";
+}
+
+/**
+ * 想法按需洞察 / 主题摘要 / 脉络核对：服务端自己的业务截止（适配器按 timeoutMs 中止，
+ * 调用日志记 UPSTREAM_TIMEOUT）在 HTTP 层表达为 408 THOUGHT_DEADLINE_EXCEEDED，而不是 5xx。
+ * 原因：这三个接口的 iOS 客户端默认「遇到 5xx 自动重试」，截止本来就是因为太慢，再重试只会
+ * 每次都再撞一遍截止、每次都是新的付费调用（2026-12-21 执行包 E 对抗审查发现）。4xx 不触发重试。
+ * 只转换截止类错误；其余错误原样抛出。
+ */
+export function toThoughtDeadlineExceeded(error) {
+  if (error?.code !== "UPSTREAM_TIMEOUT") return error;
+  return new GatewayError("THOUGHT_DEADLINE_EXCEEDED", "Server deadline exceeded", 408, { reason: "deadline" });
 }

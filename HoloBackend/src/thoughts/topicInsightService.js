@@ -1,4 +1,4 @@
-import { GatewayError } from "../errors.js";
+import { GatewayError, toThoughtDeadlineExceeded } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
 import { completionReplayKey } from "../usage/completionReplayCache.js";
 import {
@@ -25,19 +25,6 @@ import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
  * 2026-12-19 B2 请求治理：模型通道先于预算预留解析（通道缺失不再留悬挂预留）；
  * 一次任务只结算一次；空请求体按 400 拒绝而不是 500。
  */
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
 
 function normalizeUpstreamUsage(usage) {
   const input = Number(usage?.prompt_tokens);
@@ -114,23 +101,25 @@ export function createThoughtTopicInsightService({
       });
     }
 
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const clearDeadline = () => clearTimeout(deadlineTimer);
-    const signal = completionReplayCache
-      ? deadlineController.signal
-      : combineSignals([clientSignal, deadlineController.signal]);
+    // 客户端断开与服务端业务截止分开表达（2026-12-21 执行包 E · 5.2）：此前把两者合成一个信号
+    // 传给供应商，截止一到就被适配器归类为「客户端断开」（CLIENT_ABORTED / 499），线上分不清
+    // 「用户退出了页面」还是「服务端自己到点停了」。现在 clientSignal 只放真正的客户端断开；
+    // 截止走适配器自己的 timeoutMs（到点归 UPSTREAM_TIMEOUT / 504）。
+    // 接入断线重放缓存时，上游不因客户端切后台而中断，算完后存入重放缓存（客户端重试同内容直接命中）。
+    const upstreamClientSignal = completionReplayCache ? undefined : (clientSignal ?? undefined);
+    const startedAtMs = Date.now();
+    const remainingDeadlineMs = () => Math.max(moduleConfig.deadlineMs - (Date.now() - startedAtMs), 1);
 
     let settled = false;
     const finalize = (status, actualMicro) => {
       // 一次任务只结算一次：任何路径重复调用都直接返回
       if (settled) return;
       settled = true;
+      // 带上本次尝试的句柄：迟到的旧尝试、重复结算、主体不符都在存储层被拒且不动账
       budgetStore.settleOperation({
-        operationId: parsed.operationId,
-        estimateMicro,
-        actualMicro: actualMicro ?? estimateMicro,
+        handle: beginResult.handle,
         status,
+        actualMicro: actualMicro ?? undefined,
       });
     };
 
@@ -150,7 +139,6 @@ export function createThoughtTopicInsightService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearDeadline();
           return {
             schemaVersion: parsed.schemaVersion,
             operationId: parsed.operationId,
@@ -162,7 +150,6 @@ export function createThoughtTopicInsightService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearDeadline();
         throw error;
       }
     }
@@ -194,7 +181,8 @@ export function createThoughtTopicInsightService({
         maxTokens: route.maxTokens,
         responseFormat: { type: "json_object" },
         reasoningEffort: route.reasoningEffort,
-        clientSignal: signal,
+        clientSignal: upstreamClientSignal,
+        timeoutMs: remainingDeadlineMs(),
       };
       if (config.aiCallLogs.enabled) {
         logId = adminLogStore.startAiCall({
@@ -301,11 +289,9 @@ export function createThoughtTopicInsightService({
         committedMicro += estimateMicro; // usage 丢失按预留上界计
       }
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearDeadline();
-      throw error;
+      throw toThoughtDeadlineExceeded(error);
     }
 
-    clearDeadline();
     if (replaySource === "upstream") {
       usageTotal.inputTokens += usage.inputTokens;
       usageTotal.outputTokens += usage.outputTokens;

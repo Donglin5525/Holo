@@ -130,8 +130,9 @@ export function createAdminLogStore(options = {}) {
       insertLog: db.prepare(`
         INSERT INTO ai_call_logs (device_id, call_type, purpose, provider, model, is_stream,
           prompt_type, prompt_version, request_summary, response_summary,
-          redaction_applied, content_capture_enabled, asr_file_type, asr_result_length, session_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          redaction_applied, content_capture_enabled, asr_file_type, asr_result_length, session_id,
+          candidate_count, schema_version)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `),
       updateLog: db.prepare(`
         UPDATE ai_call_logs SET
@@ -215,6 +216,8 @@ export function createAdminLogStore(options = {}) {
         const requestSummary = capture
           ? truncateText(redactText(JSON.stringify(input.request)), CONTENT_CAPTURE_MAX_CHARS)
           : null;
+        // 想法语义关联的候选规模与协议版本（迁移 #39）：白名单内的整数元数据，落独立列供聚合定位
+        const safeMeta = capture ? null : projectRequestMeta(input.request);
         const result = s.insertLog.run(
           input.deviceId,
           callType,
@@ -231,7 +234,9 @@ export function createAdminLogStore(options = {}) {
           entry.asrFileType,
           null, // asr_result_length — 调用完成后填充
           // 会话关联键（2026-10-19 前后端链路打通）：与 product_events / request_logs 同列对齐
-          input.sessionId ?? null
+          input.sessionId ?? null,
+          Number.isSafeInteger(safeMeta?.candidateCount) ? safeMeta.candidateCount : null,
+          Number.isSafeInteger(safeMeta?.schemaVersion) ? safeMeta.schemaVersion : null,
         );
         entry._rowId = result.lastInsertRowid;
         pending.set(id, {

@@ -5,6 +5,28 @@ import { completionReplayKey } from "../usage/completionReplayCache.js";
 import { validateRelateRequest, validateRelateModelOutput } from "./semanticRelateSchema.js";
 import { parseModelJSON } from "./organizeSchema.js";
 import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
+import { resolveRelateMaxTokens } from "./semanticRelateOutputBudget.js";
+
+/**
+ * 模型输出不合格的原因细分（2026-12-21 执行包 A · 3.1）。
+ * 此前所有解析失败都折叠成 not_object，86 次「恰好 1400 token」的线上失败无法判断是截断还是结构错。
+ * 分类口径（互斥，按序判定）：
+ *   output_truncated   模型明确报告 finish_reason=length（输出被上限截断）
+ *   output_at_limit    结束原因未知，但输出 token 数触顶（极可能截断）
+ *   invalid_json       未触顶，且不是合法 JSON（排除截断后的结构错）
+ *   not_object         合法 JSON 但不是对象（数组/标量）
+ *   其余                校验器的受控原因（decisions_missing / candidate_ref_not_allowed / quote_not_verbatim …）
+ */
+export function classifyRelateFailure(validated, { finishReason, outputTokens, maxTokens, parsedOutput }) {
+  if (!validated?.malformed) return null;
+  if (finishReason === "length") return "output_truncated";
+  if (validated.reason !== "not_object") return validated.reason;
+  if (parsedOutput !== null && parsedOutput !== undefined) return "not_object";
+  if (Number.isFinite(outputTokens) && Number.isFinite(maxTokens) && maxTokens > 0 && outputTokens >= maxTokens) {
+    return "output_at_limit";
+  }
+  return "invalid_json";
+}
 
 /**
  * 想法语义关联 V3 编排服务（主方案 §9.2 步骤 7 / §16.2）。
@@ -22,19 +44,6 @@ import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
  */
 
 export const THOUGHT_SEMANTIC_RELATE_POLICY_VERSION = "thought_semantic_v3.0";
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
 
 function normalizeUpstreamUsage(usage) {
   const input = Number(usage?.prompt_tokens);
@@ -122,10 +131,18 @@ export function createThoughtSemanticRelateService({
       + parsed.candidates.reduce((sum, c) => sum + c.title.length + (c.summary?.length ?? 0)
         + (c.definition?.length ?? 0)
         + c.representatives.reduce((s, r) => s + r.text.length, 0), 0);
-    // 预留上界按实际路由的输出上限取（2026-10-30 审计 D5：此前写死回落值 512，实际路由 1400，偏松）
+    // 输出上限按候选数有界解析（schema 1 零变化；schema ≥2 在路由上限与硬顶之间按候选数放宽）
+    const outputBudget = resolveRelateMaxTokens({
+      routeMaxTokens: route.maxTokens,
+      candidateCount: parsed.candidates.length,
+      schemaVersion: parsed.schemaVersion,
+      budget: moduleConfig.outputBudget,
+    });
+    const maxTokens = outputBudget.maxTokens;
+    // 预留上界按本次实际使用的输出上限取（2026-10-30 审计 D5：此前写死回落值 512，实际路由 1400，偏松）
     const estimateMicro = costMicroForUsage(
       Math.ceil(estimateInputChars * 0.75) + 600,
-      route.maxTokens ?? 512,
+      maxTokens,
       moduleConfig.pricing,
     );
 
@@ -146,25 +163,26 @@ export function createThoughtSemanticRelateService({
       });
     }
 
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const clearDeadline = () => clearTimeout(deadlineTimer);
-    // 接入断线重放缓存时，上游只受服务端 deadline 约束，不因客户端切后台 499 中断，
-    // 算完后存入短期重放缓存，客户端重试同内容直接命中（与 completionReplayCache 口径一致）。
-    const signal = completionReplayCache
-      ? deadlineController.signal
-      : combineSignals([clientSignal, deadlineController.signal]);
+    // 客户端断开与服务端业务截止分开表达（2026-12-21 执行包 E · 5.2）：此前把两者合成一个信号
+    // 传给供应商，截止一到就被适配器归类为「客户端断开」（CLIENT_ABORTED / 499），线上分不清
+    // 「用户退出了页面」还是「服务端自己到点停了」。现在 clientSignal 只放真正的客户端断开；
+    // 截止走适配器自己的 timeoutMs（到点归 UPSTREAM_TIMEOUT / 504）。
+    // 接入断线重放缓存时，上游不因客户端切后台而中断，算完后存入重放缓存（客户端重试同内容直接命中）。
+    const upstreamClientSignal = completionReplayCache ? undefined : (clientSignal ?? undefined);
+    const startedAtMs = Date.now();
+    const remainingDeadlineMs = () => Math.max(moduleConfig.deadlineMs - (Date.now() - startedAtMs), 1);
 
+    const budgetHandle = beginResult.handle;
     let settled = false;
     const finalize = (status, actualMicro) => {
       // 一次任务只结算一次：任何路径重复调用都直接返回
       if (settled) return;
       settled = true;
+      // 带上本次尝试的句柄：迟到的旧尝试、重复结算、主体不符都在存储层被拒且不动账
       budgetStore.settleOperation({
-        operationId: parsed.operationId,
-        estimateMicro,
-        actualMicro: actualMicro ?? estimateMicro,
+        handle: budgetHandle,
         status,
+        actualMicro: actualMicro ?? undefined,
       });
     };
 
@@ -181,7 +199,6 @@ export function createThoughtSemanticRelateService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearDeadline();
           return {
             schemaVersion: parsed.schemaVersion,
             operationId: parsed.operationId,
@@ -194,7 +211,6 @@ export function createThoughtSemanticRelateService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearDeadline();
         throw error;
       }
     }
@@ -227,10 +243,11 @@ export function createThoughtSemanticRelateService({
         stream: false,
         model: route.model,
         temperature: route.temperature,
-        maxTokens: route.maxTokens,
+        maxTokens,
         responseFormat: { type: "json_object" },
         reasoningEffort: route.reasoningEffort,
-        clientSignal: signal,
+        clientSignal: upstreamClientSignal,
+        timeoutMs: remainingDeadlineMs(),
       };
       // Prompt 版本从实际 registry 读取（2026-11-16 方案 §4 A2：日志不得写死一个误导版本）
       if (captureLogs) {
@@ -242,25 +259,42 @@ export function createThoughtSemanticRelateService({
           promptType: promptPurpose,
           promptVersion: serverPrompt.promptVersion,
           stream: false,
-          request: { contentLength: userContent.length, responseFormat: "json_object" },
+          // 只记元数据：输入长度、本次输出上限、候选数与分桶、协议版本（无任何用户内容）
+          request: {
+            contentLength: userContent.length,
+            responseFormat: "json_object",
+            maxTokens,
+            candidateCount: parsed.candidates.length,
+            schemaVersion: parsed.schemaVersion,
+          },
         });
       }
 
       const executeUpstream = async () => {
         const result = await provider.complete(upstreamRequest);
-        const content = result?.choices?.[0]?.message?.content;
+        const choice = result?.choices?.[0];
+        const content = choice?.message?.content;
+        // 结束原因在消费响应体之前取出：校验失败时它决定「截断」还是「结构错」
+        const finishReason = choice?.finish_reason ?? null;
         const upstreamUsage = normalizeUpstreamUsage(result?.usage);
         if (typeof content !== "string" || content.trim().length === 0) {
-          throw new GatewayError("EMPTY_MODEL_RESPONSE", "Relate returned no content", 502);
+          const empty = new GatewayError("EMPTY_MODEL_RESPONSE", "Relate returned no content", 502);
+          empty.upstreamUsage = upstreamUsage;
+          throw empty;
         }
-        const validated = validateRelateModelOutput(parseModelJSON(content), parsed);
+        const parsedOutput = parseModelJSON(content);
+        const validated = validateRelateModelOutput(parsedOutput, parsed);
         if (validated.malformed) {
+          const failureClass = classifyRelateFailure(validated, {
+            finishReason, outputTokens: upstreamUsage.outputTokens, maxTokens, parsedOutput,
+          });
           const err = new GatewayError(
             "MODEL_OUTPUT_INVALID",
             `Relate output malformed: ${validated.reason}`,
             502,
           );
           err.malformedReason = validated.reason;
+          err.failureClass = failureClass;
           err.upstreamUsage = upstreamUsage;
           throw err;
         }
@@ -268,7 +302,7 @@ export function createThoughtSemanticRelateService({
           decisions: validated.decisions,
           rawUsage: result?.usage ?? null,
           upstreamUsage,
-          finishReason: result?.choices?.[0]?.finish_reason ?? null,
+          finishReason,
         };
       };
 
@@ -309,7 +343,11 @@ export function createThoughtSemanticRelateService({
         if (error?.code === "MODEL_OUTPUT_INVALID" && error?.malformedReason) {
           adminLogStore.finishAiCall(logId, {
             status: "error",
-            error: { code: `MODEL_OUTPUT_INVALID/${error.malformedReason}`, status: 502 },
+            // 受控分类进错误码：截断 / 触顶 / 非法 JSON / 非对象 / 校验器原因（均无用户内容）
+            error: {
+              code: `MODEL_OUTPUT_INVALID/${error.failureClass ?? error.malformedReason}`,
+              status: 502,
+            },
             usage: error.upstreamUsage
               ? {
                   prompt_tokens: error.upstreamUsage.inputTokens,
@@ -318,11 +356,15 @@ export function createThoughtSemanticRelateService({
               : null,
           });
         } else {
+          // 空输出：同样带上已发生的用量（此前失败分支丢失实际用量）
           adminLogStore.finishAiCall(logId, {
             status: "error",
             error: error instanceof GatewayError
-              ? { code: error.code, status: error.status }
+              ? { code: error.code, status: error.status, ...(error.failureClass ? { failureClass: error.failureClass } : {}) }
               : { code: "UPSTREAM_ERROR" },
+            usage: error?.upstreamUsage
+              ? { prompt_tokens: error.upstreamUsage.inputTokens, completion_tokens: error.upstreamUsage.outputTokens }
+              : null,
           });
         }
       }
@@ -338,11 +380,9 @@ export function createThoughtSemanticRelateService({
         committedMicro += estimateMicro; // usage 丢失按预留上界计
       }
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearDeadline();
       throw error;
     }
 
-    clearDeadline();
     if (replaySource === "upstream") {
       usageTotal.inputTokens += usage.inputTokens;
       usageTotal.outputTokens += usage.outputTokens;

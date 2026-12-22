@@ -16,7 +16,7 @@ import { injectServerPrompt, injectPromptTypeMessages } from "../prompts/serverP
 import { getPrompt } from "../prompts/promptRegistry.js";
 import { generateDeepReport, DeepReportError } from "./deepReport/engine.js";
 import { insightMaxTokensFor } from "../config.js";
-import { checkInsightOutput } from "./insightOutputValidator.js";
+import { checkInsightOutput, insightRepairInstruction, healthDataAvailable } from "./insightOutputValidator.js";
 import { backgroundSubject } from "../usage/backgroundCostGuard.js";
 import { validateAgentLoopContent } from "../agentResponseValidator.js";
 import { GatewayError, describeError } from "../errors.js";
@@ -51,6 +51,18 @@ const MAX_RATE_LIMIT_WAIT_MS = 30_000;
 /** 请求超时属于「已发出、结果不明」：最多补发 1 次，避免重复计费被重试放大 */
 const MAX_TIMEOUT_RETRIES = 1;
 /**
+ * 周期回放的任务级总时间预算（2026-12-21 执行包 B2）：从本次执行起算，覆盖所有模型调用、
+ * 退避与校验；到点即以明确失败收尾并释放额度。线上两次失败都是「首次 52 秒返回后原样重发、
+ * 再两次 60 秒超时」共 173 秒。90 秒是待线上数据验证的实验起点，不是既有 SLA。
+ */
+const REPLAY_TOTAL_BUDGET_MS = 90_000;
+/** 修复轮附加的消息开头：只说明上一轮未通过，不回填模型原文 */
+const REPAIR_PREAMBLE = "上一次输出未通过格式校验，未保存。请基于同样的素材重新输出完整 JSON，不要解释。要求：";
+/** 给终态写入、额度提交/释放与推送留出的收尾时间 */
+const DEADLINE_RESERVE_MS = 8_000;
+/** 剩余不足这个数就不值得再发一次请求（发出去也多半读不完） */
+const DEADLINE_MIN_CALL_MS = 15_000;
+/**
  * 供应商请求上的 purpose：预算归属键而非业务用途——不在后台成本守卫的集合内，
  * 后台预算由执行器按每次真实尝试显式预留，避免与包装层双重计入。
  * 业务用途另由 logPurpose 表达（cloud_*）。
@@ -71,7 +83,7 @@ class TaskStopped extends Error {
   constructor(state) {
     super(`TASK_STOPPED_${String(state).toUpperCase()}`);
     this.name = "TaskStopped";
-    this.state = state; // cancelled | not_running | expired | aborted
+    this.state = state; // cancelled | not_running | expired | aborted | deadline
   }
 }
 
@@ -100,10 +112,13 @@ function raceAbort(promise, signal) {
     const onAbort = () => reject(new TaskStopped("aborted"));
     if (signal.aborted) {
       onAbort();
+      // 原请求已随 clientSignal 中止；迟到的结果/异常不得变成未处理 rejection
+      promise.then(() => {}, () => {});
       return;
     }
+    const settle = (fn) => (value) => { signal.removeEventListener("abort", onAbort); fn(value); };
     signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(resolve, reject);
+    promise.then(settle(resolve), settle(reject));
   });
 }
 
@@ -961,11 +976,14 @@ export function createCloudAnalysisExecutor({
   }
 
   /** 任务已失去资格就停下（取消/过期后不再为它付钱、不写结果）；返回当前任务行 */
-  function ensureLive(taskId, signal = null) {
+  function ensureLive(taskId, signal = null, generation = undefined) {
     if (signal?.aborted) throw new TaskStopped("aborted");
-    const state = taskState(taskId);
+    const row = taskStore.get(taskId);
+    const state = !row ? "cancelled" : (row.status !== "running" ? "not_running" : (row.expires_at_ms <= clock.now() ? "expired" : "live"));
     if (state !== "live") throw new TaskStopped(state);
-    return taskStore.get(taskId);
+    // 领取代次复核：租约失效被新代次接管后，旧执行者即使信号尚未被中止也不得再付费调用或写入
+    if (generation != null && row.claim_generation !== generation) throw new TaskStopped("not_running");
+    return row;
   }
 
   /** 消息文本总长度（字符数）：日志里只记这个数，不记内容 */
@@ -1044,6 +1062,13 @@ export function createCloudAnalysisExecutor({
       : decision;
   }
 
+  /** 任务级总预算下此刻还能给一次模型调用的毫秒数；无预算的任务返回 null。
+   *  deadline.at 已扣除收尾预留（且不超过任务到期），这里不再重复扣 */
+  function remainingCallMs(ctx) {
+    if (!ctx.deadline) return null;
+    return ctx.deadline.at - clock.now();
+  }
+
   /**
    * 执行一次逻辑模型调用（round = 第几轮逻辑调用）。每个真实尝试独立走完：
    * 任务资格检查 → 后台预算预留 → 记一行调用日志 → 发请求 → 按用量结算；
@@ -1056,7 +1081,12 @@ export function createCloudAnalysisExecutor({
     let timeoutRetries = 0;
 
     for (let attempt = 1; ; attempt += 1) {
-      ensureLive(ctx.taskId, ctx.signal);
+      ensureLive(ctx.taskId, ctx.signal, ctx.generation);
+      const remainingMs = remainingCallMs(ctx);
+      if (remainingMs !== null && remainingMs < ctx.deadline.minCallMs) {
+        // 任务到期前已不够一次最短调用（或执行预算用尽）：零外发，按到期收尾——销毁输入、释放额度
+        throw new TaskStopped(ensureLive(ctx.taskId, ctx.signal).expires_at_ms <= clock.now() + ctx.deadline.reserveMs ? "expired" : "deadline");
+      }
       if (attempt > providerRetries || (ctx.budget && !ctx.budget.take())) {
         throw lastError ?? new CloudTaskError("CLOUD_ATTEMPTS_EXHAUSTED", "模型调用次数已达上限");
       }
@@ -1103,7 +1133,10 @@ export function createCloudAnalysisExecutor({
           temperature: resolved.temperature,
           maxTokens: resolved.maxTokens,
           reasoningEffort: resolved.reasoningEffort,
-          ...(resolved.timeoutMs ? { timeoutMs: resolved.timeoutMs } : {}),
+          // 单次调用时限 = 路由时限与任务剩余时间取较小值；剩余时间覆盖到读完正文
+          ...(remainingMs !== null
+            ? { timeoutMs: Math.max(Math.min(resolved.timeoutMs ?? Infinity, remainingMs), 1) }
+            : (resolved.timeoutMs ? { timeoutMs: resolved.timeoutMs } : {})),
           ...(responseFormat ? { responseFormat } : {}),
           ...(ctx.signal ? { clientSignal: ctx.signal } : {}),
         }), ctx.signal);
@@ -1122,7 +1155,7 @@ export function createCloudAnalysisExecutor({
       if (!failure) {
         accumulateUsage(ctx, response);
         // 上游成功返回后、调用方写任何东西之前再查一次资格：租约失效的旧执行者不得继续往下写
-        ensureLive(ctx.taskId, ctx.signal);
+        ensureLive(ctx.taskId, ctx.signal, ctx.generation);
         return response;
       }
       // 被中止（关停 / 租约失效）不是上游失败：不重试，直接交给统一收尾
@@ -1130,17 +1163,28 @@ export function createCloudAnalysisExecutor({
 
       lastError = failure;
       const summary = failureSummary(failure);
-      const decision = capTimeoutRetry(retryDecision(failure, attempt), timeoutRetries);
+      let decision = capTimeoutRetry(retryDecision(failure, attempt), timeoutRetries);
+      // 任务级总预算内：超时 = 结果未知，不再盲发；等完退避剩余不够再发一次也不发
+      const remainingAfterMs = remainingCallMs(ctx);
+      if (decision.retry && remainingAfterMs !== null
+          && (decision.timeout || remainingAfterMs < decision.waitMs + ctx.deadline.minCallMs)) {
+        decision = { retry: false, waitMs: null, timeout: false };
+      }
       // 没有下一次机会（传输尝试或任务预算已用尽）就不等了，直接返回最后一次失败
       const canRetry = decision.retry && attempt < providerRetries && (!ctx.budget || ctx.budget.hasRoom());
       log(`调用失败 taskId=${ctx.taskId} purpose=${logPurpose} provider=${resolved.provider} model=${resolved.model} round=${round} attempt=${attempt} code=${summary.code} upstreamStatus=${summary.upstreamStatus ?? "-"} failureClass=${summary.failureClass ?? "-"} next=${canRetry ? "retry" : "stop"}`);
-      if (!canRetry) throw failure;
+      if (!canRetry) {
+        // 最后一次失败：任务此刻若已取消/过期/被接管，按中止收尾（不计失败、不写终态），
+        // 迟到的失败不得覆盖任务的真实状态
+        ensureLive(ctx.taskId, ctx.signal, ctx.generation);
+        throw failure;
+      }
 
       // 重发前：任务已被取消/过期，或等完这段退避任务就过期 → 不等不重发
-      const live = ensureLive(ctx.taskId, ctx.signal);
+      const live = ensureLive(ctx.taskId, ctx.signal, ctx.generation);
       if (live.expires_at_ms <= clock.now() + decision.waitMs) throw new TaskStopped("expired");
       await clock.sleep(decision.waitMs, ctx.signal);
-      ensureLive(ctx.taskId, ctx.signal);
+      ensureLive(ctx.taskId, ctx.signal, ctx.generation);
       if (decision.timeout) timeoutRetries += 1;
     }
   }
@@ -1180,7 +1224,7 @@ export function createCloudAnalysisExecutor({
     ctx.reservation = taskStore.transaction(() => {
       const entitlement = entitlementResolver.resolve(ctx.task.device_id, ctx.task.sharing_generation);
       ctx.quotaSubjectAtReserve = entitlement.usageSubjectId;
-      const row = ensureLive(ctx.taskId, ctx.signal);
+      const row = ensureLive(ctx.taskId, ctx.signal, ctx.generation);
       if (ctx.generation != null && row.claim_generation !== ctx.generation) throw new TaskStopped("not_running");
       const saved = taskStore.quotaIdentity?.(row);
       const evidence = quotaLedger.findByAction?.({ actionId, quotaType }) ?? [];
@@ -1234,7 +1278,7 @@ export function createCloudAnalysisExecutor({
    * 带代次的提交：租约过期后被重新领取的任务，旧执行者迟到也写不进结果。
    */
   function commitResult(ctx, result, { push = null, afterPersist = null } = {}) {
-    ensureLive(ctx.taskId, ctx.signal);
+    ensureLive(ctx.taskId, ctx.signal, ctx.generation);
     taskStore.transaction(() => {
       if (ctx.reservation && entitlementResolver.resolve(ctx.task.device_id, ctx.task.sharing_generation)
           .usageSubjectId !== ctx.quotaSubjectAtReserve) {
@@ -1321,6 +1365,12 @@ export function createCloudAnalysisExecutor({
       log(`任务中止 taskId=${ctx.taskId} state=${error.state}`);
       // 用户取消 → cancelled；执行中过期 → expired；被中止或已被别的代次接管 → discarded
       const name = error.state === "cancelled" ? "cancelled" : (error.state === "expired" ? "expired" : "discarded");
+      // 执行预算用尽（任务本身未到期）：以明确失败落库并释放额度，而不是留下一条永远等待的行
+      if (error.state === "deadline") {
+        taskStore.fail({ id: ctx.taskId, reason: `${ctx.failurePrefix}：本次生成用时过长，额度已退回，请稍后重试`, now: clock.now(), generation: ctx.generation ?? null });
+        note({ ...eventBase(ctx), name: "failed", reason: "REPLAY_DEADLINE_EXCEEDED", billingStatus: ctx.billing });
+        return "failed";
+      }
       note({ ...eventBase(ctx), name, reason: failureSummary(error).code, billingStatus: ctx.billing });
       return error.state === "not_running" ? (taskStore.get(ctx.taskId)?.status ?? "missing") : error.state;
     }
@@ -1348,6 +1398,9 @@ export function createCloudAnalysisExecutor({
    * - 结果只轻校验（非空文本 + 洞察结构），MemoryInsight 完整 schema 以 iOS 解析器为真相源
    */
   async function runPeriodReplay(ctx) {
+    ctx.describeFailure = (error) => (error instanceof CloudTaskError && error.code === "CLOUD_DEADLINE_EXCEEDED"
+      ? "本次生成用时过长，额度已退回，请稍后重试"
+      : null);
     const { taskId, task } = ctx;
     ctx.failurePrefix = "云端回放生成失败";
     const contextJSON = typeof task.snapshot === "string" ? task.snapshot.trim() : "";
@@ -1358,10 +1411,14 @@ export function createCloudAnalysisExecutor({
     // 输出预算按周期档位分档（口径见 config.insightMaxTokensFor）：
     // 素材里的 periodType 是分档依据（快照由 iOS 组装，字段可信）。
     let periodType = null;
+    let healthAvailable = false;
     try {
       const parsedContext = JSON.parse(contextJSON);
       replayProfileBrief = parsedContext?.profileBrief ?? null;
       periodType = parsedContext?.periodType ?? null;
+      // 健康素材是否可用：与提示词「健康全空不生成健康卡」同口径；无素材时的健康卡按编造拒绝
+      // 真实形态是对象 { kind, … }；只有 fullyAvailable / partiallyAvailable 才算有健康数据
+      healthAvailable = healthDataAvailable(parsedContext?.health);
     } catch {
       // 素材不是合法 JSON：按无档案、未知周期处理
     }
@@ -1392,28 +1449,57 @@ export function createCloudAnalysisExecutor({
     // 完成前先校验输出可用（2026-12-04 洞察可信度方案 M1）：不合格重试 1 次，
     // 仍不合格则失败 → 释放额度，用户不被扣、也不会拿到坏结果。
     // 每次调用前 callRoute 都会复查任务资格：修复轮之前被取消就不再付第二次钱。
+    // 任务级总预算：不得超过任务到期时间；每轮开始前、每次重发前都按剩余时间裁决
+    const taskRow = taskStore.get(taskId);
+    ctx.deadline = {
+      // 取执行预算与任务剩余时间的较小值，收尾时间只扣一次。临近到期、剩余不足一次最短调用的任务
+      // 零外发并以明确失败收尾（额度释放）——不强行延长期限去发一个读不完的请求
+      at: Math.min(
+        ctx.startedAt + REPLAY_TOTAL_BUDGET_MS - DEADLINE_RESERVE_MS,
+        (taskRow?.expires_at_ms ?? Infinity) - DEADLINE_RESERVE_MS,
+      ),
+      reserveMs: DEADLINE_RESERVE_MS,
+      minCallMs: DEADLINE_MIN_CALL_MS,
+    };
     let content = "";
     let verdict = { ok: false, reason: "empty" };
+    let requestMessages = replayRequestMessages;
     for (let round = 1; round <= REPLAY_OUTPUT_MAX_ATTEMPTS; round += 1) {
       recordReplayStep("deep_analysis", "running", round > 1 ? "正在优化回放表达" : null);
       const response = await callRoute({
         ctx,
         round,
-        messages: replayRequestMessages,
+        messages: requestMessages,
         routeRef: replayRoute,
         logPurpose: "cloud_period_replay",
       });
       content = response?.choices?.[0]?.message?.content ?? "";
       recordReplayStep("deep_analysis", "done");
       recordReplayStep("verify_facts", "running");
-      verdict = checkInsightOutput(content);
+      verdict = checkInsightOutput(content, { healthAvailable });
       if (verdict.ok) {
         content = verdict.output;
         recordReplayStep("verify_facts", "done", "回放内容与格式校验通过");
         note({ ...eventBase(ctx), name: "validated", stage: "cloud_period_replay" });
         break;
       }
-      log(`回放输出不可用 taskId=${taskId} round=${round} reason=${verdict.reason}`);
+      // 受控原因（不含模型原文）：首次输出为什么没有交付
+      note({
+        ...eventBase(ctx),
+        name: "rejected",
+        stage: "cloud_period_replay",
+        reason: verdict.detail ? `${verdict.reason}.${verdict.detail}` : verdict.reason,
+      });
+      // 只对明确可修的输出问题修复一次；修复消息带上白名单原因与结构要求，与首次请求不同。
+      // 剩余时间不够、或原因不可修（上游失败等）→ 不再付费调用。
+      const instruction = insightRepairInstruction(verdict);
+      const remainingMs = remainingCallMs(ctx);
+      if (!instruction || remainingMs < ctx.deadline.minCallMs) {
+        log(`回放输出不可用且不再修复 taskId=${taskId} round=${round} reason=${verdict.reason} detail=${verdict.detail ?? "-"} remainingMs=${remainingMs} repairable=${Boolean(instruction)}`);
+        break;
+      }
+      requestMessages = [...replayRequestMessages, { role: "user", content: REPAIR_PREAMBLE + instruction }];
+      log(`回放输出不可用 taskId=${taskId} round=${round} reason=${verdict.reason} detail=${verdict.detail ?? "-"} 进入一次修复`);
     }
     if (!verdict.ok) {
       throw new CloudTaskError(
@@ -1849,7 +1935,7 @@ export function createCloudAnalysisExecutor({
 
     for (let round = 1; round <= maxRounds; round += 1) {
       // 取消检查点：每轮调用模型前查一次资格（取消/过期后不再白烧剩余轮次，额度由统一收尾释放）
-      ensureLive(taskId, ctx.signal);
+      ensureLive(taskId, ctx.signal, ctx.generation);
       if (round > 1) {
         recordLoopStep("deep_analysis", "running", `正在进行第 ${round} 轮交叉分析`);
       }

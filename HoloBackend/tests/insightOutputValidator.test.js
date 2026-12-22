@@ -21,8 +21,8 @@ test("checkInsightOutput：空 / 非 JSON / 数组 / 缺字段 的失败原因�
   assert.deepEqual(checkInsightOutput(null), { ok: false, reason: "empty" });
   assert.deepEqual(checkInsightOutput("这周不错"), { ok: false, reason: "invalid_json" });
   assert.deepEqual(checkInsightOutput("[1,2,3]"), { ok: false, reason: "invalid_json" });
-  assert.deepEqual(checkInsightOutput(JSON.stringify({ title: "t" })), { ok: false, reason: "invalid_schema" });
-  assert.deepEqual(checkInsightOutput(JSON.stringify({ title: " ", summary: "s", cards: [{}] })), { ok: false, reason: "invalid_schema" });
+  assert.deepEqual(checkInsightOutput(JSON.stringify({ title: "t" })), { ok: false, reason: "invalid_schema", detail: "summary" });
+  assert.deepEqual(checkInsightOutput(JSON.stringify({ title: " ", summary: "s", cards: [{}] })), { ok: false, reason: "invalid_schema", detail: "title" });
 });
 
 test("checkInsightOutput：卡片数边界 1~8、summary 240 字边界（按字符数）", () => {

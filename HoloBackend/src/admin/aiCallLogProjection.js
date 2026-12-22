@@ -102,6 +102,9 @@ const REQUEST_RULES = {
   attempt: integerRule(),
   catalogSize: integerRule(),
   anchorCount: integerRule(),
+  // 想法语义关联（2026-12-21）：候选规模分桶与协议版本，定位「哪种候选档容易失败」
+  candidateCount: integerRule(),
+  schemaVersion: integerRule(),
 };
 
 // 「一个发现」闸门结论：布尔、原因枚举、额度计数；来自模型草稿的 criteria 不在白名单内。

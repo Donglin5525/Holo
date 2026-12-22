@@ -637,6 +637,14 @@ const MIGRATIONS = [
       ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN sharing_generation INTEGER;
     `,
   },
+  {
+    id: 39,
+    description: 'ai_call_logs 增加候选数与协议版本列（2026-12-21 后端深度排查 A：定位哪种候选规模的语义关联容易触顶失败；整数元数据，不含任何用户内容）',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN candidate_count INTEGER;
+      ALTER TABLE ai_call_logs ADD COLUMN schema_version INTEGER;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

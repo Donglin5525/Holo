@@ -227,7 +227,7 @@ function taskIsTerminal(names) {
 function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
   const rows = db.prepare(`
     SELECT task_key, name, task_type, attempt, billing_status, platform, channel, pool, created_at_ms,
-           prompt_tokens, completion_tokens
+           prompt_tokens, completion_tokens, reason
     FROM business_events
     WHERE kind = 'cloud_task' AND task_key IS NOT NULL AND created_at_ms >= ?
   `).all(sinceMs);
@@ -236,6 +236,8 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
     const task = tasks.get(row.task_key) ?? {
       names: new Set(), taskType: null, maxAttempt: 0, committed: 0, completedAt: null, firstAt: row.created_at_ms,
       promptTokens: 0, completionTokens: 0,
+      // 首次输出为什么没有交付（2026-12-21 执行包 B）：rejected 事件的受控原因 → 次数
+      rejections: {},
     };
     task.promptTokens += row.prompt_tokens ?? 0;
     task.completionTokens += row.completion_tokens ?? 0;
@@ -243,6 +245,7 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
     task.taskType ??= row.task_type;
     task.maxAttempt = Math.max(task.maxAttempt, row.attempt ?? 0);
     if (row.billing_status === "committed") task.committed += 1;
+    if (row.name === "rejected" && row.reason) task.rejections[row.reason] = (task.rejections[row.reason] ?? 0) + 1;
     if (row.name === "completed") task.completedAt = Math.max(task.completedAt ?? 0, row.created_at_ms);
     task.firstAt = Math.min(task.firstAt, row.created_at_ms);
     tasks.set(row.task_key, task);
@@ -259,6 +262,8 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
       terminalSuccess: { completed: 0, terminal: 0, rate: null, smallSample: false },
       delivery: { matured: 0, acknowledged: 0, confirmed: 0, confirmedByPersisted: 0, discarded: 0, unknown: 0, rate: null },
       retriedTasks: 0, maxAttempts: 0, duplicateChargeTasks: 0,
+      // 输出未交付的原因分布（accepted/empty/invalid_json/invalid_schema.<字段组>…）；修复后交付的任务数
+      outputRejections: {}, repairedTasks: 0,
       // 任务范围内上报的 Token 合计与「每个完成任务」的均值；事件未带用量时为 0，不代表免费
       tokens: { prompt: 0, completion: 0, perCompletedTask: null },
     };
@@ -286,6 +291,10 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
       }
     }
     if (task.maxAttempt >= 2) entry.retriedTasks += 1;
+    for (const [reason, count] of Object.entries(task.rejections)) {
+      entry.outputRejections[reason] = (entry.outputRejections[reason] ?? 0) + count;
+    }
+    if (task.names.has("rejected") && task.names.has("validated")) entry.repairedTasks += 1;
     entry.maxAttempts = Math.max(entry.maxAttempts, task.maxAttempt);
     if (task.committed > 1) entry.duplicateChargeTasks += 1;
     if (!isTerminal) {
@@ -319,19 +328,36 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
 function computeModelCalls(db, sqliteCutoff) {
   const rows = db.prepare(`
     SELECT purpose, duration_ms, error_message, prompt_tokens, completion_tokens, device_id,
-           content_capture_enabled, created_at
+           content_capture_enabled, created_at, candidate_count, schema_version, prompt_version
     FROM ai_call_logs WHERE created_at >= ?
   `).all(sqliteCutoff);
   const byPurpose = {};
+  const candidateScale = {};
   let routeMismatch = 0;
   let contentCaptureFlagged = 0;
+  // 候选规模档（迁移 #39 起有值；此前行为 null 归 unknown，不猜）
+  const bucketOf = (count) => (count == null ? "unknown" : count <= 3 ? "1-3" : count <= 6 ? "4-6" : count <= 9 ? "7-9" : "10-12");
   for (const row of rows) {
     const purpose = row.purpose ?? "unknown";
     const entry = byPurpose[purpose] ??= {
       calls: 0, errors: 0, invalidOutputs: 0, quoteFailures: 0, upstreamStatus: {}, failureClass: {},
-      durations: [], promptTokens: 0, completionTokens: 0, latest: [],
+      durations: [], promptTokens: 0, completionTokens: 0, latest: [], errorDevices: new Map(),
+      outputAtLimit: 0, promptVersions: {},
     };
     entry.calls += 1;
+    if (row.candidate_count != null) {
+      const scale = candidateScale[purpose] ??= {};
+      const bucket = scale[bucketOf(row.candidate_count)] ??= {
+        calls: 0, errors: 0, outputAtLimit: 0, promptTokens: 0, completionTokens: 0,
+      };
+      bucket.calls += 1;
+      bucket.promptTokens += row.prompt_tokens ?? 0;
+      bucket.completionTokens += row.completion_tokens ?? 0;
+      if (row.error_message) {
+        bucket.errors += 1;
+        if (/output_truncated|output_at_limit/.test(row.error_message)) bucket.outputAtLimit += 1;
+      }
+    }
     if (row.content_capture_enabled === 1) contentCaptureFlagged += 1;
     entry.promptTokens += row.prompt_tokens ?? 0;
     entry.completionTokens += row.completion_tokens ?? 0;
@@ -343,6 +369,8 @@ function computeModelCalls(db, sqliteCutoff) {
       const errorCode = typeof error?.code === "string" ? error.code : "UNREADABLE";
       if (errorCode.startsWith("MODEL_OUTPUT_INVALID")) entry.invalidOutputs += 1;
       if (/quote_not_verbatim|member_quote_invalid/.test(errorCode)) entry.quoteFailures += 1;
+      // 触顶/截断（2026-12-21 执行包 A）：错误码里的受控分类，回答「是截断还是结构不合法」
+      if (/output_truncated|output_at_limit/.test(errorCode)) entry.outputAtLimit = (entry.outputAtLimit ?? 0) + 1;
       if (Number.isInteger(error?.upstreamStatus)) {
         entry.upstreamStatus[error.upstreamStatus] = (entry.upstreamStatus[error.upstreamStatus] ?? 0) + 1;
         // 实际通道错配：云任务用途收到上游 400 / 404（模型名不被该供应商接受）
@@ -355,12 +383,30 @@ function computeModelCalls(db, sqliteCutoff) {
     // 连续失败判定只看最近 3 次：按时间升序保留最近 3 条的错误标记与是否同一设备
     entry.latest.push({ error: Boolean(row.error_message), device: row.device_id });
     if (entry.latest.length > 3) entry.latest.shift();
+    // Prompt 版本分布（回答「哪个版本出现异常」）；只记版本号与计数
+    if (row.prompt_version != null) {
+      entry.promptVersions[String(row.prompt_version)] = (entry.promptVersions[String(row.prompt_version)] ?? 0) + 1;
+    }
+    // 失败是否集中在单台设备：最大单设备错误数 / 总错误数（只出比例，不出设备标识）
+    if (row.error_message) {
+      entry.errorDevices.set(row.device_id, (entry.errorDevices.get(row.device_id) ?? 0) + 1);
+    }
   }
   const consecutiveFailures = [];
   for (const [purpose, entry] of Object.entries(byPurpose)) {
     entry.durations.sort((a, b) => a - b);
     entry.p50Ms = percentile(entry.durations, 0.5);
+    const topDeviceErrors = Math.max(0, ...entry.errorDevices.values());
+    entry.errorTopDeviceShare = entry.errors > 0 ? Number((topDeviceErrors / entry.errors).toFixed(4)) : null;
+    delete entry.errorDevices;
     entry.p95Ms = percentile(entry.durations, 0.9);
+    if (candidateScale[purpose]) {
+      entry.byCandidateScale = Object.fromEntries(Object.entries(candidateScale[purpose]).map(([bucket, value]) => [bucket, {
+        ...value,
+        errorRate: value.calls > 0 ? Number((value.errors / value.calls).toFixed(4)) : null,
+        smallSample: value.calls < 30,
+      }]));
+    }
     const devices = new Set(entry.latest.map((item) => item.device));
     if (entry.latest.length >= 3 && entry.latest.every((item) => item.error)) {
       consecutiveFailures.push({ purpose, deviceConcentrated: devices.size === 1 });
@@ -468,6 +514,10 @@ export function computeBusinessMetrics(db, {
     // 备份年龄与恢复耗时在 D2 提供之前为未知，不填 0
     backupAgeHours: null,
     backupAgeKnown: false,
+    // 想法预算悬挂预留与迟到结算拒绝（2026-12-21 执行包 D）：纯计数与金额，无标识
+    thoughtBudget: runtime.thoughtBudget?.() ?? null,
+    // 想法关联滚动失败观测（A · 3.3）：模式、影子/实际暂停次数、在观测主体数
+    relateRollingGuard: runtime.relateRollingGuard?.() ?? null,
   };
 
   const alerts = [];

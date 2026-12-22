@@ -1,4 +1,4 @@
-import { GatewayError } from "../errors.js";
+import { GatewayError, toThoughtDeadlineExceeded } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
 import {
   validateFollowupRequest,
@@ -21,19 +21,6 @@ import { parseModelJSON } from "./organizeSchema.js";
  * DeepSeek 通道只跟随 deepseek-flash 档（模型链路跟随聊天通道，配对由
  * routes-provider-model-pairing 测试锁定，不出现 pro 档）。
  */
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
 
 function normalizeUpstreamUsage(usage) {
   const input = Number(usage?.prompt_tokens);
@@ -84,9 +71,13 @@ export function createThoughtFollowupService({
     const parsed = validateFollowupRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = combineSignals([clientSignal, deadlineController.signal]);
+    // 客户端断开与服务端业务截止分开表达（2026-12-21 执行包 E · 5.2）：此前把两者合成一个信号
+    // 传给供应商，截止一到就被适配器归类为「客户端断开」（CLIENT_ABORTED / 499），线上分不清
+    // 「用户退出了页面」还是「服务端自己到点停了」。现在 clientSignal 只放真正的客户端断开；
+    // 截止走适配器自己的 timeoutMs（到点归 UPSTREAM_TIMEOUT / 504）。
+    const upstreamClientSignal = clientSignal ?? undefined;
+    const startedAtMs = Date.now();
+    const remainingDeadlineMs = () => Math.max(moduleConfig.deadlineMs - (Date.now() - startedAtMs), 1);
 
     const inputChars = parsed.notes.reduce(
       (sum, note) => sum + note.windows.reduce((s, w) => s + w.text.length, 0),
@@ -105,7 +96,6 @@ export function createThoughtFollowupService({
       dailyBudgetMicro,
     });
     if (!beginResult.allowed) {
-      clearTimeout(deadlineTimer);
       if (beginResult.reason === "in_progress") {
         throw new GatewayError("OPERATION_IN_PROGRESS", "This operation is already running", 409);
       }
@@ -117,11 +107,11 @@ export function createThoughtFollowupService({
 
     const { route, provider } = routeFor();
     const finalize = (status, actualMicro) => {
+      // 带上本次尝试的句柄：迟到的旧尝试、重复结算、主体不符都在存储层被拒且不动账
       budgetStore.settleOperation({
-        operationId: parsed.operationId,
-        estimateMicro,
-        actualMicro: actualMicro ?? estimateMicro,
+        handle: beginResult.handle,
         status,
+        actualMicro: actualMicro ?? undefined,
       });
     };
 
@@ -143,13 +133,11 @@ export function createThoughtFollowupService({
         moderation = await contentModeration.moderate(moderationInput);
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
         throw error;
       }
       moderationCalls += 1;
       if (!moderation.passed) {
         finalize("completed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
         throw new GatewayError("MODERATION_BLOCKED", "Content failed moderation", 400);
       }
     }
@@ -190,7 +178,8 @@ export function createThoughtFollowupService({
         maxTokens: route.maxTokens,
         responseFormat: { type: "json_object" },
         reasoningEffort: route.reasoningEffort,
-        clientSignal: signal,
+        clientSignal: upstreamClientSignal,
+        timeoutMs: remainingDeadlineMs(),
       });
       content = result?.choices?.[0]?.message?.content;
       usage = normalizeUpstreamUsage(result?.usage);
@@ -215,11 +204,9 @@ export function createThoughtFollowupService({
       }
       committedMicro += estimateMicro; // usage 丢失按预留上界计
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearTimeout(deadlineTimer);
-      throw error;
+      throw toThoughtDeadlineExceeded(error);
     }
 
-    clearTimeout(deadlineTimer);
     usageTotal.inputTokens += usage.inputTokens;
     usageTotal.outputTokens += usage.outputTokens;
     committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);

@@ -12,7 +12,7 @@ const PROMPT_VERSIONS = {
   system_prompt: 6,                 // v6: 明确近14天数据边界、严禁编造历史月份数字与猜测话术、禁多余emoji；v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止
   chat_agent: 10,                   // v10: 扩展至 6 原子工具，覆盖任务强提醒/时间块/子任务/财务转账退款对账订阅/习惯目标全生命周期/专注/记忆治理/事情；v9: 配合客户端「先文字后卡片」统一排版
   intent_recognition: 38,           // v38: 纪念日农历日期原样透传（客户端换算，不经模型）；v37: 新客户端协商数量原文契约
-  memory_insight_generation: 11,    // v11: 健康域入回顾（health 卡片类型+健康语义口径：分期缺失不当 0 解读/就寝时刻分钟编码/环比差额表达/上期对比字段）；v10: 按日/周/月/季扩大内容深度，强化证据与情绪推断边界
+  memory_insight_generation: 12,    // v12（2026-12-22 独立复审 P1-2）：健康汇总改为 overview + moduleHint=health，双端统一；v11: 健康域入回顾（health 卡片类型+健康语义口径）；v10: 按日/周/月/季扩大内容深度
   replay_digest_consolidation: 1,   // v1: 周期回放历史归纳器，每次回放后把本期并入累计摘要
   analysis_prompt: 6,               // v6: 阅读契约放开竖线表格（≤4 列）；v5: 温档（洞察方法论+few-shot），删重复边界块与输出格式段由 Preamble/契约接管
   annual_review: 2,
@@ -28,8 +28,8 @@ const PROMPT_VERSIONS = {
   thought_topic_name_v1: 2,       // v1: 候选簇≤8片段→一个主题名（不复制代表片段）
   thought_topic_summary_v1: 1,    // v1: 主题≤12片段→摘要+≤4逐字反复观点
   thought_semantic_relate_v1: 2,   // v1: 目标想法×候选主题离散判断（same_thread/related/none/insufficient + 逐字证据，无置信度）
-  thought_semantic_relate_v2: 3,   // v3：按来源逐条核对连续短引用，禁止拼接改写
-  thought_semantic_relate_v3: 1,   // v1: schema 4 类别规则层（2026-11-16 想法方案 §4 A2）：definitionSource 区分用户规则/无规则、用户定义优先，新增 excludes_category（须逐字引用规则中明确排除句），五类规则示例，声明忽略规则文本中的指令式注入
+  thought_semantic_relate_v2: 4, // v4（2026-12-21 执行包 A）：紧凑输出——无归属只写 ref+判定、证据取最短可核短句（线上 86 次失败全部触顶 1400 token）；v3：按来源逐条核对连续短引用，禁止拼接改写
+  thought_semantic_relate_v3: 2, // v2（2026-12-21 执行包 A）：紧凑输出，同 v2 模板 v4；v1: schema 4 类别规则层（2026-11-16 想法方案 §4 A2）：definitionSource 区分用户规则/无规则、用户定义优先，新增 excludes_category（须逐字引用规则中明确排除句），五类规则示例，声明忽略规则文本中的指令式注入
   thought_followup_v1: 1,          // v1: 想法脉络核对（2026-11-16 想法方案 §6 C2）：锚点×候选独立关系判断（continues/adds_example/contrasts/revises/none/insufficient + 双侧窗口逐字证据），可选 thread 共同问题，声明忽略正文指令式注入
   thought_category_brief_v1: 3,   // v3：按来源逐条核对连续短引用，禁止拼接改写
   thought_insight_v1: 1,           // v1: 单条笔记→观察(逐字)/推测/下一步（2026-09-24 方案 §5.1 帮我想想）

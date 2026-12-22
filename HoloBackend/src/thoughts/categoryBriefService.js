@@ -1,7 +1,7 @@
 import { GatewayError } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
 import { completionReplayKey } from "../usage/completionReplayCache.js";
-import { validateBriefRequest, validateBriefModelOutput } from "./categoryBriefSchema.js";
+import { validateBriefRequest, validateBriefModelOutput, describeBriefEvidenceFailure } from "./categoryBriefSchema.js";
 import { parseModelJSON } from "./organizeSchema.js";
 import { getPrompt } from "../prompts/promptRegistry.js";
 import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
@@ -21,19 +21,6 @@ import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
  * - 证据冷却指纹加入请求规则版本与客户端引擎版本：规则升级或客户端升级后允许重试一次；
  * - 失败结算按实际用量，用量丢失才按预留上界（与语义关联同口径）。
  */
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
 
 function normalizeUpstreamUsage(usage) {
   const input = Number(usage?.prompt_tokens);
@@ -104,12 +91,6 @@ export function createThoughtCategoryBriefService({
       moduleConfig.pricing,
     );
 
-    const deadlineController = new AbortController();
-    let deadlineTimer = null;
-    const clearDeadline = () => {
-      if (deadlineTimer) clearTimeout(deadlineTimer);
-      deadlineTimer = null;
-    };
     const beginResult = budgetStore.beginOperation({
       subjectId,
       operationId: parsed.operationId,
@@ -126,24 +107,26 @@ export function createThoughtCategoryBriefService({
         scope: "subject_day",
       });
     }
-    deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
+    // 客户端断开与服务端业务截止分开表达（2026-12-21 执行包 E · 5.2）：此前把两者合成一个信号
+    // 传给供应商，截止一到就被适配器归类为「客户端断开」（CLIENT_ABORTED / 499），线上分不清
+    // 「用户退出了页面」还是「服务端自己到点停了」。现在 clientSignal 只放真正的客户端断开；
+    // 截止走适配器自己的 timeoutMs（到点归 UPSTREAM_TIMEOUT / 504）。
+    // 接入断线重放缓存时，上游不因客户端切后台而中断，算完后存入重放缓存（客户端重试同内容直接命中）。
+    const upstreamClientSignal = completionReplayCache ? undefined : (clientSignal ?? undefined);
+    const startedAtMs = Date.now();
+    const remainingDeadlineMs = () => Math.max(moduleConfig.deadlineMs - (Date.now() - startedAtMs), 1);
 
-    // 接入断线重放缓存时，上游只受服务端 deadline 约束，不因客户端切后台 499 中断，
-    // 算完后存入短期重放缓存，客户端重试同证据直接命中（与语义关联口径一致）。
-    const signal = completionReplayCache
-      ? deadlineController.signal
-      : combineSignals([clientSignal, deadlineController.signal]);
-
+    const budgetHandle = beginResult.handle;
     let settled = false;
     const finalize = (status, actualMicro) => {
       // 一次任务只结算一次：任何路径重复调用都直接返回
       if (settled) return;
       settled = true;
+      // 带上本次尝试的句柄：迟到的旧尝试、重复结算、主体不符都在存储层被拒且不动账
       budgetStore.settleOperation({
-        operationId: parsed.operationId,
-        estimateMicro,
-        actualMicro: actualMicro ?? estimateMicro,
+        handle: budgetHandle,
         status,
+        actualMicro: actualMicro ?? undefined,
       });
     };
 
@@ -161,7 +144,6 @@ export function createThoughtCategoryBriefService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearDeadline();
           return {
             schemaVersion: parsed.schemaVersion,
             operationId: parsed.operationId,
@@ -172,7 +154,6 @@ export function createThoughtCategoryBriefService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearDeadline();
         throw error;
       }
     }
@@ -208,7 +189,8 @@ export function createThoughtCategoryBriefService({
         maxTokens: route.maxTokens,
         responseFormat: { type: "json_object" },
         reasoningEffort: route.reasoningEffort,
-        clientSignal: signal,
+        clientSignal: upstreamClientSignal,
+        timeoutMs: remainingDeadlineMs(),
       };
       if (captureLogs) {
         // 提示词版本从实际 registry 读取，不写死
@@ -233,19 +215,32 @@ export function createThoughtCategoryBriefService({
           err.upstreamUsage = upstreamUsage;
           throw err;
         }
+        const finishReason = result?.choices?.[0]?.finish_reason ?? null;
+        const parsedOutput = parseModelJSON(content);
         let checked;
         try {
-          checked = validateBriefModelOutput(parseModelJSON(content), parsed);
+          checked = validateBriefModelOutput(parsedOutput, parsed);
         } catch {
           checked = { malformed: true, reason: "invalid_json" };
         }
         if (checked.malformed) {
+          // 与语义关联同一套分类：截断 / 非法 JSON / 非对象 / 校验器原因；证据失败再细分到子类
+          let failureClass = checked.reason;
+          if (finishReason === "length") failureClass = "output_truncated";
+          else if (checked.reason === "not_object") {
+            failureClass = parsedOutput == null
+              ? (upstreamUsage.outputTokens >= upstreamRequest.maxTokens ? "output_at_limit" : "invalid_json")
+              : "not_object";
+          } else if (checked.reason === "evidence_ref_not_allowed" || checked.reason === "quote_not_verbatim") {
+            failureClass = describeBriefEvidenceFailure(parsedOutput, parsed);
+          }
           const err = new GatewayError(
             "MODEL_OUTPUT_INVALID",
             `Category brief malformed: ${checked.reason}`,
             502,
           );
           err.malformedReason = checked.reason;
+          err.failureClass = failureClass;
           err.upstreamUsage = upstreamUsage;
           throw err;
         }
@@ -298,7 +293,10 @@ export function createThoughtCategoryBriefService({
         if (error?.code === "MODEL_OUTPUT_INVALID" && error?.malformedReason) {
           adminLogStore.finishAiCall(logId, {
             status: "error",
-            error: { code: `MODEL_OUTPUT_INVALID/${error.malformedReason}`, status: 502 },
+            error: {
+              code: `MODEL_OUTPUT_INVALID/${error.failureClass ?? error.malformedReason}`,
+              status: 502,
+            },
             usage: error.upstreamUsage ? rawUsageForLog(error.upstreamUsage) : null,
           });
         } else {
@@ -323,11 +321,9 @@ export function createThoughtCategoryBriefService({
         committedMicro += estimateMicro;
       }
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearDeadline();
       throw error;
     }
 
-    clearDeadline();
     finalize("completed", committedMicro + moderationFeeMicro());
     return {
       schemaVersion: parsed.schemaVersion,

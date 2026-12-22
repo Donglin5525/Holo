@@ -223,6 +223,14 @@ PROMPT_TYPE="deep_report_writer" EXPECT_PROMPT_VERSION="5" EXPECT_PROMPT_CONTAIN
   run_step "Prompt: deep_report_writer v5" check_admin_release_status
 PROMPT_TYPE="deep_report_checker" EXPECT_PROMPT_VERSION="4" EXPECT_PROMPT_CONTAINS="取整和约数不算问题" \
   run_step "Prompt: deep_report_checker v4" check_admin_release_status
+# 2026-12-21 后端深度排查 A：想法语义关联两套模板改紧凑输出，版本必须随发版真正生效（启动时由 defaultPrompts.json 自动同步）
+PROMPT_TYPE="thought_semantic_relate_v2" EXPECT_PROMPT_VERSION="4" EXPECT_PROMPT_CONTAINS="输出必须紧凑" \
+  run_step "Prompt: thought_semantic_relate_v2 v4" check_admin_release_status
+PROMPT_TYPE="thought_semantic_relate_v3" EXPECT_PROMPT_VERSION="2" EXPECT_PROMPT_CONTAINS="输出必须紧凑" \
+  run_step "Prompt: thought_semantic_relate_v3 v2" check_admin_release_status
+# 2026-12-22 独立复审 P1-2：回放提示词统一为 v12（健康汇总 = overview + moduleHint=health）
+PROMPT_TYPE="memory_insight_generation" EXPECT_PROMPT_VERSION="12" EXPECT_PROMPT_CONTAINS="moduleHint 填" \
+  run_step "Prompt: memory_insight_generation v12" check_admin_release_status
 
 if [[ "$SKIP_INTENT_CASES" == "1" ]]; then
   append_report ""

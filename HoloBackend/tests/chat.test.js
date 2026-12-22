@@ -154,7 +154,7 @@ test("insight retries one empty response and returns the second valid result", a
       assert.equal(request.responseFormat, undefined, "insight 不应强制 json_object");
       return callCount === 1
         ? completion("", "stop")
-        : completion('{"title":"上周","summary":"摘要","cards":[],"suggestedQuestions":[]}', "stop");
+        : completion('{"title":"上周","summary":"摘要","cards":[{"id":"c1","type":"overview","title":"概览","body":"本周平稳"}],"suggestedQuestions":[]}', "stop");
     },
   };
   const app = createTestApp({

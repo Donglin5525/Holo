@@ -135,7 +135,9 @@ test("A2-03 超时后用户取消：不再重发、不提交额度、不推送",
 test("A2-03 任务过期：退避期间任务到期 → 不重发、销毁输入、释放额度", async () => {
   const start = Date.UTC(2026, 11, 19);
   const h = harnessWithAdapters({ insightRoute: QWEN_INSIGHT }, start);
-  const task = h.store.create({ deviceId: "device-replay", question: "本月", taskType: "period_replay", now: start, ttlMs: 5_000 });
+  // 2026-12-22：回放对「到期前不够一次最短调用（15 秒）+ 收尾（8 秒）」的任务零外发；
+  // 本用例验证的是「执行途中到期」，所以 TTL 给到能发出请求的长度，执行中再拨过到期线
+  const task = h.store.create({ deviceId: "device-replay", question: "本月", taskType: "period_replay", now: start, ttlMs: 30_000 });
   h.store.attachSnapshot({ id: task.id, snapshot: JSON.stringify({ periodType: "weekly" }) });
 
   await withUpstream({

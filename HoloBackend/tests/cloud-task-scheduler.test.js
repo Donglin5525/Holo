@@ -764,11 +764,12 @@ test("执行中跨过 TTL 立即销毁输入和租约，恢复不再唤醒", asy
   const database = openDb(dir, "ttl-running");
   const vendor = hangingVendor();
   const { executor, clock, store, events, pushes, ledgerRows } = makeExecutor(database, { vendors: { qwen: vendor } });
-  const { id } = store.create({ deviceId: "ttl", question: "回放", taskType: "period_replay", now: clock.now(), ttlMs: 500 });
+  // 2026-12-22：回放对到期前不够一次最短调用的任务零外发；TTL 给到能发出请求，执行中再拨过到期线
+  const { id } = store.create({ deviceId: "ttl", question: "回放", taskType: "period_replay", now: clock.now(), ttlMs: 30_000 });
   store.attachSnapshot({ id, snapshot: '{"periodType":"weekly"}', quotaMode: "credits" });
   const run = executor.run(id);
   await until(() => vendor.calls.length === 1);
-  clock.advance(501);
+  clock.advance(30_001);
   vendor.release();
   assert.equal(await run, "expired");
   executor.resume();

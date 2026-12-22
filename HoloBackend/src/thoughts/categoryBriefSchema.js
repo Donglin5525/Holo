@@ -123,6 +123,47 @@ export function validateBriefRequest(body) {
 }
 
 /**
+ * 证据失败细分（2026-12-21 执行包 A · 3.4）：只回答「错在哪一类」，不含任何用户内容。
+ * evidence_ref_not_allowed：ref_is_removal（引用了被移出笔记）/ ref_is_index（用了序号而非 ref）/ ref_unknown
+ * quote_not_verbatim：quote_from_removal（引用来自被移出笔记）/ quote_spans_members（跨成员拼接）/
+ *                    quote_longer_than_member（比成员原文还长）/ quote_rewritten（其余 = 模型改写或编造）
+ * 其余原因原样返回。真实性问题继续严格拒绝，这里只用于定位，不放松校验。
+ */
+export function describeBriefEvidenceFailure(output, parsedRequest) {
+  const checked = validateBriefModelOutput(output, parsedRequest);
+  if (!checked.malformed || !output || typeof output !== "object" || !Array.isArray(output.evidence)) {
+    return checked.malformed ? checked.reason : null;
+  }
+  const removalTexts = parsedRequest.removals.map((item) => item.text);
+  const memberTexts = parsedRequest.members.map((item) => item.text);
+  const memberByRef = new Map(parsedRequest.members.map((item) => [item.ref, item.text]));
+  for (const item of output.evidence) {
+    if (!item || typeof item !== "object") continue;
+    const ref = item.ref;
+    const refIsMember = typeof ref === "string" && memberByRef.has(ref);
+    if (!refIsMember) {
+      if (parsedRequest.removals.some((removal) => removal.ref === ref)) return "evidence_ref_not_allowed.ref_is_removal";
+      if (typeof ref === "number" || (typeof ref === "string" && /^m?\d+$/i.test(ref))) return "evidence_ref_not_allowed.ref_is_index";
+      return "evidence_ref_not_allowed.ref_unknown";
+    }
+    const quote = typeof item.quote === "string" ? item.quote : "";
+    if (!quote) return "quote_shape";
+    const source = memberByRef.get(ref);
+    if (alignQuoteToSource(quote, source)) continue;
+    if (removalTexts.some((text) => alignQuoteToSource(quote, text))) return "quote_not_verbatim.quote_from_removal";
+    // 取引用里若干个较短片段，看是否各自命中不同成员 → 模型把多条笔记拼成一句
+    const probes = [];
+    for (let start = 0; start + 6 <= quote.length; start += 6) probes.push(quote.slice(start, start + 6));
+    const hitIndexes = new Set(probes.flatMap((probe) => memberTexts
+      .flatMap((text, index) => (text.includes(probe) ? [index] : []))));
+    if (hitIndexes.size >= 2) return "quote_not_verbatim.quote_spans_members";
+    if (quote.length > source.length) return "quote_not_verbatim.quote_longer_than_member";
+    return "quote_not_verbatim.quote_rewritten";
+  }
+  return checked.reason;
+}
+
+/**
  * 校验模型输出。规则：
  * - brief.definition 非空且 ≤240 UTF-16；exclusions 每条 ≤40、≤6 条、去空去重；
  * - evidence 1-4 条，ref 必须来自 members，quote 必须是该成员原文的逐字子串；

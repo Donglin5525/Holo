@@ -243,7 +243,9 @@ test("A1 日志收口：限流存储的失败出口只输出受控描述，不�
 
 // AI1 公共接入约定 §1.2 的元数据键白名单（2026-12-19）。日志只允许这些键，正文一律不采集。
 const LOG_REQUEST_KEYS = new Set(["stage", "messageCount", "messageRoles", "contentLength", "responseFormat", "temperature", "maxTokens",
-  "runId", "stepId", "taskId", "requestId", "round", "catalogSize", "anchorCount"]);
+  "runId", "stepId", "taskId", "requestId", "round", "catalogSize", "anchorCount",
+  // 2026-12-21 执行包 A：语义关联的候选数与协议版本（整数元数据，无用户内容）
+  "candidateCount", "schemaVersion"]);
 const LOG_RESPONSE_KEYS = new Set(["stage", "outcome", "status", "finishReason", "contentLength", "reasoningLength", "anchorCount",
   "assignmentCount", "catalogSize", "resultCount", "transactionCount", "taskCount", "idempotencyHit", "hasThought", "upgradeAvailable",
   "moderationBlocked", "runId", "stepId", "labels", "riskLevel", "imageType", "captureIntent", "confidence", "gate"]);
@@ -307,7 +309,8 @@ test("A1 日志收口：三个想法服务交给日志组件的只有白名单�
   // 用量按独立参数落 token，不经响应摘要
   const finishes = captured.filter((entry) => entry.side === "finish");
   assert.ok(finishes.some((entry) => entry.payload.usage?.prompt_tokens === 300));
-  assert.ok(finishes.some((entry) => entry.payload.error?.code === "MODEL_OUTPUT_INVALID/quote_not_verbatim"));
+  // 2026-12-21 执行包 A：证据失败码细分为「原因.子类」（受控枚举）；原保护意图不变：不含用户内容
+  assert.ok(finishes.some((entry) => entry.payload.error?.code?.startsWith("MODEL_OUTPUT_INVALID/quote_not_verbatim")));
 });
 
 function simpleBudgetStore() {
@@ -355,7 +358,7 @@ test("A1 日志收口：想法三接口的真实落库不含任何用户内容",
   }
   const failed = rows.find((row) => row.purpose === "thought_category_brief_v1");
   assert.deepEqual(Object.keys(JSON.parse(failed.error_message)).sort(), ["code", "status"]);
-  assert.equal(JSON.parse(failed.error_message).code, "MODEL_OUTPUT_INVALID/quote_not_verbatim");
+  assert.match(JSON.parse(failed.error_message).code, /^MODEL_OUTPUT_INVALID\/quote_not_verbatim(\.[a-z_]+)?$/);
 });
 
 // ─────────────────────────── C. 准入守卫：分层计数 ───────────────────────────
@@ -946,8 +949,11 @@ test("端到端：客户端断开不中断上游，结果留给重试命中", as
   controller.abort();
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(s.seen.length, 1);
-  assert.ok(s.seen[0].clientSignal, "上游请求带服务端信号");
-  assert.equal(s.seen[0].clientSignal.aborted, false, "客户端断开不传到上游");
+  // 2026-12-21 执行包 E · 5.2：客户端断开与服务端截止分开表达——接入重放缓存时上游不带客户端信号，
+  // 服务端截止改由 timeoutMs 下传（到点归 UPSTREAM_TIMEOUT，不再被记成 499 客户端取消）。
+  // 原保护意图不变：客户端断开不传到上游。
+  assert.ok(s.seen[0].clientSignal == null || s.seen[0].clientSignal.aborted === false, "客户端断开不传到上游");
+  assert.ok(Number.isFinite(s.seen[0].timeoutMs) && s.seen[0].timeoutMs > 0, "服务端截止以 timeoutMs 下传给适配器");
   release();
   await first.catch(() => {});
   const second = await s.post("/v1/thoughts/category-brief", briefBody({ operationId: "op-after-reconnect" }));
@@ -1028,15 +1034,21 @@ test("端到端：在途占位超过判定窗口（崩溃残留）按冷却处�
 
 test("端到端：服务端超时（取消）不入成功缓存，下次重新调用", async () => {
   let calls = 0;
+  const seenTimeouts = [];
   const s = buildTargetApp({
     semantic: { deadlineMs: 30 },
+    // 2026-12-21 执行包 E · 5.2：服务端截止不再混进 clientSignal，而是以 timeoutMs 下传；
+    // 桩供应商按新契约「到 timeoutMs 即中止」模拟上游被服务端截止取消
     complete: (request) => new Promise((resolve, reject) => {
       calls++;
-      request.clientSignal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true });
+      seenTimeouts.push(request.timeoutMs);
+      const timer = setTimeout(() => reject(Object.assign(new Error("aborted"), { name: "AbortError" })), request.timeoutMs ?? 30);
+      request.clientSignal?.addEventListener("abort", () => { clearTimeout(timer); reject(Object.assign(new Error("aborted"), { name: "AbortError" })); }, { once: true });
     }),
   });
   const first = await s.post("/v1/thoughts/semantic-relate", relateBody());
   assert.equal(first.status, 500, "上游被服务端 deadline 取消");
+  assert.ok(seenTimeouts[0] > 0 && seenTimeouts[0] <= 30, `服务端截止应以 timeoutMs 下传：${seenTimeouts[0]}`);
   const second = await s.post("/v1/thoughts/semantic-relate", relateBody({ operationId: "after-timeout" }));
   assert.equal(second.headers.get("x-holo-replay"), null, "被取消的调用不能留下可重放的结果");
   assert.equal(calls, 2, "重试重新触达上游，证明缓存里没有被取消的那次");

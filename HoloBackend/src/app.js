@@ -16,6 +16,7 @@ import { createStepIdempotencyStore } from "./agent/stepIdempotencyStore.js";
 import { createStepResponseCipher } from "./agent/stepResponseCipher.js";
 import { getPrompt, listPrompts, listPromptMetadata, setDatabase } from "./prompts/promptRegistry.js";
 import { normalizeChineseNumbers } from "./chineseNumberConverter.js";
+import { collectInsight, insightHasHealth, validatedInsight } from "./agent/insightDelivery.js";
 import { loadConfig, insightMaxTokensFor } from "./config.js";
 import { createAdminLogStore } from "./admin/adminLogStore.js";
 import { messageContentLength } from "./admin/aiCallLogProjection.js";
@@ -457,6 +458,13 @@ export function createApp(overrides = {}) {
   const thoughtOrganizeBudgetStore =
     config.thoughtOrganizeBudgetStore ?? createThoughtOrganizeBudgetStore(database.db);
   thoughtOrganizeBudgetStore.recoverStale();
+  // 周期恢复（2026-12-21 执行包 D2）：启动扫描只处理已超 10 分钟的悬挂预留；崩溃后 1 分钟就重启的
+  // 进程里，旧行还要再等 9 分钟才到阈值——若此后没有同 ID 重入或再重启，它会一直占着预算。
+  // 低频（默认每分钟）有界扫描补上这一段；关停时清理定时器。
+  const thoughtBudgetRecovery = startThoughtBudgetRecoveryTimer(
+    thoughtOrganizeBudgetStore,
+    config.thoughtBudgetRecoveryIntervalMs ?? 60_000,
+  );
   const thoughtOrganizeService = createThoughtOrganizeService({
     config,
     providers,
@@ -577,6 +585,7 @@ export function createApp(overrides = {}) {
     logRetention.stop();
     agentStepCleanup.stop();
     cloudTaskCleanup?.stop();
+    thoughtBudgetRecovery.stop();
     requestLogger.shutdown();
     businessEvents.flush();
   };
@@ -669,6 +678,11 @@ export function createApp(overrides = {}) {
         logRetention: () => logRetention.stats(),
         // 调度器运行态：在途数、等待数、是否已停止领取、并发上限、租约是否启用（纯计数与布尔）
         cloudScheduler: () => cloudAnalysisExecutor?.stats?.() ?? null,
+        // 想法预算运行态（D）：悬挂预留数量/金额/最老年龄 + 被拒绝的迟到/重复/错主体写入口计数
+        thoughtBudget: () => (thoughtOrganizeBudgetStore.runningSnapshot
+          ? { ...thoughtOrganizeBudgetStore.runningSnapshot(), rejects: thoughtOrganizeBudgetStore.rejectStats?.() ?? null }
+          : null),
+        relateRollingGuard: () => backgroundCostGuard.relateRollingStats?.() ?? null,
         previousQueueWaiting,
       },
     });
@@ -1315,6 +1329,7 @@ export function createApp(overrides = {}) {
 
       if (upstreamRequest.stream) {
         return streamChat(context, provider, upstreamRequest, {
+          insightHealth: purpose === "insight" ? insightHasHealth(request.messages) : undefined,
           logStore: logId ? adminLogStore : null,
           logId,
           requestId: logId,
@@ -1325,6 +1340,7 @@ export function createApp(overrides = {}) {
       }
 
       let acquiredStep = null;
+      let insightUsage = null;
       try {
         if (stepIdentity) {
           const stepGate = acquireAgentStep(
@@ -1390,9 +1406,16 @@ export function createApp(overrides = {}) {
         if (replay && replay.source !== "upstream") {
           context.header("X-Holo-Replay", replay.source);
         }
-        const result = replay?.result ?? deterministicIntentResult ?? (purpose === "insight"
+        let result = replay?.result ?? deterministicIntentResult ?? (purpose === "insight"
           ? await completeInsightWithRetry(upstreamComplete, upstreamRequest)
           : await upstreamComplete(upstreamRequest));
+        if (purpose === "insight") {
+          insightUsage = result.usage ?? null;
+          const choice = result.choices[0];
+          const content = validatedInsight(choice.message.content, choice.finish_reason, insightHasHealth(request.messages));
+          upstreamRequest.clientSignal?.throwIfAborted();
+          result = { ...result, choices: [{ ...choice, message: { ...choice.message, content } }] };
+        }
         if (purpose === "agent_loop") {
           const agentContent = result?.choices?.[0]?.message?.content;
           const agentValidation = validateAgentLoopContent(agentContent ?? "");
@@ -1473,6 +1496,7 @@ export function createApp(overrides = {}) {
         if (logId) {
           adminLogStore.finishAiCall(logId, {
             status: "error",
+            ...(insightUsage ? { usage: insightUsage } : {}),
             error: serializeError(error),
           });
         }
@@ -2850,7 +2874,7 @@ export function createApp(overrides = {}) {
         dailyLimit: config.limits.productEventUploadsPerDay,
       });
       if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
+        throw productUploadRateLimitError(context, usage);
       }
 
       const rawEvents = Array.isArray(request.events) ? request.events : null;
@@ -2891,7 +2915,7 @@ export function createApp(overrides = {}) {
         dailyLimit: config.limits.productEventUploadsPerDay,
       });
       if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
+        throw productUploadRateLimitError(context, usage);
       }
 
       const rawReports = Array.isArray(request.reports) ? request.reports : null;
@@ -3533,6 +3557,8 @@ function insightCompletionResponse(context, draftJSON, stream, requestId) {
 }
 
 function streamChat(context, provider, request, options = {}) {
+  const insight = options.insightHealth !== undefined;
+  const cancel = insight ? new AbortController() : null;
   const stream = new ReadableStream({
     async start(controller) {
       const encoder = new TextEncoder();
@@ -3542,31 +3568,47 @@ function streamChat(context, provider, request, options = {}) {
       let finishReason = null;
       let capturedUsage = null;
 
+      let heartbeat;
       try {
-        for await (const chunk of provider.stream(request)) {
-          if (typeof chunk === "string") {
-            // SSE 透传块：不解析整帧，只在廉价命中时用正则取 usage 与结束原因
-            if (chunk.includes('"usage"')) {
-              capturedUsage = extractUsageFromSseChunk(chunk) ?? capturedUsage;
+        if (insight) {
+          const clientSignal = AbortSignal.any([request.clientSignal, cancel.signal].filter(Boolean));
+          // SSE 注释保活，旧版客户端也能忽略。只有完整、可交付的回放才能触发成功结算。
+          heartbeat = setInterval(() => {
+            try { controller.enqueue(encoder.encode(": hb\n\n")); } catch { cancel.abort(); }
+          }, 10_000);
+          const content = await collectInsight(provider, { ...request, clientSignal, includeUsage: true },
+            options.insightHealth, usage => { capturedUsage = usage; });
+          clientSignal.throwIfAborted();
+          outputLength = content.length;
+          finishReason = "stop";
+          const frame = { choices: [{ index: 0, delta: { content }, finish_reason: finishReason }] };
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n`));
+        } else {
+          for await (const chunk of provider.stream(request)) {
+            if (typeof chunk === "string") {
+              // SSE 透传块：不解析整帧，只在廉价命中时用正则取 usage 与结束原因
+              if (chunk.includes('"usage"')) {
+                capturedUsage = extractUsageFromSseChunk(chunk) ?? capturedUsage;
+              }
+              if (chunk.includes('"finish_reason"')) {
+                finishReason = extractFinishReasonFromSseChunk(chunk) ?? finishReason;
+              }
+              controller.enqueue(encoder.encode(chunk));
+            } else {
+              if (chunk.usage) {
+                capturedUsage = chunk.usage;
+              }
+              const choice = chunk.choices?.[0];
+              if (choice?.finish_reason) {
+                finishReason = choice.finish_reason;
+              }
+              outputLength += extractStreamChunkText(chunk).length;
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
             }
-            if (chunk.includes('"finish_reason"')) {
-              finishReason = extractFinishReasonFromSseChunk(chunk) ?? finishReason;
-            }
-            controller.enqueue(encoder.encode(chunk));
-          } else {
-            if (chunk.usage) {
-              capturedUsage = chunk.usage;
-            }
-            const choice = chunk.choices?.[0];
-            if (choice?.finish_reason) {
-              finishReason = choice.finish_reason;
-            }
-            outputLength += extractStreamChunkText(chunk).length;
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
           }
-        }
-        if (!provider.passesThroughSSE) {
-          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          if (!provider.passesThroughSSE) {
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          }
         }
         options.logStore?.finishAiCall(options.logId, {
           status: "success",
@@ -3593,8 +3635,11 @@ function streamChat(context, provider, request, options = {}) {
         } catch {
           // 流已关闭（客户端断连）：错误事件写不进去是预期，清理已完成
         }
+      } finally {
+        clearInterval(heartbeat);
       }
     },
+    cancel() { cancel?.abort(); },
   });
 
   return new Response(stream, {
@@ -4314,6 +4359,42 @@ function startAgentStepCleanupTimer(store, intervalMs) {
       clearInterval(timer);
     },
   };
+}
+
+/**
+ * 埋点 / 崩溃诊断上传的 429（2026-12-21 执行包 E · 5.1）：带上 Retry-After 响应头与 resetAt/原因，
+ * 让客户端能按服务端节奏退避，而不是每次前台化都再撞一次。限流阈值本身不变。
+ * 埋点与崩溃诊断共用同一用途额度（product_events）：诊断每次冲刷排在埋点之前，但额度被
+ * 埋点占满时诊断仍会被推迟到下一分钟——客户端已加滚动一分钟上传预算（留 2 次余量）配合。
+ */
+function productUploadRateLimitError(context, usage) {
+  const resetAtMs = Number.isFinite(Date.parse(usage.resetAt ?? "")) ? Date.parse(usage.resetAt) : null;
+  if (resetAtMs != null) {
+    context.header("Retry-After", String(Math.max(1, Math.ceil((resetAtMs - Date.now()) / 1000))));
+  }
+  return new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429, {
+    reason: usage.reason === "daily_limit" ? "daily_limit" : "minute_limit",
+    ...(resetAtMs != null ? { resetAt: new Date(resetAtMs).toISOString() } : {}),
+  });
+}
+
+/** 想法预算悬挂预留的周期恢复；unref 避免阻止进程退出，返回可关闭句柄 */
+export function startThoughtBudgetRecoveryTimer(store, intervalMs) {
+  if (typeof store?.recoverStale !== "function" || !Number.isFinite(intervalMs) || intervalMs <= 0) {
+    return { stop() {} };
+  }
+  const timer = setInterval(() => {
+    try {
+      const recovered = store.recoverStale();
+      if (recovered > 0) {
+        console.log(`[holo-backend] 想法预算悬挂预留恢复 ${recovered} 条`);
+      }
+    } catch (error) {
+      console.error("[holo-backend] 想法预算悬挂预留恢复失败:", describeError(error));
+    }
+  }, intervalMs);
+  timer.unref?.();
+  return { stop() { clearInterval(timer); } };
 }
 
 /** 深度报告 C 方案灰度（2026-11-07 设计 §六）：开关开且设备在白名单（空=全部）时，

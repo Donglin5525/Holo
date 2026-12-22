@@ -961,6 +961,14 @@ const DEFAULT_CONFIG = {
       perMinute: Number(process.env.HOLO_THOUGHT_SEMANTIC_REQUESTS_PER_MINUTE ?? 20),
       perDay: Number(process.env.HOLO_THOUGHT_SEMANTIC_REQUESTS_PER_DAY ?? 0),
     },
+    // 语义关联输出预算（2026-12-21 执行包 A · 3.2）：按候选数有界放宽，见 semanticRelateOutputBudget.js。
+    // 默认值依据：紧凑输出下每个正向归属 ≈ JSON 键名 45 + 两段 40 字证据 ≈ 135 token，留到 150；
+    // 12 候选 = 80 + 150×12 = 1880 < 硬顶 2400。≤8 候选时不放宽（1880 之前仍用路由 1400）。
+    outputBudget: {
+      perCandidateTokens: Number(process.env.HOLO_THOUGHT_SEMANTIC_PER_CANDIDATE_TOKENS ?? 150),
+      overheadTokens: Number(process.env.HOLO_THOUGHT_SEMANTIC_OVERHEAD_TOKENS ?? 80),
+      hardCapTokens: Number(process.env.HOLO_THOUGHT_SEMANTIC_HARD_CAP_TOKENS ?? 2400),
+    },
   },
   // 想法归类 schema 4（类别规则层，2026-11-16 方案 §4 A2/W1）：独立灰度闸，默认关闭。
   // 关闭时 schema 4 请求按稳定错误码拒绝，schema 1/2/3 完全不读此开关。
@@ -1106,6 +1114,17 @@ export function loadConfig(overrides = {}) {
       // ¥2/月池 10 天见底）；另设开发全局闸兜底开发版失控。默认值按东林真机 11 月实测峰值/日均留约 3 倍余量。
       // env 置 HOLO_BACKGROUND_DEV_POOL_ENABLED=false 即回退单池（全部按真实用户池记账）。
       devPoolEnabled: process.env.HOLO_BACKGROUND_DEV_POOL_ENABLED !== "false",
+      // 想法语义关联的滚动失败保护（2026-12-21 执行包 A · 3.3）：独立于「连续 3 次失败暂停」，
+      // 解决「失败中间穿插成功 → 连续计数被清空 → 累计失败仍持续花钱」。
+      // mode 默认 shadow = 只计数、只出统计、不改变任何生产用户的行为；enforce 需东林按数据拍板后经 env 开启。
+      relateRollingGuard: {
+        mode: process.env.HOLO_THOUGHT_RELATE_ROLLING_GUARD ?? "shadow", // shadow | enforce | off
+        windowMs: Number(process.env.HOLO_THOUGHT_RELATE_ROLLING_WINDOW_MS ?? 15 * 60_000),
+        minCalls: Number(process.env.HOLO_THOUGHT_RELATE_ROLLING_MIN_CALLS ?? 6),
+        minInvalid: Number(process.env.HOLO_THOUGHT_RELATE_ROLLING_MIN_INVALID ?? 4),
+        minInvalidRatio: Number(process.env.HOLO_THOUGHT_RELATE_ROLLING_MIN_RATIO ?? 2 / 3),
+        pauseMs: Number(process.env.HOLO_THOUGHT_RELATE_ROLLING_PAUSE_MS ?? 15 * 60_000),
+      },
       dev: {
         dailyCNY: Number(process.env.HOLO_BACKGROUND_DEV_DAILY_CNY ?? 1),
         monthlyCNY: Number(process.env.HOLO_BACKGROUND_DEV_MONTHLY_CNY ?? 20),
@@ -1187,6 +1206,10 @@ export function loadConfig(overrides = {}) {
       requestLimits: {
         ...DEFAULT_CONFIG.thoughtSemanticRelate.requestLimits,
         ...(overrides.thoughtSemanticRelate?.requestLimits ?? {}),
+      },
+      outputBudget: {
+        ...DEFAULT_CONFIG.thoughtSemanticRelate.outputBudget,
+        ...(overrides.thoughtSemanticRelate?.outputBudget ?? {}),
       },
     },
     thoughtScopeRules: {

@@ -227,7 +227,8 @@ test("线上同型 schema 3：连续四次换请求号，只为首次无法回�
   assert.equal(db.prepare("SELECT COUNT(*) n FROM thought_organize_operations").get().n, 1);
   const log = db.prepare("SELECT error_message,prompt_version FROM ai_call_logs").get();
   assert.equal(JSON.parse(log.error_message).code, "MODEL_OUTPUT_INVALID/quote_not_verbatim");
-  assert.equal(log.prompt_version, 3);
+  // 2026-12-21 执行包 A：模板改为紧凑输出后版本 3 → 4（原保护意图不变：日志记录的是实际生效的模板版本）
+  assert.equal(log.prompt_version, 4);
 });
 
 test("端到端：非 mock provider 且隐私路由未核实返回 503", async () => {
