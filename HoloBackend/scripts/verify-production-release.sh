@@ -110,6 +110,15 @@ if (!prompt) throw new Error(`admin release status missing prompt: ${promptType}
 if (expectedVersion && String(prompt.version) !== String(expectedVersion)) {
   throw new Error(`expected ${promptType} v${expectedVersion}, got v${prompt.version}`);
 }
+// SQLite 将模板历史版本单调递增，已有历史可能高于源码最低版本。
+// 回放必须同时达到最低版本、逐字匹配发布模板（含服务端拼接契约）。不输出正文。
+if (promptType === "memory_insight_generation") {
+  const digest = require("node:crypto").createHash("sha256").update(prompt.content ?? "").digest("hex");
+  if (!Number.isSafeInteger(prompt.version) || prompt.version < 12 ||
+      digest !== "ff919ee05ba60331b1e6aac558fb7f99de778637cd074f4a1f12bb5108b62125") {
+    throw new Error("memory_insight_generation version or rendered content mismatch");
+  }
+}
 if (!prompt.content || typeof prompt.content !== "string") {
   throw new Error("prompt content is missing");
 }
@@ -229,8 +238,8 @@ PROMPT_TYPE="thought_semantic_relate_v2" EXPECT_PROMPT_VERSION="4" EXPECT_PROMPT
 PROMPT_TYPE="thought_semantic_relate_v3" EXPECT_PROMPT_VERSION="2" EXPECT_PROMPT_CONTAINS="输出必须紧凑" \
   run_step "Prompt: thought_semantic_relate_v3 v2" check_admin_release_status
 # 2026-12-22 独立复审 P1-2：回放提示词统一为 v12（健康汇总 = overview + moduleHint=health）
-PROMPT_TYPE="memory_insight_generation" EXPECT_PROMPT_VERSION="12" EXPECT_PROMPT_CONTAINS="moduleHint 填" \
-  run_step "Prompt: memory_insight_generation v12" check_admin_release_status
+PROMPT_TYPE="memory_insight_generation" EXPECT_PROMPT_VERSION="" EXPECT_PROMPT_CONTAINS="moduleHint 填" \
+  run_step "Prompt: memory_insight_generation v12+ exact content" check_admin_release_status
 
 if [[ "$SKIP_INTENT_CASES" == "1" ]]; then
   append_report ""

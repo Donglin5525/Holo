@@ -1,3 +1,4 @@
+import { getPrompt } from "../src/prompts/promptRegistry.js";
 import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,6 +39,8 @@ test("release verification script uses admin auth and can skip intent calls", as
   await writeFile(join(reportDir, ".keep"), "");
   await import("node:fs/promises").then(({ mkdir }) => mkdir(binDir));
   const fakeCurlPath = join(binDir, "curl");
+  const replay = getPrompt("memory_insight_generation");
+  const fixture = join(reportDir, "release.json");
   await writeFile(fakeCurlPath, `#!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >> "${callsPath}"
@@ -67,7 +70,7 @@ case "$url" in
     body='{"ok":true,"service":"holo-ai-gateway","release":{"commit":"abc","sourceDigest":"def","buildTime":"2026-07-19T00:00:00Z"}}'
     ;;
   */v1/admin/release/status)
-    body='{"ok":true,"service":"holo-ai-gateway","prompts":[{"type":"intent_recognition","version":21,"content":"transactionDate reminderDate query_analysis"},{"type":"deep_report_writer","version":5,"content":"你是 HoloAI 的深度报告撰写器。事实清单是你唯一的数字来源。全文所有百分比和金额差额统一保留一位小数。档案内容每一处都同样生效。"},{"type":"deep_report_checker","version":4,"content":"取整和约数不算问题。个人档案逐条审计。"},{"type":"thought_semantic_relate_v2","version":4,"content":"输出必须紧凑：只写 candidateRef 与 relation"},{"type":"thought_semantic_relate_v3","version":2,"content":"输出必须紧凑：只写 candidateRef 与 relation"},{"type":"memory_insight_generation","version":12,"content":"健康卡的 type 填 overview、moduleHint 填 health"}],"routes":{"intent":{"provider":"mock","model":"holo-mock","maxTokens":4096}},"database":{"configured":true},"security":{"agentStepIdempotencyResponseEncryption":"aes-256-gcm-v1"}}'
+    body="$(cat "${fixture}")"
     ;;
   */v1/ai/chat/completions)
     body='{"choices":[{"message":{"content":"{\\"items\\":[{\\"intent\\":\\"unexpected\\",\\"extractedData\\":{}}]}"}}]}'
@@ -86,14 +89,21 @@ fi
 `);
   await chmod(fakeCurlPath, 0o755);
 
-  const result = await runScript({
+  const original = {"ok":true,"service":"holo-ai-gateway","prompts":[{"type":"intent_recognition","version":21,"content":"transactionDate reminderDate query_analysis"},{"type":"deep_report_writer","version":5,"content":"你是 HoloAI 的深度报告撰写器。事实清单是你唯一的数字来源。全文所有百分比和金额差额统一保留一位小数。档案内容每一处都同样生效。"},{"type":"deep_report_checker","version":4,"content":"取整和约数不算问题。个人档案逐条审计。"},{"type":"thought_semantic_relate_v2","version":4,"content":"输出必须紧凑：只写 candidateRef 与 relation"},{"type":"thought_semantic_relate_v3","version":2,"content":"输出必须紧凑：只写 candidateRef 与 relation"},{"type":"memory_insight_generation","version":12,"content":"健康卡的 type 填 overview、moduleHint 填 health"}],"routes":{"intent":{"provider":"mock","model":"holo-mock","maxTokens":4096}},"database":{"configured":true},"security":{"agentStepIdempotencyResponseEncryption":"aes-256-gcm-v1"}};
+  const setReplay = async (version, content) => {
+    Object.assign(original.prompts.find(p => p.type === replay.type), { version, content });
+    await writeFile(fixture, JSON.stringify(original));
+  };
+  await setReplay(14, replay.content);
+  const env = {
     BASE_URL: "https://api.example.test",
     REPORT_PATH: reportPath,
     EXPECT_PROMPT_VERSION: "21",
     SKIP_INTENT_CASES: "1",
     HOLO_ADMIN_TOKEN: "test-admin-token",
     PATH: `${binDir}:${process.env.PATH}`,
-  });
+  };
+  const result = await runScript(env);
 
   assert.equal(result.code, 0, result.stderr);
   const calls = await readFile(callsPath, "utf8");
@@ -107,6 +117,13 @@ fi
   assert.match(report, /Authenticated release evidence/);
   assert.match(report, /Intent cases skipped/);
   assert.doesNotMatch(report, /test-admin-token/);
+  assert.match(report, /"version": 14/);
+  for (const [version, content] of [[11, replay.content], [15, replay.content + "漂移"]]) {
+    await setReplay(version, content);
+    const failed = await runScript(env);
+    assert.notEqual(failed.code, 0);
+    assert.match(failed.stderr, /version or rendered content mismatch/);
+  }
 });
 
 test("release verification script fails closed without admin token", async () => {
