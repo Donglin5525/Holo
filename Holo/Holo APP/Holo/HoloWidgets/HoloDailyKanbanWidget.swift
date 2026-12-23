@@ -33,6 +33,7 @@ private struct HoloDailyKanbanValue {
     let habit: HoloWidgetHabitSnapshot
     let todo: HoloWidgetTodoSnapshot
     let health: HoloWidgetHealthSnapshot?
+    let sleep: HoloWidgetSleepSnapshot?
     let anniversary: HoloWidgetAnniversarySnapshot
     let goal: HoloWidgetGoalSnapshot
     let hideAmount: Bool
@@ -52,6 +53,7 @@ private struct HoloDailyKanbanValue {
             habit: .sample(),
             todo: .sample(),
             health: .sample(),
+            sleep: .sample(),
             anniversary: .sample(),
             goal: .sample(),
             hideAmount: hideAmount
@@ -85,6 +87,7 @@ private struct HoloDailyKanbanProvider: AppIntentTimelineProvider {
                     habit: .empty(date: now),
                     todo: .empty(date: now),
                     health: nil,
+                    sleep: nil,
                     anniversary: .empty(date: now),
                     goal: .empty(date: now),
                     hideAmount: configuration.hideSensitiveAmount
@@ -101,6 +104,7 @@ private struct HoloDailyKanbanProvider: AppIntentTimelineProvider {
         }
         let finance = store.readFinance() ?? .empty(date: now)
         let health = store.readHealth()
+        let sleep = store.readSleep()
         let anniversary = store.readAnniversary() ?? .empty(date: now)
         let goal = store.readGoal() ?? .empty(date: now)
 
@@ -111,13 +115,22 @@ private struct HoloDailyKanbanProvider: AppIntentTimelineProvider {
                 habit: habit,
                 todo: todo,
                 health: health,
+                sleep: sleep,
                 anniversary: anniversary,
                 goal: goal,
                 hideAmount: configuration.hideSensitiveAmount
             ),
             entitlement: entitlement
         )
-        return Timeline(entries: [entry], policy: .after(nextWidgetRefreshDate(from: now, interval: 60 * 30)))
+        // 预先排程下一个时段切换（11:00 / 20:00 / 00:02）
+        let cal = Calendar.current
+        var refreshAt = nextWidgetRefreshDate(from: now, interval: 60 * 30)
+        for hour in [11, 20] {
+            if let boundary = cal.nextDate(after: now, matching: DateComponents(hour: hour, minute: 0), matchingPolicy: .nextTime) {
+                refreshAt = min(refreshAt, boundary)
+            }
+        }
+        return Timeline(entries: [entry], policy: .after(refreshAt))
     }
 }
 
@@ -147,83 +160,133 @@ private struct HoloDailyKanbanView: View {
         .holoWidgetBackground(colorScheme: colorScheme)
     }
 
-    // MARK: ① 顶部报头
+    // MARK: ① 顶部报头（含清晨/白天/夜间动态时段徽标）
+
+    private enum DayPeriod {
+        case morning, day, night
+    }
+
+    private var period: DayPeriod {
+        let hour = Calendar.current.component(.hour, from: entry.date)
+        if hour < 11 { return .morning }
+        if hour < 20 { return .day }
+        return .night
+    }
+
+    private var periodLabel: String {
+        switch period {
+        case .morning: return String(localized: "清晨焦点")
+        case .day: return String(localized: "白天推进")
+        case .night: return String(localized: "夜间收尾")
+        }
+    }
 
     private var headerSection: some View {
-        let doneTotal = value.habit.completedToday + value.todo.completedToday
-        let allTotal = value.habit.totalToday + value.todo.totalToday
-
-        return Link(destination: URL(string: "holo://home")!) {
-            HStack(alignment: .firstTextBaseline) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(entry.date.widgetMonthDayCN)
-                        .font(HoloWidgetTypography.serif(16, weight: .bold))
-                        .foregroundStyle(textPrimary)
-                    Text(entry.date.widgetWeekdayCN)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(textSecondary)
-                }
-
+        Link(destination: URL(string: "holo://home")!) {
+            HStack(spacing: 6) {
+                HoloWidgetSignalDot(color: primaryTint)
+                Text("\(entry.date.widgetMonthDayCN) · \(entry.date.widgetWeekdayCN)")
+                    .font(HoloWidgetTypography.serif(15.5, weight: .bold))
+                    .foregroundStyle(textPrimary)
                 Spacer()
-
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(allTotal > 0 ? String(localized: "今日推进 ") : String(localized: "今日 "))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(textSecondary)
-                    Text("\(doneTotal)")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(doneTotal)))
-                        .foregroundStyle(allTotal > 0 ? primaryTint : textSecondary)
-                    Text("/\(allTotal)")
-                        .font(.system(size: 12, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(textSecondary)
-                }
+                Text(periodLabel)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(primaryTint)
             }
         }
         .padding(.bottom, 10)
     }
 
-    // MARK: ② 三栏生活指标（财务 · 习惯 · 健康/自动回退纪念日或主目标）
+    // MARK: ② 三栏生活指标（随清晨 / 白天 / 夜间动态聚焦）
 
     private var metricsSection: some View {
         HStack(spacing: 10) {
-            // 第一栏：本月支出
-            Link(destination: URL(string: "holo://finance/analysis")!) {
-                metricColumn(
-                    label: String(localized: "本月支出"),
-                    value: value.hideAmount ? "¥****" : value.finance.monthExpense.currencyText,
-                    valueUnit: nil,
-                    isAccent: false,
-                    subtitle: financeSubtitle,
-                    subtitleColor: financeSubtitleColor
-                )
+            // 第一栏：清晨聚焦昨晚睡眠；白天聚焦今日支出；夜间聚焦待收尾
+            switch period {
+            case .morning:
+                if let sleep = value.sleep, sleep.hasLastNight {
+                    Link(destination: URL(string: "holo://health")!) {
+                        metricColumn(
+                            label: String(localized: "昨晚睡眠"),
+                            value: sleep.durationText,
+                            valueUnit: nil,
+                            isAccent: false,
+                            subtitle: sleep.recoveryTitle,
+                            subtitleColor: sleep.isRecoveryPositive ? successTint : textSecondary
+                        )
+                    }
+                } else {
+                    defaultFinanceColumn
+                }
+            case .day:
+                defaultFinanceColumn
+            case .night:
+                Link(destination: URL(string: "holo://habits")!) {
+                    let remain = value.habit.remainingCount
+                    metricColumn(
+                        label: String(localized: "待收尾习惯"),
+                        value: "\(remain)",
+                        valueUnit: String(localized: "项"),
+                        isAccent: remain > 0,
+                        subtitle: remain == 0 ? String(localized: "已全部完成") : String(localized: "今晚收口"),
+                        subtitleColor: remain == 0 ? successTint : textSecondary
+                    )
+                }
             }
 
             HoloWidgetHairline(colorScheme: colorScheme, vertical: true)
                 .padding(.vertical, 2)
 
-            // 第二栏：今日习惯
-            Link(destination: URL(string: "holo://habits")!) {
-                metricColumn(
-                    label: String(localized: "今日习惯"),
-                    value: "\(value.habit.completedToday)",
-                    valueUnit: "/\(value.habit.totalToday)",
-                    isAccent: value.habit.totalToday > 0,
-                    subtitle: habitSubtitle,
-                    subtitleColor: value.habit.totalToday > 0 && value.habit.remainingCount == 0 ? successTint : textSecondary
-                )
+            // 第二栏：优先展示可 +1 的控量计数习惯（如戒烟），否则今日习惯完成度
+            if let smoking = value.habit.availableHabits.first(where: { $0.supportsQuickIncrement && $0.isBadHabit == true }) {
+                let cur = smoking.todayValue ?? 0
+                let lim = smoking.targetValue ?? 0
+                let curStr = cur.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", cur) : String(format: "%.1f", cur)
+                let limStr = lim > 0 ? "/\(lim.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", lim) : String(format: "%.1f", lim))" : nil
+                Link(destination: smoking.detailDeepLink) {
+                    metricColumn(
+                        label: smoking.name,
+                        value: curStr,
+                        valueUnit: limStr,
+                        isAccent: lim > 0 && cur > lim,
+                        subtitle: smoking.deltaText ?? String(localized: "点击记录"),
+                        subtitleColor: lim > 0 && cur > lim ? errorTint : textSecondary
+                    )
+                }
+            } else {
+                Link(destination: URL(string: "holo://habits")!) {
+                    metricColumn(
+                        label: String(localized: "今日习惯"),
+                        value: "\(value.habit.completedToday)",
+                        valueUnit: "/\(value.habit.totalToday)",
+                        isAccent: value.habit.totalToday > 0,
+                        subtitle: habitSubtitle,
+                        subtitleColor: value.habit.totalToday > 0 && value.habit.remainingCount == 0 ? successTint : textSecondary
+                    )
+                }
             }
 
             HoloWidgetHairline(colorScheme: colorScheme, vertical: true)
                 .padding(.vertical, 2)
 
-            // 第三栏：健康（未授权自动回退最近纪念日 → 主目标 → 留白，绝不显示「未授权」）
+            // 第三栏：健康/纪念日/主目标
             thirdMetricColumn
         }
         .padding(.vertical, 11)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var defaultFinanceColumn: some View {
+        Link(destination: URL(string: "holo://finance/analysis")!) {
+            metricColumn(
+                label: value.finance.dailyAvailableBudget != nil ? String(localized: "今日支出") : String(localized: "本月支出"),
+                value: value.hideAmount ? "¥****" : (value.finance.dailyAvailableBudget != nil ? value.finance.todayExpense.currencyText : value.finance.monthExpense.currencyText),
+                valueUnit: nil,
+                isAccent: false,
+                subtitle: value.finance.dailyAvailableBudget.map { value.hideAmount ? String(localized: "隐私已隐藏") : String(localized: "日均可用 \($0.currencyText)") } ?? financeSubtitle,
+                subtitleColor: financeSubtitleColor
+            )
+        }
     }
 
     @ViewBuilder
@@ -343,7 +406,7 @@ private struct HoloDailyKanbanView: View {
 
     private var actionBodySection: some View {
         let pendingTodos = Array(value.todo.items.filter { !$0.isCompleted }.prefix(3))
-        let pendingHabits = Array(value.habit.habits.filter { !$0.isCompletedToday }.prefix(2))
+        let pendingHabits = Array(value.habit.habits.filter { $0.habitKind == .checkIn && !$0.isCompletedToday }.prefix(2))
         let isTotallyEmpty = pendingTodos.isEmpty && value.habit.totalToday == 0
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -398,34 +461,40 @@ private struct HoloDailyKanbanView: View {
 
                 Spacer(minLength: 4)
 
-                // 待打卡习惯条（干净无防御性文案；全部打完时自动收起）
-                if !pendingHabits.isEmpty {
+                // 快捷操作条（优先呈现支持直接 +1 的计数习惯，再接待打卡型习惯）
+                let countHabit = value.habit.availableHabits.first(where: { $0.supportsQuickIncrement })
+                if countHabit != nil || !pendingHabits.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("待打卡")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(textSecondary)
-
                         HStack(spacing: 7) {
-                            ForEach(pendingHabits) { habit in
-                                Button(intent: HoloHabitToggleIntent(habitID: habit.id.uuidString)) {
-                                    HStack(spacing: 6) {
-                                        Circle()
-                                            .strokeBorder(primaryTint, lineWidth: 1.4)
-                                            .frame(width: 13, height: 13)
-                                        Text(habit.name)
-                                            .font(.system(size: 11.5, weight: .medium))
-                                            .foregroundStyle(textPrimary)
+                            if let ch = countHabit {
+                                let cur = ch.todayValue ?? 0
+                                let curStr = cur.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", cur) : String(format: "%.1f", cur)
+                                Button(intent: HoloHabitIncrementIntent(habitID: ch.id.uuidString)) {
+                                    HoloWidgetTactileKey(style: .secondary, colorScheme: colorScheme, cornerRadius: 8) {
+                                        Text("\(ch.name) +1 (\(curStr))")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .monospacedDigit()
                                             .lineLimit(1)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
                                     }
-                                    .padding(.leading, 8)
-                                    .padding(.trailing, 11)
-                                    .padding(.vertical, 6)
-                                    .background(
-                                        Capsule().fill(HoloWidgetBrand.inset(for: colorScheme))
-                                    )
-                                    .overlay(
-                                        Capsule().strokeBorder(HoloWidgetBrand.hairline(for: colorScheme), lineWidth: 0.5)
-                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            ForEach(pendingHabits.filter { $0.id != countHabit?.id }.prefix(countHabit == nil ? 2 : 1)) { habit in
+                                Button(intent: HoloHabitToggleIntent(habitID: habit.id.uuidString)) {
+                                    HoloWidgetTactileKey(style: .secondary, colorScheme: colorScheme, cornerRadius: 8) {
+                                        HStack(spacing: 5) {
+                                            Circle()
+                                                .strokeBorder(primaryTint, lineWidth: 1.4)
+                                                .frame(width: 11, height: 11)
+                                            Text(habit.name)
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .lineLimit(1)
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                    }
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -488,24 +557,17 @@ private struct HoloDailyKanbanView: View {
 
     private func quickButton(title: String, icon: String, url: String, isPrimary: Bool) -> some View {
         Link(destination: URL(string: url)!) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .medium))
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
+            HoloWidgetTactileKey(style: isPrimary ? .primary : .secondary, colorScheme: colorScheme, cornerRadius: 9) {
+                HStack(spacing: 5) {
+                    Image(systemName: icon)
+                        .font(.system(size: 12.5, weight: .medium))
+                    Text(title)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
             }
-            .foregroundStyle(isPrimary ? primaryTint : textPrimary)
-            .frame(maxWidth: .infinity)
-            .frame(height: 34)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isPrimary ? HoloWidgetBrand.primarySubtle(for: colorScheme) : HoloWidgetBrand.inset(for: colorScheme))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(isPrimary ? Color.clear : HoloWidgetBrand.hairline(for: colorScheme), lineWidth: 0.5)
-            )
         }
     }
 

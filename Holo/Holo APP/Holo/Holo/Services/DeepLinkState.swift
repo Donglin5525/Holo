@@ -66,8 +66,12 @@ enum DeepLinkTarget: Equatable {
     case goalDetail(goalId: UUID)
     case dailyReminder
     case habitDetail(habitId: UUID)
+    /// 输数量/测量型习惯：进习惯页并直接弹出数值输入面板
+    case habitRecord(habitId: UUID)
     /// 习惯页（习惯打卡提醒点击进入）
     case habits
+    /// 专注一键启动（小组件/控制中心拉起）
+    case focusLaunch(minutes: Int?)
     /// 周一晨报：打开今日看板并展示上周小结卡
     case weeklyBrief
     /// 每周回顾：打开个人页并直达每周回顾页（周四晚回顾推送点击进入）
@@ -260,6 +264,12 @@ private extension DeepLinkTarget {
             self = .thoughtDetail(thoughtId: id)
         case .habits:
             self = .habits
+        case .habitDetail(let id):
+            self = .habitDetail(habitId: id)
+        case .habitRecord(let id):
+            self = .habitRecord(habitId: id)
+        case .focus(let minutes):
+            self = .focusLaunch(minutes: minutes)
         case .tasks:
             self = .tasks
         case .taskDetail(let id):

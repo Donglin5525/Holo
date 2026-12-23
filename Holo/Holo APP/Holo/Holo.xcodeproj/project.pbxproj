@@ -285,6 +285,9 @@
 		A1000000000000000000001F /* HoloAnniversaryWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000001E /* HoloAnniversaryWidget.swift */; };
 		A10000000000000000000021 /* HoloDailyKanbanWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* HoloDailyKanbanWidget.swift */; };
 		A10000000000000000000023 /* HoloControlWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000022 /* HoloControlWidgets.swift */; };
+		A10000000000000000000031 /* HoloSingleHabitWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000030 /* HoloSingleHabitWidget.swift */; };
+		A10000000000000000000033 /* HoloSleepWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032 /* HoloSleepWidget.swift */; };
+		A10000000000000000000035 /* HoloDiscoveryFocusWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* HoloDiscoveryFocusWidgets.swift */; };
 		A11F88D0FC36021F4AB312BA /* FocusModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88986BDC35F6DE87BD6C3DA2 /* FocusModels.swift */; };
 		A17B10270000000000000002 /* CoreDataStoreUpgrade.swift in Sources */ = {isa = PBXBuildFile; fileRef = A17B10270000000000000001 /* CoreDataStoreUpgrade.swift */; };
 		A1A0C0DE20261121A1000001 /* MemoryAlmanacTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A0C0DE20261121A1000002 /* MemoryAlmanacTests.swift */; };
@@ -987,6 +990,9 @@
 		A1000000000000000000001E /* HoloAnniversaryWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoloAnniversaryWidget.swift; sourceTree = "<group>"; };
 		A10000000000000000000020 /* HoloDailyKanbanWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoloDailyKanbanWidget.swift; sourceTree = "<group>"; };
 		A10000000000000000000022 /* HoloControlWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoloControlWidgets.swift; sourceTree = "<group>"; };
+		A10000000000000000000030 /* HoloSingleHabitWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoloSingleHabitWidget.swift; sourceTree = "<group>"; };
+		A10000000000000000000032 /* HoloSleepWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoloSleepWidget.swift; sourceTree = "<group>"; };
+		A10000000000000000000034 /* HoloDiscoveryFocusWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoloDiscoveryFocusWidgets.swift; sourceTree = "<group>"; };
 		A17B10270000000000000001 /* CoreDataStoreUpgrade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoreDataStoreUpgrade.swift; path = Holo/Models/CoreDataStoreUpgrade.swift; sourceTree = "<group>"; };
 		A17F5D3E8B4C21906FDAE743 /* HealthWorkoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthWorkoutTests.swift; sourceTree = "<group>"; };
 		A1A0C0DE20261121A1000002 /* MemoryAlmanacTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MemoryAlmanacTests.swift; sourceTree = "<group>"; };
@@ -2140,6 +2146,9 @@
 				A1000000000000000000001E /* HoloAnniversaryWidget.swift */,
 				A10000000000000000000020 /* HoloDailyKanbanWidget.swift */,
 				A10000000000000000000022 /* HoloControlWidgets.swift */,
+				A10000000000000000000030 /* HoloSingleHabitWidget.swift */,
+				A10000000000000000000032 /* HoloSleepWidget.swift */,
+				A10000000000000000000034 /* HoloDiscoveryFocusWidgets.swift */,
 				A1A787D5428708ED2DEDEF97 /* HoloFocusLiveActivity.swift */,
 				D10A26012026121300000002 /* HoloStrongReminderLiveActivity.swift */,
 				930BF510C5FD7BAC8B2F1C90 /* Localizable.xcstrings */,
@@ -3153,6 +3162,9 @@
 				A1000000000000000000001F /* HoloAnniversaryWidget.swift in Sources */,
 				A10000000000000000000021 /* HoloDailyKanbanWidget.swift in Sources */,
 				A10000000000000000000023 /* HoloControlWidgets.swift in Sources */,
+				A10000000000000000000031 /* HoloSingleHabitWidget.swift in Sources */,
+				A10000000000000000000033 /* HoloSleepWidget.swift in Sources */,
+				A10000000000000000000035 /* HoloDiscoveryFocusWidgets.swift in Sources */,
 				F2C2106F63F174622A7072C1 /* HoloFocusLiveActivity.swift in Sources */,
 				D10A26012026121300000001 /* HoloStrongReminderLiveActivity.swift in Sources */,
 				D10A26012026121300000003 /* StrongReminderAlarmMetadata.swift in Sources */,

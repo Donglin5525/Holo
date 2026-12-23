@@ -25,6 +25,10 @@ nonisolated enum HoloWidgetSharedContainer {
     static let insightPoolFileName = "widget_insight_pool.json"
     static let insightSelectionFileName = "widget_insight_selection.json"
     static let memoryFileName = "widget_memory_snapshot.json"
+    static let sleepFileName = "widget_sleep_snapshot.json"
+    static let focusFileName = "widget_focus_snapshot.json"
+    static let financeViewModeFileName = "widget_finance_view_mode.json"
+    static let freeHabitSlotFileName = "widget_free_habit_slot.json"
 }
 
 nonisolated struct HoloWidgetEntitlementSnapshot: Codable, Equatable {
@@ -54,9 +58,14 @@ nonisolated enum HoloWidgetKind: String {
     case dailyInsight = "HoloDailyInsightWidget"
     case health = "HoloHealthWidget"
     case memoryGallery = "HoloMemoryGalleryWidget"
+    case singleHabit = "HoloSingleHabitWidget"
+    case sleep = "HoloSleepWidget"
+    case focus = "HoloFocusWidget"
     case controlVoice = "HoloControlVoiceWidget"
     case controlBookkeeping = "HoloControlBookkeepingWidget"
     case controlThought = "HoloControlThoughtWidget"
+    case controlHabitIncrement = "HoloControlHabitIncrementWidget"
+    case controlFocus = "HoloControlFocusWidget"
 }
 
 nonisolated struct HoloWidgetQuickActionsSnapshot: Codable, Equatable {
@@ -119,6 +128,12 @@ nonisolated enum HoloWidgetDeepLink: Equatable {
     case thoughtDetail(id: UUID)
     /// 今日习惯小组件：打开习惯打卡页
     case habits
+    /// 单习惯快捷卡：打开指定习惯详情/回顾
+    case habitDetail(id: UUID)
+    /// 输数量/测量型习惯：打开主 App 并直接弹出数值输入面板
+    case habitRecord(id: UUID)
+    /// 专注一键启动小组件：直达专注并可选自动启动指定时长
+    case focus(minutes: Int?)
     /// 今日待办小组件：打开待办列表页
     case tasks
     /// 今日待办小组件：直达指定待办详情
@@ -145,7 +160,7 @@ nonisolated enum HoloWidgetDeepLink: Equatable {
     /// 是否需要 Holo Plus 才允许直达（快捷录入入口对免费用户开放，数据/总览类小组件保留 Plus）
     var requiresPlus: Bool {
         switch self {
-        case .ai, .addTransaction, .recordThought, .addTask:
+        case .ai, .addTransaction, .recordThought, .addTask, .habitDetail, .habitRecord, .focus:
             return false
         case .plusPaywall, .financeAnalysis, .thoughtDetail, .habits, .tasks, .taskDetail,
              .goalDetail, .anniversaries, .health, .memoryGallery, .memoryInsight,
@@ -199,6 +214,21 @@ nonisolated enum HoloWidgetDeepLink: Equatable {
             return .thoughtDetail(id: id)
         case "habits":
             return .habits
+        case "habits/detail":
+            guard
+                let rawId = url.queryValue(for: "id"),
+                let id = UUID(uuidString: rawId)
+            else { return nil }
+            return .habitDetail(id: id)
+        case "habits/record":
+            guard
+                let rawId = url.queryValue(for: "id"),
+                let id = UUID(uuidString: rawId)
+            else { return nil }
+            return .habitRecord(id: id)
+        case "focus":
+            let mins = url.queryValue(for: "minutes").flatMap(Int.init)
+            return .focus(minutes: (mins ?? 0) > 0 ? mins : nil)
         case "goals/detail":
             guard
                 let rawId = url.queryValue(for: "id"),
@@ -232,7 +262,8 @@ nonisolated enum HoloWidgetDeepLink: Equatable {
         case .addTransaction, .financeAnalysis: return "finance"
         case .recordThought, .thoughtDetail: return "thought"
         case .addTask, .tasks, .taskDetail: return "todo"
-        case .habits: return "habit"
+        case .habits, .habitDetail, .habitRecord: return "habit"
+        case .focus: return "focus"
         case .goalDetail: return "goal"
         case .anniversaries: return "anniversary"
         case .health: return "health"
@@ -282,6 +313,26 @@ nonisolated struct HoloWidgetFinanceSnapshot: Codable, Equatable {
     /// 今日支出：直接复用 weekExpense 末尾 isToday 桶，零破坏性兼容旧快照
     var todayExpense: Double {
         weekExpense?.last(where: \.isToday)?.amount ?? 0
+    }
+
+    /// 今日可用额度（按剩余天数均摊今日之前剩余的月预算；无预算返回 nil）
+    var dailyAvailableBudget: Double? {
+        guard let monthBudget, monthBudget > 0 else { return nil }
+        let remainingDays = max(1, daysInMonth - dayOfMonth + 1)
+        let spentBeforeToday = max(0, monthExpense - todayExpense)
+        return max(0, (monthBudget - spentBeforeToday) / Double(remainingDays))
+    }
+
+    /// 今日预算剩余（无预算返回 nil）
+    var todayRemainingBudget: Double? {
+        guard let dailyAvailableBudget else { return nil }
+        return max(0, dailyAvailableBudget - todayExpense)
+    }
+
+    /// 今日支出占日均可用额度的比例（无预算或额度为 0 返回 nil）
+    var todayBudgetProgress: Double? {
+        guard let dailyAvailableBudget, dailyAvailableBudget > 0 else { return nil }
+        return todayExpense / dailyAvailableBudget
     }
 
     static func empty(date: Date = Date(), calendar: Calendar = .current) -> HoloWidgetFinanceSnapshot {
@@ -352,7 +403,68 @@ nonisolated struct HoloWidgetThoughtWalkSelection: Codable, Equatable {
     }
 }
 
-// MARK: - Habit（今日习惯）
+// MARK: - 财务视图视角 & 单习惯免费名额
+
+nonisolated enum HoloWidgetFinanceViewMode: String, Codable, Equatable {
+    case today
+    case month
+}
+
+nonisolated struct HoloWidgetFinanceViewModeState: Codable, Equatable {
+    var overrides: [String: HoloWidgetFinanceViewMode] = [:]
+
+    static func scopeKey(family: String, defaultMode: HoloWidgetFinanceViewMode) -> String {
+        "\(family):\(defaultMode.rawValue)"
+    }
+
+    func resolvedMode(family: String, defaultMode: HoloWidgetFinanceViewMode) -> HoloWidgetFinanceViewMode {
+        overrides[Self.scopeKey(family: family, defaultMode: defaultMode)] ?? defaultMode
+    }
+
+    mutating func setOverride(_ mode: HoloWidgetFinanceViewMode, family: String, defaultMode: HoloWidgetFinanceViewMode) {
+        let key = Self.scopeKey(family: family, defaultMode: defaultMode)
+        if mode == defaultMode {
+            overrides.removeValue(forKey: key)
+        } else {
+            overrides[key] = mode
+        }
+    }
+}
+
+nonisolated struct HoloWidgetFreeHabitSlotState: Codable, Equatable {
+    let claimedHabitID: String
+    let updatedAt: Date
+}
+
+nonisolated enum HoloSingleHabitEntitlementResolver {
+    /// 单习惯快捷卡免费开放 1 个名额，第 2 个实例起需 Holo Plus：
+    /// - Plus 会员：全部放行
+    /// - 免费用户且当前桌面实例数 ≤ 1：放行
+    /// - 免费用户且已认领槽位匹配当前习惯 ID：放行（同一习惯不误锁）
+    /// - 否则：锁定引导升级 Plus
+    static func isUnlocked(
+        isPlusActive: Bool,
+        configuredHabitID: String?,
+        activeWidgetCount: Int,
+        claimedHabitID: String?
+    ) -> Bool {
+        if isPlusActive { return true }
+        if activeWidgetCount <= 1 { return true }
+        guard let configuredHabitID, !configuredHabitID.isEmpty else { return claimedHabitID == nil }
+        if let claimedHabitID, !claimedHabitID.isEmpty {
+            return claimedHabitID == configuredHabitID
+        }
+        return true
+    }
+}
+
+// MARK: - Habit（今日习惯 & 单习惯快捷卡）
+
+nonisolated enum HoloWidgetHabitKind: String, Codable, Equatable {
+    case checkIn
+    case count
+    case measure
+}
 
 nonisolated struct HoloWidgetHabitSnapshot: Codable, Equatable {
     let completedToday: Int
@@ -362,6 +474,13 @@ nonisolated struct HoloWidgetHabitSnapshot: Codable, Equatable {
     /// 前 5 个活跃习惯（按 sortOrder）
     let habits: [HoloWidgetHabitItem]
     let updatedAt: Date
+    /// 全部活跃习惯（最多 24 个，供单习惯配置器与控制中心挑选；旧快照缺省为 nil）
+    var allHabits: [HoloWidgetHabitItem]? = nil
+
+    var availableHabits: [HoloWidgetHabitItem] {
+        if let allHabits, !allHabits.isEmpty { return allHabits }
+        return habits
+    }
 
     var remainingCount: Int { max(0, totalToday - completedToday) }
 
@@ -438,6 +557,153 @@ nonisolated struct HoloWidgetHabitItem: Codable, Equatable, Identifiable {
     let isCompletedToday: Bool
     /// 本周逐日完成（下标 0 = 本周第一天，末位 = 今天；长度随星期推进 1…7）
     let weekPattern: [Bool]
+    /// 习惯类型：checkIn / count / measure（旧快照缺省为 nil，按 checkIn 回退）
+    var kindRaw: String? = nil
+    /// 是否控量/戒断型坏习惯（如戒烟；决定上限警示色方向）
+    var isBadHabit: Bool? = nil
+    /// 单位（如 "支"、"杯"、"kg"）
+    var unit: String? = nil
+    /// 今日数值（计数型为累计值；测量型为最新值）
+    var todayValue: Double? = nil
+    /// 每日目标/上限值
+    var targetValue: Double? = nil
+    /// 最新一次记录时刻（用于「距上次 X 时 Y 分」实时显示）
+    var lastRecordAt: Date? = nil
+    /// 近 7 天逐日数值（下标 6 = 今天）
+    var recent7DaysValues: [Double]? = nil
+    /// 近 28 天逐日完成状态（下标 27 = 今天）
+    var recent28DaysDone: [Bool]? = nil
+    /// 精简状态/差值文案（如 "少 2 支" / "超 1 支" / "-0.3 kg"）
+    var deltaText: String? = nil
+    /// 是否新建第 1 天且无历史记录（稀疏态优雅留白）
+    var isFirstDay: Bool? = nil
+    /// 计数型习惯是否偏好「输数量」而非「直接 +1」（与 App 内 prefersQuantityInput 同源）
+    var prefersQuantityInput: Bool? = nil
+
+    var habitKind: HoloWidgetHabitKind {
+        kindRaw.flatMap(HoloWidgetHabitKind.init(rawValue:)) ?? .checkIn
+    }
+
+    /// 仅「计数类且未设为输数量」才允许在桌面/控制中心直接 +1
+    var supportsQuickIncrement: Bool {
+        habitKind == .count && prefersQuantityInput != true
+    }
+
+    /// 「输数量型计数」与「测量型」一律引导直达数值输入面板，避免误按 +1
+    var prefersNumericSheet: Bool {
+        (habitKind == .count && prefersQuantityInput == true) || habitKind == .measure
+    }
+
+    var displayUnit: String {
+        let trimmed = (unit ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? String(localized: "次") : trimmed
+    }
+
+    var effectiveTarget: Double {
+        if let targetValue, targetValue > 0 { return targetValue }
+        return 1
+    }
+
+    var detailDeepLink: URL {
+        URL(string: "holo://habits/detail?id=\(id.uuidString)") ?? URL(string: "holo://habits")!
+    }
+
+    var recordDeepLink: URL {
+        URL(string: "holo://habits/record?id=\(id.uuidString)") ?? detailDeepLink
+    }
+
+    var modeBadgeText: String {
+        switch habitKind {
+        case .checkIn:
+            return String(localized: "打卡")
+        case .count:
+            return prefersQuantityInput == true ? String(localized: "输数量") : String(localized: "直接 +1")
+        case .measure:
+            return String(localized: "测量数值")
+        }
+    }
+
+    /// 供旧调用点与单测使用的精简初始化器
+    init(
+        id: UUID,
+        name: String,
+        icon: String,
+        streakText: String,
+        isCompletedToday: Bool,
+        weekPattern: [Bool],
+        kindRaw: String? = nil,
+        isBadHabit: Bool? = nil,
+        unit: String? = nil,
+        todayValue: Double? = nil,
+        targetValue: Double? = nil,
+        lastRecordAt: Date? = nil,
+        recent7DaysValues: [Double]? = nil,
+        recent28DaysDone: [Bool]? = nil,
+        deltaText: String? = nil,
+        isFirstDay: Bool? = nil,
+        prefersQuantityInput: Bool? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.streakText = streakText
+        self.isCompletedToday = isCompletedToday
+        self.weekPattern = weekPattern
+        self.kindRaw = kindRaw
+        self.isBadHabit = isBadHabit
+        self.unit = unit
+        self.todayValue = todayValue
+        self.targetValue = targetValue
+        self.lastRecordAt = lastRecordAt
+        self.recent7DaysValues = recent7DaysValues
+        self.recent28DaysDone = recent28DaysDone
+        self.deltaText = deltaText
+        self.isFirstDay = isFirstDay
+        self.prefersQuantityInput = prefersQuantityInput
+    }
+
+    /// 旧版本快照缺少新增字段时逐项 decodeIfPresent，不整包解码失败
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        icon = try c.decode(String.self, forKey: .icon)
+        streakText = try c.decode(String.self, forKey: .streakText)
+        isCompletedToday = try c.decode(Bool.self, forKey: .isCompletedToday)
+        weekPattern = try c.decode([Bool].self, forKey: .weekPattern)
+        kindRaw = try? c.decodeIfPresent(String.self, forKey: .kindRaw)
+        isBadHabit = try? c.decodeIfPresent(Bool.self, forKey: .isBadHabit)
+        unit = try? c.decodeIfPresent(String.self, forKey: .unit)
+        todayValue = try? c.decodeIfPresent(Double.self, forKey: .todayValue)
+        targetValue = try? c.decodeIfPresent(Double.self, forKey: .targetValue)
+        lastRecordAt = try? c.decodeIfPresent(Date.self, forKey: .lastRecordAt)
+        recent7DaysValues = try? c.decodeIfPresent([Double].self, forKey: .recent7DaysValues)
+        recent28DaysDone = try? c.decodeIfPresent([Bool].self, forKey: .recent28DaysDone)
+        deltaText = try? c.decodeIfPresent(String.self, forKey: .deltaText)
+        isFirstDay = try? c.decodeIfPresent(Bool.self, forKey: .isFirstDay)
+        prefersQuantityInput = try? c.decodeIfPresent(Bool.self, forKey: .prefersQuantityInput)
+    }
+
+    static func sampleSmoking(date: Date = Date()) -> HoloWidgetHabitItem {
+        HoloWidgetHabitItem(
+            id: UUID(uuidString: "99999999-9999-9999-9999-999999999991")!,
+            name: String(localized: "戒烟"),
+            icon: "nosign",
+            streakText: "",
+            isCompletedToday: true,
+            weekPattern: [true, true, true, true, true, true, true],
+            kindRaw: HoloWidgetHabitKind.count.rawValue,
+            isBadHabit: true,
+            unit: String(localized: "支"),
+            todayValue: 3,
+            targetValue: 5,
+            lastRecordAt: date.addingTimeInterval(-8100),
+            recent7DaysValues: [5, 4, 5, 4, 3, 5, 3],
+            recent28DaysDone: nil,
+            deltaText: String(localized: "少 2 支"),
+            isFirstDay: false
+        )
+    }
 }
 
 // MARK: - Todo（今日待办）
@@ -959,6 +1225,224 @@ nonisolated struct HoloWidgetMemorySnapshot: Codable, Equatable {
             monthRecordCount: 0,
             heatmapLevels: Array(repeating: 0, count: 80),
             onThisDay: nil,
+            updatedAt: date
+        )
+    }
+}
+
+// MARK: - Sleep & Body Load（昨晚睡眠与身体负荷）
+
+nonisolated struct HoloWidgetSleepStageSegment: Codable, Equatable {
+    /// "deep" / "core" / "rem" / "awake"
+    let stage: String
+    /// 占整晚色带比例（0...1）
+    let fraction: Double
+}
+
+nonisolated struct HoloWidgetSleepDayBar: Codable, Equatable {
+    let weekdayText: String
+    /// 在 21:00–11:00 纵轴窗上的起止比例（0=21:00 顶部，1=11:00 底部）
+    let startFraction: Double
+    let endFraction: Double
+    let hours: Double
+    let isToday: Bool
+    let hasData: Bool
+}
+
+nonisolated struct HoloWidgetBodyLoadNeedle: Codable, Equatable {
+    /// 当日小时位置（0...24；仅包含醒后日间采样，绝不落入睡眠恢复窗）
+    let hourFraction: Double
+    /// 归一化柱高（0.18...0.95）
+    let heightFraction: Double
+    /// "relax" / "steady" / "tense" / "high"
+    let tierRaw: String
+}
+
+nonisolated struct HoloWidgetSleepSnapshot: Codable, Equatable {
+    let isAuthorized: Bool
+    let hasLastNight: Bool
+    let hasStageData: Bool
+    let sleepHours: Double
+    let sleepGoalHours: Double
+    let bedtimeText: String
+    let wakeTimeText: String
+    let deepPercent: Int
+    let corePercent: Int
+    let remPercent: Int
+    let awakePercent: Int
+    let segments: [HoloWidgetSleepStageSegment]
+    let recoveryTitle: String
+    let isRecoveryPositive: Bool
+    let avgHours7Days: Double
+    let weekBars: [HoloWidgetSleepDayBar]
+    let nightHeartRateText: String?
+    let nightHeartRateNote: String?
+    let nightRespiratoryText: String?
+    let nightRespiratoryNote: String?
+    let nightHRVText: String?
+    let nightHRVNote: String?
+    /// 身体负荷状态文案（如 "平稳" / "偏紧绷" / "建立常态中"）
+    let bodyLoadStatus: String?
+    /// 主睡眠结束时刻占 24h 的比例（0...1，用于绘制蓝色恢复底带）
+    let sleepBandEndFraction: Double
+    let bodyLoadNeedles: [HoloWidgetBodyLoadNeedle]
+    let bodyLoadNote: String?
+    let updatedAt: Date
+
+    var durationText: String {
+        guard hasLastNight, sleepHours > 0 else { return "--" }
+        let totalMinutes = Int((sleepHours * 60).rounded())
+        let h = totalMinutes / 60
+        let m = totalMinutes % 60
+        return m == 0 ? "\(h)h" : "\(h)h\(String(format: "%02d", m))m"
+    }
+
+    var shortDurationText: String {
+        guard hasLastNight, sleepHours > 0 else { return "--" }
+        return String(format: "%.1fh", sleepHours)
+    }
+
+    var goalProgress: Double {
+        guard hasLastNight, sleepGoalHours > 0 else { return 0 }
+        return min(1, max(0, sleepHours / sleepGoalHours))
+    }
+
+    var avgDurationText: String {
+        guard avgHours7Days > 0 else { return "--" }
+        let totalMinutes = Int((avgHours7Days * 60).rounded())
+        return "\(totalMinutes / 60)h\(String(format: "%02d", totalMinutes % 60))m"
+    }
+
+    static func empty(isAuthorized: Bool = true, date: Date = Date()) -> HoloWidgetSleepSnapshot {
+        let names = ["一", "二", "三", "四", "五", "六", "今"]
+        return HoloWidgetSleepSnapshot(
+            isAuthorized: isAuthorized,
+            hasLastNight: false,
+            hasStageData: false,
+            sleepHours: 0,
+            sleepGoalHours: 8.0,
+            bedtimeText: "",
+            wakeTimeText: "",
+            deepPercent: 0,
+            corePercent: 0,
+            remPercent: 0,
+            awakePercent: 0,
+            segments: [],
+            recoveryTitle: isAuthorized ? String(localized: "待同步") : String(localized: "未授权"),
+            isRecoveryPositive: false,
+            avgHours7Days: 0,
+            weekBars: names.enumerated().map { idx, n in
+                HoloWidgetSleepDayBar(weekdayText: n, startFraction: 0.25, endFraction: 0.78, hours: 0, isToday: idx == 6, hasData: false)
+            },
+            nightHeartRateText: nil,
+            nightHeartRateNote: nil,
+            nightRespiratoryText: nil,
+            nightRespiratoryNote: nil,
+            nightHRVText: nil,
+            nightHRVNote: nil,
+            bodyLoadStatus: nil,
+            sleepBandEndFraction: 0.29,
+            bodyLoadNeedles: [],
+            bodyLoadNote: nil,
+            updatedAt: date
+        )
+    }
+
+    static func sample(date: Date = Date()) -> HoloWidgetSleepSnapshot {
+        let bars: [HoloWidgetSleepDayBar] = [
+            .init(weekdayText: "一", startFraction: 0.24, endFraction: 0.80, hours: 6.7, isToday: false, hasData: true),
+            .init(weekdayText: "二", startFraction: 0.31, endFraction: 0.85, hours: 6.4, isToday: false, hasData: true),
+            .init(weekdayText: "三", startFraction: 0.20, endFraction: 0.78, hours: 7.2, isToday: false, hasData: true),
+            .init(weekdayText: "四", startFraction: 0.28, endFraction: 0.82, hours: 6.6, isToday: false, hasData: true),
+            .init(weekdayText: "五", startFraction: 0.38, endFraction: 0.90, hours: 6.2, isToday: false, hasData: true),
+            .init(weekdayText: "六", startFraction: 0.34, endFraction: 0.93, hours: 7.8, isToday: false, hasData: true),
+            .init(weekdayText: "今", startFraction: 0.21, endFraction: 0.76, hours: 7.4, isToday: true, hasData: true)
+        ]
+        let segments: [HoloWidgetSleepStageSegment] = [
+            .init(stage: "core", fraction: 0.14),
+            .init(stage: "deep", fraction: 0.11),
+            .init(stage: "core", fraction: 0.13),
+            .init(stage: "rem", fraction: 0.06),
+            .init(stage: "awake", fraction: 0.03),
+            .init(stage: "deep", fraction: 0.10),
+            .init(stage: "core", fraction: 0.15),
+            .init(stage: "rem", fraction: 0.09),
+            .init(stage: "awake", fraction: 0.02),
+            .init(stage: "core", fraction: 0.12),
+            .init(stage: "rem", fraction: 0.05)
+        ]
+        let needles: [HoloWidgetBodyLoadNeedle] = [
+            .init(hourFraction: 8.5, heightFraction: 0.22, tierRaw: "relax"),
+            .init(hourFraction: 9.8, heightFraction: 0.28, tierRaw: "relax"),
+            .init(hourFraction: 11.2, heightFraction: 0.35, tierRaw: "steady"),
+            .init(hourFraction: 12.6, heightFraction: 0.50, tierRaw: "steady"),
+            .init(hourFraction: 14.0, heightFraction: 0.64, tierRaw: "tense"),
+            .init(hourFraction: 15.3, heightFraction: 0.42, tierRaw: "steady"),
+            .init(hourFraction: 16.5, heightFraction: 0.84, tierRaw: "high"),
+            .init(hourFraction: 18.0, heightFraction: 0.52, tierRaw: "steady"),
+            .init(hourFraction: 19.6, heightFraction: 0.34, tierRaw: "relax"),
+            .init(hourFraction: 21.2, heightFraction: 0.26, tierRaw: "relax")
+        ]
+        return HoloWidgetSleepSnapshot(
+            isAuthorized: true,
+            hasLastNight: true,
+            hasStageData: true,
+            sleepHours: 7.4,
+            sleepGoalHours: 8.0,
+            bedtimeText: "23:40",
+            wakeTimeText: "07:04",
+            deepPercent: 22,
+            corePercent: 54,
+            remPercent: 19,
+            awakePercent: 5,
+            segments: segments,
+            recoveryTitle: String(localized: "恢复充沛"),
+            isRecoveryPositive: true,
+            avgHours7Days: 6.97,
+            weekBars: bars,
+            nightHeartRateText: "54 bpm",
+            nightHeartRateNote: String(localized: "较均值 -2"),
+            nightRespiratoryText: "14.2/分",
+            nightRespiratoryNote: String(localized: "区间平稳"),
+            nightHRVText: "58 ms",
+            nightHRVNote: String(localized: "高于常态 +6"),
+            bodyLoadStatus: String(localized: "平稳"),
+            sleepBandEndFraction: 0.29,
+            bodyLoadNeedles: needles,
+            bodyLoadNote: String(localized: "蓝带为昨晚恢复窗；16:00 短暂偏紧绷，晚间已回落。"),
+            updatedAt: date
+        )
+    }
+}
+
+// MARK: - Focus（专注一键启动）
+
+nonisolated struct HoloWidgetFocusSnapshot: Codable, Equatable {
+    let todayMinutes: Int
+    let completedSessionsToday: Int
+    let themeRaw: String
+    let isRunning: Bool
+    let activeLabel: String?
+    let updatedAt: Date
+
+    static func empty(date: Date = Date()) -> HoloWidgetFocusSnapshot {
+        HoloWidgetFocusSnapshot(
+            todayMinutes: 0,
+            completedSessionsToday: 0,
+            themeRaw: "moon",
+            isRunning: false,
+            activeLabel: nil,
+            updatedAt: date
+        )
+    }
+
+    static func sample(date: Date = Date()) -> HoloWidgetFocusSnapshot {
+        HoloWidgetFocusSnapshot(
+            todayMinutes: 45,
+            completedSessionsToday: 2,
+            themeRaw: "moon",
+            isRunning: false,
+            activeLabel: nil,
             updatedAt: date
         )
     }

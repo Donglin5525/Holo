@@ -113,10 +113,18 @@ private struct HoloAnniversaryWidgetView: View {
     private var smallCard: some View {
         let main = items[0]
         return VStack(alignment: .leading, spacing: 0) {
-            Text(main.subtitleText ?? String(localized: "重要日子"))
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(textSecondary)
-                .lineLimit(1)
+            HStack(spacing: 5) {
+                HoloWidgetSignalDot(color: primaryTint)
+                Text(main.subtitleText ?? String(localized: "重要日子"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(textSecondary)
+                    .lineLimit(1)
+                Spacer()
+                Text(main.shortDateText ?? "")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(textTertiary)
+            }
 
             Spacer(minLength: 0)
 
@@ -128,7 +136,7 @@ private struct HoloAnniversaryWidgetView: View {
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text("\(main.displayDays)")
-                        .font(.system(size: 42, weight: .bold))
+                        .font(HoloWidgetTypography.serif(44, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(primaryTint)
                         .minimumScaleFactor(0.55)

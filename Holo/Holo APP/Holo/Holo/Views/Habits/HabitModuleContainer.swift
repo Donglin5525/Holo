@@ -662,13 +662,28 @@ struct HabitModuleContainer: View {
         }
     }
 
-    // MARK: 深链（§9：habitDetail 统一进单习惯回顾，根页选回顾）
+    // MARK: 深链（habitDetail → 单习惯回顾；habitRecord → 直达数值输入面板）
 
     private func handleDeepLink(_ target: DeepLinkTarget?) {
-        guard case .habitDetail(let habitId) = target else { return }
-        let exists = HabitRepository.shared.findHabit(by: habitId) != nil
-        model.selectedTab = .review
-        model.reviewRoute = exists ? .single(habitId) : .overview
-        deepLinkState.pendingTarget = nil
+        switch target {
+        case .habitDetail(let habitId):
+            let exists = HabitRepository.shared.findHabit(by: habitId) != nil
+            model.selectedTab = .review
+            model.reviewRoute = exists ? .single(habitId) : .overview
+            deepLinkState.pendingTarget = nil
+        case .habitRecord(let habitId):
+            model.selectedTab = .today
+            if model.todayRows.first(where: { $0.id == habitId }) == nil {
+                model.refresh()
+            }
+            if let row = model.todayRows.first(where: { $0.id == habitId }) {
+                measureSheetTarget = row
+            } else {
+                focusHabitId = habitId
+            }
+            deepLinkState.pendingTarget = nil
+        default:
+            break
+        }
     }
 }

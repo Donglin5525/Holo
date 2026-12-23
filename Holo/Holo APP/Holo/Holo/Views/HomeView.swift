@@ -1649,11 +1649,20 @@ struct HomeView: View {
         case .goalDetail(let goalId):
             directGoalDetailTarget = DirectGoalDetailRoute(id: goalId)
             deepLinkState.pendingTarget = nil
-        case .habitDetail:
+        case .habitDetail, .habitRecord:
             if activeScreen != .habits {
                 navigateToScreen(.habits)
             }
         case .habits:
+            if activeScreen != .habits {
+                navigateToScreen(.habits)
+            }
+            deepLinkState.pendingTarget = nil
+        case .focusLaunch(let minutes):
+            if let minutes, minutes > 0, !FocusEngine.shared.isActive {
+                FocusEngine.shared.plannedMinutes = minutes
+                FocusEngine.shared.start(binding: .none)
+            }
             if activeScreen != .habits {
                 navigateToScreen(.habits)
             }

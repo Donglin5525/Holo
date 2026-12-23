@@ -33,6 +33,12 @@ struct HoloWidgetModelsStandaloneTests {
         try testSnapshotStoreRoundTripsJSON()
         try testSnapshotStoreResolvesInsightSelection()
         testPlusPaywallAndFreeQuickEntryEntitlement()
+        try testBackwardCompatibleHabitItemDecoding()
+        testFinanceSnapshotComputesDailyAvailableBudget()
+        testDeepLinkParsesHabitDetailAndFocus()
+        testSingleHabitEntitlementResolver()
+        testHabitModeQuickIncrementVsNumericSheet()
+        try testSnapshotStoreRoundTripsSleepAndFocus()
         print("HoloWidgetModels standalone tests passed")
     }
 
@@ -232,6 +238,168 @@ struct HoloWidgetModelsStandaloneTests {
 
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: now)!
         expect(store.resolvedInsightItem(on: tomorrow)?.id == pool.items[0].id, "次日手选失效后应自动恢复第一条洞察")
+    }
+
+    private static func testBackwardCompatibleHabitItemDecoding() throws {
+        let id = UUID(uuidString: "77777777-7777-7777-7777-777777777777")!
+        let legacyJSON = """
+        {
+          "id": "\(id.uuidString)",
+          "name": "早起喝水",
+          "icon": "drop.fill",
+          "isCompletedToday": true,
+          "streakText": "12天",
+          "weekPattern": [true, false, true]
+        }
+        """
+        let decoded = try JSONDecoder().decode(HoloWidgetHabitItem.self, from: Data(legacyJSON.utf8))
+        expect(decoded.id == id, "旧版习惯快照 JSON 解码后 id 应保持一致")
+        expect(decoded.name == "早起喝水", "旧版习惯快照 JSON 解码后 name 应保持一致")
+        expect(decoded.isCompletedToday, "旧版习惯快照 JSON 解码后 isCompletedToday 应为 true")
+        expect(decoded.streakText == "12天", "旧版习惯快照 JSON 解码后 streakText 应一致")
+        expect(decoded.habitKind == .checkIn, "缺失 kindRaw 时应默认回退为打卡型")
+        expect(decoded.todayValue == nil && decoded.targetValue == nil, "缺失新增可选字段时应安全为 nil")
+        expect(decoded.prefersQuantityInput == nil, "缺失 prefersQuantityInput 时应安全为 nil")
+    }
+
+    private static func testHabitModeQuickIncrementVsNumericSheet() {
+        let baseID = UUID(uuidString: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")!
+        let checkIn = HoloWidgetHabitItem(id: baseID, name: "冥想", icon: "leaf", streakText: "", isCompletedToday: false, weekPattern: [], kindRaw: "checkIn")
+        let countPlusOne = HoloWidgetHabitItem(id: baseID, name: "戒烟", icon: "nosign", streakText: "", isCompletedToday: false, weekPattern: [], kindRaw: "count", prefersQuantityInput: false)
+        let countQuantity = HoloWidgetHabitItem(id: baseID, name: "喝水", icon: "drop", streakText: "", isCompletedToday: false, weekPattern: [], kindRaw: "count", prefersQuantityInput: true)
+        let measure = HoloWidgetHabitItem(id: baseID, name: "体重", icon: "scalemass", streakText: "", isCompletedToday: false, weekPattern: [], kindRaw: "measure")
+
+        expect(!checkIn.supportsQuickIncrement && !checkIn.prefersNumericSheet, "打卡型不应出现 +1 或输数量")
+        expect(countPlusOne.supportsQuickIncrement && !countPlusOne.prefersNumericSheet, "直接 +1 的计数型应允许 +1")
+        expect(!countQuantity.supportsQuickIncrement && countQuantity.prefersNumericSheet, "输数量的计数型不应出现 +1，应直达数值键盘")
+        expect(!measure.supportsQuickIncrement && measure.prefersNumericSheet, "测量型不应出现 +1，应直达数值键盘")
+        expect(countQuantity.recordDeepLink.absoluteString == "holo://habits/record?id=\(baseID.uuidString)", "输数量深链格式不正确")
+    }
+
+    private static func testFinanceSnapshotComputesDailyAvailableBudget() {
+        let snapshot = HoloWidgetFinanceSnapshot(
+            monthExpense: 1_425,
+            monthIncome: 8_500,
+            monthBudget: 3_000,
+            dayOfMonth: 15,
+            daysInMonth: 30,
+            weekExpense: [
+                HoloWidgetDailyExpense(weekdayText: "昨", amount: 60, isToday: false),
+                HoloWidgetDailyExpense(weekdayText: "今", amount: 25, isToday: true)
+            ],
+            topCategories: nil,
+            updatedAt: Date(timeIntervalSince1970: 0)
+        )
+        // 截至昨日已花 1425 - 25 = 1400，剩余 1600，含今天共剩 16 天 → 今日日均可用 100
+        expect(snapshot.dailyAvailableBudget == 100, "日均可用预算应为 (本月预算 - 截至昨日已花) / 含今天剩余天数")
+        expect(snapshot.todayRemainingBudget == 75, "今日剩余可用应为日均可用 - 今日支出")
+        expect(abs((snapshot.todayBudgetProgress ?? 0) - 0.25) < 0.001, "今日预算进度应为 25%")
+
+        let noBudget = HoloWidgetFinanceSnapshot.empty()
+        expect(noBudget.dailyAvailableBudget == nil && noBudget.todayRemainingBudget == nil && noBudget.todayBudgetProgress == nil, "无预算时日均可用相关字段应为 nil")
+    }
+
+    private static func testDeepLinkParsesHabitDetailAndFocus() {
+        let habitID = UUID(uuidString: "88888888-8888-8888-8888-888888888888")!
+        let parsedHabit = HoloWidgetDeepLink.parse(URL(string: "holo://habits/detail?id=\(habitID.uuidString)")!)
+        expect(parsedHabit == .habitDetail(id: habitID), "单习惯详情深链应解析出 UUID")
+        expect(!HoloWidgetDeepLink.habitDetail(id: habitID).requiresPlus, "单习惯详情深链应对免费用户开放")
+
+        let parsedHabitRecord = HoloWidgetDeepLink.parse(URL(string: "holo://habits/record?id=\(habitID.uuidString)")!)
+        expect(parsedHabitRecord == .habitRecord(id: habitID), "输数量/测量习惯录入深链应解析出 UUID")
+        expect(!HoloWidgetDeepLink.habitRecord(id: habitID).requiresPlus, "输数量/测量习惯录入深链应对免费用户开放")
+
+        let parsedFocus = HoloWidgetDeepLink.parse(URL(string: "holo://focus?minutes=25")!)
+        expect(parsedFocus == .focus(minutes: 25), "专注启动深链应解析出分钟数")
+        expect(!HoloWidgetDeepLink.focus(minutes: 25).requiresPlus, "专注启动深链应对免费用户开放")
+
+        let parsedFocusNoMin = HoloWidgetDeepLink.parse(URL(string: "holo://focus")!)
+        expect(parsedFocusNoMin == .focus(minutes: nil), "无分钟参数的专注深链应解析为 nil 分钟")
+    }
+
+    private static func testSingleHabitEntitlementResolver() {
+        expect(
+            HoloSingleHabitEntitlementResolver.isUnlocked(
+                isPlusActive: true,
+                configuredHabitID: "b",
+                activeWidgetCount: 3,
+                claimedHabitID: "a"
+            ),
+            "Plus 用户应无限制解锁多个单习惯卡"
+        )
+        expect(
+            HoloSingleHabitEntitlementResolver.isUnlocked(
+                isPlusActive: false,
+                configuredHabitID: "a",
+                activeWidgetCount: 1,
+                claimedHabitID: nil
+            ),
+            "免费用户第 1 个单习惯卡应开放"
+        )
+        expect(
+            !HoloSingleHabitEntitlementResolver.isUnlocked(
+                isPlusActive: false,
+                configuredHabitID: "b",
+                activeWidgetCount: 2,
+                claimedHabitID: "a"
+            ),
+            "免费用户第 2 个单习惯卡应进入锁定态"
+        )
+        expect(
+            HoloSingleHabitEntitlementResolver.isUnlocked(
+                isPlusActive: false,
+                configuredHabitID: "a",
+                activeWidgetCount: 2,
+                claimedHabitID: "a"
+            ),
+            "免费用户已认领的第 1 个习惯卡在多开时仍应保持可用"
+        )
+    }
+
+    private static func testSnapshotStoreRoundTripsSleepAndFocus() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("holo-widget-sleep-focus-tests-\(UUID().uuidString)", isDirectory: true)
+        let store = HoloWidgetSnapshotStore(directoryURL: directory)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let sleep = HoloWidgetSleepSnapshot.sample(date: now)
+        try store.writeSleep(sleep)
+        expect(store.readSleep() == sleep, "快照存储应能读回睡眠快照 JSON")
+
+        let focus = HoloWidgetFocusSnapshot.sample(date: now)
+        try store.writeFocus(focus)
+        expect(store.readFocus() == focus, "快照存储应能读回专注快照 JSON")
+
+        // 默认遵循各自长按配置的 defaultMode
+        expect(store.resolvedFinanceViewMode(family: "small", defaultMode: .today) == .today, "未覆盖时小号应遵循默认 today")
+        expect(store.resolvedFinanceViewMode(family: "medium", defaultMode: .today) == .today, "未覆盖时中号应遵循默认 today")
+        expect(store.resolvedFinanceViewMode(family: "large", defaultMode: .month) == .month, "未覆盖时大号应遵循默认 month")
+
+        // 中号卡片（默认 today）切到 month，不应影响小号或另一张默认 month 的中号卡
+        try store.setFinanceViewModeOverride(.month, family: "medium", defaultMode: .today)
+        expect(store.resolvedFinanceViewMode(family: "medium", defaultMode: .today) == .month, "中号卡点切换后应为 month")
+        expect(store.resolvedFinanceViewMode(family: "small", defaultMode: .today) == .today, "小号卡不应被中号卡切换影响")
+        expect(store.resolvedFinanceViewMode(family: "medium", defaultMode: .month) == .month, "默认 month 的中号卡应独立保持 month")
+
+        // 切回 defaultMode 时自动清除覆盖项
+        try store.setFinanceViewModeOverride(.today, family: "medium", defaultMode: .today)
+        expect(store.readFinanceViewModeState().overrides.isEmpty, "切回默认视角后应清理覆盖项")
+
+        // 长按改默认视角为 month 时立即生效（无旧覆盖锁死）
+        try store.setFinanceViewModeOverride(.month, family: "medium", defaultMode: .today)
+        expect(store.resolvedFinanceViewMode(family: "medium", defaultMode: .month) == .month, "长按切换默认视角应立即生效")
+        try store.setFinanceViewModeOverride(.today, family: "medium", defaultMode: .month)
+        expect(store.resolvedFinanceViewMode(family: "medium", defaultMode: .today) == .month, "两个默认视角作用域应互相独立")
+
+        // 旧版单字符串文件写入磁盘时应安全降级而不崩溃
+        let legacyFile = directory.appendingPathComponent(HoloWidgetSharedContainer.financeViewModeFileName)
+        try Data("\"month\"".utf8).write(to: legacyFile)
+        expect(store.readFinanceViewModeState().overrides.isEmpty, "旧版单字符串文件应安全降级为空覆盖")
+        expect(store.resolvedFinanceViewMode(family: "small", defaultMode: .today) == .today, "旧版文件降级后应遵循长按默认视角")
+
+        let slot = HoloWidgetFreeHabitSlotState(claimedHabitID: "habit-1", updatedAt: now)
+        try store.writeFreeHabitSlot(slot)
+        expect(store.readFreeHabitSlot() == slot, "快照存储应能读回免费单习惯卡名额记录")
     }
 }
 

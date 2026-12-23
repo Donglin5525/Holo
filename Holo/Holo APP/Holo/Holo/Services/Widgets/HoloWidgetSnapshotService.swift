@@ -108,6 +108,19 @@ final class HoloWidgetSnapshotService {
             }
         )
 
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: .focusDataDidChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                let owner = self
+                Task { @MainActor in
+                    owner?.scheduleRefresh(.focus)
+                }
+            }
+        )
+
         // App 退后台前立即落盘待刷新的小组件快照，避免避让动画窗口期间切回桌面看到旧状态
         #if canImport(UIKit)
         let willResignActive = UIApplication.willResignActiveNotification
@@ -136,7 +149,7 @@ final class HoloWidgetSnapshotService {
     // refreshAllSnapshots（启动/手动全量刷新）不走合并，保持即时。
 
     private enum RefreshKind {
-        case finance, thought, habit, todo, goal, anniversary
+        case finance, thought, habit, todo, goal, anniversary, focus
     }
 
     private var pendingKinds: Set<RefreshKind> = []
@@ -191,6 +204,7 @@ final class HoloWidgetSnapshotService {
         }
         if kinds.contains(.goal) { steps.append { self.refreshGoalSnapshot() } }
         if kinds.contains(.anniversary) { steps.append { self.refreshAnniversarySnapshot() } }
+        if kinds.contains(.focus) { steps.append { self.refreshFocusSnapshot() } }
         for step in steps {
             guard !Task.isCancelled else { return }
             await HoloInteractionGate.shared.waitUntilIdle()
@@ -222,6 +236,7 @@ final class HoloWidgetSnapshotService {
         }
         if kinds.contains(.goal) { refreshGoalSnapshot() }
         if kinds.contains(.anniversary) { refreshAnniversarySnapshot() }
+        if kinds.contains(.focus) { refreshFocusSnapshot() }
         if kinds.contains(.finance) {
             Task { @MainActor in
                 await self.refreshFinanceSnapshot()
@@ -253,6 +268,7 @@ final class HoloWidgetSnapshotService {
         refreshAnniversarySnapshot()
         await gate.waitUntilIdle()
         await refreshHealthSnapshot()
+        refreshFocusSnapshot()
         refreshInsightSnapshot()
         await gate.waitUntilIdle()
         await refreshMemorySnapshotAsync(force: true)
@@ -565,7 +581,9 @@ final class HoloWidgetSnapshotService {
         let repo = HealthRepository.shared
         guard repo.isAuthorized else {
             try? store.writeHealth(.unauthorized(date: date))
+            try? store.writeSleep(.empty(isAuthorized: false, date: date))
             WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.health.rawValue)
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.sleep.rawValue)
             WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
             return
         }
@@ -610,8 +628,244 @@ final class HoloWidgetSnapshotService {
             updatedAt: date
         )
         try? store.writeHealth(snapshot)
+        let sleepSnapshot = await buildSleepSnapshot(repo: repo, date: date)
+        try? store.writeSleep(sleepSnapshot)
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.health.rawValue)
+        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.sleep.rawValue)
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
+    }
+
+    // MARK: - 昨晚睡眠与身体负荷快照（纸匣仪轨 · 严格跟随浅/深色）
+
+    private func buildSleepSnapshot(repo: HealthRepository, date: Date) async -> HoloWidgetSleepSnapshot {
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: date)
+        let weekStart = calendar.date(byAdding: .day, value: -6, to: todayStart) ?? todayStart
+
+        let rangeOutcome = await repo.fetchNightSleepRangeStrict(from: weekStart, to: todayStart)
+        let weekRecords: [HealthNightSleepRecord] = {
+            if case .value(let items) = rangeOutcome { return items }
+            return []
+        }()
+
+        let todayRecord: HealthNightSleepRecord? = weekRecords.first(where: { calendar.isDate($0.endDate, inSameDayAs: todayStart) })
+            ?? repo.lastNightSleep.flatMap { calendar.isDate($0.endDate, inSameDayAs: todayStart) ? $0 : nil }
+
+        let clockFmt = DateFormatter()
+        clockFmt.dateFormat = "HH:mm"
+
+        // 7 日浮动条映射到 21:00 -> 次日 11:00（共 14 小时窗口）
+        func clockFraction(_ moment: Date, relativeToWakeDay wakeDay: Date) -> Double {
+            guard let windowStart = calendar.date(byAdding: .hour, value: -3, to: calendar.startOfDay(for: wakeDay)) else { return 0.5 }
+            let elapsed = moment.timeIntervalSince(windowStart) / (14.0 * 3600.0)
+            return min(0.98, max(0.02, elapsed))
+        }
+
+        let weekBars: [HoloWidgetSleepDayBar] = (0..<7).map { offset in
+            let day = calendar.date(byAdding: .day, value: offset, to: weekStart) ?? todayStart
+            let isToday = offset == 6
+            let label = isToday ? String(localized: "今") : Self.weekdayShortNames[calendar.component(.weekday, from: day) - 1].replacingOccurrences(of: "周", with: "")
+            guard let record = weekRecords.first(where: { calendar.isDate($0.endDate, inSameDayAs: day) }),
+                  let main = record.mainSession else {
+                return HoloWidgetSleepDayBar(weekdayText: label, startFraction: 0.25, endFraction: 0.78, hours: 0, isToday: isToday, hasData: false)
+            }
+            let startF = clockFraction(main.start, relativeToWakeDay: day)
+            let endF = max(startF + 0.08, clockFraction(main.asleepEnd, relativeToWakeDay: day))
+            return HoloWidgetSleepDayBar(
+                weekdayText: label,
+                startFraction: startF,
+                endFraction: endF,
+                hours: main.asleepHours,
+                isToday: isToday,
+                hasData: true
+            )
+        }
+
+        let validHours = weekBars.filter(\.hasData).map(\.hours)
+        let avgHours = validHours.isEmpty ? 0 : validHours.reduce(0, +) / Double(validHours.count)
+
+        guard let main = todayRecord?.mainSession else {
+            var emptySnap = HoloWidgetSleepSnapshot.empty(isAuthorized: true, date: date)
+            emptySnap = HoloWidgetSleepSnapshot(
+                isAuthorized: true,
+                hasLastNight: false,
+                hasStageData: false,
+                sleepHours: 0,
+                sleepGoalHours: 8.0,
+                bedtimeText: "",
+                wakeTimeText: "",
+                deepPercent: 0,
+                corePercent: 0,
+                remPercent: 0,
+                awakePercent: 0,
+                segments: [],
+                recoveryTitle: String(localized: "待同步"),
+                isRecoveryPositive: false,
+                avgHours7Days: avgHours,
+                weekBars: weekBars,
+                nightHeartRateText: nil,
+                nightHeartRateNote: nil,
+                nightRespiratoryText: nil,
+                nightRespiratoryNote: nil,
+                nightHRVText: nil,
+                nightHRVNote: nil,
+                bodyLoadStatus: nil,
+                sleepBandEndFraction: 0.29,
+                bodyLoadNeedles: [],
+                bodyLoadNote: nil,
+                updatedAt: date
+            )
+            return emptySnap
+        }
+
+        let hasStages = main.stageStatus == .staged && main.stageHours != nil
+        let stages = main.stageHours
+        let totalHours = max(0.1, main.asleepHours)
+        let deepPct = hasStages ? Int((((stages?.deep ?? 0) / totalHours) * 100).rounded()) : 0
+        let remPct = hasStages ? Int((((stages?.rem ?? 0) / totalHours) * 100).rounded()) : 0
+        let corePct = hasStages ? max(0, 100 - deepPct - remPct) : 0
+        let awakePct: Int = {
+            guard hasStages else { return 0 }
+            let awakeSeconds = main.timeline.filter { $0.stage == .awake }.reduce(0.0) { $0 + $1.duration }
+            return min(25, max(0, Int(((awakeSeconds / max(1, main.asleepSeconds + awakeSeconds)) * 100).rounded())))
+        }()
+
+        // 精简时间轴段（最多合并到 18 段，保持桌面小组件渲染轻量）
+        let timelineTotal = max(1.0, main.timeline.reduce(0.0) { $0 + $1.duration })
+        var stageSegments: [HoloWidgetSleepStageSegment] = main.timeline.compactMap { seg in
+            let code: String?
+            switch seg.stage {
+            case .asleepDeep: code = "deep"
+            case .asleepCore, .asleepUnspecified: code = "core"
+            case .asleepREM: code = "rem"
+            case .awake: code = "awake"
+            case .inBedAwake, .conflict: code = nil
+            }
+            guard let code else { return nil }
+            return HoloWidgetSleepStageSegment(stage: code, fraction: seg.duration / timelineTotal)
+        }
+        if stageSegments.count > 18 {
+            var merged: [HoloWidgetSleepStageSegment] = []
+            for seg in stageSegments {
+                if let last = merged.last, last.stage == seg.stage {
+                    merged[merged.count - 1] = HoloWidgetSleepStageSegment(stage: last.stage, fraction: last.fraction + seg.fraction)
+                } else {
+                    merged.append(seg)
+                }
+            }
+            stageSegments = merged.count > 18 ? Array(merged.prefix(18)) : merged
+        }
+
+        // 夜间体征 + 24h 身体负荷刻度针（绝不让采样针落入睡眠恢复带）
+        let wakeComps = calendar.dateComponents([.hour, .minute], from: main.asleepEnd)
+        let sleepEndFrac = min(0.42, max(0.18, (Double(wakeComps.hour ?? 7) + Double(wakeComps.minute ?? 0) / 60.0) / 24.0))
+
+        var nightHRText: String? = nil
+        var nightRRText: String? = nil
+        var nightHRVText: String? = nil
+        var bodyLoadStatus: String? = nil
+        var bodyLoadNote: String? = nil
+        var needles: [HoloWidgetBodyLoadNeedle] = []
+        var recoveryTitle = main.asleepHours >= 7.0 ? String(localized: "时长充足") : String(localized: "略偏短")
+        var recoveryPositive = main.asleepHours >= 7.0
+
+        if hasStages {
+            let vitalsOutcome = await repo.fetchNightVitals(for: main)
+            if case .value(let nv) = vitalsOutcome {
+                if let hr = nv.heartRate.median { nightHRText = String(format: "%.0f bpm", hr) }
+                if let rr = nv.respiratory.median { nightRRText = String(format: "%.1f/分", rr) }
+                if let hrv = nv.heartRateVariability.median { nightHRVText = String(format: "%.0f ms", hrv) }
+            }
+            let baselineStart = calendar.date(byAdding: .day, value: -30, to: todayStart) ?? todayStart
+            let vitals30 = await repo.fetchVitalsRange(from: baselineStart, to: todayStart)
+            let loadSnap = await repo.fetchBodyLoadSnapshot(
+                for: todayStart,
+                nightRecord: todayRecord,
+                workouts: [],
+                vitals30Days: vitals30
+            )
+            bodyLoadStatus = loadSnap.phase.heroTitle
+            bodyLoadNote = loadSnap.summaryText.truncatedForWidget(maxLength: 32)
+            switch loadSnap.morningRecovery {
+            case .abundant:
+                recoveryTitle = String(localized: "恢复充沛")
+                recoveryPositive = true
+            case .steady:
+                recoveryTitle = String(localized: "恢复平稳")
+                recoveryPositive = true
+            case .weak:
+                recoveryTitle = String(localized: "恢复偏弱")
+                recoveryPositive = false
+            case .unavailable:
+                break
+            }
+            let wakeHourThreshold = sleepEndFrac * 24.0
+            needles = loadSnap.daytimeSamples
+                .filter { $0.hourFraction > wakeHourThreshold }
+                .suffix(18)
+                .map { sample in
+                    HoloWidgetBodyLoadNeedle(
+                        hourFraction: sample.hourFraction,
+                        heightFraction: min(0.95, max(0.18, sample.normalizedHeight)),
+                        tierRaw: sample.tier.rawValue
+                    )
+                }
+        }
+
+        return HoloWidgetSleepSnapshot(
+            isAuthorized: true,
+            hasLastNight: true,
+            hasStageData: hasStages,
+            sleepHours: main.asleepHours,
+            sleepGoalHours: 8.0,
+            bedtimeText: clockFmt.string(from: main.start),
+            wakeTimeText: clockFmt.string(from: main.asleepEnd),
+            deepPercent: deepPct,
+            corePercent: corePct,
+            remPercent: remPct,
+            awakePercent: awakePct,
+            segments: stageSegments,
+            recoveryTitle: recoveryTitle,
+            isRecoveryPositive: recoveryPositive,
+            avgHours7Days: avgHours,
+            weekBars: weekBars,
+            nightHeartRateText: nightHRText,
+            nightHeartRateNote: nightHRText == nil ? String(localized: "需手表") : String(localized: "睡眠中位"),
+            nightRespiratoryText: nightRRText,
+            nightRespiratoryNote: nightRRText == nil ? String(localized: "需手表") : String(localized: "睡眠中位"),
+            nightHRVText: nightHRVText,
+            nightHRVNote: nightHRVText == nil ? String(localized: "需手表") : String(localized: "睡眠中位"),
+            bodyLoadStatus: bodyLoadStatus,
+            sleepBandEndFraction: sleepEndFrac,
+            bodyLoadNeedles: needles,
+            bodyLoadNote: bodyLoadNote,
+            updatedAt: date
+        )
+    }
+
+    // MARK: - 专注快照
+
+    func refreshFocusSnapshot(date: Date = Date()) {
+        let calendar = Calendar.current
+        let snapshots = (try? FocusSessionRepository.shared.allSnapshots()) ?? []
+        let todayDone = snapshots.filter { $0.completed && calendar.isDate($0.startedAt, inSameDayAs: date) }
+        let minutes = todayDone.reduce(0) { $0 + $1.countedMinutes }
+        let engine = FocusEngine.shared
+        let activeLabel: String? = {
+            guard let running = engine.timerState else { return nil }
+            let remaining = max(1, Int((engine.remainingSeconds(now: date) / 60.0).rounded(.up)))
+            return running.kind == .rest ? String(localized: "休息 \(remaining)m") : String(localized: "专注 \(remaining)m")
+        }()
+        let snap = HoloWidgetFocusSnapshot(
+            todayMinutes: minutes,
+            completedSessionsToday: todayDone.count,
+            themeRaw: engine.theme.rawValue,
+            isRunning: engine.isActive,
+            activeLabel: activeLabel,
+            updatedAt: date
+        )
+        try? store.writeFocus(snap)
+        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.focus.rawValue)
     }
 
     // MARK: - 每日洞察 / 一个发现快照
