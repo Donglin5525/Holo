@@ -184,8 +184,8 @@ struct KanbanProgressHero: View {
     }
 
     private var sleepText: String {
-        // 按晚口径（方案第三步）：主睡眠缺失如实显示缺数，不回退自然日合计
-        guard let hours = healthRepo.lastNightSleep?.mainSession?.asleepHours else { return "--" }
+        // 按记录结束日归属的当日总睡眠（主睡眠 + 可采信小睡），缺失时如实显示缺数
+        guard let hours = healthRepo.lastNightSleep?.totalAsleepHours else { return "--" }
         return String(format: "%.1fh", hours)
     }
 

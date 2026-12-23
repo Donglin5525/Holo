@@ -570,7 +570,7 @@ final class HoloWidgetSnapshotService {
             return
         }
 
-        if repo.todaySteps == 0 && repo.todaySleep == 0 {
+        if repo.todaySteps == 0 && repo.todaySleep == 0 && repo.lastNightSleep == nil {
             await repo.fetchTodayData()
         }
 

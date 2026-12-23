@@ -133,6 +133,60 @@ struct HealthNightSleepRecord: Equatable, Sendable {
     let presentationTimezoneID: String
     /// 主睡眠时区是否经样本核实
     let timezoneVerified: Bool
+
+    /// 可采信的全部睡眠段（主睡眠 + 非冲突的额外睡眠段；来源冲突段永不计入当日总量）
+    var confirmedSessions: [HealthNightSession] {
+        var result: [HealthNightSession] = []
+        if let mainSession, mainSession.stageStatus != .conflicting {
+            result.append(mainSession)
+        }
+        result.append(contentsOf: confirmedExtraSessions)
+        return result
+    }
+
+    /// 可采信的额外睡眠段（排除来源冲突段）
+    var confirmedExtraSessions: [HealthNightSession] {
+        extraSessions.filter { $0.stageStatus != .conflicting }
+    }
+
+    /// 可采信的小睡段
+    var napSessions: [HealthNightSession] {
+        extraSessions.filter { $0.kind == .nap && $0.stageStatus != .conflicting }
+    }
+
+    /// 当日总睡眠时长（秒）：主睡眠 + 可采信额外睡眠段（含小睡）；无可用段或全冲突时为 nil
+    var totalAsleepSeconds: TimeInterval? {
+        let sessions = confirmedSessions
+        guard !sessions.isEmpty else { return nil }
+        let total = sessions.reduce(0.0) { $0 + $1.asleepSeconds }
+        return total > 0 ? total : nil
+    }
+
+    /// 当日总睡眠时长（小时）
+    var totalAsleepHours: Double? {
+        totalAsleepSeconds.map { $0 / 3600 }
+    }
+
+    /// 小睡总时长（小时）；无小睡为 nil
+    var napHours: Double? {
+        let naps = napSessions
+        guard !naps.isEmpty else { return nil }
+        let total = naps.reduce(0.0) { $0 + $1.asleepSeconds }
+        return total > 0 ? total / 3600 : nil
+    }
+
+    /// 额外睡眠总时长（小时，含小睡与非小睡额外段）；无额外睡眠为 nil
+    var extraAsleepHours: Double? {
+        let extras = confirmedExtraSessions
+        guard !extras.isEmpty else { return nil }
+        let total = extras.reduce(0.0) { $0 + $1.asleepSeconds }
+        return total > 0 ? total / 3600 : nil
+    }
+
+    /// 是否存在可采信的额外睡眠段
+    var hasExtraAsleep: Bool {
+        !confirmedExtraSessions.isEmpty
+    }
 }
 
 // MARK: - 还原器
@@ -156,7 +210,8 @@ nonisolated enum HealthNightSleepResolver {
     /// 小睡判定：整段落在当地 09:00–21:00
     static let napWindowStartHour = 9
     static let napWindowEndHour = 21
-    /// 小睡判定：短于 3 小时
+    /// 小睡判定：最短 10 分钟（覆盖常见 15–25 分钟短午休），最长短于 3 小时
+    static let napMinimum: TimeInterval = 10 * 60
     static let napMaximum: TimeInterval = 3 * 3600
     /// 夜醒：可信睡着区间内清醒 ≥ 2 分钟（沿用既有口径）
     static let wakeMinimum: TimeInterval = 120
@@ -262,10 +317,11 @@ nonisolated enum HealthNightSleepResolver {
             for session in daySessions {
                 if let main, isSameSession(session, main) { continue }
                 let kind: HealthNightSession.Kind
-                if session.asleepSeconds < mainSleepFloor {
-                    kind = .record
-                } else if isNap(session, calendar: calendar, timezoneID: session.timezoneID ?? fallbackTimezoneID) {
+                if session.stageStatus != .conflicting,
+                   isNap(session, calendar: calendar, timezoneID: session.timezoneID ?? fallbackTimezoneID) {
                     kind = .nap
+                } else if session.asleepSeconds < mainSleepFloor {
+                    kind = .record
                 } else {
                     kind = .otherSleep
                 }
@@ -413,7 +469,10 @@ nonisolated enum HealthNightSleepResolver {
         }
         for i in candidates.indices {
             for j in candidates.indices where j > i {
-                if overlapSeconds(candidates[i].trusted, candidates[j].trusted) >= overlapMatchMinimum {
+                let overlap = overlapSeconds(candidates[i].trusted, candidates[j].trusted)
+                let shortest = min(candidates[i].asleepSeconds, candidates[j].asleepSeconds)
+                let threshold = min(overlapMatchMinimum, shortest * 0.5)
+                if overlap > 0 && overlap >= threshold {
                     union(i, j)
                 }
             }
@@ -657,12 +716,14 @@ nonisolated enum HealthNightSleepResolver {
 
     // MARK: - 定类辅助
 
-    /// 小睡：整段落在当地 09:00–21:00 且睡着短于 3 小时（试用口径）
+    /// 小睡：整段落在同一当地日 09:00–21:00 且睡着时长在 [10 分钟, 3 小时)（分层口径）
     private static func isNap(_ session: HealthNightSession, calendar: Calendar, timezoneID: String) -> Bool {
-        guard session.asleepSeconds < napMaximum,
+        guard session.asleepSeconds >= napMinimum,
+              session.asleepSeconds < napMaximum,
               let tz = TimeZone(identifier: timezoneID) else { return false }
         var tzCalendar = calendar
         tzCalendar.timeZone = tz
+        guard tzCalendar.isDate(session.start, inSameDayAs: session.asleepEnd) else { return false }
         let startHour = tzCalendar.component(.hour, from: session.start)
         let startMinute = Double(startHour) + Double(tzCalendar.component(.minute, from: session.start)) / 60
         let endHour = tzCalendar.component(.hour, from: session.asleepEnd)

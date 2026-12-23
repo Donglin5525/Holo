@@ -146,6 +146,13 @@ class HealthRepository: ObservableObject {
     /// nil = 今天与近 7 天都没有可用的主睡眠记录（≠ 0 小时睡眠）。
     @Published var lastNightSleep: HealthNightSleepRecord?
 
+    /// 今日归属的当日总睡眠时长（含主睡眠与小睡，按记录结束日归属；仅当最新记录结束日为今天时有值）。
+    var todayEndDayTotalSleepHours: Double? {
+        guard let record = lastNightSleep,
+              Calendar.current.isDateInToday(record.endDate) else { return nil }
+        return record.totalAsleepHours
+    }
+
     /// 今日站立时长（小时）
     @Published var todayStandHours: Double = 0
 
@@ -424,21 +431,26 @@ class HealthRepository: ObservableObject {
             await loadMockTodayData()
             // mock 与真实 HealthKit 同一还原入口（方案完成条件）
             lastNightSleep = await fetchLatestNightSleep()
+            if let todayTotal = todayEndDayTotalSleepHours {
+                todaySleep = todayTotal
+                sleepAvailability = .available
+            }
             return
         }
 
         async let steps = fetchSteps(for: Date())
-        async let sleep = fetchSleep(for: Date())
         async let stand = fetchStandTime(for: Date())
         async let activeMinutes = fetchActiveMinutes(for: Date())
         async let workoutSessions = fetchWorkoutSessionsStrict(for: Date())
         async let lastNight = fetchLatestNightSleep()
 
-        let (stepsValue, sleepValue, standValue, activeMinutesValue, workoutOutcome, lastNightRecord) = await (steps, sleep, stand, activeMinutes, workoutSessions, lastNight)
+        let (stepsValue, standValue, activeMinutesValue, workoutOutcome, lastNightRecord) = await (steps, stand, activeMinutes, workoutSessions, lastNight)
 
         await MainActor.run {
             self.todaySteps = stepsValue
-            self.todaySleep = sleepValue
+            self.todaySleep = (lastNightRecord.flatMap {
+                Calendar.current.isDateInToday($0.endDate) ? $0.totalAsleepHours : nil
+            }) ?? 0
             self.todayStandHours = standValue
             self.todayActiveMinutes = activeMinutesValue
             self.lastNightSleep = lastNightRecord
@@ -496,10 +508,24 @@ class HealthRepository: ObservableObject {
 
     // MARK: - 获取历史数据
 
+    /// 按记录结束日归属的每日总睡眠时长序列（主睡眠 + 可采信小睡/额外睡眠，不含来源冲突）。
+    func fetchDailyTotalSleepRange(from start: Date, to end: Date) async -> [DailyHealthData] {
+        guard case .value(let records) = await fetchNightSleepRangeStrict(from: start, to: end) else {
+            return []
+        }
+        return records.compactMap { record in
+            record.totalAsleepHours.map { DailyHealthData(date: record.endDate, value: $0) }
+        }
+    }
+
     /// 图表保留严格查询的无样本语义，不把未读取到的天转换成零值。
+    /// 睡眠统一走按记录结束日归属的当日总睡眠（主睡眠 + 可采信小睡），保证首页与详情柱图同源同值。
     func fetchChartWeeklyData(for type: HealthMetricType, endingOn endDate: Date? = nil) async -> [DailyHealthData] {
         let end = Calendar.current.startOfDay(for: endDate ?? Date())
         let start = Calendar.current.date(byAdding: .day, value: -6, to: end) ?? end
+        if type == .sleep {
+            return await fetchDailyTotalSleepRange(from: start, to: end)
+        }
         if case let .value(data) = await fetchDailyRangeStrict(for: type, from: start, to: end) { return data }
         return []
     }
@@ -2142,7 +2168,7 @@ class HealthRepository: ObservableObject {
     }
 
     private var hasAnyFetchedData: Bool {
-        todaySteps > 0 || todaySleep > 0 || todayStandHours > 0 || todayActiveMinutes > 0 || todayWorkoutMinutes > 0
+        todaySteps > 0 || todaySleep > 0 || (lastNightSleep?.totalAsleepHours ?? 0) > 0 || todayStandHours > 0 || todayActiveMinutes > 0 || todayWorkoutMinutes > 0
     }
 
     private func updateAvailabilityAfterFetch() {
@@ -2179,9 +2205,8 @@ class HealthRepository: ObservableObject {
     }
 
     var dashboardSnapshot: HealthDashboardSnapshot {
-        // 睡眠环走按晚口径（与首页/详情/「今日」同一结果）；无主睡眠记录时如实缺数，
-        // 不再回退自然日合计——三个入口必须同晚一致（方案第三步）
-        let nightHours = lastNightSleep?.mainSession?.asleepHours
+        // 睡眠环走按记录结束日归属的当日总睡眠（主睡眠 + 可采信小睡/额外睡眠），与首页/详情/7天趋势同源
+        let totalSleepHours = lastNightSleep?.totalAsleepHours
         return HealthDashboardSnapshot(
             steps: HealthMetricSnapshot(
                 type: .steps,
@@ -2190,8 +2215,8 @@ class HealthRepository: ObservableObject {
             ),
             sleep: HealthMetricSnapshot(
                 type: .sleep,
-                value: nightHours ?? 0,
-                availability: nightHours != nil ? .available : .noData
+                value: totalSleepHours ?? 0,
+                availability: totalSleepHours != nil ? .available : .noData
             ),
             workout: HealthMetricSnapshot(
                 type: .workout,
@@ -2253,12 +2278,17 @@ class HealthRepository: ObservableObject {
         guard let startDay = calendar.date(byAdding: .day, value: 1 - count, to: endDay) else { return .noData }
         switch await fetchNightSleepRangeStrict(from: startDay, to: endDay) {
         case .value(let nights):
-            let completed = nights.compactMap(\.mainSession).filter {
-                $0.asleepEnd < cutoff && $0.asleepHours > 0 && !$0.excludedFromTrends && !$0.possiblyIncomplete
+            let completed: [(hours: Double, latestEnd: Date)] = nights.compactMap { record in
+                let valid = record.confirmedSessions.filter {
+                    $0.asleepEnd < cutoff && $0.asleepHours > 0 && !$0.excludedFromTrends && !$0.possiblyIncomplete
+                }
+                guard let latestEnd = valid.map(\.asleepEnd).max() else { return nil }
+                let totalHours = valid.reduce(0.0) { $0 + $1.asleepHours }
+                return (hours: totalHours, latestEnd: latestEnd)
             }
-            guard let latest = completed.map(\.asleepEnd).max() else { return .noData }
+            guard let latest = completed.map(\.latestEnd).max() else { return .noData }
             return .value(GoalHealthSample(
-                value: completed.reduce(0) { $0 + $1.asleepHours } / Double(completed.count),
+                value: completed.reduce(0.0) { $0 + $1.hours } / Double(completed.count),
                 date: latest,
                 coveredNights: count == 7 ? completed.count : nil
             ))

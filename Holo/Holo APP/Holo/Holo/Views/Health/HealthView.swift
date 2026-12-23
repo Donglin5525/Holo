@@ -65,10 +65,10 @@ struct HealthView: View {
 
     private var snapshot: HealthDashboardSnapshot {
         let stepsAvail: HealthMetricAvailability = dayData.steps > 0 ? .available : .noData
-        // 睡眠走按晚口径：主睡眠缺失时如实缺数（「暂无可用睡眠记录」），
-        // 不回退自然日合计，保证首页与详情、「今日」同一晚数字一致（方案第三步）
-        let nightHours = nightRecord?.mainSession?.asleepHours
-        let sleepAvail: HealthMetricAvailability = nightHours != nil ? .available : .noData
+        // 睡眠走按记录结束日归属的当日总睡眠（主睡眠 + 可采信小睡/额外睡眠），
+        // 无可用记录时如实缺数，保证首页与详情页顶部总睡眠及近 7 天趋势一致
+        let totalSleepHours = nightRecord?.totalAsleepHours
+        let sleepAvail: HealthMetricAvailability = totalSleepHours != nil ? .available : .noData
         let workoutAvail: HealthMetricAvailability = dayData.workoutMinutes > 0 ? .available : .noData
         let standAvail: HealthMetricAvailability
         if dayData.standHours > 0 {
@@ -81,7 +81,7 @@ struct HealthView: View {
 
         return HealthDashboardSnapshot(
             steps: HealthMetricSnapshot(type: .steps, value: dayData.steps, availability: stepsAvail),
-            sleep: HealthMetricSnapshot(type: .sleep, value: nightHours ?? 0, availability: sleepAvail),
+            sleep: HealthMetricSnapshot(type: .sleep, value: totalSleepHours ?? 0, availability: sleepAvail),
             workout: HealthMetricSnapshot(type: .workout, value: dayData.workoutMinutes, availability: workoutAvail),
             standOrActivity: HealthDashboardSnapshot.standOrActivitySnapshot(
                 standHours: dayData.standHours,

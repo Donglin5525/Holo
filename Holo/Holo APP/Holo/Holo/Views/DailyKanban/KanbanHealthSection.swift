@@ -160,16 +160,19 @@ struct KanbanHealthSection: View {
 
     // MARK: - Helpers
 
-    /// 按晚口径（方案第三步）：同一结束日的主睡眠；最新一晚不是今天时带具体日期
-    private var lastNightMainHours: Double? {
-        healthRepo.lastNightSleep?.mainSession?.asleepHours
+    /// 底部睡眠明细行：有主睡眠时严格报「昨晚睡眠」（主睡眠）；仅小睡或双长睡时展示当日总睡眠，不留空白
+    private var sleepDetailHours: Double? {
+        guard let record = healthRepo.lastNightSleep else { return nil }
+        return record.mainSession?.asleepHours ?? record.totalAsleepHours
     }
 
     private var sleepTitle: String {
-        guard let record = healthRepo.lastNightSleep, let main = record.mainSession else { return "" }
-        let hours = String(format: "%.1f", main.asleepHours)
+        guard let record = healthRepo.lastNightSleep, let displayHours = sleepDetailHours else { return "" }
+        let hours = String(format: "%.1f", displayHours)
         if Calendar.current.isDateInToday(record.endDate) {
-            return String(localized: "昨晚睡眠 \(hours) 小时")
+            return record.mainSession != nil
+                ? String(localized: "昨晚睡眠 \(hours) 小时")
+                : String(localized: "今日睡眠 \(hours) 小时")
         }
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("MMMd")
@@ -177,14 +180,14 @@ struct KanbanHealthSection: View {
     }
 
     private var sleepQualityLabel: String {
-        let hours = lastNightMainHours ?? 0
+        let hours = sleepDetailHours ?? 0
         if hours >= HealthThresholds.sleepQualityGoodHours { return String(localized: "良好") }
         if hours >= HealthThresholds.sleepQualityFairHours { return String(localized: "一般") }
         return String(localized: "不足")
     }
 
     private var sleepQualityColor: Color {
-        let hours = lastNightMainHours ?? 0
+        let hours = sleepDetailHours ?? 0
         if hours >= HealthThresholds.sleepQualityGoodHours { return .holoSuccess }
         if hours >= HealthThresholds.sleepQualityFairHours { return Color.orange }
         return .holoError

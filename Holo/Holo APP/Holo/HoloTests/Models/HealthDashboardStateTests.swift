@@ -281,4 +281,104 @@ final class HealthDashboardStateTests: XCTestCase {
         XCTAssertEqual(kept.dataSourceState, .connected)
     }
 
+    // MARK: - 分层睡眠文案（主睡眠 + 小睡拆解与归属说明）
+
+    private func makeTestSleepSession(
+        kind: HealthNightSession.Kind,
+        hours: Double,
+        status: HealthNightSession.StageStatus = .staged
+    ) -> HealthNightSession {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let end = start.addingTimeInterval(hours * 3600)
+        return HealthNightSession(
+            kind: kind,
+            start: start,
+            asleepEnd: end,
+            bedStart: nil,
+            sessionEnd: end,
+            asleepSeconds: hours * 3600,
+            timeline: [],
+            stageHours: nil,
+            awakeInterruptions: nil,
+            sources: [HealthSleepSource(name: "Watch", bundleID: nil, deviceName: nil)],
+            stageStatus: status,
+            candidates: [],
+            excludedFromTrends: false,
+            excludedFromClockTrends: false,
+            possiblyIncomplete: false,
+            timezoneID: TimeZone.current.identifier
+        )
+    }
+
+    func testSleepBreakdownAndAttributionTexts() {
+        let day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        let tz = TimeZone.current.identifier
+
+        // 1. 仅有主睡眠：不显示多余拆解行
+        let mainOnly = HealthNightSleepRecord(
+            endDate: day,
+            mainSession: makeTestSleepSession(kind: .main, hours: 7.0),
+            extraSessions: [],
+            mainAmbiguous: false,
+            presentationTimezoneID: tz,
+            timezoneVerified: true
+        )
+        XCTAssertNil(HealthDetailView.sleepBreakdownText(for: mainOnly))
+        XCTAssertEqual(HealthDetailView.sleepAttributionText(for: mainOnly), "按记录结束日归属")
+
+        // 2. 主睡眠 + 小睡
+        let mainAndNap = HealthNightSleepRecord(
+            endDate: day,
+            mainSession: makeTestSleepSession(kind: .main, hours: 7.0),
+            extraSessions: [makeTestSleepSession(kind: .nap, hours: 0.5)],
+            mainAmbiguous: false,
+            presentationTimezoneID: tz,
+            timezoneVerified: true
+        )
+        XCTAssertEqual(HealthDetailView.sleepBreakdownText(for: mainAndNap), "夜间主睡眠 7小时 · 小睡 30分钟")
+        XCTAssertEqual(HealthDetailView.sleepAttributionText(for: mainAndNap), "按记录结束日归属 · 含小睡")
+
+        // 3. 主睡眠 + 小睡 + 其他睡眠
+        let mainNapOther = HealthNightSleepRecord(
+            endDate: day,
+            mainSession: makeTestSleepSession(kind: .main, hours: 7.0),
+            extraSessions: [
+                makeTestSleepSession(kind: .nap, hours: 0.5),
+                makeTestSleepSession(kind: .otherSleep, hours: 1.0)
+            ],
+            mainAmbiguous: false,
+            presentationTimezoneID: tz,
+            timezoneVerified: true
+        )
+        XCTAssertEqual(HealthDetailView.sleepBreakdownText(for: mainNapOther), "夜间主睡眠 7小时 · 小睡 30分钟 · 其他 1小时")
+        XCTAssertEqual(HealthDetailView.sleepAttributionText(for: mainNapOther), "按记录结束日归属 · 含小睡")
+
+        // 4. 并列双长睡（无主睡眠）
+        let ambiguous = HealthNightSleepRecord(
+            endDate: day,
+            mainSession: nil,
+            extraSessions: [
+                makeTestSleepSession(kind: .otherSleep, hours: 4.0),
+                makeTestSleepSession(kind: .otherSleep, hours: 4.0)
+            ],
+            mainAmbiguous: true,
+            presentationTimezoneID: tz,
+            timezoneVerified: true
+        )
+        XCTAssertEqual(HealthDetailView.sleepBreakdownText(for: ambiguous), "共 2 段睡眠合计 · 暂未区分主睡眠")
+        XCTAssertEqual(HealthDetailView.sleepAttributionText(for: ambiguous), "按记录结束日归属 · 含全部睡眠段")
+
+        // 5. 仅小睡（无主睡眠）
+        let napOnly = HealthNightSleepRecord(
+            endDate: day,
+            mainSession: nil,
+            extraSessions: [makeTestSleepSession(kind: .nap, hours: 1.0 / 3.0)],
+            mainAmbiguous: false,
+            presentationTimezoneID: tz,
+            timezoneVerified: true
+        )
+        XCTAssertEqual(HealthDetailView.sleepBreakdownText(for: napOnly), "仅记录小睡 · 暂无夜间主睡眠")
+        XCTAssertEqual(HealthDetailView.sleepAttributionText(for: napOnly), "按记录结束日归属 · 含小睡")
+    }
+
 }

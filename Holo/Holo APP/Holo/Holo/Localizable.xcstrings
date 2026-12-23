@@ -6656,6 +6656,16 @@
         }
       }
     },
+    "7 天中有 %lld 天有睡眠记录，其中 %lld 天达到时长目标。其余 %lld 天未记录，不参与平均值计算。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleep was recorded on %lld of 7 days, with %lld days meeting the duration goal. The remaining %lld unrecorded days are excluded from the average."
+          }
+        }
+      }
+    },
     "7 天免费试用 Holo Plus" : {
       "localizations" : {
         "en" : {
@@ -14211,6 +14221,16 @@
         }
       }
     },
+    "主睡眠 %@ · 额外睡眠 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Main sleep %@ · Additional sleep %@"
+          }
+        }
+      }
+    },
     "主睡眠 · 按真实时间排列" : {
       "localizations" : {
         "en" : {
@@ -16129,6 +16149,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Counts only expenses linked to selected items, excluding daily spending not associated with any item."
+          }
+        }
+      }
+    },
+    "仅记录小睡 · 暂无夜间主睡眠" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naps only · No night sleep recorded"
+          }
+        }
+      }
+    },
+    "仅记录短时睡眠 · 暂无夜间主睡眠" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short sleep only · No night sleep recorded"
           }
         }
       }
@@ -18116,6 +18156,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today Dashboard Display"
+          }
+        }
+      }
+    },
+    "今日睡眠 %@ 小时" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today's sleep %@ hr"
           }
         }
       }
@@ -24729,6 +24779,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld recordings"
+          }
+        }
+      }
+    },
+    "共 %lld 段睡眠合计 · 暂未区分主睡眠" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sleep segments combined · Main sleep unconfirmed"
           }
         }
       }
@@ -33166,6 +33226,16 @@
         }
       }
     },
+    "各阶段占夜间主睡眠的比例" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proportion of night sleep per stage"
+          }
+        }
+      }
+    },
     "各阶段占总睡眠时长的比例" : {
       "localizations" : {
         "en" : {
@@ -37115,6 +37185,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nightly %@ sleep recovery was sufficient; daytime %lld quiet samples all fell within relaxed & stable ranges."
+          }
+        }
+      }
+    },
+    "夜间主睡眠 %@ · 小睡 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Night sleep %@ · Nap %@"
+          }
+        }
+      }
+    },
+    "夜间主睡眠 %@ · 小睡 %@ · 其他 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Night sleep %@ · Nap %@ · Other %@"
           }
         }
       }
@@ -54933,6 +55023,16 @@
         }
       }
     },
+    "按夜间主睡眠计算，不含小睡" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Based on night sleep, excluding naps"
+          }
+        }
+      }
+    },
     "按实际睡着区间统计" : {
       "localizations" : {
         "en" : {
@@ -55450,6 +55550,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Grouped by record end date"
+          }
+        }
+      }
+    },
+    "按记录结束日归属 · 含全部睡眠段" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grouped by record end date · All sleep segments"
           }
         }
       }
@@ -66349,6 +66459,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recorded"
+          }
+        }
+      }
+    },
+    "有记录日均" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recorded Daily Avg"
           }
         }
       }
@@ -77757,6 +77877,16 @@
         }
       }
     },
+    "清醒不计入睡眠时长；未记录表示没有该阶段样本。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Awake time is excluded from sleep duration; no data means no samples were recorded for this stage."
+          }
+        }
+      }
+    },
     "清除" : {
       "localizations" : {
         "en" : {
@@ -81774,6 +81904,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sleep Log"
+          }
+        }
+      }
+    },
+    "睡眠记录与近 7 天趋势" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleep records & 7-day trend"
           }
         }
       }
@@ -97994,6 +98134,16 @@
         }
       }
     },
+    "近 7 天尚无睡眠记录，暂无可比较的趋势。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sleep records in the past 7 days to compare."
+          }
+        }
+      }
+    },
     "近 7 天日均 · %lld 天有记录" : {
       "localizations" : {
         "en" : {
@@ -98040,6 +98190,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No workout data in the last 7 days."
+          }
+        }
+      }
+    },
+    "近 7 天记录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Past 7 Days"
           }
         }
       }
