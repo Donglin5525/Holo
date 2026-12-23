@@ -266,7 +266,16 @@ export function validateRelateModelOutput(output, parsedRequest) {
       decisions.push({ candidateRef: item.candidateRef, relation: item.relation, quote: null, rangeUTF16: null });
       continue;
     }
-    // 正式归属（same_thread / fits_category）必须携带可核对证据；V1 的 related 保留原契约。
+    // schema ≥ 2 的正向归属（same_thread / fits_category）若模型未给出 quote（undefined / null / ""）：
+    // 与主题侧依据缺失同口径，仅将该候选降为 insufficient，不写归属、不连累同批其余候选整批 502。
+    // schema 4 的 excludes_category 与 schema 1 维持严格整批拒绝契约。
+    if (parsedRequest.schemaVersion >= 2
+        && (item.relation === "same_thread" || item.relation === "fits_category")
+        && (item.quote === undefined || item.quote === null || item.quote === "")) {
+      decisions.push({ candidateRef: item.candidateRef, relation: "insufficient", quote: null, rangeUTF16: null });
+      continue;
+    }
+    // 正式归属（same_thread / fits_category / excludes_category）必须携带可核对证据；V1 的 related 保留原契约。
     if (typeof item.quote !== "string" || item.quote.length === 0
         || (parsedRequest.schemaVersion === 1 && item.quote.length > RELATE_LIMITS.quoteMaxUTF16)) {
       return { malformed: true, reason: "quote_shape" };

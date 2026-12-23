@@ -14,6 +14,12 @@ const FLAT_QUOTES = new Map([
   ["\u300C", "\""], ["\u300D", "\""], ["\u300E", "\""], ["\u300F", "\""],
 ]);
 
+// 全角/半角标点归一：纯排版形态差异，非内容差异；切回原文仍经 map 取精确子串。
+const FLAT_PUNCTUATION = new Map([
+  ["，", ","], ["。", "."], ["？", "?"], ["！", "!"],
+  ["：", ":"], ["；", ";"], ["（", "("], ["）", ")"], ["～", "~"],
+]);
+
 /** 归一化文本 + 原文下标映射（归一化串第 i 个字符来自原文 map[i]）。 */
 function normalizedWithMap(s) {
   const chars = [];
@@ -21,7 +27,7 @@ function normalizedWithMap(s) {
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (/\s/.test(ch)) continue;
-    chars.push((FLAT_QUOTES.get(ch) ?? ch).toLowerCase());
+    chars.push((FLAT_QUOTES.get(ch) ?? FLAT_PUNCTUATION.get(ch) ?? ch).toLowerCase());
     map.push(i);
   }
   return { text: chars.join(""), map };
@@ -53,12 +59,10 @@ export function stripQuoteWrapping(quote) {
 }
 
 /**
- * 线上在用的对齐入口（行为与 2026-10-19 版一致，未改动）：
- * quote 是 source 的逐字子串 → 原样返回；
- * 仅排版微差 → 返回覆盖命中区间的原文精确子串（slice 连续区间天然包住被吞的中间空白）；
- * 对不上 → null。
+ * 归一化对齐（容忍空白/大小写/引号形态/全半角标点）。
+ * 对不上返回 null，不作模糊/相似匹配。
  */
-export function alignQuoteToSource(quote, source) {
+function alignNormalized(quote, source) {
   if (typeof quote !== "string" || typeof source !== "string" || !quote.length) return null;
   if (source.includes(quote)) return quote;
   const q = normalizedWithMap(quote);
@@ -70,16 +74,24 @@ export function alignQuoteToSource(quote, source) {
 }
 
 /**
- * 再容忍「引用包装」的对齐入口（2026-12-19 C2 候选改动，**线上未启用**）。
- * 在上面三条的基础上，精确命中不成立时先剥掉首尾的引号/省略号再对齐；返回的仍是原文精确子串。
- * 为什么没有直接改 alignQuoteToSource：让更多输出有效，也会让模型判错的判断更多地落库
- * （离线对照里同样的判断错误率下，落库的错误归属从 1 条变成 13 条）。是否启用必须先过真实评测、由东林决定。
- * 启用方式：把三个 *Schema.js 里的 import 换成本函数（共三处）。
+ * 线上对齐入口（2026-12-23 根因修复）：
+ * 1) 原文精确命中直接原样返回（保留原文自有引号/标点）；
+ * 2) 空白/大小写/引号形态/全半角标点微差对齐回原文精确连续子串；
+ * 3) 若仍未命中，剥掉首尾包裹引号与首尾省略号（不剥中间省略号）再对齐一次；
+ * 内容改写、漏字、跨句拼接一律返回 null。
+ */
+export function alignQuoteToSource(quote, source) {
+  if (typeof quote !== "string" || typeof source !== "string" || !quote.length) return null;
+  const direct = alignNormalized(quote, source);
+  if (direct) return direct;
+  const stripped = stripQuoteWrapping(quote);
+  if (!stripped || stripped === quote) return null;
+  return alignNormalized(stripped, source);
+}
+
+/**
+ * 兼容别名：线上 alignQuoteToSource 已合入首尾引号/省略号剥离与全半角标点归一。
  */
 export function alignQuoteToSourceTolerant(quote, source) {
-  if (typeof quote !== "string" || typeof source !== "string" || !quote.length) return null;
-  if (source.includes(quote)) return quote;
-  const stripped = stripQuoteWrapping(quote);
-  if (!stripped || stripped === quote) return alignQuoteToSource(quote, source);
-  return alignQuoteToSource(stripped, source);
+  return alignQuoteToSource(quote, source);
 }

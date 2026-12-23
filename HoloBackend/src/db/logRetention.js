@@ -25,13 +25,22 @@ export function toSqliteUtc(ms) {
  */
 export async function deleteExpiredRows(
   db,
-  { table, column = "created_at", retentionDays, now = Date.now, batchLimit = 1000, maxBatches = 200, beforeDelete = null },
+  { table, column = "created_at", retentionDays, unit = null, now = Date.now, batchLimit = 1000, maxBatches = 200, beforeDelete = null },
   { yieldBetween = () => new Promise((resolve) => setImmediate(resolve)) } = {},
 ) {
   assertIdentifier("table", table);
   assertIdentifier("column", column);
+  // 列里实际存的是毫秒整数、却没声明 unit 时直接拒绝：SQLite 里整数永远小于文本，
+  // 按文本日期比较会把整张表判成过期并全部删除。
+  if (unit !== "ms" && !column.endsWith("_ms")) {
+    const sample = db.prepare(`SELECT typeof(${column}) AS t FROM ${table} WHERE ${column} IS NOT NULL LIMIT 1`).get();
+    if (sample?.t === "integer") {
+      throw new Error(`Refusing to sweep ${table}.${column}: integer timestamps require unit: "ms"`);
+    }
+  }
   const cutoffMs = now() - retentionDays * DAY_MS;
-  const cutoff = column.endsWith("_ms") ? cutoffMs : toSqliteUtc(cutoffMs);
+  // 毫秒时间列：列名以 _ms 结尾，或显式声明 unit: "ms"（如后台成本表的 created_at）
+  const cutoff = unit === "ms" || column.endsWith("_ms") ? cutoffMs : toSqliteUtc(cutoffMs);
   // 删除前钩子：需要先把过期行聚合成汇总的表（如业务事件）在这里完成
   if (beforeDelete) await beforeDelete(cutoffMs);
   // 先探测：没有过期行时不进入删除循环，也不占用写事务。
@@ -105,6 +114,7 @@ export function createLogRetentionSweeper(db, options) {
             table: target.table,
             column: target.column,
             retentionDays: target.retentionDays,
+            unit: target.unit ?? null,
             now: () => now(),
             beforeDelete: target.beforeDelete ?? null,
           },

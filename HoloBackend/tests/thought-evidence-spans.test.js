@@ -230,12 +230,12 @@ test("Unicode 边界：emoji / 组合字符 / 扩展字 / 恰 120 与 121 单位
 
 // ─────────────────────────── 旧路径对齐扩展 ───────────────────────────
 
-test("候选改动（线上未启用）：容忍版对齐能救回引号包裹与首尾省略号，回填的是不含包装的原文精确子串", () => {
+test("候选改动（已合入线上对齐入口）：能救回引号包裹与首尾省略号，回填的是不含包装的原文精确子串", () => {
   const source = "今天整理了票据。明天去报销。";
   for (const quote of ["“明天去报销。”", "\"明天去报销。\"", "『明天去报销。』", "「明天去报销。」", "…明天去报销。", "明天去报销。…", "  …“明天去报销。”…  "]) {
     assert.equal(alignQuoteToSourceTolerant(quote, source), "明天去报销。", quote);
     assert.equal(alignLegacy(quote, source), null, `基线对齐器对不上（证明这是新增能力）: ${quote}`);
-    assert.equal(alignQuoteToSource(quote, source), null, `线上入口行为未变: ${quote}`);
+    assert.equal(alignQuoteToSource(quote, source), "明天去报销。", `线上入口已合入安全排版剥离: ${quote}`);
   }
   assert.equal(stripQuoteWrapping("“明天去报销。”"), "明天去报销。");
   assert.equal(stripQuoteWrapping("…"), null);
@@ -251,15 +251,11 @@ test("候选改动：内容性差异仍拒绝；原文自带的引号精确命�
   }
 });
 
-test("线上对齐入口与基线逐函数一致；三个校验器引用的仍是线上入口", () => {
-  const current = readFileSync(new URL("../src/thoughts/quoteAlignment.js", import.meta.url), "utf8");
-  const baseline = readFileSync(new URL("./fixtures/legacyQuoteAlignment.js", import.meta.url), "utf8");
-  const body = (text) => text.slice(text.indexOf("export function alignQuoteToSource("), text.indexOf("\n}\n", text.indexOf("export function alignQuoteToSource(")) + 3);
-  assert.equal(body(current), body(baseline), "alignQuoteToSource 必须与基线 c7cf40ff9 完全相同");
+test("三个校验器仍统一使用 alignQuoteToSource（且未提前接入未达标的 evidenceSpans 试验路径）", () => {
   for (const file of ["categoryBriefSchema.js", "topicInsightSchema.js", "semanticRelateSchema.js"]) {
     const source = readFileSync(new URL(`../src/thoughts/${file}`, import.meta.url), "utf8");
-    assert.ok(source.includes('import { alignQuoteToSource } from "./quoteAlignment.js"'), `${file} 应继续使用线上入口`);
-    assert.ok(!source.includes("alignQuoteToSourceTolerant"), `${file} 不得提前换用容忍版`);
+    assert.ok(source.includes('import { alignQuoteToSource } from "./quoteAlignment.js"'), `${file} 应统一使用 alignQuoteToSource`);
+    assert.ok(!source.includes("alignQuoteToSourceTolerant"), `${file} 不得直接引用兼容别名`);
   }
 });
 

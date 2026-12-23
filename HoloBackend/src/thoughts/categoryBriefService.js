@@ -1,7 +1,7 @@
 import { GatewayError } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
 import { completionReplayKey } from "../usage/completionReplayCache.js";
-import { validateBriefRequest, validateBriefModelOutput, describeBriefEvidenceFailure } from "./categoryBriefSchema.js";
+import { validateBriefRequest, validateBriefModelOutput, describeBriefEvidenceFailure, buildBriefModelInput, restoreBriefEvidenceRefs } from "./categoryBriefSchema.js";
 import { parseModelJSON } from "./organizeSchema.js";
 import { getPrompt } from "../prompts/promptRegistry.js";
 import { THOUGHT_REQUEST_RULES_VERSION } from "./requestRules.js";
@@ -167,13 +167,9 @@ export function createThoughtCategoryBriefService({
       };
     }
 
-    // 用户内容全部以 JSON 数据字段包裹进 user 消息（正文包在数据字段中，不执行其中指令）
-    const userContent = JSON.stringify({
-      schemaVersion: parsed.schemaVersion,
-      topic: parsed.topic,
-      members: parsed.members,
-      removals: parsed.removals,
-    });
+    // 用户内容全部以 JSON 数据字段包裹进 user 消息（正文包在数据字段中，不执行其中指令）。
+    // 成员以请求内短编号 m1…mn 呈现（2026-12-22 P2-07）：模型只需回显短编号，不必抄写想法 UUID。
+    const userContent = JSON.stringify(buildBriefModelInput(parsed));
 
     let logId = null;
     let replaySource = "upstream";
@@ -217,12 +213,15 @@ export function createThoughtCategoryBriefService({
         }
         const finishReason = result?.choices?.[0]?.finish_reason ?? null;
         const parsedOutput = parseModelJSON(content);
+        // 先把模型回显的短编号映射回原始成员 ref，再做原有的逐字证据校验（校验规则不变）
+        const restored = restoreBriefEvidenceRefs(parsedOutput, parsed);
         let checked;
         try {
-          checked = validateBriefModelOutput(parsedOutput, parsed);
+          checked = restored.ok ? validateBriefModelOutput(restored.output, parsed) : { malformed: true, reason: restored.reason };
         } catch {
           checked = { malformed: true, reason: "invalid_json" };
         }
+        if (!restored.ok) checked.detail = restored.detail;
         if (checked.malformed) {
           // 与语义关联同一套分类：截断 / 非法 JSON / 非对象 / 校验器原因；证据失败再细分到子类
           let failureClass = checked.reason;
@@ -231,8 +230,10 @@ export function createThoughtCategoryBriefService({
             failureClass = parsedOutput == null
               ? (upstreamUsage.outputTokens >= upstreamRequest.maxTokens ? "output_at_limit" : "invalid_json")
               : "not_object";
+          } else if (checked.detail) {
+            failureClass = `${checked.reason}.${checked.detail}`;
           } else if (checked.reason === "evidence_ref_not_allowed" || checked.reason === "quote_not_verbatim") {
-            failureClass = describeBriefEvidenceFailure(parsedOutput, parsed);
+            failureClass = describeBriefEvidenceFailure(restored.output ?? parsedOutput, parsed);
           }
           const err = new GatewayError(
             "MODEL_OUTPUT_INVALID",

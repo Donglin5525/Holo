@@ -74,14 +74,15 @@ for (const [swiftType, jsonType] of MUST_ALIGN) {
   });
 }
 
-test("本轮升级的两个关联模板：后端与 iOS 都是 v2→4、v3→2，且含紧凑输出要求", () => {
-  assert.equal(backendVersion("thought_semantic_relate_v2"), 4);
-  assert.equal(swiftVersion("thoughtSemanticRelateV2"), 4);
-  assert.equal(backendVersion("thought_semantic_relate_v3"), 2);
-  assert.equal(swiftVersion("thoughtSemanticRelateV3"), 2);
+test("本轮升级的两个关联模板：后端与 iOS 都是 v2→5、v3→3，且含紧凑输出要求与防漏项要求", () => {
+  assert.equal(backendVersion("thought_semantic_relate_v2"), 5);
+  assert.equal(swiftVersion("thoughtSemanticRelateV2"), 5);
+  assert.equal(backendVersion("thought_semantic_relate_v3"), 3);
+  assert.equal(swiftVersion("thoughtSemanticRelateV3"), 3);
   for (const type of ["thought_semantic_relate_v2", "thought_semantic_relate_v3"]) {
     assert.match(defaultPrompts[type], /输出必须紧凑/);
     assert.match(defaultPrompts[type], /只写 candidateRef 与 relation/);
+    assert.match(defaultPrompts[type], /一个都不能漏/);
   }
   // 未动的 Prompt 版本不变
   assert.equal(backendVersion("thought_semantic_relate_v1"), 2);

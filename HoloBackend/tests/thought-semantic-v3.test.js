@@ -227,8 +227,8 @@ test("线上同型 schema 3：连续四次换请求号，只为首次无法回�
   assert.equal(db.prepare("SELECT COUNT(*) n FROM thought_organize_operations").get().n, 1);
   const log = db.prepare("SELECT error_message,prompt_version FROM ai_call_logs").get();
   assert.equal(JSON.parse(log.error_message).code, "MODEL_OUTPUT_INVALID/quote_not_verbatim");
-  // 2026-12-21 执行包 A：模板改为紧凑输出后版本 3 → 4（原保护意图不变：日志记录的是实际生效的模板版本）
-  assert.equal(log.prompt_version, 4);
+  // 2026-12-23：强化双侧证据前提与全量覆盖 candidateRef 后版本 4 → 5（原保护意图不变：日志记录的是实际生效的模板版本）
+  assert.equal(log.prompt_version, 5);
 });
 
 test("端到端：非 mock provider 且隐私路由未核实返回 503", async () => {
@@ -418,4 +418,19 @@ test("schema3 fits_category：依据不可回源降级 insufficient；same_threa
   }, parsed);
   assert.equal(forged.malformed, true);
   assert.equal(forged.reason, "shared_subject_missing");
+});
+
+test("schema3 fits_category 漏填 quote 时仅该候选降为 insufficient，不连累同批其余候选整批 502", () => {
+  const parsed = validateRelateRequest(relateBodyV3());
+  const out = validateRelateModelOutput({
+    decisions: [
+      { candidateRef: "P0", relation: "fits_category" },
+      { candidateRef: "P1", relation: "same_thread", quote: "判断力反而要刻意练习",
+        rangeUTF16: [6, 16], representativeRef: "R1", representativeQuote: "Agent 时代的决策力", sharedSubject: "决策与判断力" },
+    ],
+  }, parsed);
+  assert.equal(out.malformed, undefined);
+  assert.equal(out.decisions[0].relation, "insufficient");
+  assert.equal(out.decisions[0].quote, null);
+  assert.equal(out.decisions[1].relation, "same_thread");
 });

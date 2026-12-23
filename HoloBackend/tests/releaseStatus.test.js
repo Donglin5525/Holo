@@ -77,6 +77,12 @@ test("GET /v1/admin/release/status requires admin auth and returns deployment ev
   assert.equal(json.routes.intent.temperature, 0);
   assert.equal(json.routes.intent.maxTokens, 4096);
   assert.equal(json.database.configured, true);
+  // 迁移核验（2026-12-22 P1-04）：发版脚本据此判断迁移全部完成，ok 必须为真且与代码期望一致
+  assert.equal(json.database.migrations.ok, true);
+  assert.equal(json.database.migrations.missing.length, 0);
+  assert.equal(json.database.migrations.checksumMismatch.length, 0);
+  assert.equal(json.database.migrations.unknown.length, 0);
+  assert.equal(json.database.migrations.applied, json.database.migrations.expected);
   assert.equal(
     json.security.agentStepIdempotencyResponseEncryption,
     "aes-256-gcm-v1",

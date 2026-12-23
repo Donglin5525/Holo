@@ -12,8 +12,11 @@
  *        结果放行（签名可信 + 过期由 entitlementStore 统一判定），不因苹果
  *        接口抖动拒绝刚完成的真实购买。
  *
- * 权益判定口径：productId 必须是 Plus 商品；expiresAt/revokedAt 原样落
+ * 权益判定口径：productId 必须是 Plus 商品；expiresAt/revokedAt/purchaseDate 原样落
  * subscription_entitlements，过期与撤销的生效判断统一在 entitlementStore.get。
+ *
+ * 2026-12-22 P1-01：返回值带 purchaseDate（交易在购买链里的顺序依据），并在单笔查询后
+ * 再查购买链的订阅状态取最新交易——客户端延迟送达的旧交易不会被当成当前权益。
  */
 
 import { readFileSync } from "node:fs";
@@ -70,6 +73,7 @@ function verifyTestTransaction(input) {
     environment: input.environment ?? "Sandbox",
     expiresAt: input.expiresAt,
     revokedAt: input.revokedAt ?? null,
+    purchaseDate: input.purchaseDate ?? null,
   };
 }
 
@@ -139,22 +143,28 @@ function createProductionVerifier(apple, deps = {}) {
 
       const effectiveBundleId = decoded.bundleId || verifiedBundleId || allowedBundleIds[0];
       const environment = decoded.environment === "Sandbox" ? "Sandbox" : "Production";
+      const appleTimeoutMs = positiveMs(deps.appleRequestTimeoutMs, DEFAULT_APPLE_REQUEST_TIMEOUT_MS);
       // client 构建即校验凭据：缺失/配置错误在这里抛 503，
       // 不落入下方「对账通道抖动」的容错兜底
       const primaryClient = clientFor(environment, effectiveBundleId);
       const sandboxFallbackClient =
         environment === "Sandbox" ? null : clientFor("Sandbox", effectiveBundleId);
       let authoritative = decoded;
+      let chainClient = primaryClient;
       try {
         let signedInfo;
         try {
-          signedInfo = await primaryClient.getTransactionInfo(String(decoded.transactionId));
+          signedInfo = await withAppleTimeout(primaryClient.getTransactionInfo(String(decoded.transactionId)), appleTimeoutMs);
         } catch (error) {
           if (!isNotFound(error) || environment === "Sandbox") {
             throw error;
           }
           // Production 查不到 → 回落 Sandbox（TestFlight / App Store 审核的沙盒购买）
-          signedInfo = await sandboxFallbackClient.getTransactionInfo(String(decoded.transactionId));
+          chainClient = sandboxFallbackClient;
+          signedInfo = await withAppleTimeout(
+            sandboxFallbackClient.getTransactionInfo(String(decoded.transactionId)),
+            appleTimeoutMs,
+          );
         }
         const reVerified = await decodeTransaction(signedInfo.signedTransactionInfo, effectiveBundleId);
         authoritative = reVerified.decoded;
@@ -168,6 +178,23 @@ function createProductionVerifier(apple, deps = {}) {
         console.log("[apple-verify] getTransactionInfo 不可用，按离线验签结果放行:", describeError(error));
       }
 
+      // 客户端可能上传的是一条早已过期的旧交易（续费后延迟送达）。单笔查询只能确认
+      // 这一条本身；再查整条购买链的订阅状态，取购买时间最新的那条，续费与退款以链为准。
+      // 链状态查询失败不影响单笔结果（由 entitlementStore 的乱序比较兜底）。
+      if (authoritative.originalTransactionId && typeof chainClient.getAllSubscriptionStatuses === "function") {
+        try {
+          const latest = await latestChainTransaction(
+            chainClient,
+            String(authoritative.originalTransactionId),
+            effectiveBundleId,
+            appleTimeoutMs,
+          );
+          if (latest) authoritative = latest;
+        } catch (error) {
+          console.log("[apple-verify] getAllSubscriptionStatuses 不可用，按单笔结果继续:", describeError(error));
+        }
+      }
+
       if (!authoritative.expiresDate) {
         throw new GatewayError("INVALID_TRANSACTION", "expiresAt is required", 400);
       }
@@ -179,9 +206,26 @@ function createProductionVerifier(apple, deps = {}) {
         environment: authoritative.environment ?? environment,
         expiresAt: new Date(authoritative.expiresDate).toISOString(),
         revokedAt: authoritative.revocationDate ? new Date(authoritative.revocationDate).toISOString() : null,
+        purchaseDate: authoritative.purchaseDate ? new Date(authoritative.purchaseDate).toISOString() : null,
       };
     },
   };
+
+  async function latestChainTransaction(client, originalTransactionId, bundleId, timeoutMs) {
+    const status = await withAppleTimeout(client.getAllSubscriptionStatuses(originalTransactionId), timeoutMs);
+    const candidates = [];
+    for (const group of status?.data ?? []) {
+      for (const last of group.lastTransactions ?? []) {
+        if (typeof last?.signedTransactionInfo === "string") candidates.push(last.signedTransactionInfo);
+      }
+    }
+    let latest = null;
+    for (const jws of candidates) {
+      const { decoded } = await decodeTransaction(jws, bundleId);
+      if (!latest || Number(decoded.purchaseDate ?? 0) > Number(latest.purchaseDate ?? 0)) latest = decoded;
+    }
+    return latest;
+  }
 
   async function decodeTransaction(jws, preferredBundleId = null) {
     const hintedBundleId = extractUnverifiedBundleId(jws);
@@ -213,6 +257,22 @@ function createProductionVerifier(apple, deps = {}) {
     }
     throw new GatewayError("INVALID_TRANSACTION", "Transaction verification failed", 401);
   }
+}
+
+const DEFAULT_APPLE_REQUEST_TIMEOUT_MS = 8000;
+
+function positiveMs(value, fallback) {
+  const ms = Number(value);
+  return Number.isFinite(ms) && ms > 0 ? ms : fallback;
+}
+
+/// 苹果接口只给有限等待：超时按「对账不可用」处理，不让一次同步无限挂着。
+function withAppleTimeout(promise, timeoutMs) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`APPLE_REQUEST_TIMEOUT after ${timeoutMs}ms`)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 function uniqueBundleIds(values) {

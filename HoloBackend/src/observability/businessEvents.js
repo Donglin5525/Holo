@@ -219,8 +219,62 @@ function percentile(sorted, ratio) {
   return sorted[Math.min(sorted.length - 1, Math.floor(ratio * sorted.length))];
 }
 
-function taskIsTerminal(names) {
-  return names.has("completed") || names.has("failed") || names.has("cancelled") || names.has("expired");
+const TASK_TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled", "expired"]);
+const TASK_WAITING_STATUSES = new Set(["uploading", "queued"]);
+
+/**
+ * 实时队列：直接读任务表的真实状态。2026-12-22 P2-06：此前用报表窗口内的事件推断，
+ * 窗口里只看到取回/确认/保存、看不到更早的完成事件时，任务会被算成「排队中」——
+ * 换一个窗口起点，排队数就变。队列是「现在」的事实，必须与窗口无关。
+ */
+function computeQueueFromTasks(db, nowMs) {
+  const rows = db.prepare(`
+    SELECT status, task_type, created_at_ms FROM agent_cloud_analysis_tasks
+    WHERE status IN ('uploading', 'queued', 'running')
+  `).all();
+  let waiting = 0;
+  let running = 0;
+  let oldestWaitingMs = 0;
+  const byType = {};
+  for (const row of rows) {
+    const type = row.task_type || "deep_analysis";
+    const entry = byType[type] ??= { waiting: 0, running: 0 };
+    if (row.status === "running") {
+      running += 1;
+      entry.running += 1;
+    } else {
+      waiting += 1;
+      entry.waiting += 1;
+      oldestWaitingMs = Math.max(oldestWaitingMs, nowMs - row.created_at_ms);
+    }
+  }
+  return { waiting, running, oldestWaitingMs, byType, source: "task_table" };
+}
+
+/**
+ * 历史漏斗：按受理时间（任务创建时间）选任务，追到截止时刻的最终状态。
+ * 任务数与模型尝试次数分开计——一次任务可能触发多次上游调用。
+ */
+function computeAcceptedTasks(db, sinceMs, nowMs) {
+  const rows = db.prepare(`
+    SELECT status, task_type, attempt_count, created_at_ms FROM agent_cloud_analysis_tasks
+    WHERE created_at_ms >= ? AND created_at_ms < ?
+  `).all(sinceMs, nowMs);
+  const empty = () => ({ accepted: 0, completed: 0, failed: 0, cancelled: 0, expired: 0, inProgress: 0, attempts: 0 });
+  const byType = {};
+  for (const row of rows) {
+    const type = row.task_type || "deep_analysis";
+    const entry = byType[type] ??= empty();
+    entry.accepted += 1;
+    entry.attempts += Number(row.attempt_count ?? 0);
+    if (TASK_TERMINAL_STATUSES.has(row.status)) entry[row.status] += 1;
+    else entry.inProgress += 1;
+  }
+  return {
+    tasks: rows.length,
+    attempts: Object.values(byType).reduce((sum, entry) => sum + entry.attempts, 0),
+    byType,
+  };
 }
 
 /** 云任务指标：按任务聚合生命周期事件。分母只用去重后的任务。 */
@@ -252,11 +306,19 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
   }
 
   const byType = {};
-  let waiting = 0;
-  let running = 0;
-  let oldestWaitingMs = 0;
+  // 跨窗回执：窗口里只看到交付类事件（取回/确认/保存），任务本身是在窗口开始前受理的。
+  // 它们不属于本窗口的漏斗，更不能算成排队中；单独列出来。
+  const crossWindowReceipts = { tasks: 0, fetched: 0, acknowledged: 0, persisted: 0 };
   for (const task of tasks.values()) {
     const type = task.taskType ?? "unknown";
+    const lifecycleInWindow = LIFECYCLE_EVENT_NAMES.some((name) => task.names.has(name));
+    if (!lifecycleInWindow) {
+      crossWindowReceipts.tasks += 1;
+      if (task.names.has("fetched")) crossWindowReceipts.fetched += 1;
+      if (task.names.has("acknowledged")) crossWindowReceipts.acknowledged += 1;
+      if (task.names.has("persisted")) crossWindowReceipts.persisted += 1;
+      continue;
+    }
     const entry = byType[type] ??= {
       accepted: 0, queued: 0, running: 0, completed: 0, failed: 0, cancelled: 0, expired: 0,
       terminalSuccess: { completed: 0, terminal: 0, rate: null, smallSample: false },
@@ -270,7 +332,6 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
     for (const name of ["accepted", "queued", "completed", "failed", "cancelled", "expired"]) {
       if (task.names.has(name)) entry[name] += 1;
     }
-    const isTerminal = taskIsTerminal(task.names);
     if (task.names.has("completed")) {
       entry.terminalSuccess.completed += 1;
       entry.tokens.prompt += task.promptTokens;
@@ -297,15 +358,6 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
     if (task.names.has("rejected") && task.names.has("validated")) entry.repairedTasks += 1;
     entry.maxAttempts = Math.max(entry.maxAttempts, task.maxAttempt);
     if (task.committed > 1) entry.duplicateChargeTasks += 1;
-    if (!isTerminal) {
-      if (task.names.has("running")) {
-        running += 1;
-        entry.running += 1;
-      } else {
-        waiting += 1;
-        oldestWaitingMs = Math.max(oldestWaitingMs, nowMs - task.firstAt);
-      }
-    }
   }
   for (const entry of Object.values(byType)) {
     const { terminalSuccess, delivery } = entry;
@@ -321,20 +373,62 @@ function computeCloudTasks(db, nowMs, sinceMs, maturityMs) {
       };
     }
   }
-  return { tasks: tasks.size, byType, queue: { waiting, running, oldestWaitingMs } };
+  return { tasks: tasks.size, byType, crossWindowReceipts };
+}
+
+/** 受理与终态类事件名：窗口里出现其中任何一个，任务才属于本窗口的生命周期统计。 */
+const LIFECYCLE_EVENT_NAMES = ["accepted", "queued", "running", "completed", "failed", "cancelled", "expired", "rejected"];
+
+/**
+ * 正文采集禁令生效时刻（2026-12-19 后端优化 A1 上线，北京时间）。此前带采集标记的行是
+ * 历史存量，此后出现任何采集标记或非空摘要都是新写入违规。窗口缩短不能消掉存量信号，
+ * 所以存量单独全表统计，不随报表窗口变化。
+ */
+const CONTENT_CAPTURE_BAN_SINCE_MS = Date.parse("2026-12-19T00:00:00+08:00");
+
+/** 正文采集盘点：全表只数行数与「摘要是否非空」，不读摘要内容。 */
+function computeContentCaptureInventory(db) {
+  const sqliteCutoff = toSqliteUtcText(CONTENT_CAPTURE_BAN_SINCE_MS);
+  const rows = db.prepare(`
+    SELECT created_at, purpose, content_capture_enabled,
+           request_summary IS NOT NULL AND request_summary != '' AS has_request,
+           response_summary IS NOT NULL AND response_summary != '' AS has_response
+    FROM ai_call_logs
+    WHERE content_capture_enabled = 1
+       OR (request_summary IS NOT NULL AND request_summary != '')
+       OR (response_summary IS NOT NULL AND response_summary != '')
+  `).all();
+  const empty = () => ({ rows: 0, flagged: 0, withRequest: 0, withResponse: 0, byPurpose: {}, lastAt: null });
+  const inventory = { legacy: empty(), sinceBan: empty() };
+  for (const row of rows) {
+    const bucket = row.created_at < sqliteCutoff ? inventory.legacy : inventory.sinceBan;
+    bucket.rows += 1;
+    if (row.content_capture_enabled === 1) bucket.flagged += 1;
+    if (row.has_request) bucket.withRequest += 1;
+    if (row.has_response) bucket.withResponse += 1;
+    const purpose = row.purpose ?? "unknown";
+    bucket.byPurpose[purpose] = (bucket.byPurpose[purpose] ?? 0) + 1;
+    if (bucket.lastAt == null || row.created_at > bucket.lastAt) bucket.lastAt = row.created_at;
+  }
+  return inventory;
+}
+
+function toSqliteUtcText(ms) {
+  return new Date(Math.floor(ms / 1000) * 1000).toISOString().slice(0, 19).replace("T", " ");
 }
 
 /** 模型调用指标：直接读 ai_call_logs 的结构化列（一次调用一行；重试分次各一行）。 */
 function computeModelCalls(db, sqliteCutoff) {
   const rows = db.prepare(`
     SELECT purpose, duration_ms, error_message, prompt_tokens, completion_tokens, device_id,
-           content_capture_enabled, created_at, candidate_count, schema_version, prompt_version
+           content_capture_enabled, created_at, candidate_count, schema_version, prompt_version, replay_source
     FROM ai_call_logs WHERE created_at >= ?
   `).all(sqliteCutoff);
   const byPurpose = {};
   const candidateScale = {};
   let routeMismatch = 0;
   let contentCaptureFlagged = 0;
+  const contentCapture = computeContentCaptureInventory(db);
   // 候选规模档（迁移 #39 起有值；此前行为 null 归 unknown，不猜）
   const bucketOf = (count) => (count == null ? "unknown" : count <= 3 ? "1-3" : count <= 6 ? "4-6" : count <= 9 ? "7-9" : "10-12");
   for (const row of rows) {
@@ -343,14 +437,21 @@ function computeModelCalls(db, sqliteCutoff) {
       calls: 0, errors: 0, invalidOutputs: 0, quoteFailures: 0, upstreamStatus: {}, failureClass: {},
       durations: [], promptTokens: 0, completionTokens: 0, latest: [], errorDevices: new Map(),
       outputAtLimit: 0, promptVersions: {},
+      // 重放命中（断线重连 / 跨设备复用）：没有新的上游计费，单列，不算进付费调用
+      replayHits: 0, replaySources: {},
     };
     entry.calls += 1;
+    if (row.replay_source && row.replay_source !== "upstream") {
+      entry.replayHits += 1;
+      entry.replaySources[row.replay_source] = (entry.replaySources[row.replay_source] ?? 0) + 1;
+    }
     if (row.candidate_count != null) {
       const scale = candidateScale[purpose] ??= {};
       const bucket = scale[bucketOf(row.candidate_count)] ??= {
-        calls: 0, errors: 0, outputAtLimit: 0, promptTokens: 0, completionTokens: 0,
+        calls: 0, errors: 0, outputAtLimit: 0, promptTokens: 0, completionTokens: 0, replayHits: 0,
       };
       bucket.calls += 1;
+      if (row.replay_source && row.replay_source !== "upstream") bucket.replayHits += 1;
       bucket.promptTokens += row.prompt_tokens ?? 0;
       bucket.completionTokens += row.completion_tokens ?? 0;
       if (row.error_message) {
@@ -400,9 +501,21 @@ function computeModelCalls(db, sqliteCutoff) {
     entry.errorTopDeviceShare = entry.errors > 0 ? Number((topDeviceErrors / entry.errors).toFixed(4)) : null;
     delete entry.errorDevices;
     entry.p95Ms = percentile(entry.durations, 0.9);
+    // 付费口径（2026-12-22 P2-07）：重放命中不产生新的上游费用，剔除后才是真实发起的调用；
+    // 再剔除失败的，才是「拿到有效结果的付费调用」。单位成本 = 付费 token / 有效付费调用。
+    const paidCalls = entry.calls - entry.replayHits;
+    const validPaidCalls = paidCalls - entry.errors;
+    entry.paidCalls = paidCalls;
+    entry.validPaidCalls = validPaidCalls;
+    entry.validPaidRate = paidCalls > 0 ? Number((validPaidCalls / paidCalls).toFixed(4)) : null;
+    entry.tokensPerValidPaidCall = validPaidCalls > 0 ? {
+      prompt: Math.round(entry.promptTokens / validPaidCalls),
+      completion: Math.round(entry.completionTokens / validPaidCalls),
+    } : null;
     if (candidateScale[purpose]) {
       entry.byCandidateScale = Object.fromEntries(Object.entries(candidateScale[purpose]).map(([bucket, value]) => [bucket, {
         ...value,
+        paidCalls: value.calls - value.replayHits,
         errorRate: value.calls > 0 ? Number((value.errors / value.calls).toFixed(4)) : null,
         smallSample: value.calls < 30,
       }]));
@@ -414,7 +527,82 @@ function computeModelCalls(db, sqliteCutoff) {
     delete entry.durations;
     delete entry.latest;
   }
-  return { byPurpose, routeMismatch, contentCaptureFlagged, consecutiveFailures };
+  return { byPurpose, routeMismatch, contentCaptureFlagged, contentCapture, consecutiveFailures };
+}
+
+const VISION_STAGE_PURPOSES = new Set(["vision_extraction", "vision_capture", "vision_line_items"]);
+
+/**
+ * 截图识别各阶段耗时（2026-12-22 P2-09）：按图片体积档汇总接收 / 预处理 / 模型 / 校验的
+ * 中位数与 P95，回答「用户等的那几秒花在哪一段」。只读调用日志里的阶段耗时与字节数。
+ */
+function computeVisionStages(db, sqliteCutoff) {
+  const rows = db.prepare(`
+    SELECT purpose, stage_ms, image_bytes FROM ai_call_logs
+    WHERE purpose IN ('vision_extraction', 'vision_capture', 'vision_line_items')
+      AND created_at >= ? AND stage_ms IS NOT NULL
+  `).all(sqliteCutoff);
+  const sizeBucket = (bytes) => (bytes == null ? "unknown" : bytes <= 256 * 1024 ? "<=256KB" : bytes <= 1024 * 1024 ? "<=1MB" : ">1MB");
+  const buckets = {};
+  for (const row of rows) {
+    let stageMs;
+    try { stageMs = JSON.parse(row.stage_ms); } catch { continue; }
+    if (!stageMs || typeof stageMs !== "object") continue;
+    const key = `${row.purpose}|${sizeBucket(row.image_bytes)}`;
+    const entry = buckets[key] ??= { requests: 0, model: [], total: [], validate: [], preprocess: [] };
+    entry.requests += 1;
+    if (Number.isInteger(stageMs.model)) entry.model.push(stageMs.model);
+    if (Number.isInteger(stageMs.validate)) entry.validate.push(stageMs.validate);
+    if (Number.isInteger(stageMs.preprocess)) entry.preprocess.push(stageMs.preprocess);
+    const total = ["receive", "preprocess", "moderate", "model", "validate"]
+      .reduce((sum, name) => sum + (Number.isInteger(stageMs[name]) ? stageMs[name] : 0), 0);
+    if (total > 0) entry.total.push(total);
+  }
+  for (const entry of Object.values(buckets)) {
+    for (const name of ["model", "total", "validate", "preprocess"]) {
+      entry[name].sort((a, b) => a - b);
+      entry[name] = { p50Ms: percentile(entry[name], 0.5), p95Ms: percentile(entry[name], 0.9), samples: entry[name].length };
+    }
+    entry.smallSample = entry.requests < 30;
+  }
+  return buckets;
+}
+
+/**
+ * 聊天中断原因（2026-12-22 P2-08）：服务端只看到连接断了（499 / CLIENT_ABORTED），
+ * 分不清是用户点停止、客户端超时、被新消息接管还是网络断了。客户端在中断时上报一条
+ * ai_chat_interrupted（只含受控原因与是否已收到内容），这里按原因汇总，与模型调用日志里的
+ * CLIENT_ABORTED 对照着看。只读受控枚举，不读任何用户内容。
+ */
+function computeChatInterruptions(db, sinceMs) {
+  const rows = db.prepare(`
+    SELECT params FROM product_events
+    WHERE name = 'ai_chat_interrupted' AND timestamp_ms >= ?
+  `).all(sinceMs);
+  const byReason = {};
+  let withContent = 0;
+  for (const row of rows) {
+    let reason = "unknown";
+    let received = false;
+    try {
+      const params = JSON.parse(row.params ?? "{}");
+      if (typeof params.reason === "string" && /^[a-z_]{1,32}$/.test(params.reason)) reason = params.reason;
+      received = params.received === "true";
+    } catch { /* 参数损坏按未知原因计，不抛出 */ }
+    const entry = byReason[reason] ??= { count: 0, withContent: 0 };
+    entry.count += 1;
+    if (received) { entry.withContent += 1; withContent += 1; }
+  }
+  return {
+    total: rows.length,
+    withContent,
+    byReason,
+    // 主动停止（用户点停止 / 被新消息接管）占全部中断的比例；没有样本时为 null
+    userInitiatedRate: rows.length > 0
+      ? Number((((byReason.user_stop?.count ?? 0) + (byReason.superseded?.count ?? 0)) / rows.length).toFixed(4))
+      : null,
+    smallSample: rows.length < 20,
+  };
 }
 
 /** HTTP 请求指标：一次进入路由算一次，按 method + 路由模板分组；200 只代表这一跳成功。 */
@@ -499,11 +687,24 @@ export function computeBusinessMetrics(db, {
   runtime = {},
 } = {}) {
   const sqliteCutoff = new Date(sinceMs).toISOString().slice(0, 19).replace("T", " ");
-  const cloudTasks = computeCloudTasks(db, nowMs, sinceMs, maturityMs);
+  const lifecycle = computeCloudTasks(db, nowMs, sinceMs, maturityMs);
+  // 原始事件只保留 7 天，之后聚合成日汇总删除：窗口比它长时，交付类指标只能覆盖可追溯的那一段
+  const eventsRetainedMs = 7 * 24 * 3600 * 1000;
+  const cloudTasks = {
+    ...lifecycle,
+    queue: computeQueueFromTasks(db, nowMs),
+    accepted: computeAcceptedTasks(db, sinceMs, nowMs),
+    deliveryCoverage: {
+      fromMs: Math.max(sinceMs, nowMs - eventsRetainedMs),
+      complete: sinceMs >= nowMs - eventsRetainedMs,
+    },
+  };
   const modelCalls = computeModelCalls(db, sqliteCutoff);
   const http = computeHttp(db, sqliteCutoff);
   const thoughtRequests = computeThoughtRequests(db, sinceMs);
   const appleLink = computeLabeled(db, "apple_link", sinceMs);
+  const chatInterruptions = computeChatInterruptions(db, sinceMs);
+  const visionStages = computeVisionStages(db, sqliteCutoff);
   const reliability = {
     requestLogDropped: runtime.requestLogger?.()?.dropped ?? null,
     requestLogFlushFailures: runtime.requestLogger?.()?.flushFailures ?? null,
@@ -525,9 +726,23 @@ export function computeBusinessMetrics(db, {
     alerts.push({ level: "stop", name: "route_mismatch", value: modelCalls.routeMismatch,
       message: "云任务收到上游 400/404，疑似实际通道错配；出现 1 次即停止扩大范围" });
   }
-  if (modelCalls.contentCaptureFlagged > 0) {
-    alerts.push({ level: "stop", name: "content_capture_flagged", value: modelCalls.contentCaptureFlagged,
-      message: "AI 调用日志出现正文采集标记；任一敏感样例可见即停止扩大范围" });
+  // 禁令之后新增任何采集标记或非空摘要 = 正在发生的泄露，立即停止扩围
+  if (modelCalls.contentCapture.sinceBan.rows > 0) {
+    alerts.push({ level: "stop", name: "content_capture_new_write",
+      value: modelCalls.contentCapture.sinceBan.rows,
+      withRequest: modelCalls.contentCapture.sinceBan.withRequest,
+      withResponse: modelCalls.contentCapture.sinceBan.withResponse,
+      lastAt: modelCalls.contentCapture.sinceBan.lastAt,
+      message: "正文采集禁令生效后 AI 调用日志新增采集标记或非空摘要；立即停止扩大范围并排查写入来源" });
+  }
+  // 禁令之前的存量：只提示处置进度（保留期清理、备份到期、是否已获授权清除），不随窗口消失
+  if (modelCalls.contentCapture.legacy.rows > 0) {
+    alerts.push({ level: "info", name: "content_capture_legacy_present",
+      value: modelCalls.contentCapture.legacy.rows,
+      withRequest: modelCalls.contentCapture.legacy.withRequest,
+      withResponse: modelCalls.contentCapture.legacy.withResponse,
+      lastAt: modelCalls.contentCapture.legacy.lastAt,
+      message: "存在正文采集禁令生效前的历史日志行；按历史数据处置方案处理，任何清除须单独授权" });
   }
   const duplicateCharge = Object.values(cloudTasks.byType).reduce((sum, entry) => sum + entry.duplicateChargeTasks, 0);
   if (duplicateCharge > 0) {
@@ -558,6 +773,8 @@ export function computeBusinessMetrics(db, {
     modelCalls,
     http,
     thoughtRequests,
+    chatInterruptions,
+    visionStages,
     appleLink,
     reliability,
     alerts,

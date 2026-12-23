@@ -17,8 +17,9 @@ import { GatewayError } from "../errors.js";
 /**
  * 请求规则版本：进入证据冷却指纹。校验规则一变（放宽或收紧），同一证据的旧冷却即失效，
  * 客户端获得一次重试机会。改任何校验结论时递增。
+ * b2.2（2026-12-23）：引用排版归一升级（全半角标点+首尾引号/省略号剥离）+ 正向候选缺 quote 单候选降级。
  */
-export const THOUGHT_REQUEST_RULES_VERSION = "b2.1";
+export const THOUGHT_REQUEST_RULES_VERSION = "b2.2";
 
 /** 拒绝原因全集（封闭集合；日志聚合键，新增须同步接口约定 §11）。 */
 export const THOUGHT_REJECT_REASONS = Object.freeze({

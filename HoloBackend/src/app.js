@@ -48,11 +48,12 @@ import { buildDeterministicIntentCompletion } from "./intentResponseStabilizer.j
 import { createEntitlementStore } from "./subscription/entitlementStore.js";
 import { createAcceptanceStore } from "./subscription/acceptanceStore.js";
 import { createFeatureFlagStore } from "./subscription/featureFlagStore.js";
+import { verifyMigrations } from "./db/migrations.js";
 import { createEntitlementResolver } from "./subscription/entitlementResolver.js";
 import { createAppleReceiptVerifier } from "./subscription/appleReceiptVerifier.js";
 import { HOLO_PLUS_PRODUCT_IDS } from "./subscription/productIds.js";
 import { createQuotaActionLedgerStore } from "./usage/quotaActionLedgerStore.js";
-import { getQuotaRule, LEGACY_QUOTA_TYPES, QUOTA_TYPES } from "./usage/quotaPolicy.js";
+import { CREDIT_RULES_V2, getQuotaRule, LEGACY_QUOTA_TYPES, QUOTA_TYPES } from "./usage/quotaPolicy.js";
 import {
   completionReplayKey,
   createCompletionReplayCache,
@@ -61,9 +62,9 @@ import {
 } from "./usage/completionReplayCache.js";
 import { createContentReportStore } from "./reports/contentReportStore.js";
 import { createFeedbackStore } from "./feedback/feedbackStore.js";
-import { createAgentTelemetryStore } from "./agent/agentTelemetryStore.js";
-import { createProductEventStore } from "./product/productEventStore.js";
-import { createCrashReportStore } from "./product/crashReportStore.js";
+import { createAgentTelemetryStore, RETENTION_MS as AGENT_TELEMETRY_RETENTION_MS } from "./agent/agentTelemetryStore.js";
+import { createProductEventStore, RETENTION_MS as PRODUCT_EVENT_RETENTION_MS } from "./product/productEventStore.js";
+import { createCrashReportStore, RETENTION_MS as CRASH_REPORT_RETENTION_MS } from "./product/crashReportStore.js";
 import { createCloudAnalysisTaskStore } from "./agent/cloudAnalysisTaskStore.js";
 import { createCloudAnalysisExecutor } from "./agent/cloudAnalysisExecutor.js";
 import { classifyDomainScope } from "./agent/deepReport/domainRouter.js";
@@ -117,6 +118,9 @@ const TOOL_CALLING_PURPOSES = new Set(["chat_agent"]);
 const MAX_CLIENT_TOOLS = 16;
 // 请求日志保留 7 天（与 requestLogger 的启动清理同口径）；AI 调用日志保留期取 config.logRetentionDays。
 const REQUEST_LOG_RETENTION_DAYS = 7;
+// 后台成本台账保留期（与 backgroundCostGuard 启动清理的 90 天一致）
+const BACKGROUND_COST_RETENTION_DAYS = 90;
+const days = (retentionMs) => retentionMs / (24 * 3600 * 1000);
 // 业务事件原事件保留 7 天，之后只保留日汇总（C1）。
 const BUSINESS_EVENT_RETENTION_DAYS = 7;
 
@@ -130,11 +134,12 @@ const INTERNAL_STREAM_COMPLETION_PURPOSES = new Set([
   "memory_cross_domain_fusion",
 ]);
 
-function buildAdminReleaseStatus(config, agentStepEncryption) {
+function buildAdminReleaseStatus(config, agentStepEncryption, db = null) {
   return {
     ok: true,
     service: "holo-ai-gateway",
     generatedAt: new Date().toISOString(),
+    // 发布身份：发版核验据此比对「正在跑的」与「目标」版本，不以健康检查代替
     release: {
       commit: process.env.HOLO_RELEASE_COMMIT ?? null,
       sourceDigest: process.env.HOLO_RELEASE_SOURCE_DIGEST ?? null,
@@ -148,6 +153,8 @@ function buildAdminReleaseStatus(config, agentStepEncryption) {
     database: {
       configured: Boolean(config.dbPath),
       path: undefined,
+      // 迁移记录与代码期望逐条核对（只读）：发版核验据此判断迁移是否全部完成
+      migrations: db ? verifyMigrations(db) : null,
     },
     security: {
       agentStepIdempotencyResponseEncryption: agentStepEncryption?.algorithm ?? "unavailable",
@@ -203,9 +210,10 @@ export function createApp(overrides = {}) {
 
   // C1（2026-12-19）：业务事件记录器。追踪摘要的密钥取服务端会话密钥（跨重启稳定、不可反推）；
   // 未配置密钥时（本地 / 测试）用进程内临时密钥。record 永不向业务路径抛错。
-  const businessEvents = createBusinessEventRecorder(createBusinessEventStore(database.db, {
+  const businessEventStore = createBusinessEventStore(database.db, {
     hashKey: config.auth.sessionSecret || config.agentStepIdempotencyEncryptionKey || undefined,
-  }));
+  });
+  const businessEvents = createBusinessEventRecorder(businessEventStore);
   app.businessEvents = businessEvents;
 
   // 注入数据库到 Prompt 管理
@@ -241,8 +249,10 @@ export function createApp(overrides = {}) {
     appleDeviceLinkStore,
   });
   const featureFlagStore = config.featureFlagStore ?? createFeatureFlagStore(database.db);
-  const quotaActionLedgerStore =
-    config.quotaActionLedgerStore ?? createQuotaActionLedgerStore(database.db);
+  const quotaActionLedgerStore = config.quotaActionLedgerStore ?? createQuotaActionLedgerStore(database.db, {
+    rulesFor: ({ subjectId }) => creditRulesV2For(config.creditsV2, subjectId),
+    ...(config.quotaNow ? { now: config.quotaNow } : {}),
+  });
   const appleReceiptVerifier =
     config.appleReceiptVerifier ?? createAppleReceiptVerifier(config.subscription);
   const stepIdempotencyStore =
@@ -573,6 +583,13 @@ export function createApp(overrides = {}) {
           rollupBusinessEvents(database.db, { olderThanMs: cutoffMs });
         },
       },
+      // 2026-12-22 P2-10：以下三张表原本只在「收到新数据时」顺手清理，低流量或长期运行时
+      // 过期行会一直留着。保留期与各存储内的清理用同一常量，这里只多了按周期的兜底。
+      { table: "product_events", column: "received_at_ms", retentionDays: days(PRODUCT_EVENT_RETENTION_MS) },
+      { table: "crash_reports", column: "received_at_ms", retentionDays: days(CRASH_REPORT_RETENTION_MS) },
+      { table: "agent_telemetry_events", column: "received_at_ms", retentionDays: days(AGENT_TELEMETRY_RETENTION_MS) },
+      // 后台成本台账：此前只在进程启动时清一次，长期不重启时 90 天前的行不会过期
+      { table: "background_cost_calls", column: "created_at", unit: "ms", retentionDays: BACKGROUND_COST_RETENTION_DAYS },
     ],
   });
   app.logRetention = logRetention;
@@ -656,6 +673,7 @@ export function createApp(overrides = {}) {
     getReleaseStatus: () => buildAdminReleaseStatus(
       config,
       app.agentStepIdempotencyEncryption,
+      database.db,
     ),
     reportStore: contentReportStore,
     feedbackStore,
@@ -1063,10 +1081,10 @@ export function createApp(overrides = {}) {
       const request = await readJson(context);
       const verified = await appleReceiptVerifier.verify(request);
       // 归属防复用（2026-10-31 审计 D2）：同一笔购买绑定设备数有上限。
-      // 本机已绑同一笔购买的重放（换设备/续期 re-sync）不受影响。
+      // 本机已绑同一笔购买的重放（换设备/续期 re-sync）不受影响——以购买链记录为准，
+      // 即使设备当前生效的是另一条链。
       if (verified.tier === "plus" && verified.originalTransactionId) {
-        const current = entitlementStore.get(deviceId);
-        const samePurchase = current.originalTransactionId === verified.originalTransactionId;
+        const samePurchase = entitlementStore.ownsPurchase(deviceId, verified.originalTransactionId);
         if (!samePurchase) {
           const others = entitlementStore.countOtherActiveDevicesByOriginalTransaction(
             verified.originalTransactionId,
@@ -1082,9 +1100,19 @@ export function createApp(overrides = {}) {
           }
         }
       }
-      entitlementStore.upsertVerified(deviceId, verified);
+      // 乱序保护（2026-12-22 P1-01）：旧交易晚到不覆盖较新权益；重复同步幂等；
+      // 证据不足且会降级时暂缓，由客户端稍后重新同步。shadow 只记录不拦截（回滚开关）。
+      const shadow = config.subscription.outOfOrderPolicy === "shadow";
+      const outcome = entitlementStore.applyVerified(deviceId, verified, shadow ? { force: true } : undefined);
       context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)));
+      return context.json({
+        ...subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)),
+        syncResult: {
+          applied: outcome.applied || (shadow && outcome.decision === "applied"),
+          reason: outcome.detail ?? null,
+          decision: outcome.decision,
+        },
+      });
     } catch (error) {
       return createErrorResponse(context, error);
     }
@@ -1202,7 +1230,15 @@ export function createApp(overrides = {}) {
           }
           throw quotaError;
         }
-        quotaReservation = { ...quotaReservation, actionId: reservation.actionId, cost: reservation.cost };
+        quotaReservation = {
+          ...quotaReservation,
+          actionId: reservation.actionId,
+          cost: reservation.cost,
+          // 结算必须回到受理时的原周期（2026-12-22 P1-02）：跨月完成的操作不能算进新月
+          periodKey: reservation.periodKey,
+          // 预留归属标记（2026-12-22 P1-02）：迟到的重复释放删不掉别的执行者的预留
+          ownerToken: reservation.ownerToken ?? null,
+        };
         context.header("X-Holo-Quota-Type", quotaType);
       }
 
@@ -1972,7 +2008,15 @@ export function createApp(overrides = {}) {
         quotaReservation = null;
         throw quotaExceededError(reservation);
       }
-      quotaReservation = { ...quotaReservation, actionId: reservation.actionId, cost: reservation.cost };
+      quotaReservation = {
+        ...quotaReservation,
+        actionId: reservation.actionId,
+        cost: reservation.cost,
+        // 结算必须回到受理时的原周期（2026-12-22 P1-02）：跨月完成的操作不能算进新月
+        periodKey: reservation.periodKey,
+          // 预留归属标记（2026-12-22 P1-02）：迟到的重复释放删不掉别的执行者的预留
+          ownerToken: reservation.ownerToken ?? null,
+      };
       context.header("X-Holo-Quota-Type", QUOTA_TYPES.asr);
 
       const logId = captureAiCallLogs
@@ -1994,6 +2038,8 @@ export function createApp(overrides = {}) {
           fileName: audio.name,
           mimeType: audio.type,
           locale: formData.get("locale")?.toString() ?? null,
+          // 客户端取消传到上游（2026-12-22 P2-09）：断开后立即关掉到供应商的连接，额度预留随失败释放
+          signal: context.req.raw.signal,
         });
         // 新版聊天用用户确认的原文校验数量。旧聊天沿用中文数字归一化。
         const asrSource = formData.get("source")?.toString() ?? null;
@@ -2089,10 +2135,25 @@ export function createApp(overrides = {}) {
     let logId = null;
     let logFinished = false;
     let quotaReservation = null;
+    // 阶段耗时（2026-12-22 P2-09）：接收 / 预处理 / 审核 / 模型 / 结构校验，各记整数毫秒。
+    // 只记耗时与字节数，不记图片与文字；用于回答「用户等的那几秒花在哪一段」。
+    const stageMs = {};
+    let stageStartedAt = Date.now();
+    const markStage = (name) => {
+      const nowMs = Date.now();
+      stageMs[name] = nowMs - stageStartedAt;
+      stageStartedAt = nowMs;
+    };
+    let imageBytes = 0;
     const finishLog = (payload) => {
       if (logId && !logFinished) {
         logFinished = true;
-        adminLogStore.finishAiCall(logId, payload);
+        markStage("validate");
+        const response = payload.response && typeof payload.response === "object" ? payload.response : {};
+        adminLogStore.finishAiCall(logId, {
+          ...payload,
+          response: { ...response, stageMs: { ...stageMs }, imageBytes },
+        });
       }
     };
     try {
@@ -2109,6 +2170,7 @@ export function createApp(overrides = {}) {
       const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
       const request = await readJson(context);
       const caption = typeof request.text === "string" ? request.text.trim().slice(0, 500) : "";
+      markStage("receive");
 
       const rawImages = Array.isArray(request.images)
         ? request.images
@@ -2132,8 +2194,10 @@ export function createApp(overrides = {}) {
         if (imageBuffer.length > config.limits.visionMaxImageBytes) {
           throw new GatewayError("IMAGE_TOO_LARGE", "image exceeds size limit", 413);
         }
+        imageBytes += imageBuffer.length;
         normalizedImages.push(item);
       }
+      markStage("preprocess");
 
       const requestLimits = resolveChatRequestLimits(config, route);
       const usage = usageStore.consume({
@@ -2153,6 +2217,7 @@ export function createApp(overrides = {}) {
           throw new GatewayError("CONTENT_BLOCKED", "Caption failed content moderation", 400);
         }
       }
+      markStage("moderate");
 
       // 仅新版客户端（x-holo-quota-mode: credits）将截图识别纳入月度 AI 积分池；
       // 老版本（<=1.2.1）保持原样不扣分、不拦截。
@@ -2174,7 +2239,15 @@ export function createApp(overrides = {}) {
         if (reservation.duplicate === true) {
           quotaReservation = null;
         } else {
-          quotaReservation = { ...quotaReservation, actionId: reservation.actionId, cost: reservation.cost };
+          quotaReservation = {
+          ...quotaReservation,
+          actionId: reservation.actionId,
+          cost: reservation.cost,
+          // 结算必须回到受理时的原周期（2026-12-22 P1-02）：跨月完成的操作不能算进新月
+          periodKey: reservation.periodKey,
+          // 预留归属标记（2026-12-22 P1-02）：迟到的重复释放删不掉别的执行者的预留
+          ownerToken: reservation.ownerToken ?? null,
+        };
         }
         context.header("X-Holo-Quota-Type", QUOTA_TYPES.vision);
       }
@@ -2220,6 +2293,7 @@ export function createApp(overrides = {}) {
         if (error instanceof GatewayError) throw error;
         throw new GatewayError("UPSTREAM_ERROR", error?.message ?? "vision upstream failed", 502);
       }
+      markStage("model");
       const content = result?.choices?.[0]?.message?.content ?? "";
       return handleOutput({
         content,
@@ -3660,6 +3734,13 @@ function resolveQuotaMode(context, config) {
   return config?.quotaModeDefault === "credits" ? "credits" : "legacy";
 }
 
+/** 积分规则 v2 是否对该额度主体开启（放量开关见 config.creditsV2）；未开启返回 null = 沿用 v1 */
+function creditRulesV2For({ rollout, subjects }, subjectId) {
+  if (subjects.includes(subjectId) || rollout === "all") return CREDIT_RULES_V2;
+  if (rollout === "acceptance" && subjectId.startsWith("acceptance:")) return CREDIT_RULES_V2;
+  return null;
+}
+
 function buildSubscriptionStatus(entitlement, quotaStore, { quotaMode = "legacy" } = {}) {
   const keys = quotaMode === "credits" ? Object.values(QUOTA_TYPES) : LEGACY_QUOTA_TYPES;
   const quotas = Object.fromEntries(
@@ -3781,6 +3862,12 @@ const PRODUCT_EVENT_NAMES = new Set([
   // v2.2（2026-11-08）：留存漏斗第一环 + 付费转化终点
   "notification_permission",
   "paywall_purchase_completed",
+  // v2.5（2026-12-22 P2-08）：聊天流被中断的原因（服务端只知道连接断了，不知道是谁断的）。
+  // reason=user_stop/superseded/client_timeout/quota/network/server/cancelled_unknown，received=是否已收到内容
+  "ai_chat_interrupted",
+  // v2.5（2026-12-22 P2-09）：截图识别结果首次可编辑的耗时；elapsed_ms=从开始识别到结果可编辑的毫秒数（整数），
+  // images=图片张数，mode=fast/full。只含耗时与计数，不含图片或文字
+  "receipt_first_editable",
   // v2.3（2026-11-09）：「一个发现」v3 漏斗——iOS 已随 1.1.7 包带上，白名单补登记
   "discovery_enabled",
   "discovery_disabled",
@@ -4008,12 +4095,31 @@ function quotaExceededError(snapshot) {
   });
 }
 
+/// 成功结算。更新 0 行（预留已过期被清理 / 早已释放）时结果已交付但没扣到额度：如实记日志，
+/// 不在新周期另起一笔补扣（2026-12-22 P1-02）。
 function commitQuota(store, reservation) {
-  if (reservation) store.commit(reservation);
+  if (!reservation) return;
+  if (typeof store.commitChecked === "function") {
+    const outcome = store.commitChecked(reservation);
+    if (outcome.status === "absent") {
+      console.log("[quota] commit no-op: reservation absent（结果已交付，预留已不在，不补扣）");
+    }
+    return;
+  }
+  store.commit(reservation);
 }
 
+/// 失败释放。带回预留归属标记：别的执行者用同一动作号新落的预留不会被这次迟到的释放删掉。
 function releaseQuota(store, reservation) {
-  if (reservation) store.release(reservation);
+  if (!reservation) return;
+  if (typeof store.releaseChecked === "function") {
+    const outcome = store.releaseChecked(reservation);
+    if (outcome.status === "foreign" || outcome.status === "absent") {
+      console.log(`[quota] release no-op: ${outcome.status}`);
+    }
+    return;
+  }
+  store.release(reservation);
 }
 
 function validateAsrDuration(tier, durationSeconds) {

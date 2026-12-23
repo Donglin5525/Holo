@@ -579,16 +579,40 @@ test("简报对齐：换行、中文标点、大小写、Emoji 序列内的引�
 
 // ────────────────────────── 7. 模板与版本 ──────────────────────────
 
-test("模板：v2/v3 已含紧凑输出要求并升级版本；v1 模板未动", () => {
+test("模板：v2/v3 已含紧凑输出与全量覆盖要求并升级版本；v1 模板未动", () => {
   const v2 = getPrompt("thought_semantic_relate_v2");
   const v3 = getPrompt("thought_semantic_relate_v3");
-  assert.equal(v2.version, 4);
-  assert.equal(v3.version, 2);
+  assert.equal(v2.version, 5);
+  assert.equal(v3.version, 3);
   for (const prompt of [v2, v3]) {
     assert.match(prompt.content, /紧凑/);
     assert.match(prompt.content, /只写 candidateRef 与 relation/);
     assert.match(prompt.content, /通常不超过 40 字/);
+    assert.match(prompt.content, /一个都不能漏/);
   }
   assert.equal(getPrompt("thought_semantic_relate_v1").version, 2);
   assert.doesNotMatch(getPrompt("thought_semantic_relate_v1").content, /紧凑/);
+});
+
+test("漏填 quote：schema ≥ 2 正向归属单候选降为 insufficient；schema 4 excludes_category 仍整批拒绝 quote_shape", () => {
+  const parsedV3 = parsedOf(3, 3);
+  const fullV3 = validOutput(parsedV3);
+  const missingOnOne = fullV3.decisions.map((d, i) => (i === 0 ? { candidateRef: d.candidateRef, relation: "same_thread" } : d));
+  const downgraded = validateRelateModelOutput({ decisions: missingOnOne }, parsedV3);
+  assert.equal(downgraded.malformed, undefined);
+  assert.equal(downgraded.decisions[0].relation, "insufficient");
+  assert.equal(downgraded.decisions[0].quote, null);
+  assert.equal(downgraded.decisions[1].relation, fullV3.decisions[1].relation);
+
+  // 非字符串且非空的 quote 仍按 quote_shape 整批拒绝
+  const badType = fullV3.decisions.map((d, i) => (i === 0 ? { ...d, quote: 123 } : d));
+  assert.equal(validateRelateModelOutput({ decisions: badType }, parsedV3).reason, "quote_shape");
+
+  // schema 4 excludes_category 缺 quote 必须整批拒绝，不降级
+  const parsedV4 = parsedOf(4, 6);
+  const userCategory = parsedV4.candidates.find((c) => c.definitionSource === "user");
+  const fullV4 = validOutput(parsedV4, (d) => (d.candidateRef === userCategory.ref
+    ? { candidateRef: d.candidateRef, relation: "excludes_category", representativeRef: "definition", representativeQuote: "纯转载不收" }
+    : d));
+  assert.equal(validateRelateModelOutput({ decisions: fullV4.decisions }, parsedV4).reason, "quote_shape");
 });

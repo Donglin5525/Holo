@@ -60,15 +60,19 @@ async function makeApple() {
   };
 }
 
-function plusPurchase(originalTransactionId, { expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(), revokedAt = null } = {}) {
-  return { tier: "plus", productId: PLUS_MONTHLY, originalTransactionId, latestTransactionId: `tid-${originalTransactionId}`,
+function plusPurchase(originalTransactionId, {
+  expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+  revokedAt = null,
+  latestTransactionId = `tid-${originalTransactionId}`,
+} = {}) {
+  return { tier: "plus", productId: PLUS_MONTHLY, originalTransactionId, latestTransactionId,
     environment: "Production", expiresAt, revokedAt };
 }
 
 /// 现网真实路由的应用；直购结果可按次切换（receiptVerifier 只收到请求体，不含设备号）
 async function makeLiveApp(apple, overrides = {}) {
   const database = createDatabase({ dbPath: ":memory:" });
-  const receipt = { current: plusPurchase("otid-default") };
+  const receipt = { current: plusPurchase("otid-a") };
   const app = createApp({
     database,
     auth: { enforceAppAttest: false },
@@ -310,8 +314,9 @@ test("B1-09 权益到期 / 退款 / 验收覆盖：按既有规则读取，无�
   assert.equal((await statusOf(app, IPHONE)).tier, "free");
   assert.equal((await statusOf(app, MAC)).tier, "free");
 
-  // 验收覆盖只作用于被覆盖的那台设备，优先级高于直购与共享，主体独立
-  receipt.current = plusPurchase("otid-a");
+  // 验收覆盖只作用于被覆盖的那台设备，优先级高于直购与共享，主体独立。
+  // 退款后重新购买是一条新交易（同一购买链、新交易号）：被撤销的那条不会自己恢复
+  receipt.current = plusPurchase("otid-a", { latestTransactionId: "tid-otid-a-repurchase" });
   await syncPurchase(app, IPHONE);
   createAcceptanceStore(database.db).set(MAC, "free");
   assert.equal((await statusOf(app, MAC)).tier, "free", "验收覆盖为 free 时不继承共享 Plus");

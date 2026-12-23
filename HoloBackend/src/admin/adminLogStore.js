@@ -19,6 +19,8 @@ const PENDING_INDEX_SOFT_LIMIT = 256;
 const PENDING_MAX_AGE_MS = 3600_000;
 // 仅本地合成调试的正文采集模式使用：模型正文可达数 KB，调大到 50000 以免截断关键部分。
 const CONTENT_CAPTURE_MAX_CHARS = 50000;
+// 阶段耗时的固定键（与 aiCallLogProjection 的 STAGE_MS_RULES 一致）
+const STAGE_MS_KEYS = ["receive", "preprocess", "moderate", "model", "validate"];
 
 // 仅本地合成调试模式使用的脱敏规则（低误伤）；默认的元数据路径不保留正文，无需脱敏。
 const REDACTION_PATTERNS = [
@@ -144,7 +146,9 @@ export function createAdminLogStore(options = {}) {
           completion_tokens = COALESCE(?, completion_tokens),
           cached_tokens = COALESCE(?, cached_tokens),
           reasoning_tokens = COALESCE(?, reasoning_tokens),
-          replay_source = COALESCE(?, replay_source)
+          replay_source = COALESCE(?, replay_source),
+          stage_ms = ?,
+          image_bytes = ?
         WHERE rowid = ?
       `),
       listLogs: db.prepare(`
@@ -157,6 +161,18 @@ export function createAdminLogStore(options = {}) {
       `),
     };
     return stmts;
+  }
+
+  /** 响应里的阶段耗时（如截图识别的 stageMs）：只收固定键的非负整数毫秒，存成 JSON 文本。 */
+  function stageMsJson(response) {
+    const stageMs = response?.stageMs;
+    if (!stageMs || typeof stageMs !== "object") return null;
+    const cleaned = {};
+    for (const name of STAGE_MS_KEYS) {
+      const value = stageMs[name];
+      if (Number.isSafeInteger(value) && value >= 0) cleaned[name] = value;
+    }
+    return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null;
   }
 
   /** 本地合成调试模式下才保留正文；默认路径一律返回 false。 */
@@ -313,6 +329,10 @@ export function createAdminLogStore(options = {}) {
           usage?.cachedTokens ?? null,
           usage?.reasoningTokens ?? null,
           replaySource,
+          stageMsJson(result.response),
+          Number.isSafeInteger(result.response?.imageBytes) && result.response.imageBytes >= 0
+            ? result.response.imageBytes
+            : null,
           rowId
         );
       } catch (err) {
@@ -377,6 +397,9 @@ export function createAdminLogStore(options = {}) {
       replaySource: row.replay_source ?? null,
       asrFileType: row.asr_file_type ?? null,
       asrResultLength: row.asr_result_length ?? null,
+      // 阶段耗时与图片字节数（迁移 #42 起有值；旧行为 null）
+      stageMs: parseStored(row.stage_ms).value,
+      imageBytes: row.image_bytes ?? null,
       // 历史详情不可用：旧行为把超长正文截断后存成了不完整的 JSON，只保留时间/类型/耗时/用量
       ...(detailUnavailable ? { detailUnavailable: true } : {}),
     };

@@ -7,7 +7,7 @@
  * - 180 天滚动保留，与 product_events 一致，写入时顺手清理过期行。
  */
 
-const RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+export const RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 
 export function createCrashReportStore(db) {
   const insertStmt = db.prepare(`

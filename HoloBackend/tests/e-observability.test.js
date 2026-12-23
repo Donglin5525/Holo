@@ -103,9 +103,15 @@ test("可观测性：14 个问题各有受控字段可答", () => {
   assert.equal(relate.outputAtLimit, 2, "触顶 + 明确截断");
   assert.equal(relate.invalidOutputs, 3, "触顶 2 + 非法 JSON 1");
   // 3 哪种候选规模容易失败
-  assert.deepEqual(relate.byCandidateScale["10-12"], { calls: 3, errors: 3, outputAtLimit: 2, promptTokens: 1210, completionTokens: 3700, errorRate: 1, smallSample: true });
-  assert.deepEqual(relate.byCandidateScale["1-3"], { calls: 1, errors: 0, outputAtLimit: 0, promptTokens: 100, completionTokens: 50, errorRate: 0, smallSample: true });
-  assert.equal(relate.byCandidateScale["4-6"].calls, 2, "含 1 次重放命中（重放行同样计入调用日志）");
+  assert.deepEqual(relate.byCandidateScale["10-12"], { calls: 3, errors: 3, outputAtLimit: 2, promptTokens: 1210, completionTokens: 3700, replayHits: 0, paidCalls: 3, errorRate: 1, smallSample: true });
+  assert.deepEqual(relate.byCandidateScale["1-3"], { calls: 1, errors: 0, outputAtLimit: 0, promptTokens: 100, completionTokens: 50, replayHits: 0, paidCalls: 1, errorRate: 0, smallSample: true });
+  // P2-07：重放命中的行同样计入调用日志，但不算付费调用
+  assert.deepEqual(
+    { calls: relate.byCandidateScale["4-6"].calls, replayHits: relate.byCandidateScale["4-6"].replayHits, paidCalls: relate.byCandidateScale["4-6"].paidCalls },
+    { calls: 2, replayHits: 1, paidCalls: 1 },
+  );
+  assert.equal(relate.replayHits, 1);
+  assert.equal(relate.paidCalls, relate.calls - 1);
   // 4 哪个 Prompt 版本出现异常
   assert.deepEqual(relate.promptVersions, { 3: 3, 4: 3 });
   // 5 客户端取消 / 内部截止 / 供应商超时（错误码与失败类别分开）

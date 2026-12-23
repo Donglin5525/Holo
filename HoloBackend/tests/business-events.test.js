@@ -81,6 +81,9 @@ function acceptanceEvents(nowMs) {
 test("C1 验收：6 个任务——终态成功率 3/4、成熟成功任务确认率 2/3、取消和排队各 1；重放事件不改变结果", () => {
   const db = createDatabase({ dbPath: ":memory:" }).db;
   const { emit } = makeRecorder(db);
+  // 任务表里 t6 此刻仍在排队：实时队列以任务表为准（P2-06）
+  db.prepare(`INSERT INTO agent_cloud_analysis_tasks (id, device_id, status, created_at_ms, expires_at_ms, task_type)
+              VALUES ('t6', 'device-t6', 'queued', ?, ?, 'period_replay')`).run(NOW - 2 * HOUR, NOW + 7 * 24 * HOUR);
   const events = acceptanceEvents(NOW);
   emit(events);
   const first = computeBusinessMetrics(db, { nowMs: NOW, sinceMs: NOW - 7 * 24 * HOUR, maturityMs: 24 * HOUR });
@@ -103,7 +106,11 @@ test("C1 验收：6 个任务——终态成功率 3/4、成熟成功任务确�
   );
   assert.equal(replay.retriedTasks, 1);
   assert.equal(replay.maxAttempts, 2);
-  assert.deepEqual(first.cloudTasks.queue, { waiting: 1, running: 0, oldestWaitingMs: 2 * HOUR });
+  // 实时队列来自任务表的真实状态（P2-06）：t6 对应一条仍在排队的任务
+  assert.deepEqual(
+    { waiting: first.cloudTasks.queue.waiting, running: first.cloudTasks.queue.running, oldestWaitingMs: first.cloudTasks.queue.oldestWaitingMs },
+    { waiting: 1, running: 0, oldestWaitingMs: 2 * HOUR },
+  );
 
   // 额外重放一遍全部事件：结果不变
   emit(events);
@@ -165,6 +172,9 @@ test("告警：重复扣额与通道错配为停止级，连续失败带设备�
     { name: "accepted", taskId: "stuck", occurredAtMs: NOW - 20 * 60 * 1000 },
     { name: "queued", taskId: "stuck", occurredAtMs: NOW - 20 * 60 * 1000 },
   ]);
+  // 实时队列以任务表为准（P2-06）：stuck 此刻确实还在排队
+  db.prepare(`INSERT INTO agent_cloud_analysis_tasks (id, device_id, status, created_at_ms, expires_at_ms, task_type)
+              VALUES ('stuck', 'device-stuck', 'queued', ?, ?, 'period_replay')`).run(NOW - 20 * 60 * 1000, NOW + 7 * 24 * HOUR);
   const insertCall = db.prepare(`
     INSERT INTO ai_call_logs (device_id, purpose, provider, model, error_message, duration_ms, created_at)
     VALUES (?, ?, 'deepseek', 'qwen3.7-flash', ?, ?, datetime('now'))

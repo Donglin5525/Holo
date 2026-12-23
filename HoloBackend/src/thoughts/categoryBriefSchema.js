@@ -123,6 +123,49 @@ export function validateBriefRequest(body) {
 }
 
 /**
+ * 请求内证据编号（2026-12-22 P2-07）。线上简报失败里有一类是模型把成员 ref（想法 UUID）
+ * 抄错、抄残或拼出了不存在的编号——长串不透明标识对模型不可靠。
+ * 现在给模型看的成员一律是 m1…mn 的短编号（按请求里的成员顺序），服务端保留
+ * 「短编号 → 原始 ref」的一一对应表；移出笔记只给正文、不给任何编号。
+ */
+export function buildBriefModelInput(parsed) {
+  return {
+    schemaVersion: parsed.schemaVersion,
+    topic: parsed.topic,
+    members: parsed.members.map((member, index) => ({
+      ref: `m${index + 1}`,
+      text: member.text,
+      source: member.source,
+    })),
+    removals: parsed.removals.map((removal) => ({ text: removal.text })),
+  };
+}
+
+/**
+ * 把模型回显的 evidence.ref 映射回原始成员 ref。
+ * 只认两种写法：请求内的短编号，或与某个成员原始 ref 完全一致的字符串。
+ * 其余一律判 evidence_ref_not_allowed——不猜测、不就近替换、不静默放行。
+ */
+export function restoreBriefEvidenceRefs(output, parsed) {
+  if (!output || typeof output !== "object" || !Array.isArray(output.evidence)) return { ok: true, output };
+  const shortToRef = new Map(parsed.members.map((member, index) => [`m${index + 1}`, member.ref]));
+  const memberRefs = new Set(parsed.members.map((member) => member.ref));
+  const evidence = [];
+  for (const item of output.evidence) {
+    const ref = item && typeof item === "object" ? item.ref : undefined;
+    let original = null;
+    if (typeof ref === "string" && shortToRef.has(ref)) original = shortToRef.get(ref);
+    else if (typeof ref === "string" && memberRefs.has(ref)) original = ref;
+    else {
+      const looksLikeShortId = typeof ref === "string" && /^m\d+$/i.test(ref);
+      return { ok: false, reason: "evidence_ref_not_allowed", detail: looksLikeShortId ? "ref_out_of_range" : "ref_unknown" };
+    }
+    evidence.push({ ...item, ref: original });
+  }
+  return { ok: true, output: { ...output, evidence } };
+}
+
+/**
  * 证据失败细分（2026-12-21 执行包 A · 3.4）：只回答「错在哪一类」，不含任何用户内容。
  * evidence_ref_not_allowed：ref_is_removal（引用了被移出笔记）/ ref_is_index（用了序号而非 ref）/ ref_unknown
  * quote_not_verbatim：quote_from_removal（引用来自被移出笔记）/ quote_spans_members（跨成员拼接）/

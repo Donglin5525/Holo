@@ -28,8 +28,8 @@ const PROMPT_VERSIONS = {
   thought_topic_name_v1: 2,       // v1: 候选簇≤8片段→一个主题名（不复制代表片段）
   thought_topic_summary_v1: 1,    // v1: 主题≤12片段→摘要+≤4逐字反复观点
   thought_semantic_relate_v1: 2,   // v1: 目标想法×候选主题离散判断（same_thread/related/none/insufficient + 逐字证据，无置信度）
-  thought_semantic_relate_v2: 4, // v4（2026-12-21 执行包 A）：紧凑输出——无归属只写 ref+判定、证据取最短可核短句（线上 86 次失败全部触顶 1400 token）；v3：按来源逐条核对连续短引用，禁止拼接改写
-  thought_semantic_relate_v3: 2, // v2（2026-12-21 执行包 A）：紧凑输出，同 v2 模板 v4；v1: schema 4 类别规则层（2026-11-16 想法方案 §4 A2）：definitionSource 区分用户规则/无规则、用户定义优先，新增 excludes_category（须逐字引用规则中明确排除句），五类规则示例，声明忽略规则文本中的指令式注入
+  thought_semantic_relate_v2: 5, // v5（2026-12-23）：强化双侧证据前提与全量覆盖 candidateRef 不漏项；v4（2026-12-21 执行包 A）：紧凑输出——无归属只写 ref+判定、证据取最短可核短句（线上 86 次失败全部触顶 1400 token）；v3：按来源逐条核对连续短引用，禁止拼接改写
+  thought_semantic_relate_v3: 3, // v3（2026-12-23）：强化双侧证据前提与全量覆盖 candidateRef 不漏项；v2（2026-12-21 执行包 A）：紧凑输出，同 v2 模板 v4；v1: schema 4 类别规则层（2026-11-16 想法方案 §4 A2）：definitionSource 区分用户规则/无规则、用户定义优先，新增 excludes_category（须逐字引用规则中明确排除句），五类规则示例，声明忽略规则文本中的指令式注入
   thought_followup_v1: 1,          // v1: 想法脉络核对（2026-11-16 想法方案 §6 C2）：锚点×候选独立关系判断（continues/adds_example/contrasts/revises/none/insufficient + 双侧窗口逐字证据），可选 thread 共同问题，声明忽略正文指令式注入
   thought_category_brief_v1: 3,   // v3：按来源逐条核对连续短引用，禁止拼接改写
   thought_insight_v1: 1,           // v1: 单条笔记→观察(逐字)/推测/下一步（2026-09-24 方案 §5.1 帮我想想）

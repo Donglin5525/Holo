@@ -120,6 +120,14 @@ const GATE_RULES = {
 };
 
 /** response 侧白名单：状态性摘要、额度快照与审核结果，无用户内容。 */
+const STAGE_MS_RULES = {
+  receive: integerRule(),
+  preprocess: integerRule(),
+  moderate: integerRule(),
+  model: integerRule(),
+  validate: integerRule(),
+};
+
 const RESPONSE_RULES = {
   stage: codeRule(),
   outcome: codeRule(),
@@ -148,6 +156,12 @@ const RESPONSE_RULES = {
     const projected = applyRules(GATE_RULES, value);
     return Object.keys(projected).length > 0 ? projected : undefined;
   },
+  // 截图识别各阶段耗时（2026-12-22 P2-09）：只收固定键的非负整数毫秒
+  stageMs: (value) => {
+    const projected = applyRules(STAGE_MS_RULES, value);
+    return Object.keys(projected).length > 0 ? projected : undefined;
+  },
+  imageBytes: integerRule(),
   // 额度快照（QUOTA_EXCEEDED / ASR_DURATION_EXCEEDED 的 details）
   quotaType: codeRule(),
   tier: codeRule(),

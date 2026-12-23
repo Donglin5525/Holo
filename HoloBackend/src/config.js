@@ -93,6 +93,13 @@ const DEFAULT_CONFIG = {
   visionPersonalTransfer: {
     enabled: process.env.HOLO_VISION_PERSONAL_TRANSFER_ENABLED !== "false",
   },
+  // 积分规则 v2（2026-12-22《Holo积分与触顶体验产品方案》）按稳定主体放量的总开关：
+  // none=全关（默认，所有用户沿用 v1）；acceptance=仅真机验收模式的主体；all=全量。
+  // subjects 可点名具体额度主体先行。已送出的赠分与已受理任务不因关闸回收。
+  creditsV2: {
+    rollout: process.env.HOLO_CREDITS_V2_ROLLOUT ?? "none",
+    subjects: [],
+  },
   // 个人档案通道（2026-11-01 东林拍板「档案=通用指令而非备注」）：用户在 App 亲手写的
   // 个人档案（称呼/身份/健康限制/沟通偏好…）作为「用户本人说明」随请求上云，由
   // serverPromptPolicy 在所有产出给用户看的 purpose 统一注入成指令级 system 消息。
@@ -888,6 +895,9 @@ const DEFAULT_CONFIG = {
     // 同一笔购买（originalTransactionId）最多绑定的设备数（2026-10-31 审计 D2：
     // JWS 不记名，无上限时一份 Plus 凭证可解锁任意多台设备且各享完整配额）
     deviceLimit: Math.max(1, Number(process.env.HOLO_SUBSCRIPTION_DEVICE_LIMIT ?? 3) || 3),
+    // 订阅乱序保护（2026-12-22 P1-01）：enforce = 旧交易晚到不覆盖较新权益；
+    // shadow = 只记录差异、仍按旧行为覆盖（回滚开关）
+    outOfOrderPolicy: process.env.HOLO_SUBSCRIPTION_OUT_OF_ORDER_POLICY ?? "enforce",
     // production 验单的苹果凭据（mode=production 时首次验单前必须配齐，缺失报 503）：
     // 密钥来自 App Store Connect 的 In-App Purchase key（.p8），二选一：内联 PEM 或文件路径。
     apple: {
@@ -1151,6 +1161,10 @@ export function loadConfig(overrides = {}) {
       ...DEFAULT_CONFIG.visionPersonalTransfer,
       ...overrides.visionPersonalTransfer,
     },
+    creditsV2: {
+      ...DEFAULT_CONFIG.creditsV2,
+      ...overrides.creditsV2,
+    },
     // 2026-11-20 补并：11-07 起此键漏并入，运行时总闸恒为 undefined，新引擎从未在生产生效
     deepReportEngine: {
       ...DEFAULT_CONFIG.deepReportEngine,
@@ -1303,6 +1317,8 @@ export function loadConfig(overrides = {}) {
     adminLogStore: overrides.adminLogStore,
     usageStore: overrides.usageStore,
     quotaActionLedgerStore: overrides.quotaActionLedgerStore,
+    // 测试用：注入额度账本的时钟，验证跨月结算等时间边界
+    quotaNow: overrides.quotaNow,
     entitlementStore: overrides.entitlementStore,
     acceptanceStore: overrides.acceptanceStore,
     appleReceiptVerifier: overrides.appleReceiptVerifier,

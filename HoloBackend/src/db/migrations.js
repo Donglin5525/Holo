@@ -645,6 +645,76 @@ const MIGRATIONS = [
       ALTER TABLE ai_call_logs ADD COLUMN schema_version INTEGER;
     `,
   },
+  {
+    id: 40,
+    description: '订阅按购买链保存权益状态并记录交易购买时间（2026-12-22 P1-01：旧交易延迟到达不得覆盖较新权益；存量行回填为无顺序信息的链记录）',
+    up: `
+      ALTER TABLE subscription_entitlements ADD COLUMN purchase_date TEXT;
+      CREATE TABLE IF NOT EXISTS subscription_chain_states (
+        device_id TEXT NOT NULL,
+        environment TEXT NOT NULL DEFAULT '',
+        original_transaction_id TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        product_id TEXT,
+        latest_transaction_id TEXT,
+        purchase_date TEXT,
+        expires_at TEXT,
+        revoked_at TEXT,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (device_id, environment, original_transaction_id)
+      );
+      INSERT OR IGNORE INTO subscription_chain_states (
+        device_id, environment, original_transaction_id, tier, product_id,
+        latest_transaction_id, purchase_date, expires_at, revoked_at, updated_at
+      )
+      SELECT device_id, COALESCE(environment, ''), original_transaction_id, tier, product_id,
+             latest_transaction_id, NULL, expires_at, revoked_at, updated_at
+      FROM subscription_entitlements
+      WHERE original_transaction_id IS NOT NULL;
+    `,
+  },
+  {
+    id: 41,
+    description: '积分规则 v2（2026-12-22）：赠分记录与体验积分流水；账本行记下受理时锁定的赠分主体',
+    up: `
+      ALTER TABLE quota_action_ledger ADD COLUMN grant_key TEXT;
+      CREATE TABLE IF NOT EXISTS quota_grants (
+        grant_key TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        issued_at_ms INTEGER NOT NULL,
+        expires_at_ms INTEGER NOT NULL,
+        source_action_id TEXT,
+        PRIMARY KEY (grant_key, kind)
+      );
+      CREATE TABLE IF NOT EXISTS quota_trial_parts (
+        grant_key TEXT NOT NULL,
+        period_key TEXT NOT NULL,
+        action_id TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('reserved', 'committed')),
+        updated_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (grant_key, period_key, action_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_quota_trial_parts_stale
+        ON quota_trial_parts(status, updated_at_ms);
+    `,
+  },
+  {
+    id: 42,
+    description: 'AI 调用日志增加阶段耗时与图片字节数列（2026-12-22 P2-09：截图识别各阶段耗时单独落结构化列，不借正文摘要列；只含非负整数）',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN stage_ms TEXT;
+      ALTER TABLE ai_call_logs ADD COLUMN image_bytes INTEGER;
+    `,
+  },
+  {
+    id: 43,
+    description: '额度账本增加预留归属标记（2026-12-22 P1-02：迟到的重复释放不得删掉其他执行者用同一动作号新落的预留；存量行为空，按旧写法不校验归属）',
+    up: `
+      ALTER TABLE quota_action_ledger ADD COLUMN owner_token TEXT;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {
