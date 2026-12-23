@@ -1,3 +1,36 @@
+// 分层升级（2026-12-23 三方盲测拍板）：当基础通道为 qwen/qwen3.7-flash 时，
+// 仅以下 15 条「用户直面交互 / 高感知低频洞察」路由默认走 HOLO_EXPERIENCE_MODEL（qwen3.8-flash）；
+// 其余 31 条高频后台与解析路由继续守住 qwen3.7-flash。
+// 回滚：设 HOLO_EXPERIENCE_MODEL=qwen3.7-flash 重建容器即可一键回退，无需改代码。
+export const EXPERIENCE_UPGRADE_PURPOSES = Object.freeze(new Set([
+  "chat",
+  "chat_agent",
+  "analysis",
+  "insight",
+  "weekly_plan_generation",
+  "health_insight_generation",
+  "portrait_synthesis",
+  "today_daily_brief",
+  "personal_context_planning",
+  "goal_workshop",
+  "today_relief_plan",
+  "matter_execution_plan",
+  "task_starter",
+  "thought_insight_v1",
+  "discovery_insight_v2",
+]));
+
+export function resolveExperienceModel(env, explicitModel, resolvedProvider, fallbackModel) {
+  if (typeof explicitModel === "string" && explicitModel.trim()) {
+    return explicitModel.trim();
+  }
+  if (resolvedProvider === "qwen" && fallbackModel === "qwen3.7-flash") {
+    const target = typeof env?.HOLO_EXPERIENCE_MODEL === "string" ? env.HOLO_EXPERIENCE_MODEL.trim() : "";
+    return target || "qwen3.8-flash";
+  }
+  return fallbackModel;
+}
+
 const DEFAULT_CONFIG = {
   auth: {
     enforceAppAttest: process.env.HOLO_ENFORCE_APP_ATTEST === "true",
@@ -116,7 +149,12 @@ const DEFAULT_CONFIG = {
   routes: {
     chat: {
       provider: process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        undefined,
+        process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_CHAT_TEMPERATURE ?? 0.2),
       // 4096：completion 计费含推理输出；推理模型（v4-flash）不配 reasoning_effort 时
       // 1024 上限会被思考吃满导致 content 空（2026-09-08 空白消息事故实锤），放宽上限。
@@ -126,7 +164,12 @@ const DEFAULT_CONFIG = {
     },
     chat_agent: {
       provider: process.env.HOLO_CHAT_AGENT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_CHAT_AGENT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_CHAT_AGENT_MODEL,
+        process.env.HOLO_CHAT_AGENT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_CHAT_AGENT_TEMPERATURE ?? 0.2),
       maxTokens: Number(process.env.HOLO_CHAT_AGENT_MAX_TOKENS ?? 4096),
       // 原生 Tool Calling 自由对话双轨新通道（1.2.3+）：日常自由对话与 5 个扁平工具无需长思维链，
@@ -138,7 +181,12 @@ const DEFAULT_CONFIG = {
     },
     analysis: {
       provider: process.env.HOLO_ANALYSIS_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_ANALYSIS_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_ANALYSIS_MODEL,
+        process.env.HOLO_ANALYSIS_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_ANALYSIS_TEMPERATURE ?? 0.2),
       maxTokens: Number(process.env.HOLO_ANALYSIS_MAX_TOKENS ?? 4096),
       // §reasoning-budget（2026-10-09 全量补档）：不配 effort → 模型默认满档思考。
@@ -173,7 +221,12 @@ const DEFAULT_CONFIG = {
     },
     insight: {
       provider: process.env.HOLO_INSIGHT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_INSIGHT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_INSIGHT_MODEL,
+        process.env.HOLO_INSIGHT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_INSIGHT_TEMPERATURE ?? 0.3),
       maxTokens: Number(process.env.HOLO_INSIGHT_MAX_TOKENS ?? 4096),
       // §latency: 周期回放默认吃上游满血推理档（未传 effort 时），长输出叠加长思维链导致
@@ -182,7 +235,12 @@ const DEFAULT_CONFIG = {
     },
     weekly_plan_generation: {
       provider: process.env.HOLO_WEEKLY_PLAN_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_WEEKLY_PLAN_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_WEEKLY_PLAN_MODEL,
+        process.env.HOLO_WEEKLY_PLAN_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_WEEKLY_PLAN_TEMPERATURE ?? 0.2),
       maxTokens: Number(process.env.HOLO_WEEKLY_PLAN_MAX_TOKENS ?? 4096),
       // §latency: 周计划组装输出是简单结构化 JSON（非 agent 协议），none 档实测
@@ -212,7 +270,12 @@ const DEFAULT_CONFIG = {
     },
     health_insight_generation: {
       provider: process.env.HOLO_HEALTH_INSIGHT_PROVIDER ?? process.env.HOLO_INSIGHT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_HEALTH_INSIGHT_MODEL ?? process.env.HOLO_INSIGHT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_HEALTH_INSIGHT_MODEL,
+        process.env.HOLO_HEALTH_INSIGHT_PROVIDER ?? process.env.HOLO_INSIGHT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_INSIGHT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_HEALTH_INSIGHT_TEMPERATURE ?? 0.35),
       maxTokens: Number(process.env.HOLO_HEALTH_INSIGHT_MAX_TOKENS ?? 1600),
       // §reasoning-budget（2026-10-09 全量补档）：此前未配 effort → 满档思考，
@@ -351,7 +414,12 @@ const DEFAULT_CONFIG = {
     // 单次输入七域脱敏特征包+当前画像+黑名单，每 3~7 天触发一次，归后台成本桶。
     portrait_synthesis: {
       provider: process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER ?? process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL ?? process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL,
+        process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER ?? process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_PORTRAIT_SYNTHESIS_TEMPERATURE ?? 0.3),
       maxTokens: Number(process.env.HOLO_PORTRAIT_SYNTHESIS_MAX_TOKENS ?? 2000),
       reasoningEffort: process.env.HOLO_PORTRAIT_SYNTHESIS_REASONING_EFFORT ?? "none",
@@ -363,7 +431,12 @@ const DEFAULT_CONFIG = {
     // 新版「今天」每日编排（2026-12-06 共用理解底座 Phase 2）：仅走 flash 档，每日首开 1 次 + 受控重排。
     today_daily_brief: {
       provider: process.env.HOLO_TODAY_DAILY_BRIEF_PROVIDER ?? process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER ?? process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_TODAY_DAILY_BRIEF_MODEL ?? process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL ?? process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_TODAY_DAILY_BRIEF_MODEL,
+        process.env.HOLO_TODAY_DAILY_BRIEF_PROVIDER ?? process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER ?? process.env.HOLO_UNDERSTANDING_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL ?? process.env.HOLO_UNDERSTANDING_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_TODAY_DAILY_BRIEF_TEMPERATURE ?? 0.3),
       maxTokens: Number(process.env.HOLO_TODAY_DAILY_BRIEF_MAX_TOKENS ?? 1400),
       reasoningEffort: process.env.HOLO_TODAY_DAILY_BRIEF_REASONING_EFFORT ?? "none",
@@ -410,7 +483,12 @@ const DEFAULT_CONFIG = {
     },
     personal_context_planning: {
       provider: process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_PERSONAL_CONTEXT_PLANNING_MODEL,
+        process.env.HOLO_PERSONAL_CONTEXT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_PERSONAL_CONTEXT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_PERSONAL_CONTEXT_PLANNING_TEMPERATURE ?? 0.3),
       // 8000：completion 计费含思考输出，4000 实测被长回答截断致 JSON 解析失败。
       maxTokens: Number(process.env.HOLO_PERSONAL_CONTEXT_PLANNING_MAX_TOKENS ?? 8000),
@@ -425,7 +503,12 @@ const DEFAULT_CONFIG = {
     // 归 chat 额度池（app.js quotaTypeForPurpose），此处独立限流兜量。
     goal_workshop: {
       provider: process.env.HOLO_GOAL_WORKSHOP_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_GOAL_WORKSHOP_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_GOAL_WORKSHOP_MODEL,
+        process.env.HOLO_GOAL_WORKSHOP_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_GOAL_WORKSHOP_TEMPERATURE ?? 0.3),
       maxTokens: Number(process.env.HOLO_GOAL_WORKSHOP_MAX_TOKENS ?? 4096),
       // 草案生成是组合推演（定义+路径+行动+假设），low 档保结构化质量
@@ -451,7 +534,12 @@ const DEFAULT_CONFIG = {
     // 默认跟任务分步模型路由；temperature 0.2 / maxTokens 2500 / reasoning none。
     today_relief_plan: {
       provider: process.env.HOLO_TODAY_RELIEF_PROVIDER ?? process.env.HOLO_TASK_EXECUTION_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_TODAY_RELIEF_MODEL ?? process.env.HOLO_TASK_EXECUTION_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_TODAY_RELIEF_MODEL,
+        process.env.HOLO_TODAY_RELIEF_PROVIDER ?? process.env.HOLO_TASK_EXECUTION_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_TASK_EXECUTION_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_TODAY_RELIEF_TEMPERATURE ?? 0.2),
       maxTokens: Number(process.env.HOLO_TODAY_RELIEF_MAX_TOKENS ?? 2500),
       reasoningEffort: process.env.HOLO_TODAY_RELIEF_REASONING_EFFORT ?? "none",
@@ -463,7 +551,12 @@ const DEFAULT_CONFIG = {
     // 任务分步推进提案（2026-09-25 实施规格 §6.4）：单轮 JSON 契约，与对账同模型档位、独立 purpose/计费。
     matter_execution_plan: {
       provider: process.env.HOLO_TASK_EXECUTION_PROVIDER ?? process.env.HOLO_MATTER_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_TASK_EXECUTION_MODEL ?? process.env.HOLO_MATTER_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_TASK_EXECUTION_MODEL,
+        process.env.HOLO_TASK_EXECUTION_PROVIDER ?? process.env.HOLO_MATTER_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_MATTER_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_TASK_EXECUTION_TEMPERATURE ?? 0.2),
       maxTokens: Number(process.env.HOLO_TASK_EXECUTION_MAX_TOKENS ?? 2000),
       reasoningEffort: process.env.HOLO_TASK_EXECUTION_REASONING_EFFORT ?? "none",
@@ -475,7 +568,12 @@ const DEFAULT_CONFIG = {
     // 任务「帮我起个头」（2026-12-13 个人小事与破拖延助理）：单轮 JSON 契约（draft / micro_step / need_context）。
     task_starter: {
       provider: process.env.HOLO_TASK_STARTER_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_TASK_STARTER_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_TASK_STARTER_MODEL,
+        process.env.HOLO_TASK_STARTER_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_TASK_STARTER_TEMPERATURE ?? 0.3),
       maxTokens: Number(process.env.HOLO_TASK_STARTER_MAX_TOKENS ?? 1200),
       reasoningEffort: process.env.HOLO_TASK_STARTER_REASONING_EFFORT ?? "none",
@@ -582,7 +680,12 @@ const DEFAULT_CONFIG = {
     // 具体问题/另一种思路/下一步探索建议，回答区分「你写过的」与「AI 推测」。
     thought_insight_v1: {
       provider: process.env.HOLO_THOUGHT_INSIGHT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_THOUGHT_INSIGHT_MODEL ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_THOUGHT_INSIGHT_MODEL,
+        process.env.HOLO_THOUGHT_INSIGHT_PROVIDER ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_THOUGHT_INSIGHT_TEMPERATURE ?? 0.4),
       reasoningEffort: process.env.HOLO_THOUGHT_INSIGHT_REASONING_EFFORT ?? "low",
       maxTokens: Number(process.env.HOLO_THOUGHT_INSIGHT_MAX_TOKENS ?? 900),
@@ -785,10 +888,17 @@ const DEFAULT_CONFIG = {
         ?? process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER
         ?? process.env.HOLO_UNDERSTANDING_PROVIDER
         ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
-      model: process.env.HOLO_DISCOVERY_INSIGHT_MODEL
-        ?? process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL
-        ?? process.env.HOLO_UNDERSTANDING_MODEL
-        ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      model: resolveExperienceModel(
+        process.env,
+        process.env.HOLO_DISCOVERY_INSIGHT_MODEL,
+        process.env.HOLO_DISCOVERY_INSIGHT_PROVIDER
+          ?? process.env.HOLO_PORTRAIT_SYNTHESIS_PROVIDER
+          ?? process.env.HOLO_UNDERSTANDING_PROVIDER
+          ?? process.env.HOLO_CHAT_PROVIDER ?? "mock",
+        process.env.HOLO_PORTRAIT_SYNTHESIS_MODEL
+          ?? process.env.HOLO_UNDERSTANDING_MODEL
+          ?? process.env.HOLO_CHAT_MODEL ?? "holo-mock",
+      ),
       temperature: Number(process.env.HOLO_DISCOVERY_INSIGHT_TEMPERATURE ?? 0.4),
       // 输出=一个 selected 对象（≤90 字正文+≤3 条证据模板），2048 富余。
       maxTokens: Number(process.env.HOLO_DISCOVERY_INSIGHT_MAX_TOKENS ?? 2048),
