@@ -34,7 +34,17 @@ const adminStatus = ({ commit, digest, migrationsOk = true, applied = 41, expect
  */
 const MOCK_CURL = `#!/usr/bin/env bash
 url=""
-for arg in "$@"; do url="$arg"; done
+has_write_out=0
+expect_fmt=0
+for arg in "$@"; do
+  if [ "$expect_fmt" = "1" ]; then
+    [ "$arg" = "\\n%{http_code}" ] && has_write_out=1
+    expect_fmt=0
+  elif [ "$arg" = "-w" ]; then
+    expect_fmt=1
+  fi
+  url="$arg"
+done
 n=$(( $(cat "$MOCK_COUNTER" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$MOCK_COUNTER"
 BODY=""; CODE="200"; CONN_FAIL=0
@@ -42,7 +52,11 @@ respond() { :; }
 source "$MOCK_PLAN"
 respond "$url" "$n"
 if [ "$CONN_FAIL" = "1" ]; then exit 7; fi
-printf '%s\\n%s' "$BODY" "$CODE"
+if [ "$has_write_out" = "1" ]; then
+  printf '%s\\n%s' "$BODY" "$CODE"
+else
+  printf '%s' "$BODY"
+fi
 `;
 
 /// 写一个可执行的假命令

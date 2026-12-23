@@ -12,6 +12,11 @@
 
 ## [Unreleased]
 
+### Backend & iOS · 想法自动归主题校验与重试根治（2026-12-23）
+- **排版级引文对齐与单候选降级（后端，已随 `6a2f7eb68` 上线）**：`quoteAlignment` 新增全半角标点归一与首尾包裹引号/省略号剥离（原文自带引号优先、内容改写与中间省略号仍严格拒绝）；`semanticRelateSchema` 对 schema ≥ 2 的正向候选漏填 `quote` 改为仅该候选降级 `insufficient`（不再连累同批 12 候选整批 502；schema 4 `excludes_category` 保持严格拒绝）；升级 `thought_semantic_relate_v2`（v5）与 `thought_semantic_relate_v3`（v3）提示词强化全量覆盖不漏项，递增规则版本 `b2.2` 自动失效旧冷却。实测 30 条未调参集整批失败 4→0（误归零增加），8 条 12 候选长想法通过率 6/8→8/8，后端全量 1506 测全绿。
+- **客户端冷却不误扣重试次数与双端提示词同步（iOS）**：修复 `ThoughtSemanticRelateExecutor` 遇到不带 `scope` 的单条证据冷却（`BACKGROUND_RETRY_DEFERRED`）误扣 5 次重试上限导致永久失败的缺陷，统一走未启动推迟等待服务端 `resetAt`；同步 `PromptManager` 的 `thought_semantic_relate_v2` v5 / `v3` v3 后备模板，补齐 `ThoughtMaintenanceGateTests` 单测（4 组 48 测全绿）。
+- **发版核验脚本修复（Backend deploy）**：修复 `HoloBackend/deploy/verify-release.sh` 中 `fetch()` 调用 `curl` 漏传 `-w '\n%{http_code}'` 导致真实运行误判状态码 `000` 的缺陷，并封堵 `deployReleaseVerification.test.js` 的假 curl 盲区。
+
 ### iOS · 健康模块睡眠与小睡口径统一（2026-12-23）
 - **分层睡眠口径（当日总睡眠含小睡，夜间分析仅看主睡眠）**：`HealthNightSleepRecord` 新增当日总睡眠与拆解口径，健康首页三环/睡眠格、睡眠详情页顶部「总睡眠」与目标进度、首页与详情页近 7 天睡眠柱图、睡眠目标、今日摘要条带、看板顶卡、桌面小组件与月历健康标签统一计入可采信小睡（排除来源冲突段）；睡眠详情页有小睡时透明拆解展示夜间主睡眠与小睡时长，仅小睡或并列双长睡时不再显示「未记录」。
 - **夜间主睡眠严格独立与文案修正**：整晚睡眠时间轴、睡眠阶段（深睡/核心/REM 占比）、夜间清醒次数、睡眠体征与近 14 天作息回顾保持仅用夜间主睡眠；修复睡眠详情页顶部与睡眠阶段卡「文案写含小睡、数据实际不含」的错位。

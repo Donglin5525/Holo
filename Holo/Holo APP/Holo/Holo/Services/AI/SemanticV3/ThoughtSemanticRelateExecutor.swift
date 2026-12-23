@@ -125,9 +125,9 @@ actor ThoughtSemanticRelateExecutor {
             try await store.finishJob(id: job.id, state: "done")
             return .done
         } catch {
-            let paused = store.maintenanceGate.pauseIfLimited(error, bucket: .relate)
-            // 连续失败的暂停发生在调用模型之前，不能把尚未执行的下一条记成一次失败。
-            if paused, case APIError.thoughtRateLimited("BACKGROUND_RETRY_DEFERRED", _, _, _, _) = error {
+            _ = store.maintenanceGate.pauseIfLimited(error, bucket: .relate)
+            // 冷却/暂停发生在调用模型之前（含整桶连续失败暂停与单条证据冷却），不能把尚未执行的任务记成一次失败。
+            if case APIError.thoughtRateLimited("BACKGROUND_RETRY_DEFERRED", _, _, _, _) = error {
                 try? await store.deferUnstartedJob(id: job.id, until: Date().addingTimeInterval(
                     ThoughtSemanticRetryPolicy.delay(error, attempt: 1)))
                 return .done

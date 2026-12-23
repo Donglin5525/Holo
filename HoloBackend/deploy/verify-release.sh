@@ -47,7 +47,7 @@ fetch() {
   shift
   local raw
   REPLY_BODY=""; REPLY_CODE="000"
-  if ! raw="$("$CURL" -sS --max-time 10 "$@" "$url" 2>/dev/null)"; then
+  if ! raw="$("$CURL" -sS --max-time 10 -w '\n%{http_code}' "$@" "$url" 2>/dev/null)"; then
     return 1
   fi
   REPLY_CODE="${raw##*$'\n'}"

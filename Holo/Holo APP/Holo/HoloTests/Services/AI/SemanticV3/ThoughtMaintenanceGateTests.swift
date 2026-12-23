@@ -223,6 +223,13 @@ final class ThoughtMaintenanceGateTests: XCTestCase {
             .thoughtRateLimited(code: "BACKGROUND_RETRY_DEFERRED", reason: nil, scope: scope, resetAt: reset, message: nil)
         }
         XCTAssertFalse(gate.pauseIfLimited(pause(nil), bucket: .relate))
+        XCTAssertFalse(gate.isPaused(.relate), "单条证据冷却（无 scope）不应暂停整桶")
+        let expectedDelay = ThoughtSemanticRetryPolicy.waitLimitDelay(
+            code: "BACKGROUND_RETRY_DEFERRED", reason: nil, scope: nil, resetAt: reset, attempt: 1, now: clock
+        )
+        XCTAssertEqual(expectedDelay, 900, accuracy: 0.001, "单条证据冷却应按服务端 resetAt 推迟")
+        let resetDelay = ThoughtSemanticRetryPolicy.delay(pause(nil), attempt: 1)
+        XCTAssertGreaterThan(resetDelay, 0)
         XCTAssertTrue(gate.pauseIfLimited(pause("category_brief"), bucket: .brief))
         XCTAssertFalse(makeGate().shouldAttempt(topicID: topicB, digest: "new"))
         XCTAssertFalse(makeGate().isPaused(.relate))
