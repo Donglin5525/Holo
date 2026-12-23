@@ -40,7 +40,7 @@ struct TaskStatsDrilldownSheet: View {
         case .missingTime: return String(localized: "缺少完成时间的任务")
         case .attentionOverdue: return String(localized: "当前逾期")
         case .attentionUnscheduled: return String(localized: "重要但未安排时段")
-        case .attentionUnclassified: return String(localized: "待确认")
+        case .attentionUnclassified: return String(localized: "未分象限")
         }
     }
 
@@ -59,7 +59,7 @@ struct TaskStatsDrilldownSheet: View {
         case .attentionUnscheduled:
             return String(localized: "活动任务中重要性为「重要」且没有合法成对时段")
         case .attentionUnclassified:
-            return String(localized: "活动任务中重要性尚未判断")
+            return String(localized: "活动任务中重要性或紧急性尚未设置")
         }
     }
 

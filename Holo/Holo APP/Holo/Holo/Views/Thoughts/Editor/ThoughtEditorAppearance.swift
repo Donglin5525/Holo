@@ -17,7 +17,10 @@ enum ThoughtEditorAppearance {
             textView.textStorage.beginEditing()
             for (range, attributes) in updates { textView.textStorage.addAttributes(attributes, range: range) }
             textView.textStorage.endEditing()
-            textView.selectedRange = selection
+            let clamped = MarkdownTextView.clampedRange(selection, for: textView.attributedText.length)
+            if textView.selectedRange != clamped {
+                textView.selectedRange = clamped
+            }
         }
         var typing = textView.typingAttributes
         if typing[.holoColorHex] == nil { typing[.foregroundColor] = UIColor(style.editorInk) }

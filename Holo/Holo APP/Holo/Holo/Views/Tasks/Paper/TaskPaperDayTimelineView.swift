@@ -286,7 +286,7 @@ struct TaskPaperDayTimelineView: View {
         if isDone { return .holoChartStone }
         if isNext { return .holoToolAction }
         if let member {
-            if member.importance == .unknown { return .holoChartStone }
+            if member.quadrant(now: model.now, calendar: calendar) == .unclassified { return .holoChartStone }
             if member.listID != nil {
                 return TaskPaperListColor.resolve(listID: member.listID, colorHex: member.listColorHex)
             }

@@ -2751,6 +2751,16 @@
         }
       }
     },
+    "%@暂无记录。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No record for %@."
+          }
+        }
+      }
+    },
     "%@暂时没有任务记录。" : {
       "localizations" : {
         "en" : {
@@ -11864,6 +11874,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The three groups may overlap and can't be added up as the total task count"
+          }
+        }
+      }
+    },
+    "三项目标均已达成" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All 3 goals met"
           }
         }
       }
@@ -21623,6 +21643,16 @@
         }
       }
     },
+    "保存并返回" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save and go back"
+          }
+        }
+      }
+    },
     "保存想法后自动从已启用主题中单选分类；无法判断则进入未归类" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -28275,6 +28305,16 @@
         }
       }
     },
+    "删除失败，请重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t delete. Try again."
+          }
+        }
+      }
+    },
     "删除失败：%@" : {
       "localizations" : {
         "en" : {
@@ -32615,6 +32655,16 @@
         }
       }
     },
+    "只有%@有记录，暂不计算目标达成度。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only %@ recorded; goal progress is paused."
+          }
+        }
+      }
+    },
     "只有%@有记录，暂不计算身体分。" : {
       "localizations" : {
         "en" : {
@@ -35426,6 +35476,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The original is stored in iCloud, but the download failed. Check your connection and try again, or switch to Wi-Fi."
+          }
+        }
+      }
+    },
+    "图片处理中…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Processing photos…"
           }
         }
       }
@@ -38699,6 +38759,16 @@
         }
       }
     },
+    "完成并保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done and save"
+          }
+        }
+      }
+    },
     "完成打卡" : {
       "localizations" : {
         "en" : {
@@ -41431,12 +41501,32 @@
         }
       }
     },
+    "已保存到本机" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved on device"
+          }
+        }
+      }
+    },
     "已保存捕捉内容" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Captured content saved"
+          }
+        }
+      }
+    },
+    "已保存的内容会移到最近删除，保留 30 天。未保存的修改和图片将丢失。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved content moves to Recently Deleted for 30 days. Unsaved edits and photos will be lost."
           }
         }
       }
@@ -44605,6 +44695,16 @@
         }
       }
     },
+    "已移出象限，时间未改变" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed from quadrant; schedule unchanged"
+          }
+        }
+      }
+    },
     "已移回待确认，时间未改变" : {
       "localizations" : {
         "en" : {
@@ -45370,6 +45470,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Value recorded"
+          }
+        }
+      }
+    },
+    "已记录的两项均达标" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Both recorded goals met"
           }
         }
       }
@@ -48708,6 +48818,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Overdue tasks in this scope, regardless of the selected day."
+          }
+        }
+      }
+    },
+    "当前范围内的任务都已进入四象限。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All tasks in this scope are placed in quadrants."
           }
         }
       }
@@ -55461,6 +55581,16 @@
         }
       }
     },
+    "按清单查看任务，包含未安排与未分象限的任务。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View tasks by list, including unscheduled tasks and those without a quadrant."
+          }
+        }
+      }
+    },
     "按真实发生记录" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -56150,6 +56280,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Near the limit"
+          }
+        }
+      }
+    },
+    "接近百分之百" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nearly 100 percent"
+          }
+        }
+      }
+    },
+    "接近目标" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close to goal"
           }
         }
       }
@@ -58903,12 +59053,32 @@
         }
       }
     },
+    "放弃本次记录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard this note"
+          }
+        }
+      }
+    },
     "放弃规划" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Discard plan"
+          }
+        }
+      }
+    },
+    "放弃记录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
           }
         }
       }
@@ -58949,6 +59119,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abandon this goal plan?"
+          }
+        }
+      }
+    },
+    "放弃这次记录？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard this note?"
           }
         }
       }
@@ -59355,6 +59535,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Source: %@"
+          }
+        }
+      }
+    },
+    "数据来自 Apple Health · 目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From Apple Health · Goal Progress reflects only sleep, steps, and stand or activity goals, not recovery status. Insights are for reference only."
           }
         }
       }
@@ -63120,6 +63310,16 @@
         }
       }
     },
+    "暂不设置重要性，保留在未分象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave importance unset and keep in No Quadrant"
+          }
+        }
+      }
+    },
     "暂停" : {
       "localizations" : {
         "en" : {
@@ -65978,6 +66178,16 @@
         }
       }
     },
+    "有 %lld 张图片未保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld photo(s) not saved"
+          }
+        }
+      }
+    },
     "有 %lld 张图片未保存成功，稍后自动重试" : {
       "localizations" : {
         "en" : {
@@ -66801,12 +67011,42 @@
         }
       }
     },
+    "未保存的文字和图片将被丢弃。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unsaved text and photos will be lost."
+          }
+        }
+      }
+    },
     "未保存的目标计划会丢失。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unsaved goal plans will be lost."
+          }
+        }
+      }
+    },
+    "未保存，点击重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved, tap to retry"
+          }
+        }
+      }
+    },
+    "未保存，请重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved. Try again."
           }
         }
       }
@@ -66878,6 +67118,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ungrouped"
+          }
+        }
+      }
+    },
+    "未分象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Quadrant"
+          }
+        }
+      }
+    },
+    "未分象限 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Quadrant %lld"
+          }
+        }
+      }
+    },
+    "未分象限 %lld 项" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld in No Quadrant"
+          }
+        }
+      }
+    },
+    "未分象限 · %lld 件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Quadrant · %lld"
+          }
+        }
+      }
+    },
+    "未分象限（%lld）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Quadrant (%lld)"
           }
         }
       }
@@ -67667,6 +67957,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Failed to complete this organization."
+          }
+        }
+      }
+    },
+    "未能放弃，请重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t discard. Try again."
           }
         }
       }
@@ -70736,6 +71036,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "View Range and Pending Confirmation — Currently %@"
+          }
+        }
+      }
+    },
+    "查看范围与未分象限，当前%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View scope and No Quadrant, currently %@"
           }
         }
       }
@@ -75974,6 +76284,16 @@
         }
       }
     },
+    "没有未分象限的任务了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tasks left without a quadrant"
+          }
+        }
+      }
+    },
     "没有标对象的账" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -76342,6 +76662,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Active tasks whose importance hasn't been judged"
+          }
+        }
+      }
+    },
+    "活动任务中重要性或紧急性尚未设置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active tasks with importance or urgency unset"
           }
         }
       }
@@ -80640,6 +80970,16 @@
         }
       }
     },
+    "目标刚起步" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just getting started"
+          }
+        }
+      }
+    },
     "目标名称" : {
       "localizations" : {
         "en" : {
@@ -80710,6 +81050,16 @@
         }
       }
     },
+    "目标已完成大半" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Well underway"
+          }
+        }
+      }
+    },
     "目标已完成，专属回顾已停止。" : {
       "localizations" : {
         "en" : {
@@ -80747,6 +81097,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Total Goals"
+          }
+        }
+      }
+    },
+    "目标推进中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Making progress"
           }
         }
       }
@@ -80978,6 +81338,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Goal achieved"
+          }
+        }
+      }
+    },
+    "目标达成度" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goal Progress"
           }
         }
       }
@@ -83099,6 +83469,16 @@
         }
       }
     },
+    "移出象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from Quadrant"
+          }
+        }
+      }
+    },
     "移出项目" : {
       "localizations" : {
         "en" : {
@@ -85194,6 +85574,16 @@
         }
       }
     },
+    "紧急分 — · 设置重要性和紧急性后计算" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Urgency score — · Set both to calculate"
+          }
+        }
+      }
+    },
     "紧急度已手动锁定为 P1" : {
       "localizations" : {
         "en" : {
@@ -85240,6 +85630,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Urgency not set; goes to Pending Confirmation"
+          }
+        }
+      }
+    },
+    "紧急性未设置，任务暂在未分象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Urgency not set; task stays in No Quadrant"
+          }
+        }
+      }
+    },
+    "紧急性未设置，保留在未分象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Urgency unset; keep in No Quadrant"
           }
         }
       }
@@ -87628,6 +88038,16 @@
         }
       }
     },
+    "自动保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-saving"
+          }
+        }
+      }
+    },
     "自动入账、无关图片和识别失败均不保存原图与 OCR 全文" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -88501,6 +88921,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Range & Pending Confirmation"
+          }
+        }
+      }
+    },
+    "范围与未分象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scope & No Quadrant"
           }
         }
       }
@@ -98949,6 +99379,16 @@
         }
       }
     },
+    "还有 %lld 件任务未分象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tasks without a quadrant"
+          }
+        }
+      }
+    },
     "还有 %lld 件待办" : {
       "localizations" : {
         "en" : {
@@ -100608,6 +101048,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "These tasks haven’t yet been classified as important or urgent—you can categorize them directly here without leaving the current view."
+          }
+        }
+      }
+    },
+    "这些任务已保存。选好重要性和紧急性后，就会进入对应象限。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These tasks are saved. Set importance and urgency to move them into a quadrant."
           }
         }
       }
@@ -103979,6 +104429,16 @@
         }
       }
     },
+    "选好重要性和紧急性后进入对应象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set importance and urgency to place in a quadrant"
+          }
+        }
+      }
+    },
     "选择" : {
       "localizations" : {
         "en" : {
@@ -105902,6 +106362,16 @@
         }
       }
     },
+    "重置重要性和紧急性，移回未分象限" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset importance and urgency and move to No Quadrant"
+          }
+        }
+      }
+    },
     "重要" : {
       "localizations" : {
         "en" : {
@@ -106055,12 +106525,33 @@
         }
       }
     },
+    "重要性或紧急性尚未设置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importance or urgency not set"
+          }
+        }
+      }
+    },
     "重要性或紧急性未判断" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importance or urgency not set"
+          }
+        }
+      }
+    },
+    "重要性或紧急性未设置的任务会保留在「未分象限」（点左上筛选行打开侧栏），长按拖到对应格归位；拖回侧栏会重置重要性和紧急性并移出象限。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasks without both importance and urgency stay in No Quadrant (tap the top-left filter row to open the sidebar). Drag them into a quadrant to classify, or drag back to the sidebar to reset both and remove from quadrants."
           }
         }
       }

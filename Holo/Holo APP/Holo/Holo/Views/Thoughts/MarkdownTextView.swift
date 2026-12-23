@@ -193,6 +193,8 @@ struct MarkdownTextView: UIViewRepresentable {
     /// 选区长度变化回调（flomo 改版补：供「…」菜单在选中文字时切换「转为选中任务」；
     /// 只回传长度不回传文本，文本仍由 .convertToTask 管线在 UIKit 层内部取）
     var onSelectionLengthChange: ((Int) -> Void)? = nil
+    /// 光标活动回调（非 programmatic 选区变化时触发，供父视图收起色板等轻量操作）
+    var onCursorActivity: (() -> Void)? = nil
 
     /// IME 组字诊断日志：同时写 os.log 与沙盒 Documents/imediag.log（环形 200KB）。
     /// 真机复现组字叠影时用 devicectl 从沙盒拉取，作为「组字窗口内 App 侧
@@ -325,15 +327,20 @@ struct MarkdownTextView: UIViewRepresentable {
         context.coordinator.onSuggestionCommand = onSuggestionCommand
         context.coordinator.onCompositionChange = onCompositionChange
         context.coordinator.onSelectionLengthChange = onSelectionLengthChange
+        context.coordinator.onCursorActivity = onCursorActivity
         context.coordinator.updateAccessibilityValue(in: textView)
         context.coordinator.onHeightChange = { height in
             let coordinator = context.coordinator
+            guard abs(coordinator.lastPublishedHeight - height) > 0.5 else { return }
+            coordinator.lastPublishedHeight = height
             DispatchQueue.main.async {
                 if abs(coordinator.lastReportedHeight - height) > 0.5 {
                     coordinator.lastReportedHeight = height
                     IMEDiag.log("height changed → \(Int(height)) composing=\(coordinator.lastReportedComposing)")
                 }
-                self.dynamicHeight = height
+                if abs(self.dynamicHeight - height) > 0.5 {
+                    self.dynamicHeight = height
+                }
             }
         }
         context.coordinator.onFormatStateChange = { state in
@@ -402,6 +409,7 @@ struct MarkdownTextView: UIViewRepresentable {
         context.coordinator.onSuggestionCommand = onSuggestionCommand
         context.coordinator.onCompositionChange = onCompositionChange
         context.coordinator.onSelectionLengthChange = onSelectionLengthChange
+        context.coordinator.onCursorActivity = onCursorActivity
 
         // 编辑器一旦发生过本地输入，本次编辑会话内 UITextView 就是正文事实源。
         // SwiftUI 的 State 更新、IME 状态、工具栏和自动保存都可能用不同代的 View
@@ -546,7 +554,9 @@ struct MarkdownTextView: UIViewRepresentable {
             context.coordinator.refreshTypingAttributes(for: textView)
         }
         context.coordinator.updatePlaceholderVisibility(in: textView)
-        context.coordinator.updateAccessibilityValue(in: textView)
+        if textView.markedTextRange == nil {
+            context.coordinator.updateAccessibilityValue(in: textView)
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -606,10 +616,21 @@ struct MarkdownTextView: UIViewRepresentable {
         var onCompositionChange: ((Bool) -> Void)?
         /// 选区长度变化回调（「…」菜单动态切换「转为选中任务」用）
         var onSelectionLengthChange: ((Int) -> Void)?
+        /// 光标活动回调（非 programmatic 选区变化时触发）
+        var onCursorActivity: (() -> Void)?
         /// 最近一次上报的内容高度（诊断日志去重用）
         var lastReportedHeight: CGFloat = 0
+        /// 最近一次发布到 SwiftUI binding 的高度（主线程写前去重）
+        var lastPublishedHeight: CGFloat = 0
         /// 最近一次上报的组字状态（跳变检测）
         var lastReportedComposing = false
+        /// 最近一次发布的格式状态（避免无变化时重绘父视图）
+        private var lastPublishedFormatState: TypingFormatState?
+        /// 最近一次设置的辅助功能文本与提示（避免每次按键重复赋值）
+        private var lastAccessibilityValue: String?
+        private var lastAccessibilityHint: String?
+        /// 是否已完成首次节点回调
+        private var didNotifyInitialNodes = false
 
         /// 组字状态跳变检测与上报。必须在两个 delegate 的 markedTextRange 守卫
         /// 之前调用，否则组字开始（marked 插入）那一次回调会被守卫吃掉。
@@ -636,7 +657,11 @@ struct MarkdownTextView: UIViewRepresentable {
 
         /// 刷新占位提示显隐：编辑器有任何文字（含 IME 组字阶段）即隐藏
         func updatePlaceholderVisibility(in textView: UITextView) {
-            placeholderLabel?.isHidden = textView.attributedText.length > 0
+            guard let label = placeholderLabel else { return }
+            let shouldHide = textView.attributedText.length > 0
+            if label.isHidden != shouldHide {
+                label.isHidden = shouldHide
+            }
         }
 
         /// 当前活跃的 #/@ 触发（候选面板打开期间非空）
@@ -868,7 +893,12 @@ struct MarkdownTextView: UIViewRepresentable {
 
             refreshTypingAttributes(for: textView)
             updateTriggerState(textView)
-            reportCaretRect(textView)
+            if activeTrigger != nil {
+                reportCaretRect(textView)
+            }
+            if !isProgrammaticChange {
+                onCursorActivity?()
+            }
             lastSelectionLocation = textView.selectedRange.location
         }
 
@@ -1078,10 +1108,42 @@ struct MarkdownTextView: UIViewRepresentable {
                 mutableStyle.lineSpacing = MarkdownTextView.editorLineSpacing(for: typingFont)
                 typingAttributes[.paragraphStyle] = mutableStyle
             }
-            textView.typingAttributes = typingAttributes
+            if !Self.typingAttributesMatch(textView.typingAttributes, typingAttributes) {
+                textView.typingAttributes = typingAttributes
+            }
             applyPresentation(to: textView)
 
             notifyFormatState(typingAttributes)
+        }
+
+        private static func typingAttributesMatch(
+            _ lhs: [NSAttributedString.Key: Any],
+            _ rhs: [NSAttributedString.Key: Any]
+        ) -> Bool {
+            func optEqual<T: Equatable>(_ a: Any?, _ b: Any?, as type: T.Type) -> Bool {
+                (a as? T) == (b as? T)
+            }
+            guard optEqual(lhs[.font], rhs[.font], as: UIFont.self),
+                  optEqual(lhs[.foregroundColor], rhs[.foregroundColor], as: UIColor.self),
+                  optEqual(lhs[.underlineStyle], rhs[.underlineStyle], as: Int.self),
+                  optEqual(lhs[.strikethroughStyle], rhs[.strikethroughStyle], as: Int.self),
+                  optEqual(lhs[.backgroundColor], rhs[.backgroundColor], as: UIColor.self),
+                  optEqual(lhs[.holoBold], rhs[.holoBold], as: Bool.self),
+                  optEqual(lhs[.holoItalic], rhs[.holoItalic], as: Bool.self),
+                  optEqual(lhs[.holoUnderline], rhs[.holoUnderline], as: Bool.self),
+                  optEqual(lhs[.holoStrikethrough], rhs[.holoStrikethrough], as: Bool.self),
+                  optEqual(lhs[.holoInlineCode], rhs[.holoInlineCode], as: Bool.self),
+                  optEqual(lhs[.holoColorHex], rhs[.holoColorHex], as: String.self),
+                  optEqual(lhs[.holoTaskId], rhs[.holoTaskId], as: String.self) else {
+                return false
+            }
+            let lhsSpacing = (lhs[.paragraphStyle] as? NSParagraphStyle)?.lineSpacing
+            let rhsSpacing = (rhs[.paragraphStyle] as? NSParagraphStyle)?.lineSpacing
+            switch (lhsSpacing, rhsSpacing) {
+            case (nil, nil): return true
+            case let (a?, b?): return abs(a - b) <= 0.05
+            default: return false
+            }
         }
 
         private func syncMarkdown(from textView: UITextView) {
@@ -1089,10 +1151,14 @@ struct MarkdownTextView: UIViewRepresentable {
                 updateVoiceReplacement(nil, in: textView.attributedText)
             }
             let serializedNodes = MarkdownTextView.serializeNodes(from: textView.attributedText)
+            let nodesChanged = serializedNodes != nodes
             nodes = serializedNodes
             let markdown = RichContentSerializer.plainText(from: serializedNodes)
             publishLocalMarkdown(markdown)
-            onNodesChange?(serializedNodes)
+            if nodesChanged || !didNotifyInitialNodes {
+                didNotifyInitialNodes = true
+                onNodesChange?(serializedNodes)
+            }
             updateAccessibilityValue(in: textView)
         }
 
@@ -1102,9 +1168,18 @@ struct MarkdownTextView: UIViewRepresentable {
         /// 语义文字当成真实坐标，选中 Token 后误删相邻正文。完整语义改放到 Hint，阅读态
         /// 仍继续使用 accessibilityText(from:) 的展开口径。
         func updateAccessibilityValue(in textView: UITextView) {
-            textView.accessibilityLabel = String(localized: "想法内容")
-            textView.accessibilityValue = MarkdownTextView.editableAccessibilityText(from: textView.attributedText)
-            textView.accessibilityHint = MarkdownTextView.editableAccessibilityHint(from: nodes)
+            guard textView.markedTextRange == nil else { return }
+            let newValue = MarkdownTextView.editableAccessibilityText(from: textView.attributedText)
+            let newHint = MarkdownTextView.editableAccessibilityHint(from: nodes)
+            if newValue != lastAccessibilityValue {
+                textView.accessibilityLabel = String(localized: "想法内容")
+                textView.accessibilityValue = newValue
+                lastAccessibilityValue = newValue
+            }
+            if newHint != lastAccessibilityHint {
+                textView.accessibilityHint = newHint
+                lastAccessibilityHint = newHint
+            }
         }
 
         // MARK: - 任务作用范围同步
@@ -1516,25 +1591,38 @@ struct MarkdownTextView: UIViewRepresentable {
         /// 中文组字提交后统一刷新任务标记的 sourceLength，并清理可能已经没有作用文字的标记。
         /// 仅修改属性和附件，不重建整段文本，避免破坏输入法的光标位置。
         private func normalizeTaskMetadata(after textView: UITextView) {
+            // 文档无任何任务标记时（绝大多数打字按键），绝不触碰 textStorage 或 selectedRange，
+            // 避免 iOS 中文输入法上屏 Step A 时把光标强制重置到上一个中文字末尾。
+            let spans = taskSourceSpans(in: textView.textStorage)
+            guard !spans.isEmpty else {
+                lastSelectionLocation = textView.selectedRange.location
+                return
+            }
+
             let previousSelection = textView.selectedRange
             isProgrammaticChange = true
             refreshTaskSourceLengths(in: textView.textStorage)
             let removedMarkerRanges = removeEmptyTaskMarkers(in: textView.textStorage)
             isProgrammaticChange = false
 
-            let removedBeforeCaret = removedMarkerRanges
-                .filter { $0.location < previousSelection.location }
-                .reduce(0) { $0 + $1.length }
-            let adjustedSelection = NSRange(
-                location: max(0, previousSelection.location - removedBeforeCaret),
-                length: previousSelection.length
-            )
-            textView.selectedRange = MarkdownTextView.clampedRange(
-                adjustedSelection,
-                for: textView.attributedText.length
-            )
+            if !removedMarkerRanges.isEmpty {
+                let removedBeforeCaret = removedMarkerRanges
+                    .filter { $0.location < previousSelection.location }
+                    .reduce(0) { $0 + $1.length }
+                let adjustedSelection = NSRange(
+                    location: max(0, previousSelection.location - removedBeforeCaret),
+                    length: previousSelection.length
+                )
+                let clamped = MarkdownTextView.clampedRange(
+                    adjustedSelection,
+                    for: textView.attributedText.length
+                )
+                if clamped != textView.selectedRange {
+                    textView.selectedRange = clamped
+                }
+                refreshTypingAttributes(for: textView)
+            }
             lastSelectionLocation = textView.selectedRange.location
-            refreshTypingAttributes(for: textView)
         }
 
         /// 给一段新插入的结构化内容继承目标任务作用范围。
@@ -2546,14 +2634,17 @@ struct MarkdownTextView: UIViewRepresentable {
 
         /// 通知外部当前格式状态
         private func notifyFormatState(_ typingAttributes: [NSAttributedString.Key: Any]) {
-            onFormatStateChange?(TypingFormatState(
+            let state = TypingFormatState(
                 isBold: (typingAttributes[.holoBold] as? Bool) == true,
                 isItalic: (typingAttributes[.holoItalic] as? Bool) == true,
                 isUnderline: (typingAttributes[.holoUnderline] as? Bool) == true,
                 isStrikethrough: (typingAttributes[.holoStrikethrough] as? Bool) == true,
                 isInlineCode: (typingAttributes[.holoInlineCode] as? Bool) == true,
                 colorHex: typingAttributes[.holoColorHex] as? String
-            ))
+            )
+            guard state != lastPublishedFormatState else { return }
+            lastPublishedFormatState = state
+            onFormatStateChange?(state)
         }
     }
 }
@@ -4449,7 +4540,12 @@ private final class SelfSizingTextView: UITextView {
         let targetSize = CGSize(width: frame.width, height: .greatestFiniteMagnitude)
         let fittedSize = sizeThatFits(targetSize)
         if fittedSize.height > 0 {
-            (delegate as? MarkdownTextView.Coordinator)?.onHeightChange?(fittedSize.height)
+            let coordinator = delegate as? MarkdownTextView.Coordinator
+            // 组字期跳过瞬时回缩上报，避免拼音上屏中间帧导致容器高度抖动
+            if markedTextRange != nil, let last = coordinator?.lastPublishedHeight, last > 0, fittedSize.height < last {
+                return
+            }
+            coordinator?.onHeightChange?(fittedSize.height)
         }
         // 注意：不再在此动态切换 isScrollEnabled。
         // 原实现按「内容是否超出 frame」在 true/false 间翻转 isScrollEnabled，会让 UITextView

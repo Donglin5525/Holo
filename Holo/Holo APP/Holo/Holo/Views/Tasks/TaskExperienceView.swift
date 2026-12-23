@@ -123,7 +123,14 @@ struct TaskExperienceView: View {
         } else if effectiveViewMode == .matrix && detailSelection == nil {
             masterColumn
         } else {
-            HoloListDetailSplit {
+            // 日历是画布型页面：列表栏按「画布」策略放宽（月格铺开），列表 / 时间轴仍用普通列表栏宽
+            HoloListDetailSplit(
+                masterWidth: { width in
+                    effectiveViewMode == .calendar
+                        ? HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: width)
+                        : HoloLayoutPolicy.masterColumnWidth(forSplitWidth: width)
+                }
+            ) {
                 masterColumn
             } detail: {
                 detailPane
@@ -175,22 +182,12 @@ struct TaskExperienceView: View {
         // 任务深链（通知/来源想法）：新首页接住，不被切换截断（§4.5）
         .onAppear {
             consumeDeepLink()
-            // 冒烟/UITest 通道：带参启动落页即弹新建页（模拟器无头走查用，见 docs 踩坑录）
-            if ProcessInfo.processInfo.arguments.contains("-holo-smoke-open-creation") {
-                openCreation()
-            }
+            if ProcessInfo.processInfo.arguments.contains("-holo-smoke-open-creation") { openCreation() }
         }
-        .onChange(of: deepLinkState.pendingTarget) { _, _ in
-            consumeDeepLink()
-        }
-        .onChange(of: searchTrigger) { _, _ in
-            showSearchView = true
-        }
+        .onChange(of: deepLinkState.pendingTarget) { _, _ in consumeDeepLink() }
+        .onChange(of: searchTrigger) { _, _ in showSearchView = true }
         .onChange(of: model.scope) { _, newScope in
-            // 选择历史范围（已完成/归档）：进入列表视图（§3.3）
-            if newScope.isHistorical {
-                session.viewMode = .list
-            }
+            if newScope.isHistorical { session.viewMode = .list }
         }
         .onChange(of: outOfScopeToastID) { _, newValue in
             guard newValue != nil else { return }
@@ -223,7 +220,8 @@ struct TaskExperienceView: View {
         return TaskMacSubHeader(
             scopeTitle: model.scopeTitle,
             countText: (model.scope.isHistorical || effectiveViewMode == .list) ? nil : "\(model.conservedTotal)",
-            pendingCount: model.unclassifiedCount,
+            pendingCount: effectiveViewMode == .calendar ? 0 : model.unclassifiedCount,
+            showsPendingStamp: isMatrix,
             isMatrix: isMatrix,
             activeViewMode: effectiveViewMode,
             onSelectViewMode: { mode in
@@ -314,35 +312,16 @@ struct TaskExperienceView: View {
         .overlay {
             sidebarOverlay
         }
-        .onChange(of: session.viewMode) { _, _ in
-            closeTaskSidebarIfNeeded()
-        }
-        .onChange(of: model.scope) { _, _ in
-            closeTaskSidebarIfNeeded()
-        }
+        .onChange(of: session.viewMode) { _, _ in closeTaskSidebarIfNeeded() }
+        .onChange(of: model.scope) { _, _ in closeTaskSidebarIfNeeded() }
         #if os(macOS)
         .sheet(item: macUnifiedSheetBinding, onDismiss: { model.reload() }) { sheet in
             macUnifiedSheetContent(sheet)
                 .buttonStyle(.plain)
         }
-        .alert(
-            String(localized: "确认删除任务"),
-            isPresented: Binding(
-                get: { pendingDeleteTask != nil },
-                set: { if !$0 { pendingDeleteTask = nil } }
-            ),
-            presenting: pendingDeleteTask
-        ) { target in
-            Button(String(localized: "取消"), role: .cancel) {
-                pendingDeleteTask = nil
-            }
-            Button(String(localized: "删除"), role: .destructive) {
-                pendingDeleteTask = nil
-                deleteTask(target)
-            }
-        } message: { target in
-            Text(String(localized: "确定要删除「\(target.title)」吗？删除后 30 天内可在「设置 → 最近删除」中恢复。"))
-        }
+        // 删除确认（普通任务走系统确认框，重复任务走底锚定二选一）收进一个调用点：
+        // 宿主 body 贴着类型检查与限重两条红线，不再往里内联修饰符与闭包
+        .taskListDeleteConfirmation(pending: $pendingDeleteTask, onSkipOccurrence: repeatDeleteSkipAction, onEndRepeat: repeatDeleteEndAction)
         #else
         .sheet(isPresented: $showAddListSheet) {
             AddListSheet(repository: repository, folder: nil)
@@ -381,24 +360,9 @@ struct TaskExperienceView: View {
                 onClose: { showPendingTasksSheet = false }
             )
         }
-        .alert(
-            String(localized: "确认删除任务"),
-            isPresented: Binding(
-                get: { pendingDeleteTask != nil },
-                set: { if !$0 { pendingDeleteTask = nil } }
-            ),
-            presenting: pendingDeleteTask
-        ) { target in
-            Button(String(localized: "取消"), role: .cancel) {
-                pendingDeleteTask = nil
-            }
-            Button(String(localized: "删除"), role: .destructive) {
-                pendingDeleteTask = nil
-                deleteTask(target)
-            }
-        } message: { target in
-            Text(String(localized: "确定要删除「\(target.title)」吗？删除后 30 天内可在「设置 → 最近删除」中恢复。"))
-        }
+        // 删除确认（普通任务走系统确认框，重复任务走底锚定二选一）收进一个调用点：
+        // 宿主 body 贴着类型检查与限重两条红线，不再往里内联修饰符与闭包
+        .taskListDeleteConfirmation(pending: $pendingDeleteTask, onSkipOccurrence: repeatDeleteSkipAction, onEndRepeat: repeatDeleteEndAction)
         .sheet(item: Binding(
             get: { classificationTarget.map { ClassificationTarget(snapshot: $0) } },
             set: { classificationTarget = $0?.snapshot }
@@ -554,7 +518,8 @@ struct TaskExperienceView: View {
             dragContext: taskDragContext,
             repository: repository,
             onOpenDetail: { detailSelection = $0 },
-            onCreateInQuadrant: { openCreation(forQuadrant: $0) }
+            onCreateInQuadrant: { openCreation(forQuadrant: $0) },
+            onOpenSidebar: { withAnimation(TaskQuadrantMetrics.sidebarAnimation) { showsTaskSidebar = true } }
         )
         .opacity(effectiveViewMode == .matrix ? 1 : 0)
         .allowsHitTesting(effectiveViewMode == .matrix)
@@ -635,6 +600,7 @@ struct TaskExperienceView: View {
             scopeLabel: isMatrix ? model.scopeTitle : nil,
             countText: isCalendar ? nil : headerCountText,
             pendingCount: isCalendar ? 0 : model.unclassifiedCount,
+            showsPendingStamp: isMatrix,
             trailingHint: nil,
             activeViewMode: effectiveViewMode,
             onSelectViewMode: { mode in viewModeBinding.wrappedValue = mode },
@@ -712,6 +678,14 @@ struct TaskExperienceView: View {
         Section {
             scopeMenuItem(.completed, title: String(localized: "已完成"))
             scopeMenuItem(.archived, title: String(localized: "归档"))
+        }
+
+        if !model.scope.isHistorical && model.unclassifiedCount > 0 {
+            Section {
+                Button { HapticManager.selection(); showPendingTasksSheet = true } label: {
+                    Label(String(localized: "未分象限（\(model.unclassifiedCount)）"), systemImage: "square.grid.2x2")
+                }.accessibilityIdentifier("tasks.scopeMenu.unclassified")
+            }
         }
 
         Section {
@@ -881,7 +855,7 @@ struct TaskExperienceView: View {
                 // 按展示行判断：最后一条任务划掉的 3 秒内仍留在原位，划完再切空态
                 emptyStateView
             } else {
-                Text("按清单查看任务，包含未安排与待判断重要性的任务。")
+                Text("按清单查看任务，包含未安排与未分象限的任务。")
                     .font(.system(size: 12))
                     .foregroundColor(.holoToolTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1319,16 +1293,6 @@ struct TaskExperienceView: View {
         }
     }
 
-    private func deleteTask(_ member: TaskRecordSnapshot) {
-        guard let task = repository.findTask(by: member.id) else { return }
-        do {
-            try repository.deleteTask(task)
-            HapticManager.medium()
-        } catch {
-            Self.logger.error("删除失败: \(error.localizedDescription)")
-        }
-    }
-
     // MARK: - 今日安排（§6.4：加入/放下走 HoloTodayPlanService，不改截止）
 
     private func toggleToday(_ member: TaskRecordSnapshot) {
@@ -1558,6 +1522,38 @@ private extension TaskExperienceView {
     }
 }
 #endif
+
+// MARK: - 删除（iPhone 与 Mac 共用，所以不放进上面仅 macOS 编译的扩展；
+//          2026-12-22 功能完整性审计 TASK-001/002）
+
+private extension TaskExperienceView {
+
+    /// - Parameter skippingOccurrence: 重复任务「仅跳过这一次」——先生成下一期（规则接力）再删当前期；
+    ///   直接 deleteTask 会让规则随当前期进回收站，整条重复静默终止
+    func deleteTask(_ member: TaskRecordSnapshot, skippingOccurrence: Bool = false) {
+        guard let task = repository.findTask(by: member.id) else { return }
+        do {
+            if skippingOccurrence {
+                try repository.skipCurrentOccurrence(of: task)
+            } else {
+                try repository.deleteTask(task)
+            }
+            HapticManager.medium()
+        } catch {
+            Self.logger.error("删除失败: \(error.localizedDescription)")
+        }
+    }
+
+    /// 重复任务二选一的两个动作。宿主视图贴着 View 限重与类型检查两条红线，
+    /// 闭包在这里预先构造好（类型写死），body 里只传名字
+    var repeatDeleteSkipAction: (TaskRecordSnapshot) -> Void {
+        { deleteTask($0, skippingOccurrence: true) }
+    }
+
+    var repeatDeleteEndAction: (TaskRecordSnapshot) -> Void {
+        { deleteTask($0) }
+    }
+}
 
 // MARK: - sheet item 包装
 

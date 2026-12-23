@@ -25,6 +25,8 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     /// 范围行计数文字（nil 不显示）
     let countText: String?
     let pendingCount: Int
+    /// 是否在范围行显示「未分象限 N」常驻印记（四象限 true，列表/时间轴 false）
+    var showsPendingStamp: Bool = true
     /// 范围行右侧轻解释（未传视图切换时兜底）
     let trailingHint: String?
     /// 范围行右侧极简视图切换（四象限 / 列表 / 日历）
@@ -52,9 +54,9 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
 
     private var showsScopeRow: Bool {
         #if os(macOS)
-        scopeLabel != nil || countText != nil || pendingCount > 0 || trailingHint != nil
+        scopeLabel != nil || countText != nil || (showsPendingStamp && pendingCount > 0) || trailingHint != nil
         #else
-        scopeLabel != nil || countText != nil || pendingCount > 0 || trailingHint != nil || onSelectViewMode != nil
+        scopeLabel != nil || countText != nil || (showsPendingStamp && pendingCount > 0) || trailingHint != nil || onSelectViewMode != nil
         #endif
     }
 
@@ -89,7 +91,7 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
                     if showsSidebarButton {
                         HoloMacHeaderIconButton(
                             systemName: "sidebar.right",
-                            title: String(localized: "范围与待确认"),
+                            title: String(localized: "范围与未分象限"),
                             accessibilityId: "tasks.sidebar"
                         ) {
                             onToggleScope()
@@ -113,7 +115,7 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
             #endif
 
             if showsSidebarButton {
-                HoloIconButton(systemName: "sidebar.left", title: "范围与待确认", showsSurface: true) {
+                HoloIconButton(systemName: "sidebar.left", title: "范围与未分象限", showsSurface: true) {
                     onToggleScope()
                 }
                 .accessibilityIdentifier("tasks.sidebar")
@@ -311,7 +313,7 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "查看范围与待确认，当前\(accessibilityScopeTitle)"))
+                    .accessibilityLabel(String(localized: "查看范围与未分象限，当前\(accessibilityScopeTitle)"))
                 }
 
                 if showsBackToToday, let onGoToday {
@@ -347,14 +349,15 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
                     .buttonStyle(.plain)
                 }
 
-                if pendingCount > 0 {
+                if showsPendingStamp && pendingCount > 0 {
                     Button(action: onTapPending ?? onToggleScope) {
                         pendingStamp
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "待确认 \(pendingCount) 项"))
+                    .accessibilityLabel(String(localized: "未分象限 \(pendingCount) 项"))
+                    .accessibilityIdentifier("tasks.unclassified.stamp")
                 }
             }
 
@@ -412,9 +415,9 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
         }
     }
 
-    /// 「待确认 N」0.5pt 细框小印记（不再用橙色实心胶囊）
+    /// 「未分象限 N」0.5pt 细框小印记（不再用橙色实心胶囊）
     private var pendingStamp: some View {
-        Text(String(localized: "待确认 \(pendingCount)"))
+        Text(String(localized: "未分象限 \(pendingCount)"))
             .font(.system(size: 11, weight: .medium))
             .monospacedDigit()
             .foregroundColor(.holoToolTextSecondary)

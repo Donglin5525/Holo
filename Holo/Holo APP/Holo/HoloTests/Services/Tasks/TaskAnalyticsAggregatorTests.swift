@@ -273,6 +273,24 @@ final class TaskAnalyticsAggregatorTests: XCTestCase {
         XCTAssertEqual(snapshot.attention.unclassifiedIDs, [UUID(uuidString: "00000000-0000-0000-0000-000000000009")!])
     }
 
+    func test_当前待处理_仅紧急性未设置也计入未分象限() {
+        var rows = fixture()
+        let onlyUrgencyUnknownID = "00000000-0000-0000-0000-000000000099"
+        rows.append(
+            snap(
+                id: onlyUrgencyUnknownID,
+                created: makeDate(2026, 10, 6, 11),
+                importance: .p1,
+                urgencyMode: .unknown
+            )
+        )
+        let snapshot = aggregate(rows)
+        XCTAssertTrue(
+            snapshot.attention.unclassifiedIDs.contains(UUID(uuidString: onlyUrgencyUnknownID)!),
+            "仅紧急性未设置的活动任务必须与 TaskQuadrantResolver 一致计入未分象限"
+        )
+    }
+
     func test_切历史周期_当前待处理不随期间过滤() {
         // R49：换成上周，attention 仍读同一 asOf 的活动任务
         let lastWeek = TaskAnalyticsPeriod.week(anchorDay: makeDate(2026, 9, 29))

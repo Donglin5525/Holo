@@ -125,10 +125,10 @@ struct TaskQuadrantMoveSheet: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Text(TaskQuadrant.unclassified.displayTitle)
+                Text(String(localized: "移出象限"))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(TaskQuadrantPalette.handleText)
-                Text(TaskQuadrant.unclassified.subtitleText)
+                Text(String(localized: "重置重要性和紧急性，移回未分象限"))
                     .font(.system(size: 11))
                     .foregroundColor(TaskQuadrantPalette.handleText.opacity(0.85))
                 Spacer(minLength: 0)
@@ -143,7 +143,7 @@ struct TaskQuadrantMoveSheet: View {
             .contentShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "移动到待确认"))
+        .accessibilityLabel(String(localized: "移出象限"))
     }
 
     private func commit(to quadrant: TaskQuadrant) {

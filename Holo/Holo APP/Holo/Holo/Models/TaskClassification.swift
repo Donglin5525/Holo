@@ -31,7 +31,7 @@ nonisolated enum TaskImportance: Int16, CaseIterable, Equatable, Sendable {
 
     var displayTitle: String {
         switch self {
-        case .unknown: return String(localized: "暂未判断")
+        case .unknown: return String(localized: "未设置")
         case .p1: return "P1"
         case .p2: return "P2"
         case .p3: return "P3"
@@ -41,7 +41,7 @@ nonisolated enum TaskImportance: Int16, CaseIterable, Equatable, Sendable {
     /// P 档语义（列表摘要/无障碍用）
     var meaning: String {
         switch self {
-        case .unknown: return String(localized: "暂未判断")
+        case .unknown: return String(localized: "未设置")
         case .p1: return String(localized: "重要")
         case .p2: return String(localized: "一般")
         case .p3: return String(localized: "不重要")
@@ -102,7 +102,7 @@ nonisolated enum TaskUrgencyMode: Int16, CaseIterable, Equatable, Sendable {
         case .p1: return "P1"
         case .p2: return "P2"
         case .p3: return "P3"
-        case .unknown: return String(localized: "未判断")
+        case .unknown: return String(localized: "未设置")
         }
     }
 
@@ -155,7 +155,7 @@ nonisolated enum TaskQuadrant: Equatable, CaseIterable, Sendable {
         case .scheduleTime: return String(localized: "留出时间")
         case .batchHandle: return String(localized: "集中处理")
         case .reviewLater: return String(localized: "稍后再看")
-        case .unclassified: return String(localized: "待确认")
+        case .unclassified: return String(localized: "未分象限")
         }
     }
 
@@ -166,7 +166,7 @@ nonisolated enum TaskQuadrant: Equatable, CaseIterable, Sendable {
         case .scheduleTime: return String(localized: "安排具体执行时段")
         case .batchHandle: return String(localized: "合并处理零碎事项")
         case .reviewLater: return String(localized: "按需要保留或归档")
-        case .unclassified: return String(localized: "确认重要与紧急后归入四象限")
+        case .unclassified: return String(localized: "选好重要性和紧急性后进入对应象限")
         }
     }
 
@@ -177,7 +177,7 @@ nonisolated enum TaskQuadrant: Equatable, CaseIterable, Sendable {
         case .scheduleTime: return String(localized: "重要不紧急程度：重要、不紧急")
         case .batchHandle: return String(localized: "重要不紧急程度：不重要但紧急")
         case .reviewLater: return String(localized: "重要不紧急程度：不重要、不紧急")
-        case .unclassified: return String(localized: "重要性与紧急性尚未判断")
+        case .unclassified: return String(localized: "重要性或紧急性尚未设置")
         }
     }
 

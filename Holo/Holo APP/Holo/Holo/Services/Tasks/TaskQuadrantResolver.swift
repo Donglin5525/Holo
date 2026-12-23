@@ -121,7 +121,7 @@ nonisolated enum TaskQuadrantResolver {
         case .p3:
             return String(localized: "紧急度已手动锁定为 P3")
         case .unknown:
-            return String(localized: "紧急度未判断，任务在待确认")
+            return String(localized: "紧急性未设置，任务暂在未分象限")
         case .auto:
             guard let effectiveDue else {
                 return String(localized: "未设截止日期，暂按 P3 判断")

@@ -210,24 +210,64 @@ struct HealthDashboardSnapshot: Equatable {
         return min(Int((weightedScore / availableWeight).rounded()), 100)
     }
 
+    /// 参与计算的三环可用指标
+    var reliableRingMetrics: [HealthMetricSnapshot] {
+        ringMetrics.filter { $0.availability.isReliableForScore }
+    }
+
+    /// 参与计算的可靠指标是否全部真实达标（不看四舍五入后的整数分）
+    var areReliableGoalsMet: Bool {
+        guard bodyScore != nil else { return false }
+        let reliable = reliableRingMetrics
+        return !reliable.isEmpty && reliable.allSatisfy(\.isGoalMet)
+    }
+
+    /// 四舍五入到 100% 但参与项中仍有差距
+    var isRoundedFullWithGap: Bool {
+        bodyScore == 100 && !areReliableGoalsMet
+    }
+
+    /// 圆心百分比展示文本（仅格式化一次，按本地语言显示）
+    var goalCompletionDisplayText: String {
+        guard let score = bodyScore else { return "—" }
+        if isRoundedFullWithGap {
+            return "<\((1.0).formatted(.percent))"
+        }
+        return (Double(score) / 100.0).formatted(.percent)
+    }
+
+    /// 目标达成度朗读值
+    var goalCompletionAccessibilityValue: String {
+        guard let score = bodyScore else { return String(localized: "暂无数据") }
+        if isRoundedFullWithGap {
+            return String(localized: "接近百分之百")
+        }
+        return (Double(score) / 100.0).formatted(.percent)
+    }
+
     var bodyScoreText: String {
-        bodyScore.map(String.init) ?? "--"
+        goalCompletionDisplayText
     }
 
     var statusTitle: String {
         guard let score = bodyScore else {
             return scoringRingCount == 0 ? String(localized: "等待健康数据") : String(localized: "数据不全")
         }
-        if score >= 85 { return String(localized: "状态很好") }
-        if score >= 70 { return String(localized: "状态不错") }
-        if score >= 45 { return String(localized: "身体需要一点照顾") }
-        return String(localized: "离目标还远")
+        if areReliableGoalsMet {
+            return scoringRingCount == ringMetrics.count
+                ? String(localized: "三项目标均已达成")
+                : String(localized: "已记录的两项均达标")
+        }
+        if score >= 85 { return String(localized: "接近目标") }
+        if score >= 70 { return String(localized: "目标已完成大半") }
+        if score >= 45 { return String(localized: "目标推进中") }
+        return String(localized: "目标刚起步")
     }
 
-    /// 今天卡判词（分行版，显示用）：达标一句、差距一句各占一行；
+    /// 判词（分行版，显示用）：达标一句、差距一句各占一行；
     /// 整段自动换行会把「睡眠」这类词拆到两行。页面可切历史日期，文案不写「今天」。
     var verdictClauses: [String] {
-        let available = ringMetrics.filter { $0.availability.isReliableForScore }
+        let available = reliableRingMetrics
         let separator = String(localized: "、")
 
         guard bodyScore != nil else {
@@ -235,15 +275,23 @@ struct HealthDashboardSnapshot: Equatable {
                 return [String(localized: "Apple Health 里还没有这一天的记录。")]
             }
             let names = available.map(\.title).joined(separator: separator)
-            return [String(localized: "只有\(names)有记录，暂不计算身体分。")]
+            return [String(localized: "只有\(names)有记录，暂不计算目标达成度。")]
+        }
+
+        if areReliableGoalsMet {
+            let missing = ringMetrics.filter { !$0.availability.isReliableForScore }
+            guard !missing.isEmpty else {
+                // 标题已明确「三项目标均已达成」，不重复输出达标句
+                return []
+            }
+            let missingNames = missing.map(\.title).joined(separator: separator)
+            return [String(localized: "\(missingNames)暂无记录。")]
         }
 
         let metNames = available.filter(\.isGoalMet).map(\.title).joined(separator: separator)
         guard let worst = available.filter({ !$0.isGoalMet }).min(by: { $0.progress < $1.progress }),
               let gap = worst.gapText else {
-            return [available.count == ringMetrics.count
-                ? String(localized: "三环全部达标。")
-                : String(localized: "\(metNames)已达标。")]
+            return []
         }
         var clauses: [String] = []
         if !metNames.isEmpty {

@@ -38,6 +38,7 @@ struct ThoughtEditorView: View {
 
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     private let thoughtRepository = ThoughtRepository()
     /// 所属主题的查询与修改（「移入主题」就近使用，与主仓储同上下文）
     private let topicRepository = TopicRepository()
@@ -83,10 +84,7 @@ struct ThoughtEditorView: View {
     @State private var triggerContext: EditorTriggerContext? = nil
     /// 当前选中的 Token（弹操作菜单）
     @State private var selectedToken: HoloContentNode? = nil
-    /// 编辑器节点模型（onNodesChange 回调提供）
-    @State private var editorNodes: [HoloContentNode] = []
-    /// 是否已收到编辑器节点回调（区分「未编辑」与「删空」）
-    @State private var editorNodesLoaded: Bool = false
+    /// 编辑器节点模型与加载态统一存放在 saveCoordinator（非 @Published），避免每次敲字触发整页重绘
     /// 编辑模式初始结构化内容（恢复 Token 用）
     @State private var initialRichJSON: String? = nil
     /// 候选面板数据层
@@ -127,6 +125,10 @@ struct ThoughtEditorView: View {
     @State private var showReferenceList: Bool = false
     /// 删除想法二次确认
     @State private var showDeleteConfirm: Bool = false
+    /// 放弃本次记录二次确认（C2）
+    @State private var showDiscardConfirm: Bool = false
+    /// 本会话放弃/删除/保存状态协调器（C1+C2）
+    @StateObject private var saveCoordinator: ThoughtEditorSaveCoordinator
     /// 整理状态（决定「重新整理」是否显示；随编辑数据一并加载）
     @State private var organizedStatus: String? = nil
     /// 重新整理节流（防连点重复入队消耗配额）
@@ -135,6 +137,36 @@ struct ThoughtEditorView: View {
     @State private var didDeleteCurrentThought: Bool = false
     /// 编辑数据是否加载完成（「待确认」滚动锚点等布局后动作的触发时机）
     @State private var hasLoadedEditorData: Bool = false
+    /// 暂存图转正任务句柄（放弃时立即取消）
+    @State private var pendingUploadTask: Task<Void, Never>? = nil
+
+    init(
+        onSave: (() -> Void)? = nil,
+        onThoughtCreated: (() -> Void)? = nil,
+        onCreatedExcerpt: ((String) -> Void)? = nil,
+        suppressCreatedToast: Bool = false,
+        editingThoughtId: UUID? = nil,
+        autoFocusExistingThought: Bool = false,
+        focusAIConfirmation: Bool = false,
+        onRequestClose: (() -> Void)? = nil
+    ) {
+        self.onSave = onSave
+        self.onThoughtCreated = onThoughtCreated
+        self.onCreatedExcerpt = onCreatedExcerpt
+        self.suppressCreatedToast = suppressCreatedToast
+        self.editingThoughtId = editingThoughtId
+        self.autoFocusExistingThought = autoFocusExistingThought
+        self.focusAIConfirmation = focusAIConfirmation
+        self.onRequestClose = onRequestClose
+        let initialSessionId = UUID()
+        _sessionId = State(initialValue: initialSessionId)
+        _saveCoordinator = StateObject(
+            wrappedValue: ThoughtEditorSaveCoordinator(
+                openedWithExistingThoughtId: editingThoughtId,
+                sessionId: initialSessionId
+            )
+        )
+    }
 
     /// 滚动锚点：AI 归类确认区
     private enum EditorScrollAnchor {
@@ -156,12 +188,6 @@ struct ThoughtEditorView: View {
     @State private var draftThoughtId: UUID? = nil
     /// 防抖自动保存任务（用户停顿 2 秒后落库一次）
     @State private var autoSaveTask: Task<Void, Never>? = nil
-    /// IME 组字进行中（输入法候选未确认）。组字窗口内整页必须静默：
-    /// 此刻落库会触发草稿创建/导航栏变更等全页重渲染，iOS 26 上会打断
-    /// 输入法会话，造成组字文字叠影闪动（真机实锤，见 imediag.log）。
-    @State private var isComposingIME = false
-    /// 组字期间到期的自动保存：组字结束后补跑
-    @State private var autoSaveDeferredByComposition = false
     /// AI 分类是否已触发（每个草稿只触发一次，避免自动保存重复消耗配额）
     @State private var didEnqueueAIClassification: Bool = false
     /// 短想法「暂不整理」提示是否已发过（每个编辑器会话只提示一次，避免反复打扰）
@@ -219,10 +245,42 @@ struct ThoughtEditorView: View {
     /// 标题只看 editingThoughtId（用户进编辑器时的意图），新建会话全程「记录想法」。
     private var isEditing: Bool { currentThoughtId != nil }
 
-    /// 是否有实质内容：文字非空，或已有图片（纯图片想法同样合法，不再被当空草稿丢弃）
+    /// 是否有任何本会话产物（决定全新空白新建是否显示「放弃本次记录」）
+    private var hasAnySessionArtifact: Bool {
+        hasContent || !inFlightImages.isEmpty || hasHeroVisual
+    }
+
+    /// 当前失败的图片数量（渐进加载失败 + 暂存转正失败）
+    private var currentFailedImageCount: Int {
+        let inFlightFailed = inFlightImages.filter {
+            if case .failed = $0.phase { return true }
+            return false
+        }.count
+        let pendingFailed = pendingImageItems.filter { $0.retryCount > 0 }.count
+        return inFlightFailed + pendingFailed
+    }
+
+    private func syncCoordinatorImageState() {
+        saveCoordinator.updateImageState(
+            inFlightCount: inFlightImages.count,
+            isUploading: isUploadingPendingImages,
+            failedCount: currentFailedImageCount,
+            pendingStagedCount: pendingImageItems.count
+        )
+    }
+    /// 是否有实质内容：过滤空白、换行及零宽不可见字符后文字非空，或已有图片
     private var hasContent: Bool {
-        let hasText = !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasText = content.unicodeScalars.contains { scalar in
+            !CharacterSet.whitespacesAndNewlines.contains(scalar)
+                && scalar != "\u{200B}"
+                && scalar != "\u{FEFF}"
+        }
         return hasText || !pendingImageItems.isEmpty || !editingAttachments.isEmpty
+    }
+
+    /// 是否完全空白（无文字、无图片、无头图、无在途加载/上传）
+    private var isCompletelyEmpty: Bool {
+        !hasContent && !hasHeroVisual && !isUploadingPendingImages && inFlightImages.isEmpty
     }
 
     // MARK: - Body
@@ -233,6 +291,11 @@ struct ThoughtEditorView: View {
                     VStack(spacing: ThoughtLayout.cardGap) {
                         // G1：杀进程后未提交内容的恢复入口（用户确认才恢复，不自动覆盖）
                         recoveryBanner
+                        // C1：写入失败原地重试提示条（独立订阅保存状态，不打扰编辑器输入区）
+                        ThoughtEditorSaveFailureBanner(
+                            statusObserver: saveCoordinator.statusObserver,
+                            onRetry: retrySaveFromFailure
+                        )
                         // 头图（上图是主角、下纸是叙事；无头图整段折叠不留空占位）
                         heroSection
                         // 内容编辑区（含光标吸附候选浮层）
@@ -311,16 +374,27 @@ struct ThoughtEditorView: View {
                 // 菜单本体新建会话也显示：「转为任务」自带先落库能力；
                 // 分享/重整/删除等只在已落库时出现（菜单内部按 currentThoughtId 分支）。
                 .toolbar {
-                    // fullScreenCover 无系统返回键：左上关闭钮与底部「完成」走同一条
-                    // finishEditing 收口（先落库再关闭，宽屏右栏形态由 closeEditor 分流）。
+                    // C：左上返回箭头与右下完成勾走同一条 finishEditing 收口（保存并返回，无发送含义）。
                     ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
                         Button {
                             finishEditing()
                         } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.holoToolTextSecondary)
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(.holoToolText)
                         }
+                        .accessibilityLabel(String(localized: "保存并返回"))
+                        .accessibilityIdentifier("thought.editor.back")
+                    }
+
+                    ToolbarItem(placement: .principal) {
+                        ThoughtEditorPrincipalTitleView(
+                            baseTitle: editingThoughtId != nil
+                                ? String(localized: "编辑想法")
+                                : String(localized: "记录想法"),
+                            statusObserver: saveCoordinator.statusObserver,
+                            onRetry: retrySaveFromFailure
+                        )
                     }
 
                     ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
@@ -328,11 +402,16 @@ struct ThoughtEditorView: View {
                     }
                 }
             }
-            // 右滑退出：自动保存由 onDisappear 兜底，不再弹窗确认。
+            // 右滑退出与左上返回/完成勾走同一保存判断：失败留页，成功退出。
             // 宽屏右栏内联形态没有「退出」语义，停用边缘手势；挂在 NavigationStack 内以让位未来子页。
-            .swipeBackToDismiss(isEnabled: onRequestClose == nil) {
-                dismiss()
+            .swipeBackToDismiss(
+                isEnabled: onRequestClose == nil && !showDiscardConfirm && !showDeleteConfirm && !saveCoordinator.isDiscarding
+            ) {
+                finishEditing()
             }
+            .interactiveDismissDisabled(
+                saveCoordinator.isSaveFailed || saveCoordinator.isDiscarding || showDiscardConfirm
+            )
         }
         .sheet(isPresented: $showHeroMaker) {
             heroMakerSheet
@@ -342,10 +421,11 @@ struct ThoughtEditorView: View {
             heroRevisionBump += 1
         }
         .sheet(isPresented: $showStylePicker) {
-            ThoughtStylePicker(style: selectedStyle, content: content, photoCount: editingAttachments.count + pendingImageItems.count, createdAt: currentThoughtObject?.createdAt ?? Date(), nodes: editorNodesLoaded ? editorNodes : nil, photos: paperPhotoSources) { style in
+            ThoughtStylePicker(style: selectedStyle, content: content, photoCount: editingAttachments.count + pendingImageItems.count, createdAt: currentThoughtObject?.createdAt ?? Date(), nodes: saveCoordinator.editorNodesLoaded ? saveCoordinator.editorNodes : nil, photos: paperPhotoSources) { style in
                 guard selectedStyle != style else { return }
                 selectedStyle = style
                 styleNeedsSaving = true
+                saveCoordinator.markDirty(isComposing: saveCoordinator.isComposingIME)
                 HapticManager.selection()
                 scheduleAutoSave()
                 scheduleRecoverySnapshot()
@@ -391,6 +471,23 @@ struct ThoughtEditorView: View {
         ) {
             deleteCurrentThought()
         }
+        .holoBottomConfirm(
+            isPresented: $showDiscardConfirm,
+            title: String(localized: "放弃这次记录？"),
+            message: saveCoordinator.discardConfirmMessage,
+            cancelTitle: String(localized: "继续编辑"),
+            confirmTitle: String(localized: "放弃记录"),
+            onCancel: {
+                saveCoordinator.cancelDiscardConfirmation()
+                if saveCoordinator.hasUnsavedChanges && !saveCoordinator.isComposingIME {
+                    scheduleAutoSave()
+                    scheduleRecoverySnapshot()
+                }
+            },
+            onConfirm: {
+                discardCurrentSession()
+            }
+        )
         // @ 引用「查看记录」：sheet 打开对方想法的编辑器（阅读优先，不抢键盘）
         .sheet(item: $viewReferenceThoughtId) { refId in
             ThoughtEditorView(editingThoughtId: refId)
@@ -467,25 +564,48 @@ struct ThoughtEditorView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             updateKeyboardOverlap(note)
         }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .background else { return }
+            guard !saveCoordinator.shouldPauseAutoSave, !saveCoordinator.isComposingIME else { return }
+            guard saveCoordinator.hasUnsavedChanges || !pendingImageItems.isEmpty else { return }
+            autoSaveTask?.cancel()
+            autoSaveTask = nil
+            Task { @MainActor in await writeRecoverySnapshot() }
+            _ = persistContent(shouldDismiss: false, notifyDataChange: false)
+        }
         .onDisappear {
             // 兜底：退出时落库当前内容（防抖任务可能还没触发）。
             // cancel 旧任务避免 dismiss 后的竞争写入。
-            // 删除动作走 deleteCurrentThought，不能让兜底保存凭内容把已删想法重建一条。
+            // 删除/放弃动作走各自收口，绝不能让兜底保存凭内容把已删/放弃想法重建一条。
             autoSaveTask?.cancel()
             autoSaveTask = nil
             recoveryTask?.cancel()
             recoveryTask = nil
+            pendingUploadTask?.cancel()
+            pendingUploadTask = nil
             // 渐进加载中的图随编辑器退出取消（加载完成前的图不进想法）
             for (_, task) in inFlightTasks {
                 task.cancel()
             }
             inFlightTasks.removeAll()
-            // 删除动作走 deleteCurrentThought，不能让兜底保存凭内容把已删想法重建一条；
-            // 删除沿同样要收口编辑登记（不补语义入队：已删想法不进管线）
-            if didDeleteCurrentThought {
+            // 删除/放弃沿同样要收口编辑登记（不补语义入队：已删/已放弃想法不进管线）
+            if didDeleteCurrentThought || saveCoordinator.isTerminalOrDiscarding {
                 if let id = currentThoughtId {
                     ThoughtEditingSessionRegistry.shared.endEditing(id)
                 }
+                return
+            }
+            // 新建会话自动保存过但退出时已完全为空：软删该空草稿、清恢复日志、不新增空笔记
+            if isCompletelyEmpty,
+               let ownedDraftId = saveCoordinator.shouldCleanupEmptyDraftOnExit(
+                   currentThoughtId: currentThoughtId,
+                   isCompletelyEmpty: true
+               ) {
+                try? thoughtRepository.delete(ownedDraftId)
+                let sid = sessionId
+                Task { await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid) }
+                NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                ThoughtEditingSessionRegistry.shared.endEditing(ownedDraftId)
                 return
             }
             let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
@@ -506,14 +626,34 @@ struct ThoughtEditorView: View {
         // G1 §E13：无实质修改不触发保存周期——加载时设置的初始值、用户撤销回原文
         // 都在这里被挡住；真正的变化判断由 commit 层 no-op 跳过兜底。
         .onChange(of: content) { _, newValue in
-            guard newValue != originalContent else { return }
+            guard !saveCoordinator.isTerminalOrDiscarding else { return }
+            if editingThoughtId == nil, isCompletelyEmpty {
+                autoSaveTask?.cancel()
+                autoSaveTask = nil
+                recoveryTask?.cancel()
+                recoveryTask = nil
+                saveCoordinator.resetToIdleAfterClearingToEmpty()
+                return
+            }
+            guard newValue != originalContent else {
+                if pendingImageItems.isEmpty && inFlightImages.isEmpty && !styleNeedsSaving {
+                    saveCoordinator.resetToIdleAfterClearingToEmpty()
+                }
+                return
+            }
             if editingThoughtId == nil, !newValue.isEmpty { onboardingTrace?.record(.input) }
+            saveCoordinator.markDirty(isComposing: saveCoordinator.isComposingIME)
             scheduleAutoSave()
             scheduleRecoverySnapshot()
         }
         // 纯图片想法同样要落库：加图/删图与文字变化走同一套防抖自动保存
         .onChange(of: pendingImageItems) { _, _ in
-            if !pendingImageItems.isEmpty { onboardingTrace?.record(.input) }
+            guard !saveCoordinator.isTerminalOrDiscarding else { return }
+            syncCoordinatorImageState()
+            if !pendingImageItems.isEmpty {
+                onboardingTrace?.record(.input)
+                saveCoordinator.markDirty(isComposing: saveCoordinator.isComposingIME)
+            }
             scheduleAutoSave()
             scheduleRecoverySnapshot()
         }
@@ -530,12 +670,6 @@ struct ThoughtEditorView: View {
         .onChange(of: triggerContext) { _, newValue in
             suggestionViewModel.search(context: newValue, excludingThoughtId: currentThoughtId)
             if newValue != nil, showsColorPalette {
-                showsColorPalette = false
-            }
-        }
-        // 光标任何活动（点正文、移动光标）都意味着用户离开选色语境，色板随之收起
-        .onChange(of: caretRect) { _, _ in
-            if showsColorPalette {
                 showsColorPalette = false
             }
         }
@@ -639,26 +773,40 @@ struct ThoughtEditorView: View {
     /// 防抖自动保存：内容变化后停顿 2 秒落库一次，避免逐字写入的性能开销。
     /// 组字（IME 候选未确认）期间不落库：保存触发的草稿创建/标题与工具栏变更
     /// 是全页重渲染，砸在组字中途就是叠影闪动的根因；推迟到组字结束再存。
+    private func retrySaveFromFailure() {
+        guard !saveCoordinator.shouldPauseAutoSave else { return }
+        _ = persistContent(shouldDismiss: false, notifyDataChange: false)
+    }
+
     private func scheduleAutoSave() {
-        guard !isComposingIME else {
-            autoSaveDeferredByComposition = true
+        guard !saveCoordinator.shouldPauseAutoSave else { return }
+        guard !saveCoordinator.isComposingIME else {
+            saveCoordinator.autoSaveDeferredByComposition = true
             MarkdownTextView.IMEDiag.log("autoSave deferred (composing)")
             return
         }
         autoSaveTask?.cancel()
         autoSaveTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !saveCoordinator.shouldPauseAutoSave else { return }
+            guard !saveCoordinator.isComposingIME else {
+                saveCoordinator.autoSaveDeferredByComposition = true
+                MarkdownTextView.IMEDiag.log("autoSave deferred (composing on wake)")
+                return
+            }
             persistContent(shouldDismiss: false, notifyDataChange: false)
         }
     }
 
-    /// 编辑器上报的组字状态变化：结束时补跑被推迟的自动保存
+    /// 编辑器上报的组字状态变化：结束时补跑被推迟的自动保存与恢复快照
     private func handleCompositionChange(_ composing: Bool) {
-        isComposingIME = composing
-        guard !composing, autoSaveDeferredByComposition else { return }
-        autoSaveDeferredByComposition = false
+        saveCoordinator.updateComposing(composing)
+        guard !composing, saveCoordinator.autoSaveDeferredByComposition else { return }
+        saveCoordinator.autoSaveDeferredByComposition = false
         scheduleAutoSave()
+        if saveCoordinator.hasUnsavedChanges {
+            scheduleRecoverySnapshot()
+        }
     }
 
     /// 保存结果（G1）：
@@ -678,17 +826,35 @@ struct ThoughtEditorView: View {
     ///     避免 Widget 快照、列表刷新等重链路频繁触发）
     @discardableResult
     private func persistContent(shouldDismiss: Bool, notifyDataChange: Bool) -> SaveOutcome {
+        // 放弃确认中 / 放弃中 / 已放弃 / 已删除：禁止任何写入或重建记录
+        guard !saveCoordinator.shouldPauseAutoSave else {
+            return .nothingToSave
+        }
         // 无文字且无图片：
         if !hasContent {
             // 图片转正在途：暂存列表刚清空、附件还没落库，「无内容」只是中间态，
             // 草稿必须保留（曾因这里误删导致新建带图想法必崩）。
             // 渐进加载在途同理：图还没转进暂存条，加载完成前草稿不得按空删除。
-            guard !isUploadingPendingImages, inFlightImages.isEmpty else { return .nothingToSave }
+            guard !isUploadingPendingImages, inFlightImages.isEmpty else {
+                syncCoordinatorImageState()
+                return .nothingToSave
+            }
+            // 新建会话完全为空（无文字、无图片、无头图）时绝不落库空笔记：
+            // 既不创建新记录，也不在自动保存/退出沿把已建草稿覆写成空正文。
+            if isCompletelyEmpty,
+               saveCoordinator.shouldCleanupEmptyDraftOnExit(
+                   currentThoughtId: currentThoughtId,
+                   isCompletelyEmpty: true
+               ) != nil {
+                saveCoordinator.resetToIdleAfterClearingToEmpty()
+                return .nothingToSave
+            }
             if let thoughtId = currentThoughtId {
-                // G1 §3.4：清空已落库想法（含新建会话已自动保存过的草稿）是合法编辑——
+                guard let commitRev = saveCoordinator.beginCommit() else { return .nothingToSave }
+                // G1 §3.4：清空已落库已有想法（或纯头图/恢复草稿）是合法编辑——
                 // 落库空正文，不再硬删除；清空前的内容已先行写入本机恢复日志可找回。
                 do {
-                    _ = try thoughtRepository.commitEditorContent(
+                    let receipt = try thoughtRepository.commitEditorContent(
                         thoughtId: thoughtId,
                         content: "",
                         inlineTags: [],
@@ -699,6 +865,11 @@ struct ThoughtEditorView: View {
                     )
                     styleNeedsSaving = false
                     clearRecoveryRecordAfterCommit()
+                    saveCoordinator.finishCommitSuccess(
+                        revision: commitRev,
+                        thoughtId: receipt.thoughtId,
+                        createdNewRecord: receipt.createdNewRecord
+                    )
                     if notifyDataChange {
                         NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
                         onSave?()
@@ -706,19 +877,23 @@ struct ThoughtEditorView: View {
                     if shouldDismiss { dismiss() }
                     return .saved(thoughtId)
                 } catch {
+                    saveCoordinator.finishCommitFailure(revision: commitRev)
                     ThoughtLog.error("清空想法保存失败", error.localizedDescription)
-                    HoloToastCenter.shared.show(String(localized: "保存失败，请重试"), type: .error)
+                    HoloToastCenter.shared.show(String(localized: "未保存，请重试"), type: .error)
                     return .failed
                 }
             }
-            // 从未落库的新空会话：不创建空记录，直接收口
+            // 从未落库的新空会话：清恢复记录、复位状态、不创建空记录，直接收口
+            let sid = sessionId
+            Task { await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid) }
+            saveCoordinator.resetToIdleAfterClearingToEmpty()
             if shouldDismiss { dismiss() }
             return .nothingToSave
         }
 
         let repository = thoughtRepository
-        let nodes = editorNodesLoaded
-            ? editorNodes
+        let nodes = saveCoordinator.editorNodesLoaded
+            ? saveCoordinator.editorNodes
             : RichContentSerializer.nodes(richJSON: initialRichJSON, fallbackPlainText: content)
         // 结构化内容不只包括 @/标签/任务，也包括颜色、粗体、斜体和下划线。
         // 如果只按 Token 判断，纯格式想法会退回“只有 content 字符串”的路径，
@@ -741,7 +916,12 @@ struct ThoughtEditorView: View {
         let commitThoughtId = currentThoughtId ?? newSessionThoughtId!
         let createIfMissing = editingThoughtId == nil
 
+        guard let commitRev = saveCoordinator.beginCommit() else {
+            return .nothingToSave
+        }
+
         let persistedThoughtId: UUID
+        let createdNewRecord: Bool
         do {
             // G1：正文/富文本/行内标签/引用同一笔事务提交——行内差异只增删 inline 来源
             //（手动标签保护），引用完全一致时不重建，无变化时跳过写入（打开即退出
@@ -757,6 +937,7 @@ struct ThoughtEditorView: View {
                 createIfMissing: createIfMissing
             )
             persistedThoughtId = receipt.thoughtId
+            createdNewRecord = receipt.createdNewRecord
             if receipt.committed, editingThoughtId != nil, !didTrackEdit {
                 didTrackEdit = true
                 HoloProductAnalytics.shared.track(.thoughtEdited)
@@ -766,7 +947,7 @@ struct ThoughtEditorView: View {
                 didCreateThoughtInSession = true
                 // 编辑会话登记（新建草稿版）：登记后本次会话的防抖中间保存不再触发语义入队
                 ThoughtEditingSessionRegistry.shared.beginEditing(receipt.thoughtId)
-                MarkdownTextView.IMEDiag.log("persistContent: draft created wasComposing=\(isComposingIME)")
+                MarkdownTextView.IMEDiag.log("persistContent: draft created wasComposing=\(saveCoordinator.isComposingIME)")
 
                 // AI 自动分类：每个草稿仅首次创建时触发一次
                 if !didEnqueueAIClassification,
@@ -789,17 +970,21 @@ struct ThoughtEditorView: View {
                 }
             }
         } catch {
+            saveCoordinator.finishCommitFailure(revision: commitRev)
             onboardingTrace?.record(.failed)
             ThoughtLog.error("观点自动保存失败", error.localizedDescription)
-            // 保存失败必须可见（flomo 改版批4）：静默失败会让用户以为已记录；
-            // 继续编辑会再次触发防抖自动保存、退出还有 onDisappear 兜底，两者都是重试路径
-            HoloToastCenter.shared.show(String(localized: "保存失败，继续编辑会自动重试"), type: .error)
+            HoloToastCenter.shared.show(String(localized: "未保存，请重试"), type: .error)
             return .failed
         }
 
         // G1：正文已落库且暂存图已清空时才清恢复记录；图片在途时保留记录，
         // 进程被杀后 staged 图片仍可找回（T11）。
         clearRecoveryRecordAfterCommit()
+        saveCoordinator.finishCommitSuccess(
+            revision: commitRev,
+            thoughtId: persistedThoughtId,
+            createdNewRecord: createdNewRecord
+        )
 
         // 暂存图转正（新建首次落库后 / 失败重试共用一条路径）
         if !pendingImageItems.isEmpty, !isUploadingPendingImages,
@@ -856,8 +1041,11 @@ struct ThoughtEditorView: View {
         #endif
         autoSaveTask?.cancel()
         autoSaveTask = nil
-        if didDeleteCurrentThought {
+        if didDeleteCurrentThought || saveCoordinator.didDiscard || saveCoordinator.didDelete {
             closeEditor()
+            return
+        }
+        if saveCoordinator.isDiscarding || saveCoordinator.isDeleting {
             return
         }
         if !inFlightImages.isEmpty {
@@ -906,12 +1094,64 @@ struct ThoughtEditorView: View {
             startPendingImageUpload()
             return
         }
+        if isCompletelyEmpty {
+            if let ownedDraftId = saveCoordinator.shouldCleanupEmptyDraftOnExit(
+                currentThoughtId: currentThoughtId,
+                isCompletelyEmpty: true
+            ) {
+                cleanupAbandonedEmptySessionDraft(thoughtId: ownedDraftId)
+                return
+            }
+            if currentThoughtId == nil {
+                recoveryTask?.cancel()
+                recoveryTask = nil
+                let sid = sessionId
+                Task { await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid) }
+                saveCoordinator.resetToIdleAfterClearingToEmpty()
+                closeEditor()
+                return
+            }
+        }
         let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
         if case .saved(let thoughtID) = outcome, editingThoughtId == nil {
             HoloMotionFeedbackCenter.shared.saved(thoughtID, domain: .thought, operationID: sessionId)
         }
         if outcome != .failed {
             closeEditor()
+        }
+    }
+
+    /// 新建会话退出时已完全为空（但中途曾被自动保存创建过草稿）：
+    /// 锁终态防 onDisappear 重建 → 软删该空草稿 → 清恢复记录 → 刷新列表 → 直接返回，不弹「已记录」。
+    private func cleanupAbandonedEmptySessionDraft(thoughtId: UUID) {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        pendingUploadTask?.cancel()
+        pendingUploadTask = nil
+        let repo = thoughtRepository
+        Task { @MainActor in
+            let result = await saveCoordinator.performDiscard(
+                stagedFileNames: [],
+                deleteThought: { id in
+                    try repo.delete(id)
+                },
+                clearRecovery: { sid in
+                    await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid)
+                },
+                removeStagedImage: { file in
+                    await ThoughtEditorRecoveryStore.shared.removeStagedImage(file)
+                }
+            )
+            if case .succeeded = result {
+                didDeleteCurrentThought = true
+                didCreateThoughtInSession = false
+                NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                onSave?()
+                closeEditor()
+            } else if case .failed = result {
+                ThoughtLog.error("清理空草稿失败", "thoughtId=\(thoughtId.uuidString)")
+                closeEditor()
+            }
         }
     }
 
@@ -925,19 +1165,28 @@ struct ThoughtEditorView: View {
 
     /// 恢复日志防抖（800ms 合并写）：只序列化已确认文本，组字期间不写。
     private func scheduleRecoverySnapshot() {
-        guard !isComposingIME else { return }
+        guard !saveCoordinator.shouldPauseAutoSave else { return }
+        guard !saveCoordinator.isComposingIME else {
+            saveCoordinator.autoSaveDeferredByComposition = true
+            return
+        }
         recoveryTask?.cancel()
         recoveryTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !saveCoordinator.shouldPauseAutoSave else { return }
+            guard !saveCoordinator.isComposingIME else {
+                saveCoordinator.autoSaveDeferredByComposition = true
+                return
+            }
             await writeRecoverySnapshot()
         }
     }
 
     private func writeRecoverySnapshot() async {
+        guard !saveCoordinator.shouldPauseAutoSave else { return }
         guard hasContent || editingThoughtId != nil else { return }
-        let nodes = editorNodesLoaded
-            ? editorNodes
+        let nodes = saveCoordinator.editorNodesLoaded
+            ? saveCoordinator.editorNodes
             : RichContentSerializer.nodes(richJSON: initialRichJSON, fallbackPlainText: content)
         let hasStructuredContent = nodes.contains { node in
             if case .text = node { return false }
@@ -970,6 +1219,7 @@ struct ThoughtEditorView: View {
     /// staged 图片回到暂存条；编辑器实例通过 editorReloadToken 重建以可靠载入。
     private func restoreRecoverableDraft(_ draft: ThoughtEditorRecoveryDraft) {
         recoverableDraft = nil
+        saveCoordinator.markRestoredFromRecoveryDraft()
         content = draft.content
         originalContent = draft.content
         if let styleRaw = draft.styleRaw {
@@ -979,7 +1229,7 @@ struct ThoughtEditorView: View {
         if draft.richContentJSON != nil {
             initialRichJSON = draft.richContentJSON
         }
-        editorNodesLoaded = false
+        saveCoordinator.editorNodesLoaded = false
         voiceInsertionStatus = nil
         editorReloadToken += 1
         // 旧记录由当前会话接管身份：清旧记录文件（staged 文件保留给新记录引用）
@@ -1080,9 +1330,19 @@ struct ThoughtEditorView: View {
         pendingImageItems = []
         // 清空暂存会触发 onChange 的防抖自动保存，在途标志保证中间态不被误判
         isUploadingPendingImages = true
-        Task { @MainActor in
+        syncCoordinatorImageState()
+        pendingUploadTask?.cancel()
+        pendingUploadTask = Task { @MainActor in
+            defer {
+                pendingUploadTask = nil
+                syncCoordinatorImageState()
+            }
             var failed: [PendingImageItem] = []
             for var item in retryable {
+                guard !Task.isCancelled, !saveCoordinator.isTerminalOrDiscarding else {
+                    failed.append(item)
+                    continue
+                }
                 do {
                     _ = try await thoughtRepository.addAttachment(imageData: item.data, to: thought)
                     if let staged = item.stagedFileName {
@@ -1095,11 +1355,16 @@ struct ThoughtEditorView: View {
                     failed.append(item)
                 }
             }
+            guard !saveCoordinator.isTerminalOrDiscarding else {
+                isUploadingPendingImages = false
+                return
+            }
             if !failed.isEmpty {
                 pendingImageItems.append(contentsOf: failed)
             }
             refreshEditingAttachments()
             isUploadingPendingImages = false
+            syncCoordinatorImageState()
             if !failed.isEmpty {
                 let allExhausted = failed.allSatisfy { $0.retryCount >= 3 }
                 HoloToastCenter.shared.show(
@@ -1147,8 +1412,8 @@ struct ThoughtEditorView: View {
     /// 任务范围必须以编辑器当前的可见文本为基准：Markdown 原文中的 `**`、列表符号
     /// 与编辑器实际下划线位置并不等长，直接按 Thought.content 计算会标错字符。
     private func visibleEditorText(for thought: Thought) -> String {
-        let nodes = editorNodesLoaded
-            ? editorNodes
+        let nodes = saveCoordinator.editorNodesLoaded
+            ? saveCoordinator.editorNodes
             : RichContentSerializer.nodes(
                 richJSON: thought.richContentJSON,
                 fallbackPlainText: thought.content
@@ -1200,8 +1465,8 @@ struct ThoughtEditorView: View {
                     presentationStyle: selectedStyle,
                     placeholder: String(localized: "写点什么吧…"),
                     onNodesChange: { newNodes in
-                        editorNodes = newNodes
-                        editorNodesLoaded = true
+                        saveCoordinator.editorNodes = newNodes
+                        saveCoordinator.editorNodesLoaded = true
                     },
                     onVoiceInsertionChange: { voiceInsertionStatus = $0 },
                     onConvertToTask: { startTaskExtraction() },
@@ -1215,6 +1480,11 @@ struct ThoughtEditorView: View {
                     onSelectionLengthChange: { length in
                         if editorSelectionLength != length {
                             editorSelectionLength = length
+                        }
+                    },
+                    onCursorActivity: {
+                        if showsColorPalette {
+                            showsColorPalette = false
                         }
                     }
                 )
@@ -1294,7 +1564,6 @@ struct ThoughtEditorView: View {
                     // onDisappear 只作最终保险，不再承担唯一成功保存路径。
                     finishEditing()
                 },
-                isComposingSession: editingThoughtId == nil,
                 smartSummaryEnabled: $smartSummaryEnabled,
                 formatState: typingFormatState,
                 showsColorPalette: $showsColorPalette
@@ -1634,6 +1903,8 @@ struct ThoughtEditorView: View {
     /// 头图回执的空会话兜底落库：以当前正文（可为空）创建想法记录。
     /// 已落库空正文是合法编辑态（G1 §3.4），退出不会误删；纯头图想法=图片想法
     private func persistHeroOnlyThought() -> Bool {
+        guard !saveCoordinator.shouldPauseAutoSave else { return false }
+        guard let commitRev = saveCoordinator.beginCommit() else { return false }
         let sessionId = newSessionThoughtId ?? UUID()
         if newSessionThoughtId == nil { newSessionThoughtId = sessionId }
         do {
@@ -1648,10 +1919,16 @@ struct ThoughtEditorView: View {
             draftThoughtId = receipt.thoughtId
             didCreateThoughtInSession = true
             ThoughtEditingSessionRegistry.shared.beginEditing(receipt.thoughtId)
+            saveCoordinator.finishCommitSuccess(
+                revision: commitRev,
+                thoughtId: receipt.thoughtId,
+                createdNewRecord: receipt.createdNewRecord
+            )
             return true
         } catch {
+            saveCoordinator.finishCommitFailure(revision: commitRev)
             ThoughtLog.error("头图兜底落库失败", error.localizedDescription)
-            HoloToastCenter.shared.show(String(localized: "保存失败，请重试"), type: .error)
+            HoloToastCenter.shared.show(String(localized: "未保存，请重试"), type: .error)
             return false
         }
     }
@@ -1738,12 +2015,34 @@ struct ThoughtEditorView: View {
                 } label: {
                     Label("查看引用", systemImage: "link")
                 }
+            }
 
+            switch saveCoordinator.destructiveMenuAction(
+                currentThoughtId: currentThoughtId,
+                hasAnySessionArtifact: hasAnySessionArtifact
+            ) {
+            case .none:
+                EmptyView()
+            case .discardNew:
+                Button(role: .destructive) {
+                    // 打开确认框前先暂停延迟自动保存与恢复写入，确保确认文案与实际状态一致
+                    autoSaveTask?.cancel()
+                    autoSaveTask = nil
+                    recoveryTask?.cancel()
+                    recoveryTask = nil
+                    saveCoordinator.beginDiscardConfirmation()
+                    showDiscardConfirm = true
+                } label: {
+                    Label(String(localized: "放弃本次记录"), systemImage: "trash")
+                }
+                .accessibilityIdentifier("thought.editor.discard")
+            case .deleteExisting:
                 Button(role: .destructive) {
                     showDeleteConfirm = true
                 } label: {
                     Label("删除想法", systemImage: "trash")
                 }
+                .accessibilityIdentifier("thought.editor.delete")
             }
         } label: {
             Image(systemName: "ellipsis.circle")
@@ -1777,31 +2076,102 @@ struct ThoughtEditorView: View {
         }
     }
 
-    /// 删除当前想法：软删进 30 天回收站后关闭编辑器。
-    /// didDeleteCurrentThought 置位让 onDisappear 兜底保存跳过，防止删除后凭内容重建一条。
+    /// 放弃本次新建会话（C2 数据安全顺序）：
+    /// 锁死自动保存/退出兜底/图片回调 → 已落库则先软删 → 失败完整保留 → 成功后才清本会话临时文件与恢复日志并关闭。
+    private func discardCurrentSession() {
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        pendingUploadTask?.cancel()
+        pendingUploadTask = nil
+        for (_, task) in inFlightTasks {
+            task.cancel()
+        }
+        inFlightTasks.removeAll()
+        finishAfterUploadCompletes = false
+        finishAfterInFlightCompletes = false
+
+        let stagedFiles = pendingImageItems.compactMap(\.stagedFileName)
+        let repo = thoughtRepository
+        Task { @MainActor in
+            let result = await saveCoordinator.performDiscard(
+                stagedFileNames: stagedFiles,
+                deleteThought: { id in
+                    try repo.delete(id)
+                },
+                clearRecovery: { sid in
+                    await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid)
+                },
+                removeStagedImage: { file in
+                    await ThoughtEditorRecoveryStore.shared.removeStagedImage(file)
+                }
+            )
+            switch result {
+            case .succeeded(let hadPersistedRecord):
+                didDeleteCurrentThought = true
+                didCreateThoughtInSession = false
+                if hadPersistedRecord {
+                    NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                    onSave?()
+                }
+                closeEditor()
+            case .failed:
+                // 失败：保留正文、暂存图与恢复记录，恢复编辑与自动保存能力
+                HoloToastCenter.shared.show(String(localized: "未能放弃，请重试"), type: .error)
+                if saveCoordinator.hasUnsavedChanges && !saveCoordinator.isComposingIME {
+                    scheduleAutoSave()
+                    scheduleRecoverySnapshot()
+                }
+            case .ignored:
+                break
+            }
+        }
+    }
+
+    /// 删除已有想法（C2 修正顺序）：先软删成功，再清理本会话恢复记录与本会话 staged 文件；
+    /// 失败时保留编辑器与恢复记录，允许原地重试。
     private func deleteCurrentThought() {
         guard let thoughtId = currentThoughtId else { return }
         autoSaveTask?.cancel()
         autoSaveTask = nil
         recoveryTask?.cancel()
         recoveryTask = nil
-        didDeleteCurrentThought = true
-        // 恢复记录随删除一并清理（记录里引用的 staged 文件也删）
-        let sid = sessionId
-        Task { await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid) }
-        do {
-            try thoughtRepository.delete(thoughtId)
-        } catch {
-            ThoughtLog.error("删除想法失败", error.localizedDescription)
-            didDeleteCurrentThought = false
-            return
+        pendingUploadTask?.cancel()
+        pendingUploadTask = nil
+        for (_, task) in inFlightTasks {
+            task.cancel()
         }
-        NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
-        onSave?()
-        if let onRequestClose {
-            onRequestClose()
-        } else {
-            dismiss()
+        inFlightTasks.removeAll()
+
+        let stagedFiles = pendingImageItems.compactMap(\.stagedFileName)
+        let repo = thoughtRepository
+        Task { @MainActor in
+            let result = await saveCoordinator.performDeleteExisting(
+                thoughtId: thoughtId,
+                stagedFileNames: stagedFiles,
+                deleteThought: { id in
+                    try repo.delete(id)
+                },
+                clearRecovery: { sid in
+                    await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid)
+                },
+                removeStagedImage: { file in
+                    await ThoughtEditorRecoveryStore.shared.removeStagedImage(file)
+                }
+            )
+            switch result {
+            case .succeeded:
+                didDeleteCurrentThought = true
+                NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                onSave?()
+                closeEditor()
+            case .failed:
+                ThoughtLog.error("删除想法失败", "repository.delete failed")
+                HoloToastCenter.shared.show(String(localized: "删除失败，请重试"), type: .error)
+            case .ignored:
+                break
+            }
         }
     }
 
@@ -2060,6 +2430,7 @@ struct ThoughtEditorView: View {
         if let staged = item.stagedFileName {
             Task { await ThoughtEditorRecoveryStore.shared.removeStagedImage(staged) }
         }
+        syncCoordinatorImageState()
     }
 
     /// 手动重试单张失败图：清零重试计数后走统一补传
@@ -2152,15 +2523,21 @@ struct ThoughtEditorView: View {
     /// 注意不在此处 cancel 旧任务：重试只发生在上一轮已结束（失败返回）之后，
     /// cancel 反而会让旧任务的清理 defer 误抹新任务的句柄。
     private func startInFlightLoad(_ photo: PhotosPickerItem, reuseId: UUID? = nil) {
+        guard !saveCoordinator.isTerminalOrDiscarding else { return }
         let id = reuseId ?? UUID()
         if let index = inFlightImages.firstIndex(where: { $0.id == id }) {
             inFlightImages[index] = InFlightImageItem(id: id, pickerItem: photo)
         } else {
             inFlightImages.append(InFlightImageItem(id: id, pickerItem: photo))
         }
+        syncCoordinatorImageState()
         inFlightTasks[id] = Task { @MainActor in
-            defer { inFlightTasks[id] = nil }
+            defer {
+                inFlightTasks[id] = nil
+                syncCoordinatorImageState()
+            }
             for await event in PhotoLibraryImageLoader.progressiveLoad(from: photo) {
+                guard !Task.isCancelled, !saveCoordinator.isTerminalOrDiscarding else { return }
                 switch event {
                 case .placeholder(let image):
                     if let index = inFlightImages.firstIndex(where: { $0.id == id }) {
@@ -2180,30 +2557,36 @@ struct ThoughtEditorView: View {
 
     /// 成品到达：已落库（编辑模式/草稿已自动保存）直接转正；未落库 staged 先行落盘进暂存条。
     private func settleInFlight(id: UUID, image: UIImage, originalData: Data?) async {
+        guard !Task.isCancelled, !saveCoordinator.isTerminalOrDiscarding else { return }
         guard let data = originalData ?? image.jpegData(compressionQuality: 0.95) else {
             failInFlight(id: id, outcome: .unavailable)
             return
         }
-        if let thoughtId = currentThoughtId,
+        if !saveCoordinator.shouldPauseAutoSave,
+           let thoughtId = currentThoughtId,
            let thought = try? thoughtRepository.fetchById(thoughtId) {
             // 已落库：直接转正。失败时 commitImageDirectly 已把图挪进暂存条
             //（带 staged 文件）等待重试，不留失败卡。
             let ok = await commitImageDirectly(data, to: thought, sourceType: "photoLibrary")
-            if ok {
+            if ok && !saveCoordinator.isTerminalOrDiscarding {
                 refreshEditingAttachments()
             }
-        } else {
+        } else if !saveCoordinator.isTerminalOrDiscarding {
             // 照片进入暂存前仍算在途，完成操作要等到编辑器接手这张图。
             let preview = (await AttachmentFileManager.previewImageInBackground(image, maxDimension: 1024)) ?? image
+            guard !Task.isCancelled, !saveCoordinator.isTerminalOrDiscarding else { return }
             let stagedName = UUID().uuidString + ".jpg"
             await ThoughtEditorRecoveryStore.shared.writeStagedImage(data, fileName: stagedName)
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled, !saveCoordinator.isTerminalOrDiscarding else {
                 await ThoughtEditorRecoveryStore.shared.removeStagedImage(stagedName)
                 return
             }
             pendingImageItems.append(PendingImageItem(data: data, preview: preview, stagedFileName: stagedName))
+        } else {
+            return
         }
         inFlightImages.removeAll { $0.id == id }
+        syncCoordinatorImageState()
         maybeFinishAfterInFlight()
     }
 
@@ -2213,6 +2596,7 @@ struct ThoughtEditorView: View {
         if let index = inFlightImages.firstIndex(where: { $0.id == id }) {
             inFlightImages[index].phase = .failed(outcome)
         }
+        syncCoordinatorImageState()
         switch outcome {
         case .permissionRequired:
             PhotoLibraryImageLoader.announceLoadFailure(failedCount: 1, totalCount: 1, permissionRequired: true)
@@ -2228,6 +2612,7 @@ struct ThoughtEditorView: View {
         inFlightTasks[item.id]?.cancel()
         inFlightTasks[item.id] = nil
         inFlightImages.removeAll { $0.id == item.id }
+        syncCoordinatorImageState()
         maybeFinishAfterInFlight()
     }
 
@@ -2247,21 +2632,28 @@ struct ThoughtEditorView: View {
     private func handleCapturedImageData() {
         guard let imageData = pendingCameraImageData else { return }
         pendingCameraImageData = nil
+        guard !saveCoordinator.isTerminalOrDiscarding else { return }
 
         Task { @MainActor in
-            if let thoughtId = currentThoughtId,
+            if !saveCoordinator.shouldPauseAutoSave,
+               let thoughtId = currentThoughtId,
                let thought = try? thoughtRepository.fetchById(thoughtId) {
                 // G1 §E02：会话稳定 ID，不再读 editingThoughtId（新建会话拍照图静默丢弃的老坑）
                 let ok = await commitImageDirectly(imageData, to: thought, sourceType: "camera")
-                if ok {
+                if ok && !saveCoordinator.isTerminalOrDiscarding {
                     refreshEditingAttachments()
                 }
-            } else {
+            } else if !saveCoordinator.isTerminalOrDiscarding {
                 guard let image = UIImage(data: imageData) else { return }
                 let preview = await AttachmentFileManager.previewImageInBackground(image, maxDimension: 1024)
+                guard !saveCoordinator.isTerminalOrDiscarding else { return }
                 if let preview {
                     let stagedName = UUID().uuidString + ".jpg"
                     await ThoughtEditorRecoveryStore.shared.writeStagedImage(imageData, fileName: stagedName)
+                    guard !saveCoordinator.isTerminalOrDiscarding else {
+                        await ThoughtEditorRecoveryStore.shared.removeStagedImage(stagedName)
+                        return
+                    }
                     pendingImageItems.append(
                         PendingImageItem(data: imageData, preview: preview, stagedFileName: stagedName)
                     )
@@ -2281,20 +2673,30 @@ struct ThoughtEditorView: View {
     /// staged 文件先行 + 立即转正一张图；转正失败时原图进暂存条保留重试（G1 §E03），
     /// 不再让失败图凭空消失。
     private func commitImageDirectly(_ data: Data, to thought: Thought, sourceType: String) async -> Bool {
+        guard !saveCoordinator.shouldPauseAutoSave else { return false }
         let stagedName = UUID().uuidString + ".jpg"
         await ThoughtEditorRecoveryStore.shared.writeStagedImage(data, fileName: stagedName)
+        guard !saveCoordinator.shouldPauseAutoSave else {
+            await ThoughtEditorRecoveryStore.shared.removeStagedImage(stagedName)
+            return false
+        }
         do {
             _ = try await thoughtRepository.addAttachment(imageData: data, to: thought, sourceType: sourceType)
             await ThoughtEditorRecoveryStore.shared.removeStagedImage(stagedName)
             return true
         } catch {
             ThoughtLog.error("添加附件失败", error.localizedDescription)
+            guard !saveCoordinator.isTerminalOrDiscarding else {
+                await ThoughtEditorRecoveryStore.shared.removeStagedImage(stagedName)
+                return false
+            }
             if let image = UIImage(data: data) {
                 let preview = await AttachmentFileManager.previewImageInBackground(image, maxDimension: 1024)
                 if let preview {
                     pendingImageItems.append(
                         PendingImageItem(data: data, preview: preview, stagedFileName: stagedName)
                     )
+                    syncCoordinatorImageState()
                     return false
                 }
             }
@@ -2372,6 +2774,85 @@ struct ThoughtEditorView: View {
 
         DispatchQueue.main.async {
             pendingEditorAction = .insertVoiceTranscript(draft)
+        }
+    }
+}
+
+// MARK: - 独立保存状态视图（隔离 @Published 发布，避免打字状态变化触发整页与编辑器重绘）
+
+private struct ThoughtEditorPrincipalTitleView: View {
+    let baseTitle: String
+    @ObservedObject var statusObserver: ThoughtEditorSaveStatusObserver
+    let onRetry: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let status = statusObserver.saveStatus
+        let statusText = status.displayText
+        if dynamicTypeSize.isAccessibilitySize, let statusText {
+            statusTextView(status: status, text: statusText)
+        } else {
+            VStack(spacing: 1) {
+                Text(baseTitle)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.holoToolText)
+                    .lineLimit(1)
+                if let statusText {
+                    statusTextView(status: status, text: statusText)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusTextView(status: ThoughtEditorSaveStatus, text: String) -> some View {
+        if case .saveFailed = status {
+            Button(action: onRetry) {
+                Text(text)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.holoToolError)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "未保存，点击重试"))
+        } else {
+            Text(text)
+                .font(.system(size: 11, weight: .regular))
+                .foregroundColor(status.isFailure ? .holoToolError : .holoToolTextSecondary)
+                .lineLimit(1)
+                .transition(.opacity)
+                .accessibilityIdentifier("thought.editor.saveStatus")
+        }
+    }
+}
+
+private struct ThoughtEditorSaveFailureBanner: View {
+    @ObservedObject var statusObserver: ThoughtEditorSaveStatusObserver
+    let onRetry: () -> Void
+
+    var body: some View {
+        if statusObserver.saveStatus == .saveFailed {
+            HStack(spacing: HoloSpacing.sm) {
+                Text(String(localized: "未保存，请重试"))
+                    .font(ThoughtLayout.secondary)
+                    .foregroundColor(.holoToolError)
+                Spacer()
+                Button(action: onRetry) {
+                    Text(String(localized: "重试"))
+                        .font(ThoughtLayout.secondary.weight(.semibold))
+                        .foregroundColor(.holoToolAction)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("thought.editor.retrySave")
+            }
+            .padding(.horizontal, HoloSpacing.md)
+            .padding(.vertical, HoloSpacing.sm)
+            .background(Color.holoToolSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                    .strokeBorder(Color.holoToolError.opacity(0.4), lineWidth: 0.5)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous))
         }
     }
 }

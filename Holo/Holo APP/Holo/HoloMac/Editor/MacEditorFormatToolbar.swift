@@ -327,9 +327,9 @@ struct MacEditorFormatToolbar: View {
             onDone()
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: isComposingSession ? "paperplane.fill" : "checkmark")
+                Image(systemName: "checkmark")
                     .font(.system(size: 13, weight: .semibold))
-                Text(isComposingSession ? String(localized: "记录") : String(localized: "完成"))
+                Text(String(localized: "完成"))
                     .font(.system(size: 13, weight: .semibold))
             }
             .foregroundColor(.white)
@@ -339,7 +339,7 @@ struct MacEditorFormatToolbar: View {
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.return, modifiers: .command)
-        .accessibilityLabel(isComposingSession ? String(localized: "记录") : String(localized: "完成"))
+        .accessibilityLabel(String(localized: "完成并保存"))
     }
 
     // MARK: - 基础元素

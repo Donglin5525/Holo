@@ -356,9 +356,10 @@ struct HealthView: View {
     }
 
     private var healthFootnote: some View {
-        Text("数据来自 Apple Health · 身体分与洞察仅供参考")
+        Text("数据来自 Apple Health · 目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。")
             .holoText(.metadata)
             .foregroundColor(.holoToolTextSecondary)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, alignment: .center)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -430,21 +431,28 @@ struct HealthView: View {
                 TripleHealthRingView(snapshot: snapshot)
 
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("目标达成度")
+                        .font(.holoTinyLabel)
+                        .foregroundColor(.holoToolTextSecondary)
+                        .accessibilityHidden(true)
+
                     Text(snapshot.statusTitle)
                         .holoText(.body)
                         .fontWeight(.semibold)
                         .foregroundColor(.holoToolText)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.85)
 
                     // 判词按句分行（达标一句、差距一句）：整段自动换行会把「睡眠」拆到两行
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(snapshot.verdictClauses.enumerated()), id: \.offset) { _, clause in
-                            Text(clause)
-                                .holoText(.supporting)
-                                .foregroundColor(.holoToolTextSecondary)
-                                .lineSpacing(2)
-                                .fixedSize(horizontal: false, vertical: true)
+                    if !snapshot.verdictClauses.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(snapshot.verdictClauses.enumerated()), id: \.offset) { _, clause in
+                                Text(clause)
+                                    .holoText(.supporting)
+                                    .foregroundColor(.holoToolTextSecondary)
+                                    .lineSpacing(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
 

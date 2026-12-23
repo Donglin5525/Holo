@@ -173,7 +173,7 @@ nonisolated enum TaskAnalyticsAggregator {
                 .filter { $0.importance == .p1 && !$0.hasValidPlannedRange }
                 .map(\.id),
             unclassifiedIDs: active
-                .filter { $0.importance == .unknown }
+                .filter { $0.quadrant(now: asOf, calendar: calendar) == .unclassified }
                 .map(\.id)
         )
 

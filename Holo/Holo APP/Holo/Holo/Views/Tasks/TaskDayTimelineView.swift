@@ -265,20 +265,25 @@ struct TaskDayTimelineView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
+    private func isUnclassified(_ member: TaskRecordSnapshot?) -> Bool {
+        guard let member else { return true }
+        return member.quadrant(now: model.now, calendar: calendar) == .unclassified
+    }
+
     private func blockColor(_ member: TaskRecordSnapshot?) -> Color {
-        guard let member, member.importance != .unknown else { return .holoTextSecondary }
+        guard let member, !isUnclassified(member) else { return .holoTextSecondary }
         return member.quadrant(now: model.now, calendar: calendar).tintColor
     }
 
     private func blockBackground(_ member: TaskRecordSnapshot?) -> Color {
-        guard let member, member.importance != .unknown else { return Color.primary.opacity(0.04) }
+        guard let member, !isUnclassified(member) else { return Color.primary.opacity(0.04) }
         return member.quadrant(now: model.now, calendar: calendar).backgroundColor
     }
 
     private func blockMeta(block: TaskTimelineLayout.Block, member: TaskRecordSnapshot?, placement: TaskTimelineLayout.Placement) -> String {
         var parts = [Self.timeFormatter.string(from: block.start) + "–" + Self.timeFormatter.string(from: block.end)]
         if placement.overlapsAnother { parts.append(String(localized: "时间重叠")) }
-        if member?.importance == .unknown { parts.append(String(localized: "待确认")) }
+        if isUnclassified(member) { parts.append(String(localized: "未分象限")) }
         // 同日已有计划块的截止改附在块内（§5.2-3）
         if let member,
            let dueDay = TaskCalendarProjection.dueDay(of: member, calendar: calendar),

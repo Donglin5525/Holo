@@ -90,7 +90,9 @@ final class HealthDashboardStateTests: XCTestCase {
         )
 
         XCTAssertNil(snapshot.bodyScore)
-        XCTAssertEqual(snapshot.bodyScoreText, "--")
+        XCTAssertEqual(snapshot.bodyScoreText, "—")
+        XCTAssertEqual(snapshot.goalCompletionDisplayText, "—")
+        XCTAssertEqual(snapshot.goalCompletionAccessibilityValue, "暂无数据")
         XCTAssertEqual(snapshot.statusTitle, "等待健康数据")
         XCTAssertEqual(snapshot.verdictText, "Apple Health 里还没有这一天的记录。")
     }
@@ -106,11 +108,12 @@ final class HealthDashboardStateTests: XCTestCase {
         )
 
         XCTAssertNil(stepsOnly.bodyScore)
+        XCTAssertEqual(stepsOnly.goalCompletionDisplayText, "—")
         XCTAssertEqual(stepsOnly.statusTitle, "数据不全")
-        XCTAssertEqual(stepsOnly.verdictText, "只有步数有记录，暂不计算身体分。")
+        XCTAssertEqual(stepsOnly.verdictText, "只有步数有记录，暂不计算目标达成度。")
         XCTAssertNil(stepsOnly.scoringBadgeText)
 
-        // 两项可用即出分；缺项时徽章必须注明按几项算
+        // 两项可用即出分；缺项时徽章必须注明按几项算，且不得暗示第三项达标
         let twoItems = HealthDashboardSnapshot(
             steps: HealthMetricSnapshot(type: .steps, value: 10_000, availability: .available),
             sleep: HealthMetricSnapshot(type: .sleep, value: 8, availability: .available),
@@ -120,10 +123,113 @@ final class HealthDashboardStateTests: XCTestCase {
         )
 
         XCTAssertNotNil(twoItems.bodyScore)
+        XCTAssertEqual(twoItems.bodyScore, 100)
+        XCTAssertEqual(twoItems.goalCompletionDisplayText, "100%")
         XCTAssertEqual(twoItems.scoringRingCount, 2)
         XCTAssertEqual(twoItems.scoringBadgeText, "按 2 项算")
-        // 参与打分的两项都达标，但缺站立不说「三环全部达标」
-        XCTAssertEqual(twoItems.verdictText, "步数、睡眠已达标。")
+        XCTAssertEqual(twoItems.statusTitle, "已记录的两项均达标")
+        XCTAssertEqual(twoItems.verdictText, "站立暂无记录。")
+    }
+
+    func testGoalCompletionStatusThresholds() {
+        // 阈值 44 / 45 / 69 / 70 / 84 / 85
+        // 三项全可用：steps 0.30, sleep 0.45, stand 0.25 -> 若三项等进度 p，score = round(p * 100)
+        func snapshot(uniformPercent: Double) -> HealthDashboardSnapshot {
+            makeRingSnapshot(
+                steps: 10_000 * uniformPercent,
+                sleep: 8 * uniformPercent,
+                stand: 12 * uniformPercent
+            )
+        }
+
+        let s44 = snapshot(uniformPercent: 0.44)
+        XCTAssertEqual(s44.bodyScore, 44)
+        XCTAssertEqual(s44.statusTitle, "目标刚起步")
+        XCTAssertEqual(s44.goalCompletionDisplayText, "44%")
+
+        let s45 = snapshot(uniformPercent: 0.45)
+        XCTAssertEqual(s45.bodyScore, 45)
+        XCTAssertEqual(s45.statusTitle, "目标推进中")
+
+        let s69 = snapshot(uniformPercent: 0.69)
+        XCTAssertEqual(s69.bodyScore, 69)
+        XCTAssertEqual(s69.statusTitle, "目标推进中")
+
+        let s70 = snapshot(uniformPercent: 0.70)
+        XCTAssertEqual(s70.bodyScore, 70)
+        XCTAssertEqual(s70.statusTitle, "目标已完成大半")
+
+        let s84 = snapshot(uniformPercent: 0.84)
+        XCTAssertEqual(s84.bodyScore, 84)
+        XCTAssertEqual(s84.statusTitle, "目标已完成大半")
+
+        let s85 = snapshot(uniformPercent: 0.85)
+        XCTAssertEqual(s85.bodyScore, 85)
+        XCTAssertEqual(s85.statusTitle, "接近目标")
+        XCTAssertEqual(s85.goalCompletionAccessibilityValue, "85%")
+    }
+
+    func testGoalCompletionSample81AndWorkoutIndependence() {
+        // 步数 5,184 (差 4,816 步)，站立 12 (达标)，睡眠 7.2 (0.9) -> 0.5184*30 + 0.9*45 + 1*25 = 15.552 + 40.5 + 25 = 81.052 -> 81
+        let base = HealthDashboardSnapshot(
+            steps: HealthMetricSnapshot(type: .steps, value: 5_184, availability: .available),
+            sleep: HealthMetricSnapshot(type: .sleep, value: 7.2, availability: .available),
+            workout: HealthMetricSnapshot(type: .workout, value: 0, availability: .noData),
+            standOrActivity: HealthMetricSnapshot(type: .standHours, value: 12, availability: .available),
+            dataSourceState: .connected
+        )
+        let withWorkout = HealthDashboardSnapshot(
+            steps: base.steps,
+            sleep: base.sleep,
+            workout: HealthMetricSnapshot(type: .workout, value: 60, availability: .available),
+            standOrActivity: base.standOrActivity,
+            dataSourceState: .connected
+        )
+
+        XCTAssertEqual(base.bodyScore, 81)
+        XCTAssertEqual(base.goalCompletionDisplayText, "81%")
+        XCTAssertEqual(base.statusTitle, "目标已完成大半")
+        XCTAssertEqual(base.verdictClauses, ["站立已达标，", "步数还差 4,816 步。"])
+        XCTAssertFalse(base.statusTitle.contains("今日"))
+        XCTAssertFalse(base.statusTitle.contains("状态不错"))
+        XCTAssertFalse(base.verdictText.contains("身体分"))
+
+        XCTAssertEqual(withWorkout.bodyScore, base.bodyScore)
+        XCTAssertEqual(withWorkout.statusTitle, base.statusTitle)
+        XCTAssertEqual(withWorkout.goalCompletionDisplayText, base.goalCompletionDisplayText)
+    }
+
+    func testRoundedFullScoreWithGapDoesNotClaimAllMet() {
+        // 步数 9,980 (0.998 * 30 = 29.94) + 睡眠 8 (45) + 站立 12 (25) = 99.94 -> 四舍五入 100，但步数仍差 20 步
+        let snapshot = makeRingSnapshot(steps: 9_980, sleep: 8, stand: 12)
+        XCTAssertEqual(snapshot.bodyScore, 100)
+        XCTAssertFalse(snapshot.areReliableGoalsMet)
+        XCTAssertTrue(snapshot.isRoundedFullWithGap)
+        XCTAssertEqual(snapshot.goalCompletionDisplayText, "<100%")
+        XCTAssertEqual(snapshot.goalCompletionAccessibilityValue, "接近百分之百")
+        XCTAssertEqual(snapshot.statusTitle, "接近目标")
+        XCTAssertEqual(snapshot.verdictText, "睡眠、站立已达标，步数还差 20 步。")
+    }
+
+    func testStandFallbackActivityParticipatesInGoalCompletion() {
+        let fallback = HealthDashboardSnapshot.standOrActivitySnapshot(
+            standHours: 0,
+            activeMinutes: 30,
+            standAvailability: .unsupported
+        )
+        let snapshot = HealthDashboardSnapshot(
+            steps: HealthMetricSnapshot(type: .steps, value: 10_000, availability: .available),
+            sleep: HealthMetricSnapshot(type: .sleep, value: 8, availability: .available),
+            workout: HealthMetricSnapshot(type: .workout, value: 0, availability: .noData),
+            standOrActivity: fallback,
+            dataSourceState: .connected
+        )
+        XCTAssertEqual(snapshot.standOrActivity.type, .activeMinutes)
+        XCTAssertEqual(snapshot.scoringRingCount, 3)
+        XCTAssertEqual(snapshot.scoringBadgeText, "按 3 项算")
+        XCTAssertEqual(snapshot.bodyScore, 100)
+        XCTAssertEqual(snapshot.statusTitle, "三项目标均已达成")
+        XCTAssertTrue(snapshot.verdictClauses.isEmpty)
     }
 
     /// 阅读动线（睡眠优先）：指标行为 睡眠→步数→运动→站立
@@ -192,7 +298,9 @@ final class HealthDashboardStateTests: XCTestCase {
 
     func testVerdictWhenAllRingMetricsMet() {
         let snapshot = makeRingSnapshot(steps: 10_000, sleep: 8, stand: 12)
-        XCTAssertEqual(snapshot.verdictText, "三环全部达标。")
+        XCTAssertEqual(snapshot.statusTitle, "三项目标均已达成")
+        XCTAssertTrue(snapshot.verdictClauses.isEmpty)
+        XCTAssertEqual(snapshot.verdictText, "")
     }
 
     func testGapTextFormats() {

@@ -8,7 +8,7 @@
 //  沉在编辑器卡片内、与卡片同底色（holoCardBackground）、圆角随卡片一体，
 //  仅以一条发丝线（holoDivider 0.5pt）与正文区分层。
 //  布局（2026-09-25 flomo 改版收敛）：左侧 5 个格式/插入工具（# @ 图片｜加粗 样式菜单，
-//  列表收进样式菜单），右侧 2 个动作——语音为次级灰图标，完成键（编辑=✔ / 新建=纸飞机）
+//  列表收进样式菜单），右侧 2 个动作——语音为次级灰图标，完成键（统一 ✔，语义为完成并保存）
 //  为横向胶囊、固定最右，是整条工具栏唯一的主操作（品牌橙只强调它）。
 //  「转为任务」移入右上「…」菜单与选中文字的系统菜单，不再争抢工具栏主位。
 //  宽度两档：常规屏工具钮 44pt 触控宽，375pt 极窄屏由 ViewThatFits 自动落紧凑档防溢出。
@@ -32,10 +32,8 @@ struct EditorFormatToolbar: View {
     var onScanText: () -> Void
     /// 「语音输入」：弹语音面板
     var onVoiceInput: () -> Void
-    /// 「完成」：收起编辑器（保存由自动保存链路兜底，这里只负责合上）
+    /// 「完成」：保存并收起编辑器
     var onDone: () -> Void
-    /// 新建会话显示纸飞机（记录下来），编辑会话显示 ✔；草稿落库转正后不换形
-    var isComposingSession: Bool
     /// 智能总结开关（长按语音按钮切换；绑定 AppStorage）
     @Binding var smartSummaryEnabled: Bool
     /// 光标处格式状态（B/样式入口高亮、颜色指示点）
@@ -244,22 +242,21 @@ struct EditorFormatToolbar: View {
         .accessibilityHint(String(localized: "长按可切换口述整理"))
     }
 
-    /// 完成/发送键：编辑会话 ✔ / 新建会话纸飞机。横向胶囊（宽约为高的 1.4 倍），
-    /// 容器宽、图形精——与语音圆形态区分开，占据工具栏最右（拇指热区）。
-    /// 点击只负责合上编辑器，保存由自动保存链路兜底。
+    /// 完成键：统一为 ✔（完成并保存），不再使用纸飞机避免误解为发送给他人或 AI。
     private func doneButton(pillSize: CGSize) -> some View {
         Button {
             HapticManager.light()
             onDone()
         } label: {
-            Image(systemName: isComposingSession ? "paperplane.fill" : "checkmark")
+            Image(systemName: "checkmark")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(.white)
                 .frame(width: pillSize.width, height: pillSize.height)
                 .background(Capsule().fill(Color.holoPrimary))
                 .frame(width: pillSize.width + 4, height: 44)
         }
-        .accessibilityLabel(isComposingSession ? String(localized: "记录") : String(localized: "完成"))
+        .accessibilityLabel(String(localized: "完成并保存"))
+        .accessibilityIdentifier("thought.editor.done")
     }
 
     // MARK: - 色板

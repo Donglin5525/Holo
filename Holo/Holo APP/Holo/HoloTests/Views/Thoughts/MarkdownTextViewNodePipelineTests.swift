@@ -1411,4 +1411,49 @@ final class MarkdownTextViewNodePipelineTests: XCTestCase {
         XCTAssertNil(MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "100 ~ 200", insertedChar: "~"))
         XCTAssertNil(MarkdownEditingRules.detectInlineTrigger(lineBeforeCaret: "```", insertedChar: "`"))
     }
+
+    @MainActor
+    func testTypingWithoutTaskMarksDoesNotRewriteSelectionOrEmitUnneededCaretRect() {
+        var boundText = "你好"
+        var triggerContext: EditorTriggerContext?
+        var selectedToken: HoloContentNode?
+        let textBinding = Binding(get: { boundText }, set: { boundText = $0 })
+        let coordinator = MarkdownTextView.Coordinator(
+            text: textBinding,
+            triggerContext: Binding(get: { triggerContext }, set: { triggerContext = $0 }),
+            selectedToken: Binding(get: { selectedToken }, set: { selectedToken = $0 })
+        )
+        var caretRectCallbacks = 0
+        var cursorActivityCallbacks = 0
+        var formatCallbacks = 0
+        coordinator.onCaretRectChange = { _ in caretRectCallbacks += 1 }
+        coordinator.onCursorActivity = { cursorActivityCallbacks += 1 }
+        coordinator.onFormatStateChange = { _ in formatCallbacks += 1 }
+
+        let textView = UITextView(frame: CGRect(x: 0, y: 0, width: 320, height: 120))
+        textView.attributedText = NSAttributedString(string: "你好", attributes: MarkdownTextView.baseAttributes)
+        textView.selectedRange = NSRange(location: 2, length: 0)
+        // 先完成初始化选区后再挂 delegate，避免初始化赋值本身计入回调次数
+        textView.delegate = coordinator
+
+        // 1. 普通正文变化：无任务标记时不应写 selectedRange 或产生冗余格式回调
+        coordinator.textViewDidChange(textView)
+        XCTAssertEqual(textView.selectedRange, NSRange(location: 2, length: 0))
+
+        // 2. 无 #/@ 触发时选区变化：不主动上报 caretRect，但触发轻量光标活动回调
+        // （设置 selectedRange 时 UITextView 会同步回调一次 delegate.textViewDidChangeSelection）
+        textView.selectedRange = NSRange(location: 1, length: 0)
+        XCTAssertEqual(caretRectCallbacks, 0, "非 #/@ 触发态不应强迫排版上报 caretRect")
+        XCTAssertEqual(cursorActivityCallbacks, 1)
+
+        // 3. 相同格式状态再次选区变化：不重复触发 formatState 回调
+        let formatCountAfterFirst = formatCallbacks
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        XCTAssertEqual(formatCallbacks, formatCountAfterFirst, "格式状态未变时不应重复发布")
+
+        // 4. 输入 # 进入触发态时：正常上报 caretRect 供候选面板吸附
+        textView.attributedText = NSAttributedString(string: "你好 #", attributes: MarkdownTextView.baseAttributes)
+        textView.selectedRange = NSRange(location: 4, length: 0)
+        XCTAssertEqual(caretRectCallbacks, 1, "触发 # 候选面板时必须上报 caretRect")
+    }
 }

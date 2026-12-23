@@ -27,7 +27,7 @@ extension TaskQuadrant {
         case .scheduleTime: return String(localized: "重要不紧急")
         case .batchHandle: return String(localized: "不重要但紧急")
         case .reviewLater: return String(localized: "不重要不紧急")
-        case .unclassified: return String(localized: "重要性或紧急性未判断")
+        case .unclassified: return String(localized: "重要性或紧急性未设置")
         }
     }
 
@@ -38,7 +38,7 @@ extension TaskQuadrant {
         case .scheduleTime: return String(localized: "安排时间做~")
         case .batchHandle: return String(localized: "顺手集中做~")
         case .reviewLater: return String(localized: "有空再做~")
-        case .unclassified: return String(localized: "待确认")
+        case .unclassified: return String(localized: "未分象限")
         }
     }
 
@@ -49,7 +49,7 @@ extension TaskQuadrant {
         case .scheduleTime: return String(localized: "给重要的事留一点时间\n点 ＋ 添加任务")
         case .batchHandle: return String(localized: "把零碎小事集中处理\n点 ＋ 添加任务")
         case .reviewLater: return String(localized: "暂时没有这类任务\n点 ＋ 添加任务")
-        case .unclassified: return String(localized: "没有待确认任务")
+        case .unclassified: return String(localized: "没有未分象限的任务了")
         }
     }
 
@@ -247,6 +247,7 @@ struct TaskQuadrantBoardView: View {
     let repository: TodoRepository
     let onOpenDetail: (UUID) -> Void
     let onCreateInQuadrant: (TaskQuadrant) -> Void
+    var onOpenSidebar: (() -> Void)? = nil
 
     @ObservedObject private var completionCoordinator = HoloTaskCompletionCoordinator.shared
 
@@ -257,13 +258,54 @@ struct TaskQuadrantBoardView: View {
     // MARK: - 2×2 格局
 
     private var grid: some View {
-        VStack(spacing: 6) {
+        let counts = model.quadrantCounts
+        let classifiedCount = TaskQuadrant.overviewOrder.reduce(0) { $0 + (counts[$1] ?? 0) }
+        return VStack(spacing: 6) {
+            if classifiedCount == 0 && model.unclassifiedCount > 0 {
+                unclassifiedOnlyBanner
+            }
             axisLabels
             cells
         }
         .padding(.horizontal, TaskQuadrantMetrics.pageInset)
         .padding(.top, 8)
         .padding(.bottom, 14)
+    }
+
+    /// 四格为空但仍有未分象限任务时的提示条：直接打开侧栏，避免误报全部完成
+    private var unclassifiedOnlyBanner: some View {
+        Button {
+            HapticManager.selection()
+            onOpenSidebar?()
+        } label: {
+            HStack(spacing: 8) {
+                Text(String(localized: "还有 \(model.unclassifiedCount) 件任务未分象限"))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.holoToolText)
+                    .monospacedDigit()
+                Spacer(minLength: 8)
+                HStack(spacing: 3) {
+                    Text(String(localized: "查看"))
+                        .font(.system(size: 12.5))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundColor(.holoToolTextSecondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                    .fill(Color.holoToolInset)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: HoloRadius.sm, style: .continuous)
+                    .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("quadrant.emptyWithUnclassifiedBanner")
     }
 
     /// 两条细轴标注（纯装饰，不参与命中）
@@ -546,7 +588,7 @@ struct TaskQuadrantSidebarOverlay: View {
     @ViewBuilder
     private var dropCapsule: some View {
         if dragContext.hoverSidebar {
-            capsuleText(String(localized: "移回待确认"))
+            capsuleText(String(localized: "移出象限"))
         } else if let target = dragContext.hoverTarget {
             capsuleText(String(localized: "归入「\(target.displayTitle)」"))
         }
@@ -636,7 +678,7 @@ private struct TaskQuadrantSidebarPanel: View {
     private var collapsedStrip: some View {
         VStack(spacing: 10) {
             Spacer(minLength: 24)
-            TaskQuadrantVerticalText(title: String(localized: "待确认"))
+            TaskQuadrantVerticalText(title: String(localized: "未分象限"))
                 .foregroundColor(TaskQuadrantPalette.handleText)
             Text(verbatim: "\(model.unclassifiedCount)")
                 .font(.system(size: 11, weight: .semibold))
@@ -773,24 +815,36 @@ private struct TaskQuadrantSidebarPanel: View {
 
     private var pendingSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("待确认")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(TaskQuadrantPalette.ink)
-                HoloCountBadge(count: model.unclassifiedCount)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 6)
+            Text(String(localized: "未分象限 · \(model.unclassifiedCount) 件"))
+                .font(.system(size: 15, weight: .semibold))
+                .monospacedDigit()
+                .foregroundColor(TaskQuadrantPalette.ink)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, members.isEmpty ? 6 : 4)
 
-            ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
-                if index > 0 {
-                    Rectangle()
-                        .fill(TaskQuadrantPalette.ink.opacity(0.06))
-                        .frame(height: 0.5)
+            if members.isEmpty {
+                Text(String(localized: "没有未分象限的任务了"))
+                    .font(.system(size: 12))
+                    .foregroundColor(TaskQuadrantPalette.inkSecondary)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            } else {
+                Text(String(localized: "这些任务已保存。选好重要性和紧急性后，就会进入对应象限。"))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(TaskQuadrantPalette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
+
+                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
+                    if index > 0 {
+                        Rectangle()
+                            .fill(TaskQuadrantPalette.ink.opacity(0.06))
+                            .frame(height: 0.5)
+                    }
+                    row(member)
                 }
-                row(member)
             }
         }
     }
@@ -1097,7 +1151,7 @@ struct TaskQuadrantRulesSheet: View {
                         .padding(.vertical, 10)
                     }
                     Divider()
-                    Text("重要性 P1 在重要侧，P2 / P3 在非重要侧。\n紧急性 P1 为紧急，P2 / P3 为非紧急。\n按日期自动折算：逾期、今天 / 明天 / 后天截止 → P1；3–7 天 → P2；更远或无截止 → P3。\n重要性或紧急性未判断的任务在待确认（点左上筛选行打开侧栏），长按拖到对应格归位；拖回侧栏即重置为待确认。")
+                    Text("重要性 P1 在重要侧，P2 / P3 在非重要侧。\n紧急性 P1 为紧急，P2 / P3 为非紧急。\n按日期自动折算：逾期、今天 / 明天 / 后天截止 → P1；3–7 天 → P2；更远或无截止 → P3。\n重要性或紧急性未设置的任务会保留在「未分象限」（点左上筛选行打开侧栏），长按拖到对应格归位；拖回侧栏会重置重要性和紧急性并移出象限。")
                         .font(.holoCaption)
                         .foregroundColor(.holoTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)

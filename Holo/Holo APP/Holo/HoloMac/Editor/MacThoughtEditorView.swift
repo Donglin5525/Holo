@@ -205,11 +205,13 @@ struct MacThoughtEditorView: View {
     private var isEditing: Bool { currentThoughtId != nil }
     private var isComposingSession: Bool { editingThoughtId == nil }
 
-    /// 是否有实质内容：文字非空或已有图片（纯图片想法同样合法）
+    /// 是否有实质内容：过滤空白、换行及零宽不可见字符后文字非空或已有图片（纯图片想法同样合法）
     private var hasContent: Bool {
-        // 找到第一个非空白字符即停，不再每次重绘都把整篇正文复制一遍去 trim
-        let hasText = content.unicodeScalars.contains {
-            !CharacterSet.whitespacesAndNewlines.contains($0)
+        // 找到第一个非空白/非零宽字符即停，不再每次重绘都把整篇正文复制一遍去 trim
+        let hasText = content.unicodeScalars.contains { scalar in
+            !CharacterSet.whitespacesAndNewlines.contains(scalar)
+                && scalar != "\u{200B}"
+                && scalar != "\u{FEFF}"
         }
         return hasText || !pendingImageItems.isEmpty || !editingAttachments.isEmpty
     }
@@ -261,6 +263,13 @@ struct MacThoughtEditorView: View {
             guard !didDeleteCurrentThought, !skipPersistOnDisappear else { return }
             if isCompactCard, editingThoughtId == nil {
                 saveCompactNewDraftSnapshot()
+                return
+            }
+            if editingThoughtId == nil, !hasContent, !isUploadingPendingImages, let ownedDraftId = draftThoughtId {
+                try? thoughtRepository.delete(ownedDraftId)
+                let sid = sessionId
+                Task { await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid) }
+                NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
                 return
             }
             let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)
@@ -962,6 +971,10 @@ struct MacThoughtEditorView: View {
         // 无文字且无图片
         if !hasContent {
             guard !isUploadingPendingImages else { return .nothingToSave }
+            // 新建会话中途曾自动保存创建草稿、后来被删空：不覆盖写空正文
+            if editingThoughtId == nil, draftThoughtId != nil {
+                return .nothingToSave
+            }
             if let thoughtId = currentThoughtId {
                 // 清空已落库想法是合法编辑：落库空正文，不硬删除
                 do {
@@ -1211,6 +1224,24 @@ struct MacThoughtEditorView: View {
         if !pendingImageItems.isEmpty {
             finishAfterUploadCompletes = true
             startPendingImageUpload()
+            return
+        }
+        if editingThoughtId == nil, !hasContent, !isUploadingPendingImages {
+            if let ownedDraftId = draftThoughtId {
+                try? thoughtRepository.delete(ownedDraftId)
+                didDeleteCurrentThought = true
+                didCreateThoughtInSession = false
+                let sid = sessionId
+                Task { await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid) }
+                NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
+                onDeleteThought?(ownedDraftId)
+                onSave?()
+            } else {
+                skipPersistOnDisappear = true
+                let sid = sessionId
+                Task { await ThoughtEditorRecoveryStore.shared.clear(sessionId: sid) }
+            }
+            closeEditor()
             return
         }
         let outcome = persistContent(shouldDismiss: false, notifyDataChange: true)

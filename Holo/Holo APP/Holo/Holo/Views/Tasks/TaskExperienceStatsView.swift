@@ -127,7 +127,7 @@ struct TaskExperienceStatsView: View {
                     periodBar(analytics)
                     overviewCard(analytics)
                     // Mac 宽窗口：卡片两列并排（窄于 880pt 自动退回单栏）
-                    HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+                    HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
                         VStack(spacing: HoloSpacing.lg) {
                             trendCard(analytics)
                             if analytics.completedCount == 0 {
@@ -150,6 +150,28 @@ struct TaskExperienceStatsView: View {
                     #else
                     periodBar(analytics)
                     overviewCard(analytics)
+                    if HoloAdaptiveLayout.isPadDevice {
+                        // iPad 宽屏：卡片两列并排（窄于 880pt 自动退回单栏，堆叠顺序与手机一致）
+                        HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
+                            VStack(spacing: HoloSpacing.lg) {
+                                trendCard(analytics)
+                                heatCard(analytics)
+                                if analytics.completedCount == 0 {
+                                    completedEmptyCard
+                                } else {
+                                    hourCard(analytics)
+                                    listBreakdownCard(analytics)
+                                }
+                            }
+                        } right: {
+                            VStack(spacing: HoloSpacing.lg) {
+                                if analytics.completedCount != 0 {
+                                    matterCard(analytics)
+                                }
+                                todayPlanCard(startingOn: analytics.start)
+                            }
+                        }
+                    } else {
                     trendCard(analytics)
                     heatCard(analytics)
                     if analytics.completedCount == 0 {
@@ -161,6 +183,7 @@ struct TaskExperienceStatsView: View {
                         matterCard(analytics)
                     }
                     todayPlanCard(startingOn: analytics.start)
+                    }
                     attentionCard(analytics)
                     #endif
                     footnotes(analytics)
@@ -177,7 +200,8 @@ struct TaskExperienceStatsView: View {
             .holoDashboardColumn()
             #else
             .padding(.bottom, 100)
-            .holoContentColumn(paintsBackground: false)
+            // iPad 用宽内容栏（卡片两列要放得下）；手机仍是 720 阅读栏
+            .holoDashboardColumn(paintsBackground: false)
             #endif
 
             // 右下浮动「新增」让位：expanded 宽无底部栏时浮钮整体更高，末卡需额外 96pt 才不被压住
@@ -918,7 +942,7 @@ struct TaskExperienceStatsView: View {
                 activeSheet = .drilldown(.attentionUnscheduled)
             }
             attentionRow(
-                title: String(localized: "待确认"),
+                title: String(localized: "未分象限"),
                 count: analytics.attention.unclassifiedIDs.count,
                 action: String(localized: "查看列表")
             ) {

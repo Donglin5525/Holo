@@ -148,7 +148,27 @@ final class TaskQuadrantResolverTests: XCTestCase {
     func test_紧急未判断_无紧急分_解释明示未判断() {
         XCTAssertNil(TaskQuadrantResolver.urgencyScore(importance: .p1, mode: .unknown, effectiveDue: nil, now: now, calendar: calendar))
         let explanation = TaskQuadrantResolver.urgencyExplanation(mode: .unknown, effectiveDue: nil, now: now, calendar: calendar)
-        XCTAssertTrue(explanation.contains("未判断"), "未判断解释应明示：\(explanation)")
+        XCTAssertTrue(explanation.contains("未设置"), "未设置解释应明示：\(explanation)")
+        XCTAssertTrue(explanation.contains("未分象限"), "未分象限解释应明示：\(explanation)")
+        XCTAssertEqual(TaskQuadrant.unclassified.displayTitle, "未分象限")
+        XCTAssertEqual(TaskImportance.unknown.displayTitle, "未设置")
+        XCTAssertEqual(TaskUrgencyMode.unknown.displayTitle, "未设置")
+    }
+
+    func test_双未知_归未分象限且无紧急分() {
+        XCTAssertEqual(
+            TaskQuadrantResolver.quadrant(
+                importance: .unknown, mode: .unknown,
+                effectiveDue: nil, now: now, calendar: calendar
+            ),
+            .unclassified
+        )
+        XCTAssertNil(
+            TaskQuadrantResolver.urgencyScore(
+                importance: .unknown, mode: .unknown,
+                effectiveDue: nil, now: now, calendar: calendar
+            )
+        )
     }
 
     func test_两轴都已判断_新建分段四组合入对应格() {

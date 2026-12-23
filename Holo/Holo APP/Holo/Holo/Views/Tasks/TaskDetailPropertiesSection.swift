@@ -141,9 +141,9 @@ struct TaskDetailPropertiesSection: View {
                     Spacer(minLength: 8)
 
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(quadrantPrimaryText)
-                            .font(.system(size: 14.5, weight: classificationImportance == .unknown ? .regular : .medium))
-                            .foregroundStyle(classificationImportance == .unknown ? Color.holoToolTextSecondary : Color.holoToolText)
+                        Text(resolvedQuadrant.displayTitle)
+                            .font(.system(size: 14.5, weight: resolvedQuadrant == .unclassified ? .regular : .medium))
+                            .foregroundStyle(resolvedQuadrant == .unclassified ? Color.holoToolTextSecondary : Color.holoToolText)
                             .lineLimit(1)
 
                         if let detail = classificationDetailText {
@@ -284,7 +284,7 @@ struct TaskDetailPropertiesSection: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private var quadrantPrimaryText: String {
+    private var resolvedQuadrant: TaskQuadrant {
         let effectiveDue = TodoTaskDatePolicy.effectiveDueDate(
             dueDate: hasDueDate ? dueDate : nil,
             isAllDay: !hasTime && !hasPlannedRange
@@ -295,11 +295,11 @@ struct TaskDetailPropertiesSection: View {
             effectiveDue: effectiveDue,
             now: Date(),
             calendar: TaskAnalyticsPeriod.makeCalendar()
-        ).displayTitle
+        )
     }
 
     private var classificationDetailText: String? {
-        guard classificationImportance != .unknown else { return nil }
+        guard resolvedQuadrant != .unclassified else { return nil }
         let effectiveDue = TodoTaskDatePolicy.effectiveDueDate(
             dueDate: hasDueDate ? dueDate : nil,
             isAllDay: !hasTime && !hasPlannedRange

@@ -235,8 +235,8 @@ struct TaskClassificationLeverEditor: View {
             HStack(alignment: .top, spacing: HoloSpacing.lg) {
                 TaskPriorityLever(
                     title: String(localized: "重要吗"),
-                    chipTitle: "？",
-                    chipAccessibilityLabel: String(localized: "暂不判断，收进待确认"),
+                    chipTitle: String(localized: "未设置"),
+                    chipAccessibilityLabel: String(localized: "暂不设置重要性，保留在未分象限"),
                     chipActive: importance == .unknown,
                     onChipTap: { importance = .unknown },
                     selectedIndex: Binding(
@@ -252,10 +252,10 @@ struct TaskClassificationLeverEditor: View {
                 TaskPriorityLever(
                     title: String(localized: "有多急"),
                     chipTitle: urgencyMode == .unknown
-                        ? String(localized: "未判断")
+                        ? String(localized: "未设置")
                         : String(localized: "自动"),
                     chipAccessibilityLabel: urgencyMode == .unknown
-                        ? String(localized: "紧急度未判断，收进待确认")
+                        ? String(localized: "紧急性未设置，保留在未分象限")
                         : String(localized: "按截止日期自动折算"),
                     chipActive: !urgencyMode.isManual,
                     onChipTap: {
@@ -310,7 +310,7 @@ struct TaskClassificationLeverEditor: View {
                 }
                 .animation(HoloAnimation.quick, value: score)
             } else {
-                Text(String(localized: "紧急分 — · 先判断重要性"))
+                Text(String(localized: "紧急分 — · 设置重要性和紧急性后计算"))
                     .font(.holoTinyLabel)
                     .foregroundColor(.holoTextSecondary)
             }

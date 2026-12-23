@@ -452,6 +452,91 @@ final class ThoughtGestureGateUITests: XCTestCase {
             anyElement(labelContains: ["复制文字"]).waitForExistence(timeout: 5),
             "「…」菜单应含「复制文字」")
     }
+
+    // MARK: - C3 P0 验收：新建返回箭头、完成勾、轻保存状态与放弃本次记录确认流程
+
+    func test_c_editorSaveStatusAndDiscardConfirmFlow() throws {
+        _ = openThoughtModule()
+
+        let fab = button(labelContains: ["新增想法"])
+        XCTAssertTrue(fab.waitForExistence(timeout: 8), "新增想法入口应存在")
+        fab.tap()
+
+        // 1. 左上返回箭头 + 右下完成勾
+        let backButton = app.buttons["thought.editor.back"].firstMatch
+        XCTAssertTrue(backButton.waitForExistence(timeout: 8), "左上应显示保存并返回按钮")
+        XCTAssertEqual(backButton.label, "保存并返回")
+
+        let doneButton = app.buttons["thought.editor.done"].firstMatch
+        XCTAssertTrue(doneButton.waitForExistence(timeout: 8), "右下应显示完成并保存按钮")
+        XCTAssertEqual(doneButton.label, "完成并保存")
+
+        // 2. 输入测试内容并等待自动保存（iOS 26 模拟器上新建编辑器自动聚焦，若 textViews.firstMatch 命中背景非可点节点，直接用坐标点击正文框）
+        let token = "放弃验收-\(UUID().uuidString.prefix(6))"
+        let textView = app.textViews.allElementsBoundByIndex.first(where: { $0.isHittable }) ?? app.textViews.firstMatch
+        XCTAssertTrue(textView.waitForExistence(timeout: 5), "正文输入框应存在")
+        if textView.isHittable {
+            textView.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.25)).tap()
+        }
+        sleep(1)
+        app.typeText(token)
+        sleep(3)
+
+        let savedShot = XCTAttachment(screenshot: app.screenshot())
+        savedShot.name = "C-editor-autosave-status"
+        savedShot.lifetime = .keepAlways
+        add(savedShot)
+
+        // 3. 点右上「更多操作」→「放弃本次记录」→ 底锚定确认卡
+        // （注意：背后列表页也有「更多操作」按钮，这里必须限定在编辑器导航栏内）
+        let moreButton = app.navigationBars.buttons["更多操作"].firstMatch
+        XCTAssertTrue(moreButton.waitForExistence(timeout: 5), "右上更多操作菜单应存在")
+        moreButton.tap()
+
+        let discardMenuItem = app.buttons["thought.editor.discard"].firstMatch
+        let discardFallback = app.buttons["放弃本次记录"].firstMatch
+        let discardTarget = discardMenuItem.waitForExistence(timeout: 4) ? discardMenuItem : discardFallback
+        XCTAssertTrue(discardTarget.waitForExistence(timeout: 4), "新建有内容会话菜单应出现放弃本次记录")
+        discardTarget.tap()
+
+        let confirmTitle = app.staticTexts["放弃这次记录？"].firstMatch
+        XCTAssertTrue(confirmTitle.waitForExistence(timeout: 5), "应弹出放弃这次记录底锚定确认卡")
+
+        let confirmShot = XCTAttachment(screenshot: app.screenshot())
+        confirmShot.name = "C-editor-discard-confirm"
+        confirmShot.lifetime = .keepAlways
+        add(confirmShot)
+
+        // 4. 点「继续编辑」取消放弃，应留在编辑器
+        let continueBtn = app.buttons["继续编辑"].firstMatch
+        XCTAssertTrue(continueBtn.waitForExistence(timeout: 4), "确认卡应有继续编辑按钮")
+        continueBtn.tap()
+        sleep(1)
+        XCTAssertTrue(backButton.exists, "取消放弃后应留在编辑器")
+
+        // 5. 再次点击放弃并确认「放弃记录」
+        moreButton.tap()
+        let discardAgain = discardMenuItem.waitForExistence(timeout: 4) ? discardMenuItem : discardFallback
+        XCTAssertTrue(discardAgain.waitForExistence(timeout: 4))
+        discardAgain.tap()
+
+        let confirmDiscardBtn = app.buttons["放弃记录"].firstMatch
+        XCTAssertTrue(confirmDiscardBtn.waitForExistence(timeout: 5), "确认卡应有放弃记录按钮")
+        confirmDiscardBtn.tap()
+
+        let closed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: backButton
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 8), .completed, "确认放弃后应关闭编辑器")
+        sleep(1)
+        XCTAssertFalse(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", token)).firstMatch.exists,
+            "放弃后的新记录不应出现在列表中"
+        )
+    }
 }
 
 // MARK: - V2 视觉迁移的真实入口回归
