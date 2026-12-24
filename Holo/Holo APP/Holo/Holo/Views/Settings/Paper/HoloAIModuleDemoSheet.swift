@@ -206,7 +206,7 @@ struct HoloAIModuleDemoSheet: View {
             HoloFootnote(text: String(localized: "周/月回放提醒统一在「设置 → 通知设置」中管理。"))
         case .finance:
             if let onOpenCategoryMappings {
-                Button(String(localized: "查看 AI 分类记忆 ›"), action: onOpenCategoryMappings)
+                Button(String(localized: "查看 AI 记账记忆 ›"), action: onOpenCategoryMappings)
                     .buttonStyle(.holoTextLink)
             }
         case .capture:

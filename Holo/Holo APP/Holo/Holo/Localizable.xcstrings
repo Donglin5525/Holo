@@ -3658,6 +3658,16 @@
         }
       }
     },
+    "%lld 个别名" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld aliases"
+          }
+        }
+      }
+    },
     "%lld 个单独" : {
       "localizations" : {
         "en" : {
@@ -4939,6 +4949,16 @@
         }
       }
     },
+    "%lld 组 · %lld 条别名" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld groups · %2$lld aliases"
+          }
+        }
+      }
+    },
     "%lld 账户" : {
       "localizations" : {
         "en" : {
@@ -5527,6 +5547,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "+ Group"
+          }
+        }
+      }
+    },
+    "+ 别名" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ Alias"
           }
         }
       }
@@ -7444,6 +7474,16 @@
         }
       }
     },
+    "AI 根据你的确认记录分类规则与同款商品别名，下次自动匹配并合并统计" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Holo saves confirmed category rules and same-item aliases to auto-match and combine stats next time."
+          }
+        }
+      }
+    },
     "AI 正在分析中..." : {
       "localizations" : {
         "en" : {
@@ -7598,6 +7638,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "AI Memory Span"
+          }
+        }
+      }
+    },
+    "AI 记账记忆" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI Bookkeeping Memory"
           }
         }
       }
@@ -15597,6 +15647,16 @@
         }
       }
     },
+    "交易名称命中关键词时优先自动归类；点击进入编辑或长按删除。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keyword matches apply first. Tap to edit or press and hold to delete."
+          }
+        }
+      }
+    },
     "交易明细" : {
       "localizations" : {
         "en" : {
@@ -16085,6 +16145,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clear transaction records only"
+          }
+        }
+      }
+    },
+    "仅清空分类映射" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Categories Only"
+          }
+        }
+      }
+    },
+    "仅清空分类映射？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear categories only?"
+          }
+        }
+      }
+    },
+    "仅清空同款商品" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Same Items Only"
+          }
+        }
+      }
+    },
+    "仅清空同款商品？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear same items only?"
           }
         }
       }
@@ -18400,6 +18500,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Start with a small thing."
+          }
+        }
+      }
+    },
+    "从交易记录重建" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rebuild from History"
           }
         }
       }
@@ -21204,6 +21314,16 @@
         }
       }
     },
+    "例如：MM鲜牛奶" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "e.g., MM Fresh Milk"
+          }
+        }
+      }
+    },
     "例如：东京旅行、装修" : {
       "localizations" : {
         "en" : {
@@ -21221,6 +21341,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "e.g., Xiaoman"
+          }
+        }
+      }
+    },
+    "例如：山姆巴氏鲜奶" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "e.g., Sam's Fresh Milk"
           }
         }
       }
@@ -21497,6 +21627,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "After saving, each day with a past value entry will be marked as completed. Values are kept and you can switch back anytime."
+          }
+        }
+      }
+    },
+    "保存后，新写法将并入该词条合并算频次、比价与补货。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once saved, the alias merges into this entry for frequency, price, and restock stats."
           }
         }
       }
@@ -24763,6 +24903,26 @@
         }
       }
     },
+    "共 %lld 条分类映射 · 已随 iCloud 同步；清空不影响同款商品。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld category rules · Synced via iCloud; clearing keeps same-item aliases."
+          }
+        }
+      }
+    },
+    "共 %lld 条分类映射（含 %lld 条包含匹配） · 已随 iCloud 同步；清空不影响同款商品。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld category rules (%2$lld pattern matches) · Synced via iCloud; clearing keeps same-item aliases."
+          }
+        }
+      }
+    },
     "共 %lld 条映射 · 已随 iCloud 同步" : {
       "localizations" : {
         "en" : {
@@ -27161,6 +27321,16 @@
         }
       }
     },
+    "分类映射" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Categories"
+          }
+        }
+      }
+    },
     "分类构成" : {
       "localizations" : {
         "en" : {
@@ -28820,6 +28990,26 @@
         }
       }
     },
+    "删除这条规则" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Rule"
+          }
+        }
+      }
+    },
+    "删除这条规则？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this rule?"
+          }
+        }
+      }
+    },
     "删除这条记录" : {
       "localizations" : {
         "en" : {
@@ -29947,6 +30137,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modifications involving success criteria, total amount, or deadline require prior confirmation via the checkbox above."
+          }
+        }
+      }
+    },
+    "包含规则" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pattern Rules"
           }
         }
       }
@@ -32716,6 +32916,26 @@
         }
       }
     },
+    "只清空全部同款商品词条（共 %lld 条别名），你的分类映射规则会完整保留。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only clears %lld same-item aliases. Your category rules will be kept."
+          }
+        }
+      }
+    },
+    "只清空分类映射规则（共 %lld 条），你的同款商品词条会完整保留。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only clears %lld category rules. Your same-item entries will be kept."
+          }
+        }
+      }
+    },
     "只用于生成这一次的起头草稿，不修改原任务标题。" : {
       "localizations" : {
         "en" : {
@@ -33306,6 +33526,16 @@
         }
       }
     },
+    "合并为同款商品" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge as Same Item"
+          }
+        }
+      }
+    },
     "合并到…" : {
       "localizations" : {
         "en" : {
@@ -33516,6 +33746,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Side-by-Side Comparison of Same-Day Life Records"
+          }
+        }
+      }
+    },
+    "同款商品" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same Items"
+          }
+        }
+      }
+    },
+    "同款商品词条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same-Item Entries"
           }
         }
       }
@@ -33769,6 +34019,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Similar thoughts auto-cluster into topics over time; you can also create topics in Thought Settings."
+          }
+        }
+      }
+    },
+    "同词条下的写法会自动合并算频次、比价与补货周期。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Names under the same entry are combined for frequency, price checks, and restock timing."
           }
         }
       }
@@ -35915,6 +36175,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In which account did net increase occur?"
+          }
+        }
+      }
+    },
+    "在对话里说「山姆鲜奶和 MM鲜牛奶是同一款」会自动记在这里，也可手动添加。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tell Holo in chat when two receipt names refer to the same item, or add one manually."
           }
         }
       }
@@ -39572,6 +39842,16 @@
         }
       }
     },
+    "对话记住" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From chat"
+          }
+        }
+      }
+    },
     "对话页顶部保持安静" : {
       "localizations" : {
         "en" : {
@@ -40401,6 +40681,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Little joys are quietly accumulating"
+          }
+        }
+      }
+    },
+    "小票上的其他写法（别名）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other Receipt Name (Alias)"
           }
         }
       }
@@ -45811,6 +46101,16 @@
         }
       }
     },
+    "已输入的规则还没有保存。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your rule changes haven't been saved yet."
+          }
+        }
+      }
+    },
     "已达到 %@" : {
       "localizations" : {
         "en" : {
@@ -46403,6 +46703,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Read"
+          }
+        }
+      }
+    },
+    "已随 iCloud 同步；清空操作不影响分类映射规则。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synced via iCloud. Clearing does not affect category rules."
           }
         }
       }
@@ -48134,6 +48444,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move to “%@”"
+          }
+        }
+      }
+    },
+    "归到某个分类" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Map to Category"
           }
         }
       }
@@ -52917,6 +53237,16 @@
         }
       }
     },
+    "手动添加" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual"
+          }
+        }
+      }
+    },
     "手动触发，只读不改数据" : {
       "localizations" : {
         "en" : {
@@ -55865,6 +56195,16 @@
         }
       }
     },
+    "换个关键词试试。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try another keyword."
+          }
+        }
+      }
+    },
     "换个关键词，或清空搜索看看全部" : {
       "localizations" : {
         "en" : {
@@ -55901,6 +56241,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Try another filter—or clear filters to see all"
+          }
+        }
+      }
+    },
+    "换个词试试，或点击右上角新增。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try another keyword, or tap + to add one."
           }
         }
       }
@@ -56980,6 +57330,16 @@
         }
       }
     },
+    "搜索「%@」· 共 %lld 条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search “%1$@” · %2$lld results"
+          }
+        }
+      }
+    },
     "搜索中..." : {
       "localizations" : {
         "en" : {
@@ -57101,6 +57461,26 @@
         }
       }
     },
+    "搜索商户关键词或分类" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search merchant keywords or categories"
+          }
+        }
+      }
+    },
+    "搜索商户名、关键词或分类" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search merchant, keyword, or category"
+          }
+        }
+      }
+    },
     "搜索想法..." : {
       "localizations" : {
         "en" : {
@@ -57167,6 +57547,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search source"
+          }
+        }
+      }
+    },
+    "搜索标准商品或别名写法" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search standard items or aliases"
           }
         }
       }
@@ -59043,6 +59433,16 @@
         }
       }
     },
+    "放弃未保存的内容？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard unsaved changes?"
+          }
+        }
+      }
+    },
     "放弃未保存的转账？" : {
       "localizations" : {
         "en" : {
@@ -60541,6 +60941,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New Action"
+          }
+        }
+      }
+    },
+    "新建记忆" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Memory"
+          }
+        }
+      }
+    },
+    "新建记账记忆" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Bookkeeping Memory"
           }
         }
       }
@@ -67524,12 +67944,32 @@
         }
       }
     },
+    "未找到匹配的分类规则" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching category rules"
+          }
+        }
+      }
+    },
     "未找到匹配的历史账单" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No matching historical bill found."
+          }
+        }
+      }
+    },
+    "未找到匹配的同款商品" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching item aliases"
           }
         }
       }
@@ -70339,6 +70779,16 @@
         }
       }
     },
+    "查看 AI 记账记忆 ›" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View AI Bookkeeping Memory ›"
+          }
+        }
+      }
+    },
     "查看 HoloAI 为你规划的长期目标" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -71330,6 +71780,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Standard"
+          }
+        }
+      }
+    },
+    "标准商品名称" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard Item Name"
           }
         }
       }
@@ -77347,6 +77807,16 @@
         }
       }
     },
+    "添加同款商品" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Item Alias"
+          }
+        }
+      }
+    },
     "添加固定支出" : {
       "localizations" : {
         "en" : {
@@ -79812,6 +80282,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Generation timed out. Check your network and try again."
+          }
+        }
+      }
+    },
+    "生效效果：看到「%@」时，自动并入「%@」一起统计。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effect: “%1$@” will be merged into “%2$@” for tracking."
           }
         }
       }
@@ -83651,12 +84131,52 @@
         }
       }
     },
+    "移除「%@」？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove “%@”?"
+          }
+        }
+      }
+    },
     "移除会同步到你的其他设备，之后仍可重新上传。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Removing syncs to your other devices; you can re-upload anytime after."
+          }
+        }
+      }
+    },
+    "移除别名 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove alias %@"
+          }
+        }
+      }
+    },
+    "移除后，它不再自动合并到「%@」，其余别名不受影响。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will no longer merge into “%@”. Other aliases stay intact."
+          }
+        }
+      }
+    },
+    "移除后，该写法不再自动合并统计。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This name will no longer be merged automatically."
           }
         }
       }
@@ -83813,6 +84333,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove plan time"
+          }
+        }
+      }
+    },
+    "移除这条别名？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove this alias?"
           }
         }
       }
@@ -85075,6 +85605,16 @@
         }
       }
     },
+    "筛选「%@」· 共 %lld 条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtered “%1$@” · %2$lld rules"
+          }
+        }
+      }
+    },
     "筛选条件" : {
       "localizations" : {
         "en" : {
@@ -85907,6 +86447,16 @@
         }
       }
     },
+    "纠正 AI 分类或重复手动记账时会自动沉淀，也可手动添加匹配规则。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corrections and repeated manual entries are learned automatically. You can also add rules manually."
+          }
+        }
+      }
+    },
     "纠正 AI 分类或重复手动记账时会自动沉淀；\n也可以直接手动添加「包含关键词」规则。" : {
       "localizations" : {
         "en" : {
@@ -86627,6 +87177,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Provide 3 action suggestions"
+          }
+        }
+      }
+    },
+    "给「%@」加别名" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Alias to “%@”"
           }
         }
       }
@@ -90984,6 +91544,16 @@
         }
       }
     },
+    "记住商户分类规则与小票同款商品" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remembers merchant category rules and receipt item aliases"
+          }
+        }
+      }
+    },
     "记住普通的一天" : {
       "localizations" : {
         "en" : {
@@ -93002,6 +93572,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Try different keywords: words in your questions and conclusions are searchable."
+          }
+        }
+      }
+    },
+    "试试清空搜索词或切换上方分类筛选。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try clearing your search or choosing another category filter."
           }
         }
       }
@@ -99758,6 +100338,16 @@
         }
       }
     },
+    "还没有同款商品归并" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No same-item aliases yet"
+          }
+        }
+      }
+    },
     "还没有安排今天的任务" : {
       "localizations" : {
         "en" : {
@@ -106358,6 +106948,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reset Current Acceptance Quota"
+          }
+        }
+      }
+    },
+    "重置筛选" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset Filters"
           }
         }
       }

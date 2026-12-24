@@ -313,11 +313,11 @@ struct AISettingsView: View {
                         .frame(width: 28)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(String(localized: "AI 分类记忆"))
+                        Text(String(localized: "AI 记账记忆"))
                             .font(.holoBody)
                             .foregroundColor(.holoTextPrimary)
 
-                        Text(String(localized: "记住你改过的商品与分类对应关系"))
+                        Text(String(localized: "记住商户分类规则与小票同款商品"))
                             .font(.system(size: 12))
                             .foregroundColor(.holoTextSecondary)
                     }
@@ -325,6 +325,7 @@ struct AISettingsView: View {
                     Spacer()
 
                     let count = CategoryLearnedMapping.totalRuleCount()
+                        + ReceiptAIUserPreferenceStore.shared.totalAliasCount()
                     if count > 0 {
                         Text("\(count)")
                             .font(.system(size: 10, weight: .medium))
@@ -339,7 +340,7 @@ struct AISettingsView: View {
         } header: {
             Text("学习数据")
         } footer: {
-            Text("AI 根据你的确认自动记录分类映射，下次遇到相同分类时自动匹配")
+            Text("AI 根据你的确认记录分类规则与同款商品别名，下次自动匹配并合并统计")
                 .font(.caption)
                 .foregroundColor(.holoTextSecondary)
         }

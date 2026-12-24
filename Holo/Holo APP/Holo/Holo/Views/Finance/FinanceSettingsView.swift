@@ -268,12 +268,12 @@ private extension FinanceSettingsView {
             HoloSettingsDivider()
 
             NavigationLink {
-                CategoryLearnedMappingView()
+                CategoryLearnedMappingView(bottomBarInset: moduleTabBarInset)
             } label: {
                 HoloSettingsRow(
                     icon: "arrow.triangle.2.circlepath",
-                    title: String(localized: "AI 分类记忆"),
-                    subtitle: String(localized: "记住你改过的商品与分类对应关系")
+                    title: String(localized: "AI 记账记忆"),
+                    subtitle: String(localized: "记住商户分类规则与小票同款商品")
                 ) {
                     HStack(spacing: HoloSpacing.xs) {
                         if learnedMappingCount > 0 {
@@ -289,6 +289,7 @@ private extension FinanceSettingsView {
             .buttonStyle(.plain)
             .onAppear {
                 learnedMappingCount = CategoryLearnedMapping.totalRuleCount()
+                    + ReceiptAIUserPreferenceStore.shared.totalAliasCount()
             }
         }
     }
