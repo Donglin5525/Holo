@@ -50,6 +50,7 @@ const MUST_ALIGN = [
   ["thoughtSemanticRelateV3", "thought_semantic_relate_v3"],
   ["thoughtCategoryBrief", "thought_category_brief_v1"],
   ["thoughtTopicName", "thought_topic_name_v1"],
+  ["thoughtVoiceSummary", "thought_voice_summary"],
   // 2026-12-22 独立复审 P1-2：回放提示词双端统一为 v12（健康汇总 = overview + moduleHint=health）
   ["memoryInsightGeneration", "memory_insight_generation"],
 ];
@@ -98,6 +99,7 @@ test("有意的已知不对齐必须在登记表里（未登记的不对齐 = �
     thoughtSemanticRelate: "thought_semantic_relate_v1", thoughtSemanticRelateV2: "thought_semantic_relate_v2",
     thoughtSemanticRelateV3: "thought_semantic_relate_v3", thoughtCategoryBrief: "thought_category_brief_v1",
     thoughtTopicName: "thought_topic_name_v1", memoryInsightGeneration: "memory_insight_generation",
+    thoughtVoiceSummary: "thought_voice_summary",
     discoveryInsightV2: "discovery_insight_v2",
   };
   assert.ok(swiftTypesInTemplates.includes("thoughtSemanticRelateV2"), "应能从 iOS 源码抽到模板列表");

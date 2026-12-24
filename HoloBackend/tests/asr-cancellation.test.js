@@ -177,3 +177,143 @@ test("真实路由：客户端断开 → 取消信号传到供应商、额度预
   const after = database.db.prepare("SELECT COUNT(*) AS c FROM quota_action_ledger").get().c;
   assert.equal(after, 0, "客户端取消：预留释放，不扣额度");
 });
+
+// HTTP 非实时高精度路径（qwen3-asr-flash）：裸 PCM 自动补 WAV 头、contextHint 透传、enable_lid/enable_itn、取消与超时。
+async function startFakeDashScopeHttp({ delayMs = 0, status = 200, transcript = "Holo 和 Typeless 合成转写" } = {}) {
+  const received = [];
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      try {
+        received.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        received.push(null);
+      }
+      const send = () => {
+        if (res.writableEnded) return;
+        res.writeHead(status, { "content-type": "application/json" });
+        if (status >= 400) {
+          res.end(JSON.stringify({ message: "synthetic error" }));
+        } else {
+          res.end(JSON.stringify({
+            output: {
+              choices: [{
+                message: { content: [{ text: transcript }] },
+              }],
+            },
+          }));
+        }
+      };
+      if (delayMs > 0) {
+        const timer = setTimeout(send, delayMs);
+        res.on("close", () => clearTimeout(timer));
+      } else {
+        send();
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  return {
+    url: `http://127.0.0.1:${port}/gen`,
+    received,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+test("HTTP 高精度 ASR：裸 PCM 自动补 WAV 头、透传 contextHint 与自动语种/ITN 参数", async () => {
+  const upstream = await startFakeDashScopeHttp();
+  try {
+    const provider = createDashScopeAsrProvider({
+      dashscopeApiKey: "synthetic-key",
+      dashscopeHttpURL: upstream.url,
+      model: "qwen3-asr-flash",
+      sampleRate: 16000,
+      language: "zh",
+      autoLanguage: true,
+      enableItn: true,
+    });
+    const result = await provider.transcribe({
+      audio: AUDIO,
+      fileName: "raw.wav",
+      mimeType: "audio/wav",
+      locale: "zh-CN",
+      contextHint: "  Holo, Typeless  ",
+    });
+    assert.equal(result.text, "Holo 和 Typeless 合成转写");
+    assert.equal(upstream.received.length, 1);
+    const body = upstream.received[0];
+    assert.equal(body.model, "qwen3-asr-flash");
+    assert.deepEqual(body.parameters.asr_options, { enable_itn: true, enable_lid: true });
+    assert.equal(body.input.messages[0].role, "system");
+    assert.equal(body.input.messages[0].content[0].text, "Holo, Typeless");
+    const dataUri = body.input.messages[1].content[0].audio;
+    assert.ok(dataUri.startsWith("data:audio/wav;base64,"));
+    const decoded = Buffer.from(dataUri.slice("data:audio/wav;base64,".length), "base64");
+    assert.equal(decoded.subarray(0, 4).toString("ascii"), "RIFF");
+    assert.equal(decoded.subarray(8, 12).toString("ascii"), "WAVE");
+    assert.equal(decoded.byteLength, AUDIO.byteLength + 44);
+  } finally {
+    await upstream.close();
+  }
+});
+
+test("HTTP 高精度 ASR：客户端取消与超时返回正确受控错误码", async () => {
+  const upstream = await startFakeDashScopeHttp({ delayMs: 2500 });
+  try {
+    const provider = createDashScopeAsrProvider({
+      dashscopeApiKey: "synthetic-key",
+      dashscopeHttpURL: upstream.url,
+      model: "qwen3-asr-flash",
+      sampleRate: 16000,
+      language: "zh",
+    });
+    const controller = new AbortController();
+    const pending = provider.transcribe({
+      audio: AUDIO,
+      fileName: "a.wav",
+      mimeType: "audio/wav",
+      signal: controller.signal,
+      timeoutMs: 5000,
+    });
+    setTimeout(() => controller.abort(), 30);
+    await assert.rejects(() => pending, (error) => error.code === "CLIENT_ABORTED" && error.status === 499);
+
+    await assert.rejects(
+      () => provider.transcribe({ audio: AUDIO, fileName: "a.wav", mimeType: "audio/wav", timeoutMs: 60 }),
+      (error) => error.code === "UPSTREAM_TIMEOUT" && error.status === 504,
+    );
+  } finally {
+    await upstream.close();
+  }
+});
+
+test("HTTP 高精度 ASR：上游 401/500 与空文本返回正确错误码", async () => {
+  const authUpstream = await startFakeDashScopeHttp({ status: 401 });
+  const emptyUpstream = await startFakeDashScopeHttp({ transcript: "   " });
+  try {
+    await assert.rejects(
+      () => createDashScopeAsrProvider({
+        dashscopeApiKey: "k",
+        dashscopeHttpURL: authUpstream.url,
+        model: "qwen3-asr-flash",
+        sampleRate: 16000,
+      }).transcribe({ audio: AUDIO, fileName: "a.wav", mimeType: "audio/wav" }),
+      (error) => error.code === "UPSTREAM_AUTH_FAILED" && error.status === 503,
+    );
+
+    await assert.rejects(
+      () => createDashScopeAsrProvider({
+        dashscopeApiKey: "k",
+        dashscopeHttpURL: emptyUpstream.url,
+        model: "qwen3-asr-flash",
+        sampleRate: 16000,
+      }).transcribe({ audio: AUDIO, fileName: "a.wav", mimeType: "audio/wav" }),
+      (error) => error.code === "EMPTY_TRANSCRIPT" && error.status === 422,
+    );
+  } finally {
+    await authUpstream.close();
+    await emptyUpstream.close();
+  }
+});

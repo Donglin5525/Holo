@@ -2033,11 +2033,14 @@ export function createApp(overrides = {}) {
         : null;
 
       try {
+        const rawContextHint = formData.get("contextHint")?.toString()?.trim() ?? "";
+        const contextHint = rawContextHint ? rawContextHint.slice(0, 600) : null;
         const result = await asrProvider.transcribe({
           audio: audioBuffer,
           fileName: audio.name,
           mimeType: audio.type,
           locale: formData.get("locale")?.toString() ?? null,
+          contextHint,
           // 客户端取消传到上游（2026-12-22 P2-09）：断开后立即关掉到供应商的连接，额度预留随失败释放
           signal: context.req.raw.signal,
         });

@@ -323,18 +323,21 @@ test("Persona Preamble 片段含表达边界，并由 injectServerPrompt 注入�
   }
 });
 
-test("thought_voice_summary 默认 Prompt 做最小编辑并保留观点和确定程度", async () => {
+test("thought_voice_summary 默认 Prompt 升级 v6：Typeless 级口述精修且保留原意与确定程度", async () => {
   const app = createTestApp();
 
   const response = await app.request("/v1/prompts/thought_voice_summary");
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 5);
-  assert.match(prompt.content, /最小必要的编辑/);
+  assert.equal(prompt.version, 6);
+  assert.match(prompt.content, /口误自纠正/);
+  assert.match(prompt.content, /语音听写错词/);
+  assert.match(prompt.content, /枚举排版/);
   assert.match(prompt.content, /保留第一人称.*保留原来的说话人/);
   assert.match(prompt.content, /不设压缩比例/);
   assert.match(prompt.content, /确定程度/);
+  assert.match(prompt.content, /Typeless/);
   assert.match(prompt.content, /整理稿：我本来想先上线，但现在有点犹豫/);
 });
 

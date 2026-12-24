@@ -22,7 +22,7 @@ test("口述整理只向模型发送整理指令和原文，兼容仍发送档�
     { role: "system", content: "长文缩到 50%" },
     user,
   ], { language: "en", profileBrief: "称呼我为东林。", profileChannelEnabled: true });
-  assert.equal(result.promptVersion, 5);
+  assert.equal(result.promptVersion, 6);
   assert.deepEqual(result.messages, [
     { role: "system", content: defaultPrompts.thought_voice_summary },
     user,

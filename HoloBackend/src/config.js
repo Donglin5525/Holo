@@ -981,9 +981,15 @@ const DEFAULT_CONFIG = {
   asr: {
     provider: process.env.HOLO_ASR_PROVIDER ?? "mock",
     dashscopeApiKey: process.env.DASHSCOPE_API_KEY,
+    dashscopeHttpURL: process.env.DASHSCOPE_ASR_HTTP_URL
+      ?? "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
     dashscopeWebSocketURL: process.env.DASHSCOPE_ASR_WEBSOCKET_URL ?? "wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
-    model: process.env.DASHSCOPE_ASR_MODEL ?? "qwen3-asr-flash-realtime",
+    model: process.env.DASHSCOPE_ASR_MODEL ?? "qwen3-asr-flash",
     language: process.env.DASHSCOPE_ASR_LANGUAGE ?? "zh",
+    // 自动语种识别：默认开启，避免强锁纯中文导致中英混说词汇被强转谐音错字。
+    autoLanguage: process.env.DASHSCOPE_ASR_AUTO_LANGUAGE !== "false",
+    // 逆文本归一化（ITN）：将口述数字/时间/单位规范化为书面形式。
+    enableItn: process.env.DASHSCOPE_ASR_ENABLE_ITN !== "false",
     sampleRate: Number(process.env.DASHSCOPE_ASR_SAMPLE_RATE ?? 16_000),
     // 中文数字智能归一化：计数场景（二十元→20元）转阿拉伯数字，成语/概数保留中文。
     // 默认开启，设 HOLO_ASR_CHINESE_NUMBER_CONVERSION=false 可关闭。
